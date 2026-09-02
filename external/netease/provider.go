@@ -537,7 +537,7 @@ func (p *Provider) ensureCookieHeader(ctx context.Context) (string, error) {
 
 func extractBrowserCookieHeader(ctx context.Context, browser string) (string, error) {
 	if _, err := ytdlbin.LookPath(); err != nil {
-		return "", fmt.Errorf("yt-dlp not found. Install with: %s", ytdlp.InstallHint())
+		return "", fmt.Errorf("%w. Install with: %s", ytdlbin.NotFoundError(), ytdlp.InstallHint())
 	}
 	dir, err := os.MkdirTemp("", "cliamp-netease-*")
 	if err != nil {
