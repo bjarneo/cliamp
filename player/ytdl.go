@@ -15,6 +15,7 @@ import (
 
 	"github.com/gopxl/beep/v2"
 
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlcookies"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
 )
@@ -44,10 +45,9 @@ const ytdlPipelineMaxAttempts = 3
 // so "best" is the last resort; ffmpeg outputs PCM audio and drops the video.
 const ytdlAudioFormat = "bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio[protocol!=m3u8_native][protocol!=m3u8]/bestaudio/best"
 
-// YTDLPAvailable reports whether yt-dlp is installed and on PATH.
+// YTDLPAvailable reports whether the configured yt-dlp binary is executable.
 func YTDLPAvailable() bool {
-	_, err := exec.LookPath("yt-dlp")
-	return err == nil
+	return ytdlbin.Available()
 }
 
 func appendYTDLCookieArgs(args []string, pageURL string) ([]string, func(), error) {
@@ -73,7 +73,7 @@ func probeYTDLDuration(parent context.Context, pageURL string) time.Duration {
 	// playlist.IsURL, but keep the terminator so a future caller cannot turn
 	// a crafted URL into --exec and reach arbitrary command execution.
 	args = append(args, "--", pageURL)
-	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+	cmd := ytdlbin.CommandContext(ctx, args...)
 	// WaitDelay ensures cmd.Output() doesn't hang indefinitely if the
 	// process is killed but I/O pipe goroutines haven't drained. Without
 	// this, a zombie yt-dlp child keeping stdout open can block Output()
@@ -264,7 +264,7 @@ func monitorExitWithCleanup(cmd *exec.Cmd, stderr *limitedBuffer, name string, c
 // and returns a streaming PCM decoder. If startSec > 0, ffmpeg -ss is used
 // to skip to the desired position in the input stream.
 func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) (*ytdlPipeStreamer, beep.Format, error) {
-	if _, err := exec.LookPath("yt-dlp"); err != nil {
+	if _, err := ytdlbin.LookPath(); err != nil {
 		return nil, beep.Format{}, fmt.Errorf("yt-dlp is required — install: %s", ytdlp.InstallHint())
 	}
 	if err := requireFFmpeg(); err != nil {
@@ -300,7 +300,7 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 		return nil, beep.Format{}, fmt.Errorf("yt-dlp cookies: %w", err)
 	}
 	ytdlArgs = append(ytdlArgs, "--", pageURL)
-	ytdlCmd := exec.Command("yt-dlp", ytdlArgs...)
+	ytdlCmd := ytdlbin.Command(ytdlArgs...)
 	ytdlCmd.Stdout = pw
 	var ytdlStderr limitedBuffer
 	ytdlCmd.Stderr = &ytdlStderr
