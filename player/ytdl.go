@@ -265,7 +265,7 @@ func monitorExitWithCleanup(cmd *exec.Cmd, stderr *limitedBuffer, name string, c
 // to skip to the desired position in the input stream.
 func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) (*ytdlPipeStreamer, beep.Format, error) {
 	if _, err := ytdlbin.LookPath(); err != nil {
-		return nil, beep.Format{}, fmt.Errorf("yt-dlp is required — install: %s", ytdlp.InstallHint())
+		return nil, beep.Format{}, ytdlbin.NotFoundErrorWithAdvice("install: " + ytdlp.InstallHint())
 	}
 	if err := requireFFmpeg(); err != nil {
 		return nil, beep.Format{}, err
@@ -281,8 +281,11 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 	ytdlArgs := []string{
 		"-f", ytdlAudioFormat,
 		"--no-playlist",
+		// --quiet drops progress chatter but keeps warnings on stderr. Do not
+		// add --no-warnings: yt-dlp's own "version is older than 90 days" and
+		// missing-JS-runtime warnings are what explain a persistent HTTP 403,
+		// and monitorExit surfaces this stderr in the failing error.
 		"--quiet",
-		"--no-warnings",
 		"--socket-timeout", "15",
 		"-o", "-",
 	}
