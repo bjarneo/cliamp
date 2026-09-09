@@ -3,6 +3,7 @@ package player
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gopxl/beep/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlcookies"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
@@ -26,10 +28,10 @@ const pipeBufSize = 64 * 1024
 // ytdlPipeTimeout limits how long we wait for yt-dlp to produce initial audio.
 const ytdlPipeTimeout = 30 * time.Second
 
-// ytdlCauseGrace bounds how long buildYTDLPipeline waits, after the audio pipe
-// closes with no data, for yt-dlp or ffmpeg to report why. yt-dlp typically
-// exits quickly with a stderr message (bot wall, 404, DRM); this only matters
-// when the process is slow to flush and exit.
+// ytdlCauseGrace bounds how long prefill and streaming EOF wait for yt-dlp
+// or ffmpeg to report why the audio pipe closed. yt-dlp typically exits quickly
+// with a stderr message (bot wall, 404, DRM); this only matters when the process
+// is slow to flush and exit.
 const ytdlCauseGrace = 3 * time.Second
 
 // ytdlStreamCauseGrace bounds how long Stream waits after PCM EOF for
@@ -231,8 +233,39 @@ func (y *ytdlPipeStreamer) Close() error {
 	return nil
 }
 
-// monitorExit waits for cmd to exit and reports the result on a buffered
-// channel.
+// ytdlExitError keeps the fatal diagnostic separate from warning text so the
+// one-row status and retry classifier cannot mistake a warning for the failure.
+// The full captured stderr is written to the log by monitorExit.
+type ytdlExitError struct {
+	cause      error
+	diagnostic string
+}
+
+func (e *ytdlExitError) Error() string {
+	if e.diagnostic != "" {
+		return "yt-dlp: " + e.diagnostic
+	}
+	return fmt.Sprintf("yt-dlp: %v (see cliamp.log)", e.cause)
+}
+
+func (e *ytdlExitError) Unwrap() error { return e.cause }
+
+// ytdlFatalDiagnostic selects the final ERROR line, not WARNING lines or their
+// continuations. Without a fatal diagnostic, an exit status alone is not enough
+// evidence to retry. Earlier errors can describe failed extractor fallbacks.
+func ytdlFatalDiagnostic(stderr string) string {
+	var diagnostic string
+	for line := range strings.SplitSeq(stderr, "\n") {
+		if text, ok := strings.CutPrefix(line, "ERROR:"); ok {
+			diagnostic = strings.Join(strings.Fields(text), " ")
+		}
+	}
+	return diagnostic
+}
+
+// monitorExit waits for cmd to exit, logs captured stderr on failure and reports
+// a wrapped error (or nil on clean exit). The buffered channel lets the monitor
+// finish even with no receiver, including after Close kills the process.
 func monitorExit(cmd *exec.Cmd, stderr *limitedBuffer, name string) (<-chan error, <-chan struct{}) {
 	return monitorExitWithCleanup(cmd, stderr, name, nil)
 }
@@ -248,9 +281,23 @@ func monitorExitWithCleanup(cmd *exec.Cmd, stderr *limitedBuffer, name string, c
 		if cleanup != nil {
 			cleanup()
 		}
-		switch trimmed := strings.TrimSpace(stderr.String()); {
-		case err == nil:
+		if err == nil {
 			ch <- nil
+			return
+		}
+		trimmed := strings.TrimSpace(stderr.String())
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() < 0 {
+			// Close kills both processes on stop/seek and abandoned retries.
+			// Signal exits remain available at debug level, not as playback
+			// failures every time the user changes tracks.
+			applog.Debug("%s: %v: %s", name, err, trimmed)
+		} else {
+			applog.Error("%s: %v: %s", name, err, trimmed)
+		}
+		switch {
+		case name == "yt-dlp":
+			ch <- &ytdlExitError{cause: err, diagnostic: ytdlFatalDiagnostic(trimmed)}
 		case trimmed != "":
 			ch <- fmt.Errorf("%s: %w: %s", name, err, trimmed)
 		default:
@@ -284,7 +331,7 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 		// --quiet drops progress chatter but keeps warnings on stderr. Do not
 		// add --no-warnings: yt-dlp's own "version is older than 90 days" and
 		// missing-JS-runtime warnings are what explain a persistent HTTP 403,
-		// and monitorExit surfaces this stderr in the failing error.
+		// and monitorExit logs them while prioritizing the fatal status line.
 		"--quiet",
 		"--socket-timeout", "15",
 		"-o", "-",
@@ -525,6 +572,6 @@ func prefillYTDLPipeContext(ctx context.Context, decoder *ytdlPipeStreamer) erro
 }
 
 func isTransientYTDL403(err error) bool {
-	message := err.Error()
-	return strings.Contains(message, "yt-dlp:") && strings.Contains(message, "HTTP Error 403: Forbidden")
+	var exitErr *ytdlExitError
+	return errors.As(err, &exitErr) && strings.Contains(exitErr.diagnostic, "HTTP Error 403: Forbidden")
 }
