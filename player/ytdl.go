@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gopxl/beep/v2"
@@ -28,10 +29,10 @@ const pipeBufSize = 64 * 1024
 // ytdlPipeTimeout limits how long we wait for yt-dlp to produce initial audio.
 const ytdlPipeTimeout = 30 * time.Second
 
-// ytdlCauseGrace bounds how long prefill and streaming EOF wait for yt-dlp
-// or ffmpeg to report why the audio pipe closed. yt-dlp typically exits quickly
-// with a stderr message (bot wall, 404, DRM); this only matters when the process
-// is slow to flush and exit.
+// ytdlCauseGrace bounds how long prefillYTDLPipe waits, after the audio pipe
+// closes with no data, for yt-dlp or ffmpeg to report why. yt-dlp typically
+// exits quickly with a stderr message (bot wall, 404, DRM); this only matters
+// when the process is slow to flush and exit.
 const ytdlCauseGrace = 3 * time.Second
 
 // ytdlStreamCauseGrace bounds how long Stream waits after PCM EOF for
@@ -117,40 +118,78 @@ func ffmpegInstallHint() string {
 // yt-dlp downloads the best audio and writes raw data to stdout; ffmpeg reads
 // that via a pipe and converts it to PCM on its stdout, which we consume.
 type ytdlPipeStreamer struct {
-	pipeReport   // total stays 0: the length of a piped page is unknown
-	ytdlCmd      *exec.Cmd
-	ffmpegCmd    *exec.Cmd
-	pipe         io.ReadCloser // ffmpeg stdout (PCM output)
-	reader       *bufio.Reader // buffered reader over pipe
-	ytdlErr      <-chan error  // yt-dlp exit error from monitoring goroutine
-	ffmpegErr    <-chan error  // ffmpeg exit error from monitoring goroutine
-	ytdlDone     <-chan struct{}
-	ffmpegDone   <-chan struct{}
-	pcmBuf       []byte
-	f32          bool // true = f32le, false = s16le
-	causeChecked bool
-	closeOnce    sync.Once
+	pipeReport // total stays 0: the length of a piped page is unknown
+	ytdlCmd    *exec.Cmd
+	ffmpegCmd  *exec.Cmd
+	pipe       io.ReadCloser // ffmpeg stdout (PCM output)
+	reader     *bufio.Reader // buffered reader over pipe
+	ytdlErr    <-chan error  // yt-dlp exit error from monitoring goroutine
+	ffmpegErr  <-chan error  // ffmpeg exit error from monitoring goroutine
+	ytdlDone   <-chan struct{}
+	ffmpegDone <-chan struct{}
+	pcmBuf     []byte
+	f32        bool // true = f32le, false = s16le
+	closing    atomic.Bool
+	closeOnce  sync.Once
 }
 
+// Stream runs on the speaker callback goroutine while the speaker lock is
+// held, so it never waits for a process to exit: watchExitCause publishes a
+// failure that lands around PCM EOF.
 func (y *ytdlPipeStreamer) Stream(samples [][2]float64) (int, bool) {
 	state := y.state.Load()
 	n, ok := streamFromReader(y.reader, samples, &y.pcmBuf, y.f32, state)
 	state.pos.Add(int64(n))
-	// Check why the pipe closed when PCM hits EOF or ends on a partial read.
-	if (!ok || n < len(samples)) && !y.causeChecked && state.err.load() == nil {
-		y.causeChecked = true
-		if cause := y.waitCause(ytdlStreamCauseGrace); cause != nil {
-			state.err.publish(cause)
-		}
-	}
 	return n, ok
+}
+
+// watchExitCause publishes why the pipe chain died into the error latch that
+// Player.StreamErr polls, so a failure reported around PCM EOF is not mistaken
+// for a clean end of track. The exit monitors already run off the audio
+// thread; this only forwards their result, preferring yt-dlp's reason (bot
+// wall, 404, DRM, region block) over ffmpeg's (undecodable input).
+//
+// It consumes the exit channels, so it must start only after prefill, the
+// other reader, is finished with them. The returned channel closes when the
+// watcher has finished; production ignores it, tests await it.
+func (y *ytdlPipeStreamer) watchExitCause() <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var ytdlErr, ffmpegErr error
+		// Each monitor reports exactly once on a buffered channel, so two
+		// receives drain both and the goroutine always finishes.
+		for range 2 {
+			select {
+			case e := <-y.ytdlErr:
+				ytdlErr = e
+			case e := <-y.ffmpegErr:
+				ffmpegErr = e
+			}
+		}
+		// Close kills both children on stop, seek, and abandoned retries, so
+		// whatever they report afterwards is teardown, not playback failure.
+		// The flag states that intent directly; an exit code cannot, because
+		// a killed process reports a signal on POSIX but status 1 on Windows.
+		if y.closing.Load() {
+			return
+		}
+		for _, err := range []error{ytdlErr, ffmpegErr} {
+			if err != nil {
+				y.state.Load().err.publish(err)
+				return
+			}
+		}
+	}()
+	return done
 }
 
 // waitCause reports why the audio pipe closed without producing audio,
 // preferring yt-dlp's reason (bot wall, 404, DRM, region block) over ffmpeg's
 // (undecodable input). With d <= 0 it polls without blocking; otherwise it
 // waits up to d for a process to report. Returns nil if neither reported an
-// error, leaving the caller to surface the bare EOF.
+// error, leaving the caller to surface the bare EOF. Only prefill calls this,
+// off the audio thread and before watchExitCause takes over the channels.
 func (y *ytdlPipeStreamer) waitCause(d time.Duration) error {
 	ytdlCh := y.ytdlErr
 	ffmpegCh := y.ffmpegErr
@@ -213,6 +252,8 @@ func (y *ytdlPipeStreamer) interrupt() {
 
 func (y *ytdlPipeStreamer) Close() error {
 	y.closeOnce.Do(func() {
+		// Tell watchExitCause the exits it is about to see are teardown.
+		y.closing.Store(true)
 		// Kill both processes to stop downloading/decoding.
 		if y.ytdlCmd.Process != nil {
 			y.ytdlCmd.Process.Kill()
@@ -266,13 +307,15 @@ func ytdlFatalDiagnostic(stderr string) string {
 // monitorExit waits for cmd to exit, logs captured stderr on failure and reports
 // a wrapped error (or nil on clean exit). The buffered channel lets the monitor
 // finish even with no receiver, including after Close kills the process.
-func monitorExit(cmd *exec.Cmd, stderr *limitedBuffer, name string) (<-chan error, <-chan struct{}) {
-	return monitorExitWithCleanup(cmd, stderr, name, nil)
+// closing, when set, marks the exit as teardown from Close rather than a
+// playback failure; it is nil for callers that never tear a process down.
+func monitorExit(cmd *exec.Cmd, stderr *limitedBuffer, name string, closing *atomic.Bool) (<-chan error, <-chan struct{}) {
+	return monitorExitWithCleanup(cmd, stderr, name, closing, nil)
 }
 
-// monitorExitWithCleanup waits for cmd to exit, runs cleanup before closing
-// done, and reports the exit error on a buffered channel.
-func monitorExitWithCleanup(cmd *exec.Cmd, stderr *limitedBuffer, name string, cleanup func()) (<-chan error, <-chan struct{}) {
+// monitorExitWithCleanup is monitorExit that also runs cleanup after cmd exits,
+// before closing done.
+func monitorExitWithCleanup(cmd *exec.Cmd, stderr *limitedBuffer, name string, closing *atomic.Bool, cleanup func()) (<-chan error, <-chan struct{}) {
 	ch := make(chan error, 1)
 	done := make(chan struct{})
 	go func() {
@@ -286,10 +329,9 @@ func monitorExitWithCleanup(cmd *exec.Cmd, stderr *limitedBuffer, name string, c
 			return
 		}
 		trimmed := strings.TrimSpace(stderr.String())
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && exitErr.ExitCode() < 0 {
+		if closing != nil && closing.Load() {
 			// Close kills both processes on stop/seek and abandoned retries.
-			// Signal exits remain available at debug level, not as playback
+			// Teardown exits remain available at debug level, not as playback
 			// failures every time the user changes tracks.
 			applog.Debug("%s: %v: %s", name, err, trimmed)
 		} else {
@@ -403,29 +445,26 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 	pr.Close()
 	pcmW.Close()
 
-	// Monitor each process exit and run cookieCleanup before closing ytdlDone.
-	ytdlErrCh, ytdlDone := monitorExitWithCleanup(ytdlCmd, &ytdlStderr, "yt-dlp", cookieCleanup)
+	streamer := &ytdlPipeStreamer{
+		ytdlCmd:   ytdlCmd,
+		ffmpegCmd: ffmpegCmd,
+		pipe:      pcmR,
+		reader:    bufio.NewReaderSize(pcmR, pipeBufSize),
+		f32:       bitDepth == 32,
+	}
+	streamer.setState(newPipeStreamState(0))
+	// The monitors read closing to tell teardown from a playback failure, so
+	// the streamer that Close sets it on must exist before they start. The
+	// yt-dlp monitor removes the cookie copy before closing ytdlDone.
+	streamer.ytdlErr, streamer.ytdlDone = monitorExitWithCleanup(ytdlCmd, &ytdlStderr, "yt-dlp", &streamer.closing, cookieCleanup)
 	ownCookies = false
-	ffmpegErrCh, ffmpegDone := monitorExit(ffmpegCmd, &ffmpegStderr, "ffmpeg")
+	streamer.ffmpegErr, streamer.ffmpegDone = monitorExit(ffmpegCmd, &ffmpegStderr, "ffmpeg", &streamer.closing)
 
 	format := beep.Format{
 		SampleRate:  sr,
 		NumChannels: 2,
 		Precision:   precision,
 	}
-
-	streamer := &ytdlPipeStreamer{
-		ytdlCmd:    ytdlCmd,
-		ffmpegCmd:  ffmpegCmd,
-		pipe:       pcmR,
-		reader:     bufio.NewReaderSize(pcmR, pipeBufSize),
-		ytdlErr:    ytdlErrCh,
-		ffmpegErr:  ffmpegErrCh,
-		ytdlDone:   ytdlDone,
-		ffmpegDone: ffmpegDone,
-		f32:        bitDepth == 32,
-	}
-	streamer.setState(newPipeStreamState(0))
 	return streamer, format, nil
 }
 
@@ -454,6 +493,10 @@ func (p *Player) buildYTDLPipelineContext(ctx context.Context, pageURL string, s
 			}
 			continue
 		}
+
+		// Prefill is done with the exit channels, so the streamer can now
+		// watch them for a failure that arrives during playback.
+		_ = decoder.watchExitCause()
 
 		// The prefetch reads the pipe away from the speaker callback. A
 		// stalled download then plays silence and does not hold the speaker
