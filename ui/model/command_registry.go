@@ -135,9 +135,24 @@ var commandRegistry = []commandSpec{
 		Keys:     []string{"esc", "backspace", "b"},
 		KeyLabel: "Esc",
 		RunKey:   "esc",
+<<<<<<< HEAD
 		Label:    "Back",
 		Keymap:   true,
 		Enabled:  func(m *Model) bool { return m.provider != nil && m.focus == focusPlaylist },
+=======
+		Label:    "Back to provider",
+		LabelFor: func(m Model) string {
+			if m.fileBrowser.resumeLocal {
+				return "Back to files"
+			}
+			if m.provider != nil {
+				return "Back to " + m.provider.Name()
+			}
+			return "Back to provider"
+		},
+		Keymap:  true,
+		Enabled: func(m Model) bool { return m.mainPlaylistEscHelp() },
+>>>>>>> 07ba90ba (feat(ui): create dedicated local provider pane)
 	},
 	// q quits only from the player and its focused controls. Overlays use it
 	// to close or to queue, so the keymap must not run it as quit there.
@@ -556,6 +571,7 @@ var commandRegistry = []commandSpec{
 		Keys:     []string{"N"},
 		KeyLabel: "N",
 		Label:    "Browse provider",
+<<<<<<< HEAD
 		LabelFor: func(m *Model) string {
 			if _, ok := m.selectedTrackArtistBrowserTarget(); ok {
 				return "Browse creator"
@@ -564,6 +580,11 @@ var commandRegistry = []commandSpec{
 		},
 		Enabled: func(m *Model) bool { return m.canOpenProviderBrowser() },
 		Keymap:  true,
+=======
+		LabelFor: func(m Model) string { return m.localBrowseKeyLabel() },
+		Enabled:  func(m Model) bool { return m.localBrowseKeyEnabled() },
+		Keymap:   true,
+>>>>>>> 07ba90ba (feat(ui): create dedicated local provider pane)
 	},
 	{
 		Mode:     commandModeMain,
@@ -900,6 +921,7 @@ var commandRegistry = []commandSpec{
 		Keys:     []string{"enter"},
 		KeyLabel: "Enter",
 		Label:    "Load / Open",
+<<<<<<< HEAD
 		LabelFor: func(m *Model) string {
 			if m.selectedProviderListIsBrowseEntry() {
 				return "Open"
@@ -910,6 +932,10 @@ var commandRegistry = []commandSpec{
 			return "Load"
 		},
 		Keymap: true,
+=======
+		LabelFor: func(m Model) string { return m.providerEnterLabel() },
+		Keymap:   true,
+>>>>>>> 07ba90ba (feat(ui): create dedicated local provider pane)
 	},
 	{
 		Mode:     commandModeProvider,
@@ -1205,15 +1231,17 @@ var commandRegistry = []commandSpec{
 				}
 				return "Add to queue"
 			}
-			if m.fileBrowser.targetPlaylist != "" {
-				if m.fileBrowser.cursor >= m.fbCount() {
-					return ""
-				}
-				if m.fbEntry(m.fileBrowser.cursor).isAudio {
-					return "Add to playlist"
-				}
+			if m.fileBrowser.cursor >= m.fbCount() {
+				return ""
 			}
-			return ""
+			e := m.fbEntry(m.fileBrowser.cursor)
+			if !e.isAudio {
+				return ""
+			}
+			if m.fileBrowser.targetPlaylist != "" {
+				return "Add to playlist"
+			}
+			return "Add to queue"
 		},
 		Enabled: func(m *Model) bool {
 			if len(m.fileBrowser.selected) > 0 {
