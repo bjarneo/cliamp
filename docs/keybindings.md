@@ -279,6 +279,7 @@ other key cancels. The Shift-letter keys do not switch providers then.
 | `w` | Write selected files to a local playlist |
 | `D` | Add selected folders as live `[[dir]]` sources to the target playlist. If none are selected, add the selected folder or the open directory. The browser stays open. |
 | `~` `.` | Jump to home / current working directory |
+| `p` | Open the playlist manager |
 | `Esc` `q` `o` | Close file browser |
 
 When the browser adds to a playlist, selected folders become `[[dir]]` sources.

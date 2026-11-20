@@ -154,14 +154,10 @@ func (m *Model) replaceProviderLists(lists []playlist.PlaylistInfo) {
 	if m.provPane.cursor >= 0 && m.provPane.cursor < len(m.provPane.lists) {
 		selectedID = m.provPane.lists[m.provPane.cursor].ID
 	}
-<<<<<<< HEAD
-	m.provPane.setLists(providerListsWithBrowse(m.provider, lists))
-=======
 	m.provPane.lists = providerListsWithBrowse(m.provider, lists)
 	if m.showingLocalProvider() {
 		m.provPane.lists = localProviderLists()
 	}
->>>>>>> 07ba90ba (feat(ui): create dedicated local provider pane)
 	m.provPane.cursor = max(0, min(m.provPane.cursor, len(m.provPane.lists)-1))
 	if selectedID != "" {
 		for i, item := range m.provPane.lists {

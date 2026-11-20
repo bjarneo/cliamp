@@ -256,6 +256,15 @@ func (m *Model) handleFileBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	var cd string
 	switch key {
+	case "p":
+		if m.localProvider == nil {
+			break
+		}
+		m.fileBrowser.visible = false
+		m.fileBrowser.resumeLocal = false
+		m.fileBrowser.clearFilter()
+		m.openPlaylistManager()
+
 	case "esc", "o", "q":
 		m.fileBrowser.visible = false
 		m.fileBrowser.resumeLocal = false
@@ -459,13 +468,8 @@ func (m *Model) fbConfirm(replace bool) tea.Cmd {
 		}
 	}
 	m.fileBrowser.visible = false
-<<<<<<< HEAD
-	if len(paths) == 0 {
-		return nil
-=======
 	if m.fileBrowser.targetPlaylist != "" {
 		m.fileBrowser.resumeLocal = false
->>>>>>> 07ba90ba (feat(ui): create dedicated local provider pane)
 	}
 
 	target := m.fileBrowser.targetPlaylist

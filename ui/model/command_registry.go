@@ -135,13 +135,8 @@ var commandRegistry = []commandSpec{
 		Keys:     []string{"esc", "backspace", "b"},
 		KeyLabel: "Esc",
 		RunKey:   "esc",
-<<<<<<< HEAD
-		Label:    "Back",
-		Keymap:   true,
-		Enabled:  func(m *Model) bool { return m.provider != nil && m.focus == focusPlaylist },
-=======
 		Label:    "Back to provider",
-		LabelFor: func(m Model) string {
+		LabelFor: func(m *Model) string {
 			if m.fileBrowser.resumeLocal {
 				return "Back to files"
 			}
@@ -151,8 +146,7 @@ var commandRegistry = []commandSpec{
 			return "Back to provider"
 		},
 		Keymap:  true,
-		Enabled: func(m Model) bool { return m.mainPlaylistEscHelp() },
->>>>>>> 07ba90ba (feat(ui): create dedicated local provider pane)
+		Enabled: func(m *Model) bool { return m.provider != nil && m.focus == focusPlaylist },
 	},
 	// q quits only from the player and its focused controls. Overlays use it
 	// to close or to queue, so the keymap must not run it as quit there.
@@ -507,17 +501,21 @@ var commandRegistry = []commandSpec{
 		Keymap:   true,
 	},
 	{
-		Mode:     commandModeMain,
+		Mode: commandModeMain | commandModeProviderPill | commandModeVolume | commandModeEQ |
+			commandModeShuffle | commandModeRepeat | commandModeSpeed | commandModeProvider,
 		Keys:     []string{"o"},
 		KeyLabel: "o",
 		Label:    "Open file browser",
 		Keymap:   true,
 	},
 	{
-		Mode:     commandModeMain,
+		Mode: commandModeMain | commandModeProviderPill | commandModeVolume | commandModeEQ |
+			commandModeShuffle | commandModeRepeat | commandModeSpeed | commandModeProvider |
+			commandModeFileBrowser,
 		Keys:     []string{"p"},
 		KeyLabel: "p",
-		Label:    "Playlist",
+		Label:    "Playlists",
+		Enabled:  func(m *Model) bool { return m.localProvider != nil },
 		Keymap:   true,
 	},
 	{
@@ -571,20 +569,9 @@ var commandRegistry = []commandSpec{
 		Keys:     []string{"N"},
 		KeyLabel: "N",
 		Label:    "Browse provider",
-<<<<<<< HEAD
-		LabelFor: func(m *Model) string {
-			if _, ok := m.selectedTrackArtistBrowserTarget(); ok {
-				return "Browse creator"
-			}
-			return "Browse provider"
-		},
-		Enabled: func(m *Model) bool { return m.canOpenProviderBrowser() },
-		Keymap:  true,
-=======
-		LabelFor: func(m Model) string { return m.localBrowseKeyLabel() },
-		Enabled:  func(m Model) bool { return m.localBrowseKeyEnabled() },
+		LabelFor: func(m *Model) string { return m.localBrowseKeyLabel() },
+		Enabled:  func(m *Model) bool { return m.localBrowseKeyEnabled() },
 		Keymap:   true,
->>>>>>> 07ba90ba (feat(ui): create dedicated local provider pane)
 	},
 	{
 		Mode:     commandModeMain,
@@ -921,21 +908,8 @@ var commandRegistry = []commandSpec{
 		Keys:     []string{"enter"},
 		KeyLabel: "Enter",
 		Label:    "Load / Open",
-<<<<<<< HEAD
-		LabelFor: func(m *Model) string {
-			if m.selectedProviderListIsBrowseEntry() {
-				return "Open"
-			}
-			if _, _, ok := m.selectedProviderShow(); ok {
-				return "Open episodes"
-			}
-			return "Load"
-		},
-		Keymap: true,
-=======
-		LabelFor: func(m Model) string { return m.providerEnterLabel() },
+		LabelFor: func(m *Model) string { return m.providerEnterLabel() },
 		Keymap:   true,
->>>>>>> 07ba90ba (feat(ui): create dedicated local provider pane)
 	},
 	{
 		Mode:     commandModeProvider,
