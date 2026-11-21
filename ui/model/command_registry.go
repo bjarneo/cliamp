@@ -87,6 +87,12 @@ func (m Model) mainPlaylistHasTracks() bool {
 	return m.playlist != nil && m.playlist.Len() > 0
 }
 
+// mainPlaylistEscHelp reports whether the main-screen help bar should list Esc
+// as the way back into the provider playlist pane.
+func (m Model) mainPlaylistEscHelp() bool {
+	return m.provider != nil && m.providerPaneSeen
+}
+
 // runKey returns the key that the keymap sends to run the command. It
 // returns "" when one key press cannot run the command.
 func (c commandSpec) runKey() string {
@@ -146,7 +152,7 @@ var commandRegistry = []commandSpec{
 			return "Back to provider"
 		},
 		Keymap:  true,
-		Enabled: func(m *Model) bool { return m.provider != nil && m.focus == focusPlaylist },
+		Enabled: func(m *Model) bool { return m.mainPlaylistEscHelp() },
 	},
 	// q quits only from the player and its focused controls. Overlays use it
 	// to close or to queue, so the keymap must not run it as quit there.

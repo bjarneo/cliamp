@@ -587,6 +587,7 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 				if m.tryRestoreLocalFileBrowserFromQueue() {
 					return nil
 				}
+				m.noteProviderPaneVisit()
 				m.focus = focusProvider
 			}
 		} else {
