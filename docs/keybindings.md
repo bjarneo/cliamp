@@ -276,6 +276,7 @@ other key cancels. The Shift-letter keys do not switch providers then.
 | `←` `→` / `h` `l` / `Enter` | Go back; open a directory or file |
 | `/` `Ctrl+F` | Search the open folder and everything below it. Folders come first, then files, and each row shows its path from the open folder |
 | `Space` | Select or unselect file/directory |
+| `s` | Cycle sort: default name order, then **Newest**, then **Oldest** (modification time). Directories stay above files |
 | `a` | Select/unselect all visible audio files |
 | `R` | Replace the current queue with selected files (confirm when it is non-empty) |
 | `w` | Write selected files to a local playlist |
