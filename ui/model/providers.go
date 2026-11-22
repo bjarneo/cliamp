@@ -227,6 +227,14 @@ func (m *Model) refreshesInPlace() bool {
 	return ok && id != "" && pr.CanRefreshPlaylist(id)
 }
 
+// navTracksRefreshInPlace reports whether the open nav-browser track list can
+// be reloaded with Ctrl+r without treating the feed as the main-queue playlist.
+func (m *Model) navTracksRefreshInPlace() bool {
+	id := m.navBrowser.selAlbum.ID
+	pr, ok := m.navBrowser.prov.(playlist.RefreshablePlaylist)
+	return ok && id != "" && pr.CanRefreshPlaylist(id)
+}
+
 // refreshActiveProvider drops the cached data of the active provider and
 // reloads it. It reopens the open provider playlist when refreshesInPlace
 // allows it. Otherwise it reloads the playlist list, or with tracksOnly it
@@ -687,6 +695,14 @@ func (m *Model) openProviderList(index int) tea.Cmd {
 		}
 		return cmd
 	}
+	if sl, ok := m.provider.(provider.ShowLister); ok && sl.IsShowID(item.ID) {
+		if loader, ok := m.provider.(provider.AlbumTrackLoader); ok {
+			m.activeProviderPlaylistID = ""
+			cmd := m.openProviderShowInNavBrowser(loader, item.ID, item.Name)
+			m.navBrowser.fromProvList = true
+			return cmd
+		}
+	}
 	m.provPane.loading = true
 	m.activeProviderPlaylistID = item.ID
 	cmd := m.fetchProviderTracks(item.ID)
@@ -834,6 +850,7 @@ func (m *Model) openNavBrowserWith(prov playlist.Provider) {
 	m.navBrowser.fromProvList = false
 	m.navBrowser.openInPlaylist = false
 	m.navBrowser.showAlbumHeaders = false
+	m.navClearTrackSelection()
 	m.navBrowser.selArtist = provider.ArtistInfo{}
 	m.navBrowser.selAlbum = provider.AlbumInfo{}
 	m.navBrowser.selGenre = provider.GenreInfo{}
@@ -966,6 +983,20 @@ func (m Model) selectedTrackArtistBrowserTarget() (selectedTrackArtistTarget, bo
 		}
 	}
 	return selectedTrackArtistTarget{}, false
+}
+
+// openProviderShowInNavBrowser fetches a show's episodes into the nav browser
+// instead of replacing the main playlist from the provider pane.
+func (m *Model) openProviderShowInNavBrowser(loader provider.AlbumTrackLoader, id, name string) tea.Cmd {
+	m.openNavBrowserWith(m.provider)
+	m.navBrowser.mode = navBrowseModeByArtistAlbum
+	m.navBrowser.screen = navBrowseScreenAlbums
+	m.navBrowser.selAlbum = provider.AlbumInfo{ID: id, Name: name}
+	m.navBrowser.directTrackJump = true
+	m.navBrowser.openInPlaylist = false
+	m.navBrowser.loading = true
+	m.navClearSearch()
+	return fetchNavAlbumTracksCmd(loader, id, m.nextNavRequest())
 }
 
 // openSelectedTrackArtistBrowser jumps from the highlighted track to its

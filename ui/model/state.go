@@ -413,6 +413,7 @@ type navBrowserState struct {
 	fromProvList     bool
 	openInPlaylist   bool
 	showAlbumHeaders bool
+	selected         map[string]bool
 }
 
 // requestState tracks the latest request in each independently asynchronous UI
