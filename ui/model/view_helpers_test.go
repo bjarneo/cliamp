@@ -519,6 +519,7 @@ func TestProviderKeyForShortcut(t *testing.T) {
 		"K": "bandcamp",
 		"I": "ibroadcast",
 		"L": "local",
+		"I": "cliamp",
 		"R": "radio",
 		"O": "podcast",
 		"o": "",

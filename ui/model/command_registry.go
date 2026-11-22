@@ -511,7 +511,7 @@ var commandRegistry = []commandSpec{
 			commandModeShuffle | commandModeRepeat | commandModeSpeed | commandModeProvider,
 		Keys:     []string{"o"},
 		KeyLabel: "o",
-		Label:    "Open file browser",
+		Label:    "Local files",
 		Keymap:   true,
 	},
 	{
@@ -700,16 +700,16 @@ var commandRegistry = []commandSpec{
 	},
 	{
 		Mode:     commandModeMain,
-		Keys:     []string{"R"},
-		KeyLabel: "R",
-		Label:    "Open radio provider",
+		Keys:     []string{"I"},
+		KeyLabel: "I",
+		Label:    "Open Cliamp Radios provider",
 		Keymap:   true,
 	},
 	{
 		Mode:     commandModeMain,
-		Keys:     []string{"I"},
-		KeyLabel: "I",
-		Label:    "Open Cliamp Radios provider",
+		Keys:     []string{"R"},
+		KeyLabel: "R",
+		Label:    "Open radio provider",
 		Keymap:   true,
 	},
 	{
