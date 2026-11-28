@@ -131,7 +131,13 @@ func TestCopyToTemp(t *testing.T) {
 				}
 			}
 			if tt.badTmp {
-				t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "does-not-exist"))
+				missing := filepath.Join(t.TempDir(), "does-not-exist")
+				t.Setenv("TMPDIR", missing)
+				if runtime.GOOS == "windows" {
+					// os.TempDir reads TMP and TEMP on Windows, not TMPDIR.
+					t.Setenv("TMP", missing)
+					t.Setenv("TEMP", missing)
+				}
 			}
 
 			dst, err := copyToTemp(src)

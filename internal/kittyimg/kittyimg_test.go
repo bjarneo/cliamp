@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -15,7 +16,14 @@ func TestLoadPercentEncodedAndLocalhostFileURL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	u := &url.URL{Scheme: "file", Path: filepath.ToSlash(imgPath)}
+	// A Windows drive path needs the slash before the drive (file:///D:/...).
+	// Without it url.URL parses "D:" as the host and the load is rejected.
+	urlPath := filepath.ToSlash(imgPath)
+	if !strings.HasPrefix(urlPath, "/") {
+		urlPath = "/" + urlPath
+	}
+
+	u := &url.URL{Scheme: "file", Path: urlPath}
 	got, err := load(u.String())
 	if err != nil {
 		t.Fatalf("load(%q) error = %v", u.String(), err)
@@ -24,7 +32,7 @@ func TestLoadPercentEncodedAndLocalhostFileURL(t *testing.T) {
 		t.Fatalf("load(%q) = %q, want %q", u.String(), got, want)
 	}
 
-	localhostURL := &url.URL{Scheme: "file", Host: "localhost", Path: filepath.ToSlash(imgPath)}
+	localhostURL := &url.URL{Scheme: "file", Host: "localhost", Path: urlPath}
 	got, err = load(localhostURL.String())
 	if err != nil {
 		t.Fatalf("load(%q) error = %v", localhostURL.String(), err)
