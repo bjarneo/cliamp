@@ -204,7 +204,7 @@ func RemoteContext(ctx context.Context, urls []string) ([]playlist.Track, error)
 				tracks = append(tracks, t...)
 			} else if hasListParam(u) {
 				t, err := resolveYTDL(ctx, target, YTDLRadioInitialItems)
-				if err != nil {
+				if err != nil && ctx.Err() == nil && hasVideoParam(u) {
 					target = stripPlaylistParam(u)
 					t, err = resolveYTDL(ctx, target, 0)
 				}
@@ -313,6 +313,15 @@ func hasListParam(rawURL string) bool {
 		return false
 	}
 	return u.Query().Get("list") != ""
+}
+
+// hasVideoParam reports whether the URL contains a non-empty v= query parameter.
+func hasVideoParam(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	return u.Query().Get("v") != ""
 }
 
 // sniffFeedURLs probes unclassified URL arguments concurrently when multiple
@@ -623,6 +632,9 @@ func resolveM3U(ctx context.Context, m3uURL string) ([]playlist.Track, error) {
 	if err != nil {
 		return nil, err
 	}
+	for i := range entries {
+		entries[i].Path = resolveAgainstURL(responseBaseURL(resp, m3uURL), entries[i].Path)
+	}
 	return remoteM3UEntriesToTracks(filterRemoteM3UEntries(entries)), nil
 }
 
@@ -653,7 +665,47 @@ func resolvePLS(ctx context.Context, plsURL string) ([]playlist.Track, error) {
 	if err != nil {
 		return nil, err
 	}
+	for i := range entries {
+		entries[i].File = resolveAgainstURL(responseBaseURL(resp, plsURL), entries[i].File)
+	}
 	return remotePLSEntriesToTracks(filterRemotePLSEntries(entries)), nil
+}
+
+// responseBaseURL returns the final URL that produced resp, following any
+// redirects, and falls back to requested when the response carries no request.
+func responseBaseURL(resp *http.Response, requested string) string {
+	if resp != nil && resp.Request != nil && resp.Request.URL != nil {
+		return resp.Request.URL.String()
+	}
+	return requested
+}
+
+// resolveAgainstURL resolves a relative entry of a remote playlist against the
+// playlist URL, as players do for a playlist served next to its files, so
+// "song.mp3" becomes a stream instead of a local path. Entries with a scheme
+// and absolute local paths are returned as they are.
+func resolveAgainstURL(playlistURL, entry string) string {
+	if entry == "" || URIScheme(entry) != "" || isAbsLocalPath(entry) {
+		return entry
+	}
+	base, err := url.Parse(playlistURL)
+	if err != nil {
+		return entry
+	}
+	ref, err := url.Parse(entry)
+	if err != nil {
+		return entry
+	}
+	return base.ResolveReference(ref).String()
+}
+
+// isAbsLocalPath reports whether entry is an absolute path on any OS:
+// "/music/a.mp3", `\\server\a.mp3` or `C:\music\a.mp3`.
+func isAbsLocalPath(entry string) bool {
+	if strings.HasPrefix(entry, "/") || strings.HasPrefix(entry, `\`) {
+		return true
+	}
+	return len(entry) >= 2 && entry[1] == ':'
 }
 
 // hasHLSEndList reports whether an HLS body holds #EXT-X-ENDLIST. head is the
@@ -735,12 +787,20 @@ func resolveYouTube(ctx context.Context, pageURL string) ([]playlist.Track, erro
 		listID = u.Query().Get("list")
 	}
 	if isList && strings.HasPrefix(listID, "RD") {
-		if tracks, err := resolveYTDL(ctx, pageURL, YTDLRadioInitialItems); err == nil && len(tracks) > 0 {
+		tracks, err := resolveYTDL(ctx, pageURL, YTDLRadioInitialItems)
+		if err == nil && len(tracks) > 0 {
 			return tracks, nil
 		}
-	}
-
-	if isList {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("youtube resolve: %w", ctx.Err())
+		}
+		if !hasVideoParam(pageURL) {
+			if err != nil {
+				return nil, fmt.Errorf("youtube resolve: %w", err)
+			}
+			return nil, fmt.Errorf("youtube resolve: no tracks found")
+		}
+	} else if isList {
 		pl, err := client.GetPlaylistContext(ctx, pageURL)
 		if err == nil && len(pl.Videos) > 0 {
 			tracks := make([]playlist.Track, 0, len(pl.Videos))
@@ -755,10 +815,16 @@ func resolveYouTube(ctx context.Context, pageURL string) ([]playlist.Track, erro
 			}
 			return tracks, nil
 		}
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("youtube resolve: %w", ctx.Err())
+		}
 		// Native library failed (e.g. YouTube Radio/Mix playlists are dynamic
 		// and unsupported). Fall back to yt-dlp which handles them.
 		if tracks, err := resolveYTDL(ctx, pageURL, 0); err == nil && len(tracks) > 0 {
 			return tracks, nil
+		}
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("youtube resolve: %w", ctx.Err())
 		}
 	}
 
