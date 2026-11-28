@@ -148,6 +148,16 @@ type PluginFile struct {
 // name/init.lua both exist, name.lua is the plugin, because trust keys by
 // name and `cliamp plugins trust` and `remove` pick name.lua first.
 func Discover(dir string) ([]PluginFile, error) {
+	// A regular file at dir must fail instead of reading as an empty plugin
+	// directory. Windows can report a non-directory as end-of-directory, so
+	// check the type explicitly rather than relying on ReadDir alone.
+	info, err := os.Stat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("luaplugin: %s is not a directory", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
