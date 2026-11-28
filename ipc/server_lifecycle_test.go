@@ -152,6 +152,38 @@ func TestOldServerClosePreservesForeignPIDFile(t *testing.T) {
 	}
 }
 
+// removeOwnedSocket must not unlink a live replacement even when its inode
+// matches the one captured before shutdown. That is what a filesystem that
+// recycles inode numbers reports after the old socket is removed.
+func TestRemoveOwnedSocketLeavesLiveReplacement(t *testing.T) {
+	sock := filepath.Join(shortTempDir(t), "cliamp.sock")
+	server, err := NewServer(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+
+	socketInfo, err := os.Lstat(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pidInfo, err := os.Lstat(sock + ".pid")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Passing the live server's own identity stands in for the old server's
+	// captured identity after the inode number was recycled.
+	removeOwnedSocket(sock, socketInfo, pidInfo)
+
+	if listening, err := Listening(sock); err != nil || !listening {
+		t.Fatalf("removeOwnedSocket displaced a live server: listening=%v, err=%v", listening, err)
+	}
+	if _, err := os.Stat(sock + ".pid"); err != nil {
+		t.Fatalf("removeOwnedSocket removed the live PID file: %v", err)
+	}
+}
+
 // leaveStaleSocket leaves a socket inode at sock with no listener behind, the
 // way a killed daemon does.
 func leaveStaleSocket(t *testing.T, sock string) {
