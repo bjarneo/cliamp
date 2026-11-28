@@ -157,8 +157,8 @@ On macOS, cliamp publishes now-playing information to the system MPNowPlayingInf
 - Hardware media keys (play/pause, next, previous)
 - Bluetooth headphone buttons
 
-Local files with embedded cover art and providers that expose artwork publish it
-to Control Centre and Lock Screen media controls. cliamp caches local-file art by content in
+Local files with embedded cover art and providers that serve artwork over HTTPS
+publish it to Control Centre and Lock Screen media controls. cliamp caches local-file art by content in
 `~/.local/share/cliamp/album-art/`. It removes cached art as needed to keep the
 cache near 100 MB.
 
