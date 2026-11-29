@@ -26,14 +26,19 @@ import (
 // current end of file until the downloader appends more data or finishes, so
 // the audio decoder can start before the whole document is on disk.
 type streamSource struct {
-	mu   sync.Mutex
-	cond *sync.Cond
-	file *os.File
-	size int64
-	pos  int64
-	done bool
-	err  error
+	mu          sync.Mutex
+	cond        *sync.Cond
+	file        *os.File
+	size        int64
+	pos         int64
+	done        bool
+	err         error
+	interrupted bool
+	closed      bool
 }
+
+// errStreamInterrupted is the error of a Read after interrupt.
+var errStreamInterrupted = errors.New("telegram: stream interrupted")
 
 func newStreamSource(file *os.File) *streamSource {
 	source := &streamSource{file: file}
@@ -45,8 +50,12 @@ func newStreamSource(file *os.File) *streamSource {
 // the data written so far and the download has not finished.
 func (s *streamSource) Read(p []byte) (int, error) {
 	s.mu.Lock()
-	for s.pos >= s.size && !s.done && s.err == nil {
+	for s.pos >= s.size && !s.done && s.err == nil && !s.interrupted {
 		s.cond.Wait()
+	}
+	if s.interrupted {
+		s.mu.Unlock()
+		return 0, errStreamInterrupted
 	}
 	if s.err != nil {
 		err := s.err
@@ -88,8 +97,44 @@ func (s *streamSource) Seek(offset int64, whence int) (int64, error) {
 	return next, nil
 }
 
-// Close implements io.Closer.
-func (s *streamSource) Close() error { return s.file.Close() }
+// Close implements io.Closer. It interrupts blocked readers before closing the
+// underlying file under s.mu so Close never races with ReadAt.
+func (s *streamSource) Close() error {
+	s.mu.Lock()
+	s.interrupted = true
+	s.cond.Broadcast()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closed = true
+	err := s.file.Close()
+	s.mu.Unlock()
+	return err
+}
+
+// interrupt makes a Read that waits for the download, and every later Read,
+// fail at once. The download goes on, so the file still reaches the cache.
+func (s *streamSource) interrupt() {
+	s.mu.Lock()
+	s.interrupted = true
+	s.cond.Broadcast()
+	s.mu.Unlock()
+}
+
+// interruptibleStreamer is a native decoder that reads a streamSource. Its
+// Stream waits for the download while the player holds the speaker lock.
+// Interrupt ends that wait, so Stop and a track change do not block on a
+// stalled download.
+type interruptibleStreamer struct {
+	beep.StreamSeekCloser
+	source *streamSource
+}
+
+var _ player.Interrupter = interruptibleStreamer{}
+
+// Interrupt implements player.Interrupter.
+func (s interruptibleStreamer) Interrupt() { s.source.interrupt() }
 
 // streamWriter writes the download at an explicit offset and wakes the reader.
 // It owns a dedicated write descriptor so closing the playback stream (when the
@@ -116,10 +161,29 @@ func (w streamWriter) finish(err error) {
 	w.source.mu.Unlock()
 }
 
+// openPartialReader opens a newly created part file for reading.
+var openPartialReader = os.Open
+
+func openPartialPair(dir string, msgID int) (writerFile, readerFile *os.File, partialPath string, err error) {
+	writerFile, err = os.CreateTemp(dir, fmt.Sprintf("%d-*.part", msgID))
+	if err != nil {
+		return nil, nil, "", err
+	}
+	partialPath = writerFile.Name()
+	readerFile, err = openPartialReader(partialPath)
+	if err != nil {
+		_ = writerFile.Close()
+		_ = os.Remove(partialPath)
+		return nil, nil, "", err
+	}
+	return writerFile, readerFile, partialPath, nil
+}
+
 // openStream returns a decoder that starts as soon as cfg.BufferMB of the
 // document are on disk. The rest keeps downloading in the background.
 func (p *Provider) openStream(chat string, msgID int) (beep.StreamSeekCloser, beep.Format, time.Duration, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	p.ensureStarted()
+	ctx, cancel := context.WithTimeout(p.baseContext(), 30*time.Minute)
 	defer cancel()
 
 	doc, err := p.fetchDocument(ctx, chat, msgID)
@@ -128,7 +192,7 @@ func (p *Provider) openStream(chat string, msgID int) (beep.StreamSeekCloser, be
 	}
 	extension := extensionFor(doc)
 	dir := filepath.Join(p.cacheDir, safeChat(chat))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, beep.Format{}, 0, err
 	}
 	finalPath := filepath.Join(dir, fmt.Sprintf("%d%s", msgID, extension))
@@ -153,14 +217,8 @@ func (p *Provider) openStream(chat string, msgID int) (beep.StreamSeekCloser, be
 	// One part file per open: a second open of the same track (a preload
 	// overlapping a manual play, or skipping back to it) must not truncate a
 	// download that is still writing.
-	writerFile, err := os.CreateTemp(dir, fmt.Sprintf("%d-*.part", msgID))
+	writerFile, readerFile, partialPath, err := openPartialPair(dir, msgID)
 	if err != nil {
-		return nil, beep.Format{}, 0, err
-	}
-	partialPath := writerFile.Name()
-	readerFile, err := os.Open(partialPath)
-	if err != nil {
-		writerFile.Close()
 		return nil, beep.Format{}, 0, err
 	}
 	source := newStreamSource(readerFile)
@@ -182,6 +240,10 @@ func (p *Provider) openStream(chat string, msgID int) (beep.StreamSeekCloser, be
 	if err != nil {
 		readerFile.Close()
 		return nil, beep.Format{}, 0, err
+	}
+	if !ffExt(extension) {
+		// The ffmpeg pipe has its own interrupt in the player.
+		streamer = interruptibleStreamer{StreamSeekCloser: streamer, source: source}
 	}
 	return streamer, format, time.Duration(docDuration(doc)) * time.Second, nil
 }
@@ -210,7 +272,7 @@ func (s *streamSource) waitFor(size int64, timeout time.Duration) error {
 // the transfer completes. It owns its context: the caller returns as soon as
 // the buffer is ready and the download must outlive it.
 func (p *Provider) downloadStream(chat string, msgID int, doc *tg.Document, source *streamSource, writerFile *os.File, partialPath, finalPath string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	ctx, cancel := context.WithTimeout(p.baseContext(), 30*time.Minute)
 	defer cancel()
 	defer writerFile.Close()
 	writer := streamWriter{source: source, file: writerFile}
@@ -226,7 +288,9 @@ func (p *Provider) downloadStream(chat string, msgID int, doc *tg.Document, sour
 	// reading the partial file keeps working.
 	if err := os.Rename(partialPath, finalPath); err != nil {
 		os.Remove(partialPath)
+		return
 	}
+	pruneDiskCache(p.cacheDir, finalPath, maxDiskCacheBytes)
 }
 
 func (p *Provider) fetchDocument(ctx context.Context, chat string, msgID int) (*tg.Document, error) {

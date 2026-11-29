@@ -51,14 +51,6 @@ environment.systemPackages = [
 ];
 ```
 
-**Go**
-
-```sh
-go install github.com/bjarneo/cliamp@latest
-```
-
-Install ALSA development headers before you build on Linux. See [Building from source](#building-from-source).
-
 **Pre-built binaries**
 
 Download from [GitHub Releases](https://github.com/bjarneo/cliamp/releases/latest).
@@ -163,7 +155,7 @@ To host a radio station, use [cliamp-server](https://github.com/bjarneo/cliamp-s
 
 **Prerequisites:**
 
-- [Go](https://go.dev/dl/) 1.26.10 or later
+- [Go](https://go.dev/dl/) 1.26.11 or later
 - ALSA development headers (Linux only, required by the audio backend)
 
 **Linux (Debian/Ubuntu):**
