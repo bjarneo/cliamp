@@ -976,7 +976,7 @@ func runYTDLTracks(ctx context.Context, args []string, pageURL string, allowPart
 	if err := cmd.Start(); err != nil {
 		return nil, 0, fmt.Errorf("yt-dlp: %w", err)
 	}
-	tracks, entries, parseErr := parseYTDLTracks(stdout)
+	tracks, entries, enrich, parseErr := parseYTDLTracks(stdout)
 	_, _ = io.Copy(io.Discard, stdout)
 	if err := cmd.Wait(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -990,6 +990,9 @@ func runYTDLTracks(ctx context.Context, args []string, pageURL string, allowPart
 			return nil, 0, fmt.Errorf("yt-dlp: %s", msg)
 		}
 		return nil, 0, fmt.Errorf("yt-dlp: %w", err)
+	}
+	if parseErr == nil {
+		enrichSoundCloudTracks(ctx, tracks, enrich)
 	}
 	return tracks, entries, parseErr
 }
@@ -1019,8 +1022,12 @@ func resolveYTDL(ctx context.Context, pageURL string, maxItems int) ([]playlist.
 	return ResolveYTDLBatchContext(ctx, pageURL, 0, maxItems, "")
 }
 
-func parseYTDLTracks(r io.Reader) ([]playlist.Track, int, error) {
+// parseYTDLTracks parses yt-dlp --flat-playlist JSON lines. The returned map
+// holds the SoundCloud api-v2 URL for each track whose playable Path is a
+// permalink, so enrichSoundCloudTracks can hydrate it without changing Path.
+func parseYTDLTracks(r io.Reader) ([]playlist.Track, int, map[int]string, error) {
 	var tracks []playlist.Track
+	var enrichURLs map[int]string
 	entries := 0
 	scanner := bufio.NewScanner(r)
 	// yt-dlp JSON can exceed bufio.Scanner's default 64KB token limit
@@ -1036,12 +1043,22 @@ func parseYTDLTracks(r io.Reader) ([]playlist.Track, int, error) {
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			continue
 		}
+		// SoundCloud's flat-playlist entries can expose the track only as an
+		// api-v2 URL, while webpage_url is the playable permalink. Keep the
+		// permalink as Path so playback still works when enrichment fails, and
+		// remember the API URL to hydrate the metadata.
 		trackURL := e.WebpageURL
 		if trackURL == "" {
 			trackURL = e.URL
 		}
 		if trackURL == "" || !isHTTPURL(trackURL) {
 			continue
+		}
+		if scTrackIDRe.MatchString(e.URL) {
+			if enrichURLs == nil {
+				enrichURLs = make(map[int]string)
+			}
+			enrichURLs[len(tracks)] = e.URL
 		}
 		title := e.Title
 		if title == "" {
@@ -1063,7 +1080,7 @@ func parseYTDLTracks(r io.Reader) ([]playlist.Track, int, error) {
 			DurationSecs: int(e.Duration),
 		})
 	}
-	return tracks, entries, scanner.Err()
+	return tracks, entries, enrichURLs, scanner.Err()
 }
 
 // DownloadYTDLContext downloads a single track via yt-dlp to saveDir and
