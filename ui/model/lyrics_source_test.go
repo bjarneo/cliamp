@@ -234,3 +234,31 @@ func TestIPCLyricsOfUntaggedLocalFile(t *testing.T) {
 		})
 	}
 }
+
+// A remote song without an artist, such as an M3U entry, names the artist in
+// its title. Live streams and local files keep their title as it is.
+func TestLyricsArtistTitleSplitsARemoteSongTitle(t *testing.T) {
+	for _, tt := range []struct {
+		name                  string
+		track                 playlist.Track
+		wantArtist, wantTitle string
+	}{
+		{"remote song", playlist.Track{Path: "https://example.com/awake.mp3", Title: "Tycho - Awake", Stream: true}, "Tycho", "Awake"},
+		{"remote song with an artist", playlist.Track{Path: "https://example.com/awake.mp3", Title: "Tycho - Awake", Artist: "Uploader", Stream: true}, "Uploader", "Tycho - Awake"},
+		{"live stream", playlist.Track{Path: "https://radio.example/stream", Title: "Radio X - Main Mix", Stream: true, Realtime: true}, "", "Radio X - Main Mix"},
+		{"local file", playlist.Track{Path: "/music/01 - Intro.mp3", Title: "01 - Intro"}, "", "01 - Intro"},
+		{"remote title without the separator", playlist.Track{Path: "https://example.com/awake.mp3", Title: "Awake", Stream: true}, "", "Awake"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pl := playlist.New()
+			pl.Add(tt.track)
+			pl.SetIndex(0)
+			m := Model{player: &playbackFakeEngine{playing: true}, playlist: pl}
+
+			artist, title := m.lyricsArtistTitle()
+			if artist != tt.wantArtist || title != tt.wantTitle {
+				t.Fatalf("lyricsArtistTitle() = (%q, %q), want (%q, %q)", artist, title, tt.wantArtist, tt.wantTitle)
+			}
+		})
+	}
+}

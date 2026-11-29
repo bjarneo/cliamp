@@ -19,6 +19,8 @@ cliamp keeps timestamps in embedded LRC lyrics and in `.lrc` files. It shows pla
 
 cliamp updates lyrics when ICY metadata changes, for example when an internet radio station changes tracks.
 
+A remote song without an artist tag, such as an M3U playlist entry titled "Artist - Song", is looked up as that artist and song. Live streams keep their title as it is, since it usually names the station.
+
 ## YouTube and SoundCloud
 
 cliamp parses titles such as "Artist - Song (Official Video)" to build search queries.

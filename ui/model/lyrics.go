@@ -47,7 +47,8 @@ func lyricsLookups(track playlist.Track, sources []trackLyricsSource) []lyrics.S
 
 // lyricsArtistTitle resolves the best artist and title for a lyrics lookup.
 // For streams with ICY metadata ("Artist - Song"), it parses the stream title.
-// For regular tracks, it uses the track's metadata fields.
+// A remote song with no artist gets the same split of its own title. Other
+// tracks use their metadata fields.
 func (m *Model) lyricsArtistTitle() (artist, title string) {
 	track, idx := m.currentPlaybackTrack()
 	if idx < 0 {
@@ -56,6 +57,14 @@ func (m *Model) lyricsArtistTitle() (artist, title string) {
 	// For streams, prefer the live ICY stream title which updates per-song.
 	if m.streamTitle != "" && track.Stream {
 		if a, t, ok := splitStreamTitle(m.streamTitle); ok {
+			return a, t
+		}
+	}
+	// A remote song with no artist, such as an M3U entry titled
+	// "Artist - Song", names the artist in its title. Live streams are left
+	// out: their title is usually the station's name.
+	if track.Stream && !track.Realtime && track.Artist == "" {
+		if a, t, ok := splitStreamTitle(track.Title); ok {
 			return a, t
 		}
 	}
