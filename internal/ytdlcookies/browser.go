@@ -9,12 +9,12 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
 	"golang.org/x/net/publicsuffix"
 )
@@ -25,8 +25,8 @@ func ExportFromBrowser(ctx context.Context, browser string) ([]byte, error) {
 	if strings.TrimSpace(browser) == "" {
 		return nil, fmt.Errorf("browser cookie source is required")
 	}
-	if _, err := exec.LookPath("yt-dlp"); err != nil {
-		return nil, fmt.Errorf("yt-dlp not found. Install with: %s", ytdlp.InstallHint())
+	if _, err := ytdlbin.LookPath(); err != nil {
+		return nil, ytdlbin.NotFoundErrorWithAdvice(err, "install with: "+ytdlp.InstallHint())
 	}
 	dir, err := os.MkdirTemp("", "cliamp-browser-cookies-*")
 	if err != nil {
@@ -40,7 +40,7 @@ func ExportFromBrowser(ctx context.Context, browser string) ([]byte, error) {
 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "yt-dlp",
+	cmd := ytdlbin.CommandContext(ctx,
 		"--ignore-config", "--no-cache-dir", "--simulate",
 		"--cookies-from-browser", browser, "--cookies", path,
 		"--load-info-json", "-",

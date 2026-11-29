@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>cliamp — terminal music player</title>
-<meta name="description" content="A full music player that lives in your terminal. Play local files, podcasts, Spotify, Qobuz, Tidal, Bandcamp, YouTube Music, Plex, Jellyfin, Emby, Navidrome, Lyrion, Audiobookshelf, SoundCloud, Mixcloud, NetEase, Yandex Music, and about 58,000 radio stations, with a 10-band equalizer, visualizers, synced lyrics, and Lua plugins.">
+<meta name="description" content="A full music player that lives in your terminal. Play local files, podcasts, Spotify, Qobuz, Tidal, Bandcamp, YouTube Music, Telegram, Plex, Jellyfin, Emby, Navidrome, Lyrion, Audiobookshelf, SoundCloud, Mixcloud, NetEase, Yandex Music, and about 58,000 radio stations, with a 10-band equalizer, visualizers, synced lyrics, and Lua plugins.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg" id="favicon">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0b0c0d">
@@ -331,7 +331,7 @@ footer a{color:var(--fg-2)}
       <div class="eyebrow">~/audio/cliamp</div>
       <h1>cliamp</h1>
       <p class="tagline">A full <em>music player</em> that lives in your terminal. No browser tab required.</p>
-      <p class="lede">Playlists, a 10-band equalizer, 34 visualizers, synced lyrics, podcasts, remote control, and Lua plugins. Stream from <b>Spotify, Qobuz, Tidal, Bandcamp, YouTube Music, SoundCloud, Mixcloud, NetEase Cloud Music, Yandex Music, Plex, Jellyfin, Emby, Navidrome, Lyrion, Audiobookshelf</b> — plus podcast feeds and about 58,000 internet radio stations.</p>
+      <p class="lede">Playlists, a 10-band equalizer, 34 visualizers, synced lyrics, podcasts, remote control, and Lua plugins. Stream from <b>Spotify, Qobuz, Tidal, Bandcamp, YouTube Music, SoundCloud, Mixcloud, NetEase Cloud Music, Yandex Music, Telegram, Plex, Jellyfin, Emby, Navidrome, Lyrion, Audiobookshelf</b> — plus podcast feeds and about 58,000 internet radio stations.</p>
       <div class="btns">
         <a href="#install" class="btn go">$ install</a>
         <a href="https://github.com/bjarneo/cliamp" class="btn">view source</a>
@@ -404,10 +404,6 @@ footer a{color:var(--fg-2)}
         <span class="cc-head"><span>NIX</span><span data-copylabel>copy</span></span>
         <span class="cc-cmd">nix run github:bjarneo/cliamp</span>
       </button>
-      <button type="button" class="copy-card" data-copy="go install github.com/bjarneo/cliamp@latest">
-        <span class="cc-head"><span>GO</span><span data-copylabel>copy</span></span>
-        <span class="cc-cmd">go install github.com/bjarneo/cliamp@latest</span>
-      </button>
     </div>
     <p class="note">then just run <b>cliamp</b> — <b>cliamp setup</b> walks you through streaming services and media servers. Optional: <i>ffmpeg</i> for AAC, ALAC, Opus, WMA, and the audio streams of MP4 and WebM, <i>yt-dlp</i> for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili and NetEase. GNOME Keyring browser cookies also require Python <i>secretstorage</i> on Linux. Behind a proxy? cliamp reads <i>HTTP_PROXY</i>, <i>HTTPS_PROXY</i>, <i>ALL_PROXY</i> and <i>NO_PROXY</i>, and SOCKS5 proxies work (<a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#proxy">proxy docs</a>). Windows builds are in <a href="https://github.com/bjarneo/cliamp/releases/latest">Releases</a>. Windows source builds need CGO and MSYS2 MinGW64 even when Spotify is not configured; see the <a href="https://github.com/bjarneo/cliamp/blob/main/README.md#building-from-source">source-build instructions</a>.</p>
   </section>
@@ -435,11 +431,11 @@ footer a{color:var(--fg-2)}
       </div>
       <div class="feat">
         <div class="feat-k">VISUALIZERS</div>
-        <p>34 built-in modes rendered in the terminal from live FFT data: spectrum bars, scope, wave, matrix, flame, and a true-stereo LED peak meter. ClassicPeak uses smooth bars and floating peak caps, with sampling aligned to audible playback and adaptive redraws for smooth motion. ClassicLED redraws at 30 FPS during playback. Neighboring bands are averaged into each bar. YinYang koi chase each other across a wide strip, leaving on the right and coming back on the left; taller panels have them circle a lily pad whose lotus follows recent bass levels, including after silence or time in the strip. Ethereal brings Omarchy's cosmic wallpaper to life with Flame-style Braille pixels and an untouched background: bass swells drifting clouds, mids lift bright highlights, and treble brightens twinkling stars. Its colors follow the terminal palette by default and the selected cliamp theme, with no Omarchy installation required. <kbd>v</kbd> cycles, <kbd>V</kbd> goes full screen.</p>
+        <p>34 built-in modes rendered in the terminal from live FFT data: spectrum bars, scope, wave, matrix, flame, and a true-stereo LED peak meter. ClassicPeak uses smooth bars and floating peak caps, with sampling aligned to audible playback and adaptive redraws for smooth motion. ClassicLED updates its LED physics at 30 Hz during playback. Neighboring bands are averaged into each bar. YinYang koi chase each other across a wide strip, leaving on the right and coming back on the left; taller panels have them circle a lily pad whose lotus follows recent bass levels, including after silence or time in the strip. Ethereal brings Omarchy's cosmic wallpaper to life with Flame-style Braille pixels and an untouched background: bass swells drifting clouds, mids lift bright highlights, and treble brightens twinkling stars. Its colors follow the terminal palette by default and the selected cliamp theme, with no Omarchy installation required. <kbd>v</kbd> cycles, <kbd>V</kbd> goes full screen.</p>
       </div>
       <div class="feat">
         <div class="feat-k">SYNCED LYRICS</div>
-        <p>Embedded LRC first, then Spotify for signed-in Spotify tracks, with LRCLIB and NetEase fallback. Time-aligned lines scroll with song playback; fine-tune timing with <kbd>[</kbd>/<kbd>]</kbd> if a source is slightly off. Live radio refreshes on every ICY track change and uses manual scrolling, even with timestamped lyrics. Press <kbd>y</kbd>.</p>
+        <p>Embedded LRC or an <code>.lrc</code> file next to the track first, then Spotify for signed-in Spotify tracks, with LRCLIB and NetEase fallback. Time-aligned lines scroll with song playback; fine-tune timing with <kbd>[</kbd>/<kbd>]</kbd> if a source is slightly off. Live radio refreshes on every ICY track change and uses manual scrolling, even with timestamped lyrics. Press <kbd>y</kbd>.</p>
       </div>
       <div class="feat">
         <div class="feat-k">PLAYLISTS &amp; QUEUE</div>
@@ -448,7 +444,7 @@ footer a{color:var(--fg-2)}
       </div>
       <div class="feat">
         <div class="feat-k">REMOTE CONTROL</div>
-        <p>Newline-delimited JSON over a local Unix socket, with full state snapshots and push events for scripts, status bars, and GUIs. Media keys via MPRIS on Linux, Now Playing on macOS, and global hotkeys on Windows (registered with and without Win held, so keyboard remappers that reach media keys through a held Win layer still work). Run <b>--daemon</b> for headless playback with the same plugins, scrobbling, and history as the TUI.</p>
+        <p>Newline-delimited JSON over a local Unix socket, with full state snapshots and push events for scripts, status bars, and GUIs. Media keys via MPRIS on Linux, Now Playing on macOS, and global hotkeys on Windows (registered with and without Win held, so keyboard remappers that reach media keys through a held Win layer still work). MPRIS and Now Playing metadata includes available album artwork. Run <b>--daemon</b> for headless playback with the same plugins, scrobbling, and history as the TUI.</p>
       </div>
       <div class="feat">
         <div class="feat-k">THEMES</div>
@@ -461,6 +457,7 @@ footer a{color:var(--fg-2)}
       <div class="feat">
         <div class="feat-k">GAPLESS &amp; STREAMS</div>
         <p>Preloads the next track for seamless transitions. Plays URLs, HLS (.m3u8) and internet radio with jitter buffering and live ICY metadata, and <b>cliamp://</b> links from a browser or chat.</p>
+        <p>Select yt-dlp with <code>ytdlp_path</code> or <code>CLIAMP_YTDLP</code>. Fatal HTTP 403 errors get up to three attempts, even with <code>--color always</code>; warnings do not trigger retries. Status shows the fatal diagnostic without color escapes. Warnings and captured stderr go to <code>cliamp.log</code>, even at <code>log_level = "error"</code>; intentional teardown exits are debug-only. EOF diagnostics wait up to three seconds in the background without blocking controls. A yt-dlp failure does not wait for ffmpeg's exit. <a href="https://github.com/bjarneo/cliamp/blob/main/docs/yt-dlp.md">yt-dlp guide</a>.</p>
       </div>
     </div>
   </section>
@@ -569,7 +566,7 @@ p:<span class="k">on</span>(<span class="s">"track.change"</span>, <span class="
         </div>
         <div class="api-i">
           <div class="sig">cliamp.http · cliamp.fs · cliamp.store · cliamp.timer</div>
-          <div class="d">Talk to any API, write files for status bars, persist state and schedule work — inside a sandbox with declared permissions.</div>
+          <div class="d">Talk to any API, read, write, and resolve local file paths, persist state and schedule work — inside a sandbox with declared permissions.</div>
         </div>
         <div class="api-i">
           <div class="sig">cliamp.layout · cliamp.image · cliamp.vis</div>
@@ -581,7 +578,7 @@ p:<span class="k">on</span>(<span class="s">"track.change"</span>, <span class="
         </div>
         <div class="api-i">
           <div class="sig">type = "visualizer" → p:render(bands, frame, rows, cols)</div>
-          <div class="d">Draw your own visualizer from the smoothed spectrum bands. Optional <code>p:init</code> and <code>p:destroy</code> run when the mode is selected and left. <a href="https://github.com/bjarneo/cliamp/blob/main/docs/plugins.md">Plugin API reference ↗</a></div>
+          <div class="d">Draw your own visualizer from the smoothed spectrum bands of the sound that plays now. Optional <code>p:init</code> and <code>p:destroy</code> run when the mode is selected and left. <a href="https://github.com/bjarneo/cliamp/blob/main/docs/plugins.md">Plugin API reference ↗</a></div>
         </div>
       </div>
     </div>
@@ -685,14 +682,22 @@ var KEYS=[
 var COMMUNITY=[
   {name:"cliamp-lastfm",url:"https://github.com/tetsuo76/cliamp-lastfm",desc:"Last.fm scrobbling",author:"tetsuo76"},
   {name:"cliamp-plugin-led-burst",url:"https://github.com/AlexZeitler/cliamp-plugin-led-burst",desc:"Stereo LED matrix visualizer",author:"AlexZeitler"},
+  {name:"cliamp-plugin-block-burst",url:"https://github.com/AlexZeitler/cliamp-plugin-block-burst",desc:"Stereo LED block matrix visualizer",author:"AlexZeitler"},
+  {name:"cliamp-plugin-vu-meter",url:"https://github.com/AlexZeitler/cliamp-plugin-vu-meter",desc:"Analog multi VU meter style visualizer",author:"AlexZeitler"},
   {name:"cliamp-plugin-nightrider",url:"https://github.com/HANCORE-linux/cliamp-plugin-nightrider",desc:"Nightrider visualizer",author:"HANCORE-linux"},
   {name:"cliamp-plugin-tubeamp",url:"https://github.com/8bit64k/cliamp-plugin-tubeamp",desc:"Vacuum-tube amplifier visualizer",author:"8bit64k"},
   {name:"cliamp-plugin-nova",url:"https://github.com/8bit64k/cliamp-plugin-nova",desc:"Concentric-ring spectrum visualizer",author:"8bit64k"},
+  {name:"cliamp-plugin-mandelbrot",url:"https://github.com/mikkel-bergmann/cliamp-plugin-mandelbrot",desc:"Zooming psychedelic Mandelbrot set visualizer with braille rendering and bass reactivity",author:"mikkel-bergmann"},
   {name:"cliamp-plugin-gpodder-sync",url:"https://github.com/sollymay/cliamp-plugin-gpodder-sync",desc:"gpodder.net subscription, progress, and download sync",author:"sollymay"},
   {name:"cliamp-plugin-discord-rpc",url:"https://github.com/fazaimron27/cliamp-plugin-discord-rpc",desc:"Discord Rich Presence",author:"fazaimron27"},
   {name:"herdr-cliamp",url:"https://github.com/coryshaw1/herdr-cliamp",desc:"Floating cliamp for the herdr multiplexer, with now-playing and transport key bindings",author:"coryshaw1"},
+  {name:"cliamp-plugin-autoplay",url:"https://github.com/gaurabxkc/cliamp-plugin-autoplay",desc:"Endless similar-track playback: Last.fm similarity, played from Spotify",author:"gaurabxkc"},
+  {name:"cliamp-plugin-pomodoro",url:"https://github.com/gaurabxkc/cliamp-plugin-pomodoro",desc:"Focus timer that pauses playback during breaks, with a countdown clock visualizer",author:"gaurabxkc"},
+  {name:"cliamp-plugin-save-song",url:"https://github.com/dorobica/cliamp-plugin-save-song",desc:"One key saves the playing song, including live radio titles, to a dated list you can search and replay",author:"dorobica"},
   {name:"cliamp-plugin-mac-notify",url:"https://github.com/dbarrerap/cliamp-plugin-mac-notify",desc:"macOS Now Playing notifications with local cover art and YouTube thumbnails",author:"dbarrerap"},
-  {name:"cliamp-plugin-hanami",url:"https://github.com/niteover/cliamp-plugin-hanami",desc:"Pixel cherry blossom visualizer: petals pile up in drifts and jump on the beat",author:"niteover"}
+  {name:"cliamp-plugin-hanami",url:"https://github.com/niteover/cliamp-plugin-hanami",desc:"Pixel cherry blossom visualizer: petals pile up in drifts and jump on the beat",author:"niteover"},
+  {name:"cliamp-plugin-wormhole",url:"https://github.com/konstantindenerz/cliamp-plugin-wormhole",desc:"Wireframe tunnel visualizer in Braille dots that reacts to kick, snare and hi-hat",author:"konstantindenerz"},
+  {name:"cliamp-plugin-hack-the-gibson",url:"https://github.com/konstantindenerz/cliamp-plugin-hack-the-gibson",desc:"Flight through a city of glass towers in Braille dots that pulses on the beat",author:"konstantindenerz"}
 ];
 
 /* ISO 3166-1 alpha-2 → numeric, for the countries in world-atlas 110m. */
