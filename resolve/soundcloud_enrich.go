@@ -137,8 +137,10 @@ type scTrackInfo struct {
 }
 
 // enrichSoundCloudTracks hydrates track metadata for SoundCloud entries whose
-// info was omitted in yt-dlp flat-playlist mode (represented as api-v2 track IDs).
-func enrichSoundCloudTracks(ctx context.Context, tracks []playlist.Track) {
+// info was omitted in yt-dlp flat-playlist mode. enrichURLs maps a track index
+// to the api-v2 URL when Path is already the playable permalink; without it,
+// the API URL is read from Path.
+func enrichSoundCloudTracks(ctx context.Context, tracks []playlist.Track, enrichURLs map[int]string) {
 	type pendingTrack struct {
 		trackIdx int
 		trackID  string
@@ -146,7 +148,11 @@ func enrichSoundCloudTracks(ctx context.Context, tracks []playlist.Track) {
 	var pending []pendingTrack
 
 	for i, t := range tracks {
-		if m := scTrackIDRe.FindStringSubmatch(t.Path); len(m) > 1 {
+		apiURL := enrichURLs[i]
+		if apiURL == "" {
+			apiURL = t.Path
+		}
+		if m := scTrackIDRe.FindStringSubmatch(apiURL); len(m) > 1 {
 			pending = append(pending, pendingTrack{trackIdx: i, trackID: m[1]})
 		}
 	}
@@ -173,11 +179,15 @@ func enrichSoundCloudTracks(ctx context.Context, tracks []playlist.Track) {
 			end = len(pending)
 		}
 		chunk := pending[i:end]
-		ids := make([]string, len(chunk))
-		idToPending := make(map[string]int, len(chunk))
-		for j, p := range chunk {
-			ids[j] = p.trackID
-			idToPending[p.trackID] = p.trackIdx
+		// A playlist can repeat a track, so keep every index for an ID while
+		// sending each distinct ID once.
+		ids := make([]string, 0, len(chunk))
+		idToPending := make(map[string][]int, len(chunk))
+		for _, p := range chunk {
+			if _, seen := idToPending[p.trackID]; !seen {
+				ids = append(ids, p.trackID)
+			}
+			idToPending[p.trackID] = append(idToPending[p.trackID], p.trackIdx)
 		}
 
 		var list []scTrackInfo
@@ -220,7 +230,10 @@ func enrichSoundCloudTracks(ctx context.Context, tracks []playlist.Track) {
 
 		for _, item := range list {
 			strID := fmt.Sprintf("%d", item.ID)
-			if idx, ok := idToPending[strID]; ok && idx >= 0 && idx < len(tracks) {
+			for _, idx := range idToPending[strID] {
+				if idx < 0 || idx >= len(tracks) {
+					continue
+				}
 				if item.Title != "" {
 					tracks[idx].Title = item.Title
 				}

@@ -16,9 +16,15 @@ import (
 // the browse view. Playlist IDs are prefixed so they can be told apart from
 // album ratingKeys (both live in the same server-side metadata key space).
 const (
-	prefixPlaylist   = "pl:"
-	sectionAlbums    = "Albums"
-	sectionPlaylists = "Playlists"
+	// TrackURIPrefix starts the token-free path that queues, history,
+	// favorites, playlists, resume state and IPC keep for a Plex track. The
+	// path is plex:track:<serverID>:<ratingKey>; the server ID keeps a saved
+	// path from resolving against a different server.
+	TrackURIPrefix       = "plex:track:"
+	prefixPlaylist       = "pl:"
+	sectionAlbums        = "Albums"
+	sectionPlaylists     = "Playlists"
+	maxTrackCacheEntries = 1000
 )
 
 // Compile-time interface checks.
@@ -37,6 +43,7 @@ type Provider struct {
 	mu            sync.Mutex
 	playlistCache []playlist.PlaylistInfo
 	trackCache    map[string][]playlist.Track
+	partKeys      map[string]string // ratingKey to stream part
 }
 
 // newProvider returns a Provider backed by the given Client.
@@ -124,16 +131,18 @@ func (p *Provider) Refresh() {
 	p.mu.Lock()
 	p.playlistCache = nil
 	p.trackCache = nil
+	p.partKeys = nil
 	p.mu.Unlock()
 }
 
 // Tracks returns the tracks for the playlist or album identified by
 // playlistID. Playlist IDs (prefixed "pl:") load via the server playlists
 // endpoint; album IDs load via the album children endpoint. Each track's Path
-// is a complete authenticated HTTP URL ready for the player. Tracks with no
-// streamable part (missing Media/Part data) are silently skipped. Album tracks
-// are cached per album ID; playlist tracks are intentionally not cached so
-// smart playlists always reflect their current server contents.
+// is a token-free plex:track:<serverID>:<ratingKey> URI that ResolveSource
+// turns into a stream URL at play time. Tracks with no streamable part (missing Media/Part
+// data) are silently skipped. Album tracks are cached per album ID; playlist
+// tracks are intentionally not cached so smart playlists always reflect their
+// current server contents.
 func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 	isPlaylist := strings.HasPrefix(playlistID, prefixPlaylist)
 
@@ -159,12 +168,18 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 		return nil, err
 	}
 
-	tracks := p.convertTracks(plexTracks, 0)
+	serverID, err := p.client.MachineIdentifier()
+	if err != nil {
+		return nil, err
+	}
+	tracks := p.convertTracks(plexTracks, serverID, 0)
 
 	if !isPlaylist {
 		p.mu.Lock()
 		if p.trackCache == nil {
 			p.trackCache = make(map[string][]playlist.Track)
+		} else if _, exists := p.trackCache[playlistID]; !exists && len(p.trackCache) >= maxTrackCacheEntries {
+			clear(p.trackCache)
 		}
 		p.trackCache[playlistID] = tracks
 		p.mu.Unlock()
@@ -175,24 +190,36 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 
 // SearchTracks searches the Plex music library for tracks matching query.
 // Implements provider.Searcher.
-func (p *Provider) SearchTracks(_ context.Context, query string, limit int) ([]playlist.Track, error) {
-	plexTracks, err := p.client.Search(query)
+func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([]playlist.Track, error) {
+	plexTracks, err := p.client.SearchContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
-	return p.convertTracks(plexTracks, limit), nil
+	serverID, err := p.client.MachineIdentifier()
+	if err != nil {
+		return nil, err
+	}
+	return p.convertTracks(plexTracks, serverID, limit), nil
 }
 
 // convertTracks converts Plex tracks to playlist tracks, skipping entries
-// without a streamable part. If limit > 0, at most limit tracks are returned.
-func (p *Provider) convertTracks(plexTracks []Track, limit int) []playlist.Track {
+// without a valid ratingKey or a streamable part. If limit > 0, at most limit
+// tracks are returned. Each Path is a token-free plex:track:<serverID>:<ratingKey>
+// URI; ResolveSource adds the token when playback starts.
+func (p *Provider) convertTracks(plexTracks []Track, serverID string, limit int) []playlist.Track {
 	tracks := make([]playlist.Track, 0, len(plexTracks))
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	for _, t := range plexTracks {
-		if t.PartKey == "" {
+		if !validPlexID(t.RatingKey) || t.PartKey == "" {
 			continue
 		}
+		if p.partKeys == nil {
+			p.partKeys = make(map[string]string)
+		}
+		p.partKeys[t.RatingKey] = t.PartKey
 		tracks = append(tracks, playlist.Track{
-			Path:         p.client.StreamURL(t.PartKey),
+			Path:         TrackURIPrefix + serverID + ":" + t.RatingKey,
 			Title:        t.Title,
 			Artist:       t.ArtistName,
 			Album:        t.AlbumName,
@@ -206,6 +233,63 @@ func (p *Provider) convertTracks(plexTracks []Track, limit int) []playlist.Track
 		}
 	}
 	return tracks
+}
+
+// ResolveSource turns a plex:track:<serverID>:<ratingKey> URI into an
+// authenticated stream URL when playback starts. A path saved from another
+// server is refused, and after a restart the part is read from the track's
+// metadata once.
+func (p *Provider) ResolveSource(uri string) (string, error) {
+	rest, ok := strings.CutPrefix(uri, TrackURIPrefix)
+	if !ok {
+		return "", fmt.Errorf("plex: invalid track uri %q", uri)
+	}
+	serverID, id, ok := strings.Cut(rest, ":")
+	if !ok || !validPlexID(serverID) || !validPlexID(id) {
+		return "", fmt.Errorf("plex: invalid track uri %q", uri)
+	}
+	current, err := p.client.MachineIdentifier()
+	if err != nil {
+		return "", fmt.Errorf("plex: resolve server id: %w", err)
+	}
+	if serverID != current {
+		return "", fmt.Errorf("plex: track %s belongs to server %s, not %s", id, serverID, current)
+	}
+	p.mu.Lock()
+	partKey := p.partKeys[id]
+	p.mu.Unlock()
+	if partKey == "" {
+		track, err := p.client.Track(id)
+		if err != nil {
+			return "", fmt.Errorf("plex: resolve track %s: %w", id, err)
+		}
+		if track.PartKey == "" {
+			return "", fmt.Errorf("plex: track %s has no streamable part", id)
+		}
+		partKey = track.PartKey
+		p.mu.Lock()
+		if p.partKeys == nil {
+			p.partKeys = make(map[string]string)
+		}
+		p.partKeys[id] = partKey
+		p.mu.Unlock()
+	}
+	return p.client.StreamURL(partKey), nil
+}
+
+// validPlexID reports whether id is safe to put in a token-free track path.
+// Plex ratingKeys and machine identifiers use letters, digits, '-' and '_'.
+func validPlexID(id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, r := range id {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') &&
+			(r < '0' || r > '9') && r != '-' && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // AlbumTracks returns the tracks for the given album (ratingKey).

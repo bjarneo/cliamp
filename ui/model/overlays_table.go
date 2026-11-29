@@ -109,6 +109,7 @@ func init() {
 				switch m.searchOverlay.screen {
 				case searchOverlayInput:
 					m.insertText("search-overlay", &m.searchOverlay.query, s)
+					m.onSearchOverlayQueryEdited()
 				case searchOverlayNewName:
 					m.insertText("search-overlay-playlist-name", &m.searchOverlay.newName, s)
 				}
@@ -273,6 +274,20 @@ func init() {
 				(*Model).renderURLBody},
 		},
 		{
+			screen: screenAuthCode,
+			key:    (*Model).handleAuthCodeKey,
+			paste: func(m *Model, s string) {
+				m.insertText("auth-code", &m.authCode.input, s)
+				m.authCode.err = ""
+			},
+			context: func(m *Model) (commandMode, string) {
+				return commandModeAuthCode, m.authCode.name
+			},
+			view: overlayView{
+				func(m *Model) string { return m.promptHeader("auth-code", m.authCode.name, m.authCode.input) },
+				(*Model).renderAuthCodeBody},
+		},
+		{
 			screen: screenSearch,
 			key:    (*Model).handleSearchKey,
 			paste: func(m *Model, s string) {
@@ -322,6 +337,8 @@ func (m *Model) overlayOpen(screen topLevelScreen) bool {
 		return m.jump.active
 	case screenURLInput:
 		return m.urlInput.active
+	case screenAuthCode:
+		return m.authCode.active
 	case screenSearch:
 		return m.search.active
 	case screenNetSearch:

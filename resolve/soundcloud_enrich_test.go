@@ -94,7 +94,7 @@ func TestEnrichSoundCloudTracks(t *testing.T) {
 		},
 	}
 
-	enrichSoundCloudTracks(context.Background(), tracks)
+	enrichSoundCloudTracks(context.Background(), tracks, nil)
 
 	if got, want := tracks[0].Title, "First Song"; got != want {
 		t.Errorf("tracks[0].Title = %q, want %q", got, want)
@@ -178,7 +178,7 @@ func TestEnrichSoundCloudTracksRefreshesRejectedClientID(t *testing.T) {
 	})
 
 	tracks := []playlist.Track{{Path: "https://api-v2.soundcloud.com/tracks/201", Title: "201"}}
-	enrichSoundCloudTracks(context.Background(), tracks)
+	enrichSoundCloudTracks(context.Background(), tracks, nil)
 	if got, want := tracks[0].Title, "Fresh title"; got != want {
 		t.Errorf("track title = %q, want %q", got, want)
 	}
@@ -196,14 +196,106 @@ func serverURL(r *http.Request) string {
 
 func TestParseYTDLSoundCloudAPIURL(t *testing.T) {
 	input := `{"url":"https://api-v2.soundcloud.com/tracks/101","webpage_url":"https://soundcloud.com/artist/song","title":"101"}`
-	tracks, entries, err := parseYTDLTracks(strings.NewReader(input))
+	tracks, entries, enrich, err := parseYTDLTracks(strings.NewReader(input))
 	if err != nil {
 		t.Fatalf("parseYTDLTracks() error: %v", err)
 	}
 	if entries != 1 || len(tracks) != 1 {
 		t.Fatalf("parseYTDLTracks() = %d entries, %d tracks; want 1 each", entries, len(tracks))
 	}
-	if got, want := tracks[0].Path, "https://api-v2.soundcloud.com/tracks/101"; got != want {
-		t.Errorf("track path = %q, want %q", got, want)
+	// The playable permalink is Path; the api-v2 URL is only for enrichment.
+	if got, want := tracks[0].Path, "https://soundcloud.com/artist/song"; got != want {
+		t.Errorf("track path = %q, want the playable permalink %q", got, want)
+	}
+	if got, want := enrich[0], "https://api-v2.soundcloud.com/tracks/101"; got != want {
+		t.Errorf("enrichment URL = %q, want %q", got, want)
+	}
+}
+
+// When SoundCloud cannot enrich a track, its Path must stay playable.
+func TestParseYTDLSoundCloudAPIURLSurvivesFailedEnrichment(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	oldAPIBase, oldHomepageURL := scAPIBase, scHomepageURL
+	scAPIBase, scHomepageURL = server.URL, server.URL+"/"
+	t.Cleanup(func() { scAPIBase, scHomepageURL = oldAPIBase, oldHomepageURL })
+	oldClient := httpClient
+	httpClient = server.Client()
+	t.Cleanup(func() { httpClient = oldClient })
+	scClientIDMu.Lock()
+	oldID, oldRejected := scClientID, scRejectedClientIDs
+	scClientID, scRejectedClientIDs = "test_client_id_1234567890123456", make(map[string]struct{})
+	scClientIDMu.Unlock()
+	t.Cleanup(func() {
+		scClientIDMu.Lock()
+		scClientID, scRejectedClientIDs = oldID, oldRejected
+		scClientIDMu.Unlock()
+	})
+
+	input := `{"url":"https://api-v2.soundcloud.com/tracks/101","webpage_url":"https://soundcloud.com/artist/song","title":"101"}`
+	tracks, _, enrich, err := parseYTDLTracks(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("parseYTDLTracks() error: %v", err)
+	}
+	enrichSoundCloudTracks(context.Background(), tracks, enrich)
+
+	if got, want := tracks[0].Path, "https://soundcloud.com/artist/song"; got != want {
+		t.Errorf("track path after failed enrichment = %q, want the playable permalink %q", got, want)
+	}
+}
+
+// A playlist can repeat a track; every copy is enriched from one ID.
+func TestEnrichSoundCloudTracksDuplicateIDs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/tracks" {
+			http.NotFound(w, r)
+			return
+		}
+		if got, want := r.URL.Query().Get("ids"), "101"; got != want {
+			t.Errorf("ids = %q, want %q (each ID sent once)", got, want)
+		}
+		_ = json.NewEncoder(w).Encode([]scTrackInfo{{
+			ID:           101,
+			Title:        "Repeated",
+			PermalinkURL: "https://soundcloud.com/artist/repeated",
+			User: struct {
+				Username string `json:"username"`
+			}{Username: "Artist"},
+		}})
+	}))
+	defer server.Close()
+
+	oldAPIBase := scAPIBase
+	scAPIBase = server.URL
+	t.Cleanup(func() { scAPIBase = oldAPIBase })
+	oldClient := httpClient
+	httpClient = server.Client()
+	t.Cleanup(func() { httpClient = oldClient })
+	scClientIDMu.Lock()
+	oldID, oldRejected := scClientID, scRejectedClientIDs
+	scClientID, scRejectedClientIDs = "test_client_id_1234567890123456", make(map[string]struct{})
+	scClientIDMu.Unlock()
+	t.Cleanup(func() {
+		scClientIDMu.Lock()
+		scClientID, scRejectedClientIDs = oldID, oldRejected
+		scClientIDMu.Unlock()
+	})
+
+	tracks := []playlist.Track{
+		{Path: "https://api-v2.soundcloud.com/tracks/101", Title: "101"},
+		{Path: "https://api-v2.soundcloud.com/tracks/101", Title: "101"},
+	}
+	enrichSoundCloudTracks(context.Background(), tracks, nil)
+
+	for i := range tracks {
+		if got, want := tracks[i].Title, "Repeated"; got != want {
+			t.Errorf("tracks[%d].Title = %q, want %q", i, got, want)
+		}
+		if got, want := tracks[i].Path, "https://soundcloud.com/artist/repeated"; got != want {
+			t.Errorf("tracks[%d].Path = %q, want %q", i, got, want)
+		}
 	}
 }

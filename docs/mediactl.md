@@ -23,9 +23,28 @@ cliamp registers this name:
 org.mpris.MediaPlayer2.cliamp
 ```
 
-Only one instance can hold this name. If a second cliamp process starts, its
-MPRIS registration fails without an error message. That instance runs without
-D-Bus integration.
+Only one process can hold that name. A second cliamp, for example a TUI
+started while a `--daemon` is already running, takes the instance name the
+MPRIS specification reserves for this case:
+
+```
+org.mpris.MediaPlayer2.cliamp.instance<pid>
+```
+
+Both instances therefore answer media keys and publish metadata. `playerctl`
+lists them separately:
+
+```sh
+playerctl --list-all
+# cliamp
+# cliamp.instance48213
+playerctl --player=cliamp.instance48213 metadata title
+```
+
+`--player=cliamp` matches both names, because `playerctl` also matches a
+name against its instances. To control 1 instance, give its full name, as the
+last command shows. Without `--player`, `playerctl` controls the first player
+that it finds. When `playerctld` runs, that is the most recently active player.
 
 ### Playback Control
 
@@ -89,7 +108,7 @@ cliamp publishes track metadata with standard MPRIS keys:
 | `xesam:artist` | Artist name as a list with one entry |
 | `xesam:album` | Album name, when available |
 | `xesam:url` | File path or stream URL |
-| `mpris:artUrl` | Embedded album art from local files, when available |
+| `mpris:artUrl` | Album art from local files and providers such as Navidrome, when available |
 | `mpris:length` | Duration in microseconds |
 
 Query metadata:
@@ -138,8 +157,8 @@ On macOS, cliamp publishes now-playing information to the system MPNowPlayingInf
 - Hardware media keys (play/pause, next, previous)
 - Bluetooth headphone buttons
 
-Local files with embedded cover art publish that art to Control Centre and Lock
-Screen media controls. cliamp caches art by content in
+Local files with embedded cover art and providers that serve artwork over HTTPS
+publish it to Control Centre and Lock Screen media controls. cliamp caches local-file art by content in
 `~/.local/share/cliamp/album-art/`. It removes cached art as needed to keep the
 cache near 100 MB.
 

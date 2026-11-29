@@ -14,6 +14,7 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/audiobookshelf"
+	"github.com/bjarneo/cliamp/external/bandcamp"
 	"github.com/bjarneo/cliamp/external/emby"
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/local"
@@ -28,6 +29,7 @@ import (
 	"github.com/bjarneo/cliamp/external/radiometa"
 	"github.com/bjarneo/cliamp/external/soundcloud"
 	"github.com/bjarneo/cliamp/external/spotify"
+	"github.com/bjarneo/cliamp/external/telegram"
 	"github.com/bjarneo/cliamp/external/tidal"
 	"github.com/bjarneo/cliamp/external/yandex"
 	"github.com/bjarneo/cliamp/external/ytmusic"
@@ -35,6 +37,7 @@ import (
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/internal/resume"
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -77,6 +80,7 @@ var providerKeys = []providerKey{
 	{key: "radio", name: "Radio"},
 	{key: "podcast", name: "Podcasts"},
 	{key: "navidrome", name: "Navidrome", optional: true},
+	{key: "telegram", name: "Telegram", optional: true},
 	{key: "lyrion", name: "Lyrion", optional: true},
 	{key: "plex", name: "Plex", optional: true},
 	{key: "jellyfin", name: "Jellyfin", optional: true},
@@ -84,6 +88,7 @@ var providerKeys = []providerKey{
 	{key: "spotify", name: "Spotify", optional: true},
 	{key: "qobuz", name: "Qobuz", optional: true},
 	{key: "tidal", name: "Tidal", optional: true},
+	{key: "bandcamp", name: "Bandcamp", optional: true},
 	{key: "soundcloud", name: "SoundCloud", optional: true},
 	{key: "mixcloud", name: "Mixcloud", optional: true},
 	{key: "netease", name: "NetEase", optional: true},
@@ -176,6 +181,13 @@ func buildProviders(cfg config.Config, interactive bool) *providerSet {
 		nav.SaveSort = config.SaveNavidromeSort
 		add("navidrome", nav)
 	}
+	if bc := bandcamp.NewFromConfig(cfg.Bandcamp); bc != nil {
+		bc.SaveSort = config.SaveBandcampSort
+		add("bandcamp", bc)
+	}
+	if p := telegram.NewFromConfig(cfg.Telegram); p != nil {
+		add("telegram", p)
+	}
 	lyr := lyrion.NewFromConfig(cfg.Lyrion)
 	if lyr == nil {
 		lyr = lyrion.NewFromEnv(cfg.Lyrion)
@@ -228,6 +240,7 @@ func buildProviders(cfg config.Config, interactive bool) *providerSet {
 	if p := netease.NewFromConfig(netease.Config{
 		Enabled:     cfg.NetEase.Enabled,
 		CookiesFrom: cfg.NetEase.CookiesFrom,
+		CookiesFile: cfg.NetEase.CookiesFile,
 		UserID:      cfg.NetEase.UserID,
 	}); p != nil {
 		add("netease", p)
@@ -275,15 +288,21 @@ func youTubeEntries(cfg config.Config, interactive bool) []provider.Entry {
 	}
 
 	if !player.YTDLPAvailable() {
-		fmt.Fprintf(os.Stderr, "\nYouTube requires yt-dlp for audio playback.\n")
-		fmt.Fprintf(os.Stderr, "Install command: %s\n\n", ytdlp.InstallHint())
-		if offerYTDLPInstall(interactive, os.Stdin, os.Stderr) {
-			fmt.Fprintf(os.Stderr, "Installing yt-dlp...\n")
-			if err := installYTDLP(); err != nil {
-				fmt.Fprintf(os.Stderr, "Installation failed: %v\n", err)
-				fmt.Fprintf(os.Stderr, "YouTube providers disabled. Install manually and restart.\n\n")
-			} else {
-				fmt.Fprintf(os.Stderr, "yt-dlp installed successfully!\n\n")
+		if notice := pinnedYtdlpMissingNotice(ytdlbin.Name()); notice != "" {
+			// Installing yt-dlp on PATH would not be used: the pinned
+			// binary keeps precedence. Ask for it to be fixed instead.
+			fmt.Fprintf(os.Stderr, "\n%s\n\n", notice)
+		} else {
+			fmt.Fprintf(os.Stderr, "\nYouTube requires yt-dlp for audio playback.\n")
+			fmt.Fprintf(os.Stderr, "Install command: %s\n\n", ytdlp.InstallHint())
+			if offerYTDLPInstall(interactive, os.Stdin, os.Stderr) {
+				fmt.Fprintf(os.Stderr, "Installing yt-dlp...\n")
+				if err := installYTDLP(); err != nil {
+					fmt.Fprintf(os.Stderr, "Installation failed: %v\n", err)
+					fmt.Fprintf(os.Stderr, "YouTube providers disabled. Install manually and restart.\n\n")
+				} else {
+					fmt.Fprintf(os.Stderr, "yt-dlp installed successfully!\n\n")
+				}
 			}
 		}
 	}
@@ -357,6 +376,16 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 			}
 		}
 		switch prov := e.Provider.(type) {
+		case *plex.Provider:
+			// Plex tracks carry token-free plex:track: URIs; the provider
+			// adds the token in memory when playback starts.
+			p.RegisterSourceResolver(plex.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
+				u, err := prov.ResolveSource(uri)
+				if err != nil {
+					return player.ResolvedSource{}, fmt.Errorf("resolve Plex source: %w", err)
+				}
+				return player.ResolvedSource{URL: u, Buffered: true}, nil
+			})
 		case *yandex.Provider:
 			// Yandex tracks carry yandex:track: URIs; the provider resolves them
 			// to a fresh signed stream URL when playback starts.
@@ -536,6 +565,20 @@ func logYouTubeSkipped(reason string) {
 	for _, key := range []string{"yt", "youtube", "ytmusic"} {
 		logProviderSkipped(providerName(key), key, reason)
 	}
+}
+
+// pinnedYtdlpMissingNotice explains that an explicitly selected yt-dlp binary
+// cannot be executed. It returns "" when the default PATH lookup is in effect,
+// where the normal install flow applies.
+func pinnedYtdlpMissingNotice(selected string) string {
+	if selected == ytdlbin.DefaultName {
+		return ""
+	}
+	return fmt.Sprintf(
+		"YouTube requires yt-dlp, but the selected binary is missing or not executable: %s\n"+
+			"Fix ytdlp_path in config.toml (or %s), or remove it to use yt-dlp from PATH.",
+		selected, ytdlbin.EnvVar,
+	)
 }
 
 // offerYTDLPInstall asks on in whether to install yt-dlp now. It asks only
