@@ -511,7 +511,7 @@ func TestParseYTDLTracksCountsMalformedEntries(t *testing.T) {
 		`{"title":"Missing URL"}`,
 	}, "\n")
 
-	tracks, entries, err := parseYTDLTracks(strings.NewReader(input))
+	tracks, entries, _, err := parseYTDLTracks(strings.NewReader(input))
 	if err != nil {
 		t.Fatalf("parseYTDLTracks() error: %v", err)
 	}

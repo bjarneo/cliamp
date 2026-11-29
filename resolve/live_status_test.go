@@ -13,7 +13,7 @@ func TestParseYTDLTracksMarksLiveStreams(t *testing.T) {
 {"url":"https://www.youtube.com/watch?v=ended1","title":"Past stream","live_status":"was_live","duration":3600}
 {"url":"https://www.youtube.com/watch?v=old1","title":"No status field","duration":100}
 `
-	tracks, _, err := parseYTDLTracks(strings.NewReader(input))
+	tracks, _, _, err := parseYTDLTracks(strings.NewReader(input))
 	if err != nil {
 		t.Fatalf("parseYTDLTracks: %v", err)
 	}

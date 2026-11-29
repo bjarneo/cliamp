@@ -242,7 +242,7 @@ func TestParseYTDLTracksValidatesScheme(t *testing.T) {
 		`{"url":"/local/file.mp3","title":"Bare"}`,
 	}, "\n")
 
-	tracks, entries, err := parseYTDLTracks(strings.NewReader(input))
+	tracks, entries, _, err := parseYTDLTracks(strings.NewReader(input))
 	if err != nil {
 		t.Fatalf("parseYTDLTracks error: %v", err)
 	}
