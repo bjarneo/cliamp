@@ -18,6 +18,7 @@ import (
 	"github.com/bjarneo/cliamp/external/emby"
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/navidrome"
+	"github.com/bjarneo/cliamp/external/plex"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/resume"
@@ -209,6 +210,16 @@ func TestProviderSetUsesCapabilities(t *testing.T) {
 	}
 }
 
+func TestProviderSetRegistersPlexSourceResolver(t *testing.T) {
+	prov := plex.NewFromConfig(config.PlexConfig{URL: "http://127.0.0.1:1", Token: "token"})
+	set := &providerSet{entries: []provider.Entry{{Key: "plex", Name: "Plex", Provider: prov}}}
+	engine := &player.Player{}
+	set.registerPlayerHooks(engine)
+	if !engine.HasSourceResolver(plex.TrackURIPrefix + "srv:42") {
+		t.Fatal("Plex source resolver was not registered")
+	}
+}
+
 // A page URL that playlist.IsYTDL accepts opens through yt-dlp, also when a
 // Jellyfin server registers a source resolver for every https URL.
 func TestPlayerHooksSendYTDLPagesToYTDLP(t *testing.T) {
@@ -233,12 +244,14 @@ func TestPlayerHooksSendYTDLPagesToYTDLP(t *testing.T) {
 	}}
 	engine := &player.Player{}
 	set.registerPlayerHooks(engine)
+	engine.SetPlaybackGeneration(1)
+	preloadGen := engine.BeginPreload()
 	for _, op := range []struct {
 		name string
 		open func(path string) error
 	}{
 		{name: "play", open: func(path string) error { return engine.PlayAtForGeneration(path, time.Minute, 0, 1) }},
-		{name: "preload", open: func(path string) error { return engine.PreloadForGeneration(path, time.Minute, 1) }},
+		{name: "preload", open: func(path string) error { return engine.PreloadForGeneration(path, time.Minute, preloadGen) }},
 	} {
 		t.Run(op.name, func(t *testing.T) {
 			err := op.open("https://www.youtube.com/watch?v=abc")
