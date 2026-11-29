@@ -11,11 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -235,6 +237,75 @@ func TestResolveM3U_PlainPlaylist_StillParsesTracks(t *testing.T) {
 	}
 }
 
+func TestRemotePlaylistResolvesRelativeEntriesAgainstItsURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/radio/list.m3u":
+			_, _ = io.WriteString(w, "#EXTM3U\n#EXTINF:5,One\nsong1.mp3\n#EXTINF:5,Two\nsub/song2.mp3\n#EXTINF:5,Three\n../music/song3.mp3\n")
+		case "/radio/list.pls":
+			_, _ = io.WriteString(w, "[playlist]\nFile1=song1.mp3\nTitle1=One\nNumberOfEntries=1\nVersion=2\n")
+		}
+	}))
+	defer srv.Close()
+
+	m3u, err := resolveM3U(t.Context(), srv.URL+"/radio/list.m3u")
+	if err != nil {
+		t.Fatalf("resolveM3U: %v", err)
+	}
+	pls, err := resolvePLS(t.Context(), srv.URL+"/radio/list.pls")
+	if err != nil {
+		t.Fatalf("resolvePLS: %v", err)
+	}
+
+	want := []string{
+		srv.URL + "/radio/song1.mp3",
+		srv.URL + "/radio/sub/song2.mp3",
+		srv.URL + "/music/song3.mp3",
+		srv.URL + "/radio/song1.mp3",
+	}
+	tracks := append(m3u, pls...)
+	if len(tracks) != len(want) {
+		t.Fatalf("got %d tracks, want %d", len(tracks), len(want))
+	}
+	for i, tr := range tracks {
+		if tr.Path != want[i] || !tr.Stream {
+			t.Errorf("track %d = %q (stream %v), want stream %q", i, tr.Path, tr.Stream, want[i])
+		}
+	}
+}
+
+func TestRemotePlaylistResolvesEntriesAgainstFinalURLAfterRedirect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/old/list.m3u":
+			http.Redirect(w, r, "/media/list.m3u", http.StatusFound)
+		case "/media/list.m3u":
+			_, _ = io.WriteString(w, "#EXTM3U\n#EXTINF:5,One\nsong1.mp3\n")
+		case "/old/list.pls":
+			http.Redirect(w, r, "/media/list.pls", http.StatusFound)
+		case "/media/list.pls":
+			_, _ = io.WriteString(w, "[playlist]\nFile1=song1.mp3\nTitle1=One\nNumberOfEntries=1\nVersion=2\n")
+		}
+	}))
+	defer srv.Close()
+
+	m3u, err := resolveM3U(t.Context(), srv.URL+"/old/list.m3u")
+	if err != nil {
+		t.Fatalf("resolveM3U: %v", err)
+	}
+	pls, err := resolvePLS(t.Context(), srv.URL+"/old/list.pls")
+	if err != nil {
+		t.Fatalf("resolvePLS: %v", err)
+	}
+
+	want := srv.URL + "/media/song1.mp3"
+	for i, tr := range append(m3u, pls...) {
+		if tr.Path != want || !tr.Stream {
+			t.Errorf("track %d = %q (stream %v), want stream %q", i, tr.Path, tr.Stream, want)
+		}
+	}
+}
+
 func TestAudioFilesSkipsUnreadableSubdir(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("os.Chmod does not map to Unix directory permissions on Windows")
@@ -275,6 +346,47 @@ func TestAudioFilesSkipsUnreadableSubdir(t *testing.T) {
 	}
 }
 
+func TestAudioFilesSkipsHiddenEntries(t *testing.T) {
+	// The scanned directory may itself be hidden; only entries under it are
+	// filtered.
+	dir := filepath.Join(t.TempDir(), ".music")
+	for _, rel := range []string{
+		"01 Track.m4a",
+		"._01 Track.m4a", // macOS AppleDouble sidecar
+		".hidden/x.mp3",
+		"disc2/02 Track.mp3",
+		"disc2/._02 Track.mp3",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte{}, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	files, err := AudioFiles(dir, true)
+	if err != nil {
+		t.Fatalf("AudioFiles: %v", err)
+	}
+	want := []string{
+		filepath.Join(dir, "01 Track.m4a"),
+		filepath.Join(dir, "disc2", "02 Track.mp3"),
+	}
+	if !slices.Equal(files, want) {
+		t.Fatalf("recursive AudioFiles = %v, want %v", files, want)
+	}
+
+	files, err = AudioFiles(dir, false)
+	if err != nil {
+		t.Fatalf("non-recursive AudioFiles: %v", err)
+	}
+	if !slices.Equal(files, want[:1]) {
+		t.Fatalf("non-recursive AudioFiles = %v, want %v", files, want[:1])
+	}
+}
+
 func TestResolveYTDLBatchCookieSelection(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("skipping Unix shell script test on Windows")
@@ -291,6 +403,9 @@ func TestResolveYTDLBatchCookieSelection(t *testing.T) {
 	}
 
 	t.Setenv("PATH", tmpDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// CLIAMP_YTDLP outranks PATH, so a developer with it set would otherwise
+	// run their real yt-dlp instead of this fixture.
+	t.Setenv(ytdlbin.EnvVar, "")
 
 	// 1. Fall back to cookies configured for the URL's host.
 	SetYTDLCookiesForHost("example.com", "firefox")
@@ -315,6 +430,18 @@ func TestResolveYTDLBatchCookieSelection(t *testing.T) {
 	}
 	if strings.Contains(string(logged), "--cookies-from-browser firefox") {
 		t.Errorf("did not expect host cookies 'firefox' in args, got: %s", string(logged))
+	}
+
+	// 3. Subdomains like on.soundcloud.com inherit parent domain cookies.
+	SetYTDLCookiesForHost("soundcloud.com", "firefox")
+	t.Cleanup(func() { SetYTDLCookiesForHost("soundcloud.com", "") })
+	_, _ = ResolveYTDLBatch("https://on.soundcloud.com/xyz", 0, 0, "")
+	logged, err = os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(logged), "--cookies-from-browser firefox") {
+		t.Errorf("expected soundcloud cookies 'firefox' for on.soundcloud.com in args, got: %s", string(logged))
 	}
 }
 
@@ -384,7 +511,7 @@ func TestParseYTDLTracksCountsMalformedEntries(t *testing.T) {
 		`{"title":"Missing URL"}`,
 	}, "\n")
 
-	tracks, entries, err := parseYTDLTracks(strings.NewReader(input))
+	tracks, entries, _, err := parseYTDLTracks(strings.NewReader(input))
 	if err != nil {
 		t.Fatalf("parseYTDLTracks() error: %v", err)
 	}
@@ -591,6 +718,7 @@ func TestClassifyRemote(t *testing.T) {
 		{"ytsearch5:lofi", kindYTDL},
 		{"scsearch:artist", kindYTDL},
 		{"https://soundcloud.com/artist/track", kindYTDL},
+		{"https://on.soundcloud.com/QSWjV6ABJR5SICzGB3", kindYTDL},
 		{"https://www.mixcloud.com/creator/show/", kindYTDL},
 		{"https://artist.bandcamp.com/album/name", kindYTDL},
 		{"https://example.com/podcast.rss", kindFeed},

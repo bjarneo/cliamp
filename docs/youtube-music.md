@@ -82,6 +82,12 @@ Run `cliamp`, `cliamp --provider ytmusic`, or `cliamp --provider youtube`. Selec
 
 If no browser opens, the provider view shows the sign-in URL. Open it in a browser on the same machine. Google sends the sign-in result to `http://127.0.0.1:19873/callback`.
 
+When cliamp runs on a remote machine over SSH, forward the callback port from your computer before you sign in. Then open the sign-in URL in the browser on your computer:
+
+```sh
+ssh -L 19873:127.0.0.1:19873 user@remote-host
+```
+
 ## Usage
 
 After authentication, **YouTube** and **YouTube Music** appear as separate providers. Press `Esc`/`b` to open the provider browser.
@@ -90,6 +96,8 @@ After authentication, **YouTube** and **YouTube Music** appear as separate provi
 - **YouTube** shows all other playlists, such as podcasts, vlogs, and tutorials.
 
 Both use the same Google account sign-in. cliamp classifies playlists by video category and stores the result on disk. Later launches use the cached result.
+
+Press `Y` to open **YouTube (All)**. Press `Y` again to open **YouTube**, and again to open **YouTube Music**. The key also works in simplified mode and in a small terminal, where the Source pills do not show.
 
 ## Controls
 
@@ -137,8 +145,15 @@ like. See issue [#541](https://github.com/bjarneo/cliamp/issues/541).
 
   ```toml
   [ytmusic]
-  cookies_from = "chromium+gnomekeyring"  # or "chrome+gnomekeyring", "brave+kwallet"
+  cookies_from = "chromium+gnomekeyring"  # or "chrome+gnomekeyring", "brave+gnomekeyring", "brave+kwallet"
   ```
+
+  If yt-dlp reports `ERROR: secretstorage not available` when using `+gnomekeyring`,
+  install the optional `secretstorage` Python package for the Python environment
+  running yt-dlp. On Arch Linux, run `sudo pacman -S python-secretstorage`;
+  on Debian and Ubuntu, run `sudo apt install python3-secretstorage`.
+  Then restart cliamp and refresh the provider with `Ctrl+R`. The GNOME Keyring
+  service must also be running and unlocked.
 
 - **"ERR: waiting for audio data: EOF" / playback stops immediately**: yt-dlp did not produce a stream. cliamp shows the yt-dlp message, such as "Sign in to confirm you're not a bot", instead of only EOF. Read the full error. Common causes follow:
   - **Outdated yt-dlp**: Update it with `yt-dlp -U`, or reinstall from the [official repo](https://github.com/yt-dlp/yt-dlp). Distro and winget builds are often stale and can fail when YouTube changes.
@@ -150,10 +165,11 @@ like. See issue [#541](https://github.com/bjarneo/cliamp/issues/541).
 - **Re-authenticate**: Run `cliamp ytmusic reset` to clear stored OAuth credentials. Then restart cliamp, select YouTube Music, and sign in again. This is the same as deleting `~/.config/cliamp/ytmusic_credentials.json`. Cookie mode stores no credentials, so it needs no reset.
 - **Reset Cache**: Press `Ctrl+R` in the TUI, or remove `~/.config/cliamp/ytmusic_cache.json`.
 - **Private/deleted videos**: cliamp automatically skips these when it loads a playlist.
+- **Video unavailable at playback**: cliamp logs the yt-dlp error, shows `Skipped`, and plays the next track. A live station stays on that station so it can reconnect.
 
 ## Requirements
 
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) installed and on `PATH` for audio playback
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) installed for audio playback, on `PATH` or selected by `ytdlp_path`/`CLIAMP_YTDLP` ([yt-dlp.md](yt-dlp.md))
 - Browser cookies (`cookies_from = "browser"`, no Google Cloud setup) or a Google Cloud project with YouTube Data API v3 enabled for OAuth
 - No Spotify Premium or other paid subscription is required. The YouTube Music free tier works.
 

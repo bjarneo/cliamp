@@ -501,10 +501,11 @@ func TestTogglePlayPauseRestartsQueuedCurrentTrack(t *testing.T) {
 	p := playlist.New()
 	p.Replace([]playlist.Track{
 		{Title: "Base", Path: "base.mp3", DurationSecs: 180},
+		{Title: "Other", Path: "other.mp3", DurationSecs: 180},
 		{Title: "Queued", Path: "queued.mp3", DurationSecs: 180},
 	})
 	p.SetIndex(0)
-	p.Queue(1)
+	p.Queue(2)
 	if track, ok := p.Next(); !ok || track.Title != "Queued" {
 		t.Fatalf("Next() = (%q,%t), want (\"Queued\",true)", track.Title, ok)
 	}
@@ -518,15 +519,13 @@ func TestTogglePlayPauseRestartsQueuedCurrentTrack(t *testing.T) {
 		vis:      ui.NewVisualizer(float64(player.SampleRate())),
 	}
 
-	if cmd := m.togglePlayPause(); cmd != nil {
-		_ = cmd()
-	}
+	settlePlay(t, &m, m.togglePlayPause())
 
 	if len(player.playCalls) != 1 || player.playCalls[0] != "queued.mp3" {
 		t.Fatalf("playCalls = %v, want [queued.mp3]", player.playCalls)
 	}
-	if current, idx := m.playlist.Current(); current.Title != "Queued" || idx != 1 {
-		t.Fatalf("current = (%q,%d), want (\"Queued\",1)", current.Title, idx)
+	if current, idx := m.playlist.Current(); current.Title != "Queued" || idx != 2 {
+		t.Fatalf("current = (%q,%d), want (\"Queued\",2)", current.Title, idx)
 	}
 }
 
@@ -595,7 +594,7 @@ func TestYTDLUnpauseReconnectFollowsThePlayback(t *testing.T) {
 		{
 			name: "skip during the reconnect",
 			during: func(m *Model) {
-				m.skipNext()
+				settlePlay(nil, m, m.skipNext())
 				// A debounced seek waits on the new track.
 				m.seek.active = true
 				m.seek.timer = seekDebounceTicks
@@ -801,10 +800,7 @@ func TestProviderPlaylistLoadWhilePlayingKeepsNowPlayingTrack(t *testing.T) {
 func TestNextAfterProviderPlaylistLoadStartsFirstNewTrack(t *testing.T) {
 	m, player := modelAfterProviderPlaylistLoadWhilePlaying(t)
 
-	cmd := m.nextTrack()
-	if cmd != nil {
-		_ = cmd()
-	}
+	settlePlay(t, &m, m.nextTrack())
 
 	if len(player.playCalls) == 0 || player.playCalls[0] != "new1.mp3" {
 		t.Fatalf("playCalls = %v, want first new track", player.playCalls)
@@ -1111,6 +1107,33 @@ func TestYTDLLiveStreamFailedFirstStartDoesNotAdvance(t *testing.T) {
 	}
 }
 
+func TestUnavailableYTDLTrackSkipsToNext(t *testing.T) {
+	player := &playbackFakeEngine{}
+	p := playlist.New()
+	p.Replace([]playlist.Track{
+		{Title: "Gone", Path: "https://www.youtube.com/watch?v=YMwftR69o9w", Stream: true},
+		{Title: "Next", Path: "https://www.youtube.com/watch?v=next", Stream: true},
+	})
+	p.SetIndex(0)
+	m := Model{player: player, playlist: p, vis: ui.NewVisualizer(44100)}
+	m.SetVisualizer("none")
+	track, _ := m.playlist.Current()
+	m.playTrack(track)
+
+	updated, cmd := m.Update(streamPlayedMsg{path: track.Path, gen: m.requests.stream, err: errors.New("yt-dlp: exit status 1: ERROR: [youtube] YMwftR69o9w: Video unavailable")})
+	m = updated.(Model)
+	if m.err != nil {
+		t.Fatalf("err = %v, want the failure skipped", m.err)
+	}
+	if cmd == nil {
+		t.Fatal("skip did not start the next track")
+	}
+	msg := streamPlayedFrom(t, cmd)
+	if msg.path != "https://www.youtube.com/watch?v=next" {
+		t.Fatalf("next path = %q", msg.path)
+	}
+}
+
 // Playing another track while a drained live stream waits to restart ends the
 // retries, so that track's own failed start stays put like any other.
 func TestPlayDuringYTDLLiveRestartWaitDoesNotInheritRetries(t *testing.T) {
@@ -1406,8 +1429,10 @@ func TestFailedPreloadIsNotRetriedEveryTick(t *testing.T) {
 
 	t.Run("new track retries", func(t *testing.T) {
 		m, _ := failed(t)
-		updated, _ := m.Update(PluginQueueMsg{Op: "jump", Index: 0})
-		if !updated.(Model).preloading {
+		updated, cmd := m.Update(PluginQueueMsg{Op: "jump", Index: 0})
+		m = updated.(Model)
+		settlePlay(t, &m, cmd)
+		if !m.preloading {
 			t.Fatal("b.mp3 was not preloaded again after a new track started")
 		}
 	})
@@ -1551,6 +1576,75 @@ func TestPlaysLive(t *testing.T) {
 	}
 }
 
+// TestNextKeyPlaysQueuedTrackOnce checks that > does not play a queued
+// track again when the track was also next in play order. Before, the
+// second > restarted the track that the first > started.
+func TestNextKeyPlaysQueuedTrackOnce(t *testing.T) {
+	a := playlist.Track{Title: "A", Path: "a.mp3"}
+	b := playlist.Track{Title: "B", Path: "b.mp3"}
+	c := playlist.Track{Title: "C", Path: "c.mp3"}
+	d := playlist.Track{Title: "D", Path: "d.mp3"}
+	x := playlist.Track{Title: "X", Path: "x.mp3"}
+	tests := []struct {
+		name   string
+		tracks []playlist.Track
+		start  int
+		queue  func(m *Model)
+		want   []string // the track that plays after each >, or "" when stopped
+	}{
+		{
+			name:   "a on the next row",
+			tracks: []playlist.Track{a, b, c},
+			queue: func(m *Model) {
+				m.handleKey(tea.KeyPressMsg{Code: tea.KeyDown})
+				m.handleKey(tea.KeyPressMsg{Text: "a"})
+			},
+			want: []string{"b.mp3", "c.mp3"},
+		},
+		{
+			name:   "search result queued after the last row",
+			tracks: []playlist.Track{a, b},
+			start:  1,
+			queue:  func(m *Model) { m.queueTrackNext(x) },
+			want:   []string{"x.mp3", ""},
+		},
+		{
+			name:   "a on a later row keeps the play order",
+			tracks: []playlist.Track{a, b, c, d},
+			queue: func(m *Model) {
+				m.handleKey(tea.KeyPressMsg{Code: tea.KeyDown})
+				m.handleKey(tea.KeyPressMsg{Code: tea.KeyDown})
+				m.handleKey(tea.KeyPressMsg{Text: "a"})
+			},
+			want: []string{"c.mp3", "b.mp3"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := playlist.New()
+			p.Replace(tt.tracks)
+			engine := &playbackFakeEngine{}
+			m := Model{player: engine, playlist: p, vis: ui.NewVisualizer(float64(engine.SampleRate()))}
+			m.SetVisualizer("none")
+			settlePlay(t, &m, m.playIndex(tt.start))
+			tt.queue(&m)
+
+			var got []string
+			for range tt.want {
+				settlePlay(t, &m, m.handleKey(tea.KeyPressMsg{Text: ">"}))
+				playing := ""
+				if m.playingTrackActive {
+					playing = m.playingTrack.Path
+				}
+				got = append(got, playing)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("> plays %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestNextTrackRulesAgree checks that the preload, a skip or drain through
 // nextTrack, and a gapless switch all pick the same next track. After a
 // replace detached the playing track, that is the selected row of the new
@@ -1599,7 +1693,7 @@ func TestNextTrackRulesAgree(t *testing.T) {
 
 			engine := &playbackFakeEngine{playing: true}
 			m = setup(engine)
-			m.nextTrack()
+			settlePlay(t, &m, m.nextTrack())
 			if got := strings.Join(engine.playCalls, ","); got != tt.want {
 				t.Errorf("nextTrack plays %q, want %q", got, tt.want)
 			}

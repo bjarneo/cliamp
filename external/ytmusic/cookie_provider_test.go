@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/resolve"
@@ -296,6 +297,31 @@ func TestCookieProviderTracksLoadsInBatches(t *testing.T) {
 	}
 }
 
+func TestCookieProviderTracksWindowStopsAtLimit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	base := newCookieBase("firefox")
+	var starts []int
+	base.resolveFn = func(_ context.Context, _ string, start, count int, _ string) ([]playlist.Track, int, error) {
+		starts = append(starts, start)
+		tracks := make([]playlist.Track, count)
+		for i := range tracks {
+			tracks[i].Title = fmt.Sprintf("Track %d", start+i)
+		}
+		return tracks, count, nil
+	}
+	prov := &CookieProvider{base: base, kind: KindVideo}
+	tracks, more, err := prov.TracksWindow("LL", 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tracks) != 20 || !more {
+		t.Fatalf("window = %d more %v, want 20 and more", len(tracks), more)
+	}
+	if !slices.Equal(starts, []int{0}) {
+		t.Fatalf("batch starts = %v, want one page", starts)
+	}
+}
+
 func TestCookieProviderStopsTrackLoad(t *testing.T) {
 	tests := []struct {
 		name string
@@ -399,6 +425,9 @@ func TestCookieProviderSearchTracksHonorsCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", tmpDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// CLIAMP_YTDLP outranks PATH, so a developer with it set would otherwise
+	// run their real yt-dlp instead of this fixture.
+	t.Setenv(ytdlbin.EnvVar, "")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -424,6 +453,9 @@ func TestNewCookieProvidersDoesNotMutateOtherHostCookies(t *testing.T) {
 	}
 
 	t.Setenv("PATH", tmpDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// CLIAMP_YTDLP outranks PATH, so a developer with it set would otherwise
+	// run their real yt-dlp instead of this fixture.
+	t.Setenv(ytdlbin.EnvVar, "")
 
 	// Configure a cookie source for another provider.
 	resolve.SetYTDLCookiesForHost("soundcloud.com", "firefox")
@@ -442,5 +474,44 @@ func TestNewCookieProvidersDoesNotMutateOtherHostCookies(t *testing.T) {
 	}
 	if strings.Contains(string(logged), "--cookies-from-browser chrome") {
 		t.Errorf("SoundCloud cookies were replaced with 'chrome': %s", string(logged))
+	}
+}
+
+func TestCookieProviderStopsAtMaxPages(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(*cookieBase) (int, error)
+	}{
+		{
+			name: "fetchTracks",
+			run: func(b *cookieBase) (int, error) {
+				tracks, err := b.fetchTracks("https://music.youtube.com/playlist?list=PL1")
+				return len(tracks), err
+			},
+		},
+		{
+			name: "fetchTrackWindow",
+			run: func(b *cookieBase) (int, error) {
+				tracks, _, err := b.fetchTrackWindow("https://music.youtube.com/playlist?list=PL1", 0, cookieMaxPages*cookiePlaylistBatchSize+50)
+				return len(tracks), err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			base := newCookieBase("firefox")
+			base.resolveFn = func(context.Context, string, int, int, string) ([]playlist.Track, int, error) {
+				calls++
+				return []playlist.Track{{Title: "Track"}}, cookiePlaylistBatchSize, nil
+			}
+			got, err := tt.run(base)
+			if err != nil {
+				t.Fatalf("error = %v", err)
+			}
+			if calls != cookieMaxPages || got != cookieMaxPages {
+				t.Fatalf("calls=%d tracks=%d, want %d", calls, got, cookieMaxPages)
+			}
+		})
 	}
 }

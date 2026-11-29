@@ -236,6 +236,54 @@ func (n *NavidromeConfig) set(key, val string) {
 	}
 }
 
+// TelegramConfig holds the credentials of a Telegram user account, the
+// account itself (not a bot token). Enable rule: api_id and api_hash.
+type TelegramConfig struct {
+	AppID       int      // api_id from my.telegram.org/apps
+	AppHash     string   // api_hash from my.telegram.org/apps
+	Phone       string   // international format, used only for the first sign-in
+	Password    string   // optional 2FA password
+	Chats       []string // usernames to show; empty lists every dialog
+	BufferMB    int      // megabytes buffered before playback starts; 0 uses 1
+	SessionFile string   // session path; empty uses ~/.local/share/cliamp/telegram.session
+}
+
+// IsSet reports whether the application credentials are present.
+func (t TelegramConfig) IsSet() bool { return t.AppID != 0 && t.AppHash != "" }
+
+// set applies one key of the [telegram] section.
+func (t *TelegramConfig) set(key, val string) {
+	switch key {
+	case "api_id":
+		if v, ok := parseInt(val); ok {
+			t.AppID = v
+		}
+	case "api_hash":
+		t.AppHash = parseString(val)
+	case "phone":
+		t.Phone = parseString(val)
+	case "password":
+		t.Password = parseString(val)
+	case "chat":
+		// Single-chat key from the first version; it still works and joins
+		// the list.
+		if v := parseString(val); v != "" {
+			t.Chats = append(t.Chats, v)
+		}
+	case "chats":
+		// An empty list is the same as no list: every dialog.
+		if v := parseStringSlice(val); len(v) > 0 {
+			t.Chats = v
+		}
+	case "buffer_mb":
+		if v, ok := parseInt(val); ok {
+			t.BufferMB = v
+		}
+	case "session_file":
+		t.SessionFile = parseString(val)
+	}
+}
+
 // LyrionConfig holds settings for a Lyrion Music Server (LMS) instance.
 // User and Password are optional — they are only needed when the server has
 // password protection enabled.
@@ -268,6 +316,40 @@ func (l *LyrionConfig) set(key, val string) {
 		if v, ok := parseBool(val); ok {
 			l.ShowUnplayable = v
 		}
+	}
+}
+
+// BandcampConfig holds credentials for Bandcamp's official Subsonic API
+// (open beta). The user and password are the dedicated Subsonic credentials
+// generated in Bandcamp Fan Settings — never the Bandcamp account login.
+// Enable rule: credentials, where the URL is optional.
+type BandcampConfig struct {
+	URL        string // API endpoint override; empty uses the official default
+	User       string
+	Password   string
+	BrowseSort string // album browse sort order, e.g. "newest"
+}
+
+// IsSet reports whether the Bandcamp Subsonic credentials are present.
+// The URL is optional (it defaults to the official endpoint).
+func (b BandcampConfig) IsSet() bool {
+	return b.User != "" && b.Password != ""
+}
+
+// set applies one key of the [bandcamp] section. Every value is trimmed:
+// Bandcamp's Fan Settings UI copies credentials with a stray leading space
+// that breaks auth, and the dialect's sort list is exhaustive, so a stray
+// space in browse_sort would silently drop the saved choice.
+func (b *BandcampConfig) set(key, val string) {
+	switch key {
+	case "url":
+		b.URL = strings.TrimSpace(parseString(val))
+	case "user":
+		b.User = strings.TrimSpace(parseString(val))
+	case "password":
+		b.Password = strings.TrimSpace(parseString(val))
+	case "browse_sort":
+		b.BrowseSort = strings.TrimSpace(parseString(val))
 	}
 }
 
@@ -529,11 +611,12 @@ func (m *MixcloudConfig) set(key, val string) {
 
 // NetEaseConfig holds settings for the NetEase Cloud Music provider.
 // The provider is opt-in and can reuse an existing browser session through
-// yt-dlp's --cookies-from-browser support.
+// yt-dlp's --cookies-from-browser support, or read an exported cookies file.
 // Enable rule: opt-in.
 type NetEaseConfig struct {
 	Enabled     bool   // true only when user explicitly sets enabled = true
 	CookiesFrom string // browser name for account APIs and playback (e.g. "chrome")
+	CookiesFile string // Netscape-format cookies file; takes precedence over CookiesFrom
 	UserID      string // optional account user id; setup can discover this from cookies
 }
 
@@ -549,6 +632,8 @@ func (n *NetEaseConfig) set(key, val string) {
 		}
 	case "cookies_from":
 		n.CookiesFrom = strings.TrimSpace(parseString(val))
+	case "cookies_file":
+		n.CookiesFile = strings.TrimSpace(parseString(val))
 	case "user_id":
 		n.UserID = parseString(val)
 	}
@@ -739,16 +824,20 @@ type Config struct {
 	Simplified       bool                         // simplified playback view: track summary and time strip
 	HideHelpBar      bool                         // hide the key-binding hint bar above the status line
 	HideSettingsPane bool                         // close the settings pane beside the playlist
+	KeepSearchOpen   bool                         // keep the Ctrl+F results open after q (queue next) or a (append)
 	ShowMetadata     bool                         // expand highlighted-track metadata below settings (default false)
 	Expanded         bool                         // start with the playlist expanded (the Ctrl+X state)
 	PaddingH         int                          // horizontal padding for the UI frame (default 3)
 	PaddingV         int                          // vertical padding for the UI frame (default 1)
 	AudioDevice      string                       // preferred audio output device name (empty = system default)
 	Playlist         string                       // local TOML playlist name to load on startup
+	YtdlpPath        string                       // explicit yt-dlp binary path (empty = look up "yt-dlp" on PATH)
 	InitialDirectory string                       // initial directory for the file browser
 	LyricsOffsetMs   int                          // lyric timestamp adjustment in ms (-10000..10000), applied to all sources
 	Navidrome        NavidromeConfig              // optional Navidrome/Subsonic server credentials
+	Telegram         TelegramConfig               // optional Telegram user account provider
 	Lyrion           LyrionConfig                 // optional Lyrion Music Server (LMS) instance
+	Bandcamp         BandcampConfig               // optional Bandcamp Subsonic API credentials
 	Spotify          SpotifyConfig                // optional Spotify provider (requires Premium)
 	Qobuz            QobuzConfig                  // optional Qobuz provider (requires subscription)
 	Tidal            TidalConfig                  // optional Tidal provider (requires subscription)
@@ -766,6 +855,8 @@ type Config struct {
 	Plugins          map[string]map[string]string // per-plugin config from [plugins.*] sections
 	LogLevel         string                       // log level: debug, info, warn, error (default "info")
 	LowPower         bool                         // reduce CPU by lowering UI cadence and disabling visualization
+	lowPowerSavedVis string                       // visualizer saved when clamp() forces "none" in low_power mode
+	lowPowerClamped  bool                         // true when clamp() overwrote Visualizer for low_power mode
 }
 
 // defaultConfig returns a Config with sensible defaults.
@@ -857,8 +948,12 @@ func Load() (Config, error) {
 			cfg.Downloads.set(key, val)
 		case "navidrome":
 			cfg.Navidrome.set(key, val)
+		case "telegram":
+			cfg.Telegram.set(key, val)
 		case "lyrion":
 			cfg.Lyrion.set(key, val)
+		case "bandcamp":
+			cfg.Bandcamp.set(key, val)
 		case "spotify":
 			cfg.Spotify.set(key, val)
 		case "qobuz":
@@ -917,10 +1012,15 @@ func sectionHeader(line string) (string, bool) {
 	return "", false
 }
 
-// canonicalSection returns the name that Load uses for a section header. It
-// ignores letter case, and [yt], [youtube] and [ytmusic] all configure the
-// same YouTube providers.
+// canonicalSection returns the name that Load uses for a section header.
+// It lowercases built-in section names and the plugins. prefix, keeps the
+// letter case of the plugin name after plugins., and maps yt and youtube to
+// ytmusic.
 func canonicalSection(name string) string {
+	const prefix = "plugins."
+	if len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+		return prefix + name[len(prefix):]
+	}
 	name = strings.ToLower(name)
 	switch name {
 	case "yt", "youtube":
@@ -940,9 +1040,9 @@ func pluginSection(section string) (string, bool) {
 
 // pluginValue reads a value of the [plugins] section, or of the
 // [plugins.<name>] section when plugin is not empty. Plugins get each value
-// as a string. cliamp reads three keys itself, so these follow the value
-// rules: enabled of a plugin is a bool, and disabled and allowed_binaries of
-// [plugins] are lists. Load stores the bool as true or false, and a list in
+// as a string. cliamp reads four keys itself, so these follow the value
+// rules: enabled of a plugin is a bool, and disabled, allowed_binaries and
+// allowed_private_addresses of [plugins] are lists. Load stores the bool as true or false, and a list in
 // square brackets as names that commas separate.
 func pluginValue(plugin, key, val string) string {
 	switch {
@@ -950,7 +1050,7 @@ func pluginValue(plugin, key, val string) string {
 		if v, ok := parseBool(val); ok {
 			return strconv.FormatBool(v)
 		}
-	case plugin == "" && (key == "disabled" || key == "allowed_binaries"):
+	case plugin == "" && (key == "disabled" || key == "allowed_binaries" || key == "allowed_private_addresses"):
 		if strings.HasPrefix(val, "[") {
 			return strings.Join(parseStringSlice(val), ",")
 		}
@@ -1046,6 +1146,10 @@ func (c *Config) setTopLevel(key, val string) {
 		if v, ok := parseBool(val); ok {
 			c.HideSettingsPane = v
 		}
+	case "keep_search_open":
+		if v, ok := parseBool(val); ok {
+			c.KeepSearchOpen = v
+		}
 	case "show_metadata":
 		if v, ok := parseBool(val); ok {
 			c.ShowMetadata = v
@@ -1058,6 +1162,8 @@ func (c *Config) setTopLevel(key, val string) {
 		c.AudioDevice = parseString(val)
 	case "initial_directory":
 		c.InitialDirectory = parseString(val)
+	case "ytdlp_path":
+		c.YtdlpPath = parseString(val)
 	case "padding_horizontal":
 		if v, ok := parseInt(val); ok {
 			c.PaddingH = v
@@ -1079,14 +1185,27 @@ func (c *Config) setTopLevel(key, val string) {
 	}
 }
 
+// validConfigKey reports whether key is valid as a TOML key name.
+func validConfigKey(key string) bool {
+	return strings.TrimSpace(key) != "" && !strings.ContainsAny(key, "\r\n=#[")
+}
+
+// validConfigSection reports whether section is valid as a TOML table header.
+func validConfigSection(section string) bool {
+	return strings.TrimSpace(section) != "" && !strings.ContainsAny(section, "\r\n[]")
+}
+
 // save updates only the given key in the existing config file, preserving
 // all other content, comments, and formatting. If the key doesn't exist,
 // it is appended. If no config file exists, one is created with just that key.
 // The file always ends with a newline. value is the TOML text of the value.
 // The typed savers SaveString, SaveBool, SaveFloat and SaveFloats format it.
 func save(key, value string) error {
-	if strings.ContainsAny(key+value, "\r\n") {
-		return fmt.Errorf("save %s: a key or value holds a line break", key)
+	if !validConfigKey(key) {
+		return fmt.Errorf("save %q: invalid config key", key)
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return fmt.Errorf("save %s: value holds a line break", key)
 	}
 	line := fmt.Sprintf("%s = %s", key, value)
 	return update(func(data string) string { return editTopLevel(data, key, line) })
@@ -1195,6 +1314,12 @@ func SaveNavidromeSort(sortType string) error {
 	return SaveSection("navidrome", []KeyValue{{"browse_sort", QuoteString(sortType)}}, nil)
 }
 
+// SaveBandcampSort persists the given album browse sort type to the
+// [bandcamp] section of the config file.
+func SaveBandcampSort(sortType string) error {
+	return SaveSection("bandcamp", []KeyValue{{"browse_sort", QuoteString(sortType)}}, nil)
+}
+
 // SaveRadioCountry persists the listener's home country in the [radio] section
 // so the choice survives a restart. Pass "" to record that detection should be
 // turned off.
@@ -1228,9 +1353,15 @@ type KeyValue struct {
 // the way Load reads them, so section "ytmusic" also edits [youtube] or [yt].
 // A missing section is added at the end, and a missing file is created.
 func SaveSection(section string, kv []KeyValue, owned []string) error {
+	if !validConfigSection(section) {
+		return fmt.Errorf("save [%q]: invalid section name", section)
+	}
 	for _, e := range kv {
-		if strings.ContainsAny(e.Key+e.Value, "\r\n") {
-			return fmt.Errorf("save [%s] %s: a key or value holds a line break", section, e.Key)
+		if !validConfigKey(e.Key) {
+			return fmt.Errorf("save [%s] %q: invalid config key", section, e.Key)
+		}
+		if strings.ContainsAny(e.Value, "\r\n") {
+			return fmt.Errorf("save [%s] %s: value holds a line break", section, e.Key)
 		}
 	}
 	return update(func(data string) string { return editSection(data, section, kv, owned) })
@@ -1367,9 +1498,15 @@ func (c Config) SeekStepLargeDuration() time.Duration {
 
 // clamp constrains all Config fields to their valid ranges.
 func (c *Config) clamp() {
+	if math.IsNaN(c.VolumeMin) || math.IsInf(c.VolumeMin, 0) {
+		c.VolumeMin = -50
+	}
 	c.VolumeMin = max(min(c.VolumeMin, 0), -90)
+	if math.IsNaN(c.Volume) || math.IsInf(c.Volume, 0) {
+		c.Volume = 0
+	}
 	c.Volume = max(min(c.Volume, 6), c.VolumeMin)
-	if c.Speed < 0.25 || c.Speed > 2.0 {
+	if math.IsNaN(c.Speed) || math.IsInf(c.Speed, 0) || c.Speed < 0.25 || c.Speed > 2.0 {
 		c.Speed = 1.0
 	}
 	c.SeekStepLarge = max(min(c.SeekStepLarge, 600), 6)
@@ -1385,6 +1522,10 @@ func (c *Config) clamp() {
 		c.VisRows = max(min(c.VisRows, maxVisRows), 1)
 	}
 	if c.LowPower {
+		if !c.lowPowerClamped {
+			c.lowPowerSavedVis = c.Visualizer
+			c.lowPowerClamped = true
+		}
 		c.Visualizer = "none"
 	}
 }

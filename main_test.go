@@ -1,16 +1,19 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/emby"
 	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/internal/resume"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/ui"
 )
 
 // cliamp search and cliamp search-sc play the first match of the query. Any
@@ -43,6 +46,24 @@ func TestSearchArgs(t *testing.T) {
 				t.Fatalf("searchArgs(%q) = %q, want %q", tt.args, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCheckTerminalOutput(t *testing.T) {
+	readEnd, writeEnd, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		readEnd.Close()
+		writeEnd.Close()
+	})
+
+	if err := checkTerminalOutput(false, writeEnd); err == nil || !strings.Contains(err.Error(), "stdout is not a terminal") {
+		t.Fatalf("TUI with pipe output error = %v, want stdout is not a terminal", err)
+	}
+	if err := checkTerminalOutput(true, writeEnd); err != nil {
+		t.Fatalf("headless with pipe output error = %v, want nil", err)
 	}
 }
 
@@ -95,5 +116,13 @@ func TestSaveExitResume(t *testing.T) {
 				t.Fatalf("context read = %v, want %v", usedContext, tt.useContext)
 			}
 		})
+	}
+}
+
+// The raw-sample modes tick twice for each renderer frame, so that each frame
+// on the screen gets a new waveform.
+func TestRawSampleTickFitsRendererFrame(t *testing.T) {
+	if frame := time.Second / defaultUIFPS; 2*ui.TickRawSample > frame {
+		t.Fatalf("2*TickRawSample = %v, want at most the renderer frame %v", 2*ui.TickRawSample, frame)
 	}
 }

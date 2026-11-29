@@ -9,12 +9,30 @@ import (
 	"github.com/bjarneo/cliamp/config"
 )
 
+const testServerID = "srv-1"
+
+// withIdentity answers the Plex /identity probe used to build and check
+// token-free track paths, and delegates every other request to handler.
+func withIdentity(t *testing.T, handler http.HandlerFunc) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/identity" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"MediaContainer":{"machineIdentifier":"` + testServerID + `"}}`))
+			return
+		}
+		handler(w, r)
+	}
+}
+
 // sectionsHandler returns a handler that serves a single music section
 // plus one audio playlist (and one video playlist that must be filtered out).
 func sectionsHandler(t *testing.T) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.URL.Path == "/identity":
+			w.Write([]byte(`{"MediaContainer":{"machineIdentifier":"` + testServerID + `"}}`))
 		case strings.HasSuffix(r.URL.Path, "/playlists/24872/items"):
 			w.Write([]byte(`{
 				"MediaContainer": {
@@ -22,7 +40,7 @@ func sectionsHandler(t *testing.T) http.HandlerFunc {
 					"Metadata": [
 						{
 							"ratingKey":"300","title":"Highway to Hell","grandparentTitle":"AC/DC",
-							"parentTitle":"Highway to Hell","year":1979,"index":1,"duration":208000,
+							"parentTitle":"Highway to Hell","parentYear":1979,"index":1,"duration":208000,
 							"Media":[{"Part":[{"key":"/library/parts/3/333/HighwayToHell.flac"}]}]
 						}
 					]
@@ -220,14 +238,15 @@ func TestProvider_Tracks(t *testing.T) {
 	if !tr.Stream {
 		t.Error("Stream = false, want true")
 	}
-	if !strings.HasPrefix(tr.Path, srv.URL) {
-		t.Errorf("Path %q does not start with server URL", tr.Path)
+	if tr.Path != TrackURIPrefix+testServerID+":200" {
+		t.Errorf("Path = %q, want %q", tr.Path, TrackURIPrefix+testServerID+":200")
 	}
-	if !strings.Contains(tr.Path, "X-Plex-Token=tok") {
-		t.Errorf("Path %q missing X-Plex-Token", tr.Path)
+	got, err := p.ResolveSource(tr.Path)
+	if err != nil {
+		t.Fatalf("ResolveSource: %v", err)
 	}
-	if !strings.Contains(tr.Path, "/library/parts/1/111/SoWhat.flac") {
-		t.Errorf("Path %q missing part key", tr.Path)
+	if !strings.HasPrefix(got, srv.URL+"/library/parts/1/111/SoWhat.flac?") || !strings.Contains(got, "X-Plex-Token=tok") {
+		t.Errorf("ResolveSource = %q, want the authenticated part URL", got)
 	}
 }
 
@@ -254,23 +273,110 @@ func TestProvider_Tracks_Playlist(t *testing.T) {
 	if tr.Album != "Highway to Hell" {
 		t.Errorf("Album = %q, want %q", tr.Album, "Highway to Hell")
 	}
+	// Playlist items carry the album year as parentYear, with no year.
+	if tr.Year != 1979 {
+		t.Errorf("Year = %d, want the album's 1979", tr.Year)
+	}
 	if tr.DurationSecs != 208 {
 		t.Errorf("DurationSecs = %d, want 208", tr.DurationSecs)
 	}
 	if !tr.Stream {
 		t.Error("Stream = false, want true")
 	}
-	if !strings.Contains(tr.Path, "X-Plex-Token=tok") {
-		t.Errorf("Path %q missing X-Plex-Token", tr.Path)
+	if tr.Path != TrackURIPrefix+testServerID+":300" {
+		t.Errorf("Path = %q, want %q", tr.Path, TrackURIPrefix+testServerID+":300")
 	}
-	if !strings.Contains(tr.Path, "/library/parts/3/333/HighwayToHell.flac") {
-		t.Errorf("Path %q missing part key", tr.Path)
+}
+
+// After a restart the queue holds only plex:track: paths. ResolveSource
+// reads the track's part from the server and adds the token.
+func TestProviderResolveSourceRestoresAfterRestart(t *testing.T) {
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/library/metadata/200" {
+			t.Errorf("path = %q, want the metadata lookup", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"200","Media":[{"Part":[{"key":"/library/parts/1/111/file.flac"}]}]}]}}`))
+	}))
+	defer srv.Close()
+
+	p := newProvider(NewClient(srv.URL, "tok"))
+	got, err := p.ResolveSource(TrackURIPrefix + testServerID + ":200")
+	if err != nil {
+		t.Fatalf("ResolveSource: %v", err)
+	}
+	if !strings.HasPrefix(got, srv.URL+"/library/parts/1/111/file.flac?") || !strings.Contains(got, "X-Plex-Token=tok") {
+		t.Fatalf("ResolveSource = %q, want the authenticated part URL", got)
+	}
+}
+
+// Refresh forgets the cached parts: a file replaced in Plex keeps its
+// ratingKey but gets a new part, and the next play must use the new one.
+func TestProviderRefreshForgetsParts(t *testing.T) {
+	part := "/library/parts/1/111/old.flac"
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"200","Media":[{"Part":[{"key":"` + part + `"}]}]}]}}`))
+	}))
+	defer srv.Close()
+
+	p := newProvider(NewClient(srv.URL, "tok"))
+	if _, err := p.ResolveSource(TrackURIPrefix + testServerID + ":200"); err != nil {
+		t.Fatalf("ResolveSource: %v", err)
+	}
+	part = "/library/parts/2/222/new.flac"
+	p.Refresh()
+	got, err := p.ResolveSource(TrackURIPrefix + testServerID + ":200")
+	if err != nil {
+		t.Fatalf("ResolveSource after Refresh: %v", err)
+	}
+	if !strings.HasPrefix(got, srv.URL+part+"?") {
+		t.Fatalf("ResolveSource after Refresh = %q, want the new part", got)
+	}
+}
+
+// A malformed path never reaches the server.
+func TestProviderResolveSourceRejectsBadPaths(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL.Path)
+	}))
+	defer srv.Close()
+
+	p := newProvider(NewClient(srv.URL, "tok"))
+	for _, path := range []string{
+		TrackURIPrefix,
+		TrackURIPrefix + "../200",
+		TrackURIPrefix + "200?x=1",
+		TrackURIPrefix + testServerID + ":../200",
+		TrackURIPrefix + testServerID + ":200:extra",
+		"yandex:track:200",
+	} {
+		if _, err := p.ResolveSource(path); err == nil {
+			t.Errorf("ResolveSource(%q): got no error", path)
+		}
+	}
+}
+
+// A well-formed path saved from another server is refused instead of being
+// played against this one.
+func TestProviderResolveSourceRejectsOtherServer(t *testing.T) {
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL.Path)
+	}))
+	defer srv.Close()
+
+	p := newProvider(NewClient(srv.URL, "tok"))
+	_, err := p.ResolveSource(TrackURIPrefix + "other-server:200")
+	if err == nil || !strings.Contains(err.Error(), "belongs to server") {
+		t.Fatalf("ResolveSource(other server) error = %v, want a server mismatch", err)
 	}
 }
 
 func TestProvider_Tracks_Playlist_NotCached(t *testing.T) {
 	callCount := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/playlists/24872/items"):
 			callCount++
@@ -296,7 +402,7 @@ func TestProvider_Tracks_Playlist_NotCached(t *testing.T) {
 }
 
 func TestProvider_Tracks_SkipsMissingPart(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{
 			"MediaContainer": {
@@ -325,8 +431,10 @@ func TestProvider_Tracks_SkipsMissingPart(t *testing.T) {
 
 func TestProvider_Tracks_Cached(t *testing.T) {
 	callCount := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		callCount++
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/library/metadata/99/children") {
+			callCount++
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"T","Media":[{"Part":[{"key":"/p/1/1/f.mp3"}]}]}]}}`))
 	}))
