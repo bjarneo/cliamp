@@ -324,9 +324,10 @@ func publishPID(pidPath string) (os.FileInfo, error) {
 }
 
 // removeOwnedSocket uses the same stale-socket lock as startup, and only
-// unlinks a socket whose file identity still belongs to this server. Socket
-// ownership also gates removal of the PID file. The PID inode must match as
-// well, since another process may have replaced it independently.
+// unlinks a socket whose file identity still belongs to this server. A live
+// listener means the pathname was taken over while this server was shutting
+// down, so its socket and PID file are left alone. The PID file is compared by
+// content because a replacement at the same path can reuse the freed inode.
 func removeOwnedSocket(sockPath string, socketInfo, pidInfo os.FileInfo) {
 	if socketInfo == nil {
 		return
@@ -338,6 +339,13 @@ func removeOwnedSocket(sockPath string, socketInfo, pidInfo os.FileInfo) {
 	}
 	defer func() { _ = unlock() }()
 
+	// A filesystem that recycles the inode number of the removed socket makes
+	// the os.SameFile check below match the replacement. Probe instead: a live
+	// server is never ours to remove.
+	if listening, err := Listening(sockPath); err == nil && listening {
+		return
+	}
+
 	current, err := os.Lstat(sockPath)
 	if err != nil || !os.SameFile(current, socketInfo) {
 		return
@@ -347,11 +355,15 @@ func removeOwnedSocket(sockPath string, socketInfo, pidInfo os.FileInfo) {
 		return
 	}
 	if pidInfo != nil {
-		currentPID, err := os.Lstat(sockPath + ".pid")
-		if err == nil && os.SameFile(currentPID, pidInfo) {
-			if err := os.Remove(sockPath + ".pid"); err != nil {
-				applog.Warn("ipc: remove pid file: %v", err)
-			}
+		// Compare contents, not inodes: the filesystem can recycle the inode
+		// of the removed PID file for a replacement at the same path, which
+		// would make os.SameFile remove a file this server does not own.
+		data, err := os.ReadFile(sockPath + ".pid")
+		if err != nil || strings.TrimSpace(string(data)) != strconv.Itoa(os.Getpid()) {
+			return
+		}
+		if err := os.Remove(sockPath + ".pid"); err != nil {
+			applog.Warn("ipc: remove pid file: %v", err)
 		}
 	}
 }

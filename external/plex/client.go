@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
@@ -27,6 +28,9 @@ type Client struct {
 	baseURL   string   // e.g. "http://192.168.1.10:32400"
 	token     string   // X-Plex-Token
 	libraries []string // if non-empty, MusicSections filters to these titles (case-insensitive)
+
+	machineMu sync.Mutex
+	machineID string
 }
 
 // NewClient returns a Client for the given server URL and authentication token.
@@ -34,6 +38,35 @@ type Client struct {
 // When not provided, all music libraries will be loaded
 func NewClient(baseURL, token string, libraries ...string) *Client {
 	return &Client{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), token: token, libraries: libraries}
+}
+
+// MachineIdentifier returns the server's Plex machine identifier, which names
+// the server in token-free track paths. It is fetched once and cached.
+func (c *Client) MachineIdentifier() (string, error) {
+	c.machineMu.Lock()
+	id := c.machineID
+	c.machineMu.Unlock()
+	if id != "" {
+		return id, nil
+	}
+
+	var result struct {
+		MediaContainer struct {
+			MachineIdentifier string `json:"machineIdentifier"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.get(context.Background(), "/identity", nil, &result); err != nil {
+		return "", err
+	}
+	id = result.MediaContainer.MachineIdentifier
+	if id == "" {
+		return "", fmt.Errorf("plex: server returned no machine identifier")
+	}
+
+	c.machineMu.Lock()
+	c.machineID = id
+	c.machineMu.Unlock()
+	return id, nil
 }
 
 // Section represents a Plex library section (e.g. a music library).
@@ -397,6 +430,22 @@ func (c *Client) SearchContext(ctx context.Context, query string) ([]Track, erro
 		tracks = append(tracks, trackFromJSON(m))
 	}
 	return tracks, nil
+}
+
+// Track returns one track by its ratingKey.
+func (c *Client) Track(ratingKey string) (Track, error) {
+	var result struct {
+		MediaContainer struct {
+			Metadata []trackJSON `json:"Metadata"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.get(context.Background(), "/library/metadata/"+url.PathEscape(ratingKey), nil, &result); err != nil {
+		return Track{}, err
+	}
+	if len(result.MediaContainer.Metadata) == 0 {
+		return Track{}, fmt.Errorf("plex: track %s not found", ratingKey)
+	}
+	return trackFromJSON(result.MediaContainer.Metadata[0]), nil
 }
 
 // StreamURL returns the authenticated HTTP URL for streaming a track part.
