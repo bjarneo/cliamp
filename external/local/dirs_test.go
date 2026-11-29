@@ -91,10 +91,8 @@ func TestExpandPathEnvAndTilde(t *testing.T) {
 	if got := filepath.Clean(ExpandPath("$CLIAMP_TEST_DIR/sub")); got != filepath.Join(dir, "sub") {
 		t.Fatalf("env expand = %q", got)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("no home dir: %v", err)
-	}
+	home := filepath.Join(dir, "home")
+	t.Setenv("HOME", home)
 	if got := ExpandPath("~/music"); got != filepath.Join(home, "music") {
 		t.Fatalf("tilde expand = %q, want %q", got, filepath.Join(home, "music"))
 	}
@@ -348,10 +346,8 @@ func TestSetDirRecursive(t *testing.T) {
 }
 
 func TestDirIndexByPathMatchesTildeAndAbsolute(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		t.Skip("no home directory")
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	audio := filepath.Join(home, "Music")
 	doc := parsePlaylistDoc([]byte("[[dir]]\npath = \"~/Music\"\n"))
 	if got := dirIndexByPath(doc, "~/Music"); got != 0 {
