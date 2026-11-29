@@ -9,12 +9,30 @@ import (
 	"github.com/bjarneo/cliamp/config"
 )
 
+const testServerID = "srv-1"
+
+// withIdentity answers the Plex /identity probe used to build and check
+// token-free track paths, and delegates every other request to handler.
+func withIdentity(t *testing.T, handler http.HandlerFunc) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/identity" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"MediaContainer":{"machineIdentifier":"` + testServerID + `"}}`))
+			return
+		}
+		handler(w, r)
+	}
+}
+
 // sectionsHandler returns a handler that serves a single music section
 // plus one audio playlist (and one video playlist that must be filtered out).
 func sectionsHandler(t *testing.T) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.URL.Path == "/identity":
+			w.Write([]byte(`{"MediaContainer":{"machineIdentifier":"` + testServerID + `"}}`))
 		case strings.HasSuffix(r.URL.Path, "/playlists/24872/items"):
 			w.Write([]byte(`{
 				"MediaContainer": {
@@ -220,8 +238,8 @@ func TestProvider_Tracks(t *testing.T) {
 	if !tr.Stream {
 		t.Error("Stream = false, want true")
 	}
-	if tr.Path != TrackURIPrefix+"200" {
-		t.Errorf("Path = %q, want %q", tr.Path, TrackURIPrefix+"200")
+	if tr.Path != TrackURIPrefix+testServerID+":200" {
+		t.Errorf("Path = %q, want %q", tr.Path, TrackURIPrefix+testServerID+":200")
 	}
 	got, err := p.ResolveSource(tr.Path)
 	if err != nil {
@@ -265,15 +283,15 @@ func TestProvider_Tracks_Playlist(t *testing.T) {
 	if !tr.Stream {
 		t.Error("Stream = false, want true")
 	}
-	if tr.Path != TrackURIPrefix+"300" {
-		t.Errorf("Path = %q, want %q", tr.Path, TrackURIPrefix+"300")
+	if tr.Path != TrackURIPrefix+testServerID+":300" {
+		t.Errorf("Path = %q, want %q", tr.Path, TrackURIPrefix+testServerID+":300")
 	}
 }
 
 // After a restart the queue holds only plex:track: paths. ResolveSource
 // reads the track's part from the server and adds the token.
 func TestProviderResolveSourceRestoresAfterRestart(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/library/metadata/200" {
 			t.Errorf("path = %q, want the metadata lookup", r.URL.Path)
 			http.NotFound(w, r)
@@ -285,7 +303,7 @@ func TestProviderResolveSourceRestoresAfterRestart(t *testing.T) {
 	defer srv.Close()
 
 	p := newProvider(NewClient(srv.URL, "tok"))
-	got, err := p.ResolveSource(TrackURIPrefix + "200")
+	got, err := p.ResolveSource(TrackURIPrefix + testServerID + ":200")
 	if err != nil {
 		t.Fatalf("ResolveSource: %v", err)
 	}
@@ -298,19 +316,19 @@ func TestProviderResolveSourceRestoresAfterRestart(t *testing.T) {
 // ratingKey but gets a new part, and the next play must use the new one.
 func TestProviderRefreshForgetsParts(t *testing.T) {
 	part := "/library/parts/1/111/old.flac"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"200","Media":[{"Part":[{"key":"` + part + `"}]}]}]}}`))
 	}))
 	defer srv.Close()
 
 	p := newProvider(NewClient(srv.URL, "tok"))
-	if _, err := p.ResolveSource(TrackURIPrefix + "200"); err != nil {
+	if _, err := p.ResolveSource(TrackURIPrefix + testServerID + ":200"); err != nil {
 		t.Fatalf("ResolveSource: %v", err)
 	}
 	part = "/library/parts/2/222/new.flac"
 	p.Refresh()
-	got, err := p.ResolveSource(TrackURIPrefix + "200")
+	got, err := p.ResolveSource(TrackURIPrefix + testServerID + ":200")
 	if err != nil {
 		t.Fatalf("ResolveSource after Refresh: %v", err)
 	}
@@ -319,7 +337,7 @@ func TestProviderRefreshForgetsParts(t *testing.T) {
 	}
 }
 
-// A path that is not a plain ratingKey never reaches the server.
+// A malformed path never reaches the server.
 func TestProviderResolveSourceRejectsBadPaths(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected request %s", r.URL.Path)
@@ -327,16 +345,38 @@ func TestProviderResolveSourceRejectsBadPaths(t *testing.T) {
 	defer srv.Close()
 
 	p := newProvider(NewClient(srv.URL, "tok"))
-	for _, path := range []string{TrackURIPrefix, TrackURIPrefix + "../200", TrackURIPrefix + "200?x=1", "yandex:track:200"} {
+	for _, path := range []string{
+		TrackURIPrefix,
+		TrackURIPrefix + "../200",
+		TrackURIPrefix + "200?x=1",
+		TrackURIPrefix + testServerID + ":../200",
+		TrackURIPrefix + testServerID + ":200:extra",
+		"yandex:track:200",
+	} {
 		if _, err := p.ResolveSource(path); err == nil {
 			t.Errorf("ResolveSource(%q): got no error", path)
 		}
 	}
 }
 
+// A well-formed path saved from another server is refused instead of being
+// played against this one.
+func TestProviderResolveSourceRejectsOtherServer(t *testing.T) {
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL.Path)
+	}))
+	defer srv.Close()
+
+	p := newProvider(NewClient(srv.URL, "tok"))
+	_, err := p.ResolveSource(TrackURIPrefix + "other-server:200")
+	if err == nil || !strings.Contains(err.Error(), "belongs to server") {
+		t.Fatalf("ResolveSource(other server) error = %v, want a server mismatch", err)
+	}
+}
+
 func TestProvider_Tracks_Playlist_NotCached(t *testing.T) {
 	callCount := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/playlists/24872/items"):
 			callCount++
@@ -362,7 +402,7 @@ func TestProvider_Tracks_Playlist_NotCached(t *testing.T) {
 }
 
 func TestProvider_Tracks_SkipsMissingPart(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{
 			"MediaContainer": {
@@ -391,8 +431,10 @@ func TestProvider_Tracks_SkipsMissingPart(t *testing.T) {
 
 func TestProvider_Tracks_Cached(t *testing.T) {
 	callCount := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		callCount++
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/library/metadata/99/children") {
+			callCount++
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"T","Media":[{"Part":[{"key":"/p/1/1/f.mp3"}]}]}]}}`))
 	}))

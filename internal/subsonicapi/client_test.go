@@ -1,6 +1,8 @@
 package subsonicapi
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -46,7 +48,7 @@ func subsonicHandler(t *testing.T) http.HandlerFunc {
 					"playlist": {
 						"entry": [
 							{
-								"id":"song-1","title":"So What","artist":"Miles Davis",
+								"id":"song-1","coverArt":"cover-1","title":"So What","artist":"Miles Davis",
 								"album":"Kind of Blue","year":1959,"track":1,"genre":"Jazz","duration":565,"userRating":4
 							},
 							{
@@ -240,6 +242,19 @@ func TestTracks(t *testing.T) {
 	if tr.UserRating != 4 {
 		t.Errorf("UserRating = %d, want 4", tr.UserRating)
 	}
+	artURL, err := url.Parse(tr.AlbumArtURL)
+	if err != nil {
+		t.Fatalf("parse AlbumArtURL: %v", err)
+	}
+	if artURL.Host != srv.Listener.Addr().String() || artURL.Path != "/rest/getCoverArt" {
+		t.Errorf("AlbumArtURL = %q, want this server's getCoverArt endpoint", tr.AlbumArtURL)
+	}
+	q := artURL.Query()
+	salt := q.Get("s")
+	token := md5.Sum([]byte("testpass" + salt))
+	if q.Get("id") != "cover-1" || q.Get("u") != "testuser" || salt == "" || q.Get("t") != hex.EncodeToString(token[:]) {
+		t.Errorf("AlbumArtURL query = %v, want cover-1 and authenticated parameters", q)
+	}
 	if !tr.Stream {
 		t.Error("Stream = false, want true")
 	}
@@ -251,6 +266,14 @@ func TestTracks(t *testing.T) {
 	}
 	if strings.Contains(tr.Path, "format=") {
 		t.Errorf("Path %q sets a format param without StreamFormat configured", tr.Path)
+	}
+}
+
+func TestBandcampTracksDoNotUseNavidromeCoverEndpoint(t *testing.T) {
+	c := NewBandcampClient(Config{BaseURL: "https://bandcamp.example", User: "u", Password: "p"})
+	track := c.songToTrack(subsonicSong{ID: "song-1", CoverArt: "cover-1"})
+	if track.AlbumArtURL != "" {
+		t.Errorf("Bandcamp AlbumArtURL = %q, want empty until its cover endpoint is confirmed", track.AlbumArtURL)
 	}
 }
 
@@ -576,8 +599,8 @@ func TestRetryOn429(t *testing.T) {
 func TestAlbumSortTypes(t *testing.T) {
 	c := NewNavidromeClient(Config{BaseURL: "http://localhost", User: "u", Password: "p"})
 	sorts := c.AlbumSortTypes()
-	if len(sorts) != 8 {
-		t.Fatalf("expected 8 sort types, got %d", len(sorts))
+	if len(sorts) != 9 {
+		t.Fatalf("expected 9 sort types, got %d", len(sorts))
 	}
 }
 
@@ -739,5 +762,41 @@ func TestDialErrorGetsNetdiagHint(t *testing.T) {
 				t.Errorf("error = %q, want it to contain %q", err, want)
 			}
 		})
+	}
+}
+
+func TestAlbumSortTypesRandom(t *testing.T) {
+	has := func(c *Client) bool {
+		for _, st := range c.AlbumSortTypes() {
+			if st.ID == SortRandom {
+				return st.Label == "Random"
+			}
+		}
+		return false
+	}
+	cfg := Config{BaseURL: "http://localhost", User: "u", Password: "p"}
+	if !has(NewNavidromeClient(cfg)) {
+		t.Error("navidrome sort list is missing Random")
+	}
+	if has(NewBandcampClient(cfg)) {
+		t.Error("bandcamp sort list must not offer Random")
+	}
+}
+
+func TestAlbumListSendsRandomType(t *testing.T) {
+	var gotType string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotType = r.URL.Query().Get("type")
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"subsonic-response":{"status":"ok","albumList2":{"album":[{"id":"al-1","name":"Kind of Blue"}]}}}`))
+	}))
+	defer srv.Close()
+
+	c := NewNavidromeClient(Config{BaseURL: srv.URL, User: "u", Password: "p"})
+	if _, err := c.AlbumList(SortRandom, 0, 10); err != nil {
+		t.Fatalf("AlbumList() error: %v", err)
+	}
+	if gotType != "random" {
+		t.Errorf("getAlbumList2 type = %q, want random", gotType)
 	}
 }
