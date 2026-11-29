@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/gopxl/beep/v2"
-	"github.com/gopxl/beep/v2/speaker"
 )
 
 // Quality holds configurable audio output parameters.
@@ -25,28 +24,54 @@ type Quality struct {
 // duration, and any error.
 type StreamerFactory func(uri string) (beep.StreamSeekCloser, beep.Format, time.Duration, error)
 
+// Interrupter is an optional interface of a streamer from a StreamerFactory
+// whose Stream can block on network I/O. Stop and a track change call
+// Interrupt before they take the speaker lock. Interrupt makes a blocked
+// Stream return, and Stream then ends the track. Interrupt must not wait for
+// Stream or take a lock that Stream holds. Close follows it.
+type Interrupter interface {
+	Interrupt()
+}
+
 // Player is the audio engine managing the playback pipeline:
 //
-//	[Gapless] -> [10x Biquad EQ] -> [Volume] -> [Tap] -> [Ctrl] -> speaker
+//	[Gapless] -> [Speed] -> [10x Biquad EQ] -> [Tap] -> [Volume + Mono] -> [Ctrl] -> speaker
 //	     ↑
 //	     ├─ current: [Decode A] → [Resample A]
 //	     └─ next:    [Decode B] → [Resample B]  (preloaded)
+//
+// The tap sits before volume, so the visualizer sees the level before the
+// volume gain and the mono downmix.
+//
+// Lock order: lifecycleMu, then the speaker lock, then mu, then
+// gaplessStreamer.mu. A path can skip a lock, but it must not take them in a
+// different order. The audio goroutine holds the speaker lock while it
+// streams, and the gapless swap callback takes mu on that goroutine. So a
+// path that holds mu must not call speaker.Lock. suspendMu is taken with no
+// lock held or with only lifecycleMu held. speaker.Drop takes the speaker lock
+// under suspendMu. navBuffer.mu is a leaf lock. A decoder interrupt runs
+// before speaker.Lock, so it must not take a lock that Stream holds.
+// Close pipelines and wait for processes only after these locks are released.
 type Player struct {
 	mu              sync.Mutex
 	lifecycleMu     sync.Mutex // serializes source commits without covering setup or process waits
 	sr              beep.SampleRate
 	gapless         *gaplessStreamer
+	speeder         *speedStreamer
 	current         *trackPipeline // active track's resources
 	nextPipeline    *trackPipeline // preloaded track's resources
 	started         bool           // true after first speaker.Play()
-	suspendMu       sync.Mutex     // guards suspended and speaker suspend/resume calls
+	suspendMu       sync.Mutex     // guards suspended, dropQueued and speaker suspend/resume/drop calls
 	suspended       bool           // true when speaker.Suspend() has been called
+	dropQueued      bool           // the suspended speaker holds samples of a stopped track; resumeSpeaker drops them
 	ctrl            *beep.Ctrl
 	volMin          atomic.Uint64     // dB floor stored as Float64bits, range [-90, 0]
 	volume          atomic.Uint64     // dB stored as Float64bits, range [volMin, +6]
 	speed           atomic.Uint64     // playback speed ratio as Float64bits; 1.0 = normal
 	eqBands         [10]atomic.Uint64 // dB stored as math.Float64bits
-	tap             *tap
+	eqActive        atomic.Uint32     // bitmask of active EQ bands
+	tap             atomic.Pointer[tap]
+	tapDisabled     atomic.Bool // false means tap capture is enabled
 	playing         atomic.Bool
 	paused          atomic.Bool
 	mono            atomic.Bool
@@ -64,13 +89,24 @@ type Player struct {
 
 	lastPlayedDuration time.Duration // real duration of the track finished by the last gapless swap
 
-	streamTitle      atomic.Value               // stores string, set by ICY reader callback
+	// ytdlDirectFailed is the YouTube page whose direct media read failed
+	// mid-track. Its next start plays through the yt-dlp pipe. Guarded by mu.
+	ytdlDirectFailed string
+
+	streamTitle atomic.Value // stores string, set by ICY reader callback
+
+	// The source registries are guarded by mu. Register writes them, and
+	// buildPipeline reads them when a track starts.
 	customFactories  map[string]StreamerFactory // URI scheme prefix -> factory (e.g. "spotify:" -> fn)
 	bufferedURLMatch func(string) bool          // optional: returns true for URLs needing navBuffer pipeline
 	sourceResolvers  map[string]SourceResolver  // URI scheme prefix -> play-time source resolver (e.g. "tidal://")
+	ytdlURLMatch     func(string) bool          // optional: returns true for page URLs that play through yt-dlp
 
 	streamMetaResolver StreamMetadataResolver // optional: API-based now-playing for streams without ICY
 	metaCancel         context.CancelFunc     // cancels the active metadata poller; guarded by mu
+	metaGen            uint64                 // increments when metadata polling stops or starts, guarded by mu
+
+	closeWG sync.WaitGroup // tracks detached pipeline close goroutines
 }
 
 // StreamMetadataResolver matches a stream URL to a now-playing fetcher for
@@ -118,7 +154,7 @@ func New(q Quality) (*Player, error) {
 	p.speed.Store(math.Float64bits(1.0))
 	p.gapless = &gaplessStreamer{}
 	// Suspend the speaker immediately; the ALSA audio callback goroutine
-	// burns ~2% CPU even on silence. Resume is called on every Play().
+	// burns ~2% CPU even on silence. Resume is called on every track start.
 	//
 	// Suspend is also where a failed device open first becomes visible: oto
 	// opens the device on a background goroutine and only stores the error,
@@ -140,6 +176,32 @@ func New(q Quality) (*Player, error) {
 	return p, nil
 }
 
+func (p *Player) closeAsync(ps ...*trackPipeline) {
+	hasAny := false
+	for _, tp := range ps {
+		if tp != nil {
+			hasAny = true
+			break
+		}
+	}
+	if !hasAny {
+		return
+	}
+	p.closeWG.Add(1)
+	go func() {
+		defer p.closeWG.Done()
+		closePipelines(ps...)
+	}()
+}
+
+func initialStreamTitle(tp *trackPipeline) string {
+	if tp == nil || tp.meta == nil {
+		return ""
+	}
+	title, _ := tp.meta.latest.Load().(string)
+	return title
+}
+
 func (p *Player) handleGaplessSwap(token uint64) {
 	p.mu.Lock()
 	next := p.nextPipeline
@@ -150,19 +212,18 @@ func (p *Player) handleGaplessSwap(token uint64) {
 	old := p.current
 	p.current = next
 	p.nextPipeline = nil
+	p.streamTitle.Store(initialStreamTitle(next))
 	if old != nil {
 		// Stash the finished track's real duration before closing its
 		// pipeline: once the swap lands, p.current reports the next track.
 		if n := old.decoder.Len(); n > 0 && old.format.SampleRate != 0 {
-			p.lastPlayedDuration = old.format.SampleRate.D(n)
+			p.lastPlayedDuration = framesToDuration(int64(n), old.format.SampleRate)
 		} else {
 			p.lastPlayedDuration = old.knownDuration
 		}
 	}
 	p.mu.Unlock()
-	if old != nil {
-		go old.close()
-	}
+	p.closeAsync(old)
 	p.gaplessAdvance.Store(true)
 }
 
@@ -175,19 +236,16 @@ func (p *Player) LastPlayedDuration() time.Duration {
 	return p.lastPlayedDuration
 }
 
-// Play opens and starts playing an audio file. On the first call it builds
-// the long-lived EQ → volume → tap → ctrl chain and starts the speaker.
-// Subsequent calls swap only the track source via the gapless streamer.
-// knownDuration is the metadata duration (use 0 if unknown); it is used as a
-// fallback when the decoder cannot determine the length (e.g. HTTP streams).
-func (p *Player) Play(path string, knownDuration time.Duration) error {
-	return p.PlayAt(path, knownDuration, 0)
-}
-
-// PlayAt is Play, starting at offset. The decoder is positioned before the
-// pipeline reaches the speaker, so no audio plays from 0:00.
+// PlayAt opens path and starts playing it at offset. On the first call it
+// builds the long-lived speed → EQ → tap → volume → ctrl chain and starts the
+// speaker. Subsequent calls swap only the track source via the gapless
+// streamer. knownDuration is the metadata duration (use 0 if unknown); it is
+// used as a fallback when the decoder cannot determine the length (e.g. HTTP
+// streams). A seekable decoder is positioned before the pipeline reaches the
+// speaker, so no audio plays from 0:00. A yt-dlp page starts at 0, and the
+// caller seeks it by restart. buildSource picks the pipeline.
 func (p *Player) PlayAt(path string, knownDuration, offset time.Duration) error {
-	return p.playAt(path, knownDuration, offset, 0, false)
+	return p.playAt(path, knownDuration, offset, 0)
 }
 
 // SetPlaybackGeneration invalidates asynchronous playback starts from older
@@ -199,89 +257,45 @@ func (p *Player) SetPlaybackGeneration(generation uint64) {
 	p.lifecycleMu.Unlock()
 }
 
-// PlayAtForGeneration starts a stream only when generation is still current.
+// PlayAtForGeneration is PlayAt that starts path only when generation is
+// still current.
 func (p *Player) PlayAtForGeneration(path string, knownDuration, offset time.Duration, generation uint64) error {
-	return p.playAt(path, knownDuration, offset, generation, true)
+	return p.playAt(path, knownDuration, offset, generation)
 }
 
-func (p *Player) playAt(path string, knownDuration, offset time.Duration, generation uint64, requireCurrent bool) error {
-	tp, err := p.buildPipeline(path)
-	if err != nil {
-		return fmt.Errorf("play at %v: %w", offset, err)
-	}
-	tp.setKnownDuration(knownDuration)
-	if offset > 0 && tp.seekable && !tp.ytdlSeek {
-		if sample := relativeSeekSample(tp, offset); sample > 0 {
-			// Ignored deliberately: a failed seek should start the track from
-			// the beginning, not refuse to play it.
-			_ = tp.decoder.Seek(sample)
-		}
-	}
-	if requireCurrent {
-		return p.playPipelineForGeneration(tp, generation)
-	}
-	return p.playPipeline(tp)
-}
-
-// PlayYTDL starts playing a yt-dlp page URL via a piped yt-dlp | ffmpeg chain.
-// Playback starts as soon as the first PCM samples arrive (~1-3s). Not seekable.
-func (p *Player) PlayYTDL(pageURL string, knownDuration time.Duration) error {
-	return p.playYTDL(pageURL, knownDuration, 0, false)
-}
-
-// PlayYTDLForGeneration starts a yt-dlp stream only when generation is still current.
-func (p *Player) PlayYTDLForGeneration(pageURL string, knownDuration time.Duration, generation uint64) error {
-	return p.playYTDL(pageURL, knownDuration, generation, true)
-}
-
-func (p *Player) playYTDL(pageURL string, knownDuration time.Duration, generation uint64, requireCurrent bool) error {
-	// Probe duration concurrently with pipeline setup so it doesn't delay playback.
-	probeCh := make(chan time.Duration, 1)
-	if knownDuration == 0 {
-		go func() { probeCh <- probeYTDLDuration(pageURL) }()
-	}
-	tp, err := p.buildYTDLPipeline(pageURL, 0)
+// playAt builds the pipeline for path and plays it. A generation of 0 plays
+// it without the check.
+func (p *Player) playAt(path string, knownDuration, offset time.Duration, generation uint64) error {
+	tp, err := p.buildSource(path, knownDuration, offset, true, staleFor(&p.playGen, generation))
 	if err != nil {
 		return err
 	}
-	if knownDuration == 0 {
-		// The probe ran concurrently with buildYTDLPipeline. Try to
-		// collect the result, but don't block playback for more than 2s.
-		// A hung probeYTDLDuration (e.g. yt-dlp zombie keeping pipes
-		// open) previously blocked here forever, leaving the UI stuck
-		// at "Buffering...".
-		select {
-		case d := <-probeCh:
-			if d > 0 {
-				knownDuration = d
-			}
-		case <-time.After(2 * time.Second):
-			// Probe still running — start playback without duration.
-			// The seek bar won't show progress but audio plays immediately.
-		}
-	}
-	tp.knownDuration = knownDuration
-	if requireCurrent {
-		return p.playPipelineForGeneration(tp, generation)
-	}
-	return p.playPipeline(tp)
+	return p.playPipelineForGeneration(tp, generation)
 }
 
-// playPipeline wires a ready-to-play trackPipeline into the speaker chain.
-// On the first call it builds the long-lived EQ → volume → tap → ctrl chain.
+// staleFor returns a check that reports true once current no longer holds
+// generation. It returns nil for a generation of 0, which is never stale.
+func staleFor(current *atomic.Uint64, generation uint64) func() bool {
+	if generation == 0 {
+		return nil
+	}
+	return func() bool { return current.Load() != generation }
+}
+
+// playPipelineForGeneration wires a ready-to-play trackPipeline into the
+// speaker chain, unless generation is not 0 and no longer current. On the
+// first call it builds the long-lived speed → EQ → tap → volume → ctrl chain.
 // Subsequent calls swap only the track source via the gapless streamer.
-func (p *Player) playPipeline(tp *trackPipeline) error {
-	return p.playPipelineForGeneration(tp, 0)
-}
-
 func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64) error {
 	p.lifecycleMu.Lock()
 	if generation != 0 && p.playGen.Load() != generation {
 		p.lifecycleMu.Unlock()
-		go tp.close()
+		p.closeAsync(tp)
 		return nil
 	}
-	p.resumeSpeaker()
+	// The suspended speaker still holds the samples of a paused track. Only
+	// a plain resume of that track may play them.
+	p.resumeSpeaker(p.paused.Load())
 
 	// Collect old pipelines to close after releasing locks.
 	var oldCurrent, oldNext *trackPipeline
@@ -289,14 +303,22 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 	p.mu.Lock()
 	started := p.started
 	active := p.current
+	next := p.nextPipeline
+	if started {
+		p.preloadGen.Add(1)
+		if p.gapless != nil {
+			p.gapless.SetNext(nil)
+		}
+	}
 	p.mu.Unlock()
 
 	if started {
-		// A nav/pipe decoder may be blocked in Stream while the speaker mutex is
-		// held. Interrupt it first so source replacement can acquire the mutex.
+		// Interrupt both active and queued pipelines before speaker.Lock.
 		if active != nil {
-			p.gapless.SetNext(nil)
 			active.interrupt()
+		}
+		if next != nil {
+			next.interrupt()
 		}
 		// Lock the speaker so the goroutine finishes any in-progress Stream()
 		// call before we swap the source and unpause. The ctrl.Paused write
@@ -304,74 +326,57 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		// on every Stream() call.
 		speaker.Lock()
 		p.gapless.Replace(tp.stream)
+		p.speeder.Reset()
 		p.gaplessAdvance.Store(false)
 		p.ctrl.Paused = false
 		p.mu.Lock()
+		p.preloadGen.Add(1)
 		oldCurrent = p.current
 		oldNext = p.nextPipeline
 		p.current = tp
 		p.nextPipeline = nil
+		p.streamTitle.Store(initialStreamTitle(tp))
 		p.playing.Store(true)
 		p.paused.Store(false)
 		p.mu.Unlock()
 		speaker.Unlock()
 	} else {
+		// TogglePause and Stop read p.ctrl under the speaker lock, so the
+		// first start writes it under that lock too.
+		speaker.Lock()
 		p.mu.Lock()
+		p.preloadGen.Add(1)
 		p.gapless.Replace(tp.stream)
 		p.gaplessAdvance.Store(false)
 
 		// Build the long-lived pipeline once
-		var s beep.Streamer = p.gapless
-		s = newSpeedStreamer(s, &p.speed)
+		p.speeder = newSpeedStreamer(p.gapless, &p.speed)
+		var s beep.Streamer = newEQStreamer(p.speeder, &p.eqBands, &p.eqActive, float64(p.sr))
 
-		for i := range 10 {
-			s = newBiquad(s, eqFreqs[i], 1.4, &p.eqBands[i], float64(p.sr))
-		}
-
-		p.tap = newTap(s, p.tapBufferFrames, int(p.sr), p.speakerBufferFrames)
-		s = &volumeStreamer{s: p.tap, vol: &p.volume, mono: &p.mono, cachedDB: math.NaN()}
-		p.ctrl = &beep.Ctrl{Streamer: s}
+		t := newTap(s, p.tapBufferFrames, int(p.sr), p.speakerBufferFrames)
+		t.SetEnabled(!p.tapDisabled.Load())
+		p.tap.Store(t)
+		s = &volumeStreamer{s: t, vol: &p.volume, mono: &p.mono, cachedDB: math.NaN()}
+		ctrl := &beep.Ctrl{Streamer: s}
+		p.ctrl = ctrl
 		p.started = true
 		p.current = tp
 		p.nextPipeline = nil
+		p.streamTitle.Store(initialStreamTitle(tp))
 		p.playing.Store(true)
 		p.paused.Store(false)
 		p.mu.Unlock()
+		speaker.Unlock()
+		// speaker.Play takes the speaker lock itself.
+		speaker.Play(ctrl)
 	}
-
-	if !started {
-		speaker.Play(p.ctrl)
-	}
-	p.lifecycleMu.Unlock()
-	// Start API-based now-playing polling for streams without ICY metadata
-	// (no-op otherwise). Done here, not in buildPipeline, so preloaded
-	// pipelines that may never play don't spawn pollers.
+	// Start metadata polling while lifecycleMu is held so Stop cannot interleave.
 	p.startStreamMetadata(tp.path)
+	p.lifecycleMu.Unlock()
 	// Close old resources asynchronously to avoid blocking the caller
-	// (UI thread) on slow Close() operations (ffmpeg wait, HTTP teardown).
-	go closePipelines(oldCurrent, oldNext)
+	// on slow Close operations.
+	p.closeAsync(oldCurrent, oldNext)
 	return nil
-}
-
-// Preload builds a pipeline for the next track and queues it for gapless transition.
-// knownDuration is the metadata duration (use 0 if unknown).
-func (p *Player) Preload(path string, knownDuration time.Duration) error {
-	tp, err := p.buildPipeline(path)
-	if err != nil {
-		return err
-	}
-	tp.setKnownDuration(knownDuration)
-	return p.preloadPipeline(tp)
-}
-
-// PreloadYTDL builds a yt-dlp pipe pipeline and queues it for gapless transition.
-func (p *Player) PreloadYTDL(pageURL string, knownDuration time.Duration) error {
-	tp, err := p.buildYTDLPipeline(pageURL, 0)
-	if err != nil {
-		return err
-	}
-	tp.knownDuration = knownDuration
-	return p.preloadPipeline(tp)
 }
 
 // BeginPreload invalidates older preload work and returns the current token.
@@ -379,31 +384,20 @@ func (p *Player) BeginPreload() uint64 {
 	return p.preloadGen.Add(1)
 }
 
-// PreloadForGeneration queues a stream only when generation is still current.
+// PreloadForGeneration builds the pipeline for the next track and queues it
+// for gapless transition, only when generation is still current.
+// knownDuration is the metadata duration (use 0 if unknown). buildSource
+// picks the pipeline.
 func (p *Player) PreloadForGeneration(path string, knownDuration time.Duration, generation uint64) error {
-	tp, err := p.buildPipeline(path)
+	tp, err := p.buildSource(path, knownDuration, 0, false, staleFor(&p.preloadGen, generation))
 	if err != nil {
 		return err
 	}
-	tp.setKnownDuration(knownDuration)
 	return p.preloadPipelineForGeneration(tp, generation)
 }
 
-// PreloadYTDLForGeneration queues a yt-dlp stream only when generation is still current.
-func (p *Player) PreloadYTDLForGeneration(pageURL string, knownDuration time.Duration, generation uint64) error {
-	tp, err := p.buildYTDLPipeline(pageURL, 0)
-	if err != nil {
-		return err
-	}
-	tp.knownDuration = knownDuration
-	return p.preloadPipelineForGeneration(tp, generation)
-}
-
-// preloadPipeline queues a ready trackPipeline for gapless transition.
-func (p *Player) preloadPipeline(tp *trackPipeline) error {
-	return p.preloadPipelineForGeneration(tp, 0)
-}
-
+// preloadPipelineForGeneration queues a ready trackPipeline for gapless
+// transition, unless generation is not 0 and no longer current.
 func (p *Player) preloadPipelineForGeneration(tp *trackPipeline, generation uint64) error {
 	// Lock speaker to atomically swap the gapless next stream, ensuring no
 	// in-flight transition reads from the old pipeline we're about to close.
@@ -412,7 +406,7 @@ func (p *Player) preloadPipelineForGeneration(tp *trackPipeline, generation uint
 	if generation != 0 && p.preloadGen.Load() != generation {
 		p.mu.Unlock()
 		speaker.Unlock()
-		go tp.close()
+		p.closeAsync(tp)
 		return nil
 	}
 	old := p.nextPipeline
@@ -429,23 +423,19 @@ func (p *Player) preloadPipelineForGeneration(tp *trackPipeline, generation uint
 	return nil
 }
 
-// ClearPreload discards the preloaded next track (e.g., when shuffle/repeat changes).
-// Speaker is locked to ensure no in-flight gapless transition can reference the
-// pipeline we're about to close.
+// ClearPreload discards the preloaded next track.
+// It locks speaker and mu in order so a concurrent preload stays safe.
 func (p *Player) ClearPreload() {
 	p.preloadGen.Add(1)
 	speaker.Lock()
-	p.gapless.SetNext(nil)
-	speaker.Unlock()
-
 	p.mu.Lock()
+	p.gapless.SetNext(nil)
 	old := p.nextPipeline
 	p.nextPipeline = nil
 	p.mu.Unlock()
+	speaker.Unlock()
 
-	if old != nil {
-		old.close()
-	}
+	p.closeAsync(old)
 }
 
 // GaplessAdvanced returns true (once) when a gapless transition happened.
@@ -454,43 +444,69 @@ func (p *Player) GaplessAdvanced() bool {
 }
 
 // TogglePause toggles between paused and playing states.
-// When pausing, the speaker is suspended to save CPU; when unpausing
-// it is resumed so the audio callback drains the queued samples.
+// When pausing, the speaker suspends to save CPU and keeps queued samples so
+// resume continues from the paused position.
 func (p *Player) TogglePause() {
+	p.lifecycleMu.Lock()
+	defer p.lifecycleMu.Unlock()
+
+	if !p.playing.Load() {
+		return
+	}
+
 	speaker.Lock()
-	if p.ctrl != nil {
-		p.ctrl.Paused = !p.ctrl.Paused
-		paused := p.ctrl.Paused
+	if p.ctrl == nil {
 		speaker.Unlock()
-		p.paused.Store(paused)
-		if paused {
-			p.suspendSpeaker()
-		} else {
-			p.resumeSpeaker()
-		}
+		return
+	}
+	paused := !p.ctrl.Paused
+	p.ctrl.Paused = paused
+	p.paused.Store(paused)
+	speaker.Unlock()
+
+	if paused {
+		p.suspendSpeaker(false)
 	} else {
-		speaker.Unlock()
+		p.resumeSpeaker(false)
 	}
 }
 
 // Stop halts playback and releases resources. The speaker is suspended so
 // the ALSA audio callback goroutine blocks (zero CPU) instead of streaming
-// silence. Resume is called automatically on the next Play().
+// silence. Resume is called automatically on the next track start. The next
+// start drops the samples that the speaker queued. When the track played to
+// its end, they are its last samples, and the next start plays them.
 func (p *Player) Stop() {
+	// Reject a preload still loading in the background, as ClearPreload does,
+	// so it cannot arm a next track on the stopped player.
+	p.preloadGen.Add(1)
 	p.lifecycleMu.Lock()
+	// Read this before the interrupt below, which can end the track early.
+	drained := p.gapless != nil && p.gapless.Drained()
 	p.mu.Lock()
 	active := p.current
+	next := p.nextPipeline
+	if p.gapless != nil {
+		p.gapless.SetNext(nil)
+	}
 	p.mu.Unlock()
 	if active != nil {
-		p.gapless.SetNext(nil)
+		// Read the error before interrupt, which makes ffmpeg fail by itself.
+		p.noteYTDLDirectFailure(active)
 		active.interrupt()
+	}
+	if next != nil {
+		next.interrupt()
 	}
 
 	// Lock speaker to ensure the goroutine finishes any in-progress Stream()
 	// call, then clear the source and pause. After unlock, the speaker will
 	// only see silence from the gapless streamer (paused ctrl).
 	speaker.Lock()
-	p.gapless.Clear()
+	if p.gapless != nil {
+		p.gapless.Clear()
+	}
+	p.speeder.Reset()
 	p.gaplessAdvance.Store(false)
 	if p.ctrl != nil {
 		p.ctrl.Paused = true
@@ -500,18 +516,18 @@ func (p *Player) Stop() {
 	oldNext := p.nextPipeline
 	p.current = nil
 	p.nextPipeline = nil
+	p.streamTitle.Store("")
 	p.playing.Store(false)
 	p.paused.Store(false)
 	p.mu.Unlock()
 	speaker.Unlock()
-	p.lifecycleMu.Unlock()
-
-	// Now safe to close decoder resources: speaker cannot be reading them.
 
 	p.stopStreamMetadata()
-	closePipelines(oldCurrent, oldNext)
+	p.suspendSpeaker(!drained)
+	p.lifecycleMu.Unlock()
 
-	p.suspendSpeaker()
+	// Close decoder resources after releasing all locks.
+	closePipelines(oldCurrent, oldNext)
 }
 
 // Seek moves the playback position by the given duration (positive or negative).
@@ -563,32 +579,42 @@ func (p *Player) Seek(d time.Duration) error {
 		p.lifecycleMu.Unlock()
 		return err
 	}
-	// Invalidate the preloaded next pipeline — the gapless transition point
-	// has moved and the old preload may be stale. The speaker lock is already
-	// held, so we can safely clear the gapless next stream.
-	p.gapless.SetNext(nil)
+	if resetter, ok := cur.stream.(interface{ Reset() }); ok {
+		resetter.Reset()
+	}
+	p.speeder.Reset()
+	// Invalidate the preloaded next pipeline because the gapless boundary moved.
 	p.mu.Lock()
+	p.preloadGen.Add(1)
+	p.gapless.Replace(cur.stream)
+	p.gaplessAdvance.Store(false)
 	old := p.nextPipeline
 	p.nextPipeline = nil
 	p.mu.Unlock()
 	speaker.Unlock()
 	p.lifecycleMu.Unlock()
-	if old != nil {
-		old.close()
-	}
+	p.closeAsync(old)
 	return nil
 }
 
 type preparedFFmpegSeeker interface {
 	prepareSeek(int) (*preparedFFmpegSeek, error)
 	seekMatches(*preparedFFmpegSeek) bool
-	commitPreparedSeek(*preparedFFmpegSeek) (ffmpegPipe, bool)
+	commitPreparedSeek(*preparedFFmpegSeek) (*ffmpegPipe, bool)
 	interrupt()
 }
 
 func relativeSeekSample(cur *trackPipeline, d time.Duration) int {
-	curDur := cur.format.SampleRate.D(cur.decoder.Position())
-	newSample := max(cur.format.SampleRate.N(curDur+d), 0)
+	curDur := framesToDuration(int64(cur.decoder.Position()), cur.format.SampleRate)
+	target := curDur + d
+	if target <= 0 {
+		return 0
+	}
+	frames := durationToFrames(target, int(cur.format.SampleRate))
+	if frames > math.MaxInt {
+		frames = math.MaxInt
+	}
+	newSample := int(frames)
 	if length := cur.decoder.Len(); length > 0 && newSample >= length {
 		return length - 1
 	}
@@ -598,17 +624,20 @@ func relativeSeekSample(cur *trackPipeline, d time.Duration) int {
 func (p *Player) commitPreparedSeek(cur *trackPipeline, seeker preparedFFmpegSeeker, prepared *preparedFFmpegSeek) error {
 	p.lifecycleMu.Lock()
 	p.mu.Lock()
-	current := p.current == cur
+	current := p.current == cur && seeker.seekMatches(prepared)
+	if current {
+		p.preloadGen.Add(1)
+		if p.gapless != nil && !p.gapless.PrepareReplaceIfCurrent(cur.stream) {
+			current = false
+		}
+	}
 	p.mu.Unlock()
-	if !current || !seeker.seekMatches(prepared) {
+	if !current {
 		p.lifecycleMu.Unlock()
 		_ = prepared.close()
 		return nil
 	}
 
-	// Prevent interruption-driven EOF from advancing to a stale preload while
-	// the speaker finishes its active Stream call.
-	p.gapless.SetNext(nil)
 	seeker.interrupt()
 
 	speaker.Lock()
@@ -625,14 +654,17 @@ func (p *Player) commitPreparedSeek(cur *trackPipeline, seeker preparedFFmpegSee
 	oldPipe, _ := seeker.commitPreparedSeek(prepared)
 	oldNext := p.nextPipeline
 	p.nextPipeline = nil
-	p.mu.Unlock()
 	p.gapless.Replace(cur.stream)
+	p.speeder.Reset()
 	p.gaplessAdvance.Store(false)
+	p.mu.Unlock()
 	speaker.Unlock()
 	p.lifecycleMu.Unlock()
 
-	_ = oldPipe.stop()
-	closePipelines(oldNext)
+	if oldPipe != nil {
+		_ = oldPipe.stop()
+	}
+	p.closeAsync(oldNext)
 	return nil
 }
 
@@ -661,20 +693,21 @@ func (p *Player) SeekYTDL(d time.Duration) error {
 	// silence while the new pipeline is being built (which blocks on Peek
 	// waiting for yt-dlp data). Without this, the old audio keeps playing
 	// at the pre-seek position during the rebuild.
-	speaker.Lock()
-	curPos := cur.format.SampleRate.D(cur.decoder.Position()) + cur.streamOffset
-	p.gapless.Replace(nil)
-	p.gaplessAdvance.Store(false)
-	speaker.Unlock()
+	curPos, ok := p.muteYTDLSeekSource(cur, gen)
+	if !ok {
+		// Another track or a newer seek replaced cur after the snapshot.
+		return nil
+	}
 
 	newPos := max(curPos+d, 0)
 	if cur.knownDuration > 0 && newPos >= cur.knownDuration {
-		newPos = cur.knownDuration - time.Second
+		newPos = max(0, cur.knownDuration-time.Second)
 	}
 	startSec := int(newPos.Seconds())
 
-	// Build pipeline WITHOUT speaker lock (this is the slow part — spawns yt-dlp).
-	tp, err := p.buildYTDLPipeline(cur.path, startSec)
+	// Build pipeline WITHOUT speaker lock (this is the slow part — it may
+	// spawn yt-dlp).
+	tp, err := p.buildYTDLSeekPipeline(cur, startSec)
 	if err != nil {
 		p.restoreYTDLSeekSource(cur, gen)
 		return fmt.Errorf("yt-dlp seek: %w", err)
@@ -685,9 +718,36 @@ func (p *Player) SeekYTDL(d time.Duration) error {
 	if !p.commitYTDLSeek(cur, tp, gen) {
 		// The seek was cancelled or another track started while the new pipeline
 		// was being built.
-		go closePipelines(tp)
+		p.closeAsync(tp)
 	}
 	return nil
+}
+
+// muteYTDLSeekSource reads the position of cur and silences it while SeekYTDL
+// builds the replacement. It returns false and leaves the source alone when
+// another track or a newer seek replaced cur after the snapshot. It checks
+// under the same locks that commitYTDLSeek uses.
+func (p *Player) muteYTDLSeekSource(cur *trackPipeline, gen int64) (time.Duration, bool) {
+	speaker.Lock()
+	p.mu.Lock()
+	if p.current != cur || p.seekGen.Load() != gen {
+		p.mu.Unlock()
+		speaker.Unlock()
+		return 0, false
+	}
+	p.preloadGen.Add(1)
+	oldNext := p.nextPipeline
+	p.nextPipeline = nil
+	p.gapless.Replace(nil)
+	p.speeder.Reset()
+	p.gaplessAdvance.Store(false)
+	// The decoder of a prefetched pipeline reads ahead of the speaker. Seek
+	// from the audio that played, as the Position that the caller read does.
+	pos, _ := cur.positionAndDuration()
+	p.mu.Unlock()
+	speaker.Unlock()
+	p.closeAsync(oldNext)
+	return pos, true
 }
 
 // commitYTDLSeek swaps in a rebuilt seek pipeline only when it still belongs
@@ -701,7 +761,9 @@ func (p *Player) commitYTDLSeek(cur, replacement *trackPipeline, gen int64) bool
 		speaker.Unlock()
 		return false
 	}
+	p.preloadGen.Add(1)
 	p.gapless.Replace(replacement.stream)
+	p.speeder.Reset()
 	p.gapless.SetNext(nil)
 	p.gaplessAdvance.Store(false)
 	old := p.current
@@ -710,8 +772,7 @@ func (p *Player) commitYTDLSeek(cur, replacement *trackPipeline, gen int64) bool
 	p.nextPipeline = nil
 	p.mu.Unlock()
 	speaker.Unlock()
-	// Clean up old pipelines async to avoid blocking on process wait.
-	go closePipelines(old, oldNext)
+	p.closeAsync(old, oldNext)
 	return true
 }
 
@@ -724,13 +785,18 @@ func (p *Player) restoreYTDLSeekSource(cur *trackPipeline, gen int64) {
 	}
 	speaker.Lock()
 	p.mu.Lock()
-	stillCurrent := p.current == cur && p.seekGen.Load() == gen
-	if stillCurrent {
+	var oldNext *trackPipeline
+	if p.current == cur && p.seekGen.Load() == gen {
+		p.preloadGen.Add(1)
+		oldNext = p.nextPipeline
+		p.nextPipeline = nil
 		p.gapless.Replace(cur.stream)
+		p.speeder.Reset()
 		p.gaplessAdvance.Store(false)
 	}
 	p.mu.Unlock()
 	speaker.Unlock()
+	p.closeAsync(oldNext)
 }
 
 // IsYTDLSeek reports whether the current track uses yt-dlp seek-by-restart.
@@ -741,58 +807,24 @@ func (p *Player) IsYTDLSeek() bool {
 	return cur != nil && cur.ytdlSeek
 }
 
-// IsStreamSeek reports whether seeking requires a slow HTTP reconnect.
-func (p *Player) IsStreamSeek() bool {
-	return false
-}
-
 // Position returns the current playback position.
 // streamOffset is added for yt-dlp streams restarted at a time offset.
 func (p *Player) Position() time.Duration {
-	speaker.Lock()
-	defer speaker.Unlock()
-	p.mu.Lock()
-	cur := p.current
-	p.mu.Unlock()
-	if cur == nil {
-		return 0
-	}
-	if cur.livePrefetch != nil {
-		return cur.livePrefetch.Position() + cur.streamOffset
-	}
-	return cur.format.SampleRate.D(cur.decoder.Position()) + cur.streamOffset
+	pos, _ := p.PositionAndDuration()
+	return pos
 }
 
 // Duration returns the total duration of the current track.
-// For seekable local files it is derived from the decoder's sample count.
-// For HTTP streams where the decoder reports Len()==0, the metadata hint
-// stored at pipeline build time (knownDuration) is returned instead.
+// For seekable local files it comes from the decoder sample count.
+// For HTTP streams with zero decoder length, it returns knownDuration.
 func (p *Player) Duration() time.Duration {
-	speaker.Lock()
-	defer speaker.Unlock()
-	p.mu.Lock()
-	cur := p.current
-	p.mu.Unlock()
-	if cur == nil {
-		return 0
-	}
-	if cur.livePrefetch != nil {
-		if cur.knownDuration > 0 {
-			return cur.knownDuration
-		}
-		return cur.decodedDuration
-	}
-	if n := cur.decoder.Len(); n > 0 {
-		return cur.format.SampleRate.D(n)
-	}
-	return cur.knownDuration
+	_, dur := p.PositionAndDuration()
+	return dur
 }
 
-// PositionAndDuration returns both position and duration under a single
-// speaker lock, avoiding two separate lock acquisitions per tick.
+// PositionAndDuration returns both position and duration.
+// It skips the speaker lock for prefetched streams and lock-free decoders.
 func (p *Player) PositionAndDuration() (time.Duration, time.Duration) {
-	speaker.Lock()
-	defer speaker.Unlock()
 	p.mu.Lock()
 	cur := p.current
 	p.mu.Unlock()
@@ -800,25 +832,36 @@ func (p *Player) PositionAndDuration() (time.Duration, time.Duration) {
 		return 0, 0
 	}
 	if cur.livePrefetch != nil {
-		dur := cur.knownDuration
-		if dur <= 0 {
-			dur = cur.decodedDuration
-		}
-		return cur.livePrefetch.Position() + cur.streamOffset, dur
+		return cur.positionAndDuration()
 	}
-	pos := cur.format.SampleRate.D(cur.decoder.Position()) + cur.streamOffset
-	var dur time.Duration
-	if n := cur.decoder.Len(); n > 0 {
-		dur = cur.format.SampleRate.D(n)
-	} else {
-		dur = cur.knownDuration
+	if _, ok := cur.decoder.(atomicClock); ok {
+		return cur.positionAndDuration()
 	}
-	return pos, dur
+	speaker.Lock()
+	defer speaker.Unlock()
+	return p.positionAndDurationLocked()
+}
+
+// positionAndDurationLocked is the rule of Position, Duration and
+// PositionAndDuration: the clock of the current pipeline. The caller holds
+// the speaker lock.
+func (p *Player) positionAndDurationLocked() (time.Duration, time.Duration) {
+	p.mu.Lock()
+	cur := p.current
+	p.mu.Unlock()
+	if cur == nil {
+		return 0, 0
+	}
+	return cur.positionAndDuration()
 }
 
 // SetVolumeMin sets the minimum volume floor in dB, clamped to [-90, 0].
 // If the current volume is below the new floor it is immediately raised to match.
+// A NaN floor is ignored.
 func (p *Player) SetVolumeMin(db float64) {
+	if math.IsNaN(db) {
+		return
+	}
 	newMin := max(min(db, 0), -90)
 	p.volMin.Store(math.Float64bits(newMin))
 	for {
@@ -839,7 +882,11 @@ func (p *Player) VolumeMin() float64 {
 }
 
 // SetVolume sets the volume in dB, clamped to [VolumeMin, +6].
+// A NaN volume is ignored.
 func (p *Player) SetVolume(db float64) {
+	if math.IsNaN(db) {
+		return
+	}
 	p.volume.Store(math.Float64bits(max(min(db, 6), p.VolumeMin())))
 }
 
@@ -849,8 +896,11 @@ func (p *Player) Volume() float64 {
 }
 
 // SetSpeed sets the playback speed ratio, clamped to [0.25, 2.0].
-// 1.0 is normal speed, 2.0 is double speed, etc.
+// 1.0 is normal speed, 2.0 is double speed, etc. A NaN ratio is ignored.
 func (p *Player) SetSpeed(ratio float64) {
+	if math.IsNaN(ratio) {
+		return
+	}
 	p.speed.Store(math.Float64bits(max(min(ratio, 2.0), 0.25)))
 }
 
@@ -870,11 +920,28 @@ func (p *Player) Mono() bool {
 }
 
 // SetEQBand sets a single EQ band's gain in dB, clamped to [-12, +12].
+// A NaN gain is ignored.
 func (p *Player) SetEQBand(band int, dB float64) {
-	if band < 0 || band >= 10 {
+	if band < 0 || band >= 10 || math.IsNaN(dB) {
 		return
 	}
-	p.eqBands[band].Store(math.Float64bits(max(min(dB, 12), -12)))
+	clamped := max(min(dB, 12), -12)
+	p.eqBands[band].Store(math.Float64bits(clamped))
+	p.setEQActiveBit(band, isEQGainActive(clamped))
+}
+
+func (p *Player) setEQActiveBit(band int, active bool) {
+	bit := uint32(1) << band
+	for {
+		old := p.eqActive.Load()
+		next := old &^ bit
+		if active {
+			next = old | bit
+		}
+		if next == old || p.eqActive.CompareAndSwap(old, next) {
+			break
+		}
+	}
 }
 
 // EQBands returns a copy of all 10 EQ band gains.
@@ -923,9 +990,18 @@ func (p *Player) StreamTitle() string {
 	return v
 }
 
-// setStreamTitle is the ICY onMeta callback, called from the reader goroutine.
+// setStreamTitle updates the published stream title directly.
 func (p *Player) setStreamTitle(title string) {
 	p.streamTitle.Store(title)
+}
+
+// setStreamTitleFor publishes title only when meta belongs to the active pipeline.
+func (p *Player) setStreamTitleFor(meta *pipelineMeta, title string) {
+	p.mu.Lock()
+	if p.current != nil && p.current.meta == meta {
+		p.streamTitle.Store(title)
+	}
+	p.mu.Unlock()
 }
 
 // RegisterStreamMetadataResolver installs a resolver used to pull now-playing
@@ -936,10 +1012,8 @@ func (p *Player) RegisterStreamMetadataResolver(r StreamMetadataResolver) {
 	p.mu.Unlock()
 }
 
-// startStreamMetadata (re)starts background now-playing polling for streamURL,
-// cancelling any previous poller. It is a no-op unless a registered resolver
-// recognizes the URL, so streams that carry ICY metadata (or local files) are
-// unaffected. The poller feeds titles through the same path as ICY metadata.
+// startStreamMetadata restarts background now-playing polling for streamURL
+// and cancels any previous poller.
 func (p *Player) startStreamMetadata(streamURL string) {
 	p.stopStreamMetadata()
 
@@ -959,15 +1033,21 @@ func (p *Player) startStreamMetadata(streamURL string) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	p.mu.Lock()
+	if p.metaCancel != nil {
+		p.metaCancel()
+	}
+	p.metaGen++
+	gen := p.metaGen
 	p.metaCancel = cancel
 	p.mu.Unlock()
 
-	go p.pollStreamMetadata(ctx, fetch, interval)
+	go p.pollStreamMetadata(ctx, gen, fetch, interval)
 }
 
 // stopStreamMetadata cancels the active metadata poller, if any.
 func (p *Player) stopStreamMetadata() {
 	p.mu.Lock()
+	p.metaGen++
 	cancel := p.metaCancel
 	p.metaCancel = nil
 	p.mu.Unlock()
@@ -976,11 +1056,10 @@ func (p *Player) stopStreamMetadata() {
 	}
 }
 
-// pollStreamMetadata fetches the current title immediately and then on each
-// interval tick until ctx is cancelled, publishing non-empty titles via
-// setStreamTitle. A title fetched after cancellation is discarded so a stale
-// poller cannot clobber the next stream's metadata.
-func (p *Player) pollStreamMetadata(ctx context.Context, fetch func(context.Context) (string, error), interval time.Duration) {
+// pollStreamMetadata fetches the current title immediately and on each
+// interval tick until ctx is cancelled. A stale poller cannot overwrite a
+// newer track title.
+func (p *Player) pollStreamMetadata(ctx context.Context, gen uint64, fetch func(context.Context) (string, error), interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -989,7 +1068,11 @@ func (p *Player) pollStreamMetadata(ctx context.Context, fetch func(context.Cont
 			return
 		}
 		if err == nil && title != "" {
-			p.setStreamTitle(title)
+			p.mu.Lock()
+			if ctx.Err() == nil && p.metaGen == gen {
+				p.streamTitle.Store(title)
+			}
+			p.mu.Unlock()
 		}
 		select {
 		case <-ctx.Done():
@@ -1012,7 +1095,8 @@ func (p *Player) Seekable() bool {
 	return cur.seekable || (cur.ytdlSeek && cur.knownDuration > 0)
 }
 
-// StreamErr returns the current streamer error, if any (e.g., connection drops).
+// StreamErr returns the current streamer error, if any.
+// It skips the speaker lock for prefetched streams and lock-free decoders.
 func (p *Player) StreamErr() error {
 	p.mu.Lock()
 	cur := p.current
@@ -1023,43 +1107,61 @@ func (p *Player) StreamErr() error {
 	if cur.livePrefetch != nil {
 		return cur.livePrefetch.Err()
 	}
+	if _, ok := cur.decoder.(atomicErr); ok {
+		return cur.decoder.Err()
+	}
+	speaker.Lock()
+	defer speaker.Unlock()
+	p.mu.Lock()
+	cur = p.current
+	p.mu.Unlock()
+	if cur == nil {
+		return nil
+	}
+	if cur.livePrefetch != nil {
+		return cur.livePrefetch.Err()
+	}
 	return cur.decoder.Err()
 }
 
-// SamplesInto copies the latest audio samples into dst, avoiding allocation.
-// Returns the number of samples written.
-func (p *Player) SamplesInto(dst []float64) int {
+// SetTapEnabled enables or disables visualizer sample capture on the audio path.
+func (p *Player) SetTapEnabled(enabled bool) {
 	p.mu.Lock()
-	tap := p.tap
-	p.mu.Unlock()
-	if tap == nil {
-		return 0
+	p.tapDisabled.Store(!enabled)
+	if t := p.tap.Load(); t != nil {
+		t.SetEnabled(enabled)
 	}
-	return tap.SamplesInto(dst)
+	p.mu.Unlock()
 }
 
-// WaveformSamplesInto copies audio samples at the current position within the
-// output buffer for smooth raw visualizer rendering.
-func (p *Player) WaveformSamplesInto(dst []float64) int {
-	p.mu.Lock()
-	tap := p.tap
-	p.mu.Unlock()
-	if tap == nil {
+// SamplesInto copies the latest audio samples into dst without locking p.mu.
+// It returns the number of samples written.
+func (p *Player) SamplesInto(dst []float64) int {
+	t := p.tap.Load()
+	if t == nil {
 		return 0
 	}
-	return tap.WaveformSamplesInto(dst)
+	return t.SamplesInto(dst)
+}
+
+// WaveformSamplesInto copies audio samples at the current audible position.
+// It returns the number of samples written.
+func (p *Player) WaveformSamplesInto(dst []float64) int {
+	t := p.tap.Load()
+	if t == nil {
+		return 0
+	}
+	return t.WaveformSamplesInto(dst)
 }
 
 // StereoSamplesInto copies the latest stereo audio frames into dst.
-// Returns the number of frames written.
+// It returns the number of frames written.
 func (p *Player) StereoSamplesInto(dst [][2]float64) int {
-	p.mu.Lock()
-	tap := p.tap
-	p.mu.Unlock()
-	if tap == nil {
+	t := p.tap.Load()
+	if t == nil {
 		return 0
 	}
-	return tap.StereoSamplesInto(dst)
+	return t.StereoSamplesInto(dst)
 }
 
 // SampleRate returns the output sample rate in Hz.
@@ -1105,13 +1207,25 @@ func (p *Player) RegisterBufferedURLMatcher(match func(string) bool) {
 	p.bufferedURLMatch = match
 }
 
+// RegisterYTDLMatcher registers a function that identifies page URLs, such
+// as YouTube or SoundCloud pages, that play through the yt-dlp | ffmpeg
+// pipe chain.
+func (p *Player) RegisterYTDLMatcher(match func(string) bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ytdlURLMatch = match
+}
+
 // ResolvedSource is a playable source produced by a SourceResolver at play
 // time: either a direct HTTP URL, or an ordered list of media segment URLs
 // whose concatenated bytes form one progressive stream (e.g. unencrypted
-// DASH fMP4 segments).
+// DASH fMP4 segments). Buffered sends URL to the buffered download and
+// ffmpeg pipeline, for a finite file at a signed URL that no buffered-URL
+// matcher can recognize.
 type ResolvedSource struct {
 	URL      string
 	Segments []string
+	Buffered bool
 }
 
 // SourceResolver turns a custom URI (e.g. "tidal://track/123") into a
@@ -1131,14 +1245,22 @@ func (p *Player) RegisterSourceResolver(scheme string, r SourceResolver) {
 	p.sourceResolvers[scheme] = r
 }
 
+// HasSourceResolver reports whether a registered SourceResolver claims path.
+// Such a path opens over the network when playback starts.
+func (p *Player) HasSourceResolver(path string) bool {
+	return p.matchSourceResolver(path) != nil
+}
+
 // suspendSpeaker suspends the ALSA audio callback goroutine so it blocks
 // on a condition variable instead of busy-looping. Safe to call multiple
-// times; subsequent calls are no-ops.
-func (p *Player) suspendSpeaker() {
+// times. The speaker keeps the samples that it queued. When drop is true,
+// they belong to a track that stopped, and the next resume drops them.
+func (p *Player) suspendSpeaker(drop bool) {
 	p.suspendMu.Lock()
 	defer p.suspendMu.Unlock()
 
 	if p.suspended {
+		p.dropQueued = p.dropQueued || drop
 		return
 	}
 	if err := speaker.Suspend(); err != nil {
@@ -1148,16 +1270,24 @@ func (p *Player) suspendSpeaker() {
 		return
 	}
 	p.suspended = true
+	p.dropQueued = drop
 }
 
 // resumeSpeaker resumes the ALSA audio callback goroutine. Safe to call
-// multiple times; subsequent calls are no-ops.
-func (p *Player) resumeSpeaker() {
+// multiple times; subsequent calls are no-ops. When drop is true, or when
+// Stop marked the queued samples, it drops them first. The speaker then reads
+// new samples at once, so drop only while the chain sends silence: before a
+// new source starts, or after Stop cleared the source.
+func (p *Player) resumeSpeaker(drop bool) {
 	p.suspendMu.Lock()
 	defer p.suspendMu.Unlock()
 
 	if !p.suspended {
 		return
+	}
+	if drop || p.dropQueued {
+		speaker.Drop()
+		p.dropQueued = false
 	}
 	if err := speaker.Resume(); err != nil {
 		return
@@ -1165,8 +1295,10 @@ func (p *Player) resumeSpeaker() {
 	p.suspended = false
 }
 
-// Close fully stops the speaker and cleans up all resources.
+// Close stops the speaker, clears all active streams, and waits for detached
+// close goroutines to finish.
 func (p *Player) Close() {
 	p.Stop()
 	speaker.Clear()
+	p.closeWG.Wait()
 }

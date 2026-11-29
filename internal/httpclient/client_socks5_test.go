@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -214,5 +215,143 @@ func TestSocks5DialerForSchemeSpecificTakesPrecedenceOverALLProxy(t *testing.T) 
 	}
 	if d != nil {
 		t.Fatal("want nil: HTTPS_PROXY (a plain http proxy) should be used, not fall back to ALL_PROXY")
+	}
+}
+
+// TestStreamingAndAPIProxyRules pins where the proxy rules of Streaming and
+// NewAPI differ. Streams use ALL_PROXY only for a SOCKS5 proxy, and API
+// requests also use an http proxy from ALL_PROXY.
+func TestStreamingAndAPIProxyRules(t *testing.T) {
+	tests := []struct {
+		name         string
+		env          map[string]string
+		url          string
+		wantStream   string // the proxy that transportProxy gives net/http
+		wantStreamS5 bool   // streams dial through a SOCKS5 dialer
+		wantAPI      string
+	}{
+		{
+			name:       "HTTP_PROXY http proxy",
+			env:        map[string]string{"HTTP_PROXY": "http://proxy.example:3128"},
+			url:        "http://stream.example/live",
+			wantStream: "http://proxy.example:3128",
+			wantAPI:    "http://proxy.example:3128",
+		},
+		{
+			name:    "ALL_PROXY http proxy",
+			env:     map[string]string{"ALL_PROXY": "http://proxy.example:3128"},
+			url:     "https://stream.example/live",
+			wantAPI: "http://proxy.example:3128",
+		},
+		{
+			name:         "ALL_PROXY socks5h proxy",
+			env:          map[string]string{"ALL_PROXY": "socks5h://proxy.example:1080"},
+			url:          "https://stream.example/live",
+			wantStreamS5: true,
+			wantAPI:      "socks5h://proxy.example:1080",
+		},
+		{
+			name:         "HTTPS_PROXY socks5 proxy",
+			env:          map[string]string{"HTTPS_PROXY": "socks5://proxy.example:1080"},
+			url:          "https://stream.example/live",
+			wantStreamS5: true,
+			wantAPI:      "socks5://proxy.example:1080",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearProxyEnv(t)
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			req, err := http.NewRequest(http.MethodGet, tt.url, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stream, err := transportProxy(req)
+			if err != nil {
+				t.Fatalf("transportProxy: %v", err)
+			}
+			if got := urlString(stream); got != tt.wantStream {
+				t.Errorf("transportProxy = %q, want %q", got, tt.wantStream)
+			}
+			d, err := socks5DialerFor(req.URL.Scheme, canonicalAddr(req.URL))
+			if err != nil {
+				t.Fatalf("socks5DialerFor: %v", err)
+			}
+			if got := d != nil; got != tt.wantStreamS5 {
+				t.Errorf("SOCKS5 dialer = %v, want %v", got, tt.wantStreamS5)
+			}
+			api, err := apiProxy(req)
+			if err != nil {
+				t.Fatalf("apiProxy: %v", err)
+			}
+			if got := urlString(api); got != tt.wantAPI {
+				t.Errorf("apiProxy = %q, want %q", got, tt.wantAPI)
+			}
+		})
+	}
+}
+
+func TestProxyErrorsRedactRequestURL(t *testing.T) {
+	tests := []struct {
+		name      string
+		env       map[string]string
+		reqURL    string
+		wantClean string
+		call      func(req *http.Request) error
+	}{
+		{
+			name: "socks5RoundTripper redacts query and userinfo on SOCKS5 auth error",
+			env: map[string]string{
+				"HTTPS_PROXY": "socks5h://proxyuser:proxypass@127.0.0.1:1080",
+			},
+			reqURL:    "https://fan:secretpass@bandcamp.com/api/subsonic/rest/stream?u=fan&t=SECRET_TOKEN&s=SECRET_SALT",
+			wantClean: "https://bandcamp.com/api/subsonic/rest/stream",
+			call: func(req *http.Request) error {
+				rt := &socks5RoundTripper{transport: newStreamingTransport()}
+				_, err := rt.RoundTrip(req)
+				return err
+			},
+		},
+		{
+			name: "transportProxy redacts query and userinfo on CGI HTTP_PROXY error",
+			env: map[string]string{
+				"HTTP_PROXY":     "http://proxy.example:8080",
+				"REQUEST_METHOD": "GET",
+			},
+			reqURL:    "http://fan:secretpass@stream.example/live/stream?t=SECRET_TOKEN&s=SECRET_SALT",
+			wantClean: "http://stream.example/live/stream",
+			call: func(req *http.Request) error {
+				_, err := transportProxy(req)
+				return err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearProxyEnv(t)
+			t.Setenv("REQUEST_METHOD", "")
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			req, err := http.NewRequest(http.MethodGet, tt.reqURL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotErr := tt.call(req)
+			if gotErr == nil {
+				t.Fatal("expected error, got nil")
+			}
+			msg := gotErr.Error()
+			if !strings.Contains(msg, tt.wantClean) {
+				t.Errorf("error = %q, want clean URL %q", msg, tt.wantClean)
+			}
+			for _, secret := range []string{"secretpass", "SECRET_TOKEN", "SECRET_SALT", "u=fan"} {
+				if strings.Contains(msg, secret) {
+					t.Errorf("error %q leaked sensitive text %q", msg, secret)
+				}
+			}
+		})
 	}
 }

@@ -111,7 +111,7 @@ func (m Model) renderMetadataPane(rows int) []string {
 		return nil
 	}
 	w := m.layout.settingsWidth
-	lines := []string{fillSeparator(sepHeader("Metadata [Ctrl+I]"), w)}
+	lines := []string{fillSeparator(sepHeader("Metadata [Ctrl+I]", w), w)}
 	fields := m.metadataFields()
 	if len(fields) == 0 {
 		return append(lines, dimStyle.Render(truncate("No metadata available", w)))
@@ -132,10 +132,9 @@ func (m Model) renderMetadataPane(rows int) []string {
 
 func (m *Model) toggleMetadata() {
 	m.SetShowMetadata(!m.showMetadata)
-	m.saveConfigKey("show_metadata", strconv.FormatBool(m.showMetadata))
+	_ = m.saveConfigBool("show_metadata", m.showMetadata)
 	if m.showMetadata && (!m.layout.twoColumn || m.metadataPaneRows(m.effectivePlaylistVisible()) == 0) {
-		m.showInfo = true
-		m.infoScroll = 0
+		m.info = infoOverlay{visible: true}
 		m.refreshChrome()
 	}
 }

@@ -8,16 +8,25 @@ import "strings"
 func (v *Visualizer) renderScatter(bands []float64) string {
 	height := v.Rows
 	dotRows := height * 4
-	lines := make([]string, height)
 	bandCount := len(bands)
+	width := v.columns()
+
+	var sb strings.Builder
+	sb.Grow(height * (width*3 + 24))
 
 	for row := range height {
-		var content strings.Builder
+		if row > 0 {
+			sb.WriteByte('\n')
+		}
+		style := specANSI[specTag(float64(height-1-row)/float64(height))]
+		if style.prefix != "" {
+			sb.WriteString(style.prefix)
+		}
 
 		for b := range bandCount {
-			charsPerBand := visBandWidth(bandCount, b)
+			charsPerBand := visBandWidth(bandCount, b, width)
 			for c := range charsPerBand {
-				var braille rune = '\u2800'
+				var mask byte
 
 				for dr := range 4 {
 					for dc := range 2 {
@@ -31,19 +40,33 @@ func (v *Visualizer) renderScatter(bands []float64) string {
 						threshold := bands[b] * bands[b] * heightFactor
 
 						if h < threshold {
-							braille |= brailleBit[dr][dc]
+							mask |= brailleBit[dr][dc]
 						}
 					}
 				}
 
-				content.WriteRune(braille)
+				sb.WriteString(brailleUTF8[mask])
 			}
-			if b < bandCount-1 {
-				content.WriteByte(' ')
+			if bandGapAfter(bandCount, b, width) {
+				sb.WriteByte(' ')
 			}
 		}
-		lines[row] = specWrap(float64(height-1-row)/float64(height), content.String())
+		if style.prefix != "" {
+			sb.WriteString(style.suffix)
+		}
 	}
 
-	return strings.Join(lines, "\n")
+	return sb.String()
+}
+
+// scatterHash returns a pseudo-random value in [0, 1) for a given dot position
+// and frame. Dots persist for a few frames to create a twinkling effect.
+func scatterHash(band, row, col int, frame uint64) float64 {
+	// Stagger per-dot so they don't all change simultaneously.
+	f := (frame + uint64(row*3+col)) / 3
+	h := uint64(band)*7919 + uint64(row)*6271 + uint64(col)*3037 + f*104729
+	h ^= h >> 16
+	h *= 0x45d9f3b37197344b
+	h ^= h >> 16
+	return float64(h%10000) / 10000.0
 }

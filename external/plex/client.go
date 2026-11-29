@@ -2,14 +2,18 @@
 package plex
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/internal/netdiag"
 )
 
@@ -18,20 +22,52 @@ const maxResponseBody = 10 << 20
 
 // apiClient is used for all Plex API calls with a finite timeout.
 // It is distinct from httpclient.Streaming (which has no timeout) used for audio streams.
-var apiClient = &http.Client{Timeout: 30 * time.Second}
+var apiClient = httpclient.NewAPI(30 * time.Second)
 
 // Client speaks to a Plex Media Server over its HTTP API.
 type Client struct {
 	baseURL   string   // e.g. "http://192.168.1.10:32400"
 	token     string   // X-Plex-Token
 	libraries []string // if non-empty, MusicSections filters to these titles (case-insensitive)
+
+	machineMu sync.Mutex
+	machineID string
 }
 
 // NewClient returns a Client for the given server URL and authentication token.
 // libraries is an optional list of music library names to restrict MusicSections to.
 // When not provided, all music libraries will be loaded
 func NewClient(baseURL, token string, libraries ...string) *Client {
-	return &Client{baseURL: baseURL, token: token, libraries: libraries}
+	return &Client{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), token: token, libraries: libraries}
+}
+
+// MachineIdentifier returns the server's Plex machine identifier, which names
+// the server in token-free track paths. It is fetched once and cached.
+func (c *Client) MachineIdentifier() (string, error) {
+	c.machineMu.Lock()
+	id := c.machineID
+	c.machineMu.Unlock()
+	if id != "" {
+		return id, nil
+	}
+
+	var result struct {
+		MediaContainer struct {
+			MachineIdentifier string `json:"machineIdentifier"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.get(context.Background(), "/identity", nil, &result); err != nil {
+		return "", err
+	}
+	id = result.MediaContainer.MachineIdentifier
+	if id == "" {
+		return "", fmt.Errorf("plex: server returned no machine identifier")
+	}
+
+	c.machineMu.Lock()
+	c.machineID = id
+	c.machineMu.Unlock()
+	return id, nil
 }
 
 // Section represents a Plex library section (e.g. a music library).
@@ -71,24 +107,42 @@ type Playlist struct {
 	Smart        bool
 }
 
-// get issues an authenticated GET request and decodes the JSON response into result.
-func (c *Client) get(path string, params url.Values, result any) error {
-	if params == nil {
-		params = url.Values{}
+// scrubURLError removes query parameters from a *url.Error before surfacing it.
+func scrubURLError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		if u, parseErr := url.Parse(urlErr.URL); parseErr == nil && u.RawQuery != "" {
+			u.RawQuery = ""
+			clone := *urlErr
+			clone.URL = u.String()
+			return &clone
+		}
 	}
-	params.Set("X-Plex-Token", c.token)
+	return err
+}
 
-	req, err := http.NewRequest(http.MethodGet, c.baseURL+path+"?"+params.Encode(), nil)
+// get issues an authenticated GET request and decodes the JSON response into result.
+func (c *Client) get(ctx context.Context, path string, params url.Values, result any) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	rawURL := c.baseURL + path
+	if len(params) > 0 {
+		rawURL += "?" + params.Encode()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return fmt.Errorf("plex: %s: %w", path, err)
+		return fmt.Errorf("plex: %s: %w", path, scrubURLError(err))
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Plex-Token", c.token)
 	req.Header.Set("X-Plex-Product", "cliamp")
 	req.Header.Set("X-Plex-Client-Identifier", "cliamp")
 
 	resp, err := apiClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("plex: %s: server unreachable: %w", path, netdiag.Explain(err))
+		return fmt.Errorf("plex: %s: server unreachable: %w", path, netdiag.Explain(scrubURLError(err)))
 	}
 	defer resp.Body.Close()
 
@@ -101,11 +155,10 @@ func (c *Client) get(path string, params url.Values, result any) error {
 		return fmt.Errorf("plex: %s: HTTP %s", path, resp.Status)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
-	if err != nil {
+	if err := httpclient.ReadJSON(resp.Body, maxResponseBody, result); err != nil {
 		return fmt.Errorf("plex: %s: %w", path, err)
 	}
-	return json.Unmarshal(body, result)
+	return nil
 }
 
 // Ping checks that the server is reachable and the token is valid.
@@ -116,7 +169,7 @@ func (c *Client) Ping() error {
 			FriendlyName string `json:"friendlyName"`
 		} `json:"MediaContainer"`
 	}
-	return c.get("/", nil, &result)
+	return c.get(context.Background(), "/", nil, &result)
 }
 
 // MusicSections returns library sections of type "artist" (music libraries).
@@ -132,7 +185,7 @@ func (c *Client) MusicSections() ([]Section, error) {
 			} `json:"Directory"`
 		} `json:"MediaContainer"`
 	}
-	if err := c.get("/library/sections", nil, &result); err != nil {
+	if err := c.get(context.Background(), "/library/sections", nil, &result); err != nil {
 		return nil, err
 	}
 
@@ -168,6 +221,10 @@ func (c *Client) includeLibrary(title string) bool {
 // server may return as few as one item.
 const pageSize = 300
 
+// maxPages stops a paging loop if a server never sends an empty page and
+// omits totalSize.
+const maxPages = 1000
+
 // Albums returns all albums in the given music section (identified by its key).
 // It requests type=9 (album) directly rather than walking artists, and paginates
 // through the full result set using X-Plex-Container-Start / Size.
@@ -188,15 +245,25 @@ func (c *Client) Albums(sectionKey string) ([]Album, error) {
 	}
 
 	var albums []Album
-	for offset := 0; ; {
+	var prevFirstKey string
+	for offset, n := 0, 0; n < maxPages; n++ {
 		params := url.Values{
 			"type":                   {"9"}, // 9 = album
 			"X-Plex-Container-Start": {fmt.Sprintf("%d", offset)},
 			"X-Plex-Container-Size":  {fmt.Sprintf("%d", pageSize)},
 		}
 		var page albumPage
-		if err := c.get("/library/sections/"+sectionKey+"/all", params, &page); err != nil {
+		if err := c.get(context.Background(), "/library/sections/"+url.PathEscape(sectionKey)+"/all", params, &page); err != nil {
 			return nil, err
+		}
+		// A page that starts with the album that started the page before
+		// it means that the server ignored the start. Each further page
+		// would repeat the first one.
+		if md := page.MediaContainer.Metadata; len(md) > 0 {
+			if md[0].RatingKey != "" && md[0].RatingKey == prevFirstKey {
+				return nil, fmt.Errorf("plex: section %s albums: server ignored X-Plex-Container-Start %d", sectionKey, offset)
+			}
+			prevFirstKey = md[0].RatingKey
 		}
 		for _, m := range page.MediaContainer.Metadata {
 			albums = append(albums, Album{
@@ -238,7 +305,7 @@ func (c *Client) Playlists() ([]Playlist, error) {
 			} `json:"Metadata"`
 		} `json:"MediaContainer"`
 	}
-	if err := c.get("/playlists", nil, &result); err != nil {
+	if err := c.get(context.Background(), "/playlists", nil, &result); err != nil {
 		return nil, fmt.Errorf("plex: list playlists: %w", err)
 	}
 
@@ -269,23 +336,41 @@ const playlistPageSize = 1000
 func (c *Client) PlaylistTracks(playlistRatingKey string) ([]Track, error) {
 	type trackPage struct {
 		MediaContainer struct {
-			TotalSize *int        `json:"totalSize"`
-			Metadata  []trackJSON `json:"Metadata"`
+			TotalSize *int `json:"totalSize"`
+			Metadata  []struct {
+				trackJSON
+				// PlaylistItemID tells two entries of one track apart.
+				PlaylistItemID int64 `json:"playlistItemID"`
+			} `json:"Metadata"`
 		} `json:"MediaContainer"`
 	}
 
 	var tracks []Track
-	for offset := 0; ; {
+	var prevFirstKey string
+	for offset, n := 0, 0; n < maxPages; n++ {
 		params := url.Values{
 			"X-Plex-Container-Start": {fmt.Sprintf("%d", offset)},
 			"X-Plex-Container-Size":  {fmt.Sprintf("%d", playlistPageSize)},
 		}
 		var page trackPage
-		if err := c.get("/playlists/"+playlistRatingKey+"/items", params, &page); err != nil {
+		if err := c.get(context.Background(), "/playlists/"+url.PathEscape(playlistRatingKey)+"/items", params, &page); err != nil {
 			return nil, fmt.Errorf("plex: playlist %s items: %w", playlistRatingKey, err)
 		}
+		// A playlist can hold one track twice, so the entry ID marks the
+		// first item when the server sends it. A repeated first item means
+		// that the server ignored the start.
+		if md := page.MediaContainer.Metadata; len(md) > 0 {
+			key := md[0].RatingKey
+			if md[0].PlaylistItemID != 0 {
+				key = strconv.FormatInt(md[0].PlaylistItemID, 10)
+			}
+			if key != "" && key == prevFirstKey {
+				return nil, fmt.Errorf("plex: playlist %s items: server ignored X-Plex-Container-Start %d", playlistRatingKey, offset)
+			}
+			prevFirstKey = key
+		}
 		for _, m := range page.MediaContainer.Metadata {
-			tracks = append(tracks, trackFromJSON(m))
+			tracks = append(tracks, trackFromJSON(m.trackJSON))
 		}
 		count := len(page.MediaContainer.Metadata)
 		if count == 0 {
@@ -306,7 +391,7 @@ func (c *Client) Tracks(albumRatingKey string) ([]Track, error) {
 			Metadata []trackJSON `json:"Metadata"`
 		} `json:"MediaContainer"`
 	}
-	if err := c.get("/library/metadata/"+albumRatingKey+"/children", nil, &result); err != nil {
+	if err := c.get(context.Background(), "/library/metadata/"+url.PathEscape(albumRatingKey)+"/children", nil, &result); err != nil {
 		return nil, err
 	}
 
@@ -317,37 +402,107 @@ func (c *Client) Tracks(albumRatingKey string) ([]Track, error) {
 	return tracks, nil
 }
 
-// Search searches the music library for tracks matching query.
+// searchHubLimit is how many results Search requests from each hub. Plex
+// applies the limit per hub, so this also caps the tracks Search can return.
+// It is above the result count the UI shows so that dropping tracks from
+// libraries outside the filter does not leave the list short.
+const searchHubLimit = 100
+
+// Search searches the server for tracks matching query. It uses the hub search,
+// whose "track" hub holds full track items. /library/search is not used: current
+// servers answer it with a SearchResult list that mixes albums, artists and
+// episodes in with the tracks and carries no library section ID.
 // Returns nil without making an HTTP call when query is empty.
+// When the client has a library filter, tracks that belong to a library outside
+// the filter are dropped, because the hub search covers every library.
 func (c *Client) Search(query string) ([]Track, error) {
+	return c.SearchContext(context.Background(), query)
+}
+
+// SearchContext searches the music library for tracks matching query under ctx.
+func (c *Client) SearchContext(ctx context.Context, query string) ([]Track, error) {
 	if query == "" {
 		return nil, nil
 	}
 	var result struct {
 		MediaContainer struct {
-			Metadata []trackJSON `json:"Metadata"`
+			Hub []struct {
+				Type     string      `json:"type"`
+				Metadata []trackJSON `json:"Metadata"`
+			} `json:"Hub"`
 		} `json:"MediaContainer"`
 	}
 	params := url.Values{
 		"query": {query},
-		"type":  {"10"}, // 10 = track
+		"limit": {strconv.Itoa(searchHubLimit)},
 	}
-	if err := c.get("/library/search", params, &result); err != nil {
+	if err := c.get(ctx, "/hubs/search", params, &result); err != nil {
 		return nil, err
 	}
 
-	tracks := make([]Track, 0, len(result.MediaContainer.Metadata))
-	for _, m := range result.MediaContainer.Metadata {
-		tracks = append(tracks, trackFromJSON(m))
+	allowed, err := c.allowedSectionKeys()
+	if err != nil {
+		return nil, err
+	}
+
+	var tracks []Track
+	for _, hub := range result.MediaContainer.Hub {
+		if hub.Type != "track" {
+			continue
+		}
+		for _, m := range hub.Metadata {
+			if allowed != nil && m.LibrarySectionID != "" && !allowed[string(m.LibrarySectionID)] {
+				continue
+			}
+			tracks = append(tracks, trackFromJSON(m))
+		}
 	}
 	return tracks, nil
+}
+
+// allowedSectionKeys returns the section keys that pass the library filter, or
+// nil when no filter is configured and every result should be kept.
+func (c *Client) allowedSectionKeys() (map[string]bool, error) {
+	if len(c.libraries) == 0 {
+		return nil, nil
+	}
+	sections, err := c.MusicSections()
+	if err != nil {
+		return nil, err
+	}
+	allowed := make(map[string]bool, len(sections))
+	for _, s := range sections {
+		allowed[s.Key] = true
+	}
+	return allowed, nil
+}
+
+// Track returns one track by its ratingKey.
+func (c *Client) Track(ratingKey string) (Track, error) {
+	var result struct {
+		MediaContainer struct {
+			Metadata []trackJSON `json:"Metadata"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.get(context.Background(), "/library/metadata/"+url.PathEscape(ratingKey), nil, &result); err != nil {
+		return Track{}, err
+	}
+	if len(result.MediaContainer.Metadata) == 0 {
+		return Track{}, fmt.Errorf("plex: track %s not found", ratingKey)
+	}
+	return trackFromJSON(result.MediaContainer.Metadata[0]), nil
 }
 
 // StreamURL returns the authenticated HTTP URL for streaming a track part.
 // partKey is the relative path from the Part element, e.g. "/library/parts/…/file.flac".
 // The token is appended as a query parameter; Plex accepts it in either header or query form.
+//
+// download=1 asks for the original file, as Plexamp does. Without it Plex
+// checks the part against the client's direct-play profile; cliamp has none,
+// so Plex falls back to a generic profile without FLAC and answers 500 for
+// every FLAC whose audio stream it has analyzed.
 func (c *Client) StreamURL(partKey string) string {
-	return c.baseURL + partKey + "?X-Plex-Token=" + url.QueryEscape(c.token)
+	return c.baseURL + partKey + "?download=1&X-Plex-Token=" + url.QueryEscape(c.token)
 }
 
 // IsStreamURL reports whether the given URL looks like a Plex library part
@@ -368,8 +523,12 @@ type trackJSON struct {
 	GrandparentTitle string `json:"grandparentTitle"` // artist
 	ParentTitle      string `json:"parentTitle"`      // album
 	Year             int    `json:"year"`
-	Index            int    `json:"index"`    // track number within album
-	Duration         int    `json:"duration"` // milliseconds
+	ParentYear       int    `json:"parentYear"` // album year; tracks rarely carry their own
+	Index            int    `json:"index"`      // track number within album
+	Duration         int    `json:"duration"`   // milliseconds
+	// LibrarySectionID is the library the track belongs to. Search results carry
+	// it; a json.Number accepts both 3 and "3".
+	LibrarySectionID json.Number `json:"librarySectionID"`
 	Media            []struct {
 		Part []struct {
 			Key string `json:"key"`
@@ -382,12 +541,16 @@ func trackFromJSON(m trackJSON) Track {
 	if len(m.Media) > 0 && len(m.Media[0].Part) > 0 {
 		partKey = m.Media[0].Part[0].Key
 	}
+	year := m.Year
+	if year == 0 {
+		year = m.ParentYear
+	}
 	return Track{
 		RatingKey:   m.RatingKey,
 		Title:       m.Title,
 		ArtistName:  m.GrandparentTitle,
 		AlbumName:   m.ParentTitle,
-		Year:        m.Year,
+		Year:        year,
 		TrackNumber: m.Index,
 		Duration:    m.Duration,
 		PartKey:     partKey,

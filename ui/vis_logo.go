@@ -1,9 +1,6 @@
 package ui
 
-import (
-	"math"
-	"strings"
-)
+import "math"
 
 // logoGlyphs holds 5×7 pixel bitmaps for each letter in "CLIAMP".
 // Each row is 5 bits wide; bit 4 (0x10) is the leftmost pixel.
@@ -31,9 +28,9 @@ const (
 func (v *Visualizer) renderLogo(bands []float64) string {
 	height := v.Rows
 	dotRows := height * 4
-	dotCols := PanelWidth * 2
+	dotCols := v.columns() * 2
 
-	grid := make([]bool, dotRows*dotCols)
+	grid := v.dotMaskFor(dotRows * dotCols)
 
 	// Scale letters to fill the panel (75% of height for bounce headroom).
 	scaleX := dotCols / logoTotalW
@@ -54,7 +51,14 @@ func (v *Visualizer) renderLogo(bands []float64) string {
 	letterBand := [6]int{0, 2, 4, 5, 7, 9}
 
 	for li := range logoNumLetters {
-		energy := bands[letterBand[li]]
+		var energy float64
+		if len(bands) > 0 {
+			idx := letterBand[li]
+			if idx >= len(bands) {
+				idx = idx * (len(bands) - 1) / (DefaultSpectrumBands - 1)
+			}
+			energy = bands[idx]
+		}
 
 		// Gentle traveling wave for life during silence + subtle bounce.
 		wave := math.Sin(float64(v.frame)*0.06+float64(li)*0.9) * 1.5
@@ -93,23 +97,5 @@ func (v *Visualizer) renderLogo(bands []float64) string {
 		}
 	}
 
-	// Convert dot grid to Braille characters.
-	lines := make([]string, height)
-	for row := range height {
-		var content strings.Builder
-		for ch := range PanelWidth {
-			var braille rune = '\u2800'
-			for dr := range 4 {
-				for dc := range 2 {
-					if grid[(row*4+dr)*dotCols+ch*2+dc] {
-						braille |= brailleBit[dr][dc]
-					}
-				}
-			}
-			content.WriteRune(braille)
-		}
-		lines[row] = specWrap(float64(height-1-row)/float64(height), content.String())
-	}
-
-	return strings.Join(lines, "\n")
+	return packBraille(grid, dotCols, height, v.columns(), specRowLevel)
 }

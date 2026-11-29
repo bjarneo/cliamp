@@ -138,8 +138,9 @@ type V2Result struct {
 	Job      *Job
 }
 
-// V2Dispatcher is implemented by the runtime owner (the model or a future
-// daemon). The context is cancelled when the server shuts down.
+// V2Dispatcher is implemented by the runtime owner, the Model of ui/model in
+// the TUI and in headless mode. The context is cancelled when the server
+// shuts down.
 type V2Dispatcher interface {
 	DispatchV2(ctx context.Context, request V2Request) (V2Result, *V2Error)
 }
@@ -194,17 +195,6 @@ func cloneSnapshot(snapshot *RuntimeSnapshot) *RuntimeSnapshot {
 		snapshotCopy.Theme = &theme
 	}
 	return &snapshotCopy
-}
-
-func v2ErrorFromError(err error) *V2Error {
-	if err == nil {
-		return nil
-	}
-	var protocolErr *V2Error
-	if errors.As(err, &protocolErr) {
-		return cloneV2Error(protocolErr)
-	}
-	return v2Error(V2ErrorCodeInternal, V2MessageInternal)
 }
 
 func validV2Result(result json.RawMessage) error {

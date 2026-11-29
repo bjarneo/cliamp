@@ -16,6 +16,7 @@ var (
 	_ playlist.Provider         = (*Provider)(nil)
 	_ provider.Searcher         = (*Provider)(nil)
 	_ provider.PlaybackReporter = (*Provider)(nil)
+	_ provider.TrackFavoriter   = (*Provider)(nil)
 )
 
 // TrackURIPrefix is the custom URI scheme for Yandex Music tracks. Track
@@ -24,10 +25,11 @@ var (
 const TrackURIPrefix = "yandex:track:"
 
 const (
-	likedPlaylistID  = "likes"
-	wavePlaylistID   = "wave"
-	playlistIDPrefix = "pl:"
-	urlTTL           = 45 * time.Second // signed CDN URLs expire after ~1 minute
+	likedPlaylistID    = "likes"
+	wavePlaylistID     = "wave"
+	playlistIDPrefix   = "pl:"
+	urlTTL             = 45 * time.Second // signed CDN URLs expire after ~1 minute
+	maxURLCacheEntries = 1000
 )
 
 // Config holds settings for the Yandex Music provider.
@@ -47,7 +49,8 @@ type waveState struct {
 	sessionID string
 	batchID   string
 	tracks    []playlist.Track
-	keys      []string // "trackId:albumId" keys for continuation requests
+	keys      []string          // "trackId:albumId" keys for continuation requests
+	keyByID   map[string]string // canonical track ID (RealID or ID) -> "trackId:albumId"
 }
 
 // Provider implements playlist.Provider and provider.Searcher for Yandex Music.
@@ -103,19 +106,23 @@ func (p *Provider) CanRefreshPlaylist(id string) bool {
 	return id == wavePlaylistID
 }
 
-// userID returns the account user id, verifying the token on first use.
-// It takes p.mu itself: all callers must not hold the lock.
-func (p *Provider) accountUserID() (uint64, error) {
+// accountUserID returns the account user id, verifying the token on first use.
+// It takes p.mu itself: all callers must not hold the lock. The network call
+// runs without the lock, so a slow first check does not stall ResolveSource.
+func (p *Provider) accountUserID(ctx context.Context) (uint64, error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.userID != 0 {
-		return p.userID, nil
+	uid := p.userID
+	p.mu.Unlock()
+	if uid != 0 {
+		return uid, nil
 	}
-	uid, err := p.api.accountStatus()
+	uid, err := p.api.accountStatus(ctx)
 	if err != nil {
 		return 0, err
 	}
+	p.mu.Lock()
 	p.userID = uid
+	p.mu.Unlock()
 	return uid, nil
 }
 
@@ -130,11 +137,12 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	}
 	p.mu.Unlock()
 
-	uid, err := p.accountUserID()
+	ctx := context.Background()
+	uid, err := p.accountUserID(ctx)
 	if err != nil {
 		return nil, err
 	}
-	lists, err := p.api.playlists(uid)
+	lists, err := p.api.playlists(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +198,8 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 // the user's playlists.
 func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 	playlistID = strings.TrimSpace(playlistID)
-	uid, err := p.accountUserID()
+	ctx := context.Background()
+	uid, err := p.accountUserID(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +207,7 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 	var remote []track
 	switch {
 	case playlistID == likedPlaylistID:
-		ids, err := p.api.likedTracks(uid)
+		ids, err := p.api.likedTracks(ctx, uid)
 		if err != nil {
 			return nil, err
 		}
@@ -206,12 +215,12 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 		for _, id := range ids {
 			plain = append(plain, plainID(id))
 		}
-		remote, err = p.api.tracks(plain)
+		remote, err = p.api.tracks(ctx, plain)
 		if err != nil {
 			return nil, err
 		}
 	case playlistID == wavePlaylistID:
-		return p.loadWave()
+		return p.loadWave(ctx)
 	case strings.HasPrefix(playlistID, playlistIDPrefix):
 		// ID format: pl:<owner-uid>:<kind>. Use the playlist owner, not the
 		// signed-in user — saved playlists belong to someone else.
@@ -227,7 +236,7 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 		if err != nil {
 			return nil, fmt.Errorf("yandex: invalid playlist id %q", playlistID)
 		}
-		remote, err = p.api.playlistTracks(owner, kind)
+		remote, err = p.api.playlistTracks(ctx, owner, kind)
 		if err != nil {
 			return nil, err
 		}
@@ -240,7 +249,7 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 // loadWave starts a wave session and loads its initial batch plus up to two
 // continuation batches, so one load gives roughly fifteen tracks. Refresh()
 // discards the session; the next load starts a fresh wave.
-func (p *Provider) loadWave() ([]playlist.Track, error) {
+func (p *Provider) loadWave(ctx context.Context) ([]playlist.Track, error) {
 	p.mu.Lock()
 	if p.wave != nil {
 		out := append([]playlist.Track(nil), p.wave.tracks...)
@@ -249,17 +258,18 @@ func (p *Provider) loadWave() ([]playlist.Track, error) {
 	}
 	p.mu.Unlock()
 
-	initial, sessionID, batchID, err := p.api.rotorStartWave()
+	initial, sessionID, batchID, err := p.api.rotorStartWave(ctx)
 	if err != nil {
 		return nil, err
 	}
-	w := &waveState{sessionID: sessionID, batchID: batchID}
+	w := &waveState{sessionID: sessionID, batchID: batchID, keyByID: make(map[string]string)}
 	w.tracks = p.toPlaylistTracks(initial)
 	w.keys = trackKeys(initial)
+	w.indexTrackKeys(initial)
 
 	const extraBatches = 2
 	for range extraBatches {
-		batch, bid, err := p.api.rotorWaveTracks(sessionID, nil, w.keys)
+		batch, bid, err := p.api.rotorWaveTracks(ctx, sessionID, nil, w.keys)
 		if err != nil || len(batch) == 0 {
 			// Continuation is best-effort; keep whatever was loaded.
 			break
@@ -267,6 +277,7 @@ func (p *Provider) loadWave() ([]playlist.Track, error) {
 		w.batchID = bid
 		w.tracks = append(w.tracks, p.toPlaylistTracks(batch)...)
 		w.keys = append(w.keys, trackKeys(batch)...)
+		w.indexTrackKeys(batch)
 	}
 
 	p.mu.Lock()
@@ -284,7 +295,7 @@ func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([
 	if q == "" {
 		return nil, nil
 	}
-	found, err := p.api.search(q, limit)
+	found, err := p.api.search(ctx, q, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -336,17 +347,41 @@ func trackKeys(ts []track) []string {
 	return keys
 }
 
-func waveKeyFor(keys []string, id string) string {
-	for _, k := range keys {
-		if plainID(k) == id {
-			return k
+func (w *waveState) indexTrackKeys(ts []track) {
+	if w.keyByID == nil {
+		w.keyByID = make(map[string]string, len(ts))
+	}
+	for _, t := range ts {
+		id := string(t.ID)
+		if id == "" {
+			continue
+		}
+		key := id
+		if len(t.Albums) > 0 && t.Albums[0].ID != 0 {
+			key = id + ":" + strconv.FormatUint(t.Albums[0].ID, 10)
+		}
+		w.keyByID[id] = key
+		if real := string(t.RealID); real != "" {
+			w.keyByID[real] = key
 		}
 	}
-	return id
+}
+
+func (w *waveState) lookupKey(id string) (string, bool) {
+	if k, ok := w.keyByID[id]; ok {
+		return k, true
+	}
+	for _, k := range w.keys {
+		if plainID(k) == id {
+			return k, true
+		}
+	}
+	return "", false
 }
 
 // ResolveSource resolves a yandex:track: URI to a fresh signed stream URL at
-// play time. Registered as a player.SourceResolver in main.go.
+// play time. registerPlayerHooks in providers.go registers it as the
+// player's SourceResolver.
 func (p *Provider) ResolveSource(uri string) (string, error) {
 	id, ok := strings.CutPrefix(uri, TrackURIPrefix)
 	if !ok || id == "" || strings.ContainsAny(id, "/?#") {
@@ -358,21 +393,34 @@ func (p *Provider) ResolveSource(uri string) (string, error) {
 // resolveStreamURL returns a signed CDN URL for a track, caching entries for
 // urlTTL. force bypasses the cache, for example after the URL expired.
 func (p *Provider) resolveStreamURL(trackID string, force bool) (string, error) {
+	now := time.Now()
 	p.mu.Lock()
 	if !force {
-		if e, ok := p.urlCache[trackID]; ok && time.Since(e.at) < urlTTL {
-			p.mu.Unlock()
-			return e.url, nil
+		if e, ok := p.urlCache[trackID]; ok {
+			if now.Sub(e.at) < urlTTL {
+				p.mu.Unlock()
+				return e.url, nil
+			}
+			delete(p.urlCache, trackID)
 		}
 	}
 	p.mu.Unlock()
 
-	u, err := p.api.streamURL(trackID)
+	u, err := p.api.streamURL(context.Background(), trackID)
 	if err != nil {
 		return "", err
 	}
+	now = time.Now()
 	p.mu.Lock()
-	p.urlCache[trackID] = urlEntry{url: u, at: time.Now()}
+	for k, e := range p.urlCache {
+		if now.Sub(e.at) >= urlTTL {
+			delete(p.urlCache, k)
+		}
+	}
+	if len(p.urlCache) >= maxURLCacheEntries {
+		clear(p.urlCache)
+	}
+	p.urlCache[trackID] = urlEntry{url: u, at: now}
 	p.mu.Unlock()
 	return u, nil
 }
@@ -402,29 +450,50 @@ func (p *Provider) report(track playlist.Track, playedSeconds int, waveEvent str
 	p.mu.Lock()
 	uid := p.userID
 	var wave *waveState
+	var waveKey string
 	if p.wave != nil {
-		for _, k := range p.wave.keys {
-			if plainID(k) == id {
-				wave = p.wave
-				break
-			}
+		if k, ok := p.wave.lookupKey(id); ok {
+			wave = p.wave
+			waveKey = k
 		}
 	}
 	p.mu.Unlock()
 	if uid == 0 {
 		return nil
 	}
-	if err := p.api.reportPlayback(uid, id, track.DurationSecs, playedSeconds); err != nil {
+	ctx := context.Background()
+	if err := p.api.reportPlayback(ctx, uid, id, track.DurationSecs, playedSeconds); err != nil {
 		return fmt.Errorf("report playback: %w", err)
 	}
 	if wave == nil {
 		return nil
 	}
 	return p.api.rotorWaveFeedback(
-		wave.sessionID, wave.batchID, waveEvent,
-		waveKeyFor(wave.keys, id),
+		ctx, wave.sessionID, wave.batchID, waveEvent,
+		waveKey,
 		float64(track.DurationSecs), float64(playedSeconds),
 	)
+}
+
+// CanFavoriteTrack reports whether track belongs to Yandex Music.
+func (p *Provider) CanFavoriteTrack(track playlist.Track) bool {
+	return track.Meta(provider.MetaYandexID) != ""
+}
+
+// SetTrackFavorite likes or unlikes a track on the Yandex Music service.
+func (p *Provider) SetTrackFavorite(ctx context.Context, track playlist.Track, favorite bool) error {
+	id := track.Meta(provider.MetaYandexID)
+	if id == "" {
+		return fmt.Errorf("yandex: track has no id")
+	}
+	uid, err := p.accountUserID(ctx)
+	if err != nil {
+		return err
+	}
+	if favorite {
+		return p.api.likeTracks(ctx, uid, []string{id})
+	}
+	return p.api.unlikeTracks(ctx, uid, []string{id})
 }
 
 func trackTitle(t track) string {

@@ -3,8 +3,6 @@ package model
 import (
 	"context"
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,23 +11,38 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
-// spotifyLyricFetcher matches providers that can fetch synced lyrics for a
-// track by its Spotify ID (satisfied by *spotify.SpotifyProvider).
-type spotifyLyricFetcher interface {
-	TrackLyrics(ctx context.Context, trackID string) ([]lyrics.Line, error)
+// trackLyricsSource is a provider that has synced lyrics for its own tracks,
+// as the Spotify provider has. It returns lyrics.ErrNotFound at once for a
+// track that is not its own.
+type trackLyricsSource interface {
+	TrackLyrics(ctx context.Context, track playlist.Track) ([]lyrics.Line, error)
 }
 
-// spotifyLyricFetcher returns the configured Spotify provider, or nil when it
-// is not configured or does not implement lyric lookups.
-func (m *Model) spotifyLyricFetcher() spotifyLyricFetcher {
+// trackLyricsSources returns the registered providers that have synced
+// lyrics, in provider order.
+func (m Model) trackLyricsSources() []trackLyricsSource {
+	var sources []trackLyricsSource
 	for _, entry := range m.providers {
-		if entry.Key != "spotify" || entry.Provider == nil {
-			continue
+		if s, ok := entry.Provider.(trackLyricsSource); ok {
+			sources = append(sources, s)
 		}
-		f, _ := entry.Provider.(spotifyLyricFetcher)
-		return f
 	}
-	return nil
+	return sources
+}
+
+// lyricsLookups returns the lyrics lookups for track: the .lrc file next to
+// a local audio file first, then sources in their order.
+func lyricsLookups(track playlist.Track, sources []trackLyricsSource) []lyrics.Source {
+	lookups := make([]lyrics.Source, 0, len(sources)+1)
+	if localAudioFile(track.Path) {
+		lookups = append(lookups, lyrics.LRCFile(track.Path))
+	}
+	for _, source := range sources {
+		lookups = append(lookups, func(ctx context.Context) ([]lyrics.Line, error) {
+			return source.TrackLyrics(ctx, track)
+		})
+	}
+	return lookups
 }
 
 // lyricsArtistTitle resolves the best artist and title for a lyrics lookup.
@@ -42,18 +55,37 @@ func (m *Model) lyricsArtistTitle() (artist, title string) {
 	}
 	// For streams, prefer the live ICY stream title which updates per-song.
 	if m.streamTitle != "" && track.Stream {
-		if a, t, ok := strings.Cut(m.streamTitle, " - "); ok {
-			return strings.TrimSpace(a), strings.TrimSpace(t)
+		if a, t, ok := splitStreamTitle(m.streamTitle); ok {
+			return a, t
 		}
 	}
 	return track.Artist, track.Title
+}
+
+// lyricsSearch returns the artist and title for the LRCLIB and NetEase
+// search. Without both it returns neither, and the track gets only its own
+// lyrics, embedded or in an .lrc file: a search for the title alone could
+// find another song.
+func lyricsSearch(artist, title string) (string, string) {
+	if artist == "" || title == "" {
+		return "", ""
+	}
+	return artist, title
+}
+
+// localAudioFile reports whether path names a local audio file, which may
+// have an .lrc file next to it.
+func localAudioFile(path string) bool {
+	return plainLocalPath(path) && playlist.IsAudioFile(path)
 }
 
 func lyricsLookupKey(track playlist.Track, artist, title string) string {
 	if artist != "" && title != "" {
 		return artist + "\n" + title
 	}
-	if track.EmbeddedLyrics == "" {
+	// Lyrics in the tags of a local file or in an .lrc file next to it need
+	// no artist and title.
+	if track.EmbeddedLyrics == "" && !localAudioFile(track.Path) {
 		return ""
 	}
 	if track.Path != "" {
@@ -129,6 +161,9 @@ const maxLyricsOffset = 10 * time.Second
 // user's synced-lyrics offset. A positive offset advances the position, so
 // a later lyric line becomes active sooner.
 func (m Model) lyricsPlaybackPosition() time.Duration {
+	if m.clockFresh {
+		return m.cachedPos + m.lyrics.offset
+	}
 	return m.player.Position() + m.lyrics.offset
 }
 
@@ -159,7 +194,7 @@ func (m *Model) nudgeLyricsOffset(delta time.Duration) tea.Cmd {
 	}
 	m.lyrics.offset = offset
 	m.status.Warningf(statusTTLDefault, "Lyrics offset: %s", formatLyricsOffset(offset))
-	m.saveConfigKey("lyrics_offset_ms", strconv.Itoa(int(offset.Milliseconds())))
+	_ = m.saveConfigFloat("lyrics_offset_ms", float64(offset.Milliseconds()), 0)
 	return nil
 }
 

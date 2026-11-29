@@ -9,12 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"mime"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -22,8 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlcookies"
-	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 
 	"github.com/kkdai/youtube/v2"
@@ -40,30 +39,24 @@ func SetYTDLCookiesForHost(host, browser string) {
 	ytdlcookies.SetForHost(host, browser)
 }
 
-// httpClient is used for feed and M3U resolution. It has a generous but
-// finite timeout to prevent hanging on unresponsive servers.
-var httpClient = &http.Client{
-	Timeout:   30 * time.Second,
-	Transport: &uaTransport{rt: http.DefaultTransport},
+// SetYTDLCookiesFileForHost configures yt-dlp to read cookies from a
+// Netscape-format file when resolving or playing URLs for host. It takes
+// precedence over browser cookies. Passing an empty path disables it.
+func SetYTDLCookiesFileForHost(host, path string) {
+	ytdlcookies.SetFileForHost(host, path)
 }
+
+// httpClient is used for feed, M3U and YouTube page resolution. It has a
+// generous but finite timeout to prevent hanging on unresponsive servers.
+// httpclient.NewAPI sends the cliamp User-Agent and follows the proxy
+// variables.
+var httpClient = httpclient.NewAPI(30 * time.Second)
 
 // sniffClient probes content types during Args classification, which runs on
 // the startup path before the TUI launches. It uses a short timeout so a slow
 // or unresponsive server can stall startup by at most a few seconds rather
 // than the 30s the feed/M3U client allows.
-var sniffClient = &http.Client{
-	Timeout:   5 * time.Second,
-	Transport: &uaTransport{rt: http.DefaultTransport},
-}
-
-// uaTransport injects the cliamp User-Agent header into every request.
-type uaTransport struct{ rt http.RoundTripper }
-
-func (t *uaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-	req.Header.Set("User-Agent", "cliamp/1.0 (https://github.com/bjarneo/cliamp)")
-	return t.rt.RoundTrip(req)
-}
+var sniffClient = httpclient.NewAPI(5 * time.Second)
 
 // Result holds the output of Args: instantly-resolved tracks and
 // remote URLs (feeds, M3U) that need async HTTP fetching.
@@ -72,24 +65,73 @@ type Result struct {
 	Pending []string         // feed/M3U URLs to resolve asynchronously
 }
 
+// remoteKind names the resolver that Remote uses for a URL.
+type remoteKind int
+
+const (
+	kindStream remoteKind = iota // no resolver claims the URL: play it as is
+	kindXiaoyuzhou
+	kindYouTubeMusic
+	kindYouTube
+	kindYTDL
+	kindFeed
+	kindM3U
+	kindPLS
+)
+
+// classifyRemote picks the resolver for the URL u from its form alone. It is
+// the one list that both Args and Remote use. The case order matters:
+// IsYTDL also matches YouTube and YouTube Music URLs, and a yt-dlp site wins
+// over a playlist or feed file extension.
+func classifyRemote(u string) remoteKind {
+	switch {
+	case playlist.IsXiaoyuzhouEpisode(u):
+		return kindXiaoyuzhou
+	case playlist.IsYouTubeMusicURL(u):
+		return kindYouTubeMusic
+	case playlist.IsYouTubeURL(u):
+		return kindYouTube
+	case playlist.IsYTDL(u):
+		return kindYTDL
+	case playlist.IsFeed(u):
+		return kindFeed
+	case playlist.IsM3U(u):
+		return kindM3U
+	case playlist.IsPLS(u):
+		return kindPLS
+	}
+	return kindStream
+}
+
 // Args separates CLI arguments into immediately-resolved local tracks
 // and pending remote URLs (feeds, M3U) that require HTTP fetching.
 func Args(args []string) (Result, error) {
+	return argsContext(context.Background(), args)
+}
+
+// argsContext is Args with caller-controlled cancellation of the feed sniff.
+func argsContext(ctx context.Context, args []string) (Result, error) {
 	var r Result
 	var files []string
 
-	for _, arg := range args {
+	sniffed := sniffFeedURLs(ctx, args)
+
+	for i, arg := range args {
 		if playlist.IsURL(arg) {
-			if playlist.IsFeed(arg) || playlist.IsM3U(arg) || playlist.IsPLS(arg) || playlist.IsYouTubeURL(arg) || playlist.IsYTDL(arg) || playlist.IsXiaoyuzhouEpisode(arg) || sniffFeedURL(arg) {
+			if classifyRemote(arg) != kindStream || sniffed[i] {
 				r.Pending = append(r.Pending, arg)
 			} else {
 				files = append(files, arg)
 			}
 			continue
 		}
-		matches, err := filepath.Glob(arg)
-		if err != nil || len(matches) == 0 {
-			matches = []string{arg}
+		// A path that exists is taken as is. Its brackets or other glob
+		// metacharacters could otherwise match a sibling instead of itself.
+		matches := []string{arg}
+		if _, err := os.Lstat(arg); err != nil {
+			if m, _ := filepath.Glob(arg); len(m) > 0 {
+				matches = m
+			}
 		}
 		for _, path := range matches {
 			if playlist.IsLocalM3U(path) {
@@ -123,20 +165,26 @@ func Args(args []string) (Result, error) {
 // Remote fetches feed and M3U URLs and returns the resolved tracks.
 //
 // Callers must pass URLs that have already been classified as remote
-// playlists, as Args does: a URL matching none of the cases below falls
-// through to resolveFeed. Use URL for input that has not been classified yet,
+// playlists, as Args does: a URL that classifyRemote reports as kindStream
+// goes to Feed. Use URL for input that has not been classified yet,
 // such as an address typed interactively.
 func Remote(urls []string) ([]playlist.Track, error) {
+	return RemoteContext(context.Background(), urls)
+}
+
+// RemoteContext is Remote with caller-controlled cancellation. ctx covers
+// each fetch and each yt-dlp run.
+func RemoteContext(ctx context.Context, urls []string) ([]playlist.Track, error) {
 	var tracks []playlist.Track
 	for _, u := range urls {
-		switch {
-		case playlist.IsXiaoyuzhouEpisode(u):
-			t, err := resolveXiaoyuzhouEpisode(u)
+		switch classifyRemote(u) {
+		case kindXiaoyuzhou:
+			t, err := resolveXiaoyuzhouEpisode(ctx, u)
 			if err != nil {
 				return nil, fmt.Errorf("resolving xiaoyuzhou episode %s: %w", u, err)
 			}
 			tracks = append(tracks, t...)
-		case playlist.IsYouTubeMusicURL(u):
+		case kindYouTubeMusic:
 			// YouTube Music requires yt-dlp; the native YouTube API client
 			// does not support music.youtube.com playlists.
 			//
@@ -149,65 +197,59 @@ func Remote(urls []string) ([]playlist.Track, error) {
 			target := u
 			if !ExpandYTPlaylist {
 				target = stripPlaylistParam(u)
-				t, err := resolveYTDL(target)
+				t, err := resolveYTDL(ctx, target, 0)
 				if err != nil {
 					return nil, fmt.Errorf("resolving youtube music %s: %w", u, err)
 				}
 				tracks = append(tracks, t...)
 			} else if hasListParam(u) {
-				t, err := resolveYTDL(target, YTDLRadioInitialItems)
-				if err != nil {
+				t, err := resolveYTDL(ctx, target, YTDLRadioInitialItems)
+				if err != nil && ctx.Err() == nil && hasVideoParam(u) {
 					target = stripPlaylistParam(u)
-					t, err = resolveYTDL(target)
+					t, err = resolveYTDL(ctx, target, 0)
 				}
 				if err != nil {
 					return nil, fmt.Errorf("resolving youtube music %s: %w", u, err)
 				}
 				tracks = append(tracks, t...)
 			} else {
-				t, err := resolveYTDL(target)
+				t, err := resolveYTDL(ctx, target, 0)
 				if err != nil {
 					return nil, fmt.Errorf("resolving youtube music %s: %w", u, err)
 				}
 				tracks = append(tracks, t...)
 			}
-		case playlist.IsYouTubeURL(u):
+		case kindYouTube:
 			target := u
 			if !ExpandYTPlaylist {
 				target = stripPlaylistParam(u)
 			}
-			t, err := resolveYouTube(target)
+			t, err := resolveYouTube(ctx, target)
 			if err != nil {
 				return nil, fmt.Errorf("resolving youtube %s: %w", u, err)
 			}
 			tracks = append(tracks, t...)
-		case playlist.IsYTDL(u):
-			t, err := resolveYTDL(u)
+		case kindYTDL:
+			t, err := resolveYTDL(ctx, u, 0)
 			if err != nil {
 				return nil, fmt.Errorf("resolving yt-dlp %s: %w", u, err)
 			}
 			tracks = append(tracks, t...)
-		case playlist.IsFeed(u):
-			t, err := resolveFeed(u)
-			if err != nil {
-				return nil, fmt.Errorf("resolving feed %s: %w", u, err)
-			}
-			tracks = append(tracks, t...)
-		case playlist.IsM3U(u):
-			t, err := resolveM3U(u)
+		case kindM3U:
+			t, err := resolveM3U(ctx, u)
 			if err != nil {
 				return nil, fmt.Errorf("resolving m3u %s: %w", u, err)
 			}
 			tracks = append(tracks, t...)
-		case playlist.IsPLS(u):
-			t, err := resolvePLS(u)
+		case kindPLS:
+			t, err := resolvePLS(ctx, u)
 			if err != nil {
 				return nil, fmt.Errorf("resolving pls %s: %w", u, err)
 			}
 			tracks = append(tracks, t...)
 		default:
-			// URL was classified as a feed by content-type sniffing.
-			t, err := resolveFeed(u)
+			// kindFeed, or kindStream that Args sniffed as a feed.
+			t, err := Feed(ctx, u)
 			if err != nil {
 				return nil, fmt.Errorf("resolving feed %s: %w", u, err)
 			}
@@ -220,17 +262,29 @@ func Remote(urls []string) ([]playlist.Track, error) {
 // URL resolves one interactive URL using the same classification as command-line
 // arguments, including raw streams, feeds, remote playlists, and video pages.
 func URL(rawURL string) ([]playlist.Track, error) {
-	result, err := Args([]string{rawURL})
+	return URLContext(context.Background(), rawURL)
+}
+
+// URLContext is URL with caller-controlled cancellation. ctx covers the feed
+// sniff of a URL that no resolver claims, and the fetch of a feed, a remote
+// playlist or a video page. The sniff also keeps its own 5 s limit.
+func URLContext(ctx context.Context, rawURL string) ([]playlist.Track, error) {
+	result, err := argsContext(ctx, []string{rawURL})
 	if err != nil {
+		return nil, err
+	}
+	// A cancelled sniff finds no feed. Stop here, so the URL does not come
+	// back as a plain stream.
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	tracks := result.Tracks
 	if len(result.Pending) > 0 {
-		remote, err := Remote(result.Pending)
+		pending, err := RemoteContext(ctx, result.Pending)
 		if err != nil {
 			return nil, err
 		}
-		tracks = append(tracks, remote...)
+		tracks = append(tracks, pending...)
 	}
 	return tracks, nil
 }
@@ -261,20 +315,71 @@ func hasListParam(rawURL string) bool {
 	return u.Query().Get("list") != ""
 }
 
-// sniffFeedURL does a HEAD request and returns true if the Content-Type
-// indicates an RSS/Atom feed. Used as a fallback when the URL has no
-// recognizable file extension (e.g. https://feeds.megaphone.fm/GLT1412515089).
-func sniffFeedURL(rawURL string) bool {
+// hasVideoParam reports whether the URL contains a non-empty v= query parameter.
+func hasVideoParam(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	return u.Query().Get("v") != ""
+}
+
+// sniffFeedURLs probes unclassified URL arguments concurrently when multiple
+// candidates require HEAD checks.
+func sniffFeedURLs(ctx context.Context, args []string) []bool {
+	results := make([]bool, len(args))
+	var indices []int
+	for i, arg := range args {
+		if playlist.IsURL(arg) && classifyRemote(arg) == kindStream {
+			indices = append(indices, i)
+		}
+	}
+	if len(indices) == 0 {
+		return results
+	}
+	if len(indices) == 1 {
+		idx := indices[0]
+		results[idx] = sniffFeedURL(ctx, args[idx])
+		return results
+	}
+	workers := min(len(indices), 8)
+	jobs := make(chan int, len(indices))
+	for _, idx := range indices {
+		jobs <- idx
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				results[idx] = sniffFeedURL(ctx, args[idx])
+			}
+		}()
+	}
+	wg.Wait()
+	return results
+}
+
+// sniffFeedURL does a HEAD request under ctx and returns true if the
+// Content-Type indicates an RSS/Atom feed. Used as a fallback when the URL has
+// no recognizable file extension (e.g. https://feeds.megaphone.fm/GLT1412515089).
+func sniffFeedURL(ctx context.Context, rawURL string) bool {
 	// URLs with a known audio extension are never feeds — skip the
 	// network round-trip to avoid misclassification when CDNs return
 	// unexpected Content-Types for HEAD requests.
 	if u, err := url.Parse(rawURL); err == nil {
-		if player.SupportedExts[strings.ToLower(filepath.Ext(u.Path))] {
+		if playlist.IsAudioFile(u.Path) {
 			return false
 		}
 	}
 
-	resp, err := sniffClient.Head(rawURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := sniffClient.Do(req)
 	if err != nil {
 		return false
 	}
@@ -299,13 +404,19 @@ func CollectAudioFiles(path string) ([]string, error) {
 // AudioFiles returns sorted audio file paths under dir. When recursive is
 // false only the directory's immediate children are considered. A file path
 // with a supported extension is returned directly.
+//
+// Entries whose name starts with "." are skipped while scanning a directory,
+// matching the file browser. This keeps metadata sidecars such as macOS
+// AppleDouble files ("._01 Track.m4a"), which carry an audio extension but
+// are not playable, out of the playlist. dir itself is always scanned even
+// when its own name is hidden.
 func AudioFiles(dir string, recursive bool) ([]string, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		return nil, fmt.Errorf("stat audio path %q: %w", dir, err)
 	}
 	if !info.IsDir() {
-		if player.SupportedExts[strings.ToLower(filepath.Ext(dir))] {
+		if playlist.IsAudioFile(dir) {
 			return []string{dir}, nil
 		}
 		return nil, nil
@@ -313,21 +424,7 @@ func AudioFiles(dir string, recursive bool) ([]string, error) {
 
 	if recursive {
 		var files []string
-		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				// Skip entries we cannot read instead of aborting the scan, so
-				// one unreadable subdirectory cannot empty the whole result.
-				if d != nil && d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if !d.IsDir() && player.SupportedExts[strings.ToLower(filepath.Ext(p))] {
-				files = append(files, p)
-			}
-			return nil
-		})
-		if err != nil {
+		if err := walkAudioDir(dir, &files); err != nil {
 			return nil, fmt.Errorf("walk audio directory %q: %w", dir, err)
 		}
 
@@ -341,16 +438,93 @@ func AudioFiles(dir string, recursive bool) ([]string, error) {
 	}
 	var files []string
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.IsDir() || isHiddenName(e.Name()) {
 			continue
 		}
 		p := filepath.Join(dir, e.Name())
-		if player.SupportedExts[strings.ToLower(filepath.Ext(p))] {
+		if !e.Type().IsRegular() {
+			tinfo, err := os.Stat(p)
+			if err != nil || !tinfo.Mode().IsRegular() {
+				continue
+			}
+		}
+		if playlist.IsAudioFile(p) {
 			files = append(files, p)
 		}
 	}
 	slices.Sort(files)
 	return files, nil
+}
+
+// walkAudioDir recursively collects audio files under root, following symlinked
+// directories while tracking canonical targets to prevent cycles and duplicate
+// scans. Unreadable subdirectories and broken symlinks are skipped.
+func walkAudioDir(root string, files *[]string) error {
+	visited := make(map[string]struct{})
+	var walk func(cur string, isRoot bool) error
+	walk = func(cur string, isRoot bool) error {
+		if key := canonicalDirKey(cur); key != "" {
+			if _, seen := visited[key]; seen {
+				return nil
+			}
+			visited[key] = struct{}{}
+		}
+		entries, err := os.ReadDir(cur)
+		if err != nil {
+			if isRoot {
+				return err
+			}
+			return nil
+		}
+		for _, e := range entries {
+			if isHiddenName(e.Name()) {
+				continue
+			}
+			p := filepath.Join(cur, e.Name())
+			if e.IsDir() {
+				if err := walk(p, false); err != nil {
+					return err
+				}
+				continue
+			}
+			if !e.Type().IsRegular() {
+				tinfo, err := os.Stat(p)
+				if err != nil {
+					continue
+				}
+				if tinfo.IsDir() {
+					if err := walk(p, false); err != nil {
+						return err
+					}
+					continue
+				}
+				if tinfo.Mode().IsRegular() && playlist.IsAudioFile(p) {
+					*files = append(*files, p)
+				}
+				continue
+			}
+			if playlist.IsAudioFile(p) {
+				*files = append(*files, p)
+			}
+		}
+		return nil
+	}
+	return walk(root, true)
+}
+
+func canonicalDirKey(dir string) string {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		return filepath.Clean(resolved)
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		return filepath.Clean(abs)
+	}
+	return ""
+}
+
+// isHiddenName reports whether a directory entry name is a dotfile.
+func isHiddenName(name string) bool {
+	return strings.HasPrefix(name, ".")
 }
 
 // TracksFromPaths converts file paths to Tracks concurrently with tag
@@ -398,9 +572,13 @@ func scanTracks(files []string) []playlist.Track {
 	return tracks
 }
 
-// resolveFeed fetches a podcast RSS feed and returns tracks with metadata.
-func resolveFeed(feedURL string) ([]playlist.Track, error) {
-	return Feed(context.Background(), feedURL)
+// httpGet sends a GET request for rawURL with httpClient under ctx.
+func httpGet(ctx context.Context, rawURL string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	return httpClient.Do(req)
 }
 
 // maxPlaylistBody caps how much of a remote playlist we read before
@@ -408,12 +586,16 @@ func resolveFeed(feedURL string) ([]playlist.Track, error) {
 // generous safety bound.
 const maxPlaylistBody = 1 << 20
 
+// maxHLSScan caps how much of an HLS body past maxPlaylistBody
+// hasHLSEndList reads to find #EXT-X-ENDLIST.
+const maxHLSScan = 16 << 20
+
 // resolveM3U fetches an M3U/M3U8 URL. HLS playlists (master or media) are a
 // single live/VOD stream — not a track list — so the original URL is handed to
 // the player, where ffmpeg resolves the relative chunklist/segment URIs and
 // follows the live segment window. Plain M3U files are parsed as track lists.
-func resolveM3U(m3uURL string) ([]playlist.Track, error) {
-	resp, err := httpClient.Get(m3uURL)
+func resolveM3U(ctx context.Context, m3uURL string) ([]playlist.Track, error) {
+	resp, err := httpGet(ctx, m3uURL)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +605,11 @@ func resolveM3U(m3uURL string) ([]playlist.Track, error) {
 		return nil, fmt.Errorf("http status %s", resp.Status)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPlaylistBody))
+	// Read one byte past the cap so that an oversized plain M3U is reported,
+	// as in resolvePLS. An HLS body only decides the stream type, and a long
+	// VOD media playlist can pass the cap, so an HLS body over the cap still
+	// plays.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPlaylistBody+1))
 	if err != nil {
 		return nil, err
 	}
@@ -435,20 +621,26 @@ func resolveM3U(m3uURL string) ([]playlist.Track, error) {
 		t := playlist.TrackFromPath(m3uURL) // Stream=true; title derived from URL
 		// #EXT-X-ENDLIST only appears in media playlists, so VOD behind a
 		// master playlist is conservatively treated as live.
-		t.Realtime = !bytes.Contains(body, []byte("#EXT-X-ENDLIST"))
+		t.Realtime = !hasHLSEndList(body, resp.Body)
 		return []playlist.Track{t}, nil
 	}
 
+	if len(body) > maxPlaylistBody {
+		return nil, fmt.Errorf("m3u playlist exceeds %d bytes", maxPlaylistBody)
+	}
 	entries, err := parseM3U(bytes.NewReader(body), "")
 	if err != nil {
 		return nil, err
 	}
-	return filterRemoteEntries(entriesToTracks(entries)), nil
+	for i := range entries {
+		entries[i].Path = resolveAgainstURL(responseBaseURL(resp, m3uURL), entries[i].Path)
+	}
+	return remoteM3UEntriesToTracks(filterRemoteM3UEntries(entries)), nil
 }
 
 // resolvePLS fetches a PLS playlist URL and returns tracks.
-func resolvePLS(plsURL string) ([]playlist.Track, error) {
-	resp, err := httpClient.Get(plsURL)
+func resolvePLS(ctx context.Context, plsURL string) ([]playlist.Track, error) {
+	resp, err := httpGet(ctx, plsURL)
 	if err != nil {
 		return nil, err
 	}
@@ -473,7 +665,75 @@ func resolvePLS(plsURL string) ([]playlist.Track, error) {
 	if err != nil {
 		return nil, err
 	}
-	return filterRemoteEntries(plsEntriesToTracks(entries)), nil
+	for i := range entries {
+		entries[i].File = resolveAgainstURL(responseBaseURL(resp, plsURL), entries[i].File)
+	}
+	return remotePLSEntriesToTracks(filterRemotePLSEntries(entries)), nil
+}
+
+// responseBaseURL returns the final URL that produced resp, following any
+// redirects, and falls back to requested when the response carries no request.
+func responseBaseURL(resp *http.Response, requested string) string {
+	if resp != nil && resp.Request != nil && resp.Request.URL != nil {
+		return resp.Request.URL.String()
+	}
+	return requested
+}
+
+// resolveAgainstURL resolves a relative entry of a remote playlist against the
+// playlist URL, as players do for a playlist served next to its files, so
+// "song.mp3" becomes a stream instead of a local path. Entries with a scheme
+// and absolute local paths are returned as they are.
+func resolveAgainstURL(playlistURL, entry string) string {
+	if entry == "" || URIScheme(entry) != "" || isAbsLocalPath(entry) {
+		return entry
+	}
+	base, err := url.Parse(playlistURL)
+	if err != nil {
+		return entry
+	}
+	ref, err := url.Parse(entry)
+	if err != nil {
+		return entry
+	}
+	return base.ResolveReference(ref).String()
+}
+
+// isAbsLocalPath reports whether entry is an absolute path on any OS:
+// "/music/a.mp3", `\\server\a.mp3` or `C:\music\a.mp3`.
+func isAbsLocalPath(entry string) bool {
+	if strings.HasPrefix(entry, "/") || strings.HasPrefix(entry, `\`) {
+		return true
+	}
+	return len(entry) >= 2 && entry[1] == ':'
+}
+
+// hasHLSEndList reports whether an HLS body holds #EXT-X-ENDLIST. head is the
+// part of the body already read, and rest is the unread part. A long VOD
+// media playlist puts the tag past maxPlaylistBody, so the check reads up to
+// maxHLSScan bytes of rest in chunks and does not keep them. A read error
+// ends the scan, and the stream then counts as live.
+func hasHLSEndList(head []byte, rest io.Reader) bool {
+	tag := []byte("#EXT-X-ENDLIST")
+	if bytes.Contains(head, tag) {
+		return true
+	}
+	// buf starts with the last len(tag)-1 bytes read so far, so a tag split
+	// across two reads is found.
+	buf := make([]byte, len(tag)-1+32<<10)
+	carry := copy(buf, head[max(0, len(head)-len(tag)+1):])
+	rest = io.LimitReader(rest, maxHLSScan)
+	for {
+		n, err := rest.Read(buf[carry:])
+		window := buf[:carry+n]
+		if bytes.Contains(window, tag) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		carry = copy(buf, window[max(0, len(window)-len(tag)+1):])
+	}
 }
 
 // isHLSPlaylist reports whether an M3U body is an HLS playlist (master or media)
@@ -511,8 +771,9 @@ const YTDLRadioInitialItems = 20
 // resolveYouTube uses the kkdai/youtube library to resolve YouTube URLs.
 // For playlist URLs it enumerates all entries natively; for single video URLs
 // it returns a single track with metadata from the YouTube API.
-func resolveYouTube(pageURL string) ([]playlist.Track, error) {
-	client := youtube.Client{}
+func resolveYouTube(ctx context.Context, pageURL string) ([]playlist.Track, error) {
+	// The library sets its own User-Agent on each request.
+	client := youtube.Client{HTTPClient: httpClient}
 
 	// Only attempt playlist resolution if the URL contains a "list=" parameter,
 	// avoiding a wasted API call for single-video URLs (the common case).
@@ -526,13 +787,21 @@ func resolveYouTube(pageURL string) ([]playlist.Track, error) {
 		listID = u.Query().Get("list")
 	}
 	if isList && strings.HasPrefix(listID, "RD") {
-		if tracks, err := resolveYTDL(pageURL, YTDLRadioInitialItems); err == nil && len(tracks) > 0 {
+		tracks, err := resolveYTDL(ctx, pageURL, YTDLRadioInitialItems)
+		if err == nil && len(tracks) > 0 {
 			return tracks, nil
 		}
-	}
-
-	if isList {
-		pl, err := client.GetPlaylist(pageURL)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("youtube resolve: %w", ctx.Err())
+		}
+		if !hasVideoParam(pageURL) {
+			if err != nil {
+				return nil, fmt.Errorf("youtube resolve: %w", err)
+			}
+			return nil, fmt.Errorf("youtube resolve: no tracks found")
+		}
+	} else if isList {
+		pl, err := client.GetPlaylistContext(ctx, pageURL)
 		if err == nil && len(pl.Videos) > 0 {
 			tracks := make([]playlist.Track, 0, len(pl.Videos))
 			for _, entry := range pl.Videos {
@@ -546,15 +815,21 @@ func resolveYouTube(pageURL string) ([]playlist.Track, error) {
 			}
 			return tracks, nil
 		}
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("youtube resolve: %w", ctx.Err())
+		}
 		// Native library failed (e.g. YouTube Radio/Mix playlists are dynamic
 		// and unsupported). Fall back to yt-dlp which handles them.
-		if tracks, err := resolveYTDL(pageURL); err == nil && len(tracks) > 0 {
+		if tracks, err := resolveYTDL(ctx, pageURL, 0); err == nil && len(tracks) > 0 {
 			return tracks, nil
+		}
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("youtube resolve: %w", ctx.Err())
 		}
 	}
 
 	// Single video.
-	video, err := client.GetVideo(pageURL)
+	video, err := client.GetVideoContext(ctx, pageURL)
 	if err != nil {
 		return nil, fmt.Errorf("youtube resolve: %w", err)
 	}
@@ -568,99 +843,147 @@ func resolveYouTube(pageURL string) ([]playlist.Track, error) {
 	}}, nil
 }
 
-// ResolveYTDLBatch is like resolveYTDL but fetches a specific range
-// [start, start+count) from the playlist. Exported for UI incremental loading.
-// ResolveYTDLBatch fetches tracks starting at offset `start`.
-// If count > 0, fetches at most `count` items; if count == 0, fetches all remaining.
-// If an optional browser is provided, cookies from that browser are used;
-// otherwise, the cookie source configured for pageURL's host is used.
-func ResolveYTDLBatch(pageURL string, start, count int, browser ...string) ([]playlist.Track, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	return ResolveYTDLBatchContext(ctx, pageURL, start, count, browser...)
+// ytdlTimeout bounds one yt-dlp enumeration when the caller sets no limit.
+const (
+	ytdlTimeout         = 30 * time.Second
+	maxYTDLStderrBytes  = 64 << 10
+	maxYTDLDownloadJSON = 4 << 20
+)
+
+// cappedBuffer stores up to limit bytes and discards additional writes.
+type cappedBuffer struct {
+	buf   bytes.Buffer
+	limit int
 }
 
-// ResolveYTDLBatchPage returns the valid tracks and number of source entries
-// emitted by yt-dlp for a playlist range.
-func ResolveYTDLBatchPage(pageURL string, start, count int, browser ...string) ([]playlist.Track, int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	return ResolveYTDLBatchPageContext(ctx, pageURL, start, count, browser...)
-}
-
-// ResolveYTDLBatchPageContext is ResolveYTDLBatchPage with caller-controlled
-// cancellation and timeout.
-func ResolveYTDLBatchPageContext(ctx context.Context, pageURL string, start, count int, browser ...string) ([]playlist.Track, int, error) {
-	end := 0
-	if count > 0 {
-		end = start + count
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	if rem := c.limit - c.buf.Len(); rem > 0 {
+		if len(p) > rem {
+			c.buf.Write(p[:rem])
+		} else {
+			c.buf.Write(p)
+		}
 	}
-	return resolveYTDLRangePageContext(ctx, pageURL, start, end, browser...)
+	return len(p), nil
 }
 
-// ResolveYTDLBatchContext is ResolveYTDLBatch with caller-controlled
-// cancellation and timeout.
-func ResolveYTDLBatchContext(ctx context.Context, pageURL string, start, count int, browser ...string) ([]playlist.Track, error) {
-	end := 0
-	if count > 0 {
-		end = start + count
+func (c *cappedBuffer) String() string {
+	return c.buf.String()
+}
+
+// isHTTPURL reports whether raw uses the http or https scheme with a host.
+func isHTTPURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
 	}
-	return resolveYTDLRangeContext(ctx, pageURL, start, end, browser...)
+	scheme := strings.ToLower(u.Scheme)
+	return (scheme == "http" || scheme == "https") && u.Host != ""
 }
 
-// resolveYTDL uses yt-dlp --flat-playlist to quickly enumerate tracks.
-// Tracks are returned with their page URLs as Path (not direct audio URLs).
-// If maxItems > 0, only the first maxItems tracks are fetched.
-func resolveYTDL(pageURL string, maxItems ...int) ([]playlist.Track, error) {
-	end := 0
-	if len(maxItems) > 0 {
-		end = maxItems[0]
-	}
-	return resolveYTDLRange(pageURL, 0, end)
-}
-
-func resolveYTDLRange(pageURL string, start, end int, browser ...string) ([]playlist.Track, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+// ResolveYTDLBatch is ResolveYTDLBatchContext with a 30 s limit.
+func ResolveYTDLBatch(pageURL string, start, count int, browser string) ([]playlist.Track, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), ytdlTimeout)
 	defer cancel()
-	return resolveYTDLRangeContext(ctx, pageURL, start, end, browser...)
+	return ResolveYTDLBatchContext(ctx, pageURL, start, count, browser)
 }
 
-func resolveYTDLRangeContext(ctx context.Context, pageURL string, start, end int, browser ...string) ([]playlist.Track, error) {
-	tracks, _, err := resolveYTDLRangePageContext(ctx, pageURL, start, end, browser...)
+// ResolveYTDLBatchContext is ResolveYTDLBatchPageContext without the count of
+// source entries.
+func ResolveYTDLBatchContext(ctx context.Context, pageURL string, start, count int, browser string) ([]playlist.Track, error) {
+	tracks, _, err := ResolveYTDLBatchPageContext(ctx, pageURL, start, count, browser)
 	return tracks, err
 }
 
-func resolveYTDLRangePageContext(ctx context.Context, pageURL string, start, end int, browser ...string) ([]playlist.Track, int, error) {
-	if _, err := exec.LookPath("yt-dlp"); err != nil {
-		return nil, 0, fmt.Errorf("yt-dlp not found in PATH — see https://github.com/yt-dlp/yt-dlp#installation")
+// ResolveYTDLBatchPageContext lists the entries of pageURL from offset start
+// using yt-dlp. Most URLs use --flat-playlist; Bilibili medialists use full
+// extraction so each favorite keeps its own video title and uploader. It
+// fetches at most count entries, or all remaining entries when count is 0.
+// The tracks keep their page URLs as Path, not direct audio URLs. It also
+// returns the number of source entries that yt-dlp emitted, which includes
+// entries that give no track. A non-empty browser supplies the cookies.
+// Otherwise the cookie source configured for the host of pageURL applies.
+func ResolveYTDLBatchPageContext(ctx context.Context, pageURL string, start, count int, browser string) ([]playlist.Track, int, error) {
+	if _, err := ytdlbin.LookPath(); err != nil {
+		return nil, 0, ytdlbin.NotFoundErrorWithAdvice(err, "see https://github.com/yt-dlp/yt-dlp#installation")
 	}
 
-	args := []string{"--flat-playlist", "-j", "--socket-timeout", "15"}
-	b := ""
-	if len(browser) > 0 {
-		b = strings.TrimSpace(browser[0])
+	var cookieArgs []string
+	if b := strings.TrimSpace(browser); b != "" {
+		cookieArgs = []string{"--cookies-from-browser", b}
+	} else {
+		var cleanup func()
+		var err error
+		cookieArgs, cleanup, err = ytdlcookies.Args(pageURL)
+		defer cleanup()
+		if err != nil {
+			return nil, 0, fmt.Errorf("yt-dlp: %w", err)
+		}
 	}
-	if b == "" {
-		b = ytdlcookies.ForURL(pageURL)
+
+	rangeArgs := ytdlRangeArgs(start, count)
+	if isBilibiliMedialist(pageURL) {
+		if len(rangeArgs) > 0 {
+			// Slice the outer medialist with --flat-playlist first, then expand
+			// only the selected video URLs without range flags so nested
+			// multipart Bilibili videos are not filtered out by start/end.
+			flatArgs := append([]string{"--flat-playlist", "-j", "--socket-timeout", "15"}, cookieArgs...)
+			flatArgs = append(flatArgs, rangeArgs...)
+			flatArgs = append(flatArgs, "--", pageURL)
+			flatTracks, flatEntries, err := runYTDLTracks(ctx, flatArgs, pageURL, false)
+			if err != nil || len(flatTracks) == 0 {
+				return flatTracks, flatEntries, err
+			}
+			expandArgs := append([]string{"-j", "--ignore-errors", "--socket-timeout", "15"}, cookieArgs...)
+			expandArgs = append(expandArgs, "--")
+			for _, tr := range flatTracks {
+				expandArgs = append(expandArgs, tr.Path)
+			}
+			tracks, _, err := runYTDLTracks(ctx, expandArgs, pageURL, true)
+			return tracks, flatEntries, err
+		}
+		args := append([]string{"-j", "--ignore-errors", "--socket-timeout", "15"}, cookieArgs...)
+		args = append(args, "--", pageURL)
+		return runYTDLTracks(ctx, args, pageURL, true)
 	}
-	if b != "" {
-		args = append(args, "--cookies-from-browser", b)
-	}
+
+	args := append([]string{"--flat-playlist", "-j", "--socket-timeout", "15"}, cookieArgs...)
+	args = append(args, rangeArgs...)
+	args = append(args, "--", pageURL)
+	return runYTDLTracks(ctx, args, pageURL, false)
+}
+
+func ytdlRangeArgs(start, count int) []string {
+	var args []string
 	if start > 0 {
 		args = append(args, "--playlist-start", strconv.Itoa(start+1)) // yt-dlp is 1-based
 	}
-	if end > 0 {
-		args = append(args, "--playlist-end", strconv.Itoa(end))
+	if count > 0 {
+		args = append(args, "--playlist-end", strconv.Itoa(start+count))
 	}
-	args = append(args, "--", pageURL)
-	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+	return args
+}
+
+func runYTDLTracks(ctx context.Context, args []string, pageURL string, allowPartial bool) ([]playlist.Track, int, error) {
+	cmd := ytdlbin.CommandContext(ctx, args...)
 	cmd.WaitDelay = 3 * time.Second
-	var stderr strings.Builder
+	stderr := cappedBuffer{limit: maxYTDLStderrBytes}
 	cmd.Stderr = &stderr
-	stdout, err := cmd.Output()
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		return nil, 0, fmt.Errorf("yt-dlp: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, 0, fmt.Errorf("yt-dlp: %w", err)
+	}
+	tracks, entries, enrich, parseErr := parseYTDLTracks(stdout)
+	_, _ = io.Copy(io.Discard, stdout)
+	if err := cmd.Wait(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, 0, fmt.Errorf("yt-dlp: resolve %s: %w", pageURL, ctxErr)
+		}
+		if allowPartial && parseErr == nil && len(tracks) > 0 {
+			return tracks, entries, nil
 		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
@@ -668,11 +991,43 @@ func resolveYTDLRangePageContext(ctx context.Context, pageURL string, start, end
 		}
 		return nil, 0, fmt.Errorf("yt-dlp: %w", err)
 	}
-	return parseYTDLTracks(bytes.NewReader(stdout))
+	if parseErr == nil {
+		enrichSoundCloudTracks(ctx, tracks, enrich)
+	}
+	return tracks, entries, parseErr
 }
 
-func parseYTDLTracks(r io.Reader) ([]playlist.Track, int, error) {
+// isBilibiliMedialist reports whether pageURL is a Bilibili favorite list.
+// yt-dlp's flat extraction for those lists exposes only the BV id and the
+// playlist owner, so these entries need full extraction for their own metadata.
+func isBilibiliMedialist(pageURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(pageURL))
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return (host == "bilibili.com" || strings.HasSuffix(host, ".bilibili.com")) &&
+		strings.HasPrefix(strings.ToLower(u.Path), "/medialist/detail/")
+}
+
+// resolveYTDL lists the first maxItems entries of pageURL, or all entries when
+// maxItems is 0. Each call gets its own 30 s limit under ctx.
+func resolveYTDL(ctx context.Context, pageURL string, maxItems int) ([]playlist.Track, error) {
+	ctx, cancel := context.WithTimeout(ctx, ytdlTimeout)
+	defer cancel()
+	return ResolveYTDLBatchContext(ctx, pageURL, 0, maxItems, "")
+}
+
+// parseYTDLTracks parses yt-dlp --flat-playlist JSON lines. The returned map
+// holds the SoundCloud api-v2 URL for each track whose playable Path is a
+// permalink, so enrichSoundCloudTracks can hydrate it without changing Path.
+func parseYTDLTracks(r io.Reader) ([]playlist.Track, int, map[int]string, error) {
 	var tracks []playlist.Track
+	var enrichURLs map[int]string
 	entries := 0
 	scanner := bufio.NewScanner(r)
 	// yt-dlp JSON can exceed bufio.Scanner's default 64KB token limit
@@ -688,12 +1043,22 @@ func parseYTDLTracks(r io.Reader) ([]playlist.Track, int, error) {
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			continue
 		}
+		// SoundCloud's flat-playlist entries can expose the track only as an
+		// api-v2 URL, while webpage_url is the playable permalink. Keep the
+		// permalink as Path so playback still works when enrichment fails, and
+		// remember the API URL to hydrate the metadata.
 		trackURL := e.WebpageURL
 		if trackURL == "" {
 			trackURL = e.URL
 		}
-		if trackURL == "" {
+		if trackURL == "" || !isHTTPURL(trackURL) {
 			continue
+		}
+		if scTrackIDRe.MatchString(e.URL) {
+			if enrichURLs == nil {
+				enrichURLs = make(map[int]string)
+			}
+			enrichURLs[len(tracks)] = e.URL
 		}
 		title := e.Title
 		if title == "" {
@@ -715,14 +1080,15 @@ func parseYTDLTracks(r io.Reader) ([]playlist.Track, int, error) {
 			DurationSecs: int(e.Duration),
 		})
 	}
-	return tracks, entries, scanner.Err()
+	return tracks, entries, enrichURLs, scanner.Err()
 }
 
-// DownloadYTDL downloads a single track via yt-dlp to the given directory
-// and returns the output file path. Uses yt-dlp's default naming template.
-func DownloadYTDL(pageURL, saveDir string) (string, error) {
-	if _, err := exec.LookPath("yt-dlp"); err != nil {
-		return "", fmt.Errorf("yt-dlp not found in PATH")
+// DownloadYTDLContext downloads a single track via yt-dlp to saveDir and
+// returns the output file path. A cancel of ctx stops yt-dlp. It sets no time
+// limit of its own, because a download can take minutes.
+func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, error) {
+	if _, err := ytdlbin.LookPath(); err != nil {
+		return "", ytdlbin.NotFoundError(err)
 	}
 
 	outTemplate := filepath.Join(saveDir, "%(artist,uploader)s - %(title)s.%(ext)s")
@@ -732,20 +1098,38 @@ func DownloadYTDL(pageURL, saveDir string) (string, error) {
 		"--print-json",
 		"-o", outTemplate,
 	}
-	if browser := ytdlcookies.ForURL(pageURL); browser != "" {
-		args = append(args, "--cookies-from-browser", browser)
-	}
-	args = append(args, "--", pageURL)
-	cmd := exec.Command("yt-dlp", args...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	stdout, err := cmd.Output()
+	cookieArgs, cleanup, err := ytdlcookies.Args(pageURL)
+	defer cleanup()
 	if err != nil {
+		return "", fmt.Errorf("yt-dlp: %w", err)
+	}
+	args = append(args, cookieArgs...)
+	args = append(args, "--", pageURL)
+	cmd := ytdlbin.CommandContext(ctx, args...)
+	cmd.WaitDelay = 3 * time.Second
+	stderr := cappedBuffer{limit: maxYTDLStderrBytes}
+	cmd.Stderr = &stderr
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", fmt.Errorf("yt-dlp: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("yt-dlp: %w", err)
+	}
+	stdout, readErr := io.ReadAll(io.LimitReader(stdoutPipe, maxYTDLDownloadJSON))
+	_, _ = io.Copy(io.Discard, stdoutPipe)
+	if err := cmd.Wait(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", fmt.Errorf("yt-dlp: download %s: %w", pageURL, ctxErr)
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
 			return "", fmt.Errorf("yt-dlp: %s", msg)
 		}
 		return "", fmt.Errorf("yt-dlp: %w", err)
+	}
+	if readErr != nil {
+		return "", fmt.Errorf("reading yt-dlp output: %w", readErr)
 	}
 
 	var e ytdlFullEntry
@@ -809,8 +1193,8 @@ func parseItunesDuration(s string) int {
 // A trailing known audio extension (e.g. "track.mp3") is dropped so it doesn't
 // leak into the title; non-media suffixes (e.g. "3.5-remix") are left intact.
 func humanizeBasename(s string) string {
-	if ext := filepath.Ext(s); ext != "" && player.SupportedExts[strings.ToLower(ext)] {
-		s = strings.TrimSuffix(s, ext)
+	if playlist.IsAudioFile(s) {
+		s = strings.TrimSuffix(s, filepath.Ext(s))
 	}
 	return strings.ReplaceAll(s, "-", " ")
 }

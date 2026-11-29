@@ -12,7 +12,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,6 +20,8 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/internal/netdiag"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -32,6 +33,9 @@ const (
 
 	// pageSize is the per-request row count for container queries.
 	pageSize = 10000
+
+	// maxPages bounds pagination loops against servers that repeat pages.
+	maxPages = 1000
 
 	// rpcPath is the JSON-RPC endpoint, served on the same port as the web UI.
 	rpcPath = "/jsonrpc.js"
@@ -50,7 +54,7 @@ const (
 // revocable token. ResolveSource expands it at play time.
 const TrackURIPrefix = "lyrion://track/"
 
-var httpClient = &http.Client{Timeout: 30 * time.Second}
+var httpClient = httpclient.NewAPI(30 * time.Second)
 
 // Album sort orders. The IDs are passed to LMS as its `sort:` parameter.
 const (
@@ -110,18 +114,21 @@ func NewFromConfig(cfg config.LyrionConfig) *Client {
 }
 
 // NewFromEnv creates a Client from LYRION_URL, LYRION_USER, and LYRION_PASS.
-// It returns nil when LYRION_URL is unset; the credentials are optional.
-func NewFromEnv() *Client {
-	u := os.Getenv("LYRION_URL")
-	if u == "" {
-		return nil
+// It keeps the settings of cfg that are not credentials, as
+// navidrome.NewFromEnv does. LYRION_SHOW_UNPLAYABLE=true also sets
+// show_unplayable. It returns nil when LYRION_URL is unset; the credentials
+// are optional.
+func NewFromEnv(cfg config.LyrionConfig) *Client {
+	cfg.URL = os.Getenv("LYRION_URL")
+	cfg.User = os.Getenv("LYRION_USER")
+	cfg.Password = os.Getenv("LYRION_PASS")
+	if strings.EqualFold(os.Getenv("LYRION_SHOW_UNPLAYABLE"), "true") {
+		cfg.ShowUnplayable = true
 	}
-	c := New(u, os.Getenv("LYRION_USER"), os.Getenv("LYRION_PASS"))
-	c.showUnplayable = strings.EqualFold(os.Getenv("LYRION_SHOW_UNPLAYABLE"), "true")
-	return c
+	return NewFromConfig(cfg)
 }
 
-func (c *Client) Name() string { return "lyrion" }
+func (c *Client) Name() string { return "Lyrion" }
 
 // Ping verifies the server is reachable and speaking JSON-RPC.
 func (c *Client) Ping() error {
@@ -151,14 +158,14 @@ func (c *Client) request(ctx context.Context, command []any, out any) error {
 		return fmt.Errorf("lyrion: %s: %w", c.url, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "cliamp/1.0 (https://github.com/bjarneo/cliamp)")
+	req.Header.Set("User-Agent", httpclient.UserAgent)
 	if c.user != "" || c.password != "" {
 		req.SetBasicAuth(c.user, c.password)
 	}
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("lyrion: %s: %w", c.url, err)
+		return fmt.Errorf("lyrion: %s: %w", c.url, netdiag.Explain(err))
 	}
 	defer resp.Body.Close()
 
@@ -169,16 +176,11 @@ func (c *Client) request(ctx context.Context, command []any, out any) error {
 		return fmt.Errorf("lyrion: %s: http status %s", c.url, resp.Status)
 	}
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
-	if err != nil {
-		return fmt.Errorf("lyrion: %s: %w", c.url, err)
-	}
-
 	var env struct {
 		Result json.RawMessage `json:"result"`
 		Error  any             `json:"error"`
 	}
-	if err := json.Unmarshal(raw, &env); err != nil {
+	if err := httpclient.ReadJSON(resp.Body, maxResponseBody, &env); err != nil {
 		return fmt.Errorf("lyrion: %s: decode response: %w", c.url, err)
 	}
 	if env.Error != nil {
@@ -193,25 +195,37 @@ func (c *Client) request(ctx context.Context, command []any, out any) error {
 	return nil
 }
 
-func fetchAll[T any](size int, fetch func(offset int) ([]T, int, error)) ([]T, error) {
+func fetchAll[T any](size int, idOf func(T) string, fetch func(offset int) ([]T, int, error)) ([]T, error) {
 	var all []T
-	for offset := 0; ; {
+	var prevFirstID string
+	for pageNum, offset := 0, 0; pageNum < maxPages; pageNum++ {
 		page, count, err := fetch(offset)
 		if err != nil {
 			return nil, err
 		}
+		if len(page) == 0 {
+			return all, nil
+		}
+		if idOf != nil {
+			firstID := idOf(page[0])
+			if pageNum > 0 && firstID != "" && firstID == prevFirstID {
+				return all, nil
+			}
+			prevFirstID = firstID
+		}
 		all = append(all, page...)
-		if len(page) == 0 || (count > 0 && len(all) >= count) || (count == 0 && len(page) < size) {
+		if (count > 0 && len(all) >= count) || (count == 0 && len(page) < size) {
 			return all, nil
 		}
 		offset += len(page)
 	}
+	return all, nil
 }
 
 // --- Browsing ---------------------------------------------------------------
 
 func (c *Client) Playlists() ([]playlist.PlaylistInfo, error) {
-	rows, err := fetchAll(pageSize, func(offset int) ([]playlistRow, int, error) {
+	rows, err := fetchAll(pageSize, func(p playlistRow) string { return p.ID.String() }, func(offset int) ([]playlistRow, int, error) {
 		var res struct {
 			Count flexInt       `json:"count"`
 			Loop  []playlistRow `json:"playlists_loop"`
@@ -235,7 +249,7 @@ func (c *Client) Playlists() ([]playlist.PlaylistInfo, error) {
 }
 
 func (c *Client) Tracks(playlistID string) ([]playlist.Track, error) {
-	rows, err := fetchAll(pageSize, func(offset int) ([]song, int, error) {
+	rows, err := fetchAll(pageSize, func(s song) string { return s.ID.String() }, func(offset int) ([]song, int, error) {
 		var res struct {
 			Count flexInt `json:"count"`
 			Loop  []song  `json:"playlisttracks_loop"`
@@ -250,7 +264,7 @@ func (c *Client) Tracks(playlistID string) ([]playlist.Track, error) {
 }
 
 func (c *Client) Artists() ([]provider.ArtistInfo, error) {
-	rows, err := fetchAll(pageSize, func(offset int) ([]artistRow, int, error) {
+	rows, err := fetchAll(pageSize, func(a artistRow) string { return a.ID.String() }, func(offset int) ([]artistRow, int, error) {
 		var res struct {
 			Count flexInt     `json:"count"`
 			Loop  []artistRow `json:"artists_loop"`
@@ -269,7 +283,7 @@ func (c *Client) Artists() ([]provider.ArtistInfo, error) {
 }
 
 func (c *Client) ArtistAlbums(artistID string) ([]provider.AlbumInfo, error) {
-	rows, err := fetchAll(pageSize, func(offset int) ([]albumRow, int, error) {
+	rows, err := fetchAll(pageSize, func(a albumRow) string { return a.ID.String() }, func(offset int) ([]albumRow, int, error) {
 		return c.albumPage([]any{"albums", offset, pageSize, "artist_id:" + artistID, "tags:" + albumTags})
 	})
 	if err != nil {
@@ -324,7 +338,7 @@ func (c *Client) AlbumSortTypes() []provider.SortType {
 func (c *Client) DefaultAlbumSort() string { return SortByName }
 
 func (c *Client) AlbumTracks(albumID string) ([]playlist.Track, error) {
-	rows, err := fetchAll(pageSize, func(offset int) ([]song, int, error) {
+	rows, err := fetchAll(pageSize, func(s song) string { return s.ID.String() }, func(offset int) ([]song, int, error) {
 		var res struct {
 			Count flexInt `json:"count"`
 			Loop  []song  `json:"titles_loop"`
@@ -478,11 +492,12 @@ func IsStreamURL(path string) bool {
 		return false
 	}
 	p := u.Path
-	if !strings.HasPrefix(p, musicPath) {
+	musicIdx := strings.Index(p, musicPath)
+	if musicIdx < 0 {
 		return false
 	}
 	// Accept /download and transcoding variants such as /download.mp3.
-	rest := p[len(musicPath):]
+	rest := p[musicIdx+len(musicPath):]
 	idx := strings.LastIndex(rest, downloadSuffix)
 	if idx <= 0 {
 		return false

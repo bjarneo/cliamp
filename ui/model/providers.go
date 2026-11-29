@@ -1,15 +1,24 @@
 package model
 
 import (
+	"context"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/external/radio"
+	"github.com/bjarneo/cliamp/favorites"
+	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
+
+// radioListenersTTL is how long fetched listener counts stay fresh. A failed
+// fetch stamps the same time, so an offline start does not retry on every
+// pane load; Ctrl+R forces a refresh through refreshActiveProvider.
+const radioListenersTTL = 5 * time.Minute
 
 // resetProviderNav resets provider navigation and search state to the top.
 func (m *Model) resetProviderNav() {
@@ -18,9 +27,9 @@ func (m *Model) resetProviderNav() {
 	nextRequest(&m.requests.auth)
 	nextRequest(&m.requests.catalog)
 	m.tracksPaging = false
-	m.provCursor = 0
-	m.provScroll = 0
-	m.provLoading = true
+	m.provPane.cursor = 0
+	m.provPane.scroll = 0
+	m.provPane.loading = true
 	m.provSearch.active = false
 	m.provSearch.loading = false
 	m.provSearch.query = ""
@@ -36,6 +45,8 @@ func (m *Model) StartInProvider() {
 		m.focus = focusProvider
 		m.resetProviderNav()
 		_, m.openDefaultProviderOnce = m.provider.(provider.DefaultBrowseModeProvider)
+		m.ensureLocalManager()
+		m.recomputeLayout()
 	}
 }
 
@@ -46,12 +57,16 @@ func (m *Model) switchProvider(idx int) tea.Cmd {
 	}
 	m.provPillIdx = idx
 	m.provider = m.providers[idx].Provider
-	m.providerLists = nil
-	m.provSignIn = false
+	m.provPane.setLists(nil)
+	m.provPane.signIn = false
+	m.provPane.authURL = ""
 	m.catalogBatch = catalogBatchState{}
 	m.activeProviderPlaylistID = ""
 	m.resetProviderNav()
 	m.focus = focusProvider
+	// The Local source shows the playlist manager instead of the old
+	// read-only provider pane list.
+	m.ensureLocalManager()
 	listsCmd := m.fetchProviderPlaylists()
 	if _, ok := m.provider.(provider.DefaultBrowseModeProvider); ok {
 		return tea.Batch(listsCmd, m.openDefaultProviderBrowser())
@@ -59,8 +74,10 @@ func (m *Model) switchProvider(idx int) tea.Cmd {
 	return listsCmd
 }
 
+// fetchProviderPlaylists reloads the rows of the provider pane. A headless
+// Model has no pane, so it skips the provider call.
 func (m *Model) fetchProviderPlaylists() tea.Cmd {
-	if m.provider == nil {
+	if m.provider == nil || m.headless {
 		return nil
 	}
 	gen := nextRequest(&m.requests.provider)
@@ -70,10 +87,27 @@ func (m *Model) fetchProviderPlaylists() tea.Cmd {
 	return fetchPlaylistsCmd(m.provider, gen)
 }
 
+// maybeFetchRadioListeners starts one listener-counts fetch for the cliamp
+// radio channel rows when the cache is missing or stale. It returns nil for
+// every other provider, in headless mode, and while fresh, so failures stay
+// silent and rows simply show no counts.
+func (m *Model) maybeFetchRadioListeners() tea.Cmd {
+	if m.headless {
+		return nil
+	}
+	if _, ok := m.provider.(*radio.ChannelProvider); !ok {
+		return nil
+	}
+	if time.Since(m.radioListenersAt) < radioListenersTTL {
+		return nil
+	}
+	return fetchRadioListenersCmd(nextRequest(&m.requests.radioListeners))
+}
+
 // refreshRadioLists projects local Radio state on the Update owner. Only
 // directory loading is asynchronous; row snapshots never cross that boundary.
 func (m *Model) refreshRadioLists() tea.Cmd {
-	m.provLoading = m.provSearch.loading
+	m.provPane.loading = m.provSearch.loading
 	if err := m.refreshProviderListsNow(); err != nil {
 		m.err = err
 		return nil
@@ -116,20 +150,26 @@ func (m *Model) startCatalogLoading() tea.Cmd {
 // inserting favorites or other rows can change its numeric position.
 func (m *Model) replaceProviderLists(lists []playlist.PlaylistInfo) {
 	selectedID := ""
-	if m.provCursor >= 0 && m.provCursor < len(m.providerLists) {
-		selectedID = m.providerLists[m.provCursor].ID
+	if m.provPane.cursor >= 0 && m.provPane.cursor < len(m.provPane.lists) {
+		selectedID = m.provPane.lists[m.provPane.cursor].ID
 	}
-	m.providerLists = providerListsWithBrowse(m.provider, lists)
-	m.provCursor = max(0, min(m.provCursor, len(m.providerLists)-1))
+	m.provPane.setLists(providerListsWithBrowse(m.provider, lists))
+	m.provPane.cursor = max(0, min(m.provPane.cursor, len(m.provPane.lists)-1))
 	if selectedID != "" {
-		for i, item := range m.providerLists {
+		for i, item := range m.provPane.lists {
 			if item.ID == selectedID {
-				m.provCursor = i
+				m.provPane.cursor = i
 				break
 			}
 		}
 	}
 	m.providerMaybeAdjustScroll()
+	if m.provSearch.active {
+		if _, searchable := m.provider.(provider.CatalogSearcher); !searchable {
+			m.updateProvSearch()
+			m.provSearchMaybeAdjustScroll()
+		}
+	}
 }
 
 // refreshPaneAfterLocalWrite re-pulls Playlists() into the provider pane after
@@ -137,7 +177,7 @@ func (m *Model) replaceProviderLists(lists []playlist.PlaylistInfo) {
 // remote provider's pane must not receive an unrelated fetch (or surface an
 // unrelated fetch error) because of a local write.
 func (m *Model) refreshPaneAfterLocalWrite() tea.Cmd {
-	if !m.isActiveProvider("Local") {
+	if m.activeProviderKey() != providerKeyLocal {
 		return nil
 	}
 	return m.fetchProviderPlaylists()
@@ -165,6 +205,45 @@ func (m *Model) fetchProviderTracks(playlistID string) tea.Cmd {
 		return fetchTracksPageCmd(pager, m.provider.Name(), playlistID, 0, gen)
 	}
 	return fetchTracksCmd(m.provider, playlistID, gen)
+}
+
+// refreshesInPlace reports whether the active provider keeps the ID of the
+// open provider playlist valid across Refresh, such as the Yandex "Моя волна"
+// session. Positional IDs, such as radio catalog indexes, do not stay valid.
+func (m *Model) refreshesInPlace() bool {
+	id := m.activeProviderPlaylistID
+	pr, ok := m.provider.(playlist.RefreshablePlaylist)
+	return ok && id != "" && pr.CanRefreshPlaylist(id)
+}
+
+// refreshActiveProvider drops the cached data of the active provider and
+// reloads it. It reopens the open provider playlist when refreshesInPlace
+// allows it. Otherwise it reloads the playlist list, or with tracksOnly it
+// reloads nothing. It does nothing while the provider loads.
+func (m *Model) refreshActiveProvider(tracksOnly bool) tea.Cmd {
+	if m.provider == nil || m.provPane.loading {
+		return nil
+	}
+	inPlace := m.refreshesInPlace()
+	if tracksOnly && !inPlace {
+		return nil
+	}
+	if r, ok := m.provider.(playlist.Refresher); ok {
+		r.Refresh()
+	}
+	m.clearArtworkCache()
+	nextRequest(&m.requests.catalog)
+	m.catalogBatch = catalogBatchState{}
+	m.provPane.loading = true
+	// A manual refresh also refreshes the listener counts: the next lists
+	// arrival finds a stale cache and refetches.
+	m.radioListenersAt = time.Time{}
+	m.status.Activityf(statusTTLShort, "Refreshing %s…", m.provider.Name())
+	if inPlace {
+		return m.fetchProviderTracks(m.activeProviderPlaylistID)
+	}
+	m.activeProviderPlaylistID = ""
+	return m.fetchProviderPlaylists()
 }
 
 // applyTracksResume positions the cursor on the in-progress track and arms the
@@ -197,17 +276,14 @@ func tracksContainPath(tracks []playlist.Track, path string) bool {
 func (m *Model) replacePlayerPlaylist(tracks []playlist.Track) {
 	if m.player.IsPlaying() || m.buffering {
 		m.detachPlaybackTrack()
-		m.player.ClearPreload()
-		m.preloading = false
+		m.clearPreload()
 	} else {
-		m.player.Stop()
-		m.player.ClearPreload()
-		m.clearPlaybackTrack()
+		m.stopPlayback()
+		m.clearPreload()
 	}
-	m.resetYTDLBatch()
 	m.replacePlaylist(tracks)
 	m.setHeaderStateFromTracks(tracks)
-	m.loadedPlaylist = ""
+	m.clearLoadedPlaylist()
 	m.plCursor = 0
 	m.plScroll = 0
 	m.focus = focusPlaylist
@@ -219,28 +295,45 @@ func (m Model) isActiveProvider(name string) bool {
 	return m.provider != nil && m.provider.Name() == name
 }
 
+// Provider keys of the sources that have their own UI rules. buildProviders
+// in the main package registers the providers under these keys.
+const (
+	providerKeyLocal = "local"
+	providerKeyRadio = "radio"
+)
+
+// activeProviderKey returns the config key of the active provider pill, such
+// as providerKeyLocal. A display name can change, so the special rules for a
+// source check this key. It returns "" when no provider is active.
+func (m Model) activeProviderKey() string {
+	if m.provider == nil || m.provPillIdx < 0 || m.provPillIdx >= len(m.providers) {
+		return ""
+	}
+	return m.providers[m.provPillIdx].Key
+}
+
 func (m Model) isCurrentNavRequest(gen uint64) bool {
 	return m.navBrowser.visible && gen == m.requests.nav
 }
 
-func (m Model) isCurrentSpotProvider(providerName string) bool {
-	return m.spotSearch.visible &&
-		m.spotSearch.prov != nil &&
-		m.spotSearch.prov.Name() == providerName
+func (m Model) isCurrentSearchOverlayProvider(providerName string) bool {
+	return m.searchOverlay.visible &&
+		m.searchOverlay.prov != nil &&
+		m.searchOverlay.prov.Name() == providerName
 }
 
-func (m Model) isCurrentSpotRequest(gen uint64, providerName string) bool {
-	return m.isCurrentSpotProvider(providerName) && gen == m.requests.spotSearch
+func (m Model) isCurrentSearchOverlayRequest(gen uint64, providerName string) bool {
+	return m.isCurrentSearchOverlayProvider(providerName) && gen == m.requests.searchOverlay
 }
 
-func (m Model) isCurrentSpotListRequest(gen uint64, providerName string) bool {
-	return m.spotSearch.screen == spotSearchResults &&
-		m.isCurrentSpotProvider(providerName) &&
-		gen == m.requests.spotLists
+func (m Model) isCurrentSearchOverlayListRequest(gen uint64, providerName string) bool {
+	return m.searchOverlay.screen == searchOverlayResults &&
+		m.isCurrentSearchOverlayProvider(providerName) &&
+		gen == m.requests.searchOverlayLists
 }
 
-func (m Model) isCurrentSpotMutation(gen uint64, providerName string) bool {
-	return m.isCurrentSpotProvider(providerName) && gen == m.requests.spotMutation
+func (m Model) isCurrentSearchOverlayMutation(gen uint64, providerName string) bool {
+	return m.isCurrentSearchOverlayProvider(providerName) && gen == m.requests.searchOverlayMutation
 }
 
 func (m *Model) fetchCatalogBatch(loader provider.CatalogLoader) tea.Cmd {
@@ -251,20 +344,66 @@ func (m *Model) fetchCatalogBatch(loader provider.CatalogLoader) tea.Cmd {
 }
 
 // quickSwitchProvider closes any browser overlays and jumps to the provider
-// matched by key. Use the same Shift+letter shortcuts that switch providers
-// from the main pane (S, N, P, J, E, B, Y, C, X, M, Q, T, R, L, O). Returns nil when the key doesn't
-// match a known provider.
-func (m *Model) quickSwitchProvider(key string) tea.Cmd {
-	provKey := providerKeyForShortcut(key)
+// matched by key. It takes every key of providerKeyForShortcut, N included.
+// ok is false when key is no shortcut. A shortcut of a provider that is not
+// configured leaves the overlays alone: there is nowhere to land, so only
+// the setup hint applies.
+func (m *Model) quickSwitchProvider(key string) (cmd tea.Cmd, ok bool) {
+	provKey := m.shortcutProviderKey(key)
 	if provKey == "" {
-		return nil
+		return nil, false
+	}
+	if !m.hasProvider(provKey) {
+		return m.switchToProvider(provKey), true
 	}
 	// Close any open overlays so the user lands on the provider pane.
 	m.cancelNavRequests()
 	m.navBrowser.visible = false
 	m.plManager.visible = false
 	m.fileBrowser.visible = false
-	return m.switchToProvider(provKey)
+	return m.switchToProvider(provKey), true
+}
+
+// providerShortcut switches to the provider that a Shift+letter shortcut
+// names. The playlist and the provider pane use N to browse, so N is no
+// shortcut there. ok is false when key is no shortcut.
+func (m *Model) providerShortcut(key string) (cmd tea.Cmd, ok bool) {
+	if key == "N" {
+		return nil, false
+	}
+	provKey := m.shortcutProviderKey(key)
+	if provKey == "" {
+		return nil, false
+	}
+	return m.switchToProvider(provKey), true
+}
+
+// youTubeProviderKeys lists the YouTube providers in the order that Y opens
+// them.
+var youTubeProviderKeys = []string{"yt", "youtube", "ytmusic"}
+
+// shortcutProviderKey returns the config key of the provider that the
+// Shift+letter key opens, or "" when key is no shortcut. Y opens the next
+// registered YouTube provider when a YouTube provider is active, and the
+// first one otherwise. With no YouTube provider registered, Y names yt, so
+// the setup hint shows.
+func (m Model) shortcutProviderKey(key string) string {
+	provKey := providerKeyForShortcut(key)
+	if provKey != youTubeProviderKeys[0] {
+		return provKey
+	}
+	var registered []string
+	for _, k := range youTubeProviderKeys {
+		if m.hasProvider(k) {
+			registered = append(registered, k)
+		}
+	}
+	if len(registered) == 0 {
+		return provKey
+	}
+	// Index is -1 when no YouTube provider is active: Y opens the first.
+	i := slices.Index(registered, m.activeProviderKey())
+	return registered[(i+1)%len(registered)]
 }
 
 // providerKeyForShortcut maps the Shift+letter provider shortcuts to the
@@ -295,6 +434,10 @@ func providerKeyForShortcut(key string) string {
 		return "qobuz"
 	case "T":
 		return "tidal"
+	case "K":
+		return "bandcamp"
+	case "U":
+		return "telegram"
 	case "L":
 		return "local"
 	case "R":
@@ -306,14 +449,42 @@ func providerKeyForShortcut(key string) string {
 }
 
 // switchToProvider finds a provider by config key and switches to it.
-// Returns nil if the provider is not configured.
+// Returns nil if the provider is not configured, leaving a status hint so
+// a Shift+letter shortcut never dies silently on a fresh config.
 func (m *Model) switchToProvider(key string) tea.Cmd {
 	for i, pe := range m.providers {
 		if pe.Key == key {
 			return m.switchProvider(i)
 		}
 	}
+	m.status.Warning(unconfiguredProviderHint(key), statusTTLLong)
 	return nil
+}
+
+// hasProvider reports whether a provider with the config key registered.
+func (m Model) hasProvider(key string) bool {
+	for _, pe := range m.providers {
+		if pe.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// unconfiguredProviderHint names the setup step for a provider that did not
+// register, for example on a fresh config or with no credentials. A provider
+// shortcut and a default provider that name it show the hint.
+func unconfiguredProviderHint(key string) string {
+	switch key {
+	case "yt", "youtube", "ytmusic":
+		return "YouTube not configured. Run `cliamp setup` and install yt-dlp."
+	case "spotify":
+		return "Spotify not configured — run `cliamp setup` to sign in"
+	case "local":
+		return "Local source unavailable"
+	default:
+		return "Provider not configured — run `cliamp setup`"
+	}
 }
 
 type browseEntryGroup struct {
@@ -450,26 +621,26 @@ func providerBrowseEntryForMode(prov playlist.Provider, mode provider.BrowseMode
 }
 
 func (m Model) selectedProviderListIsBrowseEntry() bool {
-	if m.provCursor < 0 || m.provCursor >= len(m.providerLists) {
+	if m.provPane.cursor < 0 || m.provPane.cursor >= len(m.provPane.lists) {
 		return false
 	}
-	_, ok := providerBrowseEntryForID(m.provider, m.providerLists[m.provCursor].ID)
+	_, ok := providerBrowseEntryForID(m.provider, m.provPane.lists[m.provPane.cursor].ID)
 	return ok
 }
 
 // openProviderList activates either a playable provider list or a UI-only
 // hierarchical browse entry contributed by the provider.
 func (m *Model) openProviderList(index int) tea.Cmd {
-	if index < 0 || index >= len(m.providerLists) || m.provider == nil {
+	if index < 0 || index >= len(m.provPane.lists) || m.provider == nil {
 		return nil
 	}
-	item := m.providerLists[index]
+	item := m.provPane.lists[index]
 	// The location offer is a question, not a list. Selecting it raises the
 	// question; nothing about the listener's location is worked out until they
 	// answer it.
 	if consenter, ok := m.provider.(provider.LocationConsenter); ok {
 		if id := consenter.LocationConsentID(); id != "" && id == item.ID {
-			m.provAskLoc = true
+			m.provPane.askLoc = true
 			return nil
 		}
 	}
@@ -481,9 +652,20 @@ func (m *Model) openProviderList(index int) tea.Cmd {
 		}
 		return cmd
 	}
-	m.provLoading = true
+	m.provPane.loading = true
 	m.activeProviderPlaylistID = item.ID
-	return m.fetchProviderTracks(item.ID)
+	cmd := m.fetchProviderTracks(item.ID)
+	if _, ok := m.provider.(*radio.ChannelProvider); ok {
+		// Jump to the playlist immediately and render the feed loading
+		// state there, instead of waiting on the channel list for the
+		// song list to arrive.
+		m.focus = focusPlaylist
+		m.applyHeightMode()
+		m.adjustScroll()
+		m.recomputeLayout()
+		m.status.Activityf(statusTTLShort, "Loading %s…", item.Name)
+	}
+	return cmd
 }
 
 // SetPendingURLs stores remote URLs (feeds, M3U) for async resolution after Init.
@@ -496,6 +678,50 @@ func (m *Model) SetPendingURLs(urls []string) {
 // playlist, allowing path-based write-backs such as bookmarks and removals.
 func (m *Model) SetLoadedPlaylist(name string) {
 	m.loadedPlaylist = name
+	m.playlistSource = ""
+}
+
+// renameLoadedPlaylist follows a rename of the local playlist oldName to
+// newName, so queue edits and their undo write to the renamed file.
+func (m *Model) renameLoadedPlaylist(oldName, newName string) {
+	if m.loadedPlaylist != oldName {
+		return
+	}
+	m.loadedPlaylist = newName
+	if m.playlistUndo.loaded == oldName {
+		m.playlistUndo.loaded = newName
+	}
+}
+
+// clearLoadedPlaylist records that the queue mirrors no list. The undo of
+// the last queue edit goes, because it can write to the list.
+func (m *Model) clearLoadedPlaylist() {
+	m.loadedPlaylist = ""
+	m.playlistSource = ""
+	m.playlistUndo = playlistUndo{}
+}
+
+// setLoadedLocalPlaylist records the list that a provider load put in the
+// queue. Only a saved list of the local provider counts, so the name is never
+// a remote ID. History is excluded as well. The key path, the playlist
+// manager and the IPC provider.load path all use it.
+func (m *Model) setLoadedLocalPlaylist(providerName, id string) {
+	m.clearLoadedPlaylist()
+	if m.localProvider != nil && providerName == m.localProvider.Name() && id != history.PlaylistName {
+		m.loadedPlaylist = id
+	}
+}
+
+// writableLoadedPlaylist returns the local playlist file that queue edits and
+// duration backfills write to, or "" when there is none. loadedPlaylist can
+// also name Favorites, which the ♥ rule reads as a saved list. Favorites and
+// History are virtual lists with their own stores, so they are never written.
+func (m Model) writableLoadedPlaylist() string {
+	switch m.loadedPlaylist {
+	case favorites.PlaylistName, history.PlaylistName:
+		return ""
+	}
+	return m.loadedPlaylist
 }
 
 // findBrowseProvider returns the first provider that supports artist, album,
@@ -549,7 +775,7 @@ func (m Model) canOpenProviderBrowser() bool {
 
 // openNavBrowserWith resets and opens the hierarchy for prov at its root menu.
 func (m *Model) openNavBrowserWith(prov playlist.Provider) {
-	nextRequest(&m.requests.nav)
+	m.cancelNavRequests()
 	m.navBrowser.prov = prov
 	m.navBrowser.genreBrowser, _ = prov.(provider.GenreBrowser)
 	m.navBrowser.visible = true
@@ -572,6 +798,7 @@ func (m *Model) openNavBrowserWith(prov playlist.Provider) {
 	m.navBrowser.directTrackJump = false
 	m.navBrowser.fromProvList = false
 	m.navBrowser.openInPlaylist = false
+	m.navBrowser.showAlbumHeaders = false
 	m.navBrowser.selArtist = provider.ArtistInfo{}
 	m.navBrowser.selAlbum = provider.AlbumInfo{}
 	m.navBrowser.selGenre = provider.GenreInfo{}
@@ -725,11 +952,28 @@ func (m *Model) openSelectedTrackArtistBrowser() (tea.Cmd, bool) {
 	return fetchNavArtistAlbumsCmd(target.browser, target.artist.ID, m.nextNavRequest()), true
 }
 
+func (m *Model) newNavContext() (context.Context, context.CancelFunc) {
+	if m.navCancel == nil {
+		m.navCancel = &cancelSlot{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.navCancel.replace(cancel)
+	return ctx, cancel
+}
+
+func (m *Model) cancelNavContext() {
+	if m.navCancel != nil {
+		m.navCancel.cancelActive()
+	}
+}
+
 func (m *Model) nextNavRequest() uint64 {
+	m.cancelNavContext()
 	return nextRequest(&m.requests.nav)
 }
 
 func (m *Model) cancelNavRequests() {
+	m.cancelNavContext()
 	nextRequest(&m.requests.nav)
 	m.navBrowser.loading = false
 	m.navBrowser.albumLoading = false
@@ -806,8 +1050,13 @@ func (m *Model) navClearSearchKeepingCursor(cursor int) {
 // The provider must implement both ArtistBrowser and AlbumTrackLoader.
 func (m *Model) fetchNavArtistAllTracksCmd(ab provider.ArtistBrowser, artistID string) tea.Cmd {
 	gen := m.nextNavRequest()
+	ctx, cancel := m.newNavContext()
 	loader, _ := m.navBrowser.prov.(provider.AlbumTrackLoader)
 	return func() tea.Msg {
+		defer cancel()
+		if err := ctx.Err(); err != nil {
+			return navTracksLoadedMsg{gen: gen, err: err}
+		}
 		albums, err := ab.ArtistAlbums(artistID)
 		if err != nil {
 			return navTracksLoadedMsg{gen: gen, err: err}
@@ -817,6 +1066,9 @@ func (m *Model) fetchNavArtistAllTracksCmd(ab provider.ArtistBrowser, artistID s
 		}
 		var all []playlist.Track
 		for _, album := range albums {
+			if err := ctx.Err(); err != nil {
+				return navTracksLoadedMsg{gen: gen, err: err}
+			}
 			tracks, err := loader.AlbumTracks(album.ID)
 			if err != nil {
 				return navTracksLoadedMsg{gen: gen, err: err}

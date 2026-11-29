@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -17,6 +19,7 @@ import (
 func sampleSummary() radio.Summary {
 	return radio.Summary{
 		Listeners: 197,
+		Playlists: 12,
 		Countries: []radio.CountryCount{
 			{Code: "US", Name: "United States", Count: 48},
 			{Code: "DE", Name: "Germany", Count: 22},
@@ -43,6 +46,7 @@ func TestStatsReport(t *testing.T) {
 	for _, want := range []string{
 		"who's listening right now",
 		"listening now           197",
+		"on playlists             12",
 		"countries                 4",
 		"busiest channel  EDM (52 listening)",
 		"all-time high           280",
@@ -152,7 +156,52 @@ func newTestGlobeModel(t *testing.T) *globeModel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newGlobeModel(world, globeStylesFromTheme(theme.Default()))
+	return newGlobeModel(t.Context(), world, globeStylesFromTheme(theme.Default()))
+}
+
+// TestGlobeStylesFromTheme checks that the globe draws with the palette of
+// its theme and leaves the ui color variables alone.
+func TestGlobeStylesFromTheme(t *testing.T) {
+	world, err := worldmap.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name  string
+		theme theme.Theme
+	}{
+		{"default without background", theme.Default()},
+		{"custom with background", theme.Theme{
+			Name: "custom", BG: "#101010", Accent: "#ff8800", BrightFG: "#f0f0f0",
+			FG: "#909090", Green: "#00ff00", Yellow: "#ffff00", Red: "#ff0000",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			text, background := ui.ColorText, ui.ColorBackground
+			m := newGlobeModel(t.Context(), world, globeStylesFromTheme(tt.theme))
+			if ui.ColorText != text || ui.ColorBackground != background {
+				t.Error("globe styles changed the ui color variables")
+			}
+			p := ui.PaletteFor(tt.theme)
+			v := m.View()
+			if v.BackgroundColor != p.Background {
+				t.Errorf("view background = %v, want %v", v.BackgroundColor, p.Background)
+			}
+			if p.Background != nil && v.ForegroundColor != p.Text {
+				t.Errorf("view foreground = %v, want %v", v.ForegroundColor, p.Text)
+			}
+		})
+	}
+}
+
+// TestGlobeStylesDefaultForeground checks that the default theme, whose text
+// is the terminal foreground, draws lit land in the default foreground (SGR
+// 39) and not in black.
+func TestGlobeStylesDefaultForeground(t *testing.T) {
+	if got, want := globeStylesFromTheme(theme.Default()).palette.Lit.String(), "\x1b[39m"; got != want {
+		t.Errorf("lit land = %q, want %q", got, want)
+	}
 }
 
 func TestGlobeModelView(t *testing.T) {
@@ -174,7 +223,7 @@ func TestGlobeModelView(t *testing.T) {
 			t.Errorf("line %d is %d cells wide, want <= %d", i, w, m.width)
 		}
 	}
-	for _, want := range []string{"cliamp radio", "LISTENERS", "United States", "EDM", "783,681", "LISTENING HOURS · LAST 31 DAYS", "q quit", "● live"} {
+	for _, want := range []string{"cliamp radio", "LISTENERS", "12 on playlists", "United States", "EDM", "783,681", "LISTENING HOURS · LAST 31 DAYS", "q quit", "● live"} {
 		if !strings.Contains(view.Content, want) {
 			t.Errorf("view lacks %q", want)
 		}
@@ -185,12 +234,12 @@ func TestGlobeModelView(t *testing.T) {
 	if !strings.Contains(view.Content, "US 48") {
 		t.Error("heaviest country should be labelled on the globe")
 	}
-	if !strings.Contains(view.Content, ansi.Style{}.ForegroundColor(ui.ColorText).String()) {
+	if !strings.Contains(view.Content, globeStylesFromTheme(theme.Default()).palette.Lit.String()) {
 		t.Error("countries with listeners should be lit")
 	}
 
 	m.Update(tea.WindowSizeMsg{Width: 70, Height: 30})
-	if content := ansi.Strip(m.View().Content); !strings.Contains(content, "197 listening") || strings.Contains(content, "LISTENING HOURS") {
+	if content := ansi.Strip(m.View().Content); !strings.Contains(content, "197 listening") || !strings.Contains(content, "12 on playlists") || strings.Contains(content, "LISTENING HOURS") {
 		t.Errorf("narrow view should swap the panel for the strip:\n%s", content)
 	}
 	if lines := strings.Split(m.View().Content, "\n"); len(lines) != 30 {
@@ -266,5 +315,66 @@ func TestGlobeModelUpdate(t *testing.T) {
 	}
 	if !strings.Contains(m.View().Content, "refresh failed: boom") {
 		t.Error("the footer should report a failed refresh")
+	}
+}
+
+func TestRadioFetchesHonorCanceledContext(t *testing.T) {
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	tests := []struct {
+		name string
+		run  func() error
+	}{
+		{
+			name: "channelNames returns nil on canceled context",
+			run: func() error {
+				if names := channelNames(canceled); len(names) != 0 {
+					return errors.New("expected empty channel names on canceled context")
+				}
+				return nil
+			},
+		},
+		{
+			name: "fetchGlobeStats returns context error on canceled context",
+			run: func() error {
+				msg, ok := fetchGlobeStats(canceled).(globeStatsMsg)
+				if !ok {
+					return errors.New("unexpected message type")
+				}
+				if !errors.Is(msg.err, context.Canceled) {
+					return errors.New("expected context.Canceled error")
+				}
+				return nil
+			},
+		},
+		{
+			name: "fetchGlobeNames returns empty map on canceled context",
+			run: func() error {
+				msg, ok := fetchGlobeNames(canceled).(globeNamesMsg)
+				if !ok {
+					return errors.New("unexpected message type")
+				}
+				if len(msg) != 0 {
+					return errors.New("expected empty globe names on canceled context")
+				}
+				return nil
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() { done <- tt.run() }()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("fetch ignored canceled context")
+			}
+		})
 	}
 }

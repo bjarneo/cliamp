@@ -43,7 +43,7 @@ func RadioGlobe(ctx context.Context, themeName string) error {
 	if err != nil {
 		return err
 	}
-	m := newGlobeModel(world, globeStylesFromTheme(globeTheme(themeName)))
+	m := newGlobeModel(ctx, world, globeStylesFromTheme(globeTheme(themeName)))
 	_, err = tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	return err
 }
@@ -63,6 +63,7 @@ func globeTheme(name string) theme.Theme {
 }
 
 type globeStyles struct {
+	colors  ui.Palette
 	palette globe.Palette
 	title   lipgloss.Style
 	dim     lipgloss.Style
@@ -72,23 +73,31 @@ type globeStyles struct {
 }
 
 func globeStylesFromTheme(t theme.Theme) globeStyles {
-	ui.ApplyThemeColors(t)
+	p := ui.PaletteFor(t)
 	fg := func(c color.Color) lipgloss.Style { return lipgloss.NewStyle().Foreground(c) }
-	sgr := func(c color.Color) ansi.Style { return ansi.Style{}.ForegroundColor(c) }
+	sgr := func(c color.Color) ansi.Style {
+		// ansi.Style renders NoColor as black. A nil color is the
+		// terminal's default foreground, which NoColor stands for.
+		if _, ok := c.(lipgloss.NoColor); ok {
+			c = nil
+		}
+		return ansi.Style{}.ForegroundColor(c)
+	}
 	return globeStyles{
-		title:  fg(ui.ColorTitle).Bold(true),
-		dim:    fg(ui.ColorDim),
-		accent: fg(ui.ColorAccent),
-		text:   fg(ui.ColorText),
-		warn:   fg(ui.ColorWarning),
+		colors: p,
+		title:  fg(p.Title).Bold(true),
+		dim:    fg(p.Dim),
+		accent: fg(p.Accent),
+		text:   fg(p.Text),
+		warn:   fg(p.Warning),
 		palette: globe.Palette{
-			Grid:    sgr(ui.ColorDim).Faint(),
-			Rim:     sgr(ui.ColorAccent).Faint(),
-			Land:    sgr(ui.ColorDim),
-			Lit:     sgr(ui.ColorText),
-			Mark:    sgr(ui.ColorAccent).Bold(),
-			MarkFar: sgr(ui.ColorAccent).Faint(),
-			Label:   sgr(ui.ColorAccent),
+			Grid:    sgr(p.Dim).Faint(),
+			Rim:     sgr(p.Accent).Faint(),
+			Land:    sgr(p.Dim),
+			Lit:     sgr(p.Text),
+			Mark:    sgr(p.Accent).Bold(),
+			MarkFar: sgr(p.Accent).Faint(),
+			Label:   sgr(p.Accent),
 		},
 	}
 }
@@ -112,12 +121,14 @@ func (s *listenerSurface) At(lat, lon float64) globe.Terrain {
 }
 
 type globeModel struct {
+	ctx       context.Context
 	surface   *listenerSurface
 	globe     *globe.Globe
 	styles    globeStyles
 	width     int
 	height    int
 	stats     radio.Statistics
+	playlists radio.TrackStatistics
 	summary   radio.Summary
 	names     map[string]string
 	fetchedAt time.Time // zero until the first statistics arrive
@@ -129,8 +140,9 @@ type globeModel struct {
 }
 
 type globeStatsMsg struct {
-	stats radio.Statistics
-	err   error
+	stats     radio.Statistics
+	playlists radio.TrackStatistics
+	err       error
 }
 
 type globeNamesMsg map[string]string
@@ -139,26 +151,53 @@ type globeFrameMsg time.Time
 
 type globeRefreshMsg struct{}
 
-func newGlobeModel(world *worldmap.Map, styles globeStyles) *globeModel {
+func newGlobeModel(ctx context.Context, world *worldmap.Map, styles globeStyles) *globeModel {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	surface := &listenerSurface{world: world}
 	g := globe.New(surface)
 	g.SetLon(-20)
-	return &globeModel{surface: surface, globe: g, styles: styles, spinning: true, dirty: true}
+	return &globeModel{ctx: ctx, surface: surface, globe: g, styles: styles, spinning: true, dirty: true}
+}
+
+func (m *globeModel) requestContext() context.Context {
+	if m.ctx != nil {
+		return m.ctx
+	}
+	return context.Background()
 }
 
 func (m *globeModel) Init() tea.Cmd {
-	return tea.Batch(fetchGlobeStats, fetchGlobeNames, refreshTick(), globeTick())
+	ctx := m.requestContext()
+	return tea.Batch(fetchGlobeStatsCmd(ctx), fetchGlobeNamesCmd(ctx), refreshTick(), globeTick())
 }
 
-func fetchGlobeStats() tea.Msg {
-	ctx, cancel := context.WithTimeout(context.Background(), statsTimeout)
+func fetchGlobeStatsCmd(ctx context.Context) tea.Cmd {
+	return func() tea.Msg {
+		return fetchGlobeStats(ctx)
+	}
+}
+
+func fetchGlobeNamesCmd(ctx context.Context) tea.Cmd {
+	return func() tea.Msg {
+		return fetchGlobeNames(ctx)
+	}
+}
+
+func fetchGlobeStats(parent context.Context) tea.Msg {
+	ctx, cancel := context.WithTimeout(parent, statsTimeout)
 	defer cancel()
+	playlists := make(chan radio.TrackStatistics, 1)
+	go func() { playlists <- fetchPlaylistStats(ctx) }()
 	stats, _, err := radio.FetchStatistics(ctx)
-	return globeStatsMsg{stats: stats, err: err}
+	return globeStatsMsg{stats: stats, playlists: <-playlists, err: err}
 }
 
-func fetchGlobeNames() tea.Msg {
-	return globeNamesMsg(channelNames())
+func fetchGlobeNames(parent context.Context) tea.Msg {
+	ctx, cancel := context.WithTimeout(parent, statsTimeout)
+	defer cancel()
+	return globeNamesMsg(channelNames(ctx))
 }
 
 func globeTick() tea.Cmd {
@@ -186,11 +225,12 @@ func (m *globeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, globeTick()
 	case globeRefreshMsg:
-		return m, tea.Batch(fetchGlobeStats, refreshTick())
+		return m, tea.Batch(fetchGlobeStatsCmd(m.requestContext()), refreshTick())
 	case globeStatsMsg:
 		m.err = msg.err
 		if msg.err == nil {
 			m.stats = msg.stats
+			m.playlists = msg.playlists
 			m.fetchedAt = time.Now()
 			m.summarize()
 		}
@@ -218,7 +258,7 @@ func (m *globeModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "space", " ":
 		m.spinning = !m.spinning
 	case "r":
-		return m, fetchGlobeStats
+		return m, fetchGlobeStatsCmd(m.requestContext())
 	}
 	return m, nil
 }
@@ -228,7 +268,7 @@ func (m *globeModel) loaded() bool { return !m.fetchedAt.IsZero() }
 
 // summarize rebuilds everything derived from the last statistics document.
 func (m *globeModel) summarize() {
-	m.apply(m.stats.Summarize(m.names))
+	m.apply(m.stats.Summarize(m.names).WithPlaylists(m.playlists, m.names))
 }
 
 // apply installs a summary: the lit countries on the globe and the side
@@ -315,9 +355,9 @@ func (m *globeModel) View() tea.View {
 	}
 	v := tea.NewView(m.frame)
 	v.AltScreen = true
-	if ui.ColorBackground != nil {
-		v.BackgroundColor = ui.ColorBackground
-		v.ForegroundColor = ui.ColorText
+	if c := m.styles.colors; c.Background != nil {
+		v.BackgroundColor = c.Background
+		v.ForegroundColor = c.Text
 	}
 	return v
 }
@@ -391,6 +431,7 @@ func (m *globeModel) renderStrip() string {
 	s := m.summary
 	parts := []string{
 		m.styles.text.Render(commas(s.Listeners)) + m.styles.dim.Render(" listening"),
+		m.styles.text.Render(commas(s.Playlists)) + m.styles.dim.Render(" on playlists"),
 		m.styles.text.Render(commas(len(s.Countries))) + m.styles.dim.Render(" countries"),
 	}
 	if len(s.Channels) > 0 && s.Channels[0].Listeners > 0 {
@@ -414,6 +455,7 @@ func (m *globeModel) renderSide(width, height int) []string {
 	head := []string{
 		pair(dim("LISTENERS"), dim("COUNTRIES")),
 		pair(text(commas(s.Listeners)), text(commas(len(s.Countries)))),
+		dim(commas(s.Playlists) + " on playlists"),
 		"",
 	}
 	if live {

@@ -186,11 +186,19 @@ func TestIsYTDL(t *testing.T) {
 		{"scsearch5:multi result query", true},
 		// SoundCloud
 		{"https://soundcloud.com/artist/track", true},
+		{"https://on.soundcloud.com/QSWjV6ABJR5SICzGB3", true},
+		{"https://m.soundcloud.com/artist/track", true},
+		// Flat-playlist fallback when SoundCloud exposes only the api-v2 URL.
+		{"https://api-v2.soundcloud.com/tracks/101", true},
+		{"https://feeds.soundcloud.com/users/soundcloud:users:123/sounds.rss", false},
 		// Mixcloud
 		{"https://www.mixcloud.com/artist/show/", true},
 		// Bandcamp
 		{"https://bandcamp.com/album", true},
 		{"https://artist.bandcamp.com/album/name", true},
+		// Bandcamp's Subsonic API serves plain audio for the buffered pipeline.
+		{"https://bandcamp.com/api/subsonic/rest/stream.view?id=t%3A1&u=fan", false},
+		{"https://bandcamp.com/api/subsonic2/rest/stream?id=1", false}, // url override, any path
 		// Bilibili
 		{"https://bilibili.com/video/BV123", true},
 		{"https://www.bilibili.com/video/BV123", true},
@@ -274,6 +282,57 @@ func TestIsXiaoyuzhouEpisode(t *testing.T) {
 		t.Run(tt.path, func(t *testing.T) {
 			if got := IsXiaoyuzhouEpisode(tt.path); got != tt.want {
 				t.Errorf("IsXiaoyuzhouEpisode(%q) = %v, want %v", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNormalizeHost(t *testing.T) {
+	tests := []struct {
+		host string
+		want string
+	}{
+		{"youtube.com", "youtube.com"},
+		{" WWW.YouTube.COM ", "youtube.com"},
+		{"m.youtube.com", "youtube.com"},
+		{"www.m.example.com", "example.com"},
+		{"m.www.example.com", "www.example.com"},
+		{"music.163.com", "music.163.com"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.host, func(t *testing.T) {
+			if got := NormalizeHost(tt.host); got != tt.want {
+				t.Errorf("NormalizeHost(%q) = %q, want %q", tt.host, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHostOf(t *testing.T) {
+	tests := []struct {
+		path   string
+		want   string
+		wantOK bool
+	}{
+		{"https://youtube.com/watch?v=a", "youtube.com", true},
+		{"https://WWW.YouTube.COM/watch?v=a", "youtube.com", true},
+		{"https://m.youtube.com/watch?v=a", "youtube.com", true},
+		{"https://www.music.youtube.com/watch?v=a", "music.youtube.com", true},
+		{"http://example.com:8000/live", "example.com", true},
+		// Only one www. and one m. prefix go, in that order.
+		{"https://m.www.example.com/", "www.example.com", true},
+		// A search expression is a URL with no host.
+		{"ytsearch:lofi", "", true},
+		{"https://[::1/stream", "", false},
+		{"/local/youtube.com.mp3", "", false},
+		{"", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			got, _, ok := hostOf(tt.path)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("hostOf(%q) = %q, %v, want %q, %v", tt.path, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}

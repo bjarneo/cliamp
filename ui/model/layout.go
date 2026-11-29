@@ -1,6 +1,10 @@
 package model
 
-import "github.com/bjarneo/cliamp/ui"
+import (
+	"charm.land/lipgloss/v2"
+
+	"github.com/bjarneo/cliamp/ui"
+)
 
 type layoutTier int
 
@@ -10,6 +14,28 @@ const (
 	layoutCompact
 	layoutFull
 )
+
+type layoutInputs struct {
+	width          int
+	height         int
+	paddingH       int
+	paddingV       int
+	paddingSet     bool
+	fullVis        bool
+	pureVis        bool
+	visRows        int
+	hideSettings   bool
+	hideHelpBar    bool
+	showMetadata   bool
+	heightExpanded bool
+	simplified     bool
+	headless       bool
+	contentFirst   bool
+	visDisabled    bool
+	screen         topLevelScreen
+	providerCount  int
+	paneGen        uint64
+}
 
 type frameLayout struct {
 	tier               layoutTier
@@ -23,6 +49,7 @@ type frameLayout struct {
 	visualizerRows     int
 	baseVisualizerRows int
 	fullVisualizerRows int
+	builtinVisCols     int
 	// twoColumn splits the body region into the playlist (left) and the
 	// settings pane (right); the two widths are zero when it is off.
 	twoColumn     bool
@@ -87,12 +114,43 @@ const (
 	compactVisRows = 5
 )
 
+// The frame padding of a Model that SetPadding did not configure. These
+// match the defaults of padding_horizontal and padding_vertical in the config.
+const (
+	defaultPaddingH = 3
+	defaultPaddingV = 1
+)
+
 // fullChromeRows is the full tier's chrome height at the default visualizer
 // size, the baseline the configurable vis_rows is measured against.
 func fullChromeRows() int { return fullBaseRows + ui.DefaultVisRows }
 
 func (l frameLayout) tooSmall() bool {
 	return l.tier == layoutTooSmall
+}
+
+// frameStyle pads the frame and gives it the terminal width.
+func (l frameLayout) frameStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Padding(l.paddingV, l.paddingH).Width(l.frameWidth)
+}
+
+// builtinVisualizerWidth returns the column width of the built-in visualizer
+// pane within panelWidth.
+func (m Model) builtinVisualizerWidth(panelWidth int) int {
+	if m.panes == nil || panelWidth <= 0 || m.panes.IsBuiltinOnly(ui.RegionVisualizer) {
+		return panelWidth
+	}
+	panes := m.panes.RegionPanes(ui.RegionVisualizer)
+	if len(panes) == 1 && panes[0].Pane == ui.PaneBuiltin {
+		return panelWidth
+	}
+	widths := ui.SplitWeights(panelWidth, paneWeights(panes))
+	for i, pane := range panes {
+		if pane.Pane == ui.PaneBuiltin && pane.Vis == "" {
+			return widths[i]
+		}
+	}
+	return panelWidth
 }
 
 // recomputeLayout picks the layout tier for the current terminal size and
@@ -107,15 +165,56 @@ func (m *Model) recomputeLayout() {
 		height = 24
 	}
 
-	paddingH := min(ui.PaddingH, max(0, (width-1)/2))
-	paddingV := min(ui.VerticalPadding(), max(0, (height-1)/2))
+	paddingH, paddingV := defaultPaddingH, defaultPaddingV
+	if m.paddingSet {
+		paddingH, paddingV = m.paddingH, m.paddingV
+	}
+	if m.fullVis && m.pureVis {
+		paddingH, paddingV = 0, 0
+	}
+	paddingH = min(paddingH, max(0, (width-1)/2))
+	paddingV = min(paddingV, max(0, (height-1)/2))
+
+	panelWidth := max(1, width-2*paddingH)
+	contentFirst := m.usesContentFirstLayout()
+	simplified := m.usesSimplifiedLayout()
+	visDisabled := m.visualizerDisabled()
+	screen := m.activeScreen()
+	paneGen := m.panes.Generation()
+
+	key := layoutInputs{
+		width:          m.width,
+		height:         m.height,
+		paddingH:       paddingH,
+		paddingV:       paddingV,
+		paddingSet:     m.paddingSet,
+		fullVis:        m.fullVis,
+		pureVis:        m.pureVis,
+		visRows:        m.visRows,
+		hideSettings:   m.hideSettings,
+		hideHelpBar:    m.hideHelpBar,
+		showMetadata:   m.showMetadata,
+		heightExpanded: m.heightExpanded,
+		simplified:     simplified,
+		headless:       m.headless,
+		contentFirst:   contentFirst,
+		visDisabled:    visDisabled,
+		screen:         screen,
+		providerCount:  len(m.providers),
+		paneGen:        paneGen,
+	}
+	if m.layoutValid && key == m.layoutKey && (m.vis == nil || m.vis.Cols == m.layout.builtinVisCols || (m.width <= 0 && !m.headless && m.vis.Cols == 0)) {
+		return
+	}
+	builtinCols := m.builtinVisualizerWidth(panelWidth)
 
 	layout := frameLayout{
-		frameWidth: width,
-		panelWidth: max(1, width-2*paddingH),
-		paddingH:   paddingH,
-		paddingV:   paddingV,
-		footerRows: 1,
+		frameWidth:     width,
+		panelWidth:     panelWidth,
+		paddingH:       paddingH,
+		paddingV:       paddingV,
+		footerRows:     1,
+		builtinVisCols: builtinCols,
 	}
 	switch {
 	case width < 40 || height < 10:
@@ -140,8 +239,6 @@ func (m *Model) recomputeLayout() {
 		layout.fixedRows = 7
 	}
 	layout.baseVisualizerRows = layout.visualizerRows
-	contentFirst := m.usesContentFirstLayout()
-	simplified := m.usesSimplifiedLayout()
 	if contentFirst {
 		layout.visualizerRows = 0
 		if layout.tier == layoutMinimal {
@@ -152,7 +249,7 @@ func (m *Model) recomputeLayout() {
 	} else if simplified {
 		layout.visualizerRows = 0
 		layout.fixedRows = 3
-	} else if m.visualizerDisabled() {
+	} else if visDisabled {
 		layout.visualizerRows = 0
 		if layout.tier == layoutFull {
 			layout.fixedRows = 10
@@ -163,7 +260,6 @@ func (m *Model) recomputeLayout() {
 	// The settings pane, open or closed, belongs to the full-tier playback
 	// screen only: the denser tiers and the list-focused layouts have no room
 	// for a column and draw their own controls.
-	screen := m.activeScreen()
 	if layout.tier == layoutFull && !contentFirst && !simplified && (screen == screenMain || screen == screenQueue) {
 		if m.hideSettings {
 			layout.closedSettings = true
@@ -184,7 +280,7 @@ func (m *Model) recomputeLayout() {
 	if m.hideHelpBar && !simplified {
 		layout.fixedRows = max(0, layout.fixedRows-1)
 	}
-	if layout.twoColumn && m.showMetadata && !m.visualizerDisabled() {
+	if layout.twoColumn && m.showMetadata && !visDisabled {
 		// Opening details can borrow visualizer rows, never hide direct settings.
 		// The configured height stays intact and returns when details close.
 		bodyRows := height - 2*paddingV - layout.fixedRows - layout.footerRows
@@ -198,6 +294,9 @@ func (m *Model) recomputeLayout() {
 	}
 
 	layout.fullVisualizerRows = max(1, height-6-2*paddingV)
+	if m.fullVis && m.pureVis {
+		layout.fullVisualizerRows = max(1, height)
+	}
 	if !layout.tooSmall() {
 		layout.bodyRows = max(1, height-2*paddingV-layout.fixedRows-layout.footerRows)
 		if simplified {
@@ -216,17 +315,23 @@ func (m *Model) recomputeLayout() {
 	}
 
 	m.layout = layout
-	ui.FrameStyle = ui.FrameStyle.Padding(paddingV, paddingH).Width(width)
-	ui.PanelWidth = layout.panelWidth
+	m.layoutKey = key
+	m.layoutValid = true
 	if m.vis != nil {
-		m.vis.Cols = layout.panelWidth
+		m.vis.Cols = builtinCols
+		if m.width <= 0 && !m.headless {
+			// Bubbletea draws a frame before the first WindowSizeMsg. The
+			// visualizer stays unsized until then, so a mode never starts at
+			// the placeholder size. Headless mode keeps it for spectrum.get.
+			m.vis.Cols = 0
+		}
 		if m.simplified {
 			m.vis.Rows = 0
 		} else if m.fullVis {
 			m.vis.Rows = layout.fullVisualizerRows
 		} else {
 			rows := layout.visualizerRows
-			if contentFirst || m.visualizerDisabled() {
+			if contentFirst || visDisabled {
 				// Keep the normal canvas size cached while visualizer work is paused
 				// so modes resume with valid dimensions when the layout returns.
 				rows = max(1, layout.baseVisualizerRows)

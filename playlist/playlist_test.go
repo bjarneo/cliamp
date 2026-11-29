@@ -649,6 +649,45 @@ func TestActivateSelectedWrapsWithRepeatAll(t *testing.T) {
 	}
 }
 
+// TestPeekSelectedMatchesActivateSelected checks that PeekSelected names the
+// track that ActivateSelected then activates, and that it changes nothing.
+func TestPeekSelectedMatchesActivateSelected(t *testing.T) {
+	tests := []struct {
+		name     string
+		tracks   []Track
+		selected int
+		repeat   RepeatMode
+		want     string // the activated title, or "" when none can play
+	}{
+		{name: "playable selected row", tracks: []Track{{Title: "A"}, {Title: "B"}}, selected: 1, want: "B"},
+		{name: "unplayable selected row", tracks: []Track{{Title: "A"}, {Title: "Missing", Unplayable: true}, {Title: "C"}}, selected: 1, want: "C"},
+		{name: "wrap with repeat all", tracks: []Track{{Title: "A"}, {Title: "Missing", Unplayable: true}}, selected: 1, repeat: RepeatAll, want: "A"},
+		{name: "nothing playable after the row", tracks: []Track{{Title: "A"}, {Title: "Missing", Unplayable: true}}, selected: 1},
+		{name: "empty list"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := New()
+			p.repeat = tt.repeat
+			p.Replace(tt.tracks)
+			p.SetIndex(tt.selected)
+			revision := p.Revision()
+
+			peeked, ok := p.PeekSelected()
+			if got := peeked.Title; got != tt.want || ok != (tt.want != "") {
+				t.Fatalf("PeekSelected() = (%q,%t), want %q", got, ok, tt.want)
+			}
+			if p.Revision() != revision {
+				t.Fatalf("PeekSelected changed the playlist: revision %d -> %d", revision, p.Revision())
+			}
+			activation, ok := p.ActivateSelected()
+			if activation.Track.Title != peeked.Title || ok != (tt.want != "") {
+				t.Fatalf("ActivateSelected() = (%q,%t), PeekSelected() named %q", activation.Track.Title, ok, peeked.Title)
+			}
+		})
+	}
+}
+
 func TestActivateSelectedFailureKeepsQueuedCurrentTrack(t *testing.T) {
 	p := New()
 	p.Replace([]Track{
@@ -688,5 +727,63 @@ func TestTotalDurationSecs(t *testing.T) {
 	}
 	if got := TotalDurationSecs(nil); got != 0 {
 		t.Errorf("TotalDurationSecs(nil) = %d, want 0", got)
+	}
+}
+
+func TestReverseKeepsCurrentAndQueue(t *testing.T) {
+	p := makePlaylist(4, false) // A B C D
+	p.SetIndex(1)               // playing B
+	p.Queue(3)                  // D plays next
+
+	p.Reverse()
+
+	if got, want := titles(p), []string{"D", "C", "B", "A"}; !sliceEq(got, want) {
+		t.Fatalf("tracks = %v, want %v", got, want)
+	}
+	if cur, idx := p.Current(); cur.Title != "B" || idx != 2 {
+		t.Errorf("current = %s at %d, want B at 2", cur.Title, idx)
+	}
+	if q := p.QueueTracks(); len(q) != 1 || q[0].Title != "D" {
+		t.Errorf("queue = %v, want [D]", q)
+	}
+	if next, ok := p.Next(); !ok || next.Title != "D" {
+		t.Errorf("next = %s, want queued D", next.Title)
+	}
+	if next, ok := p.Next(); !ok || next.Title != "A" {
+		t.Errorf("next after queue = %s, want A (follows the new order)", next.Title)
+	}
+}
+
+func TestReverseTwiceRestoresOrder(t *testing.T) {
+	p := makePlaylist(5, false)
+	p.SetIndex(3)
+	p.Reverse()
+	p.Reverse()
+	if got, want := titles(p), []string{"A", "B", "C", "D", "E"}; !sliceEq(got, want) {
+		t.Fatalf("tracks = %v, want %v", got, want)
+	}
+	if cur, idx := p.Current(); cur.Title != "D" || idx != 3 {
+		t.Errorf("current = %s at %d, want D at 3", cur.Title, idx)
+	}
+}
+
+func TestReverseShuffledKeepsPlayOrder(t *testing.T) {
+	p := makePlaylist(6, true)
+	playOrder := func() []string {
+		out := make([]string, len(p.order))
+		for i, idx := range p.order {
+			out[i] = p.tracks[idx].Title
+		}
+		return out
+	}
+	before, pos := playOrder(), p.pos
+
+	p.Reverse()
+
+	if got := playOrder(); !sliceEq(got, before) {
+		t.Errorf("play order = %v, want unchanged %v", got, before)
+	}
+	if p.pos != pos {
+		t.Errorf("pos = %d, want %d", p.pos, pos)
 	}
 }

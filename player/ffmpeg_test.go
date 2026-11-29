@@ -109,6 +109,16 @@ func TestStreamFromReaderDecodesBlock(t *testing.T) {
 			f32:  true,
 			want: [][2]float64{{0.5, -0.5}, {1, -1}, {0.25, 0.75}},
 		},
+		{
+			name: "f32 non-finite sanitized to zero",
+			pcm: encodeF32(
+				[2]float32{float32(math.NaN()), 0.5},
+				[2]float32{-0.25, float32(math.NaN())},
+				[2]float32{float32(math.Inf(1)), float32(math.Inf(-1))},
+			),
+			f32:  true,
+			want: [][2]float64{{0, 0.5}, {-0.25, 0}, {0, 0}},
+		},
 	}
 
 	for _, tt := range tests {
@@ -228,7 +238,8 @@ func TestFFmpegPipeEmptyDestinationDoesNotWait(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	f := &ffmpegPipe{proc: proc, state: newPipeStreamState(0)}
+	f := &ffmpegPipe{proc: proc}
+	f.setState(newPipeStreamState(0))
 	defer f.stop()
 
 	done := make(chan struct{})
@@ -253,8 +264,8 @@ func TestFFmpegPipeErrConcurrentWithStream(t *testing.T) {
 	readErr := errors.New("pcm read failed")
 	f := &ffmpegPipe{
 		reader: bufio.NewReader(&readResult{data: []byte{1}, err: readErr}),
-		state:  newPipeStreamState(0),
 	}
+	f.setState(newPipeStreamState(0))
 	testPipeErrConcurrentWithStream(t, f, readErr)
 }
 
@@ -275,9 +286,9 @@ func TestFFmpegPipeLiveEOF(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := &ffmpegPipe{
 				reader: bufio.NewReader(bytes.NewReader(nil)), // immediate EOF
-				state:  newPipeStreamState(0),
 				live:   tt.live,
 			}
+			f.setState(newPipeStreamState(0))
 			samples := make([][2]float64, 8)
 			n, ok := f.Stream(samples)
 			if n != 0 || ok {
@@ -290,15 +301,6 @@ func TestFFmpegPipeLiveEOF(t *testing.T) {
 				t.Fatalf("Err()=%v, want io.ErrUnexpectedEOF", f.Err())
 			}
 		})
-	}
-}
-
-func TestKnownDurationMakesHTTPFFmpegFinite(t *testing.T) {
-	decoder := &ffmpegPipeStreamer{ffmpegPipe: ffmpegPipe{live: true}}
-	tp := &trackPipeline{decoder: decoder}
-	tp.setKnownDuration(time.Minute)
-	if decoder.live {
-		t.Fatal("ffmpeg decoder remains live after a finite duration was supplied")
 	}
 }
 
@@ -323,7 +325,7 @@ printf '2.5\n'
 		t.Fatal(err)
 	}
 	p := &Player{sr: beep.SampleRate(100), bitDepth: 16}
-	tp, err := p.buildPipeline(path)
+	tp, err := p.buildPipeline(path, 0, nil)
 	if err != nil {
 		t.Fatalf("buildPipeline() error = %v", err)
 	}
@@ -506,7 +508,7 @@ exec sleep 30
 	t.Setenv("FFMPEG_COUNT", countPath)
 
 	nb := newCompletedTestNavBuffer(t, []byte("HEADpayload"))
-	decoder, _, err := decodeNavFFmpeg(nb, beep.SampleRate(100), 16, 1000)
+	decoder, _, err := decodeNavFFmpeg(nb, beep.SampleRate(100), 16)
 	if err != nil {
 		t.Fatalf("decodeNavFFmpeg() error = %v", err)
 	}
@@ -544,7 +546,7 @@ printf '\000\100\000\300'
 	t.Setenv("FFMPEG_INPUTS", inputsPath)
 
 	nb := newCompletedTestNavBuffer(t, []byte("HEADpayload"))
-	decoder, _, err := decodeNavFFmpeg(nb, beep.SampleRate(100), 16, 1000)
+	decoder, _, err := decodeNavFFmpeg(nb, beep.SampleRate(100), 16)
 	if err != nil {
 		t.Fatalf("decodeNavFFmpeg() error = %v", err)
 	}
@@ -593,7 +595,7 @@ exec sleep 30
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	nb := newStalledTestNavBuffer(t)
-	decoder, _, err := decodeNavFFmpeg(nb, beep.SampleRate(100), 16, 1000)
+	decoder, _, err := decodeNavFFmpeg(nb, beep.SampleRate(100), 16)
 	if err != nil {
 		t.Fatalf("decodeNavFFmpeg() error = %v", err)
 	}
@@ -728,6 +730,590 @@ func BenchmarkStreamFromReader(b *testing.B) {
 				src.Reset(pcm)
 				reader.Reset(&src)
 				streamFromReader(reader, samples, &pcmBuf, f32, state)
+			}
+		})
+	}
+}
+
+func TestPCMOutputArgs(t *testing.T) {
+	tests := []struct {
+		name     string
+		sr       beep.SampleRate
+		bitDepth int
+		want     string
+	}{
+		{name: "16 bit", sr: 44100, bitDepth: 16, want: "-f s16le -acodec pcm_s16le -ar 44100 -ac 2 -loglevel error pipe:1"},
+		{name: "32 bit", sr: 48000, bitDepth: 32, want: "-f f32le -acodec pcm_f32le -ar 48000 -ac 2 -loglevel error pipe:1"},
+		{name: "unknown depth falls back to 16 bit", sr: 96000, bitDepth: 24, want: "-f s16le -acodec pcm_s16le -ar 96000 -ac 2 -loglevel error pipe:1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := strings.Join(pcmOutputArgs(tt.sr, tt.bitDepth), " "); got != tt.want {
+				t.Fatalf("pcmOutputArgs() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// requireFFmpeg must look up PATH on each call. Tests put a fake ffmpeg on
+// PATH, and a user can install ffmpeg while cliamp runs.
+func TestRequireFFmpegLooksUpPATHOnEachCall(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+
+	for _, installed := range []bool{false, true, false} {
+		ffmpeg := filepath.Join(dir, "ffmpeg")
+		if installed {
+			writeExecutable(t, ffmpeg, "#!/bin/sh\n")
+		} else if err := os.Remove(ffmpeg); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		err := requireFFmpeg()
+		if installed && err != nil {
+			t.Fatalf("requireFFmpeg() = %v with ffmpeg on PATH", err)
+		}
+		if !installed && (err == nil || !strings.Contains(err.Error(), "ffmpeg is required: ")) {
+			t.Fatalf("requireFFmpeg() = %v without ffmpeg on PATH, want an install hint", err)
+		}
+		if got := ffmpegAvailable(); got != installed {
+			t.Fatalf("ffmpegAvailable() = %v, want %v", got, installed)
+		}
+	}
+}
+
+// Every ffmpeg decoder reports the same install hint when ffmpeg is missing.
+func TestFFmpegDecodersRequireFFmpeg(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	dir := t.TempDir()
+	writeExecutable(t, filepath.Join(dir, "yt-dlp"), "#!/bin/sh\n")
+	t.Setenv("PATH", dir)
+	want := requireFFmpeg()
+	if want == nil {
+		t.Fatal("requireFFmpeg() = nil without ffmpeg on PATH")
+	}
+
+	tests := []struct {
+		name   string
+		decode func() error
+	}{
+		{name: "url stream", decode: func() error {
+			_, _, err := decodeFFmpegStream("https://example.com/live.m3u8", 44100, 16)
+			return err
+		}},
+		{name: "stdin stream", decode: func() error {
+			_, _, err := decodeFFmpegPipeStream(io.NopCloser(bytes.NewReader(nil)), 44100, 16, true)
+			return err
+		}},
+		{name: "local file", decode: func() error {
+			_, _, err := decodeFFmpegLocal(filepath.Join(dir, "track.m4a"), 44100, 16)
+			return err
+		}},
+		{name: "nav buffer", decode: func() error {
+			_, _, err := decodeNavFFmpeg(newCompletedTestNavBuffer(t, nil), 44100, 16)
+			return err
+		}},
+		{name: "yt-dlp pipe", decode: func() error {
+			_, _, err := decodeYTDLPipe("https://www.youtube.com/watch?v=x", 44100, 16, 0)
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.decode(); err == nil || err.Error() != want.Error() {
+				t.Fatalf("error = %v, want %v", err, want)
+			}
+		})
+	}
+}
+
+func TestProbeFrames(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	tests := []struct {
+		name    string
+		script  string
+		timeout time.Duration
+		want    int
+	}{
+		{name: "duration", script: "printf '2.5\\n'", timeout: ffprobeTimeout, want: 250},
+		{name: "no duration", script: "printf 'N/A\\n'", timeout: ffprobeTimeout, want: 0},
+		{name: "probe error", script: "exit 1", timeout: ffprobeTimeout, want: 0},
+		// The child sleep keeps stdout open after the shell is killed.
+		{name: "hung probe", script: "sleep 30\nprintf '2.5\\n'", timeout: 100 * time.Millisecond, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeExecutable(t, filepath.Join(dir, "ffprobe"), "#!/bin/sh\n"+tt.script+"\n")
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			done := make(chan int, 1)
+			go func() {
+				done <- probeFramesWithin(filepath.Join(dir, "track.m4a"), beep.SampleRate(100), tt.timeout)
+			}()
+			select {
+			case got := <-done:
+				if got != tt.want {
+					t.Fatalf("probeFramesWithin() = %d, want %d", got, tt.want)
+				}
+			case <-time.After(tt.timeout + 5*time.Second):
+				t.Fatal("probeFramesWithin() did not return after its timeout")
+			}
+		})
+	}
+}
+
+// TestPeekWithTimeout checks the three ends of an initial audio wait: audio
+// arrives, the pipe closes, or the timeout passes.
+func TestPeekWithTimeout(t *testing.T) {
+	processEnded := errors.New("process ended")
+	tests := []struct {
+		name       string
+		feed       func(w *io.PipeWriter)
+		timeout    time.Duration
+		wantErr    error
+		wantText   string
+		wantStop   bool
+		wantClosed error
+	}{
+		{
+			name:    "audio arrives",
+			feed:    func(w *io.PipeWriter) { _, _ = w.Write([]byte{1, 2, 3, 4}) },
+			timeout: 5 * time.Second,
+		},
+		{
+			name:       "pipe closes",
+			feed:       func(w *io.PipeWriter) { _ = w.Close() },
+			timeout:    5 * time.Second,
+			wantErr:    processEnded,
+			wantClosed: io.EOF,
+		},
+		{
+			name:     "timeout",
+			feed:     func(*io.PipeWriter) {},
+			timeout:  20 * time.Millisecond,
+			wantText: "timed out waiting for audio data (20ms)",
+			wantStop: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, w := io.Pipe()
+			defer w.Close()
+			go tt.feed(w)
+			stopped := false
+			var closedWith error
+			stop := func() {
+				stopped = true
+				_ = r.Close()
+			}
+			closed := func(err error) error {
+				closedWith = err
+				return processEnded
+			}
+
+			err := peekWithTimeout(bufio.NewReader(r), 4, tt.timeout, stop, closed)
+			switch {
+			case tt.wantText != "":
+				if err == nil || err.Error() != tt.wantText {
+					t.Fatalf("error = %v, want %q", err, tt.wantText)
+				}
+			case !errors.Is(err, tt.wantErr):
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			}
+			if stopped != tt.wantStop {
+				t.Fatalf("stop called = %v, want %v", stopped, tt.wantStop)
+			}
+			if !errors.Is(closedWith, tt.wantClosed) {
+				t.Fatalf("closed called with %v, want %v", closedWith, tt.wantClosed)
+			}
+		})
+	}
+}
+
+// TestPipeReport checks the Err, Len and Position that every pipe streamer
+// takes from pipeReport, also before its state exists.
+func TestPipeReport(t *testing.T) {
+	failed := errors.New("pipe failed")
+	state := newPipeStreamState(40)
+	state.err.publish(failed)
+	localPipe := &localFFmpegStreamer{}
+	localPipe.setState(state)
+	localPipe.setTotal(100)
+	ytdlPipe := &ytdlPipeStreamer{}
+	ytdlPipe.setState(state)
+	tests := []struct {
+		name    string
+		decoder beep.StreamSeekCloser
+		wantErr error
+		wantLen int
+		wantPos int
+	}{
+		{name: "ffmpeg pipe before start", decoder: &ffmpegPipeStreamer{}},
+		{name: "ffmpeg pipe", decoder: localPipe, wantErr: failed, wantLen: 100, wantPos: 40},
+		{name: "yt-dlp pipe before start", decoder: &ytdlPipeStreamer{}},
+		{name: "yt-dlp pipe", decoder: ytdlPipe, wantErr: failed, wantPos: 40},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.decoder.Err(); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Err() = %v, want %v", err, tt.wantErr)
+			}
+			if got := tt.decoder.Len(); got != tt.wantLen {
+				t.Errorf("Len() = %d, want %d", got, tt.wantLen)
+			}
+			if got := tt.decoder.Position(); got != tt.wantPos {
+				t.Errorf("Position() = %d, want %d", got, tt.wantPos)
+			}
+		})
+	}
+}
+
+func TestDecodePCMFrameRejectsNonFiniteF32(t *testing.T) {
+	tests := []struct {
+		name string
+		in   [2]float32
+		want [2]float64
+	}{
+		{name: "finite values", in: [2]float32{0.5, -0.25}, want: [2]float64{0.5, -0.25}},
+		{name: "NaN left", in: [2]float32{float32(math.NaN()), 0.5}, want: [2]float64{0, 0.5}},
+		{name: "NaN right", in: [2]float32{0.5, float32(math.NaN())}, want: [2]float64{0.5, 0}},
+		{name: "positive and negative Inf", in: [2]float32{float32(math.Inf(1)), float32(math.Inf(-1))}, want: [2]float64{0, 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := decodePCMFrame(encodeF32(tt.in), true)
+			if got != tt.want {
+				t.Fatalf("decodePCMFrame() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+type blockingCloser struct {
+	mu      sync.Mutex
+	closed  int
+	release chan struct{}
+}
+
+func (b *blockingCloser) Close() error {
+	b.mu.Lock()
+	b.closed++
+	b.mu.Unlock()
+	if b.release != nil {
+		<-b.release
+	}
+	return nil
+}
+
+func TestFFmpegPipeStreamDoesNotBlockOnInputOrProcess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX process fixture")
+	}
+	cmd := exec.Command("sleep", "30")
+	proc := newFFmpegProcess(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	proc.startMonitor()
+
+	bc := &blockingCloser{release: make(chan struct{})}
+	f := &ffmpegPipe{
+		proc:   proc,
+		reader: bufio.NewReader(bytes.NewReader(nil)),
+		input:  bc,
+	}
+	f.setState(newPipeStreamState(0))
+
+	start := time.Now()
+	n, ok := f.Stream(make([][2]float64, 4))
+	elapsed := time.Since(start)
+	if n != 0 || ok {
+		t.Fatalf("Stream() = (%d, %v), want (0, false)", n, ok)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("Stream() blocked for %v on active process", elapsed)
+	}
+	bc.mu.Lock()
+	closedInStream := bc.closed
+	bc.mu.Unlock()
+	if closedInStream != 0 {
+		t.Fatalf("Stream() called input.Close %d times, want 0", closedInStream)
+	}
+
+	close(bc.release)
+	if err := f.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	bc.mu.Lock()
+	closedAfterClose := bc.closed
+	bc.mu.Unlock()
+	if closedAfterClose == 0 {
+		t.Fatal("Close() did not close input")
+	}
+	if proc.cmd.ProcessState == nil {
+		t.Fatal("Close() did not reap FFmpeg process")
+	}
+}
+
+func TestFFmpegPipePartialFinalReadReportsErrorAndTotal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	tests := []struct {
+		name      string
+		script    string
+		wantN     int
+		wantTotal int
+		wantErr   string
+	}{
+		{
+			name:      "partial final read captures mid-stream ffmpeg error",
+			script:    "printf '\\000\\100\\000\\300'\nprintf 'mid-stream failure\\n' >&2\nexit 8\n",
+			wantN:     1,
+			wantTotal: 1,
+			wantErr:   "mid-stream failure",
+		},
+		{
+			name:      "partial final read updates unknown local total",
+			script:    "printf '\\000\\100\\000\\300\\000\\100\\000\\300'\n",
+			wantN:     2,
+			wantTotal: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeExecutable(t, filepath.Join(dir, "ffmpeg"), "#!/bin/sh\n"+tt.script)
+			writeExecutable(t, filepath.Join(dir, "ffprobe"), "#!/bin/sh\nprintf '0\\n'\n")
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			decoder, _, err := decodeFFmpegLocal(filepath.Join(dir, "partial.m4a"), beep.SampleRate(100), 16)
+			if err != nil {
+				t.Fatalf("decodeFFmpegLocal() error = %v", err)
+			}
+			defer decoder.Close()
+
+			// Request more frames than ffmpeg writes so EOF hits on a partial read.
+			n, ok := decoder.Stream(make([][2]float64, 8))
+			if n != tt.wantN || !ok {
+				t.Fatalf("Stream() = (%d, %v), want (%d, true)", n, ok, tt.wantN)
+			}
+			if got := decoder.Len(); got != tt.wantTotal {
+				t.Fatalf("Len() = %d after partial final read, want %d", got, tt.wantTotal)
+			}
+			if tt.wantErr != "" {
+				if err := decoder.Err(); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Err() = %v, want containing %q", err, tt.wantErr)
+				}
+			} else if err := decoder.Err(); err != nil {
+				t.Fatalf("Err() = %v, want nil", err)
+			}
+		})
+	}
+}
+
+func TestLocalFFmpegSafeFilePaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	tests := []struct {
+		name     string
+		filename string
+	}{
+		{name: "leading dash", filename: "-leading-dash.m4a"},
+		{name: "colon in name", filename: "http:colon-name.m4a"},
+		{name: "dash and colon", filename: "-a:b.m4a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			ffmpegArgsPath := filepath.Join(dir, "ffmpeg.args")
+			ffprobeArgsPath := filepath.Join(dir, "ffprobe.args")
+			writeExecutable(t, filepath.Join(dir, "ffmpeg"), `#!/bin/sh
+printf '%s\n' "$@" > "$TEST_FFMPEG_ARGS"
+printf '\000\100\000\300'
+`)
+			writeExecutable(t, filepath.Join(dir, "ffprobe"), `#!/bin/sh
+printf '%s\n' "$@" > "$TEST_FFPROBE_ARGS"
+printf '1.0\n'
+`)
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("TEST_FFMPEG_ARGS", ffmpegArgsPath)
+			t.Setenv("TEST_FFPROBE_ARGS", ffprobeArgsPath)
+
+			target := filepath.Join(dir, tt.filename)
+			decoder, _, err := decodeFFmpegLocal(target, beep.SampleRate(100), 16)
+			if err != nil {
+				t.Fatalf("decodeFFmpegLocal() error = %v", err)
+			}
+			_ = decoder.Close()
+
+			wantInput := "file:" + target
+			for label, argsFile := range map[string]string{"ffmpeg": ffmpegArgsPath, "ffprobe": ffprobeArgsPath} {
+				raw, err := os.ReadFile(argsFile)
+				if err != nil {
+					t.Fatalf("read %s args: %v", label, err)
+				}
+				lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+				foundWhitelist := false
+				foundInput := false
+				for i := range lines {
+					if lines[i] == "-protocol_whitelist" && i+1 < len(lines) && lines[i+1] == "file" {
+						foundWhitelist = true
+					}
+					if lines[i] == "-i" && i+1 < len(lines) && lines[i+1] == wantInput {
+						foundInput = true
+					}
+				}
+				if !foundWhitelist {
+					t.Errorf("%s args missing -protocol_whitelist file: %q", label, lines)
+				}
+				if !foundInput {
+					t.Errorf("%s args missing -i %q: %q", label, wantInput, lines)
+				}
+			}
+		})
+	}
+}
+
+func TestNavFFmpegCloseCancelsProbeAndKillsBeforeInputDone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	dir := t.TempDir()
+	probeStarted := filepath.Join(dir, "probe-started")
+	writeExecutable(t, filepath.Join(dir, "ffmpeg"), `#!/bin/sh
+# Leave stdout and stdin unread to exercise full-pipe shutdown ordering.
+exec sleep 30
+`)
+	writeExecutable(t, filepath.Join(dir, "ffprobe"), `#!/bin/sh
+: > "$TEST_PROBE_STARTED"
+exec sleep 30
+`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TEST_PROBE_STARTED", probeStarted)
+
+	// Large payload fills the OS stdin pipe buffer while ffmpeg sleeps.
+	payload := bytes.Repeat([]byte("A"), 512*1024)
+	nb := newCompletedTestNavBuffer(t, payload)
+	decoder, _, err := decodeNavFFmpeg(nb, beep.SampleRate(100), 16)
+	if err != nil {
+		t.Fatalf("decodeNavFFmpeg() error = %v", err)
+	}
+	if !waitForPath(probeStarted) {
+		_ = decoder.Close()
+		t.Fatal("background ffprobe did not start")
+	}
+
+	start := time.Now()
+	if err := decoder.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("Close() took %v with active probe and full stdin pipe", elapsed)
+	}
+	select {
+	case <-decoder.probeDone:
+	default:
+		t.Fatal("Close() returned before probeDownloadedLength exited")
+	}
+	if decoder.proc.cmd.ProcessState == nil {
+		t.Fatal("Close() returned before FFmpeg was reaped")
+	}
+}
+
+type failAfterReadCloser struct {
+	data []byte
+	err  error
+	read bool
+}
+
+func (r *failAfterReadCloser) Read(p []byte) (int, error) {
+	if !r.read && len(r.data) > 0 {
+		r.read = true
+		n := copy(p, r.data)
+		return n, nil
+	}
+	return 0, r.err
+}
+
+func (r *failAfterReadCloser) Close() error { return nil }
+
+func TestFFmpegPipePublishesUpstreamInputReadError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	wantErr := errors.New("upstream network drop")
+	dir := t.TempDir()
+	// Drain stdin and exit 0 cleanly, simulating ffmpeg treating truncated pipe:0 as EOF.
+	writeExecutable(t, filepath.Join(dir, "ffmpeg"), `#!/bin/sh
+cat > /dev/null
+printf '\000\100\000\300'
+`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	src := &failAfterReadCloser{data: []byte("audio"), err: wantErr}
+	decoder, _, err := decodeFFmpegPipeStream(src, beep.SampleRate(100), 16, false)
+	if err != nil {
+		t.Fatalf("decodeFFmpegPipeStream() error = %v", err)
+	}
+	defer decoder.Close()
+
+	buf := make([][2]float64, 8)
+	for {
+		_, ok := decoder.Stream(buf)
+		if !ok {
+			break
+		}
+	}
+	if err := decoder.Err(); !errors.Is(err, wantErr) {
+		t.Fatalf("Err() = %v, want %v", err, wantErr)
+	}
+}
+
+func TestPipeInputInterruptDoesNotRecordCloseError(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	_, dstW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := startPipeInput(pr, dstW)
+	in.interrupt()
+	<-in.done
+	if err := in.err(); err != nil {
+		t.Fatalf("err() after interrupt = %v, want nil", err)
+	}
+}
+
+func TestClampFFmpegSeekPosition(t *testing.T) {
+	tests := []struct {
+		name  string
+		pos   int
+		total int
+		sr    beep.SampleRate
+		want  int
+	}{
+		{name: "negative clamps to zero", pos: -5, total: 44100, sr: 44100, want: 0},
+		{name: "unknown total passes through", pos: 12345, total: 0, sr: 44100, want: 12345},
+		{name: "in range passes through", pos: 44100, total: 441000, sr: 44100, want: 44100},
+		{name: "near end clamps 1s before EOF", pos: 440999, total: 441000, sr: 44100, want: 396900},
+		{name: "past end clamps 1s before EOF", pos: 500000, total: 441000, sr: 44100, want: 396900},
+		{name: "short clip keeps valid mid seek", pos: 8820, total: 22050, sr: 44100, want: 8820},
+		{name: "short clip clamps near EOF", pos: 22049, total: 22050, sr: 44100, want: 17640},
+		{name: "tiny clip clamps to zero", pos: 2000, total: 2205, sr: 44100, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := clampFFmpegSeekPosition(tt.pos, tt.total, tt.sr); got != tt.want {
+				t.Fatalf("clampFFmpegSeekPosition(%d, %d, %d) = %d, want %d", tt.pos, tt.total, tt.sr, got, tt.want)
 			}
 		})
 	}

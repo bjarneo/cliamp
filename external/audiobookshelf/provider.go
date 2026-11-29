@@ -3,6 +3,7 @@ package audiobookshelf
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,7 +42,8 @@ const (
 	SortBooksByAdded  = "addedAt"
 	SortBooksByAuthor = "author"
 
-	searchItemLimit = 10
+	searchItemLimit      = 10
+	maxTrackCacheEntries = 1000
 )
 
 var bookSortTypes = []provider.SortType{
@@ -58,6 +60,7 @@ type Provider struct {
 	mu            sync.Mutex
 	playlistCache []playlist.PlaylistInfo
 	trackCache    map[string][]playlist.Track
+	trackCacheGen uint64
 	bookCache     []LibraryItem
 	showCache     []LibraryItem
 }
@@ -91,11 +94,12 @@ func (p *Provider) Refresh() {
 }
 
 // Playlists returns every book, then every podcast show, each tagged with its
-// section. Results are cached after the first successful call.
+// section. Results are cached after the first successful call. Callers get a
+// copy, so a change to the returned slice does not change the cache.
 func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	p.mu.Lock()
 	if p.playlistCache != nil {
-		cached := p.playlistCache
+		cached := slices.Clone(p.playlistCache)
 		p.mu.Unlock()
 		return cached, nil
 	}
@@ -139,16 +143,24 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	p.mu.Lock()
 	p.playlistCache = out
 	p.mu.Unlock()
-	return out, nil
+	return slices.Clone(out), nil
 }
 
 // Tracks returns a book's audio files or a podcast show's episodes.
-// Results are cached per playlist id.
+// Results are cached per playlist id. Callers get a copy of the cached slice.
 func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
+	return p.tracksContext(context.Background(), playlistID)
+}
+
+func (p *Provider) tracksContext(ctx context.Context, playlistID string) ([]playlist.Track, error) {
+	tokenGen := p.client.tokenGeneration()
 	p.mu.Lock()
-	if cached, ok := p.trackCache[playlistID]; ok {
+	if p.trackCacheGen != tokenGen {
+		p.trackCache = nil
+		p.trackCacheGen = tokenGen
+	} else if cached, ok := p.trackCache[playlistID]; ok {
 		p.mu.Unlock()
-		return cached, nil
+		return slices.Clone(cached), nil
 	}
 	p.mu.Unlock()
 
@@ -157,7 +169,7 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 		return nil, fmt.Errorf("audiobookshelf: unknown playlist id %q", playlistID)
 	}
 
-	item, err := p.client.Item(itemID)
+	item, err := p.client.itemContext(ctx, itemID)
 	if err != nil {
 		return nil, fmt.Errorf("audiobookshelf: load item %s: %w", itemID, err)
 	}
@@ -169,13 +181,19 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 		out = p.bookTracks(item)
 	}
 
+	afterGen := p.client.tokenGeneration()
 	p.mu.Lock()
-	if p.trackCache == nil {
+	if p.trackCacheGen != afterGen {
 		p.trackCache = make(map[string][]playlist.Track)
+		p.trackCacheGen = afterGen
+	} else if p.trackCache == nil {
+		p.trackCache = make(map[string][]playlist.Track)
+	} else if _, exists := p.trackCache[playlistID]; !exists && len(p.trackCache) >= maxTrackCacheEntries {
+		clear(p.trackCache)
 	}
 	p.trackCache[playlistID] = out
 	p.mu.Unlock()
-	return out, nil
+	return slices.Clone(out), nil
 }
 
 func (p *Provider) bookTracks(item LibraryItem) []playlist.Track {
@@ -371,7 +389,7 @@ func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("audiobookshelf: search tracks: %w", err)
 	}
-	libs, err := p.client.Libraries()
+	libs, err := p.client.librariesContext(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("audiobookshelf: list libraries: %w", err)
 	}
@@ -381,7 +399,7 @@ func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([
 		if err := ctx.Err(); err != nil {
 			return out, fmt.Errorf("audiobookshelf: search tracks: %w", err)
 		}
-		hits, err := p.client.Search(lib.ID, query, searchItemLimit)
+		hits, err := p.client.searchContext(ctx, lib.ID, query, searchItemLimit)
 		if err != nil {
 			return nil, fmt.Errorf("audiobookshelf: search library %s: %w", lib.ID, err)
 		}
@@ -393,8 +411,11 @@ func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([
 			if mediaTypeOf(lib, hit) == mediaTypePodcast {
 				id = prefixPodcast + hit.ID
 			}
-			tracks, err := p.Tracks(id)
+			tracks, err := p.tracksContext(ctx, id)
 			if err != nil {
+				if ctx.Err() != nil {
+					return out, fmt.Errorf("audiobookshelf: search tracks: %w", ctx.Err())
+				}
 				continue
 			}
 			out = append(out, tracks...)

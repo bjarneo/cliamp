@@ -3,8 +3,8 @@
 package radio
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bjarneo/cliamp/internal/httpclient"
 )
 
 const radioBrowserBase = "https://de1.api.radio-browser.info/json"
@@ -33,8 +35,17 @@ type CatalogStation struct {
 // Country is one entry of the directory's country index.
 type Country struct {
 	Name         string `json:"name"`
+	APIName      string `json:"-"`
 	Code         string `json:"iso_3166_1"`
 	StationCount int    `json:"stationcount"`
+}
+
+// apiName returns the raw directory name for state queries.
+func (c Country) apiName() string {
+	if c.APIName != "" {
+		return c.APIName
+	}
+	return c.Name
 }
 
 // State is a region within a country. Only about 44% of stations carry one, so
@@ -53,7 +64,7 @@ type Tag struct {
 	StationCount int    `json:"stationcount"`
 }
 
-var catalogClient = &http.Client{Timeout: 10 * time.Second}
+var catalogClient = httpclient.NewAPI(10 * time.Second)
 
 // StationQuery narrows a station listing. The zero value lists everything.
 //
@@ -124,8 +135,13 @@ func (q StationQuery) values() url.Values {
 // endpoint subsumes the directory's /topvote and /byname shortcuts: with no
 // name and no country it returns the same top-voted feed, in the same order.
 func Stations(q StationQuery) ([]CatalogStation, error) {
+	return stationsContext(context.Background(), q)
+}
+
+// stationsContext is Stations with caller-controlled cancellation.
+func stationsContext(ctx context.Context, q StationQuery) ([]CatalogStation, error) {
 	var stations []CatalogStation
-	if err := fetchJSON(radioBrowserBase+"/stations/search?"+q.values().Encode(), &stations); err != nil {
+	if err := fetchJSON(ctx, radioBrowserBase+"/stations/search?"+q.values().Encode(), &stations); err != nil {
 		return nil, err
 	}
 	return stations, nil
@@ -136,7 +152,7 @@ func Stations(q StationQuery) ([]CatalogStation, error) {
 // of lowercase duplicates ("de" beside "DE") are folded into one another.
 func FetchCountries() ([]Country, error) {
 	var raw []Country
-	if err := fetchJSON(radioBrowserBase+"/countries", &raw); err != nil {
+	if err := fetchJSON(context.Background(), radioBrowserBase+"/countries", &raw); err != nil {
 		return nil, err
 	}
 
@@ -147,22 +163,28 @@ func FetchCountries() ([]Country, error) {
 		if code == "" {
 			continue
 		}
+		rawName := strings.TrimSpace(c.Name)
 		if existing, ok := byCode[code]; ok {
 			existing.StationCount += c.StationCount
+			if existing.APIName == "" && rawName != "" {
+				existing.Name = displayCountryName(rawName)
+				existing.APIName = rawName
+			}
 			continue
 		}
 		merged = append(merged, Country{
-			Name:         displayCountryName(c.Name),
+			Name:         displayCountryName(rawName),
+			APIName:      rawName,
 			Code:         code,
 			StationCount: c.StationCount,
 		})
 		byCode[code] = &merged[len(merged)-1]
 	}
 	slices.SortFunc(merged, func(a, b Country) int {
-		if a.StationCount != b.StationCount {
-			return b.StationCount - a.StationCount
-		}
-		return strings.Compare(a.Name, b.Name)
+		return cmp.Or(
+			cmp.Compare(b.StationCount, a.StationCount),
+			strings.Compare(a.Name, b.Name),
+		)
 	})
 	return merged, nil
 }
@@ -176,7 +198,7 @@ func FetchStates(country string) ([]State, error) {
 		return nil, nil
 	}
 	var raw []State
-	if err := fetchJSON(radioBrowserBase+"/states/"+url.PathEscape(country)+"/", &raw); err != nil {
+	if err := fetchJSON(context.Background(), radioBrowserBase+"/states/"+url.PathEscape(country)+"/", &raw); err != nil {
 		return nil, err
 	}
 
@@ -223,11 +245,15 @@ func FetchTags() ([]Tag, error) {
 	v.Set("limit", "100000")
 
 	var raw []Tag
-	if err := fetchJSON(radioBrowserBase+"/tags?"+v.Encode(), &raw); err != nil {
+	if err := fetchJSON(context.Background(), radioBrowserBase+"/tags?"+v.Encode(), &raw); err != nil {
 		return nil, fmt.Errorf("fetch tags: %w", err)
 	}
 
-	tags := make([]Tag, 0, len(raw))
+	type keyedTag struct {
+		tag   Tag
+		lower string
+	}
+	entries := make([]keyedTag, 0, len(raw))
 	byName := make(map[string]int, len(raw))
 	for _, tag := range raw {
 		name := strings.TrimSpace(tag.Name)
@@ -236,38 +262,50 @@ func FetchTags() ([]Tag, error) {
 		}
 		key := strings.ToLower(name)
 		if i, seen := byName[key]; seen {
-			tags[i].StationCount += tag.StationCount
+			entries[i].tag.StationCount += tag.StationCount
 			continue
 		}
-		byName[key] = len(tags)
-		tags = append(tags, Tag{Name: name, StationCount: tag.StationCount})
+		byName[key] = len(entries)
+		entries = append(entries, keyedTag{
+			tag:   Tag{Name: name, StationCount: tag.StationCount},
+			lower: key,
+		})
 	}
-	slices.SortFunc(tags, func(a, b Tag) int {
-		if a.StationCount != b.StationCount {
-			return b.StationCount - a.StationCount
-		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	slices.SortFunc(entries, func(a, b keyedTag) int {
+		return cmp.Or(
+			cmp.Compare(b.tag.StationCount, a.tag.StationCount),
+			strings.Compare(a.lower, b.lower),
+		)
 	})
+	tags := make([]Tag, len(entries))
+	for i, e := range entries {
+		tags[i] = e.tag
+	}
 	return tags, nil
 }
 
-// fetchJSON reads a JSON document from the Radio Browser API.
-func fetchJSON(u string, out any) error {
-	if err := getJSON(catalogClient, u, out); err != nil {
+// fetchJSON reads a JSON document from the Radio Browser API under ctx.
+func fetchJSON(ctx context.Context, u string, out any) error {
+	if err := getJSON(ctx, catalogClient, u, maxCatalogBody, out); err != nil {
 		return fmt.Errorf("radio-browser: %w", err)
 	}
 	return nil
 }
 
-// getJSON performs one GET and decodes the response body. Callers wrap the
-// error with the name of the service they were talking to.
-func getJSON(client *http.Client, u string, out any) error {
-	resp, err := get(context.Background(), client, u)
+// maxCatalogBody limits a Radio Browser response. The full tag index is the
+// largest one.
+const maxCatalogBody = 16 << 20
+
+// getJSON performs one GET under ctx and decodes the response body. A body
+// over limit bytes returns httpclient.ErrTooLarge. Callers wrap the error
+// with the name of the service they were talking to.
+func getJSON(ctx context.Context, client *http.Client, u string, limit int64, out any) error {
+	resp, err := get(ctx, client, u)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	return json.NewDecoder(resp.Body).Decode(out)
+	return httpclient.ReadJSON(resp.Body, limit, out)
 }
 
 // get performs one GET as cliamp and fails on any status but 200. Callers
@@ -277,7 +315,7 @@ func get(ctx context.Context, client *http.Client, u string) (*http.Response, er
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "cliamp/1.0")
+	req.Header.Set("User-Agent", httpclient.UserAgent)
 
 	resp, err := client.Do(req)
 	if err != nil {

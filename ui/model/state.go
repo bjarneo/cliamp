@@ -4,8 +4,11 @@
 package model
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bjarneo/cliamp/applog"
@@ -14,6 +17,30 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
+
+// cancelSlot holds one active cancel function behind a pointer.
+// Value copies of Model share the slot and cancel the same request.
+type cancelSlot struct {
+	mu     sync.Mutex
+	cancel context.CancelFunc
+}
+
+func (s *cancelSlot) replace(cancel context.CancelFunc) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	prev := s.cancel
+	s.cancel = cancel
+	s.mu.Unlock()
+	if prev != nil {
+		prev()
+	}
+}
+
+func (s *cancelSlot) cancelActive() {
+	s.replace(nil)
+}
 
 // searchState holds state for the playlist search overlay.
 type searchState struct {
@@ -24,12 +51,19 @@ type searchState struct {
 	scroll  int
 }
 
+// playlistUndo is the Ctrl+Z undo of the last queue edit. snapshot holds the
+// queue before the edit. revision and loaded hold the playlist revision and
+// the loaded playlist right after the edit. When either changes, the snapshot
+// is stale and the undo is refused. When persisted, the edit took the track
+// removed from index savedIdx of the loaded playlist file.
 type playlistUndo struct {
 	active    bool
 	snapshot  playlist.Snapshot
+	revision  uint64
 	loaded    string
-	saved     []playlist.Track
 	persisted bool
+	removed   playlist.Track
+	savedIdx  int
 }
 
 // netSearchScreenType identifies which screen of the net search overlay is active.
@@ -45,7 +79,8 @@ type netSearchState struct {
 	active     bool
 	screen     netSearchScreenType
 	query      string
-	soundcloud bool // true = SoundCloud (scsearch), false = YouTube (ytsearch)
+	soundcloud bool   // true = SoundCloud (scsearch), false = YouTube (ytsearch)
+	from       string // provider without a Ctrl+F search that fell back here
 	loading    bool
 	results    []playlist.Track
 	cursor     int
@@ -59,49 +94,126 @@ type provSearchState struct {
 	active  bool
 	loading bool // catalog search in flight, before IsSearching reports results
 	query   string
-	results []int // indices into providerLists
+	results []int // indices into provPane.lists
 	cursor  int
 	scroll  int
 }
 
 // seekState holds debounce state for yt-dlp seek-by-restart.
 type seekState struct {
-	active    bool          // true from first keypress until seek completes
-	inFlight  bool          // a decoder-restarting seek command is running
-	gen       uint64        // bumped per track; completions from older tracks are ignored
-	pending   bool          // targetPos still needs a commit once inFlight clears
-	targetPos time.Duration // absolute target position
-	timer     int           // tick countdown for debounce (0 = idle)
-	grace     int           // ticks to suppress reconnect after seek completes
-	timerFor  time.Duration
-	graceFor  time.Duration
+	active       bool          // true from first keypress until seek completes
+	inFlight     bool          // a decoder-restarting seek command is running
+	gen          uint64        // bumped per track; completions from older tracks are ignored
+	reconnectGen uint64        // bumped per yt-dlp unpause reconnect or seek override
+	pending      bool          // targetPos still needs a commit once inFlight clears
+	targetPos    time.Duration // absolute target position
+	timer        int           // tick countdown for debounce (0 = idle)
+	grace        int           // ticks to suppress reconnect after seek completes
+	rewind       bool          // a rewind with previous waits to land and start a replay
+	rewindAt     time.Duration // position of the play that a landed rewind reports
+	rewindDur    time.Duration // duration of the play that a landed rewind reports
+	timerFor     time.Duration
+	graceFor     time.Duration
 }
 
-// themePickerState holds state for the theme picker overlay.
+// providerPane holds the playlist list of the active provider on the left
+// of the main screen.
+type providerPane struct {
+	lists          []playlist.PlaylistInfo
+	hasSections    bool
+	sectionsCached bool
+	sectionsLen    int
+	sectionsFirst  *playlist.PlaylistInfo
+	cursor         int
+	scroll         int
+	loading        bool
+	signIn         bool   // true when provider needs interactive sign-in
+	askLoc         bool   // true while the location question is on screen
+	authURL        string // OAuth URL to display while interactive auth is in flight
+
+	// Chat picker: the pane swaps its rows for every dialog of the provider
+	// and marks the current filter.
+	picking  bool
+	pickLoad bool
+	picked   map[string]bool
+	pickPrev []playlist.PlaylistInfo
+	pickCur  int
+	pickScr  int
+}
+
+func (p *providerPane) setLists(lists []playlist.PlaylistInfo) {
+	p.lists = lists
+	p.hasSections = slices.ContainsFunc(lists, func(item playlist.PlaylistInfo) bool {
+		return item.Section != ""
+	})
+	p.sectionsCached = true
+	p.sectionsLen = len(lists)
+	if len(lists) > 0 {
+		p.sectionsFirst = &lists[0]
+	} else {
+		p.sectionsFirst = nil
+	}
+}
+
+func (p providerPane) listHasSections() bool {
+	if len(p.lists) == 0 {
+		return false
+	}
+	if p.sectionsCached && p.sectionsLen == len(p.lists) && p.sectionsFirst == &p.lists[0] {
+		return p.hasSections
+	}
+	return slices.ContainsFunc(p.lists, func(item playlist.PlaylistInfo) bool {
+		return item.Section != ""
+	})
+}
+
+// jumpState holds the jump-to-time input.
+type jumpState struct {
+	active bool
+	input  string
+	err    string
+}
+
+// urlInputState holds the input that loads a playlist or stream URL at
+// runtime.
+type urlInputState struct {
+	active bool
+	input  string
+	err    string
+}
+
+// authCodeState collects the one-time code a provider asked for through
+// provider.CodeAuthenticator, so the sign-in runs from the pane and never
+// takes the terminal.
+type authCodeState struct {
+	active bool
+	input  string
+	err    string
+	name   string // display name of the provider asking
+	hint   string // the provider's Prompt()
+}
+
+// infoOverlay holds state for the track info overlay.
+type infoOverlay struct {
+	visible bool
+	scroll  int
+}
+
+// themePickerState holds state for the theme picker overlay. The raw rows
+// are [Default, themes...].
 type themePickerState struct {
-	visible     bool
-	cursor      int // view index into filtered when filter != "", otherwise raw theme index
-	scroll      int
-	savedName   string // theme name before opening picker, for cancel/restore after reload
-	filtering   bool
-	filter      string
-	filtered    []int // raw indices into [Default, themes...]
-	savedCursor int
-	savedScroll int
+	filterList
+	visible   bool
+	savedName string // theme name before opening picker, for cancel/restore after reload
 }
 
-// visPickerState holds state for the visualizer picker overlay.
+// visPickerState holds state for the visualizer picker overlay. The raw rows
+// are the modes.
 type visPickerState struct {
-	visible     bool
-	cursor      int // view index into filtered when filter != "", otherwise raw visualizer mode
-	scroll      int
-	savedMode   int      // vis.Mode before opening, for cancel/restore
-	modes       []string // mode names captured at open (stable while open)
-	filtering   bool
-	filter      string
-	filtered    []int // raw indices into modes
-	savedCursor int
-	savedScroll int
+	filterList
+	visible   bool
+	savedMode int      // vis.Mode before opening, for cancel/restore
+	modes     []string // mode names captured at open (stable while open)
 }
 
 // lyricsState holds state for the lyrics display overlay.
@@ -115,17 +227,12 @@ type lyricsState struct {
 	offset  time.Duration // synced-lyrics timestamp adjustment (persisted as lyrics_offset_ms)
 }
 
-// keymapOverlay holds state for the keybindings overlay.
+// keymapOverlay holds state for the keybindings overlay. The raw rows are the
+// entries.
 type keymapOverlay struct {
-	visible     bool
-	cursor      int
-	scroll      int
-	savedCursor int
-	savedScroll int
-	searching   bool
-	search      string
-	filtered    []int         // indices into entries
-	entries     []keymapEntry // core keys + plugin keys, rebuilt on openKeymap
+	filterList
+	visible bool
+	entries []keymapEntry // core keys + plugin keys, rebuilt on openKeymap
 }
 
 // queueOverlay holds state for the queue manager overlay.
@@ -133,6 +240,8 @@ type queueOverlay struct {
 	visible bool
 	cursor  int
 	scroll  int
+	// confirmClear arms the second c press that clears a non-trivial queue.
+	confirmClear bool
 }
 
 // subsOverlay holds state for the subscribed-shows overlay. Subscriptions come
@@ -156,23 +265,24 @@ type subsOverlay struct {
 
 // plManagerState holds state for the playlist manager overlay.
 type plManagerState struct {
-	visible       bool
-	screen        plMgrScreenType
-	cursor        int // view-index: offset into filtered when filter != "", else direct index
-	scroll        int
-	playlists     []playlist.PlaylistInfo
-	selPlaylist   string               // playlist name open in screen 1
-	tracks        []playlist.Track     // tracks in the selected playlist
-	missingLocal  []bool               // cached missing-file state, indexed with tracks
-	dirs          []playlist.DirSource // [[dir]] sources for the selected playlist (screen 2)
-	newName       string
-	confirmDel    bool
-	renameOldName string
-	renameName    string
-	inputErr      string
-	marked        map[int]bool // real track indices marked on the tracks screen
-	sortMode      int
-	undo          plManagerUndo
+	visible          bool
+	screen           plMgrScreenType
+	cursor           int // view-index: offset into filtered when filter != "", else direct index
+	scroll           int
+	playlists        []playlist.PlaylistInfo
+	selPlaylist      string               // playlist name open in screen 1
+	tracks           []playlist.Track     // tracks in the selected playlist
+	missingLocal     []bool               // cached missing-file state, indexed with tracks
+	dirs             []playlist.DirSource // [[dir]] sources for the selected playlist (screen 2)
+	newName          string
+	confirmDel       bool
+	renameOldName    string
+	renameName       string
+	inputErr         string
+	marked           map[int]bool // real track indices marked on the tracks screen
+	sortMode         int
+	showAlbumHeaders bool
+	undo             plManagerUndo
 
 	// Filter (`/`) state. Reset on screen change. `filtered` indexes into
 	// `playlists` (list screen) or `tracks` (tracks screen).
@@ -219,73 +329,74 @@ type playlistPickerState struct {
 	inputErr  string
 }
 
-// fileBrowserState holds state for the file browser overlay.
+// fileBrowserState holds state for the file browser overlay. The raw rows
+// are the entries.
 type fileBrowserState struct {
+	filterList
 	visible        bool
 	dir            string
 	entries        []fbEntry
-	cursor         int
-	scroll         int
-	savedCursor    int
-	savedScroll    int
 	selected       map[string]bool
 	err            string
-	searching      bool
-	search         string
-	filtered       []int // indices into entries
 	targetPlaylist string
 	confirmReplace bool
 }
 
 // navBrowserState holds state for the provider browser overlay.
 type navBrowserState struct {
-	prov            playlist.Provider
-	genreBrowser    provider.GenreBrowser
-	visible         bool
-	mode            navBrowseModeType
-	screen          navBrowseScreenType
-	cursor          int
-	scroll          int
-	artists         []provider.ArtistInfo
-	albums          []provider.AlbumInfo
-	tracks          []playlist.Track
-	genres          []provider.GenreInfo
-	genreSorts      []provider.SortType
-	selArtist       provider.ArtistInfo
-	selAlbum        provider.AlbumInfo
-	selGenre        provider.GenreInfo
-	selGenreSort    provider.SortType
-	genreQuery      string
-	sortType        string
-	albumLoading    bool
-	albumDone       bool
-	loading         bool
-	searching       bool
-	search          string
-	searchIdx       []int
-	confirmReplace  bool
-	directTrackJump bool
-	fromProvList    bool
-	openInPlaylist  bool
+	prov             playlist.Provider
+	genreBrowser     provider.GenreBrowser
+	visible          bool
+	mode             navBrowseModeType
+	screen           navBrowseScreenType
+	cursor           int
+	scroll           int
+	artists          []provider.ArtistInfo
+	albums           []provider.AlbumInfo
+	tracks           []playlist.Track
+	genres           []provider.GenreInfo
+	genreSorts       []provider.SortType
+	selArtist        provider.ArtistInfo
+	selAlbum         provider.AlbumInfo
+	selGenre         provider.GenreInfo
+	selGenreSort     provider.SortType
+	genreQuery       string
+	sortType         string
+	albumLoading     bool
+	albumDone        bool
+	loading          bool
+	searching        bool
+	search           string
+	searchIdx        []int
+	confirmReplace   bool
+	directTrackJump  bool
+	fromProvList     bool
+	openInPlaylist   bool
+	showAlbumHeaders bool
 }
 
 // requestState tracks the latest request in each independently asynchronous UI
 // domain. Completion messages must match their generation before they can
 // change the current screen.
 type requestState struct {
-	provider     uint64
-	tracks       uint64
-	nav          uint64
-	lyrics       uint64
-	netSearch    uint64
-	spotSearch   uint64
-	spotAlbum    uint64
-	spotLists    uint64
-	spotMutation uint64
-	auth         uint64
-	catalog      uint64
-	stream       uint64
-	preload      uint64
+	provider              uint64
+	tracks                uint64
+	nav                   uint64
+	lyrics                uint64
+	ytdlArtist            uint64
+	netSearch             uint64
+	searchOverlay         uint64
+	searchOverlayAlbum    uint64
+	searchOverlayLists    uint64
+	searchOverlayMutation uint64
+	auth                  uint64
+	catalog               uint64
+	radioListeners        uint64
+	stream                uint64
+	preload               uint64
+	queue                 uint64
+	devices               uint64
+	pick                  uint64
 }
 
 func nextRequest(gen *uint64) uint64 {
@@ -293,22 +404,23 @@ func nextRequest(gen *uint64) uint64 {
 	return *gen
 }
 
-// spotSearchScreenType identifies which screen of the Spotify search overlay is active.
-type spotSearchScreenType int
+// searchOverlayScreenType identifies which screen of the provider search overlay is active.
+type searchOverlayScreenType int
 
 const (
-	spotSearchInput    spotSearchScreenType = iota // typing search query
-	spotSearchResults                              // browsing search results
-	spotSearchPlaylist                             // picking a playlist to add to
-	spotSearchNewName                              // typing new playlist name
+	searchOverlayInput    searchOverlayScreenType = iota // typing search query
+	searchOverlayResults                                 // browsing search results
+	searchOverlayPlaylist                                // picking a playlist to add to
+	searchOverlayNewName                                 // typing new playlist name
 )
 
-// spotSearchState holds state for the provider search + add-to-playlist overlay.
-type spotSearchState struct {
+// searchOverlayState holds state for the provider search + add-to-playlist overlay.
+type searchOverlayState struct {
 	prov    playlist.Provider // the provider being searched (may differ from active provider)
 	visible bool
-	screen  spotSearchScreenType
+	screen  searchOverlayScreenType
 	query   string
+	request string
 	results []playlist.Track
 	cursor  int
 	scroll  int
@@ -316,11 +428,14 @@ type spotSearchState struct {
 	// albumLoading is separate from loading so the results screen can say an
 	// album is being expanded without claiming so during the playlist fetch.
 	albumLoading bool
-	playlists    []playlist.PlaylistInfo // user's Spotify playlists for picker
-	selTrack     playlist.Track          // track selected to add
-	newName      string                  // new playlist name input
-	err          string
-	cancel       func()
+	// confirmReplace holds the "Replace current queue?" prompt that R opens
+	// when the queue is non-empty.
+	confirmReplace bool
+	playlists      []playlist.PlaylistInfo // playlists of the searched provider for the picker
+	selTrack       playlist.Track          // track selected to add
+	newName        string                  // new playlist name input
+	err            string
+	cancel         func()
 }
 
 // catalogBatchState holds state for lazy-loading catalog entries from a provider.CatalogLoader.

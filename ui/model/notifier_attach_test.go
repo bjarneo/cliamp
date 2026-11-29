@@ -24,15 +24,16 @@ func (f *fakeNotifier) Seeked(position time.Duration) {
 func TestAttachNotifierPublishesCurrentPlaybackState(t *testing.T) {
 	pl := playlist.New()
 	pl.Add(playlist.Track{
-		Title:  "Song",
-		Artist: "Artist",
-		Album:  "Album",
-		Path:   "/tmp/song.mp3",
+		Title:      "Song",
+		Artist:     "Artist",
+		Album:      "Album",
+		Path:       "/tmp/song.mp3",
+		UserRating: 4,
 	})
 
 	notifier := &fakeNotifier{}
 	m := Model{
-		player:   &fakeEngine{},
+		player:   &playbackFakeEngine{playing: true, duration: time.Hour},
 		playlist: pl,
 	}
 
@@ -48,12 +49,14 @@ func TestAttachNotifierPublishesCurrentPlaybackState(t *testing.T) {
 	want := playback.State{
 		Status: playback.StatusPlaying,
 		Track: playback.Track{
-			Title:    "Song",
-			Artist:   "Artist",
-			Album:    "Album",
-			URL:      "/tmp/song.mp3",
-			Duration: time.Hour,
+			Title:      "Song",
+			Artist:     "Artist",
+			Album:      "Album",
+			UserRating: 4,
+			URL:        "/tmp/song.mp3",
+			Duration:   time.Hour,
 		},
+		VolumeMinDB: -50,
 	}
 	if got := notifier.updates[0]; got != want {
 		t.Fatalf("notifier update = %#v, want %#v", got, want)

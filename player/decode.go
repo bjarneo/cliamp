@@ -8,37 +8,22 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/sshurl"
 
 	"github.com/gopxl/beep/v2"
 	"github.com/gopxl/beep/v2/flac"
-	"github.com/gopxl/beep/v2/mp3"
 	"github.com/gopxl/beep/v2/vorbis"
 	"github.com/gopxl/beep/v2/wav"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
 )
-
-// SupportedExts is the set of file extensions the player can decode.
-var SupportedExts = map[string]bool{
-	".mp3":  true,
-	".wav":  true,
-	".flac": true,
-	".ogg":  true,
-	".m4a":  true,
-	".aac":  true,
-	".aacp": true,
-	".m4b":  true,
-	".alac": true,
-	".wma":  true,
-	".opus": true,
-	".webm": true,
-}
 
 // httpClient is the shared streaming HTTP client. See internal/httpclient
 // for configuration rationale (no overall timeout, HTTP/2 disabled for Icecast).
@@ -55,30 +40,42 @@ func isSSH(path string) bool {
 }
 
 // sshReadCloser wraps an SSH subprocess stdout pipe as an io.ReadCloser.
-// Closing it kills the SSH process and reaps the child.
+// Close kills the SSH process and reaps the child once.
 type sshReadCloser struct {
-	pipe io.ReadCloser // cmd.StdoutPipe()
-	cmd  *exec.Cmd
+	pipe      io.ReadCloser // cmd.StdoutPipe()
+	cmd       *exec.Cmd
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func (s *sshReadCloser) Read(p []byte) (int, error) {
 	return s.pipe.Read(p)
 }
 
-func (s *sshReadCloser) Close() error {
-	// Kill the SSH process if still running.
-	if s.cmd.Process != nil {
+// interrupt stops the SSH child and closes its pipe without waiting for exit.
+func (s *sshReadCloser) interrupt() {
+	if s.cmd != nil && s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
 	}
-	_ = s.pipe.Close()
-	waitErr := s.cmd.Wait() // reap zombie
-	// Process.Kill causes Wait to return "signal: killed" — that's expected.
-	if waitErr != nil {
-		if exitErr, ok := waitErr.(*exec.ExitError); ok && exitErr.ExitCode() != -1 {
-			return fmt.Errorf("ssh: %w", waitErr)
-		}
+	if s.pipe != nil {
+		_ = s.pipe.Close()
 	}
-	return nil
+}
+
+func (s *sshReadCloser) Close() error {
+	s.closeOnce.Do(func() {
+		s.interrupt()
+		if s.cmd == nil || s.cmd.Process == nil {
+			return
+		}
+		waitErr := s.cmd.Wait() // reap child process
+		if waitErr != nil {
+			if exitErr, ok := waitErr.(*exec.ExitError); ok && exitErr.ExitCode() != -1 {
+				s.closeErr = fmt.Errorf("ssh: %w", waitErr)
+			}
+		}
+	})
+	return s.closeErr
 }
 
 // shellQuoteSSH wraps a string in single quotes for safe use in a remote shell command.
@@ -114,12 +111,14 @@ func openSSHSource(path string) (sourceResult, error) {
 		return sourceResult{}, fmt.Errorf("ssh start: %w", err)
 	}
 	rc := &sshReadCloser{pipe: stdout, cmd: cmd}
-	return sourceResult{body: rc, contentLength: -1}, nil
+	return sourceResult{body: rc, contentLength: -1, prefetch: true}, nil
 }
 
 // matchCustomURI returns the StreamerFactory for the given path if it matches
 // a registered custom URI scheme prefix, or nil if no scheme matches.
 func (p *Player) matchCustomURI(path string) StreamerFactory {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	for scheme, factory := range p.customFactories {
 		if strings.HasPrefix(path, scheme) {
 			return factory
@@ -131,6 +130,8 @@ func (p *Player) matchCustomURI(path string) StreamerFactory {
 // matchSourceResolver returns the SourceResolver for the given path if it
 // matches a registered scheme prefix, or nil if no scheme matches.
 func (p *Player) matchSourceResolver(path string) SourceResolver {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	for scheme, r := range p.sourceResolvers {
 		if strings.HasPrefix(path, scheme) {
 			return r
@@ -163,25 +164,62 @@ type sourceResult struct {
 const streamStallTimeout = 10 * time.Second
 
 // stallReader wraps a streaming HTTP body and enforces a per-read stall timeout.
-// Each Read arms a timer that cancels the underlying request if the read does
-// not complete in time; a healthy read stops the timer before it fires. Cancel
-// closes the connection, so the blocked Read returns promptly with an error
-// instead of hanging indefinitely.
+// Each Read resets one reusable timer that cancels the request on a stall.
+// A healthy Read stops the timer before it fires.
 type stallReader struct {
 	rc      io.ReadCloser
 	cancel  context.CancelFunc
 	timeout time.Duration
+
+	mu       sync.Mutex
+	timer    *time.Timer
+	deadline time.Time
+	closed   bool
+}
+
+func (s *stallReader) onTimeout() {
+	s.mu.Lock()
+	fire := !s.closed && !s.deadline.IsZero() && !time.Now().Before(s.deadline)
+	s.mu.Unlock()
+	if fire && s.cancel != nil {
+		s.cancel()
+	}
 }
 
 func (s *stallReader) Read(p []byte) (int, error) {
-	timer := time.AfterFunc(s.timeout, s.cancel)
+	s.mu.Lock()
+	if !s.closed && s.timeout > 0 {
+		s.deadline = time.Now().Add(s.timeout)
+		if s.timer == nil {
+			s.timer = time.AfterFunc(s.timeout, s.onTimeout)
+		} else {
+			s.timer.Reset(s.timeout)
+		}
+	}
+	s.mu.Unlock()
+
 	n, err := s.rc.Read(p)
-	timer.Stop()
+
+	s.mu.Lock()
+	s.deadline = time.Time{}
+	if s.timer != nil {
+		s.timer.Stop()
+	}
+	s.mu.Unlock()
 	return n, err
 }
 
 func (s *stallReader) Close() error {
-	s.cancel()
+	s.mu.Lock()
+	s.closed = true
+	s.deadline = time.Time{}
+	if s.timer != nil {
+		s.timer.Stop()
+	}
+	s.mu.Unlock()
+	if s.cancel != nil {
+		s.cancel()
+	}
 	return s.rc.Close()
 }
 
@@ -203,7 +241,7 @@ func openSource(path string, onMeta func(string)) (sourceResult, error) {
 		cancel()
 		return sourceResult{}, fmt.Errorf("http request: %w", err)
 	}
-	req.Header.Set("User-Agent", "cliamp/1.0 (https://github.com/bjarneo/cliamp)")
+	req.Header.Set("User-Agent", httpclient.UserAgent)
 	// Request ICY metadata — servers that don't support it simply ignore this header.
 	req.Header.Set("Icy-MetaData", "1")
 	resp, err := httpClient.Do(req)
@@ -279,16 +317,16 @@ func extFromContentType(ct string) string {
 // formatExt returns the audio format extension for a path.
 // For URLs, it parses the path component (ignoring query params),
 // checks a "format" query param as fallback, and defaults to ".mp3".
-func formatExt(path string) string {
-	if !isURL(path) {
-		return strings.ToLower(filepath.Ext(path))
+func formatExt(rawPath string) string {
+	if !isURL(rawPath) {
+		return strings.ToLower(filepath.Ext(rawPath))
 	}
-	u, err := url.Parse(path)
+	u, err := url.Parse(rawPath)
 	if err != nil {
 		return ".mp3"
 	}
-	ext := strings.ToLower(filepath.Ext(u.Path))
-	if ext == "" || ext == ".view" {
+	ext := strings.ToLower(path.Ext(u.Path))
+	if !isKnownAudioExt(ext) {
 		if f := u.Query().Get("format"); f != "" {
 			return "." + strings.ToLower(f)
 		}
@@ -297,13 +335,31 @@ func formatExt(path string) string {
 	return ext
 }
 
+// isKnownAudioExt reports whether ext names a format that the player routes
+// directly without consulting HTTP Content-Type or MP3 header probing.
+func isKnownAudioExt(ext string) bool {
+	switch ext {
+	case ".mp3", ".wav", ".flac", ".ogg":
+		return true
+	}
+	return needsFFmpeg(ext) || isHLS(ext)
+}
+
 // needsFFmpeg reports whether the given extension requires ffmpeg to decode.
 func needsFFmpeg(ext string) bool {
 	switch ext {
-	case ".m4a", ".aac", ".aacp", ".m4b", ".alac", ".wma", ".opus", ".webm":
+	case ".m4a", ".mp4", ".aac", ".aacp", ".m4b", ".alac", ".wma", ".opus", ".webm":
 		return true
 	}
 	return false
+}
+
+// UsesLocalFFmpeg reports whether PlayAt decodes the local file at path
+// through ffmpeg. Such a start runs ffprobe and waits up to
+// ffmpegPipeTimeout for the first audio, so a UI caller starts it off its
+// event loop.
+func UsesLocalFFmpeg(path string) bool {
+	return !isURL(path) && !isSSH(path) && needsFFmpeg(formatExt(path))
 }
 
 // isHLS reports whether the extension denotes an HLS playlist that ffmpeg must
@@ -313,17 +369,24 @@ func isHLS(ext string) bool { return ext == ".m3u8" }
 // isBufferedURL reports whether the given URL requires the buffered download
 // + ffmpeg pipeline. Returns true if a registered matcher matches the URL.
 func (p *Player) isBufferedURL(path string) bool {
-	if p.bufferedURLMatch == nil {
-		return false
-	}
-	return p.bufferedURLMatch(path)
+	p.mu.Lock()
+	match := p.bufferedURLMatch
+	p.mu.Unlock()
+	return match != nil && match(path)
 }
 
-// decodeWithExt selects the decoder using an explicit extension.
-func decodeWithExt(rc io.ReadCloser, ext, path string, sr beep.SampleRate, bitDepth int) (beep.StreamSeekCloser, beep.Format, error) {
-	if needsFFmpeg(ext) {
-		return decodeFFmpegLocal(path, sr, bitDepth)
-	}
+// isYTDLURL reports whether a registered matcher sends path to the yt-dlp
+// pipe chain.
+func (p *Player) isYTDLURL(path string) bool {
+	p.mu.Lock()
+	match := p.ytdlURLMatch
+	p.mu.Unlock()
+	return match != nil && match(path)
+}
+
+// decodeWithExt selects the native decoder using an explicit extension.
+// Extensions that need ffmpeg never reach it.
+func decodeWithExt(rc io.ReadCloser, ext string) (beep.StreamSeekCloser, beep.Format, error) {
 	switch ext {
 	case ".wav":
 		return wav.Decode(rc)
@@ -332,6 +395,6 @@ func decodeWithExt(rc io.ReadCloser, ext, path string, sr beep.SampleRate, bitDe
 	case ".ogg":
 		return vorbis.Decode(rc)
 	default:
-		return mp3.Decode(rc)
+		return decodeMP3(rc)
 	}
 }
