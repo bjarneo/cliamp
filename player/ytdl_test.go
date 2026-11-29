@@ -727,6 +727,15 @@ while [ ! -f "$FFMPEG_EXIT" ]; do sleep 0.01; done
 				time.Sleep(time.Millisecond)
 			}
 			if !tc.beforeEOF {
+				// yt-dlp exits after ffmpeg closed PCM output. Wait for the
+				// monitor before the stream reads EOF, so the result is already
+				// buffered instead of racing the 100ms grace window.
+				release(ytdlExit)
+				select {
+				case <-decoder.ytdlDone:
+				case <-time.After(time.Second):
+					t.Fatal("yt-dlp did not exit")
+				}
 				result := make(chan bool, 1)
 				go func() {
 					_, ok := pipeline.stream.Stream(make([][2]float64, 2))
@@ -735,12 +744,11 @@ while [ ! -f "$FFMPEG_EXIT" ]; do sleep 0.01; done
 				select {
 				case ok := <-result:
 					if !ok {
-						t.Fatal("playback ended before yt-dlp reported its exit")
+						t.Fatal("playback ended before the stream reported the yt-dlp failure")
 					}
 				case <-time.After(time.Second):
 					t.Fatal("speaker stream blocked waiting for yt-dlp")
 				}
-				release(ytdlExit)
 			}
 			if !tc.failure {
 				release(ffmpegExit)
