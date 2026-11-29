@@ -301,12 +301,14 @@ func fetchNetEase(ctx context.Context, query string) ([]Line, error) {
 	data.Set("type", "1")
 	data.Set("limit", "1")
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, neteaseBaseURL+"/api/search/get/web", strings.NewReader(data.Encode()))
+	// /api/search/get/web answers with an opaque encrypted result string;
+	// /api/search/get returns result.songs, which ReadJSON can decode.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, neteaseBaseURL+"/api/search/get", strings.NewReader(data.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Referer", "https://music.163.com")
+	req.Header.Set("Referer", neteaseBaseURL)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
