@@ -339,3 +339,21 @@ func TestParseNamedSectionsMultilineFourAndFiveQuoteEndings(t *testing.T) {
 		})
 	}
 }
+
+func TestParseNamedSectionsUTF8BOM(t *testing.T) {
+	data := append([]byte{0xEF, 0xBB, 0xBF}, []byte("[[dir]]\r\npath = \"C:\\\\Stuff\\\\\"\r\nrecursive = true\r\n")...)
+	var got []map[string]string
+	ParseNamedSections(data, []string{"track", "dir"}, func(section string, f map[string]string) {
+		if section != "dir" {
+			t.Fatalf("section = %q, want dir", section)
+		}
+		got = append(got, f)
+	})
+	want := []map[string]string{{"path": `C:\Stuff\`, "recursive": "true"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ParseNamedSections = %#v, want %#v", got, want)
+	}
+	if unknown := UnknownHeaders(data, "track", "dir"); unknown != nil {
+		t.Fatalf("UnknownHeaders = %v, want nil", unknown)
+	}
+}
