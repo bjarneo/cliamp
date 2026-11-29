@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -82,13 +84,17 @@ func (m *ytdlMedia) inputArgs(startSec int) []string {
 // resolveYTDLMedia asks yt-dlp for the direct URL and request headers of the
 // format that the yt-dlp pipe downloads for pageURL.
 func resolveYTDLMedia(parent context.Context, pageURL string) (*ytdlMedia, error) {
+	if _, err := ytdlbin.LookPath(); err != nil {
+		return nil, ytdlbin.NotFoundError(err)
+	}
 	ctx, cancel := context.WithTimeout(parent, ytdlPipeTimeout)
 	defer cancel()
 	args := []string{
 		"-f", ytdlAudioFormat,
 		"--no-playlist",
+		// No --no-warnings: the warnings explain a persistent 403, as on the
+		// pipe, and the log keeps them while the error shows the fatal line.
 		"--quiet",
-		"--no-warnings",
 		"--socket-timeout", "15",
 		// --print implies --simulate, but a --no-simulate in the user's
 		// yt-dlp config would make the resolve download the media.
@@ -104,7 +110,7 @@ func resolveYTDLMedia(parent context.Context, pageURL string) (*ytdlMedia, error
 	}
 	// "--" stops yt-dlp parsing pageURL as a flag, as in probeYTDLDuration.
 	args = append(args, "--", pageURL)
-	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+	cmd := ytdlbin.CommandContext(ctx, args...)
 	cmd.WaitDelay = 3 * time.Second
 	var stderr limitedBuffer
 	cmd.Stderr = &stderr
@@ -113,10 +119,16 @@ func resolveYTDLMedia(parent context.Context, pageURL string) (*ytdlMedia, error
 		if ctx.Err() != nil {
 			err = fmt.Errorf("timed out after %v: %w", ytdlPipeTimeout, err)
 		}
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("yt-dlp: %w: %s", err, msg)
+		trimmed := strings.TrimSpace(stderr.String())
+		if parent.Err() != nil {
+			// A superseded start or seek, not a failure of the page.
+			applog.Debug("yt-dlp resolve: %v: %s", err, trimmed)
+		} else {
+			applog.Error("yt-dlp resolve: %v: %s", err, trimmed)
 		}
-		return nil, fmt.Errorf("yt-dlp: %w", err)
+		// The pipe classifies the same error type, so a fatal 403 still goes
+		// on to its retries and a 403 in a warning does not.
+		return nil, &ytdlExitError{cause: err, diagnostic: ytdlFatalDiagnostic(trimmed)}
 	}
 	return parseYTDLMedia(string(out))
 }

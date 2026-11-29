@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlcookies"
+	"github.com/bjarneo/cliamp/internal/ytdlp"
 	"github.com/gopxl/beep/v2"
 )
 
@@ -142,6 +144,7 @@ printf '240\nhttps://media.example/a\n{}\n'
 `)
 	t.Setenv("RUN_LOG", runLog)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(ytdlbin.EnvVar, "")
 	t.Cleanup(func() { ytdlcookies.SetFileForHost("youtube.com", "") })
 	const page = "https://www.youtube.com/watch?v=a"
 
@@ -236,6 +239,7 @@ printf '\001\002\003\004'
 	t.Setenv("FFMPEG_LOG", ffmpegLog)
 	t.Setenv("DIRECT_FAILS", fail)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(ytdlbin.EnvVar, "")
 	return resolveLog, ffmpegLog
 }
 
@@ -470,57 +474,69 @@ var ytdlResolveEntries = []struct {
 }
 
 // A failed resolve already answers for the page: the pipe would run the same
-// extraction, so it does not start.
+// extraction, so it does not start. A 403 in a warning does not make the fatal
+// error retryable.
 func TestFailedResolveReportsYTDLPsAnswer(t *testing.T) {
-	const reason = "ERROR: [youtube] a: This video is unavailable"
-	for _, entry := range ytdlResolveEntries {
-		t.Run(entry.name, func(t *testing.T) {
-			resolveLog, ffmpegLog := installYTDLSeekFixtures(t, "", false)
-			t.Setenv("RESOLVE_ERROR", reason)
-			p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
+	const reason = "[youtube] a: This video is unavailable"
+	for _, stderr := range []struct{ name, text string }{
+		{"fatal", "ERROR: " + reason},
+		{"warning 403", "WARNING: [youtube] a: HTTP Error 403: Forbidden\nERROR: " + reason},
+	} {
+		for _, entry := range ytdlResolveEntries {
+			t.Run(stderr.name+"/"+entry.name, func(t *testing.T) {
+				resolveLog, ffmpegLog := installYTDLSeekFixtures(t, "", false)
+				t.Setenv("RESOLVE_ERROR", stderr.text)
+				p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
 
-			tp, err := entry.build(p)
-			if err == nil {
-				tp.close()
-				t.Fatal("build succeeded, want yt-dlp's error")
-			}
-			if !strings.Contains(err.Error(), reason) {
-				t.Fatalf("build error = %v, want %q", err, reason)
-			}
-			if got := fixtureLineCount(t, resolveLog); got != 1 {
-				t.Fatalf("yt-dlp resolves = %d, want 1", got)
-			}
-			if got := fixtureLineCount(t, ffmpegLog); got != 0 {
-				t.Fatal("ffmpeg ran after the failed resolve, want no pipe")
-			}
-		})
+				tp, err := entry.build(p)
+				if err == nil {
+					tp.close()
+					t.Fatal("build succeeded, want yt-dlp's error")
+				}
+				if want := "yt-dlp: " + reason; err.Error() != want {
+					t.Fatalf("build error = %v, want %q", err, want)
+				}
+				if got := fixtureLineCount(t, resolveLog); got != 1 {
+					t.Fatalf("yt-dlp resolves = %d, want 1", got)
+				}
+				if got := fixtureLineCount(t, ffmpegLog); got != 0 {
+					t.Fatal("ffmpeg ran after the failed resolve, want no pipe")
+				}
+			})
+		}
 	}
 }
 
 // A 403 goes on to the pipe, which retries it. The pipeline stays free to
 // resolve again on a later seek.
 func TestResolve403GoesToThePipe(t *testing.T) {
-	for _, entry := range ytdlResolveEntries {
-		t.Run(entry.name, func(t *testing.T) {
-			resolveLog, ffmpegLog := installYTDLSeekFixtures(t, "", false)
-			t.Setenv("RESOLVE_ERROR", "ERROR: [youtube] a: HTTP Error 403: Forbidden")
-			p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
+	for _, stderr := range []struct{ name, text string }{
+		{"plain", "ERROR: [youtube] a: HTTP Error 403: Forbidden"},
+		// --color always in the user's yt-dlp config.
+		{"colored", "\x1b[0;31mERROR:\x1b[0m [youtube] a: HTTP Error 403: Forbidden"},
+	} {
+		for _, entry := range ytdlResolveEntries {
+			t.Run(stderr.name+"/"+entry.name, func(t *testing.T) {
+				resolveLog, ffmpegLog := installYTDLSeekFixtures(t, "", false)
+				t.Setenv("RESOLVE_ERROR", stderr.text)
+				p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
 
-			tp, err := entry.build(p)
-			if err != nil {
-				t.Fatalf("build error = %v, want the pipe", err)
-			}
-			defer tp.close()
-			if tp.ytdlMedia != nil || tp.ytdlNoDirect {
-				t.Fatalf("pipeline media = %v, noDirect = %v, want a pipe that may resolve again", tp.ytdlMedia, tp.ytdlNoDirect)
-			}
-			if got := fixtureLineCount(t, resolveLog); got != 1 {
-				t.Fatalf("yt-dlp resolves = %d, want 1", got)
-			}
-			if log, _ := os.ReadFile(ffmpegLog); !strings.Contains(string(log), "-i pipe:0") {
-				t.Fatalf("ffmpeg runs:\n%s\nwant the yt-dlp pipe", log)
-			}
-		})
+				tp, err := entry.build(p)
+				if err != nil {
+					t.Fatalf("build error = %v, want the pipe", err)
+				}
+				defer tp.close()
+				if tp.ytdlMedia != nil || tp.ytdlNoDirect {
+					t.Fatalf("pipeline media = %v, noDirect = %v, want a pipe that may resolve again", tp.ytdlMedia, tp.ytdlNoDirect)
+				}
+				if got := fixtureLineCount(t, resolveLog); got != 1 {
+					t.Fatalf("yt-dlp resolves = %d, want 1", got)
+				}
+				if log, _ := os.ReadFile(ffmpegLog); !strings.Contains(string(log), "-i pipe:0") {
+					t.Fatalf("ffmpeg runs:\n%s\nwant the yt-dlp pipe", log)
+				}
+			})
+		}
 	}
 }
 
@@ -528,6 +544,7 @@ func TestResolve403GoesToThePipe(t *testing.T) {
 // with the install hint.
 func TestBuildYTDLSourceReportsAMissingYTDLP(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	t.Setenv(ytdlbin.EnvVar, "")
 	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
 
 	tp, err := p.buildYTDLSource("https://www.youtube.com/watch?v=a", 0, false, nil)
@@ -535,7 +552,7 @@ func TestBuildYTDLSourceReportsAMissingYTDLP(t *testing.T) {
 		tp.close()
 		t.Fatal("buildYTDLSource() succeeded without yt-dlp")
 	}
-	if !strings.Contains(err.Error(), "yt-dlp is required") {
+	if !strings.Contains(err.Error(), "install: "+ytdlp.InstallHint()) {
 		t.Fatalf("buildYTDLSource() error = %v, want the install hint", err)
 	}
 }
