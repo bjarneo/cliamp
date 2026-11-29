@@ -91,10 +91,8 @@ func TestExpandPathEnvAndTilde(t *testing.T) {
 	if got := filepath.Clean(ExpandPath("$CLIAMP_TEST_DIR/sub")); got != filepath.Join(dir, "sub") {
 		t.Fatalf("env expand = %q", got)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("no home dir: %v", err)
-	}
+	home := filepath.Join(dir, "home")
+	t.Setenv("HOME", home)
 	if got := ExpandPath("~/music"); got != filepath.Join(home, "music") {
 		t.Fatalf("tilde expand = %q, want %q", got, filepath.Join(home, "music"))
 	}
@@ -348,10 +346,8 @@ func TestSetDirRecursive(t *testing.T) {
 }
 
 func TestDirIndexByPathMatchesTildeAndAbsolute(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		t.Skip("no home directory")
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	audio := filepath.Join(home, "Music")
 	doc := parsePlaylistDoc([]byte("[[dir]]\npath = \"~/Music\"\n"))
 	if got := dirIndexByPath(doc, "~/Music"); got != 0 {
@@ -1280,5 +1276,71 @@ func TestCreateDirPlaylistLockedAtomicAndPermissions(t *testing.T) {
 		if got := info.Mode().Perm(); got != 0o600 {
 			t.Errorf("playlist file mode = %o, want 600", got)
 		}
+	}
+}
+
+func TestPlaylistDirBOMAndWindowsTilde(t *testing.T) {
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "customhome")
+	plDir := filepath.Join(home, ".config", "cliamp", "playlists")
+	musicDir := filepath.Join(home, "Stuff")
+	if err := os.MkdirAll(plDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(musicDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeAudioFile(t, filepath.Join(musicDir, "song.mp3"))
+
+	t.Setenv("CLIAMP_CONFIG_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("APPDATA", filepath.Join(tmp, "appdata"))
+	t.Setenv("USERPROFILE", filepath.Join(tmp, "userprofile"))
+	t.Setenv("HOME", home)
+
+	tests := []struct {
+		name        string
+		windowsOnly bool
+		toml        []byte
+	}{
+		{
+			name: "utf8 BOM before dir header",
+			toml: append([]byte{0xEF, 0xBB, 0xBF}, []byte("[[dir]]\r\npath = "+quote(musicDir)+"\r\nrecursive = true\r\n")...),
+		},
+		{
+			name: "tilde slash honors HOME",
+			toml: []byte("[[dir]]\npath = \"~/Stuff\"\nrecursive = true\n"),
+		},
+		{
+			name:        "tilde backslash honors HOME on windows",
+			windowsOnly: true,
+			toml:        []byte("[[dir]]\npath = '~\\Stuff'\nrecursive = true\n"),
+		},
+	}
+
+	prov := New(nil, nil)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.windowsOnly && runtime.GOOS != "windows" {
+				t.Skip("Windows-specific backslash home expansion")
+			}
+			if err := os.WriteFile(filepath.Join(plDir, "music.toml"), tt.toml, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			lists, err := prov.Playlists()
+			if err != nil {
+				t.Fatalf("Playlists: %v", err)
+			}
+			if len(lists) != 1 || lists[0].Name != "music" || lists[0].TrackCount != 1 || lists[0].DirSourceCount != 1 {
+				t.Fatalf("Playlists = %+v, want 1 playlist with TrackCount=1 DirSourceCount=1", lists)
+			}
+			tracks, err := prov.Tracks("music")
+			if err != nil {
+				t.Fatalf("Tracks: %v", err)
+			}
+			if len(tracks) != 1 || tracks[0].Path != filepath.Join(musicDir, "song.mp3") {
+				t.Fatalf("Tracks = %+v, want song.mp3", tracks)
+			}
+		})
 	}
 }

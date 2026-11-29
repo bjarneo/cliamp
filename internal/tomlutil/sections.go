@@ -30,7 +30,7 @@ func ParseNamedSections(data []byte, sections []string, emit func(section string
 		}
 	}
 	var lines lineScanner
-	for rawLine := range strings.SplitSeq(string(data), "\n") {
+	for rawLine := range strings.SplitSeq(trimUTF8BOM(data), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if !lines.next(line) || line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -70,7 +70,7 @@ func UnknownHeaders(data []byte, sections ...string) []string {
 	}
 	var unknown []string
 	var lines lineScanner
-	for rawLine := range strings.SplitSeq(string(data), "\n") {
+	for rawLine := range strings.SplitSeq(trimUTF8BOM(data), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if !lines.next(line) || !strings.HasPrefix(line, "[") {
 			continue
@@ -80,6 +80,12 @@ func UnknownHeaders(data []byte, sections ...string) []string {
 		}
 	}
 	return unknown
+}
+
+// trimUTF8BOM strips a leading UTF-8 byte order mark so files saved by editors
+// or shells that emit a BOM (common on Windows) still parse their first header.
+func trimUTF8BOM(data []byte) string {
+	return strings.TrimPrefix(string(data), "\uFEFF")
 }
 
 // tableHeader returns a header line such as [[station]] # note without its

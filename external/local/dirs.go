@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -19,12 +20,25 @@ func ExpandPath(p string) string {
 		return p
 	}
 	expanded := os.ExpandEnv(p)
-	if expanded == "~" || strings.HasPrefix(expanded, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, strings.TrimPrefix(expanded, "~"))
+	isTildeRel := strings.HasPrefix(expanded, "~/") || (runtime.GOOS == "windows" && strings.HasPrefix(expanded, `~\`))
+	if expanded == "~" || isTildeRel {
+		if home, err := userHomeDir(); err == nil {
+			if expanded == "~" {
+				return home
+			}
+			return filepath.Join(home, expanded[2:])
 		}
 	}
 	return expanded
+}
+
+func userHomeDir() (string, error) {
+	// Honor HOME first, matching appdir.Dir() and appdir.DataDir(); on Windows
+	// os.UserHomeDir() reads USERPROFILE and ignores an explicit HOME override.
+	if home, ok := os.LookupEnv("HOME"); ok && home != "" {
+		return home, nil
+	}
+	return os.UserHomeDir()
 }
 
 // scanDir lists the audio files of a [[dir]] source and readTags reads their

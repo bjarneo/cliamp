@@ -339,3 +339,43 @@ func TestParseNamedSectionsMultilineFourAndFiveQuoteEndings(t *testing.T) {
 		})
 	}
 }
+
+func TestParseNamedSectionsUTF8BOM(t *testing.T) {
+	bom := []byte{0xEF, 0xBB, 0xBF}
+	tests := []struct {
+		name        string
+		data        []byte
+		wantFields  []map[string]string
+		wantUnknown []string
+	}{
+		{
+			name:        "recognized dir header after BOM",
+			data:        append(append([]byte(nil), bom...), "[[dir]]\r\npath = \"C:\\\\Stuff\\\\\"\r\nrecursive = true\r\n"...),
+			wantFields:  []map[string]string{{"path": `C:\Stuff\`, "recursive": "true"}},
+			wantUnknown: nil,
+		},
+		{
+			name:        "unknown dirs header after BOM",
+			data:        append(append([]byte(nil), bom...), "[[dirs]]\r\npath = \"C:\\\\Stuff\\\\\"\r\n"...),
+			wantFields:  nil,
+			wantUnknown: []string{"[[dirs]]"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []map[string]string
+			ParseNamedSections(tt.data, []string{"track", "dir"}, func(section string, f map[string]string) {
+				if section != "dir" {
+					t.Fatalf("section = %q, want dir", section)
+				}
+				got = append(got, f)
+			})
+			if !reflect.DeepEqual(got, tt.wantFields) {
+				t.Fatalf("ParseNamedSections = %#v, want %#v", got, tt.wantFields)
+			}
+			if unknown := UnknownHeaders(tt.data, "track", "dir"); !reflect.DeepEqual(unknown, tt.wantUnknown) {
+				t.Fatalf("UnknownHeaders = %#v, want %#v", unknown, tt.wantUnknown)
+			}
+		})
+	}
+}
