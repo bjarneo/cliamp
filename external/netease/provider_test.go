@@ -619,10 +619,6 @@ func TestLiveCheckLoginWithBrowser(t *testing.T) {
 		t.Fatal("CheckLogin() returned empty user id")
 	}
 }
-func osWriteFile(path, data string) error {
-	return os.WriteFile(path, []byte(data), 0o644)
-}
-
 func TestAPIGetCapsResponseBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"code":200,"profile":{"nickname":"` + strings.Repeat("a", maxResponseBody) + `"}}`))
