@@ -1341,3 +1341,18 @@ func TestLoadRawSectionPreservesEnvRefs(t *testing.T) {
 		t.Fatalf("absent = %v, err = %v", absent, err)
 	}
 }
+
+// TestOverridesNoWelcome checks that NoWelcome clears welcome_track and that
+// no other override touches it.
+func TestOverridesNoWelcome(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.WelcomeTrack = "welcome.mp3"
+	Overrides{}.Apply(&cfg)
+	if cfg.WelcomeTrack != "welcome.mp3" {
+		t.Fatalf("empty overrides changed WelcomeTrack to %q", cfg.WelcomeTrack)
+	}
+	Overrides{NoWelcome: true}.Apply(&cfg)
+	if cfg.WelcomeTrack != "" {
+		t.Fatalf("NoWelcome left WelcomeTrack = %q", cfg.WelcomeTrack)
+	}
+}

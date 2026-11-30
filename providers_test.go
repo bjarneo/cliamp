@@ -270,7 +270,8 @@ func (fakeRadio) Playlists() ([]playlist.PlaylistInfo, error) { return nil, nil 
 func (fakeRadio) Tracks(string) ([]playlist.Track, error)     { return nil, nil }
 
 // serverResumeSaver saves the play context only for a track that the server
-// owns. A track from another server or a local file leaves no resume state.
+// owns. A track from another server, a local file or the welcome track leaves
+// no resume state.
 func TestServerResumeSaver(t *testing.T) {
 	server := emby.NewFromConfig(config.EmbyConfig{
 		URL: "https://emby.example.com", Token: "token", UserID: "user-1",
@@ -281,9 +282,10 @@ func TestServerResumeSaver(t *testing.T) {
 		{Path: owned, Title: "Two"},
 	}
 	for _, tt := range []struct {
-		name string
-		path string
-		want resume.State
+		name    string
+		path    string
+		welcome string
+		want    resume.State
 	}{
 		{
 			name: "owned stream",
@@ -292,10 +294,14 @@ func TestServerResumeSaver(t *testing.T) {
 		},
 		{name: "other server", path: "https://jf.example.com/Items/two/Download?api_key=token"},
 		{name: "local file", path: "/music/two.mp3"},
+		{name: "welcome track", path: owned, welcome: owned, want: resume.State{Path: "/music/saved.mp3", PositionSec: 30}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
-			serverResumeSaver(server.Provider)(playlist.Track{Path: tt.path, Title: "Two"}, 42, context, 1)
+			if tt.welcome != "" {
+				resume.Save("/music/saved.mp3", 30, "")
+			}
+			serverResumeSaver(server.Provider, tt.welcome)(playlist.Track{Path: tt.path, Title: "Two"}, 42, context, 1)
 			if got := resume.Load(); !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("saved state = %+v, want %+v", got, tt.want)
 			}

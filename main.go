@@ -138,6 +138,10 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if err != nil {
 		return err
 	}
+	welcomePath := ""
+	if welcome {
+		welcomePath = resolved.Tracks[0].Path
+	}
 
 	defaultProvider := cfg.Provider
 	if defaultProvider == "" {
@@ -214,7 +218,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	}
 	m.SetRadioFavorites(providers.radioFavorites)
 	if resumeServer != nil {
-		m.SetResumeSaver(serverResumeSaver(resumeServer))
+		m.SetResumeSaver(serverResumeSaver(resumeServer, welcomePath))
 	}
 	if restoredContext {
 		m.SetInitialTrack(restoredIndex)
@@ -289,7 +293,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if err != nil {
 		return err
 	}
-	saveOnExit(finalModel, headless, resumeServer)
+	saveOnExit(finalModel, headless, resumeServer, welcomePath)
 	if fm, ok := finalModel.(model.Model); ok {
 		fm.WaitReports(reportsExitWait)
 	}
@@ -450,7 +454,7 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *luaplugin.Manager
 // saveOnExit keeps the theme and the resume position of the final Model.
 // When a Jellyfin or Emby server is the default provider, it also keeps the
 // list that the track played from.
-func saveOnExit(final tea.Model, headless bool, resumeServer *embyapi.Provider) {
+func saveOnExit(final tea.Model, headless bool, resumeServer *embyapi.Provider, welcomePath string) {
 	fm, ok := final.(model.Model)
 	if !ok {
 		return
@@ -465,15 +469,16 @@ func saveOnExit(final tea.Model, headless bool, resumeServer *embyapi.Provider) 
 	}
 
 	path, secs, playlistName := fm.ResumeState()
-	saveExitResume(path, secs, playlistName, fm.ResumeContext, resumeServer)
+	saveExitResume(path, secs, playlistName, fm.ResumeContext, resumeServer, welcomePath)
 }
 
 // saveExitResume saves the track and the position of the exit. When
 // resumeServer is set and path is a Jellyfin or Emby stream, it also saves
 // the list that resumeContext returns. A track with no position saves
 // nothing.
-func saveExitResume(path string, secs int, playlistName string, resumeContext func() ([]playlist.Track, int), resumeServer *embyapi.Provider) {
-	if path == "" || secs <= 0 {
+func saveExitResume(path string, secs int, playlistName string, resumeContext func() ([]playlist.Track, int), resumeServer *embyapi.Provider, welcomePath string) {
+	// Quitting during the welcome track keeps the session saved before it.
+	if path == "" || secs <= 0 || path == welcomePath {
 		return
 	}
 	if resumeServer != nil && embyapi.IsStreamURL(path) {

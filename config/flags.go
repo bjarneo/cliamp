@@ -25,6 +25,7 @@ type Overrides struct {
 	LogLevel        *string
 	LowPower        *bool
 	ExpandPlaylist  *bool
+	NoWelcome       bool // a cold-start cliamp:// link brings its own track
 }
 
 // Apply merges non-nil overrides into cfg and clamps the result.
@@ -102,6 +103,9 @@ func (o Overrides) Apply(cfg *Config) {
 	}
 	if o.ExpandPlaylist != nil {
 		cfg.YouTubeMusic.ExpandPlaylist = o.ExpandPlaylist
+	}
+	if o.NoWelcome {
+		cfg.WelcomeTrack = ""
 	}
 	cfg.clamp()
 	// An explicit CLI --visualizer overrides low_power from config.toml unless
