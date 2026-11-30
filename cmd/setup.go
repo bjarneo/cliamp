@@ -517,10 +517,10 @@ func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case stageDisableConfirm:
 		return m.disableConfirmKey(msg)
 	case stageValidating:
+		if m.plexRunning() {
+			return m.plexRunningKey(msg)
+		}
 		if msg.Code == tea.KeyEscape {
-			if m.plexRunning() {
-				return m.cancelPlex()
-			}
 			m.validateGen++
 			if len(m.visible) > 0 {
 				m.stage = stageForm

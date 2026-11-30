@@ -1586,6 +1586,12 @@ func (m *setupModel) viewResult() string {
 
 	if m.saveFailed != nil {
 		lines = append(lines, s.err.Render("✗ Failed to write config"), "")
+		// The note says what the user must do, so it comes before the
+		// error text: a short terminal cuts the end of the card.
+		if m.resultNote != "" {
+			lines = append(lines, wrapPlain(s.text, m.resultNote, innerW)...)
+			lines = append(lines, "")
+		}
 		lines = append(lines, wrapPlain(s.text, m.saveFailed.Error(), innerW)...)
 		lines = append(lines, "")
 		lines = append(lines, wrapPlain(s.dim, "Press Enter or Esc to return to the menu, or q to quit.", innerW)...)
@@ -1620,11 +1626,14 @@ func (m *setupModel) viewResult() string {
 	} else {
 		lines = append(lines, s.ok.Render(ansi.Truncate("✓ "+m.resultText, innerW, "…")))
 	}
-	lines = append(lines, s.dim.Render(ansi.Truncate(shortenHome(m.cfgPath), innerW, "…")))
+	// The note comes before the config path: a short terminal cuts the
+	// end of the card.
 	if m.resultNote != "" {
 		lines = append(lines, "")
 		lines = append(lines, wrapPlain(s.text, m.resultNote, innerW)...)
+		lines = append(lines, "")
 	}
+	lines = append(lines, s.dim.Render(ansi.Truncate(shortenHome(m.cfgPath), innerW, "…")))
 
 	if m.resultDefaultSet {
 		lines = append(lines, "", s.accentBold.Render("★ Set as default startup provider."))
@@ -1730,6 +1739,8 @@ func (m *setupModel) viewFooter(width int) string {
 		items = []string{pill("Esc", "cancel"), pill("Ctrl+C", "quit")}
 		if m.plex.busy {
 			items = []string{pill("Ctrl+C", "quit when done")}
+		} else if m.plex.authURL != "" {
+			items = []string{pill("c", "copy address"), pill("Esc", "cancel"), pill("Ctrl+C", "quit")}
 		}
 	case stagePlexServer:
 		items = []string{pill("↑/↓", "choose"), pill("Enter", "select"), pill("Esc", "cancel")}

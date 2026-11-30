@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -55,6 +56,8 @@ type plexPendingSignIn struct {
 type plexState struct {
 	authURL    string
 	authStatus string
+	// authCopied is set after c sent authURL to the clipboard.
+	authCopied bool
 
 	// gen identifies the running browser sign-in. Esc raises it, so the
 	// messages of a cancelled sign-in are dropped.
@@ -191,7 +194,7 @@ func openBrowserCmd(rawURL string) tea.Cmd {
 // resetPlex clears the Plex state when a provider opens.
 func (m *setupModel) resetPlex() {
 	m.stopPlexWait()
-	m.plex.authURL, m.plex.authStatus = "", ""
+	m.plex.authURL, m.plex.authStatus, m.plex.authCopied = "", "", false
 	m.plex.servers, m.plex.serverCursor = nil, 0
 	// A Ctrl+C that ended in a warning must not quit a later run.
 	m.plex.quitRequested = false
@@ -239,6 +242,24 @@ func (m *setupModel) submitPlex() (model tea.Model, cmd tea.Cmd, done bool) {
 		m.plex.authStatus = "Starting Plex sign-in…"
 		return m, tea.Batch(spinTickCmd(), beginPlexAuthCmd(ctx, m.plex.gen, clientID)), true
 
+	case "libraries":
+		// Only the library filter changes. The saved login stays as it
+		// is in the file, also a token that is a $NAME reference.
+		var body []config.KeyValue
+		if libraries := setupStringList(m.values["libraries"]); libraries != "" {
+			body = append(body, rawKV("libraries", libraries))
+		}
+		m.stage = stageResult
+		if err := config.SaveSection("plex", body, []string{"libraries"}); err != nil {
+			m.saveFailed = err
+			return m, nil, true
+		}
+		m.reloadSnapshot()
+		m.prefilled = maps.Clone(m.values)
+		m.resultText = "Saved the music libraries in [plex]."
+		m.resultNote = "Restart cliamp if it is running; it reads the libraries at start."
+		return m, nil, true
+
 	case "manual":
 		// A manual setup keeps the saved client_id, so a later browser
 		// sign-in is the same Plex device.
@@ -253,6 +274,21 @@ func (m *setupModel) submitPlex() (model tea.Model, cmd tea.Cmd, done bool) {
 // sign-out or revoke and not the generic probe.
 func (m *setupModel) plexRunning() bool {
 	return m.plex.busy || m.plex.pending != nil || m.plex.cancel != nil
+}
+
+// plexRunningKey handles the keys of the validating stage while a Plex step
+// runs: Esc cancels, and c copies the sign-in address while it is shown.
+func (m *setupModel) plexRunningKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case msg.Code == tea.KeyEscape:
+		return m.cancelPlex()
+	case msg.String() == "c" && m.plex.authURL != "":
+		// The terminal gives no answer, so the screen only says that
+		// the address was sent.
+		m.plex.authCopied = true
+		return m, tea.SetClipboard(m.plex.authURL)
+	}
+	return m, nil
 }
 
 // cancelPlex handles Esc while a Plex step runs. A sign-out or revoke runs
@@ -302,6 +338,7 @@ func (m *setupModel) plexUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.onPlexAuthError(msg.err)
 		}
 		m.plex.authURL = msg.session.URL()
+		m.plex.authCopied = false
 		m.plex.authStatus = "Waiting for Plex browser sign-in…"
 		return m, tea.Batch(openBrowserCmd(m.plex.authURL), waitPlexAuthCmd(msg.ctx, msg.gen, msg.api, msg.session, msg.clientID))
 
@@ -423,7 +460,20 @@ func (m *setupModel) finishPlexSignOut(msg plexSignOutDoneMsg) (tea.Model, tea.C
 	m.plex.busy = false
 	m.stage = stageResult
 	if err := config.SaveSection("plex", nil, removed); err != nil {
+		// The token is still in the file. Say what Plex did with it, so
+		// the user knows whether the saved token still works.
+		const byHand = "Remove token from [plex] by hand."
 		m.saveFailed = err
+		switch {
+		case !msg.account:
+			m.resultNote = byHand
+		case msg.err == nil:
+			m.resultNote = "Plex revoked the token.\n" + byHand
+		default:
+			m.resultNote = plexRemoveDeviceHint + "\n" +
+				plexRevokeWarning(msg.err, "The token is still in [plex]") + ".\n" +
+				msg.err.Error() + "\n" + byHand
+		}
 		return m, nil
 	}
 	m.reloadSnapshot()
@@ -444,11 +494,14 @@ func (m *setupModel) finishPlexSignOut(msg plexSignOutDoneMsg) (tea.Model, tea.C
 	default:
 		m.resultWarning = true
 		m.warnText = plexRevokeWarning(msg.err, "Removed the token from [plex]")
-		m.resultNote = msg.err.Error() + "\n" + plexRemoveDeviceHint + "\n" + restart
+		m.resultNote = plexRemoveDeviceHint + "\n" + msg.err.Error() + "\n" + restart
 	}
 	return m, nil
 }
 
+// plexRemoveDeviceHint tells the user what to do about a token that may
+// still work. It is the first line of a result note: a short terminal cuts
+// the end of the result card.
 const plexRemoveDeviceHint = "Check Authorized Devices in your Plex account and remove this device if it is listed."
 
 // plexRevokeWarning names what is known after a failed revoke: plex.tv
@@ -500,10 +553,11 @@ func (m *setupModel) finishPlexDiscard(msg plexDiscardDoneMsg) (tea.Model, tea.C
 		m.resultErr = nil
 		m.resultWarning = true
 		m.warnText = plexRevokeWarning(msg.err, what)
-		m.resultNote = msg.err.Error() + "\n" + plexRemoveDeviceHint
+		m.resultNote = plexRemoveDeviceHint
 		if msg.cause != nil {
-			m.resultNote = msg.cause.Error() + "\n" + m.resultNote
+			m.resultNote += "\n" + msg.cause.Error()
 		}
+		m.resultNote += "\n" + msg.err.Error()
 	}
 	return m, nil
 }
@@ -522,9 +576,23 @@ func (m *setupModel) viewPlexRunning() string {
 	}
 	lines := []string{s.accentBold.Render(frames[m.spinFrame%len(frames)]) + " " + s.text.Render(status)}
 	if m.plex.authURL != "" {
-		// The address stays unstyled and unwrapped by words, so a
-		// terminal can still open it.
-		lines = append(lines, "", s.dim.Render("If the browser did not open, visit:"), m.plex.authURL)
+		// The address is longer than the card, and a wrapped address
+		// opens only up to the line break. So each line is a hyperlink
+		// to the whole address, and c copies it.
+		link := func(text string) string {
+			return ansi.SetHyperlink(m.plex.authURL) + text + ansi.ResetHyperlink()
+		}
+		linkW := max(1, m.cardWidth()-6)
+		lines = append(lines, "",
+			s.dim.Render("If the browser did not open:"),
+			link(s.accentBold.Render(truncateWidth("Open the Plex sign-in page", linkW))),
+			link(s.dim.Render(truncateWidth(m.plex.authURL, linkW))),
+			"")
+		if m.plex.authCopied {
+			lines = append(lines, wrapPlain(s.ok, "Sent the address to the clipboard.", innerW)...)
+		} else {
+			lines = append(lines, wrapPlain(s.dim, "Press c to copy the address.", innerW)...)
+		}
 	}
 	lines = append(lines, "")
 	if m.plex.busy {

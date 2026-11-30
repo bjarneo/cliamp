@@ -300,12 +300,14 @@ func providers() []providerSpec {
 			},
 			picker: &pickerSpec{
 				key:   keyPlexAuth,
-				label: "Authentication",
+				label: "Choose an action",
 				options: []pickerOption{
-					// A saved token offers only sign-out; changing the server
-					// or the login type is a sign-out and a new sign-in.
+					// A saved token offers the library filter and sign-out;
+					// changing the server or the login type is a sign-out
+					// and a new sign-in.
 					{value: "account", label: "Sign in with Plex in a browser (recommended)", show: plexSignedOut},
 					{value: "manual", label: "Enter a server URL and X-Plex-Token", show: plexSignedOut},
+					{value: "libraries", label: "Change music libraries", show: plexSignedIn},
 					{value: "signout", label: "Sign out and remove saved credentials", show: plexSignedIn},
 				},
 			},

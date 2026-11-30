@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/plex"
@@ -1237,7 +1238,7 @@ func TestPlexPickerOffersSignInOrSignOut(t *testing.T) {
 			}
 			want := "account,manual"
 			if tt.want {
-				want = "signout"
+				want = "libraries,signout"
 			}
 			if strings.Join(got, ",") != want {
 				t.Fatalf("picker options = %v, want %s", got, want)
@@ -1316,6 +1317,181 @@ func TestPlexSignOutRemovesCredentials(t *testing.T) {
 			}
 			if view := m.viewResult(); !strings.Contains(view, "Restart cliamp") {
 				t.Fatalf("result does not mention the restart:\n%s", view)
+			}
+		})
+	}
+}
+
+// With a saved login, setup changes the library filter and leaves every
+// other key of [plex] as it is in the file. Sign-out still works after it.
+func TestPlexChangeLibrariesKeepsLogin(t *testing.T) {
+	const account = "[plex]\nurl = \"https://home.plex.direct:32400\"\ntoken = \"account-token\"\nclient_id = \"client-1\"\nserver_id = \"server-1\"\n"
+	for _, tt := range []struct {
+		name   string
+		config string
+		typed  string
+		want   string
+	}{
+		{name: "browser sign-in, new filter", config: account + "libraries = [\"Music\"]\n", typed: "Jazz, Live",
+			want: account + "libraries = [\"Jazz\", \"Live\"]\n"},
+		{name: "browser sign-in, first filter", config: account, typed: "Music",
+			want: account + "libraries = [\"Music\"]\n"},
+		{name: "browser sign-in, filter removed", config: account + "libraries = [\"Music\"]\n", typed: "",
+			want: account},
+		{name: "manual token as a reference", config: "[plex]\nurl = \"http://192.168.1.10:32400\"\ntoken = \"$PLEX_TOKEN\"\nlibraries = [\"Music\"]\n", typed: "Jazz",
+			want: "[plex]\nurl = \"http://192.168.1.10:32400\"\ntoken = \"$PLEX_TOKEN\"\nlibraries = [\"Jazz\"]\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			t.Setenv("PLEX_TOKEN", "web-token")
+			path := filepath.Join(dir, "config.toml")
+			if err := os.WriteFile(path, []byte(tt.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			revoked := ""
+			orig := plexSignOut
+			plexSignOut = func(_ context.Context, token, clientID string) error {
+				revoked = token + "/" + clientID
+				return nil
+			}
+			t.Cleanup(func() { plexSignOut = orig })
+
+			m := newSetupModel()
+			m.startProvider(plexSetupIndex(t, m))
+			if got := m.pickerOpts[m.pickerCursor].value; got != "libraries" {
+				t.Fatalf("picker starts on %q, want libraries", got)
+			}
+			m.handleKey(keyPress(tea.KeyEnter, ""))
+			if m.stage != stageForm || len(m.visible) != 1 || m.provs[m.pidx].fields[m.visible[0]].key != "libraries" {
+				t.Fatalf("stage = %v, visible = %v; want a form with the libraries field only", m.stage, m.visible)
+			}
+			m.values["libraries"] = tt.typed
+			if _, cmd := m.submitForm(); cmd != nil || m.stage != stageResult || m.saveFailed != nil {
+				t.Fatalf("stage = %v, cmd = %v, saveFailed = %v; want a saved result without a network call", m.stage, cmd != nil, m.saveFailed)
+			}
+			if data, _ := os.ReadFile(path); string(data) != tt.want {
+				t.Fatalf("config = %q, want %q", data, tt.want)
+			}
+			if revoked != "" {
+				t.Fatalf("changing libraries revoked %q", revoked)
+			}
+			if view := m.viewResult(); !strings.Contains(view, "Saved the music libraries") || !strings.Contains(view, "Restart cliamp") {
+				t.Fatalf("result view:\n%s", view)
+			}
+
+			// Back in the menu, the provider offers sign-out, and it
+			// removes the login and the new filter.
+			m.handleKey(keyPress(tea.KeyEnter, ""))
+			if m.stage != stageMenu {
+				t.Fatalf("stage = %v, want the menu", m.stage)
+			}
+			m.startProvider(plexSetupIndex(t, m))
+			m.pickerCursor = slices.IndexFunc(m.pickerOpts, func(o pickerOption) bool { return o.value == "signout" })
+			_, cmd := m.handleKey(keyPress(tea.KeyEnter, ""))
+			if m.stage != stageValidating || cmd == nil {
+				t.Fatalf("stage = %v, want the sign-out to run", m.stage)
+			}
+			for _, c := range cmd().(tea.BatchMsg) {
+				if msg, ok := c().(plexSignOutDoneMsg); ok {
+					m.Update(msg)
+				}
+			}
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Plex.Token != "" || len(cfg.Plex.Libraries) != 0 || m.stage != stageResult || m.saveFailed != nil {
+				t.Fatalf("after sign-out: config %+v, stage %v, saveFailed %v", cfg.Plex, m.stage, m.saveFailed)
+			}
+			if strings.Contains(tt.config, "server_id") && revoked != "account-token/client-1" {
+				t.Fatalf("revoked %q, want the saved token and client", revoked)
+			}
+		})
+	}
+}
+
+// Going from the libraries form back to the picker and signing out there
+// runs the sign-out, not a save of the form.
+func TestPlexSignOutAfterOpeningLibraries(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(path, []byte("[plex]\nurl = \"http://192.168.1.10:32400\"\ntoken = \"web-token\"\nlibraries = [\"Music\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := newSetupModel()
+	m.startProvider(plexSetupIndex(t, m))
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	m.handleKey(keyPress(tea.KeyEscape, ""))
+	if m.stage != stagePicker {
+		t.Fatalf("stage = %v, want the picker after Esc on an unchanged form", m.stage)
+	}
+	m.handleKey(keyPress(tea.KeyDown, ""))
+	_, cmd := m.handleKey(keyPress(tea.KeyEnter, ""))
+	if m.stage != stageValidating || !m.plex.busy || cmd == nil {
+		t.Fatalf("stage = %v, busy = %v; want the sign-out to run", m.stage, m.plex.busy)
+	}
+	for _, c := range cmd().(tea.BatchMsg) {
+		if msg, ok := c().(plexSignOutDoneMsg); ok {
+			m.Update(msg)
+		}
+	}
+	if data, _ := os.ReadFile(path); string(data) != "[plex]\nurl = \"http://192.168.1.10:32400\"\n" {
+		t.Fatalf("config after sign-out = %q", data)
+	}
+	if !strings.Contains(m.resultText, "Removed the token") {
+		t.Fatalf("result = %q, want the sign-out result", m.resultText)
+	}
+}
+
+// When sign-out cannot write the config, the token stays in the file. The
+// result then says what Plex did with the token, and a quit request does
+// not close it.
+func TestPlexSignOutReportsRevokeWhenSaveFails(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		msg     plexSignOutDoneMsg
+		want    []string
+		wantNot string
+	}{
+		{name: "revoked", msg: plexSignOutDoneMsg{account: true},
+			want: []string{"Plex revoked the token.", "by hand"}, wantNot: "Authorized Devices"},
+		{name: "still accepted", msg: plexSignOutDoneMsg{account: true, err: plex.ErrTokenStillAccepted},
+			want: []string{"Plex did not revoke the token", "Authorized Devices", "by hand"}},
+		{name: "unconfirmed", msg: plexSignOutDoneMsg{account: true, err: errors.New("offline")},
+			want: []string{"could not confirm", "offline", "Authorized Devices", "by hand"}},
+		{name: "manual token", msg: plexSignOutDoneMsg{},
+			want: []string{"by hand"}, wantNot: "revoke"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newSetupModel()
+			m.w, m.h = 100, 40
+			m.pidx = plexSetupIndex(t, m)
+			m.plex.busy = true
+			m.plex.quitRequested = true
+			notDir := filepath.Join(t.TempDir(), "file")
+			if err := os.WriteFile(notDir, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CLIAMP_CONFIG_DIR", notDir)
+
+			_, cmd := m.finishPlexSignOut(tt.msg)
+			if cmd != nil || m.saveFailed == nil || m.stage != stageResult {
+				t.Fatalf("cmd = %v, saveFailed = %v, stage = %v; want the failed write on screen", cmd != nil, m.saveFailed, m.stage)
+			}
+			view := ansi.Strip(m.viewResult())
+			flat := strings.Join(strings.Fields(strings.NewReplacer("│", " ").Replace(view)), " ")
+			if !strings.Contains(flat, "Failed to write config") {
+				t.Fatalf("view does not report the write:\n%s", view)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(flat, want) {
+					t.Fatalf("view does not say %q:\n%s", want, view)
+				}
+			}
+			if tt.wantNot != "" && strings.Contains(flat, tt.wantNot) {
+				t.Fatalf("view says %q:\n%s", tt.wantNot, view)
 			}
 		})
 	}
@@ -1560,6 +1736,98 @@ func TestPlexEscCancelsBrowserWait(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "config.toml")); err == nil && strings.Contains(string(data), "late-token") {
 		t.Fatalf("config holds the cancelled token:\n%s", data)
+	}
+}
+
+// The sign-in address is longer than the card. It must not wrap, since a
+// terminal opens a wrapped address only up to the line break: the screen
+// links to the whole address, and c copies it.
+func TestPlexSignInAddressStaysUsable(t *testing.T) {
+	const address = "https://app.plex.tv/auth#?clientID=0123456789abcdef0123456789abcdef&code=abcdefghijklmnopqrstuvwxyz&context%5Bdevice%5D%5Bproduct%5D=cliamp"
+	for _, width := range []int{120, 80, 40} {
+		m := newSetupModel()
+		m.w, m.h = width, 30
+		m.pidx = plexSetupIndex(t, m)
+		m.values = map[string]string{keyPlexAuth: "account"}
+		m.stage = stageValidating
+		_, cancel := context.WithCancel(context.Background())
+		m.plex.cancel = cancel
+		m.plex.authURL = address
+		m.plex.authStatus = "Waiting for Plex browser sign-in…"
+
+		view := m.View().Content
+		if n := strings.Count(view, ansi.SetHyperlink(address)); n != 2 {
+			t.Fatalf("width %d: %d links to the whole address, want 2:\n%q", width, n, view)
+		}
+		plain := ansi.Strip(view)
+		if strings.Contains(plain, address) {
+			t.Fatalf("width %d: the address is shown in full, so it wraps:\n%s", width, plain)
+		}
+		for _, line := range strings.Split(plain, "\n") {
+			if w := ansi.StringWidth(line); w > width {
+				t.Fatalf("width %d: a line is %d cells wide:\n%s", width, w, plain)
+			}
+		}
+		if rows := strings.Count(plain, "https://app.plex.tv"); rows != 1 {
+			t.Fatalf("width %d: the address takes %d rows, want 1:\n%s", width, rows, plain)
+		}
+
+		_, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
+		if cmd == nil {
+			t.Fatalf("width %d: c does not copy the address", width)
+		}
+		if got := fmt.Sprint(cmd()); !strings.Contains(got, address) {
+			t.Fatalf("width %d: c copies %q, want the whole address", width, got)
+		}
+		if view := ansi.Strip(m.View().Content); !strings.Contains(view, "Sent the address") {
+			t.Fatalf("width %d: the view does not confirm the copy:\n%s", width, view)
+		}
+		m.stopPlexWait()
+	}
+}
+
+// A short terminal cuts the end of the result card. The Authorized Devices
+// hint is the one line that says what to do about a token that may still
+// work, so it stays visible.
+func TestPlexDeviceHintFitsShortTerminal(t *testing.T) {
+	notDir := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name   string
+		dir    string
+		finish func(m *setupModel)
+	}{
+		{name: "sign-out", dir: t.TempDir(), finish: func(m *setupModel) {
+			m.finishPlexSignOut(plexSignOutDoneMsg{account: true, err: errors.New("offline")})
+		}},
+		{name: "sign-out, config not written", dir: notDir, finish: func(m *setupModel) {
+			m.finishPlexSignOut(plexSignOutDoneMsg{account: true, err: errors.New("offline")})
+		}},
+		{name: "cancelled sign-in", dir: t.TempDir(), finish: func(m *setupModel) {
+			m.finishPlexDiscard(plexDiscardDoneMsg{err: errors.New("offline")})
+		}},
+		{name: "sign-in not saved", dir: t.TempDir(), finish: func(m *setupModel) {
+			m.finishPlexDiscard(plexDiscardDoneMsg{cause: errors.New("write config: disk full"), err: errors.New("offline")})
+		}},
+	} {
+		for _, width := range []int{100, 80} {
+			t.Run(fmt.Sprintf("%s, %d columns", tt.name, width), func(t *testing.T) {
+				t.Setenv("CLIAMP_CONFIG_DIR", tt.dir)
+				m := newSetupModel()
+				m.w, m.h = width, 17
+				m.pidx = plexSetupIndex(t, m)
+				tt.finish(m)
+				view := ansi.Strip(m.View().Content)
+				if !strings.Contains(view, "Authorized Devices") {
+					t.Fatalf("the hint is cut off:\n%s", view)
+				}
+				if lines := strings.Count(view, "\n") + 1; lines > m.h {
+					t.Fatalf("view has %d lines for a %d-line terminal:\n%s", lines, m.h, view)
+				}
+			})
+		}
 	}
 }
 

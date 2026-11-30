@@ -54,11 +54,18 @@ This means the same configuration can move between home and work without
 hard-coding a `192.168.x.x` address. Remote playback still requires the Plex
 server to advertise a reachable remote or relay connection.
 
+## Change the music libraries
+
+Run `cliamp setup`, select **Plex Media Server**, and choose **Change music
+libraries**. Setup shows this option while `[plex]` holds a token. It changes
+only `libraries` and keeps the saved login. Leave the field blank to load
+every music library. Restart cliamp if it is running.
+
 ## Sign out
 
 Run `cliamp setup`, select **Plex Media Server**, and choose **Sign out and
-remove saved credentials**. While `[plex]` holds a token, this is the only
-option: to change the server or the login type, sign out and sign in again.
+remove saved credentials**. To change the server or the login type, sign out
+and sign in again.
 
 - After a browser sign-in, cliamp asks Plex to revoke the token, checks that
   Plex no longer accepts it, and removes `token`, `server_id`, `url`, and
