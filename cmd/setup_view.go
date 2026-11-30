@@ -143,6 +143,8 @@ func (m *setupModel) View() tea.View {
 		body = m.viewDisableConfirm()
 	case stageValidating:
 		body = m.viewValidating()
+	case stagePlexServer:
+		body = m.viewPlexServers()
 	case stageResult:
 		body = m.viewResult()
 	}
@@ -249,6 +251,10 @@ func (m *setupModel) breadcrumb() string {
 	case stageValidating:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
 			return m.provs[m.pidx].name + " › Verify"
+		}
+	case stagePlexServer:
+		if m.pidx >= 0 && m.pidx < len(m.provs) {
+			return m.provs[m.pidx].name + " › Server"
 		}
 	case stageResult:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
@@ -1258,14 +1264,15 @@ func (m *setupModel) viewPicker() string {
 	if m.pickerCursor >= m.pickerScroll+optBudget {
 		m.pickerScroll = m.pickerCursor - optBudget + 1
 	}
-	if maxS := max(0, len(p.options)-optBudget); m.pickerScroll > maxS {
+	opts := m.pickerOpts
+	if maxS := max(0, len(opts)-optBudget); m.pickerScroll > maxS {
 		m.pickerScroll = maxS
 	}
 
 	var optLines []string
-	end := min(len(p.options), m.pickerScroll+optBudget)
+	end := min(len(opts), m.pickerScroll+optBudget)
 	for i := m.pickerScroll; i < end; i++ {
-		opt := p.options[i]
+		opt := opts[i]
 		marker := "  ○ "
 		text := s.text.Render(opt.label)
 		if i == m.pickerCursor {
@@ -1276,8 +1283,8 @@ func (m *setupModel) viewPicker() string {
 		}
 		optLines = append(optLines, ansi.Truncate(marker+text, innerW, "…"))
 	}
-	if m.pickerScroll > 0 || end < len(p.options) {
-		optLines = append(optLines, s.dim.Render(fmt.Sprintf("  showing %d-%d of %d", m.pickerScroll+1, end, len(p.options))))
+	if m.pickerScroll > 0 || end < len(opts) {
+		optLines = append(optLines, s.dim.Render(fmt.Sprintf("  showing %d-%d of %d", m.pickerScroll+1, end, len(opts))))
 	}
 
 	all := append(headerLines, optLines...)
@@ -1557,6 +1564,9 @@ func (m *setupModel) viewChats() string {
 }
 
 func (m *setupModel) viewValidating() string {
+	if m.plexRunning() {
+		return m.viewPlexRunning()
+	}
 	s := m.styles
 	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	frame := frames[m.spinFrame%len(frames)]
@@ -1593,16 +1603,28 @@ func (m *setupModel) viewResult() string {
 	if m.resultErr != nil {
 		lines = append(lines, wrapPlain(s.text, s.err.Render("✗ ")+m.resultErr.Error(), innerW)...)
 		lines = append(lines, "")
+		if m.resultNote != "" {
+			lines = append(lines, wrapPlain(s.text, m.resultNote, innerW)...)
+			lines = append(lines, "")
+		}
 		lines = append(lines, wrapPlain(s.dim, "Press Enter or Esc to return to the menu, or q to quit.", innerW)...)
 		return m.card(strings.Join(clipLines(lines, innerW, innerH), "\n"))
 	}
 
 	if m.resultWarning {
-		lines = append(lines, s.warn.Render("⚠ Saved without verification"))
+		title := "Saved without verification"
+		if m.warnText != "" {
+			title = m.warnText
+		}
+		lines = append(lines, wrapPlain(s.warn, "⚠ "+title, innerW)...)
 	} else {
 		lines = append(lines, s.ok.Render(ansi.Truncate("✓ "+m.resultText, innerW, "…")))
 	}
 	lines = append(lines, s.dim.Render(ansi.Truncate(shortenHome(m.cfgPath), innerW, "…")))
+	if m.resultNote != "" {
+		lines = append(lines, "")
+		lines = append(lines, wrapPlain(s.text, m.resultNote, innerW)...)
+	}
 
 	if m.resultDefaultSet {
 		lines = append(lines, "", s.accentBold.Render("★ Set as default startup provider."))
@@ -1706,6 +1728,11 @@ func (m *setupModel) viewFooter(width int) string {
 		items = []string{pill("y", "disable"), pill("n", "cancel")}
 	case stageValidating:
 		items = []string{pill("Esc", "cancel"), pill("Ctrl+C", "quit")}
+		if m.plex.busy {
+			items = []string{pill("Ctrl+C", "quit when done")}
+		}
+	case stagePlexServer:
+		items = []string{pill("↑/↓", "choose"), pill("Enter", "select"), pill("Esc", "cancel")}
 	case stageResult:
 		switch {
 		case m.awaitingSave:

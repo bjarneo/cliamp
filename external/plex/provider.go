@@ -51,10 +51,15 @@ func newProvider(client *Client) *Provider {
 	return &Provider{client: client}
 }
 
-// NewFromConfig returns a Provider from a PlexConfig, or nil if URL or Token is missing.
+// NewFromConfig returns a Provider from a PlexConfig, or nil when it holds no
+// credentials. A browser sign-in, with client_id and server_id, finds the
+// server's address through plex.tv; a manual setup uses its URL.
 func NewFromConfig(cfg config.PlexConfig) *Provider {
 	if !cfg.IsSet() {
 		return nil
+	}
+	if cfg.ClientID != "" && cfg.ServerID != "" {
+		return newProvider(NewAccountClient(cfg.Token, cfg.ClientID, cfg.ServerID, cfg.Libraries...))
 	}
 	return newProvider(NewClient(cfg.URL, cfg.Token, cfg.Libraries...))
 }

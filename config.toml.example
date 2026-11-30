@@ -322,6 +322,11 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # [plex]
 # url   = "http://192.168.1.10:32400"
 # token = "xxxxxxxxxxxxxxxxxxxx"
+# Browser sign-in through `cliamp setup` writes these two fields. Do not set
+# them by hand: with both set, cliamp finds the server through plex.tv and
+# ignores url.
+# client_id = "generated-per-installation-id"
+# server_id = "selected-server-id"
 #
 # Restrict to specific music libraries (comma-separated, case-insensitive).
 # When omitted or empty, all music libraries are loaded.
