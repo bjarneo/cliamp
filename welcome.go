@@ -80,6 +80,9 @@ func welcomeArg(track, configDir string) string {
 		return track
 	}
 	path := local.ExpandPath(track)
+	if playlist.IsURL(path) {
+		return path
+	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(configDir, path)
 	}

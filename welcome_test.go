@@ -56,10 +56,12 @@ func TestWatchWelcomeWaitsForTheWelcomeTrack(t *testing.T) {
 func TestWelcomeArg(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_WELCOME_CDN", "https://example.com")
 	configDir := filepath.Join(home, ".config", "cliamp")
 	abs := filepath.Join(home, "srv", "welcome.mp3")
 	tests := []struct{ in, want string }{
 		{"https://example.com/welcome.mp3", "https://example.com/welcome.mp3"},
+		{"${CLIAMP_WELCOME_CDN}/welcome.mp3", "https://example.com/welcome.mp3"},
 		{"~/Music/welcome.mp3", filepath.Join(home, "Music", "welcome.mp3")},
 		{abs, abs},
 		{filepath.Join(home, "srv") + "//./welcome.mp3", abs},
