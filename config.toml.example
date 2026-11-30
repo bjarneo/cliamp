@@ -29,6 +29,13 @@ mono = false
 # Supports environment variables ($HOME) and tilde expansion (~/Music).
 # initial_directory = "~/Music"
 
+# An audio file or direct audio URL to play the first time cliamp opens with
+# nothing else to play. A relative path is taken from the config directory.
+# It plays on one launch only, and is given up after three launches where it
+# did not start.
+# cliamp keeps track in welcome_played in the config directory.
+# welcome_track = "~/Music/welcome.mp3"
+
 # Shift+Left/Right seek jump in seconds (6-600)
 seek_large_step_sec = 30
 

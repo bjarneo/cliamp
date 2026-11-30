@@ -137,6 +137,10 @@ theme = "Tokyo Night"
 # Start playing the first track automatically on launch (default: false)
 auto_play = false
 
+# A file or direct audio URL to play on the first launch with nothing else
+# to play. See "Welcome track" below.
+welcome_track = ""
+
 # Synced lyrics drift adjustment in milliseconds (-10000 to 10000, default: 0)
 lyrics_offset_ms = 0
 
@@ -403,6 +407,18 @@ Radio and podcasts are always on. Their sections only tune them.
 [soundcloud]
 enabled = true
 ```
+
+## Welcome track
+
+`welcome_track` names one audio file, or a direct link to one, that cliamp plays the first time it opens with nothing else to play or open: no files or URLs on the command line, no `playlist` in the config or `--playlist`, no `--provider`, not a [`cliamp://` link](url-scheme.md), and not `--daemon`. A directory, a playlist, or a feed or page URL is not played. It starts at once, as with `auto_play`, follows `repeat` like any other track, and takes the place of a restored [Jellyfin](jellyfin.md#usage) or [Emby](emby.md) list on that launch only: quitting during it keeps the saved list for the next launch. A leading `~` and environment variables are expanded, and a relative path is taken from the config directory, so the file can sit beside `config.toml`.
+
+```toml
+welcome_track = "https://example.com/welcome.mp3"
+```
+
+When the track starts playing, cliamp writes `welcome_played` in the config directory and does not play it on any later launch. Playing something else first does not count. A launch where it could not start, for example with no network, leaves it for the next launch, and after three such launches cliamp gives up on it. Delete `welcome_played` to start over. A track that cannot be read at all is logged to `cliamp.log`, and cliamp opens as usual.
+
+cliamp has no way to tell a new user from one whose config just gained the key, so whoever adds `welcome_track` to an existing config greets that user too. It is meant for a distribution to put in the config it gives new installs, so a new user is greeted with a song the first time they open cliamp.
 
 ## Default Provider
 
