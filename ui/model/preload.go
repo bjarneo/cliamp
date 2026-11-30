@@ -47,6 +47,11 @@ func (m *Model) rearmStalePreload() tea.Cmd {
 // When position has not yet reached the threshold, this function returns nil
 // and the tick loop will retry on the next pass.
 func (m *Model) preloadNext() tea.Cmd {
+	// A welcome track plays once. Arming the next pipeline would let repeat
+	// wrap a single-track queue into a gapless loop.
+	if m.welcomePlaying() {
+		return nil
+	}
 	next, ok := m.preloadTarget()
 	if !ok || next.Path == m.preloadFailed || (m.preloading && m.preloadFor == next.Path) {
 		return nil
@@ -112,6 +117,16 @@ func (m *Model) preloadTarget() (playlist.Track, bool) {
 		return playlist.Track{}, false
 	}
 	return next, true
+}
+
+// welcomePlaying reports whether the one-shot first-launch welcome track is
+// the track that plays now.
+func (m *Model) welcomePlaying() bool {
+	if m.welcomePath == "" {
+		return false
+	}
+	current, idx := m.currentPlaybackTrack()
+	return idx >= 0 && current.Path == m.welcomePath
 }
 
 // clearPreload discards any armed or in-flight preload and advances the

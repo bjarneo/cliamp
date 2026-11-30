@@ -241,6 +241,10 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 		m.SetAutoPlay(true)
 	}
 	if welcome {
+		// The greeting plays on the normal start view, not the queue, and it
+		// plays once: the model stops at its end instead of following repeat.
+		m.StartInProvider()
+		m.SetWelcomeTrack(welcomePath)
 		m.SetOnTrackStart(watchWelcome(configDir, resolved.Tracks))
 	}
 	configureModel(&m, cfg, headless)

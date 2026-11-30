@@ -154,6 +154,10 @@ func findCapable[T any](m *Model, ok func(T) bool) (T, string) {
 // SetAutoPlay makes the player start playback immediately on Init.
 func (m *Model) SetAutoPlay(v bool) { m.autoPlay = v }
 
+// SetWelcomeTrack marks path as the first-launch welcome track. It plays once
+// on the normal start view, then stops instead of following repeat.
+func (m *Model) SetWelcomeTrack(path string) { m.welcomePath = path }
+
 // SetOnTrackStart sets f to run each time a track starts playing, until it
 // returns true.
 func (m *Model) SetOnTrackStart(f func(playlist.Track) bool) { m.onTrackStart = f }

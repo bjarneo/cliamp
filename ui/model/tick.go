@@ -684,6 +684,14 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 	}
 	m.leaveTrack(drainDur, drainDur)
 
+	if m.welcomePath != "" && finishedTrack.Path == m.welcomePath {
+		// The welcome track plays once, so it ends the queue instead of
+		// following repeat, which would loop a single-track queue.
+		m.welcomePath = ""
+		m.endQueue()
+		return nil
+	}
+
 	next, ok := m.advanceToNext()
 	if !ok {
 		return nil

@@ -31,8 +31,8 @@ mono = false
 
 # An audio file or direct audio URL to play the first time cliamp opens with
 # nothing else to play. A relative path is taken from the config directory.
-# It plays on one launch only, and is given up after three launches where it
-# did not start.
+# It plays once on the normal start view, and is given up after three launches
+# where it did not start.
 # cliamp keeps track in welcome_played in the config directory.
 # welcome_track = "~/Music/welcome.mp3"
 
