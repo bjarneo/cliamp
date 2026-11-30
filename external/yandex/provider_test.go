@@ -1,9 +1,12 @@
 package yandex
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/bjarneo/cliamp/playlist"
@@ -352,6 +355,39 @@ func TestAPIErrorUnmarshalJSON(t *testing.T) {
 			}
 			if e.Name != tc.wantName {
 				t.Errorf("Name = %q, want %q", e.Name, tc.wantName)
+			}
+		})
+	}
+}
+
+func TestValidateWithBase(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/account/status" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "OAuth valid-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"result":{"account":{"uid":12345}}}`))
+	}))
+	defer srv.Close()
+
+	tests := []struct {
+		name    string
+		token   string
+		wantErr bool
+	}{
+		{"blank token", "   ", true},
+		{"unauthorized", "bad-token", true},
+		{"valid token", " valid-token ", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateWithBase(context.Background(), tc.token, srv.URL)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validateWithBase(%q) error = %v, wantErr %v", tc.token, err, tc.wantErr)
 			}
 		})
 	}

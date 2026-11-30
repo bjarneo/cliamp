@@ -992,6 +992,74 @@ func Load() (Config, error) {
 	return cfg, scanner.Err()
 }
 
+// LoadRawSection returns the unexpanded key values from section in config.toml.
+// Pass "" to read top-level keys before the first section header. Quoted values
+// are unquoted without expanding $NAME or ${NAME} environment references, and
+// list values are joined with ", ". Missing files or sections return an empty
+// map and a nil error.
+func LoadRawSection(section string) (map[string]string, error) {
+	out := map[string]string{}
+	path, err := Path()
+	if err != nil {
+		return out, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return out, nil
+		}
+		return out, err
+	}
+	defer f.Close()
+
+	target := ""
+	if section != "" {
+		target = canonicalSection(section)
+	}
+	current := ""
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if name, ok := sectionHeader(line); ok {
+			current = canonicalSection(name)
+			continue
+		}
+		if current != target {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		val = strings.TrimSpace(val)
+		if key == "" {
+			continue
+		}
+		out[key] = parseRawValue(val)
+	}
+	return out, scanner.Err()
+}
+
+// parseRawValue decodes a single TOML value for display and editing without
+// expanding environment variable references.
+func parseRawValue(val string) string {
+	if val == "" {
+		return ""
+	}
+	switch val[0] {
+	case '"', '\'':
+		return unquote(val)
+	case '[':
+		return strings.Join(parseStringSlice(val), ", ")
+	default:
+		return scalar(val)
+	}
+}
+
 // sectionHeader returns the name inside a [name] header line. A # comment
 // may follow the closing bracket.
 func sectionHeader(line string) (string, bool) {

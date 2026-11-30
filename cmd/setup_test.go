@@ -37,7 +37,7 @@ func TestMenuNavigation(t *testing.T) {
 	for i := 0; i < 99; i++ {
 		m.handleKey(keyPress(tea.KeyDown, ""))
 	}
-	if want := len(m.provs) - 1; m.menuCursor != want {
+	if want := len(m.menuEntries) - 1; m.menuCursor != want {
 		t.Fatalf("clamped menuCursor = %d, want %d", m.menuCursor, want)
 	}
 }
@@ -45,9 +45,9 @@ func TestMenuNavigation(t *testing.T) {
 // TestPickerSelectionFiltersFields verifies that picking the Jellyfin
 // "API token" option hides the user/password fields and vice versa.
 func TestPickerSelectionFiltersFields(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	m := newSetupModel()
 
-	// Find Jellyfin's index.
 	jfIdx := -1
 	for i, p := range m.provs {
 		if p.section == "jellyfin" {
@@ -59,7 +59,7 @@ func TestPickerSelectionFiltersFields(t *testing.T) {
 		t.Fatal("jellyfin spec missing")
 	}
 
-	m.menuCursor = jfIdx
+	m.menuCursor = menuIndexForSection(t, m, "jellyfin")
 	m.handleKey(keyPress(tea.KeyEnter, "")) // open picker
 	if m.stage != stagePicker {
 		t.Fatalf("stage = %v, want stagePicker", m.stage)
@@ -103,6 +103,7 @@ func TestPickerSelectionFiltersFields(t *testing.T) {
 // TestEmbyPickerSelectionFiltersFields mirrors TestPickerSelectionFiltersFields
 // for the Emby provider, which uses the same token/password picker shape.
 func TestEmbyPickerSelectionFiltersFields(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	m := newSetupModel()
 
 	embyIdx := -1
@@ -128,7 +129,7 @@ func TestEmbyPickerSelectionFiltersFields(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			m.menuCursor = embyIdx
+			m.menuCursor = menuIndexForSection(t, m, "emby")
 			m.stage = stageMenu
 			m.values = map[string]string{}
 			m.handleKey(keyPress(tea.KeyEnter, "")) // open picker
@@ -159,17 +160,12 @@ func TestEmbyPickerSelectionFiltersFields(t *testing.T) {
 }
 
 // TestRequiredFieldBlocksSubmit ensures pressing Enter on the last field
-// without filling required values produces an error result rather than
-// silently saving.
+// without filling required values keeps the user on the form with an inline
+// error rather than silently saving or discarding edits.
 func TestRequiredFieldBlocksSubmit(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	m := newSetupModel()
-	// Pick Navidrome.
-	for i, p := range m.provs {
-		if p.section == "navidrome" {
-			m.menuCursor = i
-			break
-		}
-	}
+	m.menuCursor = menuIndexForSection(t, m, "navidrome")
 	m.handleKey(keyPress(tea.KeyEnter, "")) // open form (no picker)
 	if m.stage != stageForm {
 		t.Fatalf("stage = %v, want stageForm", m.stage)
@@ -177,11 +173,14 @@ func TestRequiredFieldBlocksSubmit(t *testing.T) {
 
 	// Submit immediately with all fields blank.
 	m.submitForm()
-	if m.stage != stageResult {
-		t.Fatalf("stage = %v, want stageResult", m.stage)
+	if m.stage != stageForm {
+		t.Fatalf("stage = %v, want stageForm (inline error)", m.stage)
 	}
-	if m.resultErr == nil || !strings.Contains(m.resultErr.Error(), "required") {
-		t.Fatalf("resultErr = %v, want a 'required' error", m.resultErr)
+	if m.formErr == nil || !strings.Contains(m.formErr.Error(), "required") {
+		t.Fatalf("formErr = %v, want a 'required' error", m.formErr)
+	}
+	if m.formErrKey != "url" {
+		t.Fatalf("formErrKey = %q, want url", m.formErrKey)
 	}
 }
 
@@ -190,6 +189,7 @@ func TestRequiredFieldBlocksSubmit(t *testing.T) {
 // checks that the probe gets the value of a set variable and that the form
 // keeps the reference for the save. The URL check reads a url variable.
 func TestSubmitFormEnvRef(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	t.Setenv("CLIAMP_TEST_SETUP_PASS", "from-env")
 	t.Setenv("CLIAMP_TEST_SETUP_EMPTY", "")
 	t.Setenv("CLIAMP_TEST_SETUP_URL", "https://env.example.com/")
@@ -221,12 +221,7 @@ func TestSubmitFormEnvRef(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := newSetupModel()
-			for i, p := range m.provs {
-				if p.section == "navidrome" {
-					m.menuCursor = i
-					break
-				}
-			}
+			m.menuCursor = menuIndexForSection(t, m, "navidrome")
 			m.handleKey(keyPress(tea.KeyEnter, "")) // open form (no picker)
 			probed, probedURL := "not probed", ""
 			m.provs[m.pidx].validate = func(v map[string]string) error {
@@ -242,8 +237,8 @@ func TestSubmitFormEnvRef(t *testing.T) {
 
 			_, cmd := m.submitForm()
 			if tt.wantErr != "" {
-				if m.stage != stageResult || m.resultErr == nil || !strings.Contains(m.resultErr.Error(), tt.wantErr) {
-					t.Fatalf("stage = %v, resultErr = %v, want an error with %q", m.stage, m.resultErr, tt.wantErr)
+				if m.stage != stageForm || m.formErr == nil || !strings.Contains(m.formErr.Error(), tt.wantErr) {
+					t.Fatalf("stage = %v, formErr = %v, want inline error with %q", m.stage, m.formErr, tt.wantErr)
 				}
 				if tt.wantErr == "environment variable" {
 					if key := m.provs[m.pidx].fields[m.visible[m.fcursor]].key; key != "password" {
@@ -256,7 +251,7 @@ func TestSubmitFormEnvRef(t *testing.T) {
 				return
 			}
 			if m.stage != stageValidating {
-				t.Fatalf("stage = %v, want stageValidating; resultErr = %v", m.stage, m.resultErr)
+				t.Fatalf("stage = %v, want stageValidating; formErr = %v", m.stage, m.formErr)
 			}
 			for _, c := range cmd().(tea.BatchMsg) {
 				if msg, ok := c().(validateDoneMsg); ok && msg.err != nil {
@@ -283,13 +278,9 @@ func TestSubmitFormEnvRef(t *testing.T) {
 // the focused field, with newlines stripped (Spotify Client IDs sometimes
 // arrive with a trailing newline from the source app).
 func TestPasteIntoActiveField(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	m := newSetupModel()
-	for i, p := range m.provs {
-		if p.section == "spotify" {
-			m.menuCursor = i
-			break
-		}
-	}
+	m.menuCursor = menuIndexForSection(t, m, "spotify")
 	m.handleKey(keyPress(tea.KeyEnter, "")) // opens picker (custom is first, default cursor)
 	if m.stage != stagePicker {
 		t.Fatalf("stage = %v, want stagePicker", m.stage)
@@ -906,9 +897,9 @@ func TestMixcloudSetupBody(t *testing.T) {
 func TestSetupValidateMatchesDocs(t *testing.T) {
 	want := map[string]bool{
 		"navidrome": true, "lyrion": true, "bandcamp": true, "plex": true, "jellyfin": true,
-		"emby": true, "audiobookshelf": true, "netease": true,
-		"spotify": false, "qobuz": false, "tidal": false, "mixcloud": false,
-		"ytmusic": false, "telegram": false,
+		"emby": true, "audiobookshelf": true, "netease": true, "yandex": true,
+		"spotify": false, "qobuz": false, "tidal": false, "soundcloud": false,
+		"mixcloud": false, "ytmusic": false, "telegram": false,
 	}
 	specs := providers()
 	if len(specs) != len(want) {

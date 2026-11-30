@@ -6,7 +6,9 @@ Enable [SoundCloud](https://soundcloud.com) to search, paste URLs to play, brows
 
 ## Enable
 
-SoundCloud is **off by default**. To enable it, add this to `~/.config/cliamp/config.toml`:
+Run `cliamp setup soundcloud`, or run `cliamp setup` and select **SoundCloud**.
+
+SoundCloud is **off by default**. To enable it manually, add this to `~/.config/cliamp/config.toml`:
 
 ```toml
 [soundcloud]

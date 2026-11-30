@@ -79,6 +79,26 @@ func TestSetupRewriteKeepsUserLines(t *testing.T) {
 			values:  map[string]string{keyQobuzQuality: "27"},
 			want:    "[qobuz]\nenabled = true\nquality = 27\n",
 		},
+		{
+			name:    "netease switches from cookies_from to cookies_file",
+			section: "netease",
+			values:  map[string]string{keyNetEaseBrowser: "file", "cookies_file": "/tmp/cookies.txt", "user_id": "42"},
+			initial: "[netease]\nenabled = true\ncookies_from = \"chrome\"\nuser_id = \"7\"\n",
+			want:    "[netease]\nenabled = true\nuser_id = \"42\"\ncookies_file = \"/tmp/cookies.txt\"\n",
+		},
+		{
+			name:    "soundcloud public discovery drops old cookies_from",
+			section: "soundcloud",
+			values:  map[string]string{keySoundCloudBrowser: "none", "user": "forss"},
+			initial: "[soundcloud]\nenabled = true\nuser = \"old\"\ncookies_from = \"firefox\"\n",
+			want:    "[soundcloud]\nenabled = true\nuser = \"forss\"\n",
+		},
+		{
+			name:    "yandex writes enabled and token",
+			section: "yandex",
+			values:  map[string]string{"token": "$YANDEX_TOKEN"},
+			want:    "[yandex]\nenabled = true\ntoken = \"$YANDEX_TOKEN\"\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -170,11 +190,7 @@ func TestNetEaseSetupSavesProbedUserID(t *testing.T) {
 				}
 			}
 			m := newSetupModel()
-			for i, p := range m.provs {
-				if p.section == "netease" {
-					m.menuCursor = i
-				}
-			}
+			m.menuCursor = menuIndexForSection(t, m, "netease")
 			m.handleKey(keyPress(tea.KeyEnter, "")) // open the browser picker
 			// The stub writes the keys that the real probe writes.
 			m.provs[m.pidx].validate = func(v map[string]string) error {
@@ -218,6 +234,18 @@ func TestNetEaseSetupSavesProbedUserID(t *testing.T) {
 			}
 		})
 	}
+}
+
+// menuIndexForSection locates the menu entry for provider section.
+func menuIndexForSection(t *testing.T, m *setupModel, section string) int {
+	t.Helper()
+	for i, e := range m.menuEntries {
+		if e.kind == menuProvider && m.provs[e.provIdx].section == section {
+			return i
+		}
+	}
+	t.Fatalf("no menu entry for provider section [%s]", section)
+	return -1
 }
 
 // saveSetup saves values for section the way the wizard does after a

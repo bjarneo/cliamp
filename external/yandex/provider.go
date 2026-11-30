@@ -86,6 +86,22 @@ func NewFromConfig(cfg Config) *Provider {
 	return New(cfg.Token)
 }
 
+// Validate checks that token authenticates against the Yandex Music API.
+func Validate(ctx context.Context, token string) error {
+	return validateWithBase(ctx, token, defaultAPIBase)
+}
+
+func validateWithBase(ctx context.Context, token, apiBase string) error {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return fmt.Errorf("yandex: token is required")
+	}
+	c := newClient(token)
+	c.apiBase = strings.TrimRight(apiBase, "/")
+	_, err := c.accountStatus(ctx)
+	return err
+}
+
 func (p *Provider) Name() string { return "Yandex Music" }
 
 // Refresh clears cached account, playlist, wave session, and stream URL state.

@@ -10,7 +10,7 @@ Sign in to `music.163.com` in a browser. Then run:
 cliamp setup
 ```
 
-Select **NetEase Cloud Music**. Select the browser where you signed in. The wizard validates the session and writes:
+Select **NetEase Cloud Music**. Select the browser where you signed in, or select **Cookies file** to validate an exported Netscape `cookies.txt` file. The wizard validates the session and writes:
 
 ```toml
 [netease]

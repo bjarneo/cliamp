@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -1270,5 +1271,73 @@ func TestLoadYtdlpPath(t *testing.T) {
 				t.Fatalf("YtdlpPath = %q, want %q", cfg.YtdlpPath, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadRawSectionPreservesEnvRefs(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLIAMP_TEST_RAW_SECRET", "expanded-value")
+
+	path, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Join([]string{
+		`theme = "tokyo-night"`,
+		`ytdlp_path = "$CLIAMP_TEST_RAW_SECRET"`,
+		``,
+		`[navidrome]`,
+		`url = "https://music.example.com" # home`,
+		`user = "alice"`,
+		`password = "${CLIAMP_TEST_RAW_SECRET}"`,
+		``,
+		`[plex]`,
+		`libraries = ["Music", "Jazz"] # subset`,
+		``,
+		`[youtube]`,
+		`cookies_from = "firefox"`,
+		`enabled = true # active`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	top, err := LoadRawSection("")
+	if err != nil {
+		t.Fatalf("LoadRawSection(\"\") error = %v", err)
+	}
+	if top["theme"] != "tokyo-night" || top["ytdlp_path"] != "$CLIAMP_TEST_RAW_SECRET" {
+		t.Fatalf("top = %v", top)
+	}
+
+	nav, err := LoadRawSection("navidrome")
+	if err != nil {
+		t.Fatalf("LoadRawSection(navidrome) error = %v", err)
+	}
+	if nav["url"] != "https://music.example.com" || nav["user"] != "alice" || nav["password"] != "${CLIAMP_TEST_RAW_SECRET}" {
+		t.Fatalf("nav = %v", nav)
+	}
+
+	plx, err := LoadRawSection("plex")
+	if err != nil {
+		t.Fatalf("LoadRawSection(plex) error = %v", err)
+	}
+	if plx["libraries"] != "Music, Jazz" {
+		t.Fatalf("plex libraries = %q, want %q", plx["libraries"], "Music, Jazz")
+	}
+
+	// Canonical alias: [youtube] is returned for "ytmusic".
+	yt, err := LoadRawSection("ytmusic")
+	if err != nil {
+		t.Fatalf("LoadRawSection(ytmusic) error = %v", err)
+	}
+	if yt["cookies_from"] != "firefox" || yt["enabled"] != "true" {
+		t.Fatalf("yt = %v", yt)
+	}
+
+	// Missing section returns empty map without error.
+	absent, err := LoadRawSection("tidal")
+	if err != nil || len(absent) != 0 {
+		t.Fatalf("absent = %v, err = %v", absent, err)
 	}
 }

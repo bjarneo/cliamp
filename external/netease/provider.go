@@ -148,6 +148,13 @@ func CheckLogin(ctx context.Context, browser string) (Account, error) {
 	return p.Account(ctx)
 }
 
+// CheckLoginFile verifies that the Netscape cookies file holds a signed-in
+// NetEase account.
+func CheckLoginFile(ctx context.Context, path string) (Account, error) {
+	p := New(Config{Enabled: true, CookiesFile: path})
+	return p.Account(ctx)
+}
+
 // Account returns the signed-in account from browser cookies.
 func (p *Provider) Account(ctx context.Context) (Account, error) {
 	p.mu.Lock()

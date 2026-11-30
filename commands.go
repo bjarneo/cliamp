@@ -418,15 +418,19 @@ func radioCommand() *cli.Command {
 
 func setupCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "setup",
-		Usage: "interactive wizard to configure remote providers",
-		Description: "Walks through configuring Navidrome, Lyrion, Bandcamp, Plex,\n" +
-			"Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal, NetEase,\n" +
-			"Mixcloud, YouTube Music, and Telegram. Validates connections and\n" +
-			"writes ~/.config/cliamp/config.toml.\n",
+		Name:      "setup",
+		Usage:     "interactive onboarding wizard for appearance, tools, and providers",
+		ArgsUsage: "[target]",
+		Description: "Configure appearance (live theme and visualizer preview), startup provider\n" +
+			"and folders, ffmpeg and yt-dlp readiness, and remote providers: Navidrome,\n" +
+			"Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal,\n" +
+			"YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and\n" +
+			"Telegram. Validates supported connections and writes ~/.config/cliamp/config.toml.\n" +
+			"Pass an optional target (such as navidrome, spotify, appearance, startup,\n" +
+			"or tools) to open that screen directly.\n",
 
 		Action: func(ctx context.Context, c *cli.Command) error {
-			return cmd.Setup()
+			return cmd.SetupTarget(c.Args().First(), c.Root().String("start-theme"))
 		},
 	}
 }

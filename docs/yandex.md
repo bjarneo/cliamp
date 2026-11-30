@@ -10,7 +10,7 @@ Get a personal OAuth token. Open this URL in a browser and authorize the officia
 https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d
 ```
 
-After authorization the token appears in the address bar in the `#access_token=` fragment. Copy it and add to `~/.config/cliamp/config.toml`:
+After authorization the token appears in the address bar in the `#access_token=` fragment. Run `cliamp setup yandex` and paste the token to validate and save it automatically, or add it manually to `~/.config/cliamp/config.toml`:
 
 ```toml
 [yandex]
