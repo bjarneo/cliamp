@@ -456,6 +456,8 @@ type Model struct {
 
 	lastProgressReport time.Time // last interim provider progress report
 
+	onTrackStart func(playlist.Track) bool // runs at each track start until it returns true
+
 	// loadedPlaylist names the saved local list that the queue mirrors, for
 	// resume. When it is set, the ♥ rule treats station rows as tracks.
 	// Write-backs read writableLoadedPlaylist, which excludes Favorites.

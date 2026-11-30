@@ -254,6 +254,9 @@ func (m *Model) stopByUser() {
 // nowPlaying fires a now-playing notification for the given track if configured.
 func (m *Model) nowPlaying(track playlist.Track) {
 	m.playingTrackStarted = true
+	if m.onTrackStart != nil && m.onTrackStart(track) {
+		m.onTrackStart = nil
+	}
 	if m.luaMgr != nil && m.luaMgr.HasHook(luaplugin.EventTrackChange) {
 		data := trackEventData(track, m.player.Duration())
 		// The cover is resolved on demand, so the playlist row may not carry it.

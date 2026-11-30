@@ -828,6 +828,7 @@ type Config struct {
 	Playlist         string                       // local TOML playlist name to load on startup
 	YtdlpPath        string                       // explicit yt-dlp binary path (empty = look up "yt-dlp" on PATH)
 	InitialDirectory string                       // initial directory for the file browser
+	WelcomeTrack     string                       // file or direct audio URL played on the first plain launch only
 	LyricsOffsetMs   int                          // lyric timestamp adjustment in ms (-10000..10000), applied to all sources
 	Navidrome        NavidromeConfig              // optional Navidrome/Subsonic server credentials
 	Telegram         TelegramConfig               // optional Telegram user account provider
@@ -1225,6 +1226,8 @@ func (c *Config) setTopLevel(key, val string) {
 		c.AudioDevice = parseString(val)
 	case "initial_directory":
 		c.InitialDirectory = parseString(val)
+	case "welcome_track":
+		c.WelcomeTrack = parseString(val)
 	case "ytdlp_path":
 		c.YtdlpPath = parseString(val)
 	case "padding_horizontal":

@@ -104,10 +104,37 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if err != nil {
 		return err
 	}
+	// The first launch with nothing to play or open plays welcome_track, as
+	// if it were the argument and auto_play were on.
+	configDir, _ := appdir.Dir()
+	welcome := false
+	if !headless && len(positional) == 0 && cfg.Playlist == "" && overrides.Provider == nil &&
+		cfg.WelcomeTrack != "" && configDir != "" {
+		if tried, due := welcomeDue(configDir); due {
+			// Counted before it plays, so a track that never starts gives up.
+			if err := markWelcomeTried(configDir, tried+1); err != nil {
+				applog.Warn("welcome_track: %v", err)
+			} else {
+				welcome = true
+				positional = []string{welcomeArg(cfg.WelcomeTrack, configDir)}
+			}
+		}
+	}
 	if cfg.YouTubeMusic.ExpandPlaylist != nil {
 		resolve.ExpandYTPlaylist = *cfg.YouTubeMusic.ExpandPlaylist
 	}
 	resolved, err := resolve.Args(positional)
+	if welcome && (err != nil || len(resolved.Tracks) != 1 || resolved.Tracks[0].Path != positional[0]) {
+		// A welcome track that cannot be read must not stop cliamp opening. A
+		// directory or playlist resolves to tracks of other names, and a feed
+		// resolves only after launch.
+		if err == nil {
+			err = errors.New("not one audio file or direct audio URL")
+		}
+		applog.Warn("welcome_track %q: %v", cfg.WelcomeTrack, err)
+		welcome, positional = false, nil
+		resolved, err = resolve.Result{}, nil
+	}
 	if err != nil {
 		return err
 	}
@@ -206,8 +233,11 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if !headless && len(resolved.Tracks) == 0 && len(resolved.Pending) == 0 && pl.Len() == 0 {
 		m.StartInProvider()
 	}
-	if cfg.AutoPlay && !restoredContext {
+	if (cfg.AutoPlay || welcome) && !restoredContext {
 		m.SetAutoPlay(true)
+	}
+	if welcome {
+		m.SetOnTrackStart(watchWelcome(configDir, resolved.Tracks))
 	}
 	configureModel(&m, cfg, headless)
 
@@ -218,7 +248,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 		switch {
 		case restoredResumePath != "":
 			m.SetResume(restoredResumePath, resumeState.PositionSec)
-		case playlist.IsMixcloudURL(resumeState.Path) || (!defaultRadio && len(positional) > 0):
+		case playlist.IsMixcloudURL(resumeState.Path) || (!defaultRadio && !welcome && len(positional) > 0):
 			m.SetResume(resumeState.Path, resumeState.PositionSec)
 		}
 	}

@@ -181,6 +181,7 @@ show_metadata = true
 expanded = true
 audio_device = "USB DAC #2"
 initial_directory = ~/Music#Mixes
+welcome_track = "https://example.com/welcome.mp3"
 padding_horizontal = 5
 padding_vertical = 2
 log_level = "DEBUG"
@@ -319,6 +320,7 @@ func TestLoadGolden(t *testing.T) {
 	topWant.Expanded = true
 	topWant.AudioDevice = "USB DAC #2"
 	topWant.InitialDirectory = "~/Music#Mixes"
+	topWant.WelcomeTrack = "https://example.com/welcome.mp3"
 	topWant.PaddingH = 5
 	topWant.PaddingV = 2
 	topWant.LogLevel = "debug"
@@ -328,6 +330,7 @@ func TestLoadGolden(t *testing.T) {
 	allWant := exampleWant
 	allWant.VisRows = 7
 	allWant.InitialDirectory = "~/Music"
+	allWant.WelcomeTrack = "~/Music/welcome.mp3"
 	allWant.AudioDevice = "alsa_output.usb-FiiO_K5_Pro-00.analog-stereo"
 	allWant.YtdlpPath = "~/.local/bin/yt-dlp"
 	allWant.Provider = "cliamp"
