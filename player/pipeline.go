@@ -9,12 +9,6 @@ import (
 	"github.com/gopxl/beep/v2"
 )
 
-// pipelineMeta stores inline metadata reported by one pipeline so only the
-// active pipeline updates Player.streamTitle.
-type pipelineMeta struct {
-	latest atomic.Value // stores string
-}
-
 // trackPipeline bundles a decoded track's resources.
 type trackPipeline struct {
 	decoder         beep.StreamSeekCloser // raw decoder (for Position/Duration/Seek)
@@ -50,9 +44,6 @@ type trackPipeline struct {
 
 	live bool
 
-	// meta tracks inline ICY or Vorbis titles for this pipeline.
-	meta *pipelineMeta
-
 	// sourceInterrupt unblocks an underlying source process such as ssh.
 	sourceInterrupt func()
 
@@ -60,6 +51,47 @@ type trackPipeline struct {
 	// (non-seekable HTTP sources and yt-dlp pages). close() stops its fill
 	// goroutine.
 	livePrefetch *livePrefetchStreamer
+
+	// meta holds the titles this pipeline's stream reports. Each pipeline owns
+	// its own, so a pipeline that is building or preloading never changes the
+	// title of the one that plays. nil reads as no metadata.
+	meta *streamMeta
+}
+
+// streamMeta is the now-playing title of one pipeline. The ICY reader, the
+// chained Ogg decoder and the metadata poller write it from their goroutines.
+type streamMeta struct {
+	title atomic.Value // string
+	icy   atomic.Bool  // inline ICY metadata has arrived
+}
+
+// Title returns the latest title, or "" when none has arrived.
+func (m *streamMeta) Title() string {
+	if m == nil {
+		return ""
+	}
+	v, _ := m.title.Load().(string)
+	return v
+}
+
+// ICY reports whether the stream has sent inline ICY metadata.
+func (m *streamMeta) ICY() bool {
+	return m != nil && m.icy.Load()
+}
+
+// SetTitle stores a title from Vorbis comments or the metadata poller.
+func (m *streamMeta) SetTitle(title string) {
+	if m != nil {
+		m.title.Store(title)
+	}
+}
+
+// SetICYTitle stores a title from inline ICY metadata.
+func (m *streamMeta) SetICYTitle(title string) {
+	if m != nil {
+		m.title.Store(title)
+		m.icy.Store(true)
+	}
 }
 
 // positionAndDuration is the clock of the pipeline. The caller holds the
@@ -284,8 +316,20 @@ func (p *Player) buildSource(path string, knownDuration, offset time.Duration, p
 // buildPipeline opens and decodes a track, returning a ready-to-play pipeline.
 // bufferedPipeline, ffmpegURLPipeline and localFFmpegPipeline build the
 // routes that more than one source type shares. knownDuration is the metadata
-// duration (use 0 if unknown). stale is as in buildSource.
+// duration (use 0 if unknown). stale is as in buildSource. The pipeline gets
+// its own stream metadata, so building it leaves the active title alone.
 func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale func() bool) (*trackPipeline, error) {
+	meta := new(streamMeta)
+	tp, err := p.openPipeline(path, knownDuration, stale, meta)
+	if err != nil {
+		return nil, err
+	}
+	tp.meta = meta
+	return tp, nil
+}
+
+// openPipeline is buildPipeline. Remote sources report their titles to meta.
+func (p *Player) openPipeline(path string, knownDuration time.Duration, stale func() bool, meta *streamMeta) (*trackPipeline, error) {
 	// Custom URI schemes (e.g., spotify:track:xxx) are handled by a
 	// registered StreamerFactory, bypassing normal file/HTTP decoding.
 	if factory := p.matchCustomURI(path); factory != nil {
@@ -354,15 +398,10 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		return tp, nil
 	}
 
-	// Gate inline metadata updates so only the active pipeline changes streamTitle.
-	var meta *pipelineMeta
+	// For HTTP URLs, pass the ICY metadata callback; for local files, nil.
 	var onMeta func(string)
 	if remote {
-		meta = &pipelineMeta{}
-		onMeta = func(title string) {
-			meta.latest.Store(title)
-			p.setStreamTitleFor(meta, title)
-		}
+		onMeta = meta.SetICYTitle
 	}
 	src, err := openSource(path, onMeta)
 	if err != nil {
@@ -410,7 +449,8 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// continues across song boundaries instead of stopping at EOS.
 	// If Vorbis init fails (e.g. OggFLAC or OggOpus), fall back to ffmpeg.
 	if remote && ext == ".ogg" {
-		tp, err := p.buildChainedOggPipeline(rc, onMeta)
+		// Vorbis comments are not inline ICY metadata.
+		tp, err := p.buildChainedOggPipeline(rc, meta.SetTitle)
 		if err != nil {
 			// buildChainedOggPipeline has closed rc.
 			tp, err := p.ffmpegURLPipeline(path, src.live, src.prefetch)
@@ -423,7 +463,6 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		tp.contentLength = src.contentLength
 		tp.path = path
 		tp.live = src.live
-		tp.meta = meta
 		return p.prefetchNetworkPipeline(tp, src.prefetch), nil
 	}
 
@@ -468,7 +507,6 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 			bytesRead:       byteCounter,
 			contentLength:   src.contentLength,
 			live:            src.live,
-			meta:            meta,
 			sourceInterrupt: sourceInterrupt,
 		}, src.prefetch), nil
 	}
@@ -542,7 +580,6 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		bytesRead:       byteCounter,
 		contentLength:   src.contentLength,
 		live:            src.live,
-		meta:            meta,
 		sourceInterrupt: sourceInterrupt,
 	}
 

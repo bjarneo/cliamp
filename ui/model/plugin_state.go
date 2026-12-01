@@ -25,6 +25,10 @@ type PluginState struct {
 	Count   int
 	Index   int
 	HasNext bool
+	// StreamTitle is the raw title from live radio streams (e.g., "Artist - Song"),
+	// without a plugin override.
+	// This is the unprocessed stream title that may override the track title/artist.
+	StreamTitle string
 	// Queue returns the playlist. The first call builds the rows on the
 	// goroutine of the caller, from the playlist at that time, so an Update
 	// does not copy a long playlist that no plugin reads. The states share
@@ -75,6 +79,7 @@ func (m *Model) publishPluginState() {
 	count := meta.Len
 	index := meta.Index
 	hasNext := meta.HasNext
+	streamTitle := m.streamTitle
 	revision := meta.Revision
 
 	prev := m.pluginState.Load()
@@ -90,23 +95,25 @@ func (m *Model) publishPluginState() {
 		prev.Count == count &&
 		prev.Index == index &&
 		prev.HasNext == hasNext &&
+		prev.StreamTitle == streamTitle &&
 		prev.revision == revision {
 		return
 	}
 
 	state := &PluginState{
-		Status:   status,
-		Volume:   volume,
-		Speed:    speed,
-		Mono:     mono,
-		Repeat:   repeat,
-		Shuffle:  shuffle,
-		EQBands:  eqBands,
-		Track:    pTrack,
-		Count:    count,
-		Index:    index,
-		HasNext:  hasNext,
-		revision: revision,
+		Status:      status,
+		Volume:      volume,
+		Speed:       speed,
+		Mono:        mono,
+		Repeat:      repeat,
+		Shuffle:     shuffle,
+		EQBands:     eqBands,
+		Track:       pTrack,
+		Count:       count,
+		Index:       index,
+		HasNext:     hasNext,
+		StreamTitle: streamTitle,
+		revision:    revision,
 	}
 	if prev != nil && prev.revision == state.revision {
 		state.Queue = prev.Queue
