@@ -22,13 +22,19 @@ const maxResponseBody = 10 << 20
 
 // apiClient is used for all Plex API calls with a finite timeout.
 // It is distinct from httpclient.Streaming (which has no timeout) used for audio streams.
-var apiClient = httpclient.NewAPI(30 * time.Second)
+//
+// It follows a redirect only to the same scheme and host, so the token in
+// the X-Plex-Token header never reaches another host.
+var apiClient = sameOrigin(httpclient.NewAPI(30 * time.Second))
 
 // Client speaks to a Plex Media Server over its HTTP API.
 type Client struct {
-	baseURL   string   // e.g. "http://192.168.1.10:32400"
-	token     string   // X-Plex-Token
-	libraries []string // if non-empty, MusicSections filters to these titles (case-insensitive)
+	mu        sync.Mutex // guards baseURL, token and account.connected
+	baseURL   string     // e.g. "http://192.168.1.10:32400"
+	token     string     // X-Plex-Token used with the current server
+	clientID  string     // device identity sent with Plex requests
+	libraries []string   // if non-empty, MusicSections filters to these titles (case-insensitive)
+	account   *accountBinding
 
 	machineMu sync.Mutex
 	machineID string
@@ -38,12 +44,64 @@ type Client struct {
 // libraries is an optional list of music library names to restrict MusicSections to.
 // When not provided, all music libraries will be loaded
 func NewClient(baseURL, token string, libraries ...string) *Client {
-	return &Client{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), token: token, libraries: libraries}
+	return &Client{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), token: token, clientID: accountProduct, libraries: libraries}
+}
+
+// accountBinding holds what a browser sign-in saved: the account token and
+// the selected server. The client finds the server's address through plex.tv.
+type accountBinding struct {
+	api       *AccountAPI
+	token     string
+	clientID  string
+	serverID  string
+	connected bool
+}
+
+// NewAccountClient returns a client for the server a browser sign-in
+// selected. It finds the server's address through plex.tv before its first
+// request, so the same config works at home and away.
+func NewAccountClient(accountToken, clientID, serverID string, libraries ...string) *Client {
+	return newAccountClient(accountToken, clientID, serverID, NewAccountAPI(), libraries...)
+}
+
+func newAccountClient(accountToken, clientID, serverID string, api *AccountAPI, libraries ...string) *Client {
+	return &Client{
+		clientID:  clientID,
+		libraries: libraries,
+		account: &accountBinding{
+			api:      api,
+			token:    accountToken,
+			clientID: clientID,
+			serverID: serverID,
+		},
+	}
+}
+
+// endpoint returns the server address and token for one request. An
+// account-backed client finds them through plex.tv on the first call.
+func (c *Client) endpoint(ctx context.Context) (baseURL, token string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.account != nil && !c.account.connected {
+		server, err := c.account.api.ConnectServer(ctx, c.account.token, c.account.clientID, c.account.serverID)
+		if err != nil {
+			return "", "", err
+		}
+		c.baseURL = server.URL
+		c.token = server.AccessToken
+		c.account.connected = true
+	}
+	return c.baseURL, c.token, nil
 }
 
 // MachineIdentifier returns the server's Plex machine identifier, which names
 // the server in token-free track paths. It is fetched once and cached.
 func (c *Client) MachineIdentifier() (string, error) {
+	if c.account != nil {
+		// plex.tv names a server by its machine identifier, and discovery
+		// accepts only an address that answers with it.
+		return c.account.serverID, nil
+	}
 	c.machineMu.Lock()
 	id := c.machineID
 	c.machineMu.Unlock()
@@ -126,7 +184,11 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, result
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	rawURL := c.baseURL + path
+	baseURL, token, err := c.endpoint(ctx)
+	if err != nil {
+		return fmt.Errorf("plex: %s: %w", path, err)
+	}
+	rawURL := baseURL + path
 	if len(params) > 0 {
 		rawURL += "?" + params.Encode()
 	}
@@ -136,9 +198,9 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, result
 		return fmt.Errorf("plex: %s: %w", path, scrubURLError(err))
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Plex-Token", c.token)
-	req.Header.Set("X-Plex-Product", "cliamp")
-	req.Header.Set("X-Plex-Client-Identifier", "cliamp")
+	req.Header.Set("X-Plex-Token", token)
+	req.Header.Set("X-Plex-Product", accountProduct)
+	req.Header.Set("X-Plex-Client-Identifier", c.clientID)
 
 	resp, err := apiClient.Do(req)
 	if err != nil {
@@ -502,6 +564,8 @@ func (c *Client) Track(ratingKey string) (Track, error) {
 // so Plex falls back to a generic profile without FLAC and answers 500 for
 // every FLAC whose audio stream it has analyzed.
 func (c *Client) StreamURL(partKey string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.baseURL + partKey + "?download=1&X-Plex-Token=" + url.QueryEscape(c.token)
 }
 

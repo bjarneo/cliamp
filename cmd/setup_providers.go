@@ -95,6 +95,10 @@ type pickerSpec struct {
 type pickerOption struct {
 	value string
 	label string
+	// show, when non-nil, hides the option unless it returns true for the
+	// config loaded when the provider opens, such as Plex sign-out without
+	// saved credentials.
+	show func(config.Config) bool
 }
 
 type providerSpec struct {
@@ -140,6 +144,7 @@ type providerSpec struct {
 // leading underscore distinguishes them from TOML field names.
 const (
 	keyJellyfinAuth      = "_auth"
+	keyPlexAuth          = "_plex_auth"
 	keyEmbyAuth          = "_emby_auth"
 	keyABSAuth           = "_abs_auth"
 	keyNetEaseBrowser    = "_netease_browser"
@@ -277,10 +282,10 @@ func providers() []providerSpec {
 			section:     "plex",
 			category:    catSelfHosted,
 			shortcut:    "P",
-			summaryLine: "Stream your Plex music libraries using an X-Plex-Token.",
+			summaryLine: "Stream your Plex music libraries after a browser sign-in or with an X-Plex-Token.",
 			needs: []string{
-				"Server URL, for example http://192.168.1.10:32400",
-				"X-Plex-Token from support.plex.tv/articles/204059436",
+				"A Plex account for the browser sign-in, which finds your servers",
+				"Or a server URL and an X-Plex-Token from support.plex.tv/articles/204059436",
 				"Optional comma-separated list of music library names",
 			},
 			tools: []toolReq{
@@ -289,22 +294,50 @@ func providers() []providerSpec {
 			docs:     "docs/plex.md",
 			nextStep: "Start cliamp and press P, or run `cliamp --provider plex`.",
 			intro: []string{
-				"Find your X-Plex-Token at https://support.plex.tv/articles/204059436.",
+				"Sign in with Plex to find your local and remote servers automatically.",
+				"For a manual setup, find your X-Plex-Token at https://support.plex.tv/articles/204059436.",
 				"Leave Music libraries blank to load every music library on the server.",
 			},
+			picker: &pickerSpec{
+				key:   keyPlexAuth,
+				label: "Choose an action",
+				options: []pickerOption{
+					// A saved token offers the library filter and sign-out;
+					// changing the server or the login type is a sign-out
+					// and a new sign-in.
+					{value: "account", label: "Sign in with Plex in a browser (recommended)", show: plexSignedOut},
+					{value: "manual", label: "Enter a server URL and X-Plex-Token", show: plexSignedOut},
+					{value: "libraries", label: "Change music libraries", show: plexSignedIn},
+					{value: "signout", label: "Sign out and remove saved credentials", show: plexSignedIn},
+				},
+			},
 			fields: []fieldSpec{
-				{key: "url", label: "Server URL", help: "e.g. http://192.168.1.10:32400", required: true},
-				{key: "token", label: "X-Plex-Token", required: true, secret: true},
-				{key: "libraries", label: "Music libraries (optional)", help: "comma-separated names to include; blank loads all"},
+				{key: "url", label: "Server URL", help: "e.g. http://192.168.1.10:32400", required: true,
+					onlyIf: func(v map[string]string) bool { return v[keyPlexAuth] == "manual" }},
+				{key: "token", label: "X-Plex-Token", required: true, secret: true,
+					onlyIf: func(v map[string]string) bool { return v[keyPlexAuth] == "manual" }},
+				{key: "libraries", label: "Music libraries (optional)", help: "comma-separated names to include; blank loads all",
+					onlyIf: func(v map[string]string) bool { return v[keyPlexAuth] != "signout" }},
 			},
 			validate: func(v map[string]string) error {
+				if v[keyPlexAuth] == "account" {
+					return nil
+				}
 				return plex.NewClient(v["url"], v["token"]).Ping()
 			},
-			owned: []string{"url", "token", "libraries"},
+			owned: []string{"url", "token", "client_id", "server_id", "libraries"},
 			body: func(v map[string]string) []config.KeyValue {
 				kv := []config.KeyValue{
 					quotedKV("url", v["url"]),
 					quotedKV("token", v["token"]),
+				}
+				// A manual setup keeps the saved client_id, so a later
+				// browser sign-in is the same Plex device.
+				if v["client_id"] != "" {
+					kv = append(kv, quotedKV("client_id", v["client_id"]))
+				}
+				if v[keyPlexAuth] == "account" {
+					kv = append(kv, quotedKV("server_id", v["server_id"]))
 				}
 				if libraries := setupStringList(v["libraries"]); libraries != "" {
 					kv = append(kv, rawKV("libraries", libraries))

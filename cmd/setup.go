@@ -77,6 +77,7 @@ const (
 	stageConfirm
 	stageDisableConfirm
 	stageValidating
+	stagePlexServer
 	stageResult
 )
 
@@ -135,6 +136,7 @@ type setupModel struct {
 	// picker state (within a provider)
 	pickerCursor int
 	pickerScroll int
+	pickerOpts   []pickerOption // the picker options shown for this provider
 
 	// form state
 	values        map[string]string
@@ -167,10 +169,15 @@ type setupModel struct {
 	resultErr        error
 	resultWarning    bool   // validation failed but config still valid
 	resultText       string // overall message (e.g. "Saved [navidrome] section.")
+	warnText         string // replaces the default warning title when set
+	resultNote       string // extra lines under the result title
 	resultDisabled   bool   // true when the provider was turned off
 	resultDefaultSet bool   // true after pressing 'd' on the result screen
 	saveFailed       error  // io error writing config (rare; shown as error result)
 	awaitingSave     bool   // true after a failed validate: waiting for y/n/e/r
+
+	// Plex browser sign-in, server list and sign-out
+	plex plexState
 
 	// sign-in offered after a successful save (Telegram)
 	signInLabel     string
@@ -445,6 +452,9 @@ func (m *setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.onValidateDone(msg.err, msg.found)
+
+	case plexAuthStartedMsg, plexAuthApprovedMsg, plexAuthDoneMsg, plexSignOutDoneMsg, plexDiscardDoneMsg:
+		return m.plexUpdate(msg)
 	}
 	return m, nil
 }
@@ -481,6 +491,9 @@ func (m *setupModel) handlePaste(content string) (tea.Model, tea.Cmd) {
 
 func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
+		if model, cmd, handled := m.quitPlex(); handled {
+			return model, cmd
+		}
 		return m, tea.Quit
 	}
 
@@ -504,6 +517,9 @@ func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case stageDisableConfirm:
 		return m.disableConfirmKey(msg)
 	case stageValidating:
+		if m.plexRunning() {
+			return m.plexRunningKey(msg)
+		}
 		if msg.Code == tea.KeyEscape {
 			m.validateGen++
 			if len(m.visible) > 0 {
@@ -515,6 +531,8 @@ func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case stagePlexServer:
+		return m.plexServerKey(msg)
 	case stageResult:
 		return m.resultKey(msg)
 	}
@@ -705,6 +723,8 @@ func (m *setupModel) startProvider(idx int) {
 	m.formErrKey = ""
 	m.resultErr = nil
 	m.resultText = ""
+	m.warnText = ""
+	m.resultNote = ""
 	m.resultWarning = false
 	m.resultDisabled = false
 	m.resultDefaultSet = false
@@ -715,10 +735,21 @@ func (m *setupModel) startProvider(idx int) {
 	m.chatItems, m.chatChecked, m.chatCursor, m.chatErr, m.chatWarn, m.chatLoading = nil, nil, 0, nil, nil, false
 	m.chatTouched, m.chatNote = false, ""
 	m.chatNames = nil
+	m.resetPlex()
 
 	if spec.picker != nil {
+		m.pickerOpts = m.pickerOpts[:0]
+		// One snapshot for every option, so the options agree with each
+		// other. A config that does not load shows every option without
+		// a rule and the signed-out options of Plex.
+		cfg, _ := config.Load()
+		for _, opt := range spec.picker.options {
+			if opt.show == nil || opt.show(cfg) {
+				m.pickerOpts = append(m.pickerOpts, opt)
+			}
+		}
 		if savedChoice := m.values[spec.picker.key]; savedChoice != "" {
-			for i, opt := range spec.picker.options {
+			for i, opt := range m.pickerOpts {
 				if opt.value == savedChoice {
 					m.pickerCursor = i
 					break
@@ -743,15 +774,18 @@ func (m *setupModel) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.pickerCursor--
 		}
 	case "down", "j":
-		if m.pickerCursor < len(p.options)-1 {
+		if m.pickerCursor < len(m.pickerOpts)-1 {
 			m.pickerCursor++
 		}
 	case "home", "g":
 		m.pickerCursor = 0
 	case "end", "G":
-		m.pickerCursor = len(p.options) - 1
+		m.pickerCursor = max(0, len(m.pickerOpts)-1)
 	case "enter":
-		m.values[p.key] = p.options[m.pickerCursor].value
+		if m.pickerCursor >= len(m.pickerOpts) {
+			return m, nil
+		}
+		m.values[p.key] = m.pickerOpts[m.pickerCursor].value
 		m.clearFormErr()
 		m.editor.reset()
 		m.formScroll = 0
@@ -1097,6 +1131,12 @@ func (m *setupModel) submitForm() (tea.Model, tea.Cmd) {
 			m.formErrKey = ""
 			m.stage = stageForm
 			return m, nil
+		}
+	}
+
+	if spec.section == "plex" {
+		if model, cmd, done := m.submitPlex(); done {
+			return model, cmd
 		}
 	}
 

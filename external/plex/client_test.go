@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -924,5 +925,136 @@ func TestStreamURLPlaysAnalyzedFLAC(t *testing.T) {
 	}
 	if !IsStreamURL(resp.Request.URL.String()) {
 		t.Fatal("stream URL no longer routes through the buffered pipeline")
+	}
+}
+
+// accountFixture serves plex.tv resources for one server at media and counts
+// the discoveries.
+func accountFixture(t *testing.T, media *httptest.Server) (*Client, *atomic.Int32) {
+	t.Helper()
+	var discoveries atomic.Int32
+	account := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		discoveries.Add(1)
+		if got := r.Header.Get("X-Plex-Client-Identifier"); got != "client-1" {
+			t.Errorf("account client identifier = %q, want client-1", got)
+		}
+		if got := r.Header.Get("X-Plex-Token"); got != "account-token" {
+			t.Errorf("account token = %q, want account-token", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `[{"name":"Home","clientIdentifier":"server-1","provides":"server","owned":true,"accessToken":"server-token","connections":[{"uri":%q,"protocol":"http","local":true}]}]`, media.URL)
+	}))
+	t.Cleanup(account.Close)
+	api := &AccountAPI{baseURL: account.URL, client: account.Client(), pollInterval: time.Millisecond}
+	return newAccountClient("account-token", "client-1", "server-1", api), &discoveries
+}
+
+func TestAccountClientFindsSelectedServer(t *testing.T) {
+	var serverRequests atomic.Int32
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serverRequests.Add(1)
+		if got := r.Header.Get("X-Plex-Client-Identifier"); got != "client-1" {
+			t.Errorf("server client identifier = %q, want client-1", got)
+		}
+		if r.URL.Path == "/identity" {
+			if got := r.Header.Get("X-Plex-Token"); got != "" {
+				t.Errorf("probe token = %q, want none", got)
+			}
+			identityHandler("server-1")(w, r)
+			return
+		}
+		if got := r.Header.Get("X-Plex-Token"); got != "server-token" {
+			t.Errorf("request token = %q, want server-token", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"MediaContainer":{"friendlyName":"Home"}}`))
+	}))
+	defer media.Close()
+
+	client, discoveries := accountFixture(t, media)
+	for i := range 2 {
+		if err := client.Ping(); err != nil {
+			t.Fatalf("Ping %d: %v", i+1, err)
+		}
+	}
+	if got := discoveries.Load(); got != 1 {
+		t.Fatalf("resource discoveries = %d, want 1", got)
+	}
+	// The discovery probe, then the two requests.
+	if got := serverRequests.Load(); got != 3 {
+		t.Fatalf("server requests = %d, want 3", got)
+	}
+	want := media.URL + "/library/parts/1/2/file.flac?download=1&X-Plex-Token=server-token"
+	if got := client.StreamURL("/library/parts/1/2/file.flac"); got != want {
+		t.Fatalf("StreamURL() = %q, want %q", got, want)
+	}
+}
+
+// The selected server's ID from plex.tv is its machine identifier, so an
+// account-backed client names track paths without asking the server.
+func TestAccountClientMachineIdentifier(t *testing.T) {
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected server request %s", r.URL.Path)
+	}))
+	defer media.Close()
+
+	client, discoveries := accountFixture(t, media)
+	id, err := client.MachineIdentifier()
+	if err != nil || id != "server-1" {
+		t.Fatalf("MachineIdentifier() = %q, %v, want server-1", id, err)
+	}
+	if got := discoveries.Load(); got != 0 {
+		t.Fatalf("resource discoveries = %d, want 0", got)
+	}
+}
+
+func TestAccountClientReportsMissingServer(t *testing.T) {
+	media := httptest.NewServer(http.NotFoundHandler())
+	defer media.Close()
+
+	client, _ := accountFixture(t, media)
+	client.account.serverID = "server-2"
+	err := client.Ping()
+	if err == nil || !strings.Contains(err.Error(), "no longer available") {
+		t.Fatalf("Ping() error = %v, want a missing-server error", err)
+	}
+}
+
+// Go copies a custom header to a redirect target, so a redirect to another
+// host must not be followed: it would carry the token there.
+func TestClientKeepsTokenOnOrigin(t *testing.T) {
+	var foreign atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		foreign.Add(1)
+		if got := r.Header.Get("X-Plex-Token"); got != "" {
+			t.Errorf("another host received the token")
+		}
+	}))
+	defer other.Close()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/moved":
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"MediaContainer":{"friendlyName":"Home"}}`))
+		case "/same":
+			http.Redirect(w, r, "/moved", http.StatusTemporaryRedirect)
+		default:
+			http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+		}
+	}))
+	defer srv.Close()
+
+	c := newTestClient(srv)
+	var result struct{}
+	if err := c.get(context.Background(), "/same", nil, &result); err != nil {
+		t.Fatalf("same-origin redirect: %v", err)
+	}
+	err := c.get(context.Background(), "/library/sections", nil, &result)
+	if err == nil || !strings.Contains(err.Error(), "307") {
+		t.Fatalf("cross-origin redirect error = %v, want HTTP 307", err)
+	}
+	if got := foreign.Load(); got != 0 {
+		t.Fatalf("another host received %d requests, want 0", got)
 	}
 }
