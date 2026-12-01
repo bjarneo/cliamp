@@ -1,14 +1,14 @@
 # Configuration
 
-Use the interactive wizard to configure remote providers. Supported providers are Navidrome, Lyrion, Plex, Jellyfin, Emby, Spotify, Qobuz, Tidal, Bandcamp, Mixcloud, NetEase, Audiobookshelf, and YouTube Music:
+Use the interactive onboarding wizard to configure appearance, startup preferences, runtime tools, and remote providers. Supported providers are Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and Telegram:
 
 ```sh
 cliamp setup
 ```
 
-The wizard writes the provider keys into their section. It keeps your other keys and comments, and it leaves the rest of your config unchanged. The wizard drops the comment at the end of a key line that it rewrites.
+The wizard writes provider keys into their section and prefills saved values on later runs while preserving `$ENV_VAR` references. It keeps your other keys and comments, and it leaves the rest of your config unchanged. The wizard drops the comment at the end of a key line that it rewrites.
 
-The wizard checks the server connection during setup for Navidrome, Lyrion, Plex, Jellyfin, Emby, and Audiobookshelf. For Bandcamp, it checks the Subsonic credentials with an authenticated call. For NetEase, it checks the browser session. OAuth providers such as Spotify, Qobuz, and Tidal sign in later in the player. Tidal uses a `link.tidal.com` device code. The wizard does not check Mixcloud credentials. See [cli.md](cli.md#setup-wizard) for details.
+The wizard checks the server connection during setup for Navidrome, Lyrion, Plex, Jellyfin, Emby, and Audiobookshelf. Plex can sign in through the browser, discover local and remote servers, and let you select one; fixed URL-and-token setup remains available. For Bandcamp, it checks the Subsonic credentials with an authenticated call. For Yandex Music, it verifies the OAuth token. For NetEase, it checks the browser session or cookies file. OAuth providers such as Spotify, Qobuz, and Tidal sign in later in the player. Tidal uses a `link.tidal.com` device code. The wizard does not check SoundCloud or Mixcloud credentials. See [cli.md](cli.md#setup-wizard) for details.
 
 ## Config directory
 
@@ -16,7 +16,7 @@ cliamp searches for its config directory in this order:
 
 - `CLIAMP_CONFIG_DIR`
 - `XDG_CONFIG_HOME/cliamp`
-- On Windows, `%APPDATA%\cliamp`, unless `HOME` names a directory other than the profile directory. If `%APPDATA%\cliamp` has no `config.toml` and `HOME/.config/cliamp` has one, cliamp keeps the existing directory.
+- On Windows, `%APPDATA%\cliamp`, unless `HOME` names a directory other than the profile directory. If `%APPDATA%\cliamp` has no persisted config or resources yet and `HOME/.config/cliamp` does, cliamp keeps the existing directory.
 - `HOME/.config/cliamp`
 
 The examples below use `~/.config/cliamp`. On Windows, use `%APPDATA%\cliamp` unless you set a custom `HOME`.
@@ -78,7 +78,7 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # Mirror draws tapered Braille bars around a persistent horizontal center axis.
 # ClassicPeak uses smooth bars and floating peak caps, with sampling aligned
 # to audible playback and adaptive redraws for smooth motion.
-# ClassicLED redraws at 30 FPS during playback, like the Winamp LED meter.
+# ClassicLED updates its LED physics at 30 Hz during playback, like the Winamp LED meter.
 # Neighboring bands are averaged into each bar.
 # YinYang koi chase each other across a wide strip, leaving on the right and
 # coming back on the left. Taller panels have them circle a lily pad whose
@@ -120,6 +120,9 @@ expanded = false
 # Close the Settings pane beside the playlist (Ctrl+B toggles and saves).
 hide_settings_pane = false
 
+# Keep the Ctrl+F search results open after q (queue next) or a (append).
+keep_search_open = false
+
 # Show highlighted-playlist metadata below Settings (Ctrl+I toggles and saves).
 show_metadata = false
 
@@ -131,9 +134,24 @@ padding_vertical = 1
 # UI theme name (see available themes in ~/.config/cliamp/themes/)
 theme = "Tokyo Night"
 
+# Start playing the first track automatically on launch (default: false)
+auto_play = false
+
+# A file or direct audio URL to play on the first launch with nothing else
+# to play. See "Welcome track" below.
+welcome_track = ""
+
+# Synced lyrics drift adjustment in milliseconds (-10000 to 10000, default: 0)
+lyrics_offset_ms = 0
+
 # Log level: "debug", "info", "warn", or "error" (default "info")
 # Logs are written to ~/.config/cliamp/cliamp.log
 log_level = "info"
+
+# yt-dlp binary to run (default: "yt-dlp" from PATH)
+# Set this only when your distribution ships an outdated yt-dlp; an unset key
+# keeps the PATH lookup. See yt-dlp.md.
+# ytdlp_path = "~/.local/bin/yt-dlp"
 
 ```
 
@@ -205,6 +223,12 @@ bar comes back the way you left it. Use `cliamp --no-help-bar` to hide it for
 one session, or `cliamp --help-bar` to show it despite this setting. Simplified
 mode draws neither the hint bar nor a playlist, so it is unaffected by this
 setting.
+
+`keep_search_open = true` keeps the `Ctrl+F` search results open after `q`
+(queue next) or `a` (append), with the same query and cursor, so you can queue
+several results without searching again. This covers provider search and the
+YouTube or SoundCloud search. The status line confirms each added track.
+`Enter` still plays the selected result and closes the search.
 
 `expanded = true` starts with the playlist at the expanded height, so the list
 gets every body row the terminal has left instead of the shorter default, and
@@ -369,7 +393,7 @@ Each provider section turns on its provider in one of three ways:
 
 | Rule | Providers | The provider starts when |
 | --- | --- | --- |
-| Credentials | Navidrome, Lyrion, Bandcamp, Plex, Jellyfin, Emby, Audiobookshelf, Telegram | The section holds the required credentials. Lyrion needs only `url`. Bandcamp needs `user` and `password` (its `url` is optional); Telegram needs `api_id` and `api_hash`. |
+| Credentials | Navidrome, Lyrion, Bandcamp, Plex, Jellyfin, Emby, Audiobookshelf, Telegram | The section holds the required credentials. Plex browser sign-in writes its discovered server and token; manual URL-and-token setup is also supported. Lyrion needs only `url`. Bandcamp needs `user` and `password` (its `url` is optional); Telegram needs `api_id` and `api_hash`. |
 | Section | Spotify, Qobuz, Tidal, YouTube Music | The section header exists. Set `enabled = false` to turn the provider off. |
 | Opt-in | SoundCloud, Mixcloud, NetEase, Yandex | The section sets `enabled = true`. Yandex also needs `token`. |
 
@@ -383,6 +407,18 @@ Radio and podcasts are always on. Their sections only tune them.
 [soundcloud]
 enabled = true
 ```
+
+## Welcome track
+
+`welcome_track` names one audio file, or a direct link to one, that cliamp plays the first time it opens with nothing else to play or open: no files or URLs on the command line, no `playlist` in the config or `--playlist`, no `--provider`, not a [`cliamp://` link](url-scheme.md), and not `--daemon`. A directory, a playlist, or a feed or page URL is not played. It starts at once, as with `auto_play`, on the normal start view rather than the queue, and plays once: it stops at the end even when `repeat` is on. It takes the place of a restored [Jellyfin](jellyfin.md#usage) or [Emby](emby.md) list on that launch only: quitting during it keeps the saved list for the next launch. A leading `~` and environment variables are expanded, and a relative path is taken from the config directory, so the file can sit beside `config.toml`.
+
+```toml
+welcome_track = "https://example.com/welcome.mp3"
+```
+
+When the track starts playing, cliamp writes `welcome_played` in the config directory and does not play it on any later launch. Playing something else first does not count. A launch where it could not start, for example with no network, leaves it for the next launch, and after three such launches cliamp gives up on it. Delete `welcome_played` to start over. A track that cannot be read at all is logged to `cliamp.log`, and cliamp opens as usual.
+
+cliamp has no way to tell a new user from one whose config just gained the key, so whoever adds `welcome_track` to an existing config greets that user too. It is meant for a distribution to put in the config it gives new installs, so a new user is greeted with a song the first time they open cliamp.
 
 ## Default Provider
 
@@ -456,7 +492,7 @@ cookies_from = "firefox"   # or chrome, chromium, brave, edge, opera, safari, vi
 
 With cookies set, yt-dlp can stream subscriber-gated tracks (SoundCloud Go+) and access private likes and playlists that your account can access. The same cookies apply to player yt-dlp calls. Playback uses your signed-in session.
 
-Requires `yt-dlp` on `PATH`.
+Requires an executable yt-dlp, selected by `CLIAMP_YTDLP`, `ytdlp_path`, or `PATH`. See [yt-dlp.md](yt-dlp.md).
 
 ## Mixcloud
 
@@ -469,11 +505,12 @@ native show search, direct creator jumps, and playback need no account:
 enabled = true
 ```
 
-Add `username` for your following stream, activity, uploads, read-only show
+Add `username` for activity, uploads, read-only show
 favorites, listening history, collections, and followed-creator browsing. An
 optional developer `access_token` sets `/me/` as the account identity and adds
-Listen Later. `cookies_from` gives yt-dlp your signed-in browser session for
-playback that requires it.
+Listen Later. For Stream (New Shows), cliamp makes GraphQL requests using browser
+cookies loaded through yt-dlp via `cookies_from`. Playback uses yt-dlp, with the
+same browser session when required.
 
 ```toml
 [mixcloud]
@@ -483,7 +520,6 @@ access_token = "${MIXCLOUD_ACCESS_TOKEN}"
 cookies_from = "firefox"
 styles = ["ambient", "deep-house", "jazz", "techno"]
 max_items = 100
-stream_creators = 20
 ```
 
 The `styles` list is also the local genre-favorites list for the provider. In

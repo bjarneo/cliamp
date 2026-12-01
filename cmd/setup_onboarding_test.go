@@ -1,0 +1,547 @@
+package cmd
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/bjarneo/cliamp/config"
+)
+
+func TestFieldEditorEditing(t *testing.T) {
+	var ed fieldEditor
+	plain := fieldSpec{key: "url"}
+	val := "https://exmaple.com"
+
+	// Move cursor left and fix typo in the middle.
+	ed.begin(plain.key, val)
+	for range 8 { // before "aple.com" -> after "exm"
+		ed.applyKey(plain, &val, nil, keyPress(tea.KeyLeft, ""))
+	}
+	// Delete 'a' after cursor, insert 'a' before 'm'? Just test left/right/delete/insert cleanly.
+	val = "helo"
+	ed.reset()
+	ed.begin(plain.key, val)
+	ed.applyKey(plain, &val, nil, keyPress(tea.KeyLeft, "")) // hel|o
+	ed.applyKey(plain, &val, nil, keyPress('l', "l"))        // hell|o
+	if val != "hello" {
+		t.Fatalf("mid-string insert = %q, want hello", val)
+	}
+
+	ed.applyKey(plain, &val, nil, keyPress(tea.KeyHome, "")) // |hello
+	ed.applyKey(plain, &val, nil, keyPress(tea.KeyDelete, ""))
+	if val != "ello" {
+		t.Fatalf("home+delete = %q, want ello", val)
+	}
+
+	ed.applyKey(plain, &val, nil, keyPress(tea.KeyEnd, ""))
+	ed.insertPaste(plain, &val, nil, " world\n")
+	if val != "ello world" {
+		t.Fatalf("end+paste = %q, want %q", val, "ello world")
+	}
+
+	// ctrl+w removes the previous word.
+	ed.applyKey(plain, &val, nil, tea.KeyPressMsg(tea.Key{Code: 'w', Mod: tea.ModCtrl}))
+	if val != "ello " {
+		t.Fatalf("ctrl+w = %q, want %q", val, "ello ")
+	}
+
+	// ctrl+u clears to start of line.
+	ed.applyKey(plain, &val, nil, tea.KeyPressMsg(tea.Key{Code: 'u', Mod: tea.ModCtrl}))
+	if val != "" {
+		t.Fatalf("ctrl+u = %q, want empty", val)
+	}
+}
+
+func TestFieldEditorPrefilledSecretReplacedOnFirstEdit(t *testing.T) {
+	var ed fieldEditor
+	secret := fieldSpec{key: "password", secret: true}
+	prefilled := map[string]string{"password": "saved-secret"}
+	val := "saved-secret"
+
+	ed.applyKey(secret, &val, prefilled, keyPress('a', "a"))
+	if val != "a" {
+		t.Fatalf("first keystroke = %q, want %q", val, "a")
+	}
+	ed.applyKey(secret, &val, prefilled, keyPress('b', "b"))
+	if val != "ab" {
+		t.Fatalf("second keystroke = %q, want %q", val, "ab")
+	}
+
+	// Backspace on untouched prefilled secret clears it completely.
+	val = "saved-secret"
+	ed.reset()
+	ed.applyKey(secret, &val, prefilled, keyPress(tea.KeyBackspace, ""))
+	if val != "" {
+		t.Fatalf("backspace on untouched secret = %q, want empty", val)
+	}
+}
+
+func TestPrefillPreservesEnvRefsAndSelectsPicker(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "config")
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	t.Setenv("CLIAMP_TEST_JF_PASS", "real-password")
+
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfgText := strings.Join([]string{
+		`[navidrome]`,
+		`url = "https://music.example.com"`,
+		`user = "alice"`,
+		`password = "$CLIAMP_TEST_JF_PASS"`,
+		``,
+		`[jellyfin]`,
+		`url = "https://jf.example.com"`,
+		`user = "bob"`,
+		`password = "${CLIAMP_TEST_JF_PASS}"`,
+		``,
+		`[qobuz]`,
+		`enabled = true`,
+		`quality = 27`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(cfgText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	m := newSetupModel()
+
+	// Navidrome keeps $ENV ref verbatim.
+	m.menuCursor = menuIndexForSection(t, m, "navidrome")
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	if m.values["url"] != "https://music.example.com" || m.values["password"] != "$CLIAMP_TEST_JF_PASS" {
+		t.Fatalf("navidrome prefill = %v", m.values)
+	}
+	// Untouched form Esc returns straight to menu without asking to save.
+	m.handleKey(keyPress(tea.KeyEscape, ""))
+	if m.stage != stageMenu {
+		t.Fatalf("stage = %v, want stageMenu", m.stage)
+	}
+
+	// Jellyfin preselects password option (index 1) and keeps ${ENV}.
+	m.menuCursor = menuIndexForSection(t, m, "jellyfin")
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	if m.stage != stagePicker || m.pickerCursor != 1 {
+		t.Fatalf("jellyfin stage=%v pickerCursor=%d, want stagePicker / 1", m.stage, m.pickerCursor)
+	}
+	if m.values["password"] != "${CLIAMP_TEST_JF_PASS}" {
+		t.Fatalf("jellyfin password prefill = %q", m.values["password"])
+	}
+
+	// Qobuz preselects quality 27 (index 2).
+	m.stage = stageMenu
+	m.menuCursor = menuIndexForSection(t, m, "qobuz")
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	if m.stage != stagePicker || m.provs[m.pidx].picker.options[m.pickerCursor].value != "27" {
+		t.Fatalf("qobuz picker option = %q, want 27", m.provs[m.pidx].picker.options[m.pickerCursor].value)
+	}
+}
+
+func TestValidationFailureEditAndRetryAndCancel(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+	m := newSetupModel()
+	m.menuCursor = menuIndexForSection(t, m, "navidrome")
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+
+	calls := 0
+	m.provs[m.pidx].validate = func(v map[string]string) error {
+		calls++
+		return errors.New("connection refused")
+	}
+	m.values["url"] = "https://music.example.com"
+	m.values["user"] = "alice"
+	m.values["password"] = "wrong"
+
+	// Submit starts validation.
+	_, cmd := m.submitForm()
+	if m.stage != stageValidating || cmd == nil {
+		t.Fatalf("stage = %v cmd=%v, want stageValidating/non-nil", m.stage, cmd != nil)
+	}
+	gen1 := m.validateGen
+
+	// Pressing Esc cancels validation and ignores the stale result.
+	m.handleKey(keyPress(tea.KeyEscape, ""))
+	if m.stage != stageForm {
+		t.Fatalf("after esc stage = %v, want stageForm", m.stage)
+	}
+	m.Update(validateDoneMsg{gen: gen1, err: errors.New("stale")})
+	if m.stage != stageForm {
+		t.Fatalf("stale validateDoneMsg changed stage to %v", m.stage)
+	}
+
+	// Resubmit and let failure arrive.
+	_, cmd = m.submitForm()
+	for _, c := range cmd().(tea.BatchMsg) {
+		if msg, ok := c().(validateDoneMsg); ok {
+			m.Update(msg)
+		}
+	}
+	if m.stage != stageResult || !m.awaitingSave {
+		t.Fatalf("stage=%v awaitingSave=%v, want stageResult/true", m.stage, m.awaitingSave)
+	}
+
+	// Pressing 'e' returns to the form with typed values intact.
+	m.handleKey(keyPress('e', "e"))
+	if m.stage != stageForm || m.values["url"] != "https://music.example.com" {
+		t.Fatalf("after edit stage=%v url=%q", m.stage, m.values["url"])
+	}
+
+	// Fail again, then press 'r' to retry.
+	m.onValidateDone(errors.New("temporary"), nil)
+	beforeCalls := calls
+	_, retryCmd := m.handleKey(keyPress('r', "r"))
+	if m.stage != stageValidating || retryCmd == nil {
+		t.Fatalf("retry stage=%v cmd=%v, want stageValidating/non-nil", m.stage, retryCmd != nil)
+	}
+	for _, c := range retryCmd().(tea.BatchMsg) {
+		if msg, ok := c().(validateDoneMsg); ok {
+			m.Update(msg)
+		}
+	}
+	if calls != beforeCalls+1 {
+		t.Fatalf("calls = %d, want %d", calls, beforeCalls+1)
+	}
+}
+
+func TestMenuFilterAndDefaultAndDisable(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+	saveSetup(t, "spotify", map[string]string{keySpotifyMode: "default", "bitrate": "320"})
+
+	m := newSetupModel()
+	if m.configuredProviderCount() != 1 {
+		t.Fatalf("configuredProviderCount = %d, want 1", m.configuredProviderCount())
+	}
+
+	// Filter for "spot" narrows menu to Spotify.
+	m.handleKey(keyPress('/', "/"))
+	for _, r := range "spot" {
+		m.handleKey(keyPress(r, string(r)))
+	}
+	vis := m.visibleMenuEntries()
+	if len(vis) != 1 || vis[0].id != "spotify" {
+		t.Fatalf("filtered entries = %+v, want only spotify", vis)
+	}
+
+	// Exit filter and select Spotify in full menu.
+	m.handleKey(keyPress(tea.KeyEscape, ""))
+	m.menuCursor = menuIndexForSection(t, m, "spotify")
+
+	// Press 'd' to set Spotify as default startup provider.
+	m.handleKey(keyPress('d', "d"))
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider != "spotify" {
+		t.Fatalf("cfg.Provider = %q, want spotify", cfg.Provider)
+	}
+
+	// Press 'x' then 'y' to disable Spotify while keeping its bitrate.
+	m.handleKey(keyPress('x', "x"))
+	if m.stage != stageDisableConfirm {
+		t.Fatalf("stage = %v, want stageDisableConfirm", m.stage)
+	}
+	m.handleKey(keyPress('y', "y"))
+	if m.stage != stageMenu {
+		t.Fatalf("stage = %v, want stageMenu", m.stage)
+	}
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Spotify.IsSet() {
+		t.Fatal("Spotify should be disabled after pressing x -> y")
+	}
+	if cfg.Spotify.Bitrate != 320 {
+		t.Fatalf("Spotify.Bitrate = %d, want 320 preserved", cfg.Spotify.Bitrate)
+	}
+}
+
+func TestAppearanceLivePreviewCancelAndSave(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+	m := newSetupModel()
+	if !m.activeTheme.IsDefault() {
+		t.Fatalf("initial theme = %q, want default", m.activeTheme.Name)
+	}
+
+	// Open Appearance (entry 0).
+	m.menuCursor = 0
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	if m.stage != stageAppearance {
+		t.Fatalf("stage = %v, want stageAppearance", m.stage)
+	}
+
+	// Move down to preview a built-in theme.
+	m.handleKey(keyPress(tea.KeyDown, ""))
+	previewed := m.activeTheme.Name
+	if m.activeTheme.IsDefault() {
+		t.Fatal("moving down should preview a non-default theme live")
+	}
+
+	// Esc reverts back to original default theme.
+	m.handleKey(keyPress(tea.KeyEscape, ""))
+	if m.stage != stageMenu || !m.activeTheme.IsDefault() {
+		t.Fatalf("after esc: stage=%v theme=%q, want stageMenu/default", m.stage, m.activeTheme.Name)
+	}
+
+	// Reopen, pick theme + switch to Visualizer tab + pick second mode + Enter to save.
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	m.handleKey(keyPress(tea.KeyDown, ""))
+	m.handleKey(keyPress(tea.KeyTab, ""))
+	m.handleKey(keyPress(tea.KeyDown, ""))
+	wantVis := m.appearance.selectedVis()
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+
+	if m.stage != stageMenu {
+		t.Fatalf("after save: stage = %v, want stageMenu", m.stage)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Theme != previewed {
+		t.Fatalf("saved theme = %q, want %q", cfg.Theme, previewed)
+	}
+	if cfg.Visualizer != wantVis {
+		t.Fatalf("saved visualizer = %q, want %q", cfg.Visualizer, wantVis)
+	}
+}
+
+func TestStartupAndFoldersSave(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+	m := newSetupModel()
+	if err := m.openTarget("startup"); err != nil {
+		t.Fatal(err)
+	}
+	if m.stage != stageStartup {
+		t.Fatalf("stage = %v, want stageStartup", m.stage)
+	}
+
+	// Cycle startup provider to "radio".
+	m.handleKey(keyPress(tea.KeyRight, ""))
+	m.startup.initialDir = "~/Music"
+	m.startup.downloadsDir = "~/Music/saved"
+	m.startup.podcastCtry = "NO"
+
+	// Save with ctrl+s.
+	m.handleKey(tea.KeyPressMsg(tea.Key{Code: 's', Mod: tea.ModCtrl}))
+	if m.stage != stageMenu {
+		t.Fatalf("stage = %v, err = %v", m.stage, m.startup.err)
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider != "radio" || cfg.InitialDirectory != "~/Music" || cfg.Downloads.Directory != "~/Music/saved" || cfg.Podcast.Country != "no" {
+		t.Fatalf("saved startup cfg = provider:%q init:%q dl:%q pod:%q",
+			cfg.Provider, cfg.InitialDirectory, cfg.Downloads.Directory, cfg.Podcast.Country)
+	}
+}
+
+func TestToolsSaveYtdlpPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("executable shell stub")
+	}
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(dir, "config"))
+	bin := filepath.Join(dir, "custom-yt-dlp")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	m := newSetupModel()
+	if err := m.openTarget("tools"); err != nil {
+		t.Fatal(err)
+	}
+	m.toolsView.ytdlpPath = filepath.Join(dir, "missing-bin")
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	if m.stage != stageTools || m.toolsView.err == nil {
+		t.Fatalf("missing binary should keep user on stageTools with error; stage=%v err=%v", m.stage, m.toolsView.err)
+	}
+
+	m.toolsView.ytdlpPath = bin
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	if m.stage != stageMenu {
+		t.Fatalf("stage = %v, err = %v", m.stage, m.toolsView.err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.YtdlpPath != bin {
+		t.Fatalf("YtdlpPath = %q, want %q", cfg.YtdlpPath, bin)
+	}
+}
+
+func TestOpenTarget(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+	tests := []struct {
+		target    string
+		wantStage stage
+		wantErr   bool
+	}{
+		{"appearance", stageAppearance, false},
+		{"theme", stageAppearance, false},
+		{"startup", stageStartup, false},
+		{"tools", stageTools, false},
+		{"navidrome", stageForm, false},
+		{"abs", stagePicker, false},
+		{"sc", stagePicker, false},
+		{"yandex", stageForm, false},
+		{"unknown-service", stageMenu, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.target, func(t *testing.T) {
+			m := newSetupModel()
+			err := m.openTarget(tt.target)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("openTarget(%q) error = %v, wantErr %v", tt.target, err, tt.wantErr)
+			}
+			if !tt.wantErr && m.stage != tt.wantStage {
+				t.Fatalf("openTarget(%q) stage = %v, want %v", tt.target, m.stage, tt.wantStage)
+			}
+		})
+	}
+}
+
+func TestResultScreenSetAsDefaultProvider(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+	m := newSetupModel()
+	if err := m.openTarget("yandex"); err != nil {
+		t.Fatal(err)
+	}
+	m.values["token"] = "y0_tok"
+	m.persistAndDone(false)
+	if m.stage != stageResult || m.resultErr != nil {
+		t.Fatalf("stage=%v err=%v", m.stage, m.resultErr)
+	}
+
+	m.handleKey(keyPress('d', "d"))
+	if !m.resultDefaultSet {
+		t.Fatal("pressing d on result screen should set default startup provider")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider != "yandex" {
+		t.Fatalf("cfg.Provider = %q, want yandex", cfg.Provider)
+	}
+}
+
+func TestSecretRevealToggle(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+	m := newSetupModel()
+	if err := m.openTarget("yandex"); err != nil {
+		t.Fatal(err)
+	}
+	m.w, m.h = 100, 30
+	m.values["token"] = "super-secret-tok"
+
+	maskedView := m.viewForm()
+	if strings.Contains(maskedView, "super-secret-tok") {
+		t.Fatal("secret should be masked by default")
+	}
+	m.handleKey(tea.KeyPressMsg(tea.Key{Code: 't', Mod: tea.ModCtrl}))
+	if !m.revealSecrets {
+		t.Fatal("ctrl+t should toggle revealSecrets")
+	}
+	revealedView := m.viewForm()
+	if !strings.Contains(revealedView, "super-secret-tok") {
+		t.Fatalf("revealed form should display secret; view = %q", revealedView)
+	}
+}
+
+func TestSetupViewsFitViewport(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+	sizes := []struct {
+		name string
+		w, h int
+	}{
+		{"small", 64, 18},
+		{"standard", 80, 24},
+		{"split", 104, 30},
+		{"wide", 140, 40},
+	}
+
+	for _, sz := range sizes {
+		t.Run(sz.name, func(t *testing.T) {
+			setupModelForStage := func(target string) *setupModel {
+				m := newSetupModel()
+				m.w, m.h = sz.w, sz.h
+				if target != "" {
+					if err := m.openTarget(target); err != nil {
+						t.Fatalf("openTarget(%q): %v", target, err)
+					}
+				}
+				return m
+			}
+
+			cases := []struct {
+				label string
+				build func() *setupModel
+			}{
+				{"menu", func() *setupModel { return setupModelForStage("") }},
+				{"appearance", func() *setupModel { return setupModelForStage("appearance") }},
+				{"startup", func() *setupModel { return setupModelForStage("startup") }},
+				{"tools", func() *setupModel { return setupModelForStage("tools") }},
+				{"picker_mixcloud", func() *setupModel { return setupModelForStage("mixcloud") }},
+				{"form_telegram", func() *setupModel { return setupModelForStage("telegram") }},
+				{"form_error", func() *setupModel {
+					m := setupModelForStage("navidrome")
+					m.submitForm()
+					return m
+				}},
+				{"validating", func() *setupModel {
+					m := setupModelForStage("navidrome")
+					m.stage = stageValidating
+					return m
+				}},
+				{"result_ok", func() *setupModel {
+					m := setupModelForStage("qobuz")
+					m.values[keyQobuzQuality] = "6"
+					m.persistAndDone(false)
+					return m
+				}},
+				{"result_fail", func() *setupModel {
+					m := setupModelForStage("navidrome")
+					m.onValidateDone(errors.New("dial tcp 192.168.1.10:4533: connect: connection refused"), nil)
+					return m
+				}},
+				{"confirm", func() *setupModel {
+					m := setupModelForStage("navidrome")
+					m.stage = stageConfirm
+					return m
+				}},
+				{"disable_confirm", func() *setupModel {
+					m := setupModelForStage("spotify")
+					m.stage = stageDisableConfirm
+					return m
+				}},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.label, func(t *testing.T) {
+					m := tc.build()
+					content := m.View().Content
+					lines := strings.Split(content, "\n")
+					if len(lines) > sz.h {
+						t.Errorf("height overflow: got %d lines, max %d\n%s", len(lines), sz.h, content)
+					}
+					for i, l := range lines {
+						if w := ansi.StringWidth(l); w > sz.w {
+							t.Errorf("line %d width overflow: got %d cols, max %d: %q", i+1, w, sz.w, ansi.Strip(l))
+						}
+					}
+				})
+			}
+		})
+	}
+}

@@ -10,7 +10,7 @@ func TestEnqueueCompletionWaitsForQueueSpace(t *testing.T) {
 	p := &Plugin{installName: "completion", queue: make(chan func(), 1)}
 	p.queue <- func() {}
 	done := make(chan bool, 1)
-	go func() { done <- m.enqueueCompletion(p, "completion", func() {}) }()
+	go func() { done <- m.enqueueCompletion(p, func() {}) }()
 
 	select {
 	case <-done:

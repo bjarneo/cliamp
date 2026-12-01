@@ -123,7 +123,11 @@ func (m *Manager) registerProviderAPI(L *lua.LState, cliamp *lua.LTable, p *Plug
 			if !ok {
 				return pushErr(L, "cliamp.provider.call: params must be a table")
 			}
-			converted, ok := luaToGo(table).(map[string]any)
+			value, err := luaToGoCtx(callContext(L), table)
+			if err != nil {
+				return pushErr(L, err.Error())
+			}
+			converted, ok := value.(map[string]any)
 			if !ok {
 				return pushErr(L, "cliamp.provider.call: params must be a table with string keys")
 			}
@@ -174,7 +178,7 @@ func (m *Manager) runProviderCall(p *Plugin, call func(context.Context, string, 
 	defer cancel()
 	result, err := call(ctx, action, params)
 	label := "provider.call " + action
-	m.enqueueCompletion(p, label, func() {
+	m.enqueueCompletion(p, func() {
 		m.call(p, label, hookTimeout, 0, func(L *lua.LState) (*lua.LFunction, []lua.LValue) {
 			if err != nil {
 				return fn, []lua.LValue{lua.LNil, lua.LString(err.Error())}

@@ -171,7 +171,8 @@ func IsYTDL(path string) bool {
 	// SoundCloud pages and short links. Other subdomains include podcast feeds,
 	// which should not be resolved through yt-dlp.
 	switch host {
-	case "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com":
+	case "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com",
+		"api-v2.soundcloud.com": // last resort when a flat entry has no permalink
 		return true
 	}
 	return false

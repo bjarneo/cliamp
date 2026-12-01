@@ -29,6 +29,13 @@ mono = false
 # Supports environment variables ($HOME) and tilde expansion (~/Music).
 # initial_directory = "~/Music"
 
+# An audio file or direct audio URL to play the first time cliamp opens with
+# nothing else to play. A relative path is taken from the config directory.
+# It plays once on the normal start view, and is given up after three launches
+# where it did not start.
+# cliamp keeps track in welcome_played in the config directory.
+# welcome_track = "~/Music/welcome.mp3"
+
 # Shift+Left/Right seek jump in seconds (6-600)
 seek_large_step_sec = 30
 
@@ -78,6 +85,10 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # drawn. The pane is open unless this is set; Ctrl+B toggles it and saves here.
 # hide_settings_pane = true
 
+# Keep the Ctrl+F search results open after q (queue next) or a (append), so
+# several results can be queued from one search. Enter still closes them.
+# keep_search_open = true
+
 # Show read-only metadata below Settings for the highlighted playlist item.
 # Hidden by default; Ctrl+I toggles and saves. Enabling it without room for the
 # section opens full info instead. Closing Settings preserves this preference.
@@ -111,6 +122,11 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # Log level: "debug", "info", "warn", or "error" (default "info")
 # Logs are written to ~/.config/cliamp/cliamp.log
 # log_level = "info"
+
+# yt-dlp binary to run (default: "yt-dlp" from PATH)
+# Useful when your distribution ships an outdated yt-dlp: install a current
+# one somewhere else and point cliamp at it. CLIAMP_YTDLP overrides this.
+# ytdlp_path = "~/.local/bin/yt-dlp"
 
 # ---
 # Podcasts (always available; no enabled setting, API key, or account)
@@ -221,7 +237,7 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 #
 # Album browse sort order for the Navidrome browser (press N to open).
 # Valid values: alphabeticalByName, alphabeticalByArtist, newest, recent,
-#               frequent, starred, byYear, byGenre
+#               frequent, starred, byYear, byGenre, random
 # This is updated automatically when you press [s] inside the browser.
 # browse_sort = alphabeticalByName
 #
@@ -263,11 +279,12 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # Mixcloud (optional, opt-in)
 # Public discovery, show search, the live genre catalogue, genre/tag search,
 # creator jumps, and Latest/Popular charts work with enabled=true. Set username
-# for your following stream, profile activity, uploads, read-only show favorites,
+# for profile activity, uploads, read-only show favorites,
 # listening history, collections, and followed-creator browsing. A developer
 # OAuth access_token makes /me the account identity and adds Listen Later.
-# cookies_from is used by yt-dlp for signed-in playback only. styles is the
-# local genre-favorites list; toggle it with [f] in Mixcloud's Genres browser.
+# cookies_from supplies browser cookies via yt-dlp for cliamp's New Shows GraphQL
+# requests and signed-in playback. yt-dlp handles playback, not feed requests.
+# styles is the local genre-favorites list; toggle it with [f] in Mixcloud's Genres browser.
 # [mixcloud]
 # enabled = true
 # username = "yourname"
@@ -275,7 +292,6 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # cookies_from = "firefox"   # chrome, brave, edge, chromium, opera, safari, vivaldi, whale…
 # styles = ["ambient", "deep-house", "house", "jazz", "techno"]
 # max_items = 100
-# stream_creators = 20
 
 # ---
 # NetEase Cloud Music (optional, opt-in)
@@ -306,6 +322,11 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # [plex]
 # url   = "http://192.168.1.10:32400"
 # token = "xxxxxxxxxxxxxxxxxxxx"
+# Browser sign-in through `cliamp setup` writes these two fields. Do not set
+# them by hand: with both set, cliamp finds the server through plex.tv and
+# ignores url.
+# client_id = "generated-per-installation-id"
+# server_id = "selected-server-id"
 #
 # Restrict to specific music libraries (comma-separated, case-insensitive).
 # When omitted or empty, all music libraries are loaded.

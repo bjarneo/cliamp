@@ -18,6 +18,7 @@ import (
 	"github.com/bjarneo/cliamp/external/emby"
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/navidrome"
+	"github.com/bjarneo/cliamp/external/plex"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/resume"
@@ -209,6 +210,16 @@ func TestProviderSetUsesCapabilities(t *testing.T) {
 	}
 }
 
+func TestProviderSetRegistersPlexSourceResolver(t *testing.T) {
+	prov := plex.NewFromConfig(config.PlexConfig{URL: "http://127.0.0.1:1", Token: "token"})
+	set := &providerSet{entries: []provider.Entry{{Key: "plex", Name: "Plex", Provider: prov}}}
+	engine := &player.Player{}
+	set.registerPlayerHooks(engine)
+	if !engine.HasSourceResolver(plex.TrackURIPrefix + "srv:42") {
+		t.Fatal("Plex source resolver was not registered")
+	}
+}
+
 // A page URL that playlist.IsYTDL accepts opens through yt-dlp, also when a
 // Jellyfin server registers a source resolver for every https URL.
 func TestPlayerHooksSendYTDLPagesToYTDLP(t *testing.T) {
@@ -233,12 +244,14 @@ func TestPlayerHooksSendYTDLPagesToYTDLP(t *testing.T) {
 	}}
 	engine := &player.Player{}
 	set.registerPlayerHooks(engine)
+	engine.SetPlaybackGeneration(1)
+	preloadGen := engine.BeginPreload()
 	for _, op := range []struct {
 		name string
 		open func(path string) error
 	}{
 		{name: "play", open: func(path string) error { return engine.PlayAtForGeneration(path, time.Minute, 0, 1) }},
-		{name: "preload", open: func(path string) error { return engine.PreloadForGeneration(path, time.Minute, 1) }},
+		{name: "preload", open: func(path string) error { return engine.PreloadForGeneration(path, time.Minute, preloadGen) }},
 	} {
 		t.Run(op.name, func(t *testing.T) {
 			err := op.open("https://www.youtube.com/watch?v=abc")
@@ -257,7 +270,8 @@ func (fakeRadio) Playlists() ([]playlist.PlaylistInfo, error) { return nil, nil 
 func (fakeRadio) Tracks(string) ([]playlist.Track, error)     { return nil, nil }
 
 // serverResumeSaver saves the play context only for a track that the server
-// owns. A track from another server or a local file leaves no resume state.
+// owns. A track from another server, a local file or the welcome track leaves
+// no resume state.
 func TestServerResumeSaver(t *testing.T) {
 	server := emby.NewFromConfig(config.EmbyConfig{
 		URL: "https://emby.example.com", Token: "token", UserID: "user-1",
@@ -268,9 +282,10 @@ func TestServerResumeSaver(t *testing.T) {
 		{Path: owned, Title: "Two"},
 	}
 	for _, tt := range []struct {
-		name string
-		path string
-		want resume.State
+		name    string
+		path    string
+		welcome string
+		want    resume.State
 	}{
 		{
 			name: "owned stream",
@@ -279,10 +294,14 @@ func TestServerResumeSaver(t *testing.T) {
 		},
 		{name: "other server", path: "https://jf.example.com/Items/two/Download?api_key=token"},
 		{name: "local file", path: "/music/two.mp3"},
+		{name: "welcome track", path: owned, welcome: owned, want: resume.State{Path: "/music/saved.mp3", PositionSec: 30}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
-			serverResumeSaver(server.Provider)(playlist.Track{Path: tt.path, Title: "Two"}, 42, context, 1)
+			if tt.welcome != "" {
+				resume.Save("/music/saved.mp3", 30, "")
+			}
+			serverResumeSaver(server.Provider, tt.welcome)(playlist.Track{Path: tt.path, Title: "Two"}, 42, context, 1)
 			if got := resume.Load(); !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("saved state = %+v, want %+v", got, tt.want)
 			}

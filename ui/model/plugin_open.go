@@ -4,7 +4,15 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/playlist"
 )
+
+// PluginOpenProviderMsg asks the UI to load a provider playlist the plugin resolved.
+type PluginOpenProviderMsg struct {
+	ProviderName string
+	Playlist     playlist.PlaylistInfo
+}
 
 // handlePluginOpenProvider loads a playlist that a plugin resolved, such as a
 // bot chat created from the chat list. The provider pane may not contain the

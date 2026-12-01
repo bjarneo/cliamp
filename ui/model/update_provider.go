@@ -95,9 +95,6 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		m.err = withRetryHint(msg.err)
 		return nil
 	}
-	if msg.offset == 0 {
-		m.providerOpenPrevSet = false
-	}
 	if msg.offset > 0 {
 		m.playlist.Add(msg.tracks...)
 		m.normalizeQueueOverlay()
@@ -109,11 +106,11 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		// UI, scrobble and now-playing announced another. Drop it and let the
 		// tick loop re-arm against the order this page produced.
 		if m.player.HasPreload() || m.preloading {
-			m.player.ClearPreload()
-			m.preloading = false
+			m.clearPreload()
 		}
 	} else {
 		m.replacePlayerPlaylist(msg.tracks)
+		m.activeProviderPlaylistID = msg.playlistID
 		if msg.playlistExact {
 			m.setLoadedLocalPlaylist(msg.providerName, msg.playlistID)
 		}

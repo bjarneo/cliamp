@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -427,8 +431,7 @@ func TestSearchTracks(t *testing.T) {
 	}
 }
 
-func TestCookieHeaderFromNetscapeFileFiltersNetEaseCookies(t *testing.T) {
-	path := t.TempDir() + "/cookies.txt"
+func TestCookieHeaderFromNetscapeFiltersNetEaseCookies(t *testing.T) {
 	data := strings.Join([]string{
 		"# Netscape HTTP Cookie File",
 		".music.163.com\tTRUE\t/\tTRUE\t0\tMUSIC_U\tabc",
@@ -436,15 +439,87 @@ func TestCookieHeaderFromNetscapeFileFiltersNetEaseCookies(t *testing.T) {
 		".example.com\tTRUE\t/\tTRUE\t0\tOTHER\tignored",
 		"",
 	}, "\n")
-	if err := osWriteFile(path, data); err != nil {
-		t.Fatal(err)
-	}
-	header, err := cookieHeaderFromNetscapeFile(path)
+	header, err := cookieHeaderFromNetscape([]byte(data))
 	if err != nil {
-		t.Fatalf("cookieHeaderFromNetscapeFile() error = %v", err)
+		t.Fatalf("cookieHeaderFromNetscape() error = %v", err)
 	}
 	if header != "MUSIC_U=abc; __csrf=def" {
 		t.Fatalf("header = %q", header)
+	}
+}
+
+func TestExtractBrowserCookieHeaderUsesOfflineExport(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-based fake yt-dlp")
+	}
+	for _, fail := range []bool{false, true} {
+		name := "success"
+		if fail {
+			name = "export-failure"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			script := `#!/bin/sh
+printf '%s\n' "$@" > "$FAKE_ARGS"
+cat > "$FAKE_STDIN"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = '--cookies' ]; then shift; cookie_path="$1"; fi
+  shift
+done
+printf '%s' "$cookie_path" > "$FAKE_COOKIE_PATH"
+printf '%s\n' '.music.163.com	TRUE	/	TRUE	0	MUSIC_U	abc' > "$cookie_path"
+if [ "$FAKE_FAIL" = '1' ]; then
+  echo synthetic-secret >&2
+  exit 1
+fi
+`
+			if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			argsPath := filepath.Join(dir, "args")
+			stdinPath := filepath.Join(dir, "stdin")
+			cookiePath := filepath.Join(dir, "cookie-path")
+			t.Setenv("FAKE_ARGS", argsPath)
+			t.Setenv("FAKE_STDIN", stdinPath)
+			t.Setenv("FAKE_COOKIE_PATH", cookiePath)
+			t.Setenv("FAKE_FAIL", "0")
+			if fail {
+				t.Setenv("FAKE_FAIL", "1")
+			}
+
+			header, err := extractBrowserCookieHeader(context.Background(), "firefox:profile")
+			if fail {
+				if err == nil || header != "" || strings.Contains(err.Error(), "synthetic-secret") {
+					t.Fatalf("unsafe export failure: header=%q error=%v", header, err)
+				}
+			} else if err != nil || header != "MUSIC_U=abc" {
+				t.Fatalf("header=%q error=%v", header, err)
+			}
+			args, err := os.ReadFile(argsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"--ignore-config", "--no-cache-dir", "--simulate", "--cookies-from-browser\nfirefox:profile", "--load-info-json\n-"} {
+				if !strings.Contains(string(args), want) {
+					t.Errorf("missing offline cookie export option %s", want)
+				}
+			}
+			if strings.Contains(string(args), "http") {
+				t.Error("cookie export must not visit a website")
+			}
+			stdin, err := os.ReadFile(stdinPath)
+			if err != nil || string(stdin) != "[]" {
+				t.Errorf("offline input = %q, error=%v", stdin, err)
+			}
+			path, err := os.ReadFile(cookiePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(string(path)); !os.IsNotExist(err) {
+				t.Errorf("exported cookie file not removed: %v", err)
+			}
+		})
 	}
 }
 
@@ -457,10 +532,17 @@ func TestCookieHeaderFromNetscapeFileSkipsExpiredCookies(t *testing.T) {
 		".163.com\tTRUE\t/\tTRUE\t0\t__csrf\tsecond",
 		"",
 	}, "\n")
-	if err := osWriteFile(path, data); err != nil {
+	header, err := cookieHeaderFromNetscape([]byte(data))
+	if err != nil {
+		t.Fatalf("cookieHeaderFromNetscape() error = %v", err)
+	}
+	if want := "MUSIC_U=fresh; __csrf=session"; header != want {
+		t.Fatalf("browser export header = %q, want %q", header, want)
+	}
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	header, err := cookieHeaderFromNetscapeFile(path)
+	header, err = cookieHeaderFromNetscapeFile(path)
 	if err != nil {
 		t.Fatalf("cookieHeaderFromNetscapeFile() error = %v", err)
 	}
@@ -472,7 +554,7 @@ func TestCookieHeaderFromNetscapeFileSkipsExpiredCookies(t *testing.T) {
 func TestAccountReadsCookiesFileWithoutYTDLP(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	path := t.TempDir() + "/cookies.txt"
-	if err := osWriteFile(path, ".music.163.com\tTRUE\t/\tTRUE\t0\tMUSIC_U\tabc\n"); err != nil {
+	if err := os.WriteFile(path, []byte(".music.163.com\tTRUE\t/\tTRUE\t0\tMUSIC_U\tabc\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -495,16 +577,32 @@ func TestAccountReadsCookiesFileWithoutYTDLP(t *testing.T) {
 
 func TestExtractBrowserCookieHeaderMissingYTDLPShowsInstallHint(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	t.Setenv(ytdlbin.EnvVar, "")
 	_, err := extractBrowserCookieHeader(context.Background(), "chrome")
 	if err == nil {
 		t.Fatal("extractBrowserCookieHeader() error = nil, want missing yt-dlp error")
 	}
 	msg := err.Error()
-	if !strings.HasPrefix(msg, "yt-dlp not found. Install with: ") {
+	const prefix = "yt-dlp not found in PATH — install with: "
+	if !strings.HasPrefix(msg, prefix) {
 		t.Fatalf("error = %q", msg)
 	}
-	if got, want := strings.TrimPrefix(msg, "yt-dlp not found. Install with: "), ytdlp.InstallHint(); got != want {
+	if got, want := strings.TrimPrefix(msg, prefix), ytdlp.InstallHint(); got != want {
 		t.Fatalf("install hint = %q, want %q", got, want)
+	}
+}
+
+// A missing binary chosen by ytdlp_path or CLIAMP_YTDLP must not read as a
+// missing installation: the configured path is the thing to fix.
+func TestExtractBrowserCookieHeaderNamesSelectedYTDLP(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv(ytdlbin.EnvVar, filepath.Join(t.TempDir(), "absent-yt-dlp"))
+	_, err := extractBrowserCookieHeader(context.Background(), "chrome")
+	if err == nil {
+		t.Fatal("extractBrowserCookieHeader() error = nil, want missing yt-dlp error")
+	}
+	if !strings.Contains(err.Error(), "absent-yt-dlp") || !strings.Contains(err.Error(), ytdlbin.EnvVar) {
+		t.Fatalf("error = %q, want the selected binary and its source", err)
 	}
 }
 
@@ -521,7 +619,89 @@ func TestLiveCheckLoginWithBrowser(t *testing.T) {
 		t.Fatal("CheckLogin() returned empty user id")
 	}
 }
+func TestAPIGetCapsResponseBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":200,"profile":{"nickname":"` + strings.Repeat("a", maxResponseBody) + `"}}`))
+	}))
+	defer srv.Close()
 
-func osWriteFile(path, data string) error {
-	return os.WriteFile(path, []byte(data), 0o644)
+	p := newWithBase(Config{Enabled: true}, srv.URL)
+	_, err := p.Account(context.Background())
+	if !errors.Is(err, httpclient.ErrTooLarge) {
+		t.Fatalf("Account() error = %v, want %v", err, httpclient.ErrTooLarge)
+	}
+}
+
+func TestUserPlaylistsStopsAtMaxPages(t *testing.T) {
+	var pages atomic.Int32
+	fullPage := make([]playlistItem, 100)
+	for i := range fullPage {
+		fullPage[i] = playlistItem{ID: int64(i + 1), Name: "List", UserID: 42}
+	}
+	payload, err := json.Marshal(userPlaylistsResponse{Code: neteaseCodeOK, Playlist: fullPage})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages.Add(1)
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	p := newWithBase(Config{Enabled: true, UserID: "42"}, srv.URL)
+	lists, err := p.userPlaylists(context.Background(), "42")
+	if err != nil {
+		t.Fatalf("userPlaylists() error = %v", err)
+	}
+	if got := int(pages.Load()); got != maxPages {
+		t.Fatalf("pages requested = %d, want %d", got, maxPages)
+	}
+	if got, want := len(lists), maxPages*100; got != want {
+		t.Fatalf("playlist count = %d, want %d", got, want)
+	}
+}
+
+func TestExtractBrowserCookieHeaderUsesPrivateTempDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("skipping Unix shell script test on Windows")
+	}
+	binDir := t.TempDir()
+	recordPath := filepath.Join(binDir, "cookie_path.txt")
+	script := `#!/bin/sh
+cookie=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--cookies" ]; then
+    cookie="$2"
+    shift 2
+  else
+    shift
+  fi
+done
+printf '%s\n' "$cookie" > "` + recordPath + `"
+printf '.music.163.com\tTRUE\t/\tTRUE\t0\tMUSIC_U\ttoken123\n' > "$cookie"
+`
+	if err := os.WriteFile(filepath.Join(binDir, "yt-dlp"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	header, err := extractBrowserCookieHeader(context.Background(), "firefox")
+	if err != nil {
+		t.Fatalf("extractBrowserCookieHeader() error = %v", err)
+	}
+	if header != "MUSIC_U=token123" {
+		t.Fatalf("header = %q, want %q", header, "MUSIC_U=token123")
+	}
+	raw, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookiePath := strings.TrimSpace(string(raw))
+	if filepath.Base(cookiePath) != "cookies.txt" {
+		t.Fatalf("cookie filename = %q, want cookies.txt", filepath.Base(cookiePath))
+	}
+	if _, err := os.Stat(filepath.Dir(cookiePath)); !os.IsNotExist(err) {
+		t.Fatalf("temp dir %q still exists after return: err=%v", filepath.Dir(cookiePath), err)
+	}
 }

@@ -108,10 +108,18 @@ func luaControlProvider(send func(tea.Msg)) luaplugin.ControlProvider {
 // once. One goroutine passes the queued messages to send in order, as
 // mediactl does for D-Bus calls. The queue has no bound, so no message is
 // lost.
+const maxOrderedSenderQueue = 2048
+
 func newOrderedSender(send func(tea.Msg)) (queue func(tea.Msg), stop func()) {
+	tryQueue, stop := newOrderedTrySender(send)
+	return func(msg tea.Msg) { tryQueue(msg) }, stop
+}
+
+func newOrderedTrySender(send func(tea.Msg)) (queue func(tea.Msg) bool, stop func()) {
 	var (
 		mu      sync.Mutex
 		pending []tea.Msg
+		stopped bool
 	)
 	wake := make(chan struct{}, 1)
 	done := make(chan struct{})
@@ -127,20 +135,36 @@ func newOrderedSender(send func(tea.Msg)) (queue func(tea.Msg), stop func()) {
 			pending = nil
 			mu.Unlock()
 			for _, msg := range msgs {
+				select {
+				case <-done:
+					return
+				default:
+				}
 				send(msg)
 			}
 		}
 	}()
-	queue = func(msg tea.Msg) {
+	queue = func(msg tea.Msg) bool {
 		mu.Lock()
+		if stopped || len(pending) >= maxOrderedSenderQueue {
+			mu.Unlock()
+			return false
+		}
 		pending = append(pending, msg)
 		mu.Unlock()
 		select {
 		case wake <- struct{}{}:
 		default:
 		}
+		return true
 	}
-	return queue, sync.OnceFunc(func() { close(done) })
+	return queue, sync.OnceFunc(func() {
+		mu.Lock()
+		stopped = true
+		pending = nil
+		mu.Unlock()
+		close(done)
+	})
 }
 
 // luaUIProvider lets Lua plugins show a status message.
@@ -160,9 +184,7 @@ func luaUIProvider(send func(tea.Msg), headless bool) luaplugin.UIProvider {
 	}
 }
 
-// showSelectFor returns nil in headless mode: there is no UI to answer a
-// selector, and the API reports it as unavailable instead of accepting a
-// request nobody can complete.
+// showTextFor returns nil in headless mode: there is no UI to show a panel.
 func showTextFor(send func(tea.Msg), headless bool) func(string, string, func()) {
 	if headless {
 		return nil
@@ -172,6 +194,7 @@ func showTextFor(send func(tea.Msg), headless bool) func(string, string, func())
 	}
 }
 
+// showInputFor returns nil in headless mode: there is no UI to accept input.
 func showInputFor(send func(tea.Msg), headless bool, seq *atomic.Uint64) func(string, string, string, []luaplugin.SelectOption, func(string), func(string), func(int), func()) uint64 {
 	if headless {
 		return nil
@@ -208,6 +231,7 @@ func updateInputFor(send func(tea.Msg), headless bool) func([]luaplugin.SelectOp
 	}
 }
 
+// showSelectFor returns nil in headless mode: there is no UI to answer a selector.
 func showSelectFor(send func(tea.Msg), headless bool) func(string, string, []luaplugin.SelectOption, int, func(int), func()) {
 	if headless {
 		return nil

@@ -29,21 +29,56 @@ type SetVisMsg struct {
 	Name string
 }
 
+// luaSelectBoxStyle holds the shared border and padding style for plugin selectors.
+var luaSelectBoxStyle = lipgloss.NewStyle().
+	Border(lipgloss.RoundedBorder()).
+	BorderForeground(lipgloss.Color("240")).
+	Padding(0, 1)
+
 // luaSelectState is the open plugin selector.
 type luaSelectState struct {
-	title    string
-	body     string
-	options  []luaplugin.SelectOption
-	cursor   int
-	onDone   func(index int)
-	onCancel func()
+	title          string
+	body           string
+	options        []luaplugin.SelectOption
+	cursor         int
+	maxOptionWidth int
+	widthComputed  bool
+	onDone         func(index int)
+	onCancel       func()
+}
+
+func newLuaSelectState(msg LuaSelectMsg, cursor int) *luaSelectState {
+	return &luaSelectState{
+		title:          msg.Title,
+		body:           msg.Body,
+		options:        msg.Options,
+		cursor:         cursor,
+		maxOptionWidth: luaSelectOptionWidth(msg.Options),
+		widthComputed:  true,
+		onDone:         msg.OnDone,
+		onCancel:       msg.OnCancel,
+	}
+}
+
+func luaSelectOptionWidth(options []luaplugin.SelectOption) int {
+	width := 0
+	for _, option := range options {
+		width = max(width, lipgloss.Width(oneLine(option.Title)))
+		width = max(width, lipgloss.Width(oneLine(option.Subtitle)))
+		width = max(width, lipgloss.Width(oneLine(option.Description)))
+		for _, line := range imageLines(option.Image) {
+			width = max(width, lipgloss.Width(line)+4)
+		}
+	}
+	return width
 }
 
 // handleLuaSelectKey drives the open selector. It returns true when the key was
 // consumed.
 func (m *Model) handleLuaSelectKey(msg tea.KeyPressMsg) bool {
 	sel := m.luaSelect
-	if sel == nil {
+	if sel == nil || len(sel.options) == 0 {
+		m.luaSelect = nil
 		return false
 	}
 	switch msg.String() {
@@ -53,11 +88,15 @@ func (m *Model) handleLuaSelectKey(msg tea.KeyPressMsg) bool {
 			sel.onCancel()
 			return true
 		}
-		sel.onDone(-1)
-	case "enter", " ":
+		if sel.onDone != nil {
+			sel.onDone(-1)
+		}
+	case "enter", "space":
 		index := sel.cursor
 		m.luaSelect = nil
-		sel.onDone(index)
+		if sel.onDone != nil {
+			sel.onDone(index)
+		}
 	case "up", "k":
 		sel.cursor = (sel.cursor - 1 + len(sel.options)) % len(sel.options)
 	case "down", "j":
@@ -77,14 +116,9 @@ func (m Model) renderLuaSelect() string {
 	if sel == nil || len(sel.options) == 0 {
 		return ""
 	}
-	width := 0
-	for _, option := range sel.options {
-		width = max(width, lipgloss.Width(oneLine(option.Title)))
-		width = max(width, lipgloss.Width(oneLine(option.Subtitle)))
-		width = max(width, lipgloss.Width(oneLine(option.Description)))
-		for _, line := range imageLines(option.Image) {
-			width = max(width, lipgloss.Width(line)+4)
-		}
+	width := sel.maxOptionWidth
+	if !sel.widthComputed {
+		width = luaSelectOptionWidth(sel.options)
 	}
 	for _, line := range wrapBlock(sel.body, 40) {
 		width = max(width, lipgloss.Width(line))
@@ -171,13 +205,7 @@ func (m Model) renderLuaSelect() string {
 	b.WriteString("\n\n")
 	b.WriteString(dimStyle.Render("  ↑/↓ move   enter   esc"))
 
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("240")).
-		Padding(0, 1).
-		Width(width).
-		Render(b.String())
-	return box
+	return luaSelectBoxStyle.Width(width).Render(b.String())
 }
 
 // oneLine folds the line breaks a plugin may put in an option. A selector

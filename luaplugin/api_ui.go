@@ -16,8 +16,8 @@ func parseSelectOptions(L *lua.LState, value lua.LValue) []SelectOption {
 		return nil
 	}
 	var out []SelectOption
-	list.ForEach(func(_, value lua.LValue) {
-		switch item := value.(type) {
+	for i, n := 1, list.Len(); i <= n; i++ {
+		switch item := list.RawGetInt(i).(type) {
 		case lua.LString:
 			if text := strings.TrimSpace(string(item)); text != "" {
 				out = append(out, SelectOption{Title: text})
@@ -39,7 +39,7 @@ func parseSelectOptions(L *lua.LState, value lua.LValue) []SelectOption {
 				})
 			}
 		}
-	})
+	}
 	return out
 }
 
@@ -72,23 +72,23 @@ func registerUIAPI(L *lua.LState, cliamp *lua.LTable, p *Plugin, m *Manager) {
 		}
 		cursor := optIntField(L, opts, "cursor")
 		cancelFn, _ := opts.RawGetString("on_cancel").(*lua.LFunction)
-		onCancel := func() {}
+		var onCancel func()
 		if cancelFn != nil {
 			onCancel = func() {
-				m.enqueue(p, "ui.select cancel", func() {
+				m.enqueueSafe(p, "ui.select cancel", func() {
 					m.call(p, "ui.select cancel", hookTimeout, 0, fixedArgs(cancelFn))
 				})
 			}
 		}
 		body := rawString(L, opts, "body")
 		up.ShowSelect(title, body, options, cursor, func(index int) {
-			if index < 0 {
-				return
+			arg := lua.LNumber(-1)
+			if index >= 0 {
+				arg = lua.LNumber(index + 1)
 			}
-			// The callback runs on the UI goroutine, so it only queues the Lua
-			// call: the plugin keeps its single-callback ordering.
-			m.enqueue(p, "ui.select", func() {
-				m.call(p, "ui.select", hookTimeout, 0, fixedArgs(fn, lua.LNumber(index+1)))
+			// Queue the callback under m.mu so Close cannot race with a send.
+			m.enqueueSafe(p, "ui.select", func() {
+				m.call(p, "ui.select", hookTimeout, 0, fixedArgs(fn, arg))
 			})
 		}, onCancel)
 		L.Push(lua.LTrue)
@@ -118,7 +118,7 @@ func registerUIAPI(L *lua.LState, cliamp *lua.LTable, p *Plugin, m *Manager) {
 		onCancel := func() {}
 		if cancelFn != nil {
 			onCancel = func() {
-				m.enqueue(p, "ui.input cancel", func() {
+				m.enqueueSafe(p, "ui.input cancel", func() {
 					m.call(p, "ui.input cancel", hookTimeout, 0, fixedArgs(cancelFn))
 				})
 			}
@@ -127,7 +127,7 @@ func registerUIAPI(L *lua.LState, cliamp *lua.LTable, p *Plugin, m *Manager) {
 		onChange := func(text string) {}
 		if onChangeFn != nil {
 			onChange = func(text string) {
-				m.enqueue(p, "ui.input change", func() {
+				m.enqueueSafe(p, "ui.input change", func() {
 					m.call(p, "ui.input change", hookTimeout, 0, fixedArgs(onChangeFn, lua.LString(text)))
 				})
 			}
@@ -136,13 +136,13 @@ func registerUIAPI(L *lua.LState, cliamp *lua.LTable, p *Plugin, m *Manager) {
 		onSelect := func(index int) {}
 		if onSelectFn != nil {
 			onSelect = func(index int) {
-				m.enqueue(p, "ui.input select", func() {
+				m.enqueueSafe(p, "ui.input select", func() {
 					m.call(p, "ui.input select", hookTimeout, 0, fixedArgs(onSelectFn, lua.LNumber(index+1)))
 				})
 			}
 		}
 		inputToken = up.ShowInput(title, placeholder, value, suggestions, onChange, func(text string) {
-			m.enqueue(p, "ui.input", func() {
+			m.enqueueSafe(p, "ui.input", func() {
 				m.call(p, "ui.input", hookTimeout, 0, fixedArgs(fn, lua.LString(text)))
 			})
 		}, onSelect, onCancel)
@@ -202,7 +202,7 @@ func registerUIAPI(L *lua.LState, cliamp *lua.LTable, p *Plugin, m *Manager) {
 		onClose := func() {}
 		if closeFn != nil {
 			onClose = func() {
-				m.enqueue(p, "ui.text close", func() {
+				m.enqueueSafe(p, "ui.text close", func() {
 					m.call(p, "ui.text close", hookTimeout, 0, fixedArgs(closeFn))
 				})
 			}
