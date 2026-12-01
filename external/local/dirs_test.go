@@ -6,8 +6,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/bjarneo/cliamp/favorites"
@@ -89,10 +91,8 @@ func TestExpandPathEnvAndTilde(t *testing.T) {
 	if got := filepath.Clean(ExpandPath("$CLIAMP_TEST_DIR/sub")); got != filepath.Join(dir, "sub") {
 		t.Fatalf("env expand = %q", got)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("no home dir: %v", err)
-	}
+	home := filepath.Join(dir, "home")
+	t.Setenv("HOME", home)
 	if got := ExpandPath("~/music"); got != filepath.Join(home, "music") {
 		t.Fatalf("tilde expand = %q, want %q", got, filepath.Join(home, "music"))
 	}
@@ -346,10 +346,8 @@ func TestSetDirRecursive(t *testing.T) {
 }
 
 func TestDirIndexByPathMatchesTildeAndAbsolute(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		t.Skip("no home directory")
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	audio := filepath.Join(home, "Music")
 	doc := parsePlaylistDoc([]byte("[[dir]]\npath = \"~/Music\"\n"))
 	if got := dirIndexByPath(doc, "~/Music"); got != 0 {
@@ -1144,6 +1142,204 @@ func TestRebuildDocDuplicatePaths(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Fatalf("sections = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRebuildDocLinearBucketInterleaving(t *testing.T) {
+	dirA := playlist.DirSource{Path: "/music/a", Recursive: true}
+	dirB := playlist.DirSource{Path: "/music/b", Recursive: false}
+	t0 := playlist.Track{Path: "/x/0.mp3", Title: "t0"}
+	t1 := playlist.Track{Path: "/x/1.mp3", Title: "t1"}
+	doc := &playlistDoc{
+		tracks: []playlist.Track{t0, t1},
+		dirs:   []playlist.DirSource{dirA, dirB},
+		order:  []uint8{itemTrack, itemDir, itemTrack, itemDir},
+	}
+
+	// Mix dirA-supplied, dirB-supplied, before-t1, and tail leftovers.
+	explicit := []playlist.Track{
+		t0,
+		{Path: "/x/mid1.mp3", Title: "mid1"},
+		{Path: "/music/a/sub/s1.mp3", Title: "a1"},
+		{Path: "/music/a/s2.mp3", Title: "a2"},
+		{Path: "/x/mid2.mp3", Title: "mid2"},
+		t1,
+		{Path: "/music/b/b1.mp3", Title: "b1"},
+		{Path: "/music/b/sub/notb.mp3", Title: "tail1"},
+		{Path: "/x/tail2.mp3", Title: "tail2"},
+	}
+
+	tracks, dirs, order := rebuildDoc(doc, explicit)
+	var got []string
+	ti, di := 0, 0
+	for _, kind := range order {
+		if kind == itemDir {
+			got = append(got, "dir:"+dirs[di].Path)
+			di++
+			continue
+		}
+		got = append(got, tracks[ti].Title)
+		ti++
+	}
+	want := []string{"t0", "a1", "a2", "dir:/music/a", "mid1", "mid2", "t1", "b1", "dir:/music/b", "tail1", "tail2"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("sections = %v, want %v", got, want)
+	}
+}
+
+func TestSearchTracksContextCancelAndDirDedup(t *testing.T) {
+	p := newTestProvider(t)
+	musicDir := t.TempDir()
+	fileA := filepath.Join(musicDir, "jazz-alpha.mp3")
+	fileB := filepath.Join(musicDir, "jazz-beta.mp3")
+	writeAudioFile(t, fileA)
+	writeAudioFile(t, fileB)
+
+	if err := p.CreateDirPlaylist("pl1", []string{musicDir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CreateDirPlaylist("pl2", []string{musicDir}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Count how many times readTags sees each file across both playlists.
+	counts := make(map[string]int)
+	origReadTags := readTags
+	readTags = func(files []string) []playlist.Track {
+		for _, f := range files {
+			counts[f]++
+		}
+		return origReadTags(files)
+	}
+	t.Cleanup(func() { readTags = origReadTags })
+
+	found, err := p.SearchTracks(context.Background(), "jazz", 0)
+	if err != nil {
+		t.Fatalf("SearchTracks() error = %v", err)
+	}
+	if len(found) != 2 {
+		t.Fatalf("SearchTracks() = %d tracks, want 2", len(found))
+	}
+	for _, f := range []string{fileA, fileB} {
+		if counts[f] != 1 {
+			t.Errorf("readTags called %d times for %s, want 1", counts[f], f)
+		}
+	}
+
+	// Canceled context must abort without reading tags.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := p.SearchTracks(ctx, "jazz", 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("SearchTracks(canceled) error = %v, want context.Canceled", err)
+	}
+}
+
+func TestCreateDirPlaylistLockedAtomicAndPermissions(t *testing.T) {
+	p := newTestProvider(t)
+	musicDir := t.TempDir()
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- p.CreateDirPlaylist("concurrent", []string{musicDir})
+		}()
+	}
+	wg.Wait()
+	close(errs)
+
+	successes := 0
+	for err := range errs {
+		if err == nil {
+			successes++
+		} else if !strings.Contains(err.Error(), "already exists") {
+			t.Fatalf("unexpected concurrent CreateDirPlaylist error: %v", err)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("concurrent CreateDirPlaylist successes = %d, want 1", successes)
+	}
+
+	path := filepath.Join(p.dir, "concurrent.toml")
+	if _, err := os.Stat(path + ".tmp"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("predictable .tmp file should not exist: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o600 {
+			t.Errorf("playlist file mode = %o, want 600", got)
+		}
+	}
+}
+
+func TestPlaylistDirBOMAndWindowsTilde(t *testing.T) {
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "customhome")
+	plDir := filepath.Join(home, ".config", "cliamp", "playlists")
+	musicDir := filepath.Join(home, "Stuff")
+	if err := os.MkdirAll(plDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(musicDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeAudioFile(t, filepath.Join(musicDir, "song.mp3"))
+
+	t.Setenv("CLIAMP_CONFIG_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("APPDATA", filepath.Join(tmp, "appdata"))
+	t.Setenv("USERPROFILE", filepath.Join(tmp, "userprofile"))
+	t.Setenv("HOME", home)
+
+	tests := []struct {
+		name        string
+		windowsOnly bool
+		toml        []byte
+	}{
+		{
+			name: "utf8 BOM before dir header",
+			toml: append([]byte{0xEF, 0xBB, 0xBF}, []byte("[[dir]]\r\npath = "+quote(musicDir)+"\r\nrecursive = true\r\n")...),
+		},
+		{
+			name: "tilde slash honors HOME",
+			toml: []byte("[[dir]]\npath = \"~/Stuff\"\nrecursive = true\n"),
+		},
+		{
+			name:        "tilde backslash honors HOME on windows",
+			windowsOnly: true,
+			toml:        []byte("[[dir]]\npath = '~\\Stuff'\nrecursive = true\n"),
+		},
+	}
+
+	prov := New(nil, nil)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.windowsOnly && runtime.GOOS != "windows" {
+				t.Skip("Windows-specific backslash home expansion")
+			}
+			if err := os.WriteFile(filepath.Join(plDir, "music.toml"), tt.toml, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			lists, err := prov.Playlists()
+			if err != nil {
+				t.Fatalf("Playlists: %v", err)
+			}
+			if len(lists) != 1 || lists[0].Name != "music" || lists[0].TrackCount != 1 || lists[0].DirSourceCount != 1 {
+				t.Fatalf("Playlists = %+v, want 1 playlist with TrackCount=1 DirSourceCount=1", lists)
+			}
+			tracks, err := prov.Tracks("music")
+			if err != nil {
+				t.Fatalf("Tracks: %v", err)
+			}
+			if len(tracks) != 1 || tracks[0].Path != filepath.Join(musicDir, "song.mp3") {
+				t.Fatalf("Tracks = %+v, want song.mp3", tracks)
 			}
 		})
 	}

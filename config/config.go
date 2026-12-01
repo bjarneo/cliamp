@@ -565,18 +565,17 @@ func (s *SoundCloudConfig) set(key, val string) {
 
 // MixcloudConfig holds settings for the Mixcloud provider. Public discovery
 // works with only enabled=true. Username adds public account views; an access
-// token adds /me and Listen Later; browser cookies are used only by yt-dlp for
-// playback that needs the listener's signed-in Mixcloud session.
+// token adds /me and Listen Later; browser cookies enable Stream and signed-in
+// playback.
 // Enable rule: opt-in.
 type MixcloudConfig struct {
-	Enabled        bool
-	Username       string
-	AccessToken    string
-	CookiesFrom    string
-	Styles         []string
-	StylesSet      bool // distinguishes omitted styles (defaults) from an explicit empty list
-	MaxItems       int
-	StreamCreators int
+	Enabled     bool
+	Username    string
+	AccessToken string
+	CookiesFrom string
+	Styles      []string
+	StylesSet   bool // distinguishes omitted styles (defaults) from an explicit empty list
+	MaxItems    int
 }
 
 // IsSet reports whether the Mixcloud provider should be shown.
@@ -601,10 +600,6 @@ func (m *MixcloudConfig) set(key, val string) {
 	case "max_items":
 		if v, ok := parseInt(val); ok {
 			m.MaxItems = v
-		}
-	case "stream_creators":
-		if v, ok := parseInt(val); ok {
-			m.StreamCreators = v
 		}
 	}
 }
@@ -663,18 +658,22 @@ func (y *YandexConfig) set(key, val string) {
 	}
 }
 
-// PlexConfig holds credentials for a Plex Media Server.
-// Both URL and Token must be non-empty for a client to be constructed.
+// PlexConfig holds credentials for a Plex Media Server. ClientID and ServerID
+// identify browser-authorized account setups; configs without them retain the
+// manual URL-and-token behavior.
 // Enable rule: credentials.
 type PlexConfig struct {
 	URL       string   // e.g. "http://192.168.1.10:32400"
 	Token     string   // X-Plex-Token
+	ClientID  string   // stable identifier of this cliamp installation
+	ServerID  string   // selected Plex Media Server clientIdentifier
 	Libraries []string // optional: restrict to these music library names
 }
 
-// IsSet reports whether both Plex credentials are present.
+// IsSet reports whether a manual URL or an account-discovery server is
+// configured together with a token.
 func (p PlexConfig) IsSet() bool {
-	return p.URL != "" && p.Token != ""
+	return p.Token != "" && (p.URL != "" || (p.ClientID != "" && p.ServerID != ""))
 }
 
 // set applies one key of the [plex] section.
@@ -684,6 +683,10 @@ func (p *PlexConfig) set(key, val string) {
 		p.URL = parseString(val)
 	case "token":
 		p.Token = parseString(val)
+	case "client_id":
+		p.ClientID = parseString(val)
+	case "server_id":
+		p.ServerID = parseString(val)
 	case "libraries":
 		p.Libraries = parseStringSlice(val)
 	}
@@ -824,13 +827,16 @@ type Config struct {
 	Simplified       bool                         // simplified playback view: track summary and time strip
 	HideHelpBar      bool                         // hide the key-binding hint bar above the status line
 	HideSettingsPane bool                         // close the settings pane beside the playlist
+	KeepSearchOpen   bool                         // keep the Ctrl+F results open after q (queue next) or a (append)
 	ShowMetadata     bool                         // expand highlighted-track metadata below settings (default false)
 	Expanded         bool                         // start with the playlist expanded (the Ctrl+X state)
 	PaddingH         int                          // horizontal padding for the UI frame (default 3)
 	PaddingV         int                          // vertical padding for the UI frame (default 1)
 	AudioDevice      string                       // preferred audio output device name (empty = system default)
 	Playlist         string                       // local TOML playlist name to load on startup
+	YtdlpPath        string                       // explicit yt-dlp binary path (empty = look up "yt-dlp" on PATH)
 	InitialDirectory string                       // initial directory for the file browser
+	WelcomeTrack     string                       // file or direct audio URL played on the first plain launch only
 	LyricsOffsetMs   int                          // lyric timestamp adjustment in ms (-10000..10000), applied to all sources
 	Navidrome        NavidromeConfig              // optional Navidrome/Subsonic server credentials
 	Telegram         TelegramConfig               // optional Telegram user account provider
@@ -853,6 +859,8 @@ type Config struct {
 	Plugins          map[string]map[string]string // per-plugin config from [plugins.*] sections
 	LogLevel         string                       // log level: debug, info, warn, error (default "info")
 	LowPower         bool                         // reduce CPU by lowering UI cadence and disabling visualization
+	lowPowerSavedVis string                       // visualizer saved when clamp() forces "none" in low_power mode
+	lowPowerClamped  bool                         // true when clamp() overwrote Visualizer for low_power mode
 }
 
 // defaultConfig returns a Config with sensible defaults.
@@ -993,6 +1001,74 @@ func Load() (Config, error) {
 	return cfg, scanner.Err()
 }
 
+// LoadRawSection returns the unexpanded key values from section in config.toml.
+// Pass "" to read top-level keys before the first section header. Quoted values
+// are unquoted without expanding $NAME or ${NAME} environment references, and
+// list values are joined with ", ". Missing files or sections return an empty
+// map and a nil error.
+func LoadRawSection(section string) (map[string]string, error) {
+	out := map[string]string{}
+	path, err := Path()
+	if err != nil {
+		return out, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return out, nil
+		}
+		return out, err
+	}
+	defer f.Close()
+
+	target := ""
+	if section != "" {
+		target = canonicalSection(section)
+	}
+	current := ""
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if name, ok := sectionHeader(line); ok {
+			current = canonicalSection(name)
+			continue
+		}
+		if current != target {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		val = strings.TrimSpace(val)
+		if key == "" {
+			continue
+		}
+		out[key] = parseRawValue(val)
+	}
+	return out, scanner.Err()
+}
+
+// parseRawValue decodes a single TOML value for display and editing without
+// expanding environment variable references.
+func parseRawValue(val string) string {
+	if val == "" {
+		return ""
+	}
+	switch val[0] {
+	case '"', '\'':
+		return unquote(val)
+	case '[':
+		return strings.Join(parseStringSlice(val), ", ")
+	default:
+		return scalar(val)
+	}
+}
+
 // sectionHeader returns the name inside a [name] header line. A # comment
 // may follow the closing bracket.
 func sectionHeader(line string) (string, bool) {
@@ -1008,10 +1084,15 @@ func sectionHeader(line string) (string, bool) {
 	return "", false
 }
 
-// canonicalSection returns the name that Load uses for a section header. It
-// ignores letter case, and [yt], [youtube] and [ytmusic] all configure the
-// same YouTube providers.
+// canonicalSection returns the name that Load uses for a section header.
+// It lowercases built-in section names and the plugins. prefix, keeps the
+// letter case of the plugin name after plugins., and maps yt and youtube to
+// ytmusic.
 func canonicalSection(name string) string {
+	const prefix = "plugins."
+	if len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+		return prefix + name[len(prefix):]
+	}
 	name = strings.ToLower(name)
 	switch name {
 	case "yt", "youtube":
@@ -1137,6 +1218,10 @@ func (c *Config) setTopLevel(key, val string) {
 		if v, ok := parseBool(val); ok {
 			c.HideSettingsPane = v
 		}
+	case "keep_search_open":
+		if v, ok := parseBool(val); ok {
+			c.KeepSearchOpen = v
+		}
 	case "show_metadata":
 		if v, ok := parseBool(val); ok {
 			c.ShowMetadata = v
@@ -1149,6 +1234,10 @@ func (c *Config) setTopLevel(key, val string) {
 		c.AudioDevice = parseString(val)
 	case "initial_directory":
 		c.InitialDirectory = parseString(val)
+	case "welcome_track":
+		c.WelcomeTrack = parseString(val)
+	case "ytdlp_path":
+		c.YtdlpPath = parseString(val)
 	case "padding_horizontal":
 		if v, ok := parseInt(val); ok {
 			c.PaddingH = v
@@ -1170,14 +1259,27 @@ func (c *Config) setTopLevel(key, val string) {
 	}
 }
 
+// validConfigKey reports whether key is valid as a TOML key name.
+func validConfigKey(key string) bool {
+	return strings.TrimSpace(key) != "" && !strings.ContainsAny(key, "\r\n=#[")
+}
+
+// validConfigSection reports whether section is valid as a TOML table header.
+func validConfigSection(section string) bool {
+	return strings.TrimSpace(section) != "" && !strings.ContainsAny(section, "\r\n[]")
+}
+
 // save updates only the given key in the existing config file, preserving
 // all other content, comments, and formatting. If the key doesn't exist,
 // it is appended. If no config file exists, one is created with just that key.
 // The file always ends with a newline. value is the TOML text of the value.
 // The typed savers SaveString, SaveBool, SaveFloat and SaveFloats format it.
 func save(key, value string) error {
-	if strings.ContainsAny(key+value, "\r\n") {
-		return fmt.Errorf("save %s: a key or value holds a line break", key)
+	if !validConfigKey(key) {
+		return fmt.Errorf("save %q: invalid config key", key)
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return fmt.Errorf("save %s: value holds a line break", key)
 	}
 	line := fmt.Sprintf("%s = %s", key, value)
 	return update(func(data string) string { return editTopLevel(data, key, line) })
@@ -1325,9 +1427,15 @@ type KeyValue struct {
 // the way Load reads them, so section "ytmusic" also edits [youtube] or [yt].
 // A missing section is added at the end, and a missing file is created.
 func SaveSection(section string, kv []KeyValue, owned []string) error {
+	if !validConfigSection(section) {
+		return fmt.Errorf("save [%q]: invalid section name", section)
+	}
 	for _, e := range kv {
-		if strings.ContainsAny(e.Key+e.Value, "\r\n") {
-			return fmt.Errorf("save [%s] %s: a key or value holds a line break", section, e.Key)
+		if !validConfigKey(e.Key) {
+			return fmt.Errorf("save [%s] %q: invalid config key", section, e.Key)
+		}
+		if strings.ContainsAny(e.Value, "\r\n") {
+			return fmt.Errorf("save [%s] %s: value holds a line break", section, e.Key)
 		}
 	}
 	return update(func(data string) string { return editSection(data, section, kv, owned) })
@@ -1464,9 +1572,15 @@ func (c Config) SeekStepLargeDuration() time.Duration {
 
 // clamp constrains all Config fields to their valid ranges.
 func (c *Config) clamp() {
+	if math.IsNaN(c.VolumeMin) || math.IsInf(c.VolumeMin, 0) {
+		c.VolumeMin = -50
+	}
 	c.VolumeMin = max(min(c.VolumeMin, 0), -90)
+	if math.IsNaN(c.Volume) || math.IsInf(c.Volume, 0) {
+		c.Volume = 0
+	}
 	c.Volume = max(min(c.Volume, 6), c.VolumeMin)
-	if c.Speed < 0.25 || c.Speed > 2.0 {
+	if math.IsNaN(c.Speed) || math.IsInf(c.Speed, 0) || c.Speed < 0.25 || c.Speed > 2.0 {
 		c.Speed = 1.0
 	}
 	c.SeekStepLarge = max(min(c.SeekStepLarge, 600), 6)
@@ -1482,6 +1596,10 @@ func (c *Config) clamp() {
 		c.VisRows = max(min(c.VisRows, maxVisRows), 1)
 	}
 	if c.LowPower {
+		if !c.lowPowerClamped {
+			c.lowPowerSavedVis = c.Visualizer
+			c.lowPowerClamped = true
+		}
 		c.Visualizer = "none"
 	}
 }

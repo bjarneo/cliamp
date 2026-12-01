@@ -89,6 +89,7 @@ const (
 	SortStarred              = "starred"
 	SortByYear               = "byYear"
 	SortByGenre              = "byGenre"
+	SortRandom               = "random"
 )
 
 // Config carries the per-server settings for a Client.
@@ -461,10 +462,13 @@ func (c *Client) Tracks(id string) ([]playlist.Track, error) {
 		tracks = append(tracks, c.songToTrack(t))
 	}
 
+	const maxTrackCacheEntries = 1000
 	c.mu.Lock()
 	if c.trackCacheGen == cacheGen {
 		if c.trackCache == nil {
 			c.trackCache = make(map[string][]playlist.Track)
+		} else if _, exists := c.trackCache[id]; !exists && len(c.trackCache) >= maxTrackCacheEntries {
+			clear(c.trackCache)
 		}
 		c.trackCache[id] = tracks
 	}
@@ -739,6 +743,7 @@ func (c *Client) AddTracksToPlaylist(ctx context.Context, playlistID string, tra
 // for tracks in both getPlaylist and getAlbum responses.
 type subsonicSong struct {
 	ID          string `json:"id"`
+	CoverArt    string `json:"coverArt"`
 	Title       string `json:"title"`
 	Artist      string `json:"artist"`
 	Album       string `json:"album"`
@@ -750,8 +755,13 @@ type subsonicSong struct {
 }
 
 func (c *Client) songToTrack(s subsonicSong) playlist.Track {
+	artURL := ""
+	if c.d.coverArtSupported() && s.CoverArt != "" {
+		artURL = c.buildURL("getCoverArt", url.Values{"id": {s.CoverArt}})
+	}
 	return playlist.Track{
 		Path:         c.streamURL(s.ID),
+		AlbumArtURL:  artURL,
 		Title:        s.Title,
 		Artist:       s.Artist,
 		Album:        s.Album,

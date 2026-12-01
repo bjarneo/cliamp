@@ -110,10 +110,7 @@ func TestPlayTrackEmitsPluginTrackChange(t *testing.T) {
 						if cmd == nil {
 							t.Fatal("missing stream playback command")
 						}
-						msg, ok := cmd().(streamPlayedMsg)
-						if !ok {
-							t.Fatal("playback command did not return streamPlayedMsg")
-						}
+						msg := streamPlayedFrom(t, cmd)
 						updated, _ := m.Update(msg)
 						m = updated.(Model)
 					}
@@ -188,5 +185,33 @@ func TestPlayTrackFiresNowPlayingForEverySource(t *testing.T) {
 				t.Fatal("playTrack did not fire nowPlaying")
 			}
 		})
+	}
+}
+
+// TestOnTrackStartRunsUntilDone checks that the SetOnTrackStart hook skips a
+// failed start, sees every start after it, and stops once it returns true.
+func TestOnTrackStartRunsUntilDone(t *testing.T) {
+	welcome := playlist.Track{Path: "https://example.com/welcome.mp3", Title: "Welcome", Stream: true}
+	other := playlist.Track{Path: "https://example.com/other.mp3", Title: "Other", Stream: true}
+	pl := playlist.New()
+	pl.Add(welcome, other)
+	m := Model{player: &playbackFakeEngine{}, playlist: pl}
+	var seen []string
+	m.SetOnTrackStart(func(started playlist.Track) bool {
+		seen = append(seen, started.Title)
+		return started.Path == welcome.Path
+	})
+
+	failed := streamPlayedFrom(t, m.playTrack(welcome))
+	failed.err = errors.New("offline")
+	updated, _ := m.Update(failed)
+	m = updated.(Model)
+
+	for _, track := range []playlist.Track{other, welcome, other} {
+		updated, _ := m.Update(streamPlayedFrom(t, m.playTrack(track)))
+		m = updated.(Model)
+	}
+	if got, want := fmt.Sprint(seen), "[Other Welcome]"; got != want {
+		t.Fatalf("hook saw %s, want %s", got, want)
 	}
 }

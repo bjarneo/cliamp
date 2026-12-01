@@ -131,7 +131,6 @@ access_token = mc#token
 cookies_from = "brave"
 styles = ["ambient", "deep-house"]
 max_items = 50
-stream_creators = 10
 
 [netease]
 enabled = true
@@ -177,10 +176,12 @@ speed = 1.25
 simplified = true
 hide_help_bar = true
 hide_settings_pane = true
+keep_search_open = true
 show_metadata = true
 expanded = true
 audio_device = "USB DAC #2"
 initial_directory = ~/Music#Mixes
+welcome_track = "https://example.com/welcome.mp3"
 padding_horizontal = 5
 padding_vertical = 2
 log_level = "DEBUG"
@@ -271,14 +272,13 @@ func TestLoadGolden(t *testing.T) {
 	sectionsWant.Podcast = PodcastConfig{Country: "no"}
 	sectionsWant.SoundCloud = SoundCloudConfig{Enabled: true, User: "sc-user", CookiesFrom: "chrome"}
 	sectionsWant.Mixcloud = MixcloudConfig{
-		Enabled:        true,
-		Username:       "mc-user",
-		AccessToken:    "mc#token",
-		CookiesFrom:    "brave",
-		Styles:         []string{"ambient", "deep-house"},
-		StylesSet:      true,
-		MaxItems:       50,
-		StreamCreators: 10,
+		Enabled:     true,
+		Username:    "mc-user",
+		AccessToken: "mc#token",
+		CookiesFrom: "brave",
+		Styles:      []string{"ambient", "deep-house"},
+		StylesSet:   true,
+		MaxItems:    50,
 	}
 	sectionsWant.NetEase = NetEaseConfig{Enabled: true, CookiesFrom: "chrome:Profile 1", CookiesFile: "/home/user/cookies.txt", UserID: "42"}
 	sectionsWant.Yandex = YandexConfig{Enabled: true, Token: "y0_token"}
@@ -315,10 +315,12 @@ func TestLoadGolden(t *testing.T) {
 	topWant.Simplified = true
 	topWant.HideHelpBar = true
 	topWant.HideSettingsPane = true
+	topWant.KeepSearchOpen = true
 	topWant.ShowMetadata = true
 	topWant.Expanded = true
 	topWant.AudioDevice = "USB DAC #2"
 	topWant.InitialDirectory = "~/Music#Mixes"
+	topWant.WelcomeTrack = "https://example.com/welcome.mp3"
 	topWant.PaddingH = 5
 	topWant.PaddingV = 2
 	topWant.LogLevel = "debug"
@@ -328,11 +330,14 @@ func TestLoadGolden(t *testing.T) {
 	allWant := exampleWant
 	allWant.VisRows = 7
 	allWant.InitialDirectory = "~/Music"
+	allWant.WelcomeTrack = "~/Music/welcome.mp3"
 	allWant.AudioDevice = "alsa_output.usb-FiiO_K5_Pro-00.analog-stereo"
+	allWant.YtdlpPath = "~/.local/bin/yt-dlp"
 	allWant.Provider = "cliamp"
 	allWant.Simplified = true
 	allWant.HideHelpBar = true
 	allWant.HideSettingsPane = true
+	allWant.KeepSearchOpen = true
 	allWant.Expanded = true
 	allWant.Theme = "Tokyo Night"
 	allWant.Visualizer = "Bars"
@@ -363,14 +368,13 @@ func TestLoadGolden(t *testing.T) {
 	}
 	allWant.SoundCloud = SoundCloudConfig{Enabled: true, User: "yourname", CookiesFrom: "firefox"}
 	allWant.Mixcloud = MixcloudConfig{
-		Enabled:        true,
-		Username:       "yourname",
-		AccessToken:    "mc-env-token",
-		CookiesFrom:    "firefox",
-		Styles:         []string{"ambient", "deep-house", "house", "jazz", "techno"},
-		StylesSet:      true,
-		MaxItems:       100,
-		StreamCreators: 20,
+		Enabled:     true,
+		Username:    "yourname",
+		AccessToken: "mc-env-token",
+		CookiesFrom: "firefox",
+		Styles:      []string{"ambient", "deep-house", "house", "jazz", "techno"},
+		StylesSet:   true,
+		MaxItems:    100,
 	}
 	allWant.NetEase = NetEaseConfig{
 		Enabled:     true,
@@ -379,7 +383,13 @@ func TestLoadGolden(t *testing.T) {
 		UserID:      "optional-account-user-id",
 	}
 	allWant.Yandex = YandexConfig{Enabled: true, Token: "y0_YourPersonalOAuthToken"}
-	allWant.Plex = PlexConfig{URL: "http://192.168.1.10:32400", Token: "xxxxxxxxxxxxxxxxxxxx", Libraries: []string{"Music", "Jazz"}}
+	allWant.Plex = PlexConfig{
+		URL:       "http://192.168.1.10:32400",
+		Token:     "xxxxxxxxxxxxxxxxxxxx",
+		ClientID:  "generated-per-installation-id",
+		ServerID:  "selected-server-id",
+		Libraries: []string{"Music", "Jazz"},
+	}
 	allWant.Jellyfin = JellyfinConfig{
 		URL:      "https://jellyfin.example.com",
 		Token:    "optional-api-token",

@@ -521,7 +521,7 @@ func TestConfigureModel(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := model.New(&player.Player{}, playlist.New(), nil, "cliamp", nil, nil, nil, nil, nil, config.SaveFunc{})
-			configureModel(&m, config.Config{Visualizer: "Wave"}, tt.headless, false)
+			configureModel(&m, config.Config{Visualizer: "Wave"}, tt.headless)
 			if got := m.VisualizerName(); got != tt.want {
 				t.Fatalf("visualizer = %q, want %q", got, tt.want)
 			}
@@ -561,7 +561,7 @@ cliamp.fs.write(` + strconv.Quote(marker) + `, "loaded")`
 		t.Fatal(err)
 	}
 
-	err := run(config.Overrides{}, nil, true, false)
+	err := run(config.Overrides{}, nil, true)
 	if err == nil || !strings.Contains(err.Error(), "cliamp is already running") || !strings.Contains(err.Error(), ipc.DefaultSocketPath()) {
 		t.Fatalf("run error = %v, want the running instance and its socket", err)
 	}
@@ -616,5 +616,33 @@ func TestV2JobsReachTheModelInOrder(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatalf("message %d did not arrive", i)
 		}
+	}
+}
+
+func TestV2DispatcherCancelsJobWhenQueueDropsMessage(t *testing.T) {
+	jobs := ipc.NewJobStore()
+	defer jobs.CancelAll()
+	dispatcher := newV2DispatcherWithSend(func(tea.Msg) bool { return false }, jobs, nil)
+
+	if _, v2Err := dispatcher.DispatchV2(context.Background(), ipc.V2Request{Method: "state.get"}); v2Err == nil || v2Err.Code != ipc.V2ErrorCodeUnavailable {
+		t.Fatalf("state.get err = %+v, want unavailable", v2Err)
+	}
+	res, v2Err := dispatcher.DispatchV2(context.Background(), ipc.V2Request{Operation: "play"})
+	if v2Err == nil || v2Err.Code != ipc.V2ErrorCodeUnavailable || res.Job != nil {
+		t.Fatalf("job dispatch = (%+v, %+v), want unavailable error", res, v2Err)
+	}
+	// Verify no JobQueued slot leaked by creating jobs up to capacity.
+	for i := range 5 {
+		if _, err := jobs.Create("play"); err != nil {
+			t.Fatalf("Create %d failed: %v", i, err)
+		}
+	}
+}
+
+func TestEQCommandRejectsNegativeBand(t *testing.T) {
+	app := buildApp()
+	err := app.Run(context.Background(), []string{"cliamp", "eq", "--band", "-1", "Rock"})
+	if err == nil || !strings.Contains(err.Error(), "invalid band index") {
+		t.Fatalf("cliamp eq --band -1 Rock error = %v, want invalid band index", err)
 	}
 }
