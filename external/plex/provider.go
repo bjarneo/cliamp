@@ -138,6 +138,7 @@ func (p *Provider) Refresh() {
 	p.trackCache = nil
 	p.partKeys = nil
 	p.mu.Unlock()
+	p.client.RefreshConnection()
 }
 
 // Tracks returns the tracks for the playlist or album identified by
@@ -259,6 +260,11 @@ func (p *Provider) ResolveSource(uri string) (string, error) {
 	}
 	if serverID != current {
 		return "", fmt.Errorf("plex: track %s belongs to server %s, not %s", id, serverID, current)
+	}
+	// The address may have died while the last track played. The check
+	// comes before any request that carries the token.
+	if err := p.client.CheckRoute(); err != nil {
+		return "", fmt.Errorf("plex: resolve track %s: %w", id, err)
 	}
 	p.mu.Lock()
 	partKey := p.partKeys[id]
