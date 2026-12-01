@@ -710,6 +710,7 @@ func TestControlBeforeProviderIsNoop(t *testing.T) {
 		"cliamp.player.toggle_mono()",
 		`cliamp.player.set_eq_preset("Rock")`,
 		"cliamp.player.set_eq_band(1, 3)",
+		`cliamp.player.set_stream_title("Artist - Song")`,
 	}
 	for _, call := range tests {
 		t.Run(call, func(t *testing.T) {
@@ -742,11 +743,10 @@ func TestControlWithoutPermissionIsNoop(t *testing.T) {
 	}
 }
 
-// set_stream_title requires the control permission and is a no-op before the
-// ControlProvider is set.
 func TestControlStreamTitleWithoutPermission(t *testing.T) {
 	m := newTestManager()
 	m.logger = newPluginLogger(filepath.Join(t.TempDir(), "test.log"))
+	t.Cleanup(m.Close)
 	called := false
 	m.SetControlProvider(ControlProvider{
 		SetStreamTitle: func(title string) { called = true },
@@ -764,6 +764,7 @@ func TestControlStreamTitleWithoutPermission(t *testing.T) {
 
 func TestControlStreamTitleWithProvider(t *testing.T) {
 	m := newTestManager()
+	t.Cleanup(m.Close)
 	var gotTitle string
 	m.SetControlProvider(ControlProvider{
 		SetStreamTitle: func(title string) { gotTitle = title },
@@ -777,15 +778,6 @@ func TestControlStreamTitleWithProvider(t *testing.T) {
 	if gotTitle != "Artist - Song" {
 		t.Fatalf("SetStreamTitle called with %q, want %q", gotTitle, "Artist - Song")
 	}
-}
-
-func TestControlStreamTitleBeforeProviderIsNoop(t *testing.T) {
-	m := newTestManager()
-	m.Close()
-	loadTestPlugin(t, m, "early-stream", `
-		plugin.register({name = "early-stream", type = "hook", permissions = {"control"}})
-		cliamp.player.set_stream_title("Artist - Song")
-	`)
 }
 
 func TestStateProviderDefaultsWhenNil(t *testing.T) {

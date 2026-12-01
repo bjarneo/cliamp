@@ -612,6 +612,9 @@ func TestStreamTitleICYFollowsTheActivePipeline(t *testing.T) {
 	// A preloaded pipeline's ICY state applies only once it plays.
 	next := &trackPipeline{meta: &pipelineMeta{}}
 	p.nextPipeline = next
+	if !p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = false while a pipeline without ICY is preloaded")
+	}
 	p.current, p.nextPipeline = next, nil
 	if p.StreamTitleICY() {
 		t.Error("StreamTitleICY() = true after swapping to a pipeline without ICY")

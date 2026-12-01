@@ -65,8 +65,8 @@ func (m *Model) handlePluginQueue(msg PluginQueueMsg) tea.Cmd {
 // A plugin can set, update or clear its override on a live stream. Inline ICY
 // metadata refuses a new override, while a title from the metadata resolver
 // does not. Non-streams are ignored. The override ends when inline ICY metadata
-// arrives (see tickStreamTitle) and when the track ends (see setPlaybackTrack
-// and clearPlaybackTrack, which also drops the raw title).
+// arrives (see tickStreamTitle) and when the track ends (see beginPlaybackTrack
+// and clearPlaybackTrack, which also drop the raw title).
 func (m *Model) handlePluginStreamTitle(msg PluginStreamTitleMsg) tea.Cmd {
 	track, _ := m.currentPlaybackTrack()
 	// Only an active live stream can take a plugin title override. A

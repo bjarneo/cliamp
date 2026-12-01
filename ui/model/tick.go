@@ -546,9 +546,10 @@ func (m *Model) tickStreamHealth(now time.Time) {
 	}
 }
 
-// tickStreamTitle polls the ICY stream title for live radio display. When
-// the song changes while the lyrics overlay is open, it returns the command
-// that fetches the new lyrics.
+// tickStreamTitle polls the stream title for live radio display and drops a
+// plugin override once inline ICY metadata arrives. When the shown song
+// changes while the lyrics overlay is open, it returns the command that
+// fetches the new lyrics.
 func (m *Model) tickStreamTitle() tea.Cmd {
 	// While a new track buffers, the engine still plays the previous one, so
 	// its title must not land on the new track.
