@@ -1,9 +1,12 @@
 package yandex
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/bjarneo/cliamp/playlist"
@@ -47,8 +50,34 @@ func TestBuildStreamURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := buildStreamURL(tc.info, tc.full); got != tc.want {
+			got, err := buildStreamURL(tc.info, tc.full)
+			if err != nil {
+				t.Fatalf("buildStreamURL() error = %v", err)
+			}
+			if got != tc.want {
 				t.Errorf("buildStreamURL() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildStreamURLValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		full fullDownloadInfo
+	}{
+		{name: "empty host", full: fullDownloadInfo{Host: "", Path: "/a.mp3"}},
+		{name: "host with userinfo", full: fullDownloadInfo{Host: "user@evil.example", Path: "/a.mp3"}},
+		{name: "host with slash", full: fullDownloadInfo{Host: "a.yandex.net/evil", Path: "/a.mp3"}},
+		{name: "host with query", full: fullDownloadInfo{Host: "a.yandex.net?x=1", Path: "/a.mp3"}},
+		{name: "empty path", full: fullDownloadInfo{Host: "s1.music.yandex.ru", Path: ""}},
+		{name: "root-only path", full: fullDownloadInfo{Host: "s1.music.yandex.ru", Path: "/"}},
+		{name: "path without leading slash", full: fullDownloadInfo{Host: "s1.music.yandex.ru", Path: "no-slash.mp3"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := buildStreamURL(downloadInfo{Codec: "mp3"}, tt.full); err == nil {
+				t.Fatalf("buildStreamURL(%+v) = %q, want error", tt.full, got)
 			}
 		})
 	}
@@ -326,6 +355,39 @@ func TestAPIErrorUnmarshalJSON(t *testing.T) {
 			}
 			if e.Name != tc.wantName {
 				t.Errorf("Name = %q, want %q", e.Name, tc.wantName)
+			}
+		})
+	}
+}
+
+func TestValidateWithBase(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/account/status" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "OAuth valid-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"result":{"account":{"uid":12345}}}`))
+	}))
+	defer srv.Close()
+
+	tests := []struct {
+		name    string
+		token   string
+		wantErr bool
+	}{
+		{"blank token", "   ", true},
+		{"unauthorized", "bad-token", true},
+		{"valid token", " valid-token ", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateWithBase(context.Background(), tc.token, srv.URL)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validateWithBase(%q) error = %v, wantErr %v", tc.token, err, tc.wantErr)
 			}
 		})
 	}

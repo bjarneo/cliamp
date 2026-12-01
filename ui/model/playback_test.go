@@ -519,9 +519,7 @@ func TestTogglePlayPauseRestartsQueuedCurrentTrack(t *testing.T) {
 		vis:      ui.NewVisualizer(float64(player.SampleRate())),
 	}
 
-	if cmd := m.togglePlayPause(); cmd != nil {
-		_ = cmd()
-	}
+	settlePlay(t, &m, m.togglePlayPause())
 
 	if len(player.playCalls) != 1 || player.playCalls[0] != "queued.mp3" {
 		t.Fatalf("playCalls = %v, want [queued.mp3]", player.playCalls)
@@ -802,10 +800,7 @@ func TestProviderPlaylistLoadWhilePlayingKeepsNowPlayingTrack(t *testing.T) {
 func TestNextAfterProviderPlaylistLoadStartsFirstNewTrack(t *testing.T) {
 	m, player := modelAfterProviderPlaylistLoadWhilePlaying(t)
 
-	cmd := m.nextTrack()
-	if cmd != nil {
-		_ = cmd()
-	}
+	settlePlay(t, &m, m.nextTrack())
 
 	if len(player.playCalls) == 0 || player.playCalls[0] != "new1.mp3" {
 		t.Fatalf("playCalls = %v, want first new track", player.playCalls)
@@ -1213,6 +1208,18 @@ func TestBeginPlaybackTrackFetchesEmbeddedLyricsWithoutNetworkMetadata(t *testin
 	}
 	if len(msg.lines) != 2 || msg.lines[0].Text != "Line one" || msg.lines[1].Text != "Line two" {
 		t.Fatalf("lyrics lines = %+v, want embedded plain text", msg.lines)
+	}
+}
+
+func TestBeginPlaybackTrackSplitsARemoteSongTitleForLyrics(t *testing.T) {
+	m := Model{lyrics: lyricsState{visible: true}}
+	track := playlist.Track{Path: "https://example.com/awake.mp3", Title: "Tycho - Awake", Stream: true}
+
+	if _, cmd := m.beginPlaybackTrack(track); cmd == nil {
+		t.Fatal("beginPlaybackTrack() command = nil, want a lyrics lookup")
+	}
+	if !m.lyrics.loading || m.lyrics.query != "Tycho\nAwake" {
+		t.Fatalf("lyrics loading = %v, query = %q, want a lookup for Tycho / Awake", m.lyrics.loading, m.lyrics.query)
 	}
 }
 

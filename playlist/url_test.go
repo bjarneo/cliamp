@@ -188,6 +188,8 @@ func TestIsYTDL(t *testing.T) {
 		{"https://soundcloud.com/artist/track", true},
 		{"https://on.soundcloud.com/QSWjV6ABJR5SICzGB3", true},
 		{"https://m.soundcloud.com/artist/track", true},
+		// Flat-playlist fallback when SoundCloud exposes only the api-v2 URL.
+		{"https://api-v2.soundcloud.com/tracks/101", true},
 		{"https://feeds.soundcloud.com/users/soundcloud:users:123/sounds.rss", false},
 		// Mixcloud
 		{"https://www.mixcloud.com/artist/show/", true},

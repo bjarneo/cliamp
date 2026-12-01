@@ -3,6 +3,7 @@ package player
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,10 +12,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/gopxl/beep/v2"
 
+	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlcookies"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
 )
@@ -25,18 +30,28 @@ const pipeBufSize = 64 * 1024
 // ytdlPipeTimeout limits how long we wait for yt-dlp to produce initial audio.
 const ytdlPipeTimeout = 30 * time.Second
 
-// ytdlCauseGrace bounds how long buildYTDLPipeline waits, after the audio pipe
-// closes with no data, for yt-dlp or ffmpeg to report why. yt-dlp typically
+// ytdlCauseGrace bounds how long prefill or the background PCM reader waits,
+// after the audio pipe closes, for yt-dlp or ffmpeg to report why. yt-dlp typically
 // exits quickly with a stderr message (bot wall, 404, DRM); this only matters
 // when the process is slow to flush and exit.
 const ytdlCauseGrace = 3 * time.Second
 
+// ytdlStreamCauseGrace bounds how long Stream waits after PCM EOF for
+// monitorExit to report a mid-stream yt-dlp or ffmpeg error.
+const ytdlStreamCauseGrace = 100 * time.Millisecond
+
 const ytdlPipelineMaxAttempts = 3
 
-// YTDLPAvailable reports whether yt-dlp is installed and on PATH.
+// ytdlAudioFormat is the yt-dlp format selector for playback. It prefers
+// direct HTTPS/HTTP streams over HLS (m3u8): HLS requires segment downloading
+// and muxing, which doesn't pipe cleanly to stdout. Live streams (e.g. YouTube
+// live) expose no audio-only formats at all, only muxed video+audio over HLS,
+// so "best" is the last resort; ffmpeg outputs PCM audio and drops the video.
+const ytdlAudioFormat = "bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio[protocol!=m3u8_native][protocol!=m3u8]/bestaudio/best"
+
+// YTDLPAvailable reports whether the configured yt-dlp binary is executable.
 func YTDLPAvailable() bool {
-	_, err := exec.LookPath("yt-dlp")
-	return err == nil
+	return ytdlbin.Available()
 }
 
 func appendYTDLCookieArgs(args []string, pageURL string) ([]string, func(), error) {
@@ -45,21 +60,24 @@ func appendYTDLCookieArgs(args []string, pageURL string) ([]string, func(), erro
 }
 
 // probeYTDLDuration runs a quick yt-dlp --print duration to obtain
-// the track duration when --flat-playlist didn't provide it.
-func probeYTDLDuration(pageURL string) time.Duration {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+// the track duration when --flat-playlist did not provide it.
+func probeYTDLDuration(parent context.Context, pageURL string) time.Duration {
+	if parent.Err() != nil {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	args := []string{"--skip-download", "--no-playlist", "--socket-timeout", "10", "--print", "duration"}
 	args, cleanup, err := appendYTDLCookieArgs(args, pageURL)
 	defer cleanup()
-	if err != nil {
+	if err != nil || ctx.Err() != nil {
 		return 0
 	}
 	// "--" stops yt-dlp parsing pageURL as a flag. Callers gate on
 	// playlist.IsURL, but keep the terminator so a future caller cannot turn
 	// a crafted URL into --exec and reach arbitrary command execution.
 	args = append(args, "--", pageURL)
-	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+	cmd := ytdlbin.CommandContext(ctx, args...)
 	// WaitDelay ensures cmd.Output() doesn't hang indefinitely if the
 	// process is killed but I/O pipe goroutines haven't drained. Without
 	// this, a zombie yt-dlp child keeping stdout open can block Output()
@@ -101,68 +119,85 @@ func ffmpegInstallHint() string {
 // yt-dlp downloads the best audio and writes raw data to stdout; ffmpeg reads
 // that via a pipe and converts it to PCM on its stdout, which we consume.
 type ytdlPipeStreamer struct {
-	pipeReport // total stays 0: the length of a piped page is unknown
-	ytdlCmd    *exec.Cmd
-	ffmpegCmd  *exec.Cmd
-	pipe       io.ReadCloser // ffmpeg stdout (PCM output)
-	reader     *bufio.Reader // buffered reader over pipe
-	ytdlErr    <-chan error  // yt-dlp exit error from monitoring goroutine
-	ffmpegErr  <-chan error  // ffmpeg exit error from monitoring goroutine
-	ytdlDone   <-chan struct{}
-	ffmpegDone <-chan struct{}
-	pcmBuf     []byte
-	f32        bool // true = f32le, false = s16le
-	closeOnce  sync.Once
+	pipeReport   // total stays 0: the length of a piped page is unknown
+	ytdlCmd      *exec.Cmd
+	ffmpegCmd    *exec.Cmd
+	pipe         io.ReadCloser // ffmpeg stdout (PCM output)
+	reader       *bufio.Reader // buffered reader over pipe
+	ytdlErr      <-chan error  // yt-dlp exit error from monitoring goroutine
+	ffmpegErr    <-chan error  // ffmpeg exit error from monitoring goroutine
+	ytdlDone     <-chan struct{}
+	ffmpegDone   <-chan struct{}
+	pcmBuf       []byte
+	f32          bool // true = f32le, false = s16le
+	closing      atomic.Bool
+	causeChecked bool
+	closeOnce    sync.Once
 }
 
+// Stream runs on the network prefetch goroutine, never the speaker callback.
+// Resolve a PCM EOF before the prefetcher snapshots Err and reports track end;
+// otherwise normal-end Stop can kill the children and discard a late failure.
 func (y *ytdlPipeStreamer) Stream(samples [][2]float64) (int, bool) {
-	n, ok := streamFromReader(y.reader, samples, &y.pcmBuf, y.f32, y.state)
-	y.state.pos.Add(int64(n))
-	// On EOF with no frames read, surface why the pipe closed (yt-dlp bot
-	// wall, 404, DRM, or undecodable ffmpeg input) instead of a bare EOF.
-	if !ok && n == 0 && y.state.err.load() == nil {
-		if cause := y.waitCause(0); cause != nil {
-			y.state.err.publish(cause)
+	state := y.state.Load()
+	n, ok := streamFromReader(y.reader, samples, &y.pcmBuf, y.f32, state)
+	state.pos.Add(int64(n))
+	// Check why the pipe closed when PCM hits EOF or ends on a partial read.
+	// Teardown kills both processes, so their exits are not a playback failure.
+	if (!ok || n < len(samples)) && !y.causeChecked && state.err.load() == nil && !y.closing.Load() {
+		y.causeChecked = true
+		if cause := y.waitCause(ytdlStreamCauseGrace); cause != nil {
+			state.err.publish(cause)
 		}
 	}
 	return n, ok
 }
 
-// waitCause reports why the audio pipe closed without producing audio,
+// waitCause reports why the audio pipe closed,
 // preferring yt-dlp's reason (bot wall, 404, DRM, region block) over ffmpeg's
 // (undecodable input). With d <= 0 it polls without blocking; otherwise it
 // waits up to d for a process to report. Returns nil if neither reported an
-// error, leaving the caller to surface the bare EOF.
+// error, leaving the caller to surface the bare EOF. Prefill and the background
+// PCM reader call this sequentially, never on the speaker callback.
 func (y *ytdlPipeStreamer) waitCause(d time.Duration) error {
+	ytdlCh := y.ytdlErr
+	ffmpegCh := y.ffmpegErr
 	if d <= 0 {
-		select {
-		case e := <-y.ytdlErr:
-			if e != nil {
-				return e
+		if ytdlCh != nil {
+			select {
+			case e := <-ytdlCh:
+				if e != nil {
+					return e
+				}
+			default:
 			}
-		default:
 		}
-		select {
-		case e := <-y.ffmpegErr:
-			return e
-		default:
-			return nil
+		if ffmpegCh != nil {
+			select {
+			case e := <-ffmpegCh:
+				return e
+			default:
+				return nil
+			}
 		}
+		return nil
 	}
-	deadline := time.After(d)
-	ytdlDone, ffmpegDone := false, false
+	timer := time.NewTimer(d)
+	defer timer.Stop()
 	var ffErr error
-	for !ytdlDone || !ffmpegDone {
+	for ytdlCh != nil || ffmpegCh != nil {
 		select {
-		case e := <-y.ytdlErr:
-			ytdlDone = true
-			if e != nil {
+		case e, ok := <-ytdlCh:
+			ytdlCh = nil
+			if ok && e != nil {
 				return e
 			}
-		case e := <-y.ffmpegErr:
-			ffmpegDone = true
-			ffErr = e
-		case <-deadline:
+		case e, ok := <-ffmpegCh:
+			ffmpegCh = nil
+			if ok {
+				ffErr = e
+			}
+		case <-timer.C:
 			return ffErr
 		}
 	}
@@ -172,9 +207,12 @@ func (y *ytdlPipeStreamer) waitCause(d time.Duration) error {
 func (y *ytdlPipeStreamer) Seek(int) error { return nil }
 
 // interrupt releases a blocked PCM read without waiting for yt-dlp or ffmpeg.
-// A stalled download otherwise holds Stream, and the speaker lock with it,
-// until yt-dlp gets data or gives up. Close reaps both processes later.
+// Closing the pipe unblocks the background prefetch reader on a stalled
+// download. Close reaps both processes later.
 func (y *ytdlPipeStreamer) interrupt() {
+	// Mark teardown before closing the pipe or killing either process, since
+	// Stop and source replacement interrupt before Close reaps the children.
+	y.closing.Store(true)
 	_ = y.pipe.Close()
 	if y.ytdlCmd.Process != nil {
 		_ = y.ytdlCmd.Process.Kill()
@@ -186,14 +224,7 @@ func (y *ytdlPipeStreamer) interrupt() {
 
 func (y *ytdlPipeStreamer) Close() error {
 	y.closeOnce.Do(func() {
-		// Kill both processes to stop downloading/decoding.
-		if y.ytdlCmd.Process != nil {
-			y.ytdlCmd.Process.Kill()
-		}
-		if y.ffmpegCmd.Process != nil {
-			y.ffmpegCmd.Process.Kill()
-		}
-		y.pipe.Close()
+		y.interrupt()
 		// The monitor goroutines own Wait. Killing both children and waiting
 		// for their done signals guarantees Close does not leave zombies.
 		if y.ytdlDone != nil {
@@ -206,19 +237,73 @@ func (y *ytdlPipeStreamer) Close() error {
 	return nil
 }
 
-// monitorExit waits for cmd to exit and reports the result on a buffered
-// channel: a wrapped error preferring captured stderr over the bare exit code
-// on failure, or nil on clean exit. The channel is buffered so the goroutine
-// always completes even with no receiver (e.g. after Close kills the process).
-func monitorExit(cmd *exec.Cmd, stderr *limitedBuffer, name string) (<-chan error, <-chan struct{}) {
+// ytdlExitError keeps the fatal diagnostic separate from warning text so the
+// one-row status and retry classifier cannot mistake a warning for the failure.
+// The full captured stderr is written to the log by monitorExit.
+type ytdlExitError struct {
+	cause      error
+	diagnostic string
+}
+
+func (e *ytdlExitError) Error() string {
+	if e.diagnostic != "" {
+		return "yt-dlp: " + e.diagnostic
+	}
+	return fmt.Sprintf("yt-dlp: %v (see cliamp.log)", e.cause)
+}
+
+func (e *ytdlExitError) Unwrap() error { return e.cause }
+
+// ytdlFatalDiagnostic selects the final ERROR line, not WARNING lines or their
+// continuations. Without a fatal diagnostic, an exit status alone is not enough
+// evidence to retry. Earlier errors can describe failed extractor fallbacks.
+func ytdlFatalDiagnostic(stderr string) string {
+	var diagnostic string
+	for line := range strings.SplitSeq(stderr, "\n") {
+		if text, ok := strings.CutPrefix(ansi.Strip(line), "ERROR:"); ok {
+			diagnostic = strings.Join(strings.Fields(text), " ")
+		}
+	}
+	return diagnostic
+}
+
+// monitorExit waits for cmd to exit, logs captured stderr on failure and reports
+// a wrapped error (or nil on clean exit). The buffered channel lets the monitor
+// finish even with no receiver, including after Close kills the process.
+// closing, when set, marks the exit as intentional teardown rather than a
+// playback failure; it is nil for callers that never tear a process down.
+func monitorExit(cmd *exec.Cmd, stderr *limitedBuffer, name string, closing *atomic.Bool) (<-chan error, <-chan struct{}) {
+	return monitorExitWithCleanup(cmd, stderr, name, closing, nil)
+}
+
+// monitorExitWithCleanup is monitorExit that also runs cleanup after cmd exits,
+// before closing done.
+func monitorExitWithCleanup(cmd *exec.Cmd, stderr *limitedBuffer, name string, closing *atomic.Bool, cleanup func()) (<-chan error, <-chan struct{}) {
 	ch := make(chan error, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		err := cmd.Wait()
-		switch trimmed := strings.TrimSpace(stderr.String()); {
-		case err == nil:
+		if cleanup != nil {
+			cleanup()
+		}
+		if err == nil {
 			ch <- nil
+			return
+		}
+		trimmed := strings.TrimSpace(stderr.String())
+		if closing != nil && closing.Load() {
+			// Close kills both processes on stop/seek and abandoned retries.
+			// Teardown exits remain available at debug level, not as playback
+			// failures every time the user changes tracks.
+			applog.Debug("%s: %v: %s", name, err, trimmed)
+			ch <- nil
+			return
+		}
+		applog.Error("%s: %v: %s", name, err, trimmed)
+		switch {
+		case name == "yt-dlp":
+			ch <- &ytdlExitError{cause: err, diagnostic: ytdlFatalDiagnostic(trimmed)}
 		case trimmed != "":
 			ch <- fmt.Errorf("%s: %w: %s", name, err, trimmed)
 		default:
@@ -232,8 +317,8 @@ func monitorExit(cmd *exec.Cmd, stderr *limitedBuffer, name string) (<-chan erro
 // and returns a streaming PCM decoder. If startSec > 0, ffmpeg -ss is used
 // to skip to the desired position in the input stream.
 func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) (*ytdlPipeStreamer, beep.Format, error) {
-	if _, err := exec.LookPath("yt-dlp"); err != nil {
-		return nil, beep.Format{}, fmt.Errorf("yt-dlp is required — install: %s", ytdlp.InstallHint())
+	if _, err := ytdlbin.LookPath(); err != nil {
+		return nil, beep.Format{}, ytdlbin.NotFoundErrorWithAdvice(err, "install: "+ytdlp.InstallHint())
 	}
 	if err := requireFFmpeg(); err != nil {
 		return nil, beep.Format{}, err
@@ -246,16 +331,14 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 	}
 
 	// Start yt-dlp: download best audio to stdout.
-	// Prefer direct HTTPS/HTTP streams over HLS (m3u8). HLS requires segment
-	// downloading and muxing which doesn't pipe cleanly to stdout.
-	// Live streams (e.g. YouTube live) expose no audio-only formats at all,
-	// only muxed video+audio over HLS, so fall back to "best" as a last
-	// resort; the ffmpeg stage below outputs PCM audio and drops the video.
 	ytdlArgs := []string{
-		"-f", "bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio[protocol!=m3u8_native][protocol!=m3u8]/bestaudio/best",
+		"-f", ytdlAudioFormat,
 		"--no-playlist",
+		// --quiet drops progress chatter but keeps warnings on stderr. Do not
+		// add --no-warnings: yt-dlp's own "version is older than 90 days" and
+		// missing-JS-runtime warnings are what explain a persistent HTTP 403,
+		// and monitorExit logs them while prioritizing the fatal status line.
 		"--quiet",
-		"--no-warnings",
 		"--socket-timeout", "15",
 		"-o", "-",
 	}
@@ -273,7 +356,7 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 		return nil, beep.Format{}, fmt.Errorf("yt-dlp cookies: %w", err)
 	}
 	ytdlArgs = append(ytdlArgs, "--", pageURL)
-	ytdlCmd := exec.Command("yt-dlp", ytdlArgs...)
+	ytdlCmd := ytdlbin.Command(ytdlArgs...)
 	ytdlCmd.Stdout = pw
 	var ytdlStderr limitedBuffer
 	ytdlCmd.Stderr = &ytdlStderr
@@ -326,49 +409,49 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 	pr.Close()
 	pcmW.Close()
 
-	// Monitor each process's exit so we can surface why the pipe closed. A
-	// process's stderr is only safe to read after Wait() returns, so the
-	// capture happens inside monitorExit.
-	ytdlErrCh, ytdlDone := monitorExit(ytdlCmd, &ytdlStderr, "yt-dlp")
+	streamer := &ytdlPipeStreamer{
+		ytdlCmd:   ytdlCmd,
+		ffmpegCmd: ffmpegCmd,
+		pipe:      pcmR,
+		reader:    bufio.NewReaderSize(pcmR, pipeBufSize),
+		f32:       bitDepth == 32,
+	}
+	streamer.setState(newPipeStreamState(0))
+	// The monitors read closing to tell teardown from a playback failure, so
+	// the streamer that Close sets it on must exist before they start. The
+	// yt-dlp monitor removes the cookie copy before closing ytdlDone.
+	streamer.ytdlErr, streamer.ytdlDone = monitorExitWithCleanup(ytdlCmd, &ytdlStderr, "yt-dlp", &streamer.closing, cookieCleanup)
 	ownCookies = false
-	go func() {
-		<-ytdlDone
-		cookieCleanup()
-	}()
-	ffmpegErrCh, ffmpegDone := monitorExit(ffmpegCmd, &ffmpegStderr, "ffmpeg")
+	streamer.ffmpegErr, streamer.ffmpegDone = monitorExit(ffmpegCmd, &ffmpegStderr, "ffmpeg", &streamer.closing)
 
 	format := beep.Format{
 		SampleRate:  sr,
 		NumChannels: 2,
 		Precision:   precision,
 	}
-
-	return &ytdlPipeStreamer{
-		ytdlCmd:    ytdlCmd,
-		ffmpegCmd:  ffmpegCmd,
-		pipe:       pcmR,
-		reader:     bufio.NewReaderSize(pcmR, pipeBufSize),
-		ytdlErr:    ytdlErrCh,
-		ffmpegErr:  ffmpegErrCh,
-		ytdlDone:   ytdlDone,
-		ffmpegDone: ffmpegDone,
-		pipeReport: pipeReport{state: newPipeStreamState(0)},
-		f32:        bitDepth == 32,
-	}, format, nil
+	return streamer, format, nil
 }
 
 // buildYTDLPipeline creates a trackPipeline for a yt-dlp URL.
 // If startSec > 0, playback begins at that offset (seek-by-restart).
 func (p *Player) buildYTDLPipeline(pageURL string, startSec int) (*trackPipeline, error) {
-	p.streamTitle.Store("")
+	return p.buildYTDLPipelineContext(context.Background(), pageURL, startSec)
+}
 
+func (p *Player) buildYTDLPipelineContext(ctx context.Context, pageURL string, startSec int) (*trackPipeline, error) {
 	for attempt := 1; ; attempt++ {
+		if ctx.Err() != nil {
+			return nil, errSourceSuperseded
+		}
 		decoder, format, err := decodeYTDLPipe(pageURL, p.sr, p.bitDepth, startSec)
 		if err != nil {
 			return nil, err
 		}
 
-		if err := prefillYTDLPipe(decoder); err != nil {
+		if err := prefillYTDLPipeContext(ctx, decoder); err != nil {
+			if ctx.Err() != nil {
+				return nil, errSourceSuperseded
+			}
 			if attempt == ytdlPipelineMaxAttempts || !isTransientYTDL403(err) {
 				return nil, err
 			}
@@ -390,51 +473,98 @@ func (p *Player) buildYTDLPipeline(pageURL string, startSec int) (*trackPipeline
 	}
 }
 
-// buildYTDLSource starts the yt-dlp | ffmpeg chain for pageURL at 0. With
-// probe and no known duration, it asks yt-dlp for the duration while the chain
-// starts.
-func (p *Player) buildYTDLSource(pageURL string, knownDuration time.Duration, probe bool) (*trackPipeline, error) {
+// buildYTDLSource starts pageURL at 0. A YouTube page plays from its direct
+// media URL (see buildYTDLDirectSource). Every other page plays through the
+// yt-dlp | ffmpeg chain: a page of another site, and a YouTube page whose
+// direct read failed mid-track, so that the reconnect that follows does not
+// hit the same failure. When stale reports true, it cancels the setup.
+func (p *Player) buildYTDLSource(pageURL string, knownDuration time.Duration, probe bool, stale func() bool) (*trackPipeline, error) {
+	if directSeekPage(pageURL) && !p.ytdlDirectFailedFor(pageURL) {
+		return p.buildYTDLDirectSource(pageURL, knownDuration, probe, stale)
+	}
+	tp, err := p.buildYTDLPipeSource(pageURL, knownDuration, probe, stale)
+	if err != nil {
+		return nil, err
+	}
+	// Seeks on this page stay on the pipe too.
+	tp.ytdlNoDirect = true
+	return tp, nil
+}
+
+// staleContext returns a context that is cancelled once stale reports true.
+// A nil stale never cancels it. The caller must call the CancelFunc.
+func staleContext(stale func() bool) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if stale == nil {
+		return ctx, cancel
+	}
+	go func() {
+		ticker := time.NewTicker(25 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if stale() {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx, cancel
+}
+
+// buildYTDLPipeSource starts the yt-dlp and ffmpeg chain for pageURL at 0.
+// When probe is true and knownDuration is 0, it runs a duration probe in parallel.
+// When stale reports true, it cancels the setup and the duration probe.
+func (p *Player) buildYTDLPipeSource(pageURL string, knownDuration time.Duration, probe bool, stale func() bool) (*trackPipeline, error) {
+	if stale != nil && stale() {
+		return nil, errSourceSuperseded
+	}
+	ctx, cancel := staleContext(stale)
+	defer cancel()
+
 	probe = probe && knownDuration == 0
-	// Probe duration concurrently with pipeline setup so it doesn't delay playback.
+	// Probe duration concurrently with pipeline setup so it does not delay playback.
 	probeCh := make(chan time.Duration, 1)
 	if probe {
-		go func() { probeCh <- probeYTDLDuration(pageURL) }()
+		go func() { probeCh <- probeYTDLDuration(ctx, pageURL) }()
 	}
-	tp, err := p.buildYTDLPipeline(pageURL, 0)
+	tp, err := p.buildYTDLPipelineContext(ctx, pageURL, 0)
 	if err != nil {
 		return nil, err
 	}
 	if probe {
-		// The probe ran concurrently with buildYTDLPipeline. Try to
-		// collect the result, but don't block playback for more than 2s.
-		// A hung probeYTDLDuration (e.g. yt-dlp zombie keeping pipes
-		// open) previously blocked here forever, leaving the UI stuck
-		// at "Buffering...".
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
 		select {
 		case d := <-probeCh:
 			if d > 0 {
 				knownDuration = d
 			}
-		case <-time.After(2 * time.Second):
-			// Probe still running — start playback without duration.
-			// The seek bar won't show progress but audio plays immediately.
+		case <-ctx.Done():
+			tp.close()
+			return nil, errSourceSuperseded
+		case <-timer.C:
 		}
+	}
+	if stale != nil && stale() {
+		tp.close()
+		return nil, errSourceSuperseded
 	}
 	tp.knownDuration = knownDuration
 	return tp, nil
 }
 
 func prefillYTDLPipe(decoder *ytdlPipeStreamer) error {
-	// Pre-fill: block until yt-dlp + ffmpeg produce initial audio data.
-	// This runs in a tea.Cmd goroutine (not the UI thread), so a chain that
-	// fails before its first byte reports why before the track starts. A 30s
-	// timeout prevents hanging when yt-dlp is slow to produce output.
+	return prefillYTDLPipeContext(context.Background(), decoder)
+}
+
+func prefillYTDLPipeContext(ctx context.Context, decoder *ytdlPipeStreamer) error {
 	stop := func() { decoder.Close() }
-	return peekWithTimeout(decoder.reader, 1, ytdlPipeTimeout, stop, func(err error) error {
-		// The audio pipe closed before producing a byte. Prefer the real
-		// cause from yt-dlp (e.g. "Sign in to confirm you're not a bot",
-		// "HTTP Error 404", DRM, region block) or ffmpeg over the opaque
-		// EOF — the pipe only tells us the upstream closed, not why.
+	return peekWithTimeoutContext(ctx, decoder.reader, 1, ytdlPipeTimeout, stop, func(err error) error {
 		cause := decoder.waitCause(ytdlCauseGrace)
 		decoder.Close()
 		if cause != nil {
@@ -445,6 +575,6 @@ func prefillYTDLPipe(decoder *ytdlPipeStreamer) error {
 }
 
 func isTransientYTDL403(err error) bool {
-	message := err.Error()
-	return strings.Contains(message, "yt-dlp:") && strings.Contains(message, "HTTP Error 403: Forbidden")
+	var exitErr *ytdlExitError
+	return errors.As(err, &exitErr) && strings.Contains(exitErr.diagnostic, "HTTP Error 403: Forbidden")
 }

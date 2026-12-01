@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/internal/resume"
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/mediactl"
@@ -66,7 +68,7 @@ func checkTerminalOutput(headless bool, stdout *os.File) error {
 	return nil
 }
 
-func run(overrides config.Overrides, positional []string, headless, visualizer60FPS bool) error {
+func run(overrides config.Overrides, positional []string, headless bool) error {
 	if err := checkTerminalOutput(headless, os.Stdout); err != nil {
 		return err
 	}
@@ -76,6 +78,10 @@ func run(overrides config.Overrides, positional []string, headless, visualizer60
 		return fmt.Errorf("config: %w", err)
 	}
 	overrides.Apply(&cfg)
+
+	// Point every yt-dlp invocation at the configured binary before providers
+	// or the player resolve anything.
+	ytdlbin.Configure(cfg.YtdlpPath)
 
 	closeLog, appliedLevel, logErr := initLogging(cfg.LogLevel)
 	defer closeLog()
@@ -98,12 +104,43 @@ func run(overrides config.Overrides, positional []string, headless, visualizer60
 	if err != nil {
 		return err
 	}
+	// The first launch with nothing to play or open plays welcome_track, as
+	// if it were the argument and auto_play were on.
+	configDir, _ := appdir.Dir()
+	welcome := false
+	if !headless && len(positional) == 0 && cfg.Playlist == "" && overrides.Provider == nil &&
+		cfg.WelcomeTrack != "" && configDir != "" {
+		if tried, due := welcomeDue(configDir); due {
+			// Counted before it plays, so a track that never starts gives up.
+			if err := markWelcomeTried(configDir, tried+1); err != nil {
+				applog.Warn("welcome_track: %v", err)
+			} else {
+				welcome = true
+				positional = []string{welcomeArg(cfg.WelcomeTrack, configDir)}
+			}
+		}
+	}
 	if cfg.YouTubeMusic.ExpandPlaylist != nil {
 		resolve.ExpandYTPlaylist = *cfg.YouTubeMusic.ExpandPlaylist
 	}
 	resolved, err := resolve.Args(positional)
+	if welcome && (err != nil || len(resolved.Tracks) != 1 || resolved.Tracks[0].Path != positional[0]) {
+		// A welcome track that cannot be read must not stop cliamp opening. A
+		// directory or playlist resolves to tracks of other names, and a feed
+		// resolves only after launch.
+		if err == nil {
+			err = errors.New("not one audio file or direct audio URL")
+		}
+		applog.Warn("welcome_track %q: %v", cfg.WelcomeTrack, err)
+		welcome, positional = false, nil
+		resolved, err = resolve.Result{}, nil
+	}
 	if err != nil {
 		return err
+	}
+	welcomePath := ""
+	if welcome {
+		welcomePath = resolved.Tracks[0].Path
 	}
 
 	defaultProvider := cfg.Provider
@@ -169,7 +206,11 @@ func run(overrides config.Overrides, positional []string, headless, visualizer60
 		defer luaMgr.Close()
 	}
 
-	m := model.New(p, pl, providers.entries, defaultProvider, providers.localPlaylists(), providers.favorites, providers.history, theme.LoadAll(), luaMgr, config.SaveFunc{})
+	var themes []theme.Theme
+	if !headless {
+		themes = theme.LoadAll()
+	}
+	m := model.New(p, pl, providers.entries, defaultProvider, providers.localPlaylists(), providers.favorites, providers.history, themes, luaMgr, config.SaveFunc{})
 	panes := ui.NewPaneSet()
 	m.SetPaneSet(panes)
 	if luaMgr != nil {
@@ -177,7 +218,7 @@ func run(overrides config.Overrides, positional []string, headless, visualizer60
 	}
 	m.SetRadioFavorites(providers.radioFavorites)
 	if resumeServer != nil {
-		m.SetResumeSaver(serverResumeSaver(resumeServer))
+		m.SetResumeSaver(serverResumeSaver(resumeServer, welcomePath))
 	}
 	if restoredContext {
 		m.SetInitialTrack(restoredIndex)
@@ -197,10 +238,17 @@ func run(overrides config.Overrides, positional []string, headless, visualizer60
 	if !headless && len(resolved.Tracks) == 0 && len(resolved.Pending) == 0 && pl.Len() == 0 {
 		m.StartInProvider()
 	}
-	if cfg.AutoPlay && !restoredContext {
+	if (cfg.AutoPlay || welcome) && !restoredContext {
 		m.SetAutoPlay(true)
 	}
-	configureModel(&m, cfg, headless, visualizer60FPS)
+	if welcome {
+		// The greeting plays on the normal start view, not the queue, and it
+		// plays once: the model stops at its end instead of following repeat.
+		m.StartInProvider()
+		m.SetWelcomeTrack(welcomePath)
+		m.SetOnTrackStart(watchWelcome(configDir, resolved.Tracks))
+	}
+	configureModel(&m, cfg, headless)
 
 	if resumeState.Path != "" && resumeState.PositionSec > 0 {
 		// Jellyfin and Emby resume the restored context above. Mixcloud is also commonly
@@ -209,12 +257,19 @@ func run(overrides config.Overrides, positional []string, headless, visualizer60
 		switch {
 		case restoredResumePath != "":
 			m.SetResume(restoredResumePath, resumeState.PositionSec)
-		case playlist.IsMixcloudURL(resumeState.Path) || (!defaultRadio && len(positional) > 0):
+		case playlist.IsMixcloudURL(resumeState.Path) || (!defaultRadio && !welcome && len(positional) > 0):
 			m.SetResume(resumeState.Path, resumeState.PositionSec)
 		}
 	}
 
 	prog := tea.NewProgram(m, programOptions(headless, cfg.LowPower)...)
+
+	stopIPC, err := startIPC(prog.Send, pluginBroker, luaMgr, headless)
+	if err != nil {
+		return err
+	}
+	defer stopIPC()
+
 	stopSignals := quitOnSignals(prog.Send)
 	defer stopSignals()
 	defer providers.observeAuthURLs(prog.Send)()
@@ -233,21 +288,17 @@ func run(overrides config.Overrides, positional []string, headless, visualizer60
 		luaMgr.SetUIProvider(luaUIProvider(luaSend, headless))
 	}
 
-	stopIPC, err := startIPC(prog.Send, pluginBroker, luaMgr, headless)
-	if err != nil {
-		return err
-	}
-	defer stopIPC()
 	if headless {
 		fmt.Fprintf(os.Stderr, "cliamp: running headless (socket: %s)\n", ipc.DefaultSocketPath())
 		applog.Info("running headless")
 	}
 
 	finalModel, err := mediactl.Run(prog, svc)
+	stopIPC()
 	if err != nil {
 		return err
 	}
-	saveOnExit(finalModel, headless, resumeServer)
+	saveOnExit(finalModel, headless, resumeServer, welcomePath)
 	if fm, ok := finalModel.(model.Model); ok {
 		fm.WaitReports(reportsExitWait)
 	}
@@ -327,7 +378,7 @@ func newPlayer(cfg config.Config) (p *player.Player, closePlayer func(), err err
 
 // configureModel applies the settings of cfg to m. Headless mode has no
 // screen, so the view settings do not apply there.
-func configureModel(m *model.Model, cfg config.Config, headless, visualizer60FPS bool) {
+func configureModel(m *model.Model, cfg config.Config, headless bool) {
 	m.SetCustomEQBands(cfg.EQ)
 	m.SetPadding(cfg.PaddingH, cfg.PaddingV)
 	m.SetVisVolumeLinked(cfg.VisVolumeLinked)
@@ -347,7 +398,6 @@ func configureModel(m *model.Model, cfg config.Config, headless, visualizer60FPS
 		return
 	}
 	m.SetVisRows(cfg.VisRows)
-	m.SetVisualizer60FPS(visualizer60FPS)
 	if cfg.Visualizer != "" {
 		m.SetVisualizer(cfg.Visualizer)
 	}
@@ -363,6 +413,9 @@ func configureModel(m *model.Model, cfg config.Config, headless, visualizer60FPS
 	if cfg.HideSettingsPane {
 		m.SetHideSettingsPane(true)
 	}
+	if cfg.KeepSearchOpen {
+		m.SetKeepSearchOpen(true)
+	}
 	if cfg.ShowMetadata {
 		m.SetShowMetadata(true)
 	}
@@ -376,8 +429,19 @@ func configureModel(m *model.Model, cfg config.Config, headless, visualizer60FPS
 // failure is an error. The TUI reports the failure and runs without the
 // socket.
 func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *luaplugin.Manager, headless bool) (stop func(), err error) {
-	srv, err := ipc.NewServerWithBroker(ipc.DefaultSocketPath(), broker)
+	// Program.Send may wait for the update loop, so the requests go through
+	// an ordered queue and the socket can acknowledge a job at once.
+	queue, stopQueue := newOrderedTrySender(send)
+	jobs := ipc.NewJobStore()
+	srv, err := ipc.NewServerWithOptions(
+		ipc.DefaultSocketPath(),
+		ipc.WithBroker(broker),
+		ipc.WithJobStore(jobs),
+		ipc.WithV2Dispatcher(newV2DispatcherWithSend(queue, jobs, plugins)),
+		ipc.WithOperationRegistry(v2Operations(headless, plugins != nil)),
+	)
 	if err != nil {
+		stopQueue()
 		// The errors of the ipc package already start with "ipc: ".
 		if headless {
 			return nil, err
@@ -385,22 +449,17 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *luaplugin.Manager
 		fmt.Fprintln(os.Stderr, err)
 		return func() {}, nil
 	}
-	// Program.Send may wait for the update loop, so the requests go through
-	// an ordered queue and the socket can acknowledge a job at once.
-	queue, stopQueue := newOrderedSender(send)
-	srv.SetV2Dispatcher(newV2Dispatcher(queue, srv.JobStore(), plugins))
-	srv.SetOperationRegistry(v2Operations(headless, plugins != nil))
 	go publishV2JobEvents(srv.Done(), srv.JobStore(), broker)
-	return func() {
+	return sync.OnceFunc(func() {
 		_ = srv.Close()
 		stopQueue()
-	}, nil
+	}), nil
 }
 
 // saveOnExit keeps the theme and the resume position of the final Model.
 // When a Jellyfin or Emby server is the default provider, it also keeps the
 // list that the track played from.
-func saveOnExit(final tea.Model, headless bool, resumeServer *embyapi.Provider) {
+func saveOnExit(final tea.Model, headless bool, resumeServer *embyapi.Provider, welcomePath string) {
 	fm, ok := final.(model.Model)
 	if !ok {
 		return
@@ -415,15 +474,16 @@ func saveOnExit(final tea.Model, headless bool, resumeServer *embyapi.Provider) 
 	}
 
 	path, secs, playlistName := fm.ResumeState()
-	saveExitResume(path, secs, playlistName, fm.ResumeContext, resumeServer)
+	saveExitResume(path, secs, playlistName, fm.ResumeContext, resumeServer, welcomePath)
 }
 
 // saveExitResume saves the track and the position of the exit. When
 // resumeServer is set and path is a Jellyfin or Emby stream, it also saves
 // the list that resumeContext returns. A track with no position saves
 // nothing.
-func saveExitResume(path string, secs int, playlistName string, resumeContext func() ([]playlist.Track, int), resumeServer *embyapi.Provider) {
-	if path == "" || secs <= 0 {
+func saveExitResume(path string, secs int, playlistName string, resumeContext func() ([]playlist.Track, int), resumeServer *embyapi.Provider, welcomePath string) {
+	// Quitting during the welcome track keeps the session saved before it.
+	if path == "" || secs <= 0 || path == welcomePath {
 		return
 	}
 	if resumeServer != nil && embyapi.IsStreamURL(path) {
@@ -510,11 +570,20 @@ var v2ReplyTimeout = 3 * time.Second
 // acknowledged before the Model reads it and jobs run in the order they came
 // in. The plugin jobs run against plugins.
 func newV2Dispatcher(send func(tea.Msg), jobs *ipc.JobStore, plugins *luaplugin.Manager) ipc.V2Dispatcher {
+	return newV2DispatcherWithSend(func(msg tea.Msg) bool {
+		send(msg)
+		return true
+	}, jobs, plugins)
+}
+
+func newV2DispatcherWithSend(trySend func(tea.Msg) bool, jobs *ipc.JobStore, plugins *luaplugin.Manager) ipc.V2Dispatcher {
 	return ipc.V2DispatcherFunc(func(ctx context.Context, request ipc.V2Request) (ipc.V2Result, *ipc.V2Error) {
 		switch request.Method {
 		case "state.get", "spectrum.get":
 			reply := make(chan model.V2RequestResult, 1)
-			send(model.V2RequestMsg{Request: request, Reply: reply})
+			if !trySend(model.V2RequestMsg{Request: request, Reply: reply}) {
+				return ipc.V2Result{}, &ipc.V2Error{Code: ipc.V2ErrorCodeUnavailable, Message: ipc.V2MessageUnavailable}
+			}
 			select {
 			case result := <-reply:
 				return result.Result, result.Error
@@ -533,7 +602,10 @@ func newV2Dispatcher(send func(tea.Msg), jobs *ipc.JobStore, plugins *luaplugin.
 			go runV2PluginJob(jobs, job.ID, request, plugins)
 			return ipc.V2Result{Job: &job}, nil
 		}
-		send(model.V2RequestMsg{Request: request, Jobs: jobs, JobID: job.ID})
+		if !trySend(model.V2RequestMsg{Request: request, Jobs: jobs, JobID: job.ID}) {
+			_ = jobs.Cancel(job.ID)
+			return ipc.V2Result{}, &ipc.V2Error{Code: ipc.V2ErrorCodeUnavailable, Message: ipc.V2MessageUnavailable}
+		}
 		return ipc.V2Result{Job: &job}, nil
 	})
 }

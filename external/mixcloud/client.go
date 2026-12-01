@@ -13,13 +13,15 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/internal/ytdlcookies"
 )
 
 const (
-	defaultAPIBase = "https://api.mixcloud.com"
-	apiPageSize    = 50
-	maxAPIPageSize = 100
-	maxErrorBody   = 1 << 20
+	defaultAPIBase  = "https://api.mixcloud.com"
+	apiPageSize     = 50
+	maxAPIPageSize  = 100
+	maxResponseBody = 10 << 20
+	maxErrorBody    = 1 << 20
 )
 
 // APIError is returned for a non-successful response from Mixcloud.
@@ -49,6 +51,8 @@ type client struct {
 	baseURL     string
 	accessToken string
 	httpClient  *http.Client
+	feedURL     string
+	loadCookies func(context.Context, string) (http.CookieJar, error)
 }
 
 func newClient(accessToken string) *client {
@@ -56,6 +60,8 @@ func newClient(accessToken string) *client {
 		baseURL:     defaultAPIBase,
 		accessToken: strings.TrimSpace(accessToken),
 		httpClient:  httpclient.NewAPI(30 * time.Second),
+		feedURL:     "https://app.mixcloud.com/graphql",
+		loadCookies: ytdlcookies.FromBrowser,
 	}
 }
 
@@ -104,7 +110,7 @@ func (c *client) getJSON(ctx context.Context, apiPath string, query url.Values, 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return decodeAPIError(resp)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(dst); err != nil {
+	if err := httpclient.ReadJSON(resp.Body, maxResponseBody, dst); err != nil {
 		return fmt.Errorf("mixcloud: decode %s: %w", apiPath, err)
 	}
 	return nil
