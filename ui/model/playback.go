@@ -721,13 +721,14 @@ func (m *Model) beginPlaybackTrack(track playlist.Track) (playlist.Track, tea.Cm
 	m.lyrics.loading = false
 	m.resetSeek()
 	if m.lyrics.visible {
-		q := lyricsLookupKey(track, track.Artist, track.Title)
+		artist, title := trackLyricsArtistTitle(track)
+		q := lyricsLookupKey(track, artist, title)
 		if q == "" {
 			return track, cmd
 		}
 		m.lyrics.loading = true
 		m.lyrics.query = q
-		return track, tea.Batch(cmd, m.fetchLyricsForTrack(track, track.Artist, track.Title))
+		return track, tea.Batch(cmd, m.fetchLyricsForTrack(track, artist, title))
 	}
 	return track, cmd
 }

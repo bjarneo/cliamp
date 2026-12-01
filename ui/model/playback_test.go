@@ -1211,6 +1211,18 @@ func TestBeginPlaybackTrackFetchesEmbeddedLyricsWithoutNetworkMetadata(t *testin
 	}
 }
 
+func TestBeginPlaybackTrackSplitsARemoteSongTitleForLyrics(t *testing.T) {
+	m := Model{lyrics: lyricsState{visible: true}}
+	track := playlist.Track{Path: "https://example.com/awake.mp3", Title: "Tycho - Awake", Stream: true}
+
+	if _, cmd := m.beginPlaybackTrack(track); cmd == nil {
+		t.Fatal("beginPlaybackTrack() command = nil, want a lyrics lookup")
+	}
+	if !m.lyrics.loading || m.lyrics.query != "Tycho\nAwake" {
+		t.Fatalf("lyrics loading = %v, query = %q, want a lookup for Tycho / Awake", m.lyrics.loading, m.lyrics.query)
+	}
+}
+
 func TestBeginPlaybackTrackCancelsPendingYTDLSeek(t *testing.T) {
 	player := &playbackFakeEngine{}
 	m := Model{player: player, playlist: playlist.New()}
