@@ -139,7 +139,7 @@ and `Esc` clears it.
 |---|---|
 | `f` | Toggle the favorite ♥ on the selected track. Favorites appear in the "Favorites" virtual playlist, and cliamp also saves them on Spotify, Navidrome, and Yandex Music. For directory radio stations outside saved local playlists, toggle Radio Favorites from the browser or playback playlist, including country and genre results. In the country browser, pin the selected country or region. On a podcast show, subscribe or unsubscribe. |
 | `*` then `0`-`5` | Set the selected Navidrome track's rating. `0` clears it. The playing track shows `★N`, and Linux MPRIS reports the normalized rating. |
-| `Ctrl+F` | Search with the active provider (Podcasts, Spotify, Qobuz, Tidal, Bandcamp, Navidrome, Lyrion, Jellyfin, Emby, Plex, Audiobookshelf, Mixcloud, NetEase, SoundCloud, Yandex Music, Local), or search YouTube. Available in playlist and provider-browser views. The search line names the source. See [Search and filter modes](#search-and-filter-modes). |
+| `Ctrl+F` | Search with the active provider (Podcasts, Spotify, Qobuz, Tidal, iBroadcast, Bandcamp, Navidrome, Lyrion, Jellyfin, Emby, Plex, Audiobookshelf, Mixcloud, NetEase, SoundCloud, Yandex Music, Local), or search YouTube. Available in playlist and provider-browser views. The search line names the source. See [Search and filter modes](#search-and-filter-modes). |
 | `u` | Load URL (stream/playlist) |
 | `d` | Open the audio device picker |
 | `y` | Show or close lyrics |
@@ -163,6 +163,7 @@ and `Esc` clears it.
 | `M` | Open NetEase provider |
 | `Q` | Open Qobuz provider |
 | `T` | Open Tidal provider |
+| `I` | Open iBroadcast provider |
 | `K` | Open Bandcamp provider |
 | `U` | Open Telegram provider |
 | `B` | Open Audiobookshelf provider |
@@ -294,9 +295,9 @@ commits pending selections before it closes the browser.
 
 Press `N` to open a provider. These providers share the browser keys below:
 Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz,
-Tidal, Bandcamp, Mixcloud, Podcasts, and YouTube Music. Artist and album
+Tidal, iBroadcast, Bandcamp, Mixcloud, Podcasts, and YouTube Music. Artist and album
 screens exist only where the provider implements them: Navidrome, Lyrion,
-Jellyfin, Emby, Audiobookshelf, Qobuz, Tidal, Bandcamp, and Mixcloud. Podcasts
+Jellyfin, Emby, Audiobookshelf, Qobuz, Tidal, iBroadcast, Bandcamp, and Mixcloud. Podcasts
 reuses those screens for categories and shows. Plex, Spotify, and YouTube Music
 have no artist or album screens; their playlists — and, for Plex and Spotify,
 saved albums — appear in the provider pane.
@@ -426,6 +427,10 @@ Other `Ctrl+F` providers, including Spotify, Qobuz, Tidal, Bandcamp,
 Navidrome, Lyrion, Jellyfin, Emby, Plex, Audiobookshelf, Mixcloud, NetEase,
 SoundCloud, Yandex Music, Podcasts, and YouTube, send the query to their
 search API. Their services control matching rules.
+
+`Ctrl+F` on iBroadcast searches the downloaded library. A track matches when
+its title, artist, album, or genre contains every word of the query. See
+[ibroadcast.md](ibroadcast.md#usage).
 
 ## General
 

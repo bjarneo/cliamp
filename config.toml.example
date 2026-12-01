@@ -67,7 +67,7 @@ eq_preset = "Flat"
 # Saved Custom curve; applied when eq_preset is "Custom" or empty
 eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-# Default provider on startup: "cliamp" (the cliamp radio channels), "radio", "podcast", "navidrome", "lyrion", "spotify", "qobuz", "tidal", "bandcamp", "plex", "jellyfin", "emby", "soundcloud", "mixcloud", "netease", "yandex", "audiobookshelf", "telegram", or a YouTube provider
+# Default provider on startup: "cliamp" (the cliamp radio channels), "radio", "podcast", "navidrome", "lyrion", "spotify", "qobuz", "tidal", "ibroadcast", "bandcamp", "plex", "jellyfin", "emby", "soundcloud", "mixcloud", "netease", "yandex", "audiobookshelf", "telegram", or a YouTube provider
 # provider = "cliamp"
 
 # Simplified mode: artist/title and time strip without a visualizer or playlist.
@@ -202,6 +202,29 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # fresh pair here without waiting for a cliamp release.
 # client_id = ""
 # client_secret = ""
+
+# ---
+# iBroadcast (optional)
+# Plays the music library of your iBroadcast account.
+#
+# iBroadcast has no shared app for cliamp, so create your own: open
+# media.ibroadcast.com, then Apps, then developer. Pick the Device Code grant
+# type and copy the client_id. Then run cliamp, select iBroadcast, and press
+# Enter to sign in. An oauth.ibroadcast.com URL with a short code is shown
+# (and opened in a browser); approve the device there. Credentials are cached
+# at ~/.config/cliamp/ibroadcast_credentials.json. Run "cliamp ibroadcast
+# reset" to clear them. See docs/ibroadcast.md.
+# [ibroadcast]
+# client_id = "your-ibroadcast-app-client-id"
+#
+# Only when your app needs a secret:
+# client_secret = ""
+#
+# Stream bitrate. Default "128". Free accounts get "128" only.
+#   "128"  = 128 kbps MP3
+#   "96", "192", "256", "320" = MP3 transcoded from your upload (Premium)
+#   "orig" = the file as you uploaded it ("original" also works) (Premium)
+# bitrate = "128"
 
 # ---
 # Bandcamp (optional)

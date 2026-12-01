@@ -1,6 +1,6 @@
 [![Docs on contextowl.co](https://contextowl.co/uploads/_brand/badge-docs.svg)](https://contextowl.co)
 
-A retro terminal music player inspired by Winamp. Play local files, streams, podcasts, YouTube, YouTube Music, SoundCloud, Mixcloud, Bilibili, Spotify, Qobuz, Tidal, Bandcamp purchases, NetEase Cloud Music, Yandex Music, Xiaoyuzhou (小宇宙), Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, and Telegram. Use the spectrum visualizer, parametric EQ, and playlists.
+A retro terminal music player inspired by Winamp. Play local files, streams, podcasts, YouTube, YouTube Music, SoundCloud, Mixcloud, Bilibili, Spotify, Qobuz, Tidal, iBroadcast, Bandcamp purchases, NetEase Cloud Music, Yandex Music, Xiaoyuzhou (小宇宙), Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, and Telegram. Use the spectrum visualizer, parametric EQ, and playlists.
 
 **[cliamp.stream](https://cliamp.stream)** | **[docs](https://whiterose.org.contextowl.co/docs/cliamp)** | **[android](https://github.com/cliamp/cliamp-mobile)** | **[discord](https://discord.gg/4VpCzXPuj2)**
 
@@ -99,13 +99,13 @@ cliamp https://example.com/stream  # play a URL
 
 Press `Ctrl+K` to see all keybindings.
 
-**Configure appearance, startup folders, tools, and remote providers** such as Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase Cloud Music, and Telegram with the interactive onboarding wizard:
+**Configure appearance, startup folders, tools, and remote providers** such as Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal, iBroadcast, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase Cloud Music, and Telegram with the interactive onboarding wizard:
 
 ```sh
 cliamp setup
 ```
 
-The wizard shows configured services and `ffmpeg`/`yt-dlp` readiness, previews themes live, and guides you through each provider. It writes provider keys into the section of that provider in your config file (`~/.config/cliamp/config.toml`, or `%APPDATA%\cliamp\config.toml` on Windows unless `HOME` names another directory). It prefills saved settings without expanding `$ENV_VAR` references and keeps your other keys and comments. It validates supported server and account connections during setup. The OAuth providers Spotify, Qobuz, and Tidal sign in later in the player, and Telegram offers the sign-in right after saving. SoundCloud and Mixcloud check optional browser-session or OAuth credentials when you use them. See [docs/cli.md](docs/cli.md#setup-wizard) for details.
+The wizard shows configured services and `ffmpeg`/`yt-dlp` readiness, previews themes live, and guides you through each provider. It writes provider keys into the section of that provider in your config file (`~/.config/cliamp/config.toml`, or `%APPDATA%\cliamp\config.toml` on Windows unless `HOME` names another directory). It prefills saved settings without expanding `$ENV_VAR` references and keeps your other keys and comments. It validates supported server and account connections during setup. The OAuth providers Spotify, Qobuz, Tidal, and iBroadcast sign in later in the player (Tidal and iBroadcast use a device code), and Telegram offers the sign-in right after saving. SoundCloud and Mixcloud check optional browser-session or OAuth credentials when you use them. See [docs/cli.md](docs/cli.md#setup-wizard) for details.
 
 See the [Mixcloud provider guide](docs/mixcloud.md) for discovery, account,
 creator/show, genre search, local genre favorites, authentication, signed-in

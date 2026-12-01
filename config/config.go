@@ -464,6 +464,32 @@ func (t *TidalConfig) set(key, val string) {
 	}
 }
 
+// IBroadcastConfig holds settings for the iBroadcast provider. iBroadcast
+// ships no shared OAuth app, so the user creates one on media.ibroadcast.com
+// (Apps, then developer) with the Device Code grant type, and sets its
+// client_id here. Sign-in is an OAuth device-code flow.
+// Enable rule: credentials (client_id).
+type IBroadcastConfig struct {
+	ClientID     string // OAuth client ID of the user's iBroadcast app
+	ClientSecret string // OAuth client secret; only for an app that needs it
+	Bitrate      string // stream bitrate: "128" (default), "96", "192", "256", "320" or "orig"
+}
+
+// IsSet reports whether the iBroadcast provider should be shown.
+func (c IBroadcastConfig) IsSet() bool { return strings.TrimSpace(c.ClientID) != "" }
+
+// set applies one key of the [ibroadcast] section.
+func (c *IBroadcastConfig) set(key, val string) {
+	switch key {
+	case "client_id":
+		c.ClientID = parseString(val)
+	case "client_secret":
+		c.ClientSecret = parseString(val)
+	case "bitrate":
+		c.Bitrate = parseString(val)
+	}
+}
+
 // YouTubeMusicConfig holds settings for the YouTube Music provider.
 // cliamp ships no OAuth client, so sign-in needs client_id and client_secret
 // from the user. cookies_from alone enables the cookie mode.
@@ -845,6 +871,7 @@ type Config struct {
 	Spotify          SpotifyConfig                // optional Spotify provider (requires Premium)
 	Qobuz            QobuzConfig                  // optional Qobuz provider (requires subscription)
 	Tidal            TidalConfig                  // optional Tidal provider (requires subscription)
+	IBroadcast       IBroadcastConfig             // optional iBroadcast provider (needs a client_id)
 	YouTubeMusic     YouTubeMusicConfig           // optional YouTube Music provider
 	Plex             PlexConfig                   // optional Plex Media Server credentials
 	Jellyfin         JellyfinConfig               // optional Jellyfin server credentials
@@ -964,6 +991,8 @@ func Load() (Config, error) {
 			cfg.Qobuz.set(key, val)
 		case "tidal":
 			cfg.Tidal.set(key, val)
+		case "ibroadcast":
+			cfg.IBroadcast.set(key, val)
 		case "ytmusic":
 			cfg.YouTubeMusic.set(key, val)
 		case "plex":

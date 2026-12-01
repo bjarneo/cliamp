@@ -77,6 +77,11 @@ func TestBuildProviders(t *testing.T) {
 			},
 			want: append(slices.Clone(always), "navidrome", "bandcamp"),
 		},
+		{
+			name: "ibroadcast",
+			cfg:  config.Config{IBroadcast: config.IBroadcastConfig{ClientID: "app-id"}},
+			want: append(slices.Clone(always), "ibroadcast"),
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			isolateProviderEnv(t)
