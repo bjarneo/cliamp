@@ -236,16 +236,16 @@ exec sleep 30
 			t.Fatalf("decoder = %T, want *ffmpegPipeStreamer", tp.decoder)
 		}
 		if tp.meta == nil {
-			t.Fatal("tp.meta = nil, want non-nil streamMeta")
+			t.Fatal("tp.meta = nil, want non-nil pipelineMeta")
 		}
 
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
-			if got := tp.meta.Title(); got == "U7 Radio - Old Time Show" {
+			if got := tp.meta.latest.Load(); got == "U7 Radio - Old Time Show" {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		t.Fatalf("ICY StreamTitle = %q, want %q", tp.meta.Title(), "U7 Radio - Old Time Show")
+		t.Fatalf("ICY StreamTitle = %q, want %q", tp.meta.latest.Load(), "U7 Radio - Old Time Show")
 	})
 }

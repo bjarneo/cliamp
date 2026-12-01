@@ -99,8 +99,7 @@ func (m *Model) handlePluginStreamTitle(msg PluginStreamTitleMsg) tea.Cmd {
 }
 
 // refreshStreamTitleUI reapplies the layout and scroll after a stream title
-// change. tickStreamTitle and handlePluginStreamTitle share these three calls
-// instead of repeating them.
+// change.
 func (m *Model) refreshStreamTitleUI() {
 	m.resetTitleScroll()
 	m.applyHeightMode()

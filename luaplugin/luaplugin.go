@@ -70,7 +70,7 @@ type StateProvider struct {
 	RepeatMode    func() string // "Off", "All", "One"
 	Shuffle       func() bool
 	EQBands       func() [10]float64
-	StreamTitle   func() string // current ICY stream title from live radio; "" when none
+	StreamTitle   func() string // raw stream title of a live stream; "" when none
 	CurrentTrack  func() Track  // the track of cliamp.track.*; the zero Track when there is none
 	PlaylistCount func() int
 	CurrentIndex  func() int          // 0-based
@@ -129,7 +129,7 @@ type ControlProvider struct {
 	QueueJump      func(index int)    // make index current and play it
 	QueueRemove    func(index int)    // remove track at index
 	QueueMove      func(from, to int) // reorder
-	SetStreamTitle func(title string) // set the stream title (requires control permission)
+	SetStreamTitle func(title string) // override the stream title; "" clears it
 }
 
 // UIProvider supplies callbacks that surface plugin output in the TUI.

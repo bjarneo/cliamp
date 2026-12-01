@@ -396,8 +396,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case PluginQueueMsg:
 		cmd := m.handlePluginQueue(msg)
 		return m, cmd
+
 	case PluginStreamTitleMsg:
-		return m, m.handlePluginStreamTitle(msg)
+		cmd := m.handlePluginStreamTitle(msg)
+		return m, cmd
 
 	case pluginQueueAddedMsg:
 		cmd := m.appendPluginTracks(msg.tracks...)

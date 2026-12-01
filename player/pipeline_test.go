@@ -724,8 +724,8 @@ func TestStreamTitleNotClearedOnBuildAndGatedByActivePipeline(t *testing.T) {
 	}
 
 	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16, resampleQuality: 1, gapless: &gaplessStreamer{}, suspended: true}
-	activeMeta := new(streamMeta)
-	activeMeta.SetICYTitle("Active Radio - Track 1")
+	activeMeta := &pipelineMeta{}
+	activeMeta.latest.Store("Active Radio - Track 1")
 	activeDec := newPlaybackTestDecoder()
 	activeTP := &trackPipeline{decoder: activeDec, stream: activeDec, meta: activeMeta}
 	if err := p.playPipelineForGeneration(activeTP, 0); err != nil {
@@ -750,29 +750,30 @@ func TestStreamTitleNotClearedOnBuildAndGatedByActivePipeline(t *testing.T) {
 		t.Fatalf("buildPipeline cleared active StreamTitle: got %q", got)
 	}
 
-	// A preloaded pipeline's title must not replace the active one.
-	preloaded.meta.SetICYTitle("Next Station - Song")
+	// Inactive pipeline metadata callback must not overwrite the active title.
+	staleMeta := &pipelineMeta{}
+	p.setStreamTitleFor(staleMeta, "Stale Station - Wrong")
 	if got := p.StreamTitle(); got != "Active Radio - Track 1" {
 		t.Fatalf("stale onMeta overwrote StreamTitle: got %q", got)
 	}
 
 	// Active pipeline metadata callback updates streamTitle.
-	activeMeta.SetICYTitle("Active Radio - Track 2")
+	p.setStreamTitleFor(activeMeta, "Active Radio - Track 2")
 	if got := p.StreamTitle(); got != "Active Radio - Track 2" {
 		t.Fatalf("active onMeta did not update StreamTitle: got %q", got)
 	}
 
-	// Committing the preloaded pipeline shows its own title.
+	// Committing a track without inline metadata clears streamTitle.
 	if err := p.playPipelineForGeneration(preloaded, 0); err != nil {
 		t.Fatalf("playPipelineForGeneration(preloaded): %v", err)
 	}
-	if got := p.StreamTitle(); got != "Next Station - Song" {
-		t.Fatalf("StreamTitle() after committing preloaded = %q, want its own title", got)
+	if got := p.StreamTitle(); got != "" {
+		t.Fatalf("StreamTitle() after committing local file = %q, want empty", got)
 	}
 
 	// Late metadata from the replaced pipeline must be ignored.
-	activeMeta.SetICYTitle("Old Radio - Late")
-	if got := p.StreamTitle(); got != "Next Station - Song" {
+	p.setStreamTitleFor(activeMeta, "Old Radio - Late")
+	if got := p.StreamTitle(); got != "" {
 		t.Fatalf("late onMeta from replaced pipeline updated StreamTitle: got %q", got)
 	}
 }

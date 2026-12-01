@@ -93,6 +93,8 @@ type Player struct {
 	// mid-track. Its next start plays through the yt-dlp pipe. Guarded by mu.
 	ytdlDirectFailed string
 
+	streamTitle atomic.Value // stores string, set by ICY reader callback
+
 	// The source registries are guarded by mu. Register writes them, and
 	// buildPipeline reads them when a track starts.
 	customFactories  map[string]StreamerFactory // URI scheme prefix -> factory (e.g. "spotify:" -> fn)
@@ -102,6 +104,7 @@ type Player struct {
 
 	streamMetaResolver StreamMetadataResolver // optional: API-based now-playing for streams without ICY
 	metaCancel         context.CancelFunc     // cancels the active metadata poller; guarded by mu
+	metaGen            uint64                 // increments when metadata polling stops or starts, guarded by mu
 
 	closeWG sync.WaitGroup // tracks detached pipeline close goroutines
 }
@@ -191,6 +194,14 @@ func (p *Player) closeAsync(ps ...*trackPipeline) {
 	}()
 }
 
+func initialStreamTitle(tp *trackPipeline) string {
+	if tp == nil || tp.meta == nil {
+		return ""
+	}
+	title, _ := tp.meta.latest.Load().(string)
+	return title
+}
+
 func (p *Player) handleGaplessSwap(token uint64) {
 	p.mu.Lock()
 	next := p.nextPipeline
@@ -201,6 +212,7 @@ func (p *Player) handleGaplessSwap(token uint64) {
 	old := p.current
 	p.current = next
 	p.nextPipeline = nil
+	p.streamTitle.Store(initialStreamTitle(next))
 	if old != nil {
 		// Stash the finished track's real duration before closing its
 		// pipeline: once the swap lands, p.current reports the next track.
@@ -323,6 +335,7 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		oldNext = p.nextPipeline
 		p.current = tp
 		p.nextPipeline = nil
+		p.streamTitle.Store(initialStreamTitle(tp))
 		p.playing.Store(true)
 		p.paused.Store(false)
 		p.mu.Unlock()
@@ -349,6 +362,7 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		p.started = true
 		p.current = tp
 		p.nextPipeline = nil
+		p.streamTitle.Store(initialStreamTitle(tp))
 		p.playing.Store(true)
 		p.paused.Store(false)
 		p.mu.Unlock()
@@ -357,7 +371,7 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		speaker.Play(ctrl)
 	}
 	// Start metadata polling while lifecycleMu is held so Stop cannot interleave.
-	p.startStreamMetadata(tp)
+	p.startStreamMetadata(tp.path)
 	p.lifecycleMu.Unlock()
 	// Close old resources asynchronously to avoid blocking the caller
 	// on slow Close operations.
@@ -502,6 +516,7 @@ func (p *Player) Stop() {
 	oldNext := p.nextPipeline
 	p.current = nil
 	p.nextPipeline = nil
+	p.streamTitle.Store("")
 	p.playing.Store(false)
 	p.paused.Store(false)
 	p.mu.Unlock()
@@ -747,8 +762,6 @@ func (p *Player) commitYTDLSeek(cur, replacement *trackPipeline, gen int64) bool
 		return false
 	}
 	p.preloadGen.Add(1)
-	// The replacement plays the same stream, so it keeps its metadata.
-	replacement.meta = cur.meta
 	p.gapless.Replace(replacement.stream)
 	p.speeder.Reset()
 	p.gapless.SetNext(nil)
@@ -970,27 +983,34 @@ func (p *Player) HasPreload() bool {
 	return p.nextPipeline != nil
 }
 
-// currentMeta returns the stream metadata of the active pipeline, or nil.
-func (p *Player) currentMeta() *streamMeta {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.current == nil {
-		return nil
-	}
-	return p.current.meta
-}
-
-// StreamTitle returns the stream title of the active pipeline (e.g.,
-// "Artist - Song"). Returns "" when no title has been received.
+// StreamTitle returns the current ICY stream title (e.g., "Artist - Song").
+// Returns "" when no ICY metadata has been received.
 func (p *Player) StreamTitle() string {
-	return p.currentMeta().Title()
+	v, _ := p.streamTitle.Load().(string)
+	return v
 }
 
 // StreamTitleICY reports whether the active stream has sent inline ICY
 // metadata, as opposed to a title from the metadata resolver, Vorbis
 // comments, or none at all.
 func (p *Player) StreamTitleICY() bool {
-	return p.currentMeta().ICY()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.current != nil && p.current.meta != nil && p.current.meta.icy.Load()
+}
+
+// setStreamTitle updates the published stream title directly.
+func (p *Player) setStreamTitle(title string) {
+	p.streamTitle.Store(title)
+}
+
+// setStreamTitleFor publishes title only when meta belongs to the active pipeline.
+func (p *Player) setStreamTitleFor(meta *pipelineMeta, title string) {
+	p.mu.Lock()
+	if p.current != nil && p.current.meta == meta {
+		p.streamTitle.Store(title)
+	}
+	p.mu.Unlock()
 }
 
 // RegisterStreamMetadataResolver installs a resolver used to pull now-playing
@@ -1001,12 +1021,9 @@ func (p *Player) RegisterStreamMetadataResolver(r StreamMetadataResolver) {
 	p.mu.Unlock()
 }
 
-// startStreamMetadata (re)starts background now-playing polling for streamURL,
-// cancelling any previous poller. It is a no-op unless a registered resolver
-// recognizes the URL, so streams that carry ICY metadata (or local files) are
-// unaffected. The poller writes the titles to tp's stream metadata.
-func (p *Player) startStreamMetadata(tp *trackPipeline) {
-	streamURL := tp.path
+// startStreamMetadata restarts background now-playing polling for streamURL
+// and cancels any previous poller.
+func (p *Player) startStreamMetadata(streamURL string) {
 	p.stopStreamMetadata()
 
 	p.mu.Lock()
@@ -1028,15 +1045,18 @@ func (p *Player) startStreamMetadata(tp *trackPipeline) {
 	if p.metaCancel != nil {
 		p.metaCancel()
 	}
+	p.metaGen++
+	gen := p.metaGen
 	p.metaCancel = cancel
 	p.mu.Unlock()
 
-	go pollStreamMetadata(ctx, fetch, interval, tp.meta)
+	go p.pollStreamMetadata(ctx, gen, fetch, interval)
 }
 
 // stopStreamMetadata cancels the active metadata poller, if any.
 func (p *Player) stopStreamMetadata() {
 	p.mu.Lock()
+	p.metaGen++
 	cancel := p.metaCancel
 	p.metaCancel = nil
 	p.mu.Unlock()
@@ -1045,11 +1065,10 @@ func (p *Player) stopStreamMetadata() {
 	}
 }
 
-// pollStreamMetadata fetches the current title immediately and then on each
-// interval tick until ctx is cancelled, publishing non-empty titles to the
-// metadata of the pipeline it polls for. A title fetched after cancellation
-// is discarded so a stale poller cannot clobber the next stream's metadata.
-func pollStreamMetadata(ctx context.Context, fetch func(context.Context) (string, error), interval time.Duration, meta *streamMeta) {
+// pollStreamMetadata fetches the current title immediately and on each
+// interval tick until ctx is cancelled. A stale poller cannot overwrite a
+// newer track title.
+func (p *Player) pollStreamMetadata(ctx context.Context, gen uint64, fetch func(context.Context) (string, error), interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -1058,7 +1077,11 @@ func pollStreamMetadata(ctx context.Context, fetch func(context.Context) (string
 			return
 		}
 		if err == nil && title != "" {
-			meta.SetTitle(title)
+			p.mu.Lock()
+			if ctx.Err() == nil && p.metaGen == gen {
+				p.streamTitle.Store(title)
+			}
+			p.mu.Unlock()
 		}
 		select {
 		case <-ctx.Done():

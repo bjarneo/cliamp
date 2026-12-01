@@ -469,7 +469,6 @@ func (p *Player) buildYTDLPipelineContext(ctx context.Context, pageURL string, s
 			path:         pageURL,
 			ytdlSeek:     true,
 			streamOffset: time.Duration(startSec) * time.Second,
-			meta:         new(streamMeta),
 		}, true), nil
 	}
 }

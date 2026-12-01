@@ -586,42 +586,39 @@ func TestStreamTitleEmpty(t *testing.T) {
 	}
 }
 
-// The player reads the title and its source from the active pipeline only.
-func TestStreamTitleFollowsTheActivePipeline(t *testing.T) {
+func TestSetStreamTitle(t *testing.T) {
 	p := newTestPlayer()
-	active := &trackPipeline{meta: new(streamMeta)}
+	p.setStreamTitle("Artist - Song")
+	if got := p.StreamTitle(); got != "Artist - Song" {
+		t.Errorf("StreamTitle() = %q, want 'Artist - Song'", got)
+	}
+}
+
+func TestStreamTitleICYFollowsTheActivePipeline(t *testing.T) {
+	p := newTestPlayer()
+	if p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = true with no pipeline")
+	}
+	active := &trackPipeline{meta: &pipelineMeta{}}
 	p.current = active
-
-	active.meta.SetTitle("Resolver - Song")
-	if got := p.StreamTitle(); got != "Resolver - Song" || p.StreamTitleICY() {
-		t.Errorf("after a resolver title: (%q, ICY %v), want (%q, false)", got, p.StreamTitleICY(), "Resolver - Song")
+	if p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = true before ICY metadata")
 	}
-	active.meta.SetICYTitle("Artist - Song")
-	if got := p.StreamTitle(); got != "Artist - Song" || !p.StreamTitleICY() {
-		t.Errorf("after an ICY title: (%q, ICY %v), want (%q, true)", got, p.StreamTitleICY(), "Artist - Song")
-	}
-	active.meta.SetTitle("Resolver - Song")
+	active.meta.icy.Store(true)
 	if !p.StreamTitleICY() {
-		t.Error("StreamTitleICY() = false after a resolver title followed ICY")
+		t.Error("StreamTitleICY() = false after ICY metadata")
 	}
 
-	// A pipeline that builds or preloads beside the active one leaves it alone.
-	next := &trackPipeline{meta: new(streamMeta)}
+	// A preloaded pipeline's ICY state applies only once it plays.
+	next := &trackPipeline{meta: &pipelineMeta{}}
 	p.nextPipeline = next
-	next.meta.SetTitle("Next - Song")
-	if got := p.StreamTitle(); got != "Resolver - Song" || !p.StreamTitleICY() {
-		t.Errorf("after the next pipeline's title: (%q, ICY %v), want the active one", got, p.StreamTitleICY())
-	}
-
-	// Once the next pipeline plays, its own title and source apply.
 	p.current, p.nextPipeline = next, nil
-	if got := p.StreamTitle(); got != "Next - Song" || p.StreamTitleICY() {
-		t.Errorf("after the swap: (%q, ICY %v), want (%q, false)", got, p.StreamTitleICY(), "Next - Song")
+	if p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = true after swapping to a pipeline without ICY")
 	}
-
-	p.current = nil
-	if got := p.StreamTitle(); got != "" || p.StreamTitleICY() {
-		t.Errorf("stopped: (%q, ICY %v), want empty", got, p.StreamTitleICY())
+	p.current = &trackPipeline{}
+	if p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = true for a pipeline without metadata")
 	}
 }
 
@@ -1611,7 +1608,7 @@ func TestStartStreamMetadataCancelsPreviousPoller(t *testing.T) {
 		}, time.Hour, true
 	})
 
-	p.startStreamMetadata(&trackPipeline{path: "https://radio.example/live", meta: new(streamMeta)})
+	p.startStreamMetadata("https://radio.example/live")
 	if !firstCancelled.Load() {
 		t.Fatal("startStreamMetadata did not cancel prior metaCancel")
 	}

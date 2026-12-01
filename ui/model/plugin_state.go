@@ -25,9 +25,8 @@ type PluginState struct {
 	Count   int
 	Index   int
 	HasNext bool
-	// StreamTitle is the raw title from live radio streams (e.g., "Artist - Song"),
+	// StreamTitle is the raw title of a live stream (e.g., "Artist - Song"),
 	// without a plugin override.
-	// This is the unprocessed stream title that may override the track title/artist.
 	StreamTitle string
 	// Queue returns the playlist. The first call builds the rows on the
 	// goroutine of the caller, from the playlist at that time, so an Update

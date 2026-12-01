@@ -3,7 +3,8 @@ package luaplugin
 import lua "github.com/yuin/gopher-lua"
 
 // registerControlAPI adds cliamp.player control methods (next, prev, play_pause,
-// stop, set_volume, set_speed, seek, toggle_mono, set_eq_band) to the cliamp table.
+// stop, set_volume, set_speed, seek, toggle_mono, set_eq_band,
+// set_stream_title) to the cliamp table.
 // These are only functional if the plugin declared permissions = {"control"}.
 // Before main sets the ControlProvider, such as in the top-level chunk, each
 // control does nothing.
@@ -137,6 +138,7 @@ func registerControlAPI(L *lua.LState, cliamp *lua.LTable, loadCtrl func() *Cont
 		}
 		return 0
 	}))
+
 	L.SetField(tbl, "set_stream_title", L.NewFunction(func(L *lua.LState) int {
 		ctrl := loadCtrl()
 		if !guard("set_stream_title") {
