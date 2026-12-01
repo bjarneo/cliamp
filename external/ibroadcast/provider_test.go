@@ -232,6 +232,55 @@ func TestBrowse(t *testing.T) {
 	}
 }
 
+// TestArtworkDuringRefresh checks that ArtworkFor, which runs on the UI
+// goroutine, answers while a token refresh is in flight.
+func TestArtworkDuringRefresh(t *testing.T) {
+	f := newFakeServer(t)
+	p := signedInProvider(t, f, config.IBroadcastConfig{})
+	if _, err := p.Playlists(); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := p.ensureClient()
+	c.mu.Lock()
+	c.expiresAt = time.Now().Add(-time.Minute)
+	c.mu.Unlock()
+	f.mu.Lock()
+	f.refreshStarted = make(chan struct{})
+	f.refreshRelease = make(chan struct{})
+	started, release := f.refreshStarted, f.refreshRelease
+	f.mu.Unlock()
+
+	refreshed := make(chan error, 1)
+	go func() {
+		_, err := c.token(context.Background())
+		refreshed <- err
+	}()
+	<-started
+
+	answered := make(chan bool, 1)
+	go func() {
+		_, ok := p.ArtworkFor(playlist.Track{Path: TrackURIPrefix + "211504300"})
+		answered <- ok
+	}()
+	timedOut := false
+	select {
+	case ok := <-answered:
+		if !ok {
+			t.Error("ArtworkFor found no artwork during the refresh")
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("ArtworkFor waited for the token refresh")
+		timedOut = true
+	}
+	close(release)
+	if err := <-refreshed; err != nil {
+		t.Fatalf("token refresh: %v", err)
+	}
+	if timedOut {
+		<-answered // let the blocked call finish before the server closes
+	}
+}
+
 func TestArtworkFor(t *testing.T) {
 	f := newFakeServer(t)
 	p := signedInProvider(t, f, config.IBroadcastConfig{})

@@ -72,6 +72,10 @@ type fakeServer struct {
 	// starts, and the download then waits until libraryRelease is closed.
 	libraryStarted chan struct{}
 	libraryRelease chan struct{}
+	// refreshStarted, when set, receives a value when a refresh_token grant
+	// arrives, and the grant then waits until refreshRelease is closed.
+	refreshStarted chan struct{}
+	refreshRelease chan struct{}
 	issued         int // tokens issued so far
 	grants         []string
 	modes          []string
@@ -114,6 +118,13 @@ func (f *fakeServer) deviceCode(w http.ResponseWriter, r *http.Request) {
 func (f *fakeServer) token(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		f.t.Errorf("parse token form: %v", err)
+	}
+	f.mu.Lock()
+	started, release := f.refreshStarted, f.refreshRelease
+	f.mu.Unlock()
+	if started != nil && r.PostForm.Get("grant_type") == "refresh_token" {
+		started <- struct{}{}
+		<-release
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

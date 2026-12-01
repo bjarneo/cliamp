@@ -69,8 +69,13 @@ type client struct {
 	refreshToken string
 	expiresAt    time.Time
 	userID       string
-	streaming    string // streaming server from the API settings
-	artwork      string // artwork server from the API settings
+
+	// settingsMu guards the server addresses. A token refresh holds mu for
+	// its whole request, and artworkURL runs on the UI goroutine, so the
+	// addresses must not wait on mu.
+	settingsMu sync.Mutex
+	streaming  string // streaming server from the API settings
+	artwork    string // artwork server from the API settings
 }
 
 func newClient(ep endpoints, clientID, clientSecret string) *client {
@@ -234,8 +239,8 @@ func (c *client) post(ctx context.Context, endpoint, mode, token string) (*apiRe
 }
 
 func (c *client) applySettings(s apiSettings) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.settingsMu.Lock()
+	defer c.settingsMu.Unlock()
 	if v := strings.TrimRight(strings.TrimSpace(s.StreamingServer), "/"); v != "" {
 		c.streaming = v
 	}
@@ -292,8 +297,11 @@ func (c *client) streamURL(ctx context.Context, trackID int64, file, bitrate str
 		return "", err
 	}
 	c.mu.Lock()
-	server, userID := c.streaming, c.userID
+	userID := c.userID
 	c.mu.Unlock()
+	c.settingsMu.Lock()
+	server := c.streaming
+	c.settingsMu.Unlock()
 	if userID == "" {
 		return "", errors.New("ibroadcast: user ID unknown; sign in again")
 	}
@@ -311,7 +319,7 @@ func (c *client) streamURL(ctx context.Context, trackID int64, file, bitrate str
 // artworkURL returns the URL of an artwork ID at size pixels: 150, 300 or
 // 1000.
 func (c *client) artworkURL(id int64, size int) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.settingsMu.Lock()
+	defer c.settingsMu.Unlock()
 	return fmt.Sprintf("%s/artwork/%d-%d", c.artwork, id, size)
 }
