@@ -569,7 +569,9 @@ func (m *Model) tickStreamTitle() tea.Cmd {
 		return nil
 	}
 	m.refreshStreamTitleUI()
-	if !m.lyrics.visible || m.lyrics.loading {
+	// A lookup still loading is for the old title. The new lookup below takes
+	// a new query and request generation, so the old result is dropped.
+	if !m.lyrics.visible {
 		return nil
 	}
 	artist, song, ok := splitStreamTitle(title)

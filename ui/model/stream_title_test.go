@@ -3,6 +3,7 @@ package model
 import (
 	"testing"
 
+	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -408,5 +409,68 @@ func TestPluginStateStreamTitleIsRaw(t *testing.T) {
 	}
 	if state.Track.Artist != "Artist" || state.Track.Title != "One" {
 		t.Errorf("Track = (%q, %q), want the override", state.Track.Artist, state.Track.Title)
+	}
+}
+
+// ICY metadata that ends a plugin override while its lyrics load starts the
+// lookup for the ICY title, and the result of the old lookup is dropped.
+func TestICYTitleReplacesLoadingOverrideLyrics(t *testing.T) {
+	station := playlist.Track{Title: "Station", Path: "https://radio.example.com/live", Stream: true}
+	engine := &playbackFakeEngine{playing: true}
+	m := newPluginStateModel(engine, station)
+	m.setPlaybackTrack(station)
+	m.lyrics.visible = true
+	m.handlePluginStreamTitle(PluginStreamTitleMsg{Title: "Artist - One"})
+	if !m.lyrics.loading || m.lyrics.query != "Artist\nOne" {
+		t.Fatalf("override lookup: loading %v, query %q", m.lyrics.loading, m.lyrics.query)
+	}
+	oldGen := m.requests.lyrics
+
+	engine.streamTitle, engine.streamTitleICY = "Artist - Two", true
+	if cmd := m.tickStreamTitle(); cmd == nil {
+		t.Fatal("ICY title during a lookup returned no command")
+	}
+	if !m.lyrics.loading || m.lyrics.query != "Artist\nTwo" {
+		t.Errorf("ICY lookup: loading %v, query %q, want the ICY title", m.lyrics.loading, m.lyrics.query)
+	}
+	next, _ := m.Update(lyricsLoadedMsg{query: "Artist\nOne", gen: oldGen})
+	if got := next.(Model); !got.lyrics.loading {
+		t.Error("the old lookup's result ended the new lookup")
+	}
+}
+
+// Clearing an override leaves a station with nothing to look up, so the
+// lyrics of the override's song go away.
+func TestClearedOverrideDropsItsLyrics(t *testing.T) {
+	station := playlist.Track{Title: "Station", Path: "https://radio.example.com/live", Stream: true}
+	m := newPluginStateModel(&playbackFakeEngine{playing: true}, station)
+	m.setPlaybackTrack(station)
+	m.lyrics.visible = true
+	m.handlePluginStreamTitle(PluginStreamTitleMsg{Title: "Artist - One"})
+	next, _ := m.Update(lyricsLoadedMsg{query: m.lyrics.query, gen: m.requests.lyrics, lines: []lyrics.Line{{Text: "one"}}})
+	m = next.(Model)
+	if len(m.lyrics.lines) == 0 {
+		t.Fatal("override lyrics did not load")
+	}
+
+	m.handlePluginStreamTitle(PluginStreamTitleMsg{Title: ""})
+	if m.lyrics.lines != nil || m.lyrics.query != "" || m.lyrics.loading {
+		t.Errorf("after clearing: lines %v, query %q, loading %v, want none", m.lyrics.lines, m.lyrics.query, m.lyrics.loading)
+	}
+}
+
+// The cached terminal title shows the plugin override, as the uncached one does.
+func TestCachedWindowTitleShowsOverride(t *testing.T) {
+	station := playlist.Track{Title: "Station", Path: "https://radio.example.com/live", Stream: true}
+	m := newPluginStateModel(&playbackFakeEngine{playing: true}, station)
+	m.setPlaybackTrack(station)
+	m.width = 80
+	m.titleCache = &titleRenderCache{}
+	before := m.cachedWindowTitle()
+
+	m.handlePluginStreamTitle(PluginStreamTitleMsg{Title: "Artist - One"})
+	want := currentTerminalTitle(m.termTitle, m.width, m.terminalTitleValues())
+	if got := m.cachedWindowTitle(); got != want || got == before {
+		t.Errorf("cachedWindowTitle() = %q, want %q (before the override: %q)", got, want, before)
 	}
 }

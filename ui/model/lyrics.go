@@ -119,6 +119,10 @@ func (m *Model) retryLyrics() tea.Cmd {
 	artist, title := m.lyricsArtistTitle()
 	q := lyricsLookupKey(track, artist, title)
 	if q == "" {
+		// Nothing to look up, so drop the lyrics of the previous title.
+		m.lyrics.query = ""
+		m.lyrics.lines = nil
+		m.lyrics.err = nil
 		return nil
 	}
 	m.lyrics.query = q

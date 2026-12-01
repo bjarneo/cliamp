@@ -186,7 +186,7 @@ func (m Model) cachedWindowTitle() string {
 				key.artist = track.Artist
 				key.stream = track.Stream
 				if track.Stream {
-					key.streamTitle = m.streamTitle
+					key.streamTitle = m.effectiveStreamTitle()
 				}
 			}
 		}
@@ -194,7 +194,7 @@ func (m Model) cachedWindowTitle() string {
 			return m.titleCache.value
 		}
 		if idx >= 0 {
-			values = terminalTitleValuesForTrack(track, m.streamTitle, playing, paused)
+			values = terminalTitleValuesForTrack(track, m.effectiveStreamTitle(), playing, paused)
 		} else {
 			values = terminalTitleStateValues(playing, paused)
 		}
