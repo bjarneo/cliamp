@@ -1,10 +1,15 @@
 package model
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
+	"github.com/bjarneo/cliamp/theme"
 )
 
 // TestResolveTrackDisplayStreamTitle covers the ICY override a radio stream
@@ -472,5 +477,34 @@ func TestCachedWindowTitleShowsOverride(t *testing.T) {
 	want := currentTerminalTitle(m.termTitle, m.width, m.terminalTitleValues())
 	if got := m.cachedWindowTitle(); got != want || got == before {
 		t.Errorf("cachedWindowTitle() = %q, want %q (before the override: %q)", got, want, before)
+	}
+}
+
+// The cached settings column shows the plugin override in the metadata pane,
+// and drops it when the plugin clears it.
+func TestMetadataPaneShowsOverride(t *testing.T) {
+	station := playlist.Track{Title: "Station", Path: "https://radio.example.com/live", Stream: true, Realtime: true}
+	pl := playlist.New()
+	pl.Add(station)
+	engine := &playbackFakeEngine{playing: true}
+	providers := []provider.Entry{{Key: "radio", Name: "Radio", Provider: &commandsTestProvider{name: "Radio"}}}
+	m := New(engine, pl, providers, "radio", nil, nil, nil, []theme.Theme{{Name: "Dracula", Accent: "#bd93f9"}}, nil, nil)
+	m.width, m.height = 120, 36
+	m.showMetadata = true
+	m.recomputeLayout()
+	m.setPlaybackTrack(station)
+	const rows = 20
+	if got := ansi.Strip(m.renderSettingsBuiltin(rows)); strings.Contains(got, "Artist - One") {
+		t.Fatalf("metadata pane shows the override before it is set:\n%s", got)
+	}
+
+	m.handlePluginStreamTitle(PluginStreamTitleMsg{Title: "Artist - One"})
+	if got := ansi.Strip(m.renderSettingsBuiltin(rows)); !strings.Contains(got, "Artist - One") {
+		t.Errorf("metadata pane does not show the override:\n%s", got)
+	}
+
+	m.handlePluginStreamTitle(PluginStreamTitleMsg{Title: ""})
+	if got := ansi.Strip(m.renderSettingsBuiltin(rows)); strings.Contains(got, "Artist - One") {
+		t.Errorf("metadata pane still shows the cleared override:\n%s", got)
 	}
 }
