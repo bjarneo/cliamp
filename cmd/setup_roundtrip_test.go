@@ -88,11 +88,11 @@ func TestSetupBodyRoundTrip(t *testing.T) {
 		},
 		{
 			section: "audiobookshelf",
-			values:  map[string]string{keyABSAuth: "password", "url": "https://abs", "user": backslash, "password": quote},
+			values:  map[string]string{keyABSAuth: "password", "url": "https://abs", "user": backslash, "password": quote, "libraries": `Books, "Pods"`},
 			got: func(c config.Config) []string {
-				return []string{c.Audiobookshelf.URL, c.Audiobookshelf.User, c.Audiobookshelf.Password}
+				return append([]string{c.Audiobookshelf.URL, c.Audiobookshelf.User, c.Audiobookshelf.Password}, c.Audiobookshelf.Libraries...)
 			},
-			want: []string{"https://abs", backslash, quote},
+			want: []string{"https://abs", backslash, quote, "Books", `"Pods"`},
 		},
 		{
 			section: "spotify",
@@ -125,6 +125,30 @@ func TestSetupBodyRoundTrip(t *testing.T) {
 				return []string{c.NetEase.CookiesFrom, c.NetEase.UserID}
 			},
 			want: []string{`chrome:Profile "1"`, backslash},
+		},
+		{
+			section: "netease",
+			values:  map[string]string{keyNetEaseBrowser: "file", "cookies_file": `/tmp/` + backslash + `/cookies.txt`, "user_id": "99"},
+			got: func(c config.Config) []string {
+				return []string{c.NetEase.CookiesFile, c.NetEase.CookiesFrom, c.NetEase.UserID}
+			},
+			want: []string{`/tmp/` + backslash + `/cookies.txt`, "", "99"},
+		},
+		{
+			section: "yandex",
+			values:  map[string]string{"token": mixed},
+			got: func(c config.Config) []string {
+				return []string{strconv.FormatBool(c.Yandex.IsSet()), c.Yandex.Token}
+			},
+			want: []string{"true", mixed},
+		},
+		{
+			section: "soundcloud",
+			values:  map[string]string{keySoundCloudBrowser: "custom", "user": single, "cookies_from": `firefox:` + backslash},
+			got: func(c config.Config) []string {
+				return []string{strconv.FormatBool(c.SoundCloud.IsSet()), c.SoundCloud.User, c.SoundCloud.CookiesFrom}
+			},
+			want: []string{"true", single, `firefox:` + backslash},
 		},
 		{
 			section: "mixcloud",

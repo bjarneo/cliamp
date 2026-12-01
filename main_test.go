@@ -6,12 +6,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/emby"
 	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/internal/resume"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/ui"
 )
 
 // cliamp search and cliamp search-sc play the first match of the query. Any
@@ -67,7 +69,7 @@ func TestCheckTerminalOutput(t *testing.T) {
 
 // At exit, a Jellyfin or Emby stream saves the list it played from when such
 // a server is the default provider. Any other track saves only its position,
-// and a track with no position saves nothing.
+// and a track with no position or the welcome track saves nothing.
 func TestSaveExitResume(t *testing.T) {
 	server := emby.NewFromConfig(config.EmbyConfig{
 		URL: "https://emby.example.com", Token: "token", UserID: "user-1",
@@ -82,6 +84,7 @@ func TestSaveExitResume(t *testing.T) {
 		path       string
 		secs       int
 		server     *embyapi.Provider
+		welcome    string
 		want       resume.State
 		useContext bool
 	}{
@@ -98,15 +101,22 @@ func TestSaveExitResume(t *testing.T) {
 			want: resume.State{Path: "/music/two.mp3", PositionSec: 95, Playlist: "Mix"},
 		},
 		{name: "no position", path: stream, secs: 0, server: server.Provider},
+		{
+			name: "welcome track", path: "/music/welcome.mp3", secs: 95, server: server.Provider, welcome: "/music/welcome.mp3",
+			want: resume.State{Path: "/music/saved.mp3", PositionSec: 30},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+			if tt.welcome != "" {
+				resume.Save("/music/saved.mp3", 30, "")
+			}
 			usedContext := false
 			resumeContext := func() ([]playlist.Track, int) {
 				usedContext = true
 				return tracks, 1
 			}
-			saveExitResume(tt.path, tt.secs, "Mix", resumeContext, tt.server)
+			saveExitResume(tt.path, tt.secs, "Mix", resumeContext, tt.server, tt.welcome)
 			if got := resume.Load(); !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("saved state = %+v, want %+v", got, tt.want)
 			}
@@ -114,5 +124,13 @@ func TestSaveExitResume(t *testing.T) {
 				t.Fatalf("context read = %v, want %v", usedContext, tt.useContext)
 			}
 		})
+	}
+}
+
+// The raw-sample modes tick twice for each renderer frame, so that each frame
+// on the screen gets a new waveform.
+func TestRawSampleTickFitsRendererFrame(t *testing.T) {
+	if frame := time.Second / defaultUIFPS; 2*ui.TickRawSample > frame {
+		t.Fatalf("2*TickRawSample = %v, want at most the renderer frame %v", 2*ui.TickRawSample, frame)
 	}
 }

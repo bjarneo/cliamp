@@ -1,10 +1,12 @@
 package config
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -716,6 +718,7 @@ func TestPlexIsSet(t *testing.T) {
 		want bool
 	}{
 		{"both set", PlexConfig{URL: "http://x", Token: "t"}, true},
+		{"account discovery", PlexConfig{Token: "t", ClientID: "client", ServerID: "server"}, true},
 		{"no URL", PlexConfig{Token: "t"}, false},
 		{"no token", PlexConfig{URL: "http://x"}, false},
 		{"empty", PlexConfig{}, false},
@@ -726,6 +729,15 @@ func TestPlexIsSet(t *testing.T) {
 				t.Errorf("IsSet() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestPlexAccountFields(t *testing.T) {
+	var cfg PlexConfig
+	cfg.set("client_id", `"client-1"`)
+	cfg.set("server_id", `"server-1"`)
+	if cfg.ClientID != "client-1" || cfg.ServerID != "server-1" {
+		t.Fatalf("Plex account fields = %+v", cfg)
 	}
 }
 
@@ -890,6 +902,36 @@ func TestOverridesApplyLowPower(t *testing.T) {
 	}
 	if cfg.Visualizer != "none" {
 		t.Fatalf("Visualizer = %q, want none", cfg.Visualizer)
+	}
+}
+
+func TestOverridesNoLowPowerAndVisualizerWithConfigLowPower(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("visualizer = \"Wave\"\nlow_power = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.LowPower || cfg.Visualizer != "none" {
+		t.Fatalf("Load() = (LowPower=%v, Visualizer=%q), want (true, \"none\")", cfg.LowPower, cfg.Visualizer)
+	}
+
+	noLowPower := false
+	cfgNoLP := cfg
+	Overrides{LowPower: &noLowPower}.Apply(&cfgNoLP)
+	if cfgNoLP.LowPower || cfgNoLP.Visualizer != "Wave" {
+		t.Fatalf("--no-low-power produced (LowPower=%v, Visualizer=%q), want (false, \"Wave\")", cfgNoLP.LowPower, cfgNoLP.Visualizer)
+	}
+
+	vis := "Spectrum"
+	cfgVis := cfg
+	Overrides{Visualizer: &vis}.Apply(&cfgVis)
+	if cfgVis.Visualizer != "Spectrum" {
+		t.Fatalf("--visualizer Spectrum with low_power=true produced Visualizer=%q, want \"Spectrum\"", cfgVis.Visualizer)
 	}
 }
 
@@ -1112,5 +1154,215 @@ func TestLoadPluginKeysThatCliampReads(t *testing.T) {
 				t.Errorf("Plugins[%q][%q] = %q, want %q", tt.plugin, tt.key, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCanonicalSectionPreservesPluginNameCase(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"navidrome", "navidrome"},
+		{"Navidrome", "navidrome"},
+		{"YT", "ytmusic"},
+		{"YouTube", "ytmusic"},
+		{"Plugins", "plugins"},
+		{"plugins.MyPlugin", "plugins.MyPlugin"},
+		{"PLUGINS.MyPlugin", "plugins.MyPlugin"},
+		{"Plugins.Camel.Sub", "plugins.Camel.Sub"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			if got := canonicalSection(tt.in); got != tt.want {
+				t.Errorf("canonicalSection(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+
+	cfg := loadConfigText(t, "[Plugins.MyPlugin]\ntoken = \"abc\"\nenabled = True\n")
+	if got := cfg.Plugins["MyPlugin"]["token"]; got != "abc" {
+		t.Errorf("Plugins[\"MyPlugin\"][\"token\"] = %q, want abc", got)
+	}
+	if got := cfg.Plugins["MyPlugin"]["enabled"]; got != "true" {
+		t.Errorf("Plugins[\"MyPlugin\"][\"enabled\"] = %q, want true", got)
+	}
+	if _, exists := cfg.Plugins["myplugin"]; exists {
+		t.Error("plugin section key was lowercased unexpectedly")
+	}
+}
+
+func TestClampResetsNonFiniteValues(t *testing.T) {
+	tests := []struct {
+		name      string
+		volumeMin float64
+		volume    float64
+		speed     float64
+		wantMin   float64
+		wantVol   float64
+		wantSpeed float64
+	}{
+		{name: "all NaN", volumeMin: math.NaN(), volume: math.NaN(), speed: math.NaN(), wantMin: -50, wantVol: 0, wantSpeed: 1.0},
+		{name: "all +Inf", volumeMin: math.Inf(1), volume: math.Inf(1), speed: math.Inf(1), wantMin: -50, wantVol: 0, wantSpeed: 1.0},
+		{name: "all -Inf", volumeMin: math.Inf(-1), volume: math.Inf(-1), speed: math.Inf(-1), wantMin: -50, wantVol: 0, wantSpeed: 1.0},
+		{name: "only VolumeMin NaN keeps valid Volume", volumeMin: math.NaN(), volume: -12, speed: 1.5, wantMin: -50, wantVol: -12, wantSpeed: 1.5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := defaultConfig()
+			cfg.VolumeMin = tt.volumeMin
+			cfg.Volume = tt.volume
+			cfg.Speed = tt.speed
+			cfg.clamp()
+			if cfg.VolumeMin != tt.wantMin {
+				t.Errorf("VolumeMin = %v, want %v", cfg.VolumeMin, tt.wantMin)
+			}
+			if cfg.Volume != tt.wantVol {
+				t.Errorf("Volume = %v, want %v", cfg.Volume, tt.wantVol)
+			}
+			if cfg.Speed != tt.wantSpeed {
+				t.Errorf("Speed = %v, want %v", cfg.Speed, tt.wantSpeed)
+			}
+		})
+	}
+}
+
+func TestOverridesApplyResetsNonFiniteVolume(t *testing.T) {
+	tests := []struct {
+		name string
+		vol  float64
+	}{
+		{name: "NaN", vol: math.NaN()},
+		{name: "+Inf", vol: math.Inf(1)},
+		{name: "-Inf", vol: math.Inf(-1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := defaultConfig()
+			cfg.Volume = -12
+			v := tt.vol
+			Overrides{Volume: &v}.Apply(&cfg)
+			if cfg.Volume != 0 {
+				t.Errorf("Volume = %v, want default 0", cfg.Volume)
+			}
+		})
+	}
+}
+
+func TestLoadYtdlpPath(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"unset", "", ""},
+		{"quoted path", "ytdlp_path = \"/usr/local/bin/yt-dlp\"\n", "/usr/local/bin/yt-dlp"},
+		{"tilde path stays literal in config", "ytdlp_path = \"~/.local/bin/yt-dlp\"\n", "~/.local/bin/yt-dlp"},
+		{"env reference", "ytdlp_path = \"$CLIAMP_TEST_YTDLP\"\n", "/opt/yt-dlp"},
+		{"ignored inside a section", "[netease]\nytdlp_path = \"/opt/yt-dlp\"\n", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("CLIAMP_TEST_YTDLP", "/opt/yt-dlp")
+
+			path := filepath.Join(os.Getenv("HOME"), ".config", "cliamp", "config.toml")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatalf("MkdirAll: %v", err)
+			}
+			if err := os.WriteFile(path, []byte(tt.body), 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if cfg.YtdlpPath != tt.want {
+				t.Fatalf("YtdlpPath = %q, want %q", cfg.YtdlpPath, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadRawSectionPreservesEnvRefs(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLIAMP_TEST_RAW_SECRET", "expanded-value")
+
+	path, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Join([]string{
+		`theme = "tokyo-night"`,
+		`ytdlp_path = "$CLIAMP_TEST_RAW_SECRET"`,
+		``,
+		`[navidrome]`,
+		`url = "https://music.example.com" # home`,
+		`user = "alice"`,
+		`password = "${CLIAMP_TEST_RAW_SECRET}"`,
+		``,
+		`[plex]`,
+		`libraries = ["Music", "Jazz"] # subset`,
+		``,
+		`[youtube]`,
+		`cookies_from = "firefox"`,
+		`enabled = true # active`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	top, err := LoadRawSection("")
+	if err != nil {
+		t.Fatalf("LoadRawSection(\"\") error = %v", err)
+	}
+	if top["theme"] != "tokyo-night" || top["ytdlp_path"] != "$CLIAMP_TEST_RAW_SECRET" {
+		t.Fatalf("top = %v", top)
+	}
+
+	nav, err := LoadRawSection("navidrome")
+	if err != nil {
+		t.Fatalf("LoadRawSection(navidrome) error = %v", err)
+	}
+	if nav["url"] != "https://music.example.com" || nav["user"] != "alice" || nav["password"] != "${CLIAMP_TEST_RAW_SECRET}" {
+		t.Fatalf("nav = %v", nav)
+	}
+
+	plx, err := LoadRawSection("plex")
+	if err != nil {
+		t.Fatalf("LoadRawSection(plex) error = %v", err)
+	}
+	if plx["libraries"] != "Music, Jazz" {
+		t.Fatalf("plex libraries = %q, want %q", plx["libraries"], "Music, Jazz")
+	}
+
+	// Canonical alias: [youtube] is returned for "ytmusic".
+	yt, err := LoadRawSection("ytmusic")
+	if err != nil {
+		t.Fatalf("LoadRawSection(ytmusic) error = %v", err)
+	}
+	if yt["cookies_from"] != "firefox" || yt["enabled"] != "true" {
+		t.Fatalf("yt = %v", yt)
+	}
+
+	// Missing section returns empty map without error.
+	absent, err := LoadRawSection("tidal")
+	if err != nil || len(absent) != 0 {
+		t.Fatalf("absent = %v, err = %v", absent, err)
+	}
+}
+
+// TestOverridesNoWelcome checks that NoWelcome clears welcome_track and that
+// no other override touches it.
+func TestOverridesNoWelcome(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.WelcomeTrack = "welcome.mp3"
+	Overrides{}.Apply(&cfg)
+	if cfg.WelcomeTrack != "welcome.mp3" {
+		t.Fatalf("empty overrides changed WelcomeTrack to %q", cfg.WelcomeTrack)
+	}
+	Overrides{NoWelcome: true}.Apply(&cfg)
+	if cfg.WelcomeTrack != "" {
+		t.Fatalf("NoWelcome left WelcomeTrack = %q", cfg.WelcomeTrack)
 	}
 }

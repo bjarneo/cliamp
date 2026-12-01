@@ -1,6 +1,6 @@
 # NetEase Cloud Music Integration
 
-Enable NetEase Cloud Music to browse account playlists, saved playlists, liked songs, and public charts. Playback uses `yt-dlp`. Put `yt-dlp` and `ffmpeg` on `PATH`.
+Enable NetEase Cloud Music to browse account playlists, saved playlists, liked songs, and public charts. Playback uses `yt-dlp`. Put `yt-dlp` and `ffmpeg` on `PATH`, or select the yt-dlp binary with `ytdlp_path`/`CLIAMP_YTDLP` ([yt-dlp.md](yt-dlp.md)).
 
 ## Quick Start
 
@@ -10,7 +10,7 @@ Sign in to `music.163.com` in a browser. Then run:
 cliamp setup
 ```
 
-Select **NetEase Cloud Music**. Select the browser where you signed in. The wizard validates the session and writes:
+Select **NetEase Cloud Music**. Select the browser where you signed in, or select **Cookies file** to validate an exported Netscape `cookies.txt` file. The wizard validates the session and writes:
 
 ```toml
 [netease]

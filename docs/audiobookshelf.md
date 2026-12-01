@@ -2,7 +2,7 @@
 
 Use cliamp to play audiobooks and podcasts from a self-hosted [Audiobookshelf](https://www.audiobookshelf.org/) server. Browse authors and books, list podcast shows, and sync listening positions with the server.
 
-> **Quick start:** Run `cliamp setup`. Select API-key or username+password authentication. The TUI validates the connection and writes the `[audiobookshelf]` block. Manual steps follow.
+> **Quick start:** Run `cliamp setup`. Select API-key or username+password authentication, and optionally enter a comma-separated list of libraries. The TUI validates the connection and writes the `[audiobookshelf]` block. Manual steps follow.
 
 ## Prerequisites
 

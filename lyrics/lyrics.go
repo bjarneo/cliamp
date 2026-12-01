@@ -6,12 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
@@ -33,7 +38,7 @@ var httpClient = httpclient.NewAPI(10 * time.Second)
 // server.
 var (
 	lrclibBaseURL  = "https://lrclib.net"
-	neteaseBaseURL = "http://music.163.com"
+	neteaseBaseURL = "https://music.163.com"
 )
 
 // sourceTimeout limits each Source that Lookup calls.
@@ -98,12 +103,18 @@ func Lookup(ctx context.Context, embedded, artist, title string, sources ...Sour
 		return lines, nil
 	}
 	for _, source := range sources {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		sourceCtx, cancel := context.WithTimeout(ctx, sourceTimeout)
 		lines, err := source(sourceCtx)
 		cancel()
 		if err == nil && len(lines) > 0 {
 			return lines, nil
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return fetch(ctx, artist, title)
 }
@@ -151,6 +162,69 @@ func fetch(ctx context.Context, artist, title string) ([]Line, error) {
 	return nil, ErrNotFound
 }
 
+// maxLRCFileSize limits how much of an .lrc file LRCFile reads.
+const maxLRCFileSize = 1 << 20
+
+// LRCFile returns a Source that reads the lyrics of the local audio file at
+// audioPath from the .lrc file next to it with the same base name, such as
+// song.lrc for song.mp3. The file may hold timestamped LRC lines or plain
+// text. The Source returns ErrNotFound when there is no such file.
+func LRCFile(audioPath string) Source {
+	return func(context.Context) ([]Line, error) {
+		base := strings.TrimSuffix(audioPath, filepath.Ext(audioPath))
+		for _, ext := range []string{".lrc", ".LRC"} {
+			data, err := readLRCFile(base + ext)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if lines := ParseEmbedded(withoutIDTags(string(data))); len(lines) > 0 {
+				return lines, nil
+			}
+		}
+		return nil, ErrNotFound
+	}
+}
+
+// lrcIDTagRegex matches an LRC ID tag line such as [ar:Artist] or
+// [offset:+250]. A time tag starts with a digit, so it does not match.
+var lrcIDTagRegex = regexp.MustCompile(`^\[[A-Za-z#]+:[^\]]*\]$`)
+
+// withoutIDTags drops the ID tag lines of an LRC file, which are not lyrics.
+// parseLRC skips them anyway, but plain text would show them as lines.
+func withoutIDTags(data string) string {
+	var b strings.Builder
+	for line := range strings.SplitSeq(data, "\n") {
+		if lrcIDTagRegex.MatchString(strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))) {
+			continue
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// readLRCFile reads up to maxLRCFileSize bytes of the regular file at path.
+// Anything else at path, such as a directory or a FIFO, reads as missing.
+// O_NONBLOCK keeps the open of a FIFO without a writer from blocking.
+func readLRCFile(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fs.ErrNotExist
+	}
+	return io.ReadAll(io.LimitReader(f, maxLRCFileSize))
+}
+
 // ParseEmbedded converts lyrics read from local file tags into display lines.
 // Timestamped LRC data remains synced; plain text is returned as scrollable
 // lines at timestamp 0.
@@ -196,17 +270,23 @@ func fetchLRCLIB(ctx context.Context, query string) ([]Line, error) {
 		return nil, ErrNotFound
 	}
 
-	// Prefer synced lyrics.
+	// Prefer synced lyrics that contain at least one timestamped line.
 	for _, r := range results {
-		if r.SyncedLyrics != "" {
-			return parseLRC(r.SyncedLyrics), nil
+		if r.SyncedLyrics == "" {
+			continue
+		}
+		if lines := parseLRC(r.SyncedLyrics); len(lines) > 0 {
+			return lines, nil
 		}
 	}
 
-	// Fallback to plain lyrics (all lines at timestamp 0).
-	if results[0].PlainLyrics != "" {
+	// Fall back to the first result with non-empty plain lyrics.
+	for _, r := range results {
+		if strings.TrimSpace(r.PlainLyrics) == "" {
+			continue
+		}
 		var lines []Line
-		for raw := range strings.SplitSeq(results[0].PlainLyrics, "\n") {
+		for raw := range strings.SplitSeq(r.PlainLyrics, "\n") {
 			lines = append(lines, Line{Start: 0, Text: strings.TrimSpace(raw)})
 		}
 		return lines, nil
@@ -221,12 +301,14 @@ func fetchNetEase(ctx context.Context, query string) ([]Line, error) {
 	data.Set("type", "1")
 	data.Set("limit", "1")
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, neteaseBaseURL+"/api/search/get/web", strings.NewReader(data.Encode()))
+	// /api/search/get/web answers with an opaque encrypted result string;
+	// /api/search/get returns result.songs, which ReadJSON can decode.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, neteaseBaseURL+"/api/search/get", strings.NewReader(data.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Referer", "http://music.163.com")
+	req.Header.Set("Referer", neteaseBaseURL)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {

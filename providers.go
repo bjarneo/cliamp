@@ -37,6 +37,7 @@ import (
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/internal/resume"
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -224,15 +225,14 @@ func buildProviders(cfg config.Config, interactive bool) *providerSet {
 		add("soundcloud", p)
 	}
 	if p := mixcloud.NewFromConfig(mixcloud.Config{
-		Enabled:        cfg.Mixcloud.Enabled,
-		Username:       cfg.Mixcloud.Username,
-		AccessToken:    cfg.Mixcloud.AccessToken,
-		CookiesFrom:    cfg.Mixcloud.CookiesFrom,
-		Styles:         cfg.Mixcloud.Styles,
-		StylesSet:      cfg.Mixcloud.StylesSet,
-		MaxItems:       cfg.Mixcloud.MaxItems,
-		StreamCreators: cfg.Mixcloud.StreamCreators,
-		SaveStyles:     config.SaveMixcloudStyles,
+		Enabled:     cfg.Mixcloud.Enabled,
+		Username:    cfg.Mixcloud.Username,
+		AccessToken: cfg.Mixcloud.AccessToken,
+		CookiesFrom: cfg.Mixcloud.CookiesFrom,
+		Styles:      cfg.Mixcloud.Styles,
+		StylesSet:   cfg.Mixcloud.StylesSet,
+		MaxItems:    cfg.Mixcloud.MaxItems,
+		SaveStyles:  config.SaveMixcloudStyles,
 	}); p != nil {
 		add("mixcloud", p)
 	}
@@ -287,15 +287,21 @@ func youTubeEntries(cfg config.Config, interactive bool) []provider.Entry {
 	}
 
 	if !player.YTDLPAvailable() {
-		fmt.Fprintf(os.Stderr, "\nYouTube requires yt-dlp for audio playback.\n")
-		fmt.Fprintf(os.Stderr, "Install command: %s\n\n", ytdlp.InstallHint())
-		if offerYTDLPInstall(interactive, os.Stdin, os.Stderr) {
-			fmt.Fprintf(os.Stderr, "Installing yt-dlp...\n")
-			if err := installYTDLP(); err != nil {
-				fmt.Fprintf(os.Stderr, "Installation failed: %v\n", err)
-				fmt.Fprintf(os.Stderr, "YouTube providers disabled. Install manually and restart.\n\n")
-			} else {
-				fmt.Fprintf(os.Stderr, "yt-dlp installed successfully!\n\n")
+		if notice := pinnedYtdlpMissingNotice(ytdlbin.Name()); notice != "" {
+			// Installing yt-dlp on PATH would not be used: the pinned
+			// binary keeps precedence. Ask for it to be fixed instead.
+			fmt.Fprintf(os.Stderr, "\n%s\n\n", notice)
+		} else {
+			fmt.Fprintf(os.Stderr, "\nYouTube requires yt-dlp for audio playback.\n")
+			fmt.Fprintf(os.Stderr, "Install command: %s\n\n", ytdlp.InstallHint())
+			if offerYTDLPInstall(interactive, os.Stdin, os.Stderr) {
+				fmt.Fprintf(os.Stderr, "Installing yt-dlp...\n")
+				if err := installYTDLP(); err != nil {
+					fmt.Fprintf(os.Stderr, "Installation failed: %v\n", err)
+					fmt.Fprintf(os.Stderr, "YouTube providers disabled. Install manually and restart.\n\n")
+				} else {
+					fmt.Fprintf(os.Stderr, "yt-dlp installed successfully!\n\n")
+				}
 			}
 		}
 	}
@@ -369,6 +375,16 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 			}
 		}
 		switch prov := e.Provider.(type) {
+		case *plex.Provider:
+			// Plex tracks carry token-free plex:track: URIs; the provider
+			// adds the token in memory when playback starts.
+			p.RegisterSourceResolver(plex.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
+				u, err := prov.ResolveSource(uri)
+				if err != nil {
+					return player.ResolvedSource{}, fmt.Errorf("resolve Plex source: %w", err)
+				}
+				return player.ResolvedSource{URL: u, Buffered: true}, nil
+			})
 		case *yandex.Provider:
 			// Yandex tracks carry yandex:track: URIs; the provider resolves them
 			// to a fresh signed stream URL when playback starts.
@@ -484,9 +500,13 @@ func (s *providerSet) observeAuthURLs(send func(tea.Msg)) (restore func()) {
 }
 
 // serverResumeSaver saves the play context of each track that server owns,
-// so the next start can restore it.
-func serverResumeSaver(server *embyapi.Provider) model.ResumeSaver {
+// so the next start can restore it. The welcome track at welcomePath is not
+// saved, so it never replaces the context saved before it.
+func serverResumeSaver(server *embyapi.Provider, welcomePath string) model.ResumeSaver {
 	return func(track playlist.Track, positionSec int, context []playlist.Track, contextIndex int) {
+		if track.Path == welcomePath {
+			return
+		}
 		if _, ok := server.RestoreTrack(track); !ok {
 			return
 		}
@@ -548,6 +568,20 @@ func logYouTubeSkipped(reason string) {
 	for _, key := range []string{"yt", "youtube", "ytmusic"} {
 		logProviderSkipped(providerName(key), key, reason)
 	}
+}
+
+// pinnedYtdlpMissingNotice explains that an explicitly selected yt-dlp binary
+// cannot be executed. It returns "" when the default PATH lookup is in effect,
+// where the normal install flow applies.
+func pinnedYtdlpMissingNotice(selected string) string {
+	if selected == ytdlbin.DefaultName {
+		return ""
+	}
+	return fmt.Sprintf(
+		"YouTube requires yt-dlp, but the selected binary is missing or not executable: %s\n"+
+			"Fix ytdlp_path in config.toml (or %s), or remove it to use yt-dlp from PATH.",
+		selected, ytdlbin.EnvVar,
+	)
 }
 
 // offerYTDLPInstall asks on in whether to install yt-dlp now. It asks only
