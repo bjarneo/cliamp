@@ -13,6 +13,7 @@ import (
 // active pipeline updates Player.streamTitle.
 type pipelineMeta struct {
 	latest atomic.Value // stores string
+	icy    atomic.Bool  // inline ICY metadata has arrived
 }
 
 // trackPipeline bundles a decoded track's resources.
@@ -356,12 +357,16 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 
 	// Gate inline metadata updates so only the active pipeline changes streamTitle.
 	var meta *pipelineMeta
-	var onMeta func(string)
+	var onTitle, onMeta func(string)
 	if remote {
 		meta = &pipelineMeta{}
-		onMeta = func(title string) {
+		onTitle = func(title string) {
 			meta.latest.Store(title)
 			p.setStreamTitleFor(meta, title)
+		}
+		onMeta = func(title string) {
+			meta.icy.Store(true)
+			onTitle(title)
 		}
 	}
 	src, err := openSource(path, onMeta)
@@ -410,7 +415,8 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// continues across song boundaries instead of stopping at EOS.
 	// If Vorbis init fails (e.g. OggFLAC or OggOpus), fall back to ffmpeg.
 	if remote && ext == ".ogg" {
-		tp, err := p.buildChainedOggPipeline(rc, onMeta)
+		// Vorbis comments are not inline ICY metadata.
+		tp, err := p.buildChainedOggPipeline(rc, onTitle)
 		if err != nil {
 			// buildChainedOggPipeline has closed rc.
 			tp, err := p.ffmpegURLPipeline(path, src.live, src.prefetch)
