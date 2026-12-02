@@ -76,6 +76,7 @@ var providerEmptyStateHint = map[string]string{
 	"netease cloud music": "Run `cliamp setup` and configure NetEase browser cookies.",
 	"qobuz":               "Press Ctrl+R to retry, or run `cliamp qobuz reset`.",
 	"tidal":               "Press Ctrl+R to retry, or run `cliamp tidal reset`.",
+	"ibroadcast":          "Press Ctrl+R to retry, or run `cliamp ibroadcast reset`.",
 	"mixcloud":            "Set [mixcloud] username in config.toml for account views.",
 	"lyrion":              "Only saved server playlists show here. Press N to browse.",
 	"yandex music":        "Verify [yandex] token in config.toml.",

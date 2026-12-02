@@ -16,8 +16,8 @@ Use these providers as examples:
   client in `internal/embyapi/`
 - `external/spotify/`: Spotify, browser sign-in, playlist management, custom
   streaming, synced lyrics
-- `external/qobuz/` and `external/tidal/`: provider URIs that resolve to a
-  signed URL when playback starts
+- `external/qobuz/`, `external/tidal/` and `external/ibroadcast/`: provider
+  URIs that resolve to a signed URL when playback starts
 - `external/mixcloud/`: public catalog, browse-entry shortcuts, creator jumps,
   genre search and local genre favorites
 - `external/radio/`: internet radio, catalog paging, station favorites
@@ -46,7 +46,7 @@ shows the code for the main items.
   `credstore.File` in the config directory.
 - [ ] For a browser sign-in, implement `playlist.Authenticator`. Pass the
   sign-in URL to an `authurl.Observer` behind a package function
-  `SetAuthURLObserver`, as Spotify, Qobuz, Tidal and YouTube do.
+  `SetAuthURLObserver`, as Spotify, Qobuz, Tidal, iBroadcast and YouTube do.
 - [ ] For a provider that plays through yt-dlp and takes `cookies_from`, call
   `resolve.SetYTDLCookiesForHost(host, cfg.CookiesFrom)` in `NewFromConfig`,
   as `external/soundcloud/provider.go` does. yt-dlp then uses the browser

@@ -434,6 +434,8 @@ func providerKeyForShortcut(key string) string {
 		return "qobuz"
 	case "T":
 		return "tidal"
+	case "I":
+		return "ibroadcast"
 	case "K":
 		return "bandcamp"
 	case "U":

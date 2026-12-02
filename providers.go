@@ -16,6 +16,7 @@ import (
 	"github.com/bjarneo/cliamp/external/audiobookshelf"
 	"github.com/bjarneo/cliamp/external/bandcamp"
 	"github.com/bjarneo/cliamp/external/emby"
+	"github.com/bjarneo/cliamp/external/ibroadcast"
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/local"
 	"github.com/bjarneo/cliamp/external/lyrion"
@@ -88,6 +89,7 @@ var providerKeys = []providerKey{
 	{key: "spotify", name: "Spotify", optional: true},
 	{key: "qobuz", name: "Qobuz", optional: true},
 	{key: "tidal", name: "Tidal", optional: true},
+	{key: "ibroadcast", name: "iBroadcast", optional: true},
 	{key: "bandcamp", name: "Bandcamp", optional: true},
 	{key: "soundcloud", name: "SoundCloud", optional: true},
 	{key: "mixcloud", name: "Mixcloud", optional: true},
@@ -216,6 +218,9 @@ func buildProviders(cfg config.Config, interactive bool) *providerSet {
 	}
 	if cfg.Tidal.IsSet() {
 		add("tidal", tidal.New(cfg.Tidal.Quality, cfg.Tidal.ClientID, cfg.Tidal.ClientSecret))
+	}
+	if p := ibroadcast.NewFromConfig(cfg.IBroadcast); p != nil {
+		add("ibroadcast", p)
 	}
 	if p := soundcloud.NewFromConfig(soundcloud.Config{
 		Enabled:     cfg.SoundCloud.Enabled,
@@ -411,6 +416,14 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 				u, segments, err := prov.ResolveSource(uri)
 				return player.ResolvedSource{URL: u, Segments: segments, Buffered: true}, err
 			})
+		case *ibroadcast.Provider:
+			// iBroadcast tracks carry ibroadcast:// URIs. The stream URL is
+			// signed with the access token, so it is built when playback
+			// starts. It is a finite file that buffers for seeking.
+			p.RegisterSourceResolver(ibroadcast.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
+				u, err := prov.ResolveSource(uri)
+				return player.ResolvedSource{URL: u, Buffered: true}, err
+			})
 		case *lyrion.Client:
 			p.RegisterSourceResolver(lyrion.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
 				u, segments, err := prov.ResolveSource(uri)
@@ -485,6 +498,8 @@ func (s *providerSet) observeAuthURLs(send func(tea.Msg)) (restore func()) {
 			observe(qobuz.SetAuthURLObserver, p.Name())
 		case *tidal.TidalProvider:
 			observe(tidal.SetAuthURLObserver, p.Name())
+		case *ibroadcast.Provider:
+			observe(ibroadcast.SetAuthURLObserver, p.Name())
 		case *ytmusic.YouTubeAllProvider, *ytmusic.YouTubeProvider, *ytmusic.YouTubeMusicProvider:
 			youTube = append(youTube, p.Name())
 		}
