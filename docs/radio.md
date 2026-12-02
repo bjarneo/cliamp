@@ -132,6 +132,14 @@ same surviving station, and completed catalog pages remain visible even when
 favorites change during loading. Favoriting does not fetch more catalog stations
 or interrupt an in-progress station load. Press `f` again to remove a favorite.
 
+A favorite saved from the directory stores the station's Radio Browser UUID as
+well as its stream URL. If the saved URL stops working, cliamp asks the
+directory for the station's current URL and retries once, then updates the
+saved favorite. Older favorites without a UUID are matched by exact station
+name and homepage. This only helps after the directory entry itself is
+corrected: a station that moved but was not updated in Radio Browser still
+fails.
+
 On Linux and macOS, favorite mutations use the latest file contents under a
 shared file lock, preserving changes made by other cliamp instances. The action
 follows the marker displayed in this instance: an unmarked station is favorited,
@@ -143,6 +151,9 @@ one writer per config directory.
 For IPC clients, favorite IDs are stable `f:<station URL>` values returned by
 `provider.playlists`. Use those IDs for subsequent operations; positional
 `f:<index>` IDs are not supported. Existing favorites files remain readable.
+When a station's URL is refreshed from the directory, the list reloads with a
+new `f:<station URL>` ID; the old ID still resolves for the rest of the
+session.
 
 In a saved local playlist, `f` toggles the track favorite instead, as it does for
 any other track. The footer distinguishes **Favorite station** from **Favorite

@@ -106,6 +106,18 @@ type GenreBrowseRouter interface {
 	GenreBrowserFor(entryID string) GenreBrowser
 }
 
+// StationRefresher is implemented by providers that can re-resolve a live
+// station's stream URL from its directory after the saved URL stops working.
+type StationRefresher interface {
+	// CanRefreshStation reports whether track carries the provider metadata
+	// needed for a lookup. It must answer without network access.
+	CanRefreshStation(track playlist.Track) bool
+	// RefreshStation returns the track with its current stream URL, and true
+	// only when the URL changed so a failed open can be retried once.
+	// Lookup failures leave the saved station alone and return false.
+	RefreshStation(track playlist.Track) (playlist.Track, bool)
+}
+
 // GenreFavoriteToggler is implemented by genre browsers that can persist
 // favorite state in provider-specific configuration or on the remote service.
 type GenreFavoriteToggler interface {

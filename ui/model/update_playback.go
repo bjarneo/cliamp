@@ -10,6 +10,7 @@ import (
 
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 func (m *Model) scheduleReconnect(now time.Time) {
@@ -137,6 +138,9 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		m.err = nil
 		m.status.Warningf(statusTTLLong, "Sign-in required to play %s.", track.DisplayName())
 	} else if msg.err != nil {
+		if cmd, ok := m.refreshStationCmd(track, msg.err); ok {
+			return cmd
+		}
 		applog.Warn("play %q: %v", msg.path, msg.err)
 		// An unavailable YouTube video must not stall the queue. A live
 		// station stays put so its reconnect can run.
@@ -164,6 +168,58 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 	}
 	preloadCmd := m.preloadNext()
 	return tea.Batch(resumeCmd, preloadCmd, backfillCmd)
+}
+
+// refreshStationCmd starts a directory lookup for a radio station whose saved
+// URL failed. It returns false when no provider can refresh the track, so the
+// normal error path runs.
+func (m *Model) refreshStationCmd(track playlist.Track, playErr error) (tea.Cmd, bool) {
+	refresher, _ := findCapable(m, func(r provider.StationRefresher) bool {
+		return r.CanRefreshStation(track)
+	})
+	if refresher == nil {
+		return nil, false
+	}
+	path, gen := track.Path, m.requests.stream
+	m.err = nil
+	m.status.Activity("Station unavailable; checking the directory...", statusTTLLong)
+	return func() tea.Msg {
+		next, ok := refresher.RefreshStation(track)
+		return stationRefreshedMsg{path: path, gen: gen, track: next, ok: ok, err: playErr}
+	}, true
+}
+
+// handleStationRefreshed retries a failed radio favorite with the URL the
+// directory now reports, or shows the original failure when it did not move.
+func (m *Model) handleStationRefreshed(msg stationRefreshedMsg) tea.Cmd {
+	track, _ := m.currentPlaybackTrack()
+	if msg.gen != m.requests.stream || msg.path != track.Path {
+		return nil
+	}
+	if msg.ok && msg.track.Path != "" && msg.track.Path != msg.path {
+		m.replacePlaylistTrack(msg.path, msg.track)
+		m.err = nil
+		m.status.Activity("Station moved; reconnecting...", statusTTLLong)
+		return m.playTrack(msg.track)
+	}
+	m.err = msg.err
+	applog.Warn("play %q: %v", msg.path, msg.err)
+	m.status.Errorf(statusTTLLong, "Couldn't play %s — the station's stream is unavailable.", track.DisplayName())
+	return m.preloadNext()
+}
+
+// replacePlaylistTrack swaps a failed favorite row for the refreshed station so
+// next and previous use the new URL too. A detached playback context has no
+// row to replace.
+func (m *Model) replacePlaylistTrack(oldPath string, next playlist.Track) {
+	if m.playlist == nil || oldPath == "" || oldPath == next.Path {
+		return
+	}
+	for i, track := range m.playlist.Tracks() {
+		if track.Path == oldPath {
+			m.playlist.SetTrack(i, next)
+		}
+	}
 }
 
 // ytdlUnavailable reports a YouTube video that will not play. A transient

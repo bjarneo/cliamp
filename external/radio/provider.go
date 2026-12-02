@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/internal/appdir"
@@ -36,6 +37,7 @@ var (
 	_ provider.GenreLabeler         = (*Provider)(nil)
 	_ provider.LocationConsenter    = (*Provider)(nil)
 	_ provider.BrowseEntryProvider  = (*Provider)(nil)
+	_ provider.StationRefresher     = (*Provider)(nil)
 	_ playlist.Refresher            = (*Provider)(nil)
 )
 
@@ -99,6 +101,12 @@ type Provider struct {
 	// question. It gates whether to ask, not whether p.home may be used.
 	locationSettled bool
 	saveCountry     func(string) error
+
+	// favoriteAliases maps a favorite's old URL to the station after a
+	// directory refresh changed it. It keeps an already-rendered f:<old URL>
+	// ID playable until the provider list is reloaded.
+	favoriteAliases map[string]CatalogStation
+	refreshMu       sync.Mutex // serializes directory refreshes of favorites
 }
 
 type station struct {
@@ -113,6 +121,7 @@ func New(opts Options) *Provider {
 		stations: []station{
 			{name: builtinName, url: BuiltinURL},
 		},
+		favoriteAliases: make(map[string]CatalogStation),
 	}
 
 	p.favorites = opts.Favorites
@@ -301,6 +310,9 @@ func stationTrack(s CatalogStation) playlist.Track {
 		"radio.name": s.Name,
 		"radio.url":  s.URL,
 	}
+	if s.StationUUID != "" {
+		meta["radio.stationuuid"] = s.StationUUID
+	}
 	if s.Country != "" {
 		meta["radio.country"] = s.Country
 	}
@@ -336,10 +348,141 @@ func StationFromTrack(track playlist.Track) (CatalogStation, bool) {
 	}
 	bitrate, _ := strconv.Atoi(track.Meta("radio.bitrate"))
 	return CatalogStation{
-		Name: name, URL: path, Tags: track.Genre,
+		StationUUID: track.Meta("radio.stationuuid"),
+		Name:        name, URL: path, Tags: track.Genre,
 		Country: track.Meta("radio.country"), Codec: track.Meta("radio.codec"),
 		Bitrate: bitrate, State: track.Meta("radio.state"), Homepage: track.Meta("radio.homepage"),
 	}, true
+}
+
+// CanRefreshStation reports whether track has the directory metadata needed
+// to look the station up again.
+func (p *Provider) CanRefreshStation(track playlist.Track) bool {
+	_, ok := StationFromTrack(track)
+	return ok
+}
+
+// RefreshStation re-resolves a station's current stream URL from Radio Browser.
+// It returns the new track and true only when the URL changed, so a caller can
+// retry once without looping. A failed lookup leaves the saved favorite alone.
+func (p *Provider) RefreshStation(track playlist.Track) (playlist.Track, bool) {
+	station, ok := StationFromTrack(track)
+	if !ok {
+		return track, false
+	}
+	next, changed := p.refreshFavorite(station)
+	if !changed {
+		return track, false
+	}
+	return stationTrack(next), true
+}
+
+// refreshFavorite looks up station in the directory. It prefers the stable
+// UUID and falls back to an exact name and homepage match for favorites saved
+// before cliamp stored UUIDs.
+func (p *Provider) refreshFavorite(station CatalogStation) (CatalogStation, bool) {
+	p.refreshMu.Lock()
+	defer p.refreshMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	var found CatalogStation
+	var ok bool
+	if station.StationUUID != "" {
+		s, exists, err := StationByUUID(ctx, station.StationUUID)
+		if err != nil {
+			// The directory is unreachable, so the name fallback cannot help.
+			applog.Warn("radio: look up station %q: %v", station.Name, err)
+			return station, false
+		}
+		if exists {
+			found, ok = s, true
+		}
+	}
+	if !ok {
+		s, exists, err := FindStation(ctx, station)
+		if err != nil {
+			applog.Warn("radio: find station %q: %v", station.Name, err)
+			return station, false
+		}
+		if exists {
+			found, ok = s, true
+		}
+	}
+	if !ok {
+		return station, false
+	}
+
+	next := mergeStation(station, found)
+	if next.URL == "" {
+		return station, false
+	}
+	changed := next.URL != station.URL
+	if p.favorites != nil {
+		if _, err := p.favorites.Update(station.URL, next); err != nil {
+			applog.Warn("radio: update favorite %q: %v", station.Name, err)
+		}
+	}
+	if changed {
+		p.mu.Lock()
+		if p.favoriteAliases == nil {
+			p.favoriteAliases = make(map[string]CatalogStation)
+		}
+		p.favoriteAliases[station.URL] = next
+		p.mu.Unlock()
+	}
+	return next, changed
+}
+
+// mergeStation keeps the saved favorite's fields and fills them from the
+// directory entry. An empty or non-HTTP directory URL never replaces a saved
+// URL, so a malformed entry cannot make a favorite unplayable.
+func mergeStation(saved, directory CatalogStation) CatalogStation {
+	next := saved
+	if v := strings.TrimSpace(directory.StationUUID); v != "" {
+		next.StationUUID = v
+	}
+	if v := strings.TrimSpace(directory.Name); v != "" {
+		next.Name = v
+	}
+	if v := strings.TrimSpace(directory.URL); streamableURL(v) {
+		next.URL = v
+	}
+	if v := strings.TrimSpace(directory.Country); v != "" {
+		next.Country = v
+	}
+	if v := strings.TrimSpace(directory.CountryCode); v != "" {
+		next.CountryCode = v
+	}
+	if v := strings.TrimSpace(directory.State); v != "" {
+		next.State = v
+	}
+	if v := strings.TrimSpace(directory.Tags); v != "" {
+		next.Tags = v
+	}
+	if v := strings.TrimSpace(directory.Codec); v != "" {
+		next.Codec = v
+	}
+	if directory.Bitrate > 0 {
+		next.Bitrate = directory.Bitrate
+	}
+	if directory.Votes > 0 {
+		next.Votes = directory.Votes
+	}
+	if v := strings.TrimSpace(directory.Homepage); v != "" {
+		next.Homepage = v
+	}
+	return next
+}
+
+// streamableURL reports whether raw is an absolute HTTP(S) stream URL.
+func streamableURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	return u.Host != "" && (scheme == "http" || scheme == "https")
 }
 
 // AppendCatalog adds catalog stations fetched from the Radio Browser API.
@@ -412,6 +555,12 @@ func (p *Provider) favoriteStation(id string) (CatalogStation, error) {
 		if station.URL == key {
 			return station, nil
 		}
+	}
+	p.mu.Lock()
+	alias, ok := p.favoriteAliases[key]
+	p.mu.Unlock()
+	if ok {
+		return alias, nil
 	}
 	return CatalogStation{}, errors.New("unknown favorite station")
 }

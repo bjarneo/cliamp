@@ -20,6 +20,9 @@ const radioBrowserBase = "https://de1.api.radio-browser.info/json"
 
 // CatalogStation represents a station from the Radio Browser API.
 type CatalogStation struct {
+	// StationUUID is the directory's stable identity for the station. The URL
+	// can change when a station moves; the UUID does not.
+	StationUUID string `json:"stationuuid"`
 	Name        string `json:"name"`
 	URL         string `json:"url_resolved"`
 	Country     string `json:"country"`
@@ -30,6 +33,7 @@ type CatalogStation struct {
 	Bitrate     int    `json:"bitrate"`
 	Votes       int    `json:"votes"`
 	Homepage    string `json:"homepage"`
+	LastCheckOK int    `json:"lastcheckok"` // 1 when the directory last found the stream working
 }
 
 // Country is one entry of the directory's country index.
@@ -81,6 +85,9 @@ type StationQuery struct {
 	Order       string // one of SortVotes, SortClicks, … ; defaults to SortVotes
 	Offset      int
 	Limit       int
+	// IncludeBroken keeps entries the directory has marked broken. It is used
+	// to attach a UUID to an old favorite whose saved URL no longer plays.
+	IncludeBroken bool
 }
 
 // Station listing orders accepted by the directory's search endpoint.
@@ -108,7 +115,11 @@ func (q StationQuery) values() url.Values {
 	v.Set("limit", strconv.Itoa(limit))
 	v.Set("offset", strconv.Itoa(max(0, q.Offset)))
 	v.Set("order", order)
-	v.Set("hidebroken", "true")
+	if q.IncludeBroken {
+		v.Set("hidebroken", "false")
+	} else {
+		v.Set("hidebroken", "true")
+	}
 	// Ascending reads naturally for names and means nothing for random;
 	// every other order wants the biggest numbers first.
 	if order != SortName && order != SortRandom {
@@ -145,6 +156,78 @@ func stationsContext(ctx context.Context, q StationQuery) ([]CatalogStation, err
 		return nil, err
 	}
 	return stations, nil
+}
+
+// StationByUUID returns the directory entry for a station UUID. The directory
+// keeps broken entries, so a favorite can still recover its stable identity
+// even while its saved stream URL is dead.
+func StationByUUID(ctx context.Context, uuid string) (CatalogStation, bool, error) {
+	uuid = strings.TrimSpace(uuid)
+	if uuid == "" {
+		return CatalogStation{}, false, nil
+	}
+	var stations []CatalogStation
+	if err := fetchJSON(ctx, radioBrowserBase+"/stations/byuuid/"+url.PathEscape(uuid), &stations); err != nil {
+		return CatalogStation{}, false, err
+	}
+	if len(stations) == 0 {
+		return CatalogStation{}, false, nil
+	}
+	return stations[0], true, nil
+}
+
+// FindStation returns the directory entry that matches want by exact name and
+// homepage, or by exact name and country when want has no homepage. Broken
+// entries are included so an old favorite saved before UUIDs were stored can
+// attach its directory identity. It returns false unless the match is unique.
+func FindStation(ctx context.Context, want CatalogStation) (CatalogStation, bool, error) {
+	name := strings.TrimSpace(want.Name)
+	if name == "" {
+		return CatalogStation{}, false, nil
+	}
+	stations, err := stationsContext(ctx, StationQuery{
+		Name:          name,
+		CountryCode:   want.CountryCode,
+		Limit:         50,
+		IncludeBroken: true,
+	})
+	if err != nil {
+		return CatalogStation{}, false, err
+	}
+	var matches []CatalogStation
+	for _, s := range stations {
+		if !strings.EqualFold(strings.TrimSpace(s.Name), name) {
+			continue
+		}
+		if want.Homepage != "" {
+			if !sameHomepage(s.Homepage, want.Homepage) {
+				continue
+			}
+		} else if want.CountryCode != "" && !strings.EqualFold(strings.TrimSpace(s.CountryCode), want.CountryCode) {
+			continue
+		}
+		matches = append(matches, s)
+	}
+	// A station that was re-submitted instead of edited leaves two entries
+	// with the same name and homepage. Prefer the one the directory checked
+	// working, so an old broken duplicate cannot win.
+	for _, s := range matches {
+		if s.LastCheckOK == 1 && s.URL != want.URL {
+			return s, true, nil
+		}
+	}
+	if len(matches) == 1 {
+		return matches[0], true, nil
+	}
+	return CatalogStation{}, false, nil
+}
+
+// sameHomepage compares two station homepages without a trailing slash. The
+// directory's values are submitter-entered, so case-only differences are
+// common.
+func sameHomepage(a, b string) bool {
+	a, b = strings.TrimRight(strings.TrimSpace(a), "/"), strings.TrimRight(strings.TrimSpace(b), "/")
+	return a != "" && strings.EqualFold(a, b)
 }
 
 // FetchCountries returns the directory's country index, most stations first.
