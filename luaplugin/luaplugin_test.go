@@ -710,6 +710,7 @@ func TestControlBeforeProviderIsNoop(t *testing.T) {
 		"cliamp.player.toggle_mono()",
 		`cliamp.player.set_eq_preset("Rock")`,
 		"cliamp.player.set_eq_band(1, 3)",
+		`cliamp.player.set_stream_title("Artist - Song")`,
 	}
 	for _, call := range tests {
 		t.Run(call, func(t *testing.T) {
@@ -739,6 +740,43 @@ func TestControlWithoutPermissionIsNoop(t *testing.T) {
 
 	if called {
 		t.Fatal("SetVolume was called without control permission")
+	}
+}
+
+func TestControlStreamTitleWithoutPermission(t *testing.T) {
+	m := newTestManager()
+	m.logger = newPluginLogger(filepath.Join(t.TempDir(), "test.log"))
+	t.Cleanup(m.Close)
+	called := false
+	m.SetControlProvider(ControlProvider{
+		SetStreamTitle: func(title string) { called = true },
+	})
+
+	loadTestPlugin(t, m, "no-perm", `
+		plugin.register({name = "no-perm", type = "hook"})
+		cliamp.player.set_stream_title("Artist - Song")
+	`)
+
+	if called {
+		t.Fatal("SetStreamTitle was called without control permission")
+	}
+}
+
+func TestControlStreamTitleWithProvider(t *testing.T) {
+	m := newTestManager()
+	t.Cleanup(m.Close)
+	var gotTitle string
+	m.SetControlProvider(ControlProvider{
+		SetStreamTitle: func(title string) { gotTitle = title },
+	})
+
+	loadTestPlugin(t, m, "with-perm", `
+		plugin.register({name = "with-perm", type = "hook", permissions = {"control"}})
+		cliamp.player.set_stream_title("Artist - Song")
+	`)
+
+	if gotTitle != "Artist - Song" {
+		t.Fatalf("SetStreamTitle called with %q, want %q", gotTitle, "Artist - Song")
 	}
 }
 
@@ -1265,6 +1303,35 @@ func TestPlayerEQBands(t *testing.T) {
 			}
 			if got := luaToGo(tbl); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("eq_bands() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlayerStreamTitle(t *testing.T) {
+	title := "Artist - Song"
+	tests := []struct {
+		name  string
+		state StateProvider
+		want  string
+	}{
+		{"no provider", StateProvider{}, ""},
+		{"provider", StateProvider{StreamTitle: func() string { return title }}, title},
+		{"empty provider", StateProvider{StreamTitle: func() string { return "" }}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			L := lua.NewState()
+			defer L.Close()
+			cliamp := L.NewTable()
+			registerPlayerAPI(L, cliamp, fixed(&tt.state))
+			L.SetGlobal("cliamp", cliamp)
+			if err := L.DoString(`_G.t = cliamp.player.stream_title()`); err != nil {
+				t.Fatal(err)
+			}
+			got := L.GetGlobal("t").String()
+			if got != tt.want {
+				t.Errorf("stream_title() = %q, want %q", got, tt.want)
 			}
 		})
 	}

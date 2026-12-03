@@ -142,7 +142,7 @@ cliamp track.mp3 --repeat all --mono ~/Music
 | `--simplified` / `--no-simplified` | bool | false | artist/title and time strip; no visualizer or playlist |
 | `--help-bar` / `--no-help-bar` | bool | true | show or hide the key-binding hint bar; `?` still opens the full keymap |
 | `--expanded` / `--no-expanded` | bool | false | start with the playlist expanded (the `Ctrl+X` state) |
-| `--provider` | string | cliamp | provider to open at start: cliamp, radio, podcast, navidrome, lyrion, plex, jellyfin, emby, spotify, qobuz, tidal, bandcamp, soundcloud, mixcloud, netease, yandex, audiobookshelf (or abs), telegram, yt, youtube, ytmusic |
+| `--provider` | string | cliamp | provider to open at start: cliamp, radio, podcast, navidrome, lyrion, plex, jellyfin, emby, spotify, qobuz, tidal, ibroadcast, bandcamp, soundcloud, mixcloud, netease, yandex, audiobookshelf (or abs), telegram, yt, youtube, ytmusic |
 | `--visualizer` | string | Bars | visualizer mode, such as Bars, Wave or None. See [configuration.md](configuration.md#options) for all modes. |
 | `--start-theme` | string | | theme name |
 | `--eq-preset` | string | | preset name |
@@ -161,7 +161,7 @@ CLI flags override config file values for the current session only. Persisted bo
 
 ## Setup wizard
 
-Configure appearance, startup preferences, runtime tools, and remote providers through the interactive onboarding TUI. Supported providers are Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and Telegram. The wizard shows configured providers, checks `ffmpeg` and `yt-dlp` availability, previews themes live, and lets you set the default startup provider and local folders. It writes provider keys into the `[provider]` section of `~/.config/cliamp/config.toml` and leaves the rest of the file unchanged. For YouTube Music, it edits an existing `[youtube]` or `[yt]` section. Plex supports browser sign-in, automatic server discovery, and server selection as well as manual URL-and-token setup. With a saved login it changes the music libraries without a new sign-in, and it offers sign-out, which asks Plex to revoke a browser sign-in token, checks that the token no longer works, and removes the saved credentials. If the revoke cannot be confirmed, setup says so; see [plex.md](plex.md#sign-out). It checks the server connection during setup for Navidrome, Lyrion, Plex, Jellyfin, Emby, and Audiobookshelf, the Subsonic credentials for Bandcamp, the OAuth token for Yandex Music, and the browser session or cookies file for NetEase. OAuth providers Spotify, Qobuz, and Tidal authenticate later in the player. Setup does not check SoundCloud or Mixcloud credentials. Telegram asks for the login code in the pane when the session is missing, or right after saving in setup.
+Configure appearance, startup preferences, runtime tools, and remote providers through the interactive onboarding TUI. Supported providers are Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal, iBroadcast, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and Telegram. The wizard shows configured providers, checks `ffmpeg` and `yt-dlp` availability, previews themes live, and lets you set the default startup provider and local folders. It writes provider keys into the `[provider]` section of `~/.config/cliamp/config.toml` and leaves the rest of the file unchanged. For YouTube Music, it edits an existing `[youtube]` or `[yt]` section. Plex supports browser sign-in, automatic server discovery, and server selection as well as manual URL-and-token setup. With a saved login it changes the music libraries without a new sign-in, and it offers sign-out, which asks Plex to revoke a browser sign-in token, checks that the token no longer works, and removes the saved credentials. If the revoke cannot be confirmed, setup says so; see [plex.md](plex.md#sign-out). It checks the server connection during setup for Navidrome, Lyrion, Plex, Jellyfin, Emby, and Audiobookshelf, the Subsonic credentials for Bandcamp, the OAuth token for Yandex Music, and the browser session or cookies file for NetEase. OAuth providers Spotify, Qobuz, Tidal, and iBroadcast authenticate later in the player. Setup does not check SoundCloud or Mixcloud credentials. Telegram asks for the login code in the pane when the session is missing, or right after saving in setup.
 
 ```sh
 cliamp setup              # open the onboarding hub
@@ -233,13 +233,14 @@ cliamp spotify reset                          # clear stored Spotify credentials
 cliamp qobuz reset                            # clear stored Qobuz credentials
 cliamp tidal reset                            # clear stored Tidal credentials
 cliamp tidal probe [query]                    # inspect Tidal stream quality for a track
+cliamp ibroadcast reset                       # clear stored iBroadcast credentials
 cliamp bandcamp probe                         # test Bandcamp Subsonic endpoints and audio fetch
 cliamp ytmusic reset                          # clear stored YouTube Music credentials
 ```
 
 Use `spotify reset` for stale authentication errors, such as `401 Unauthorized` or a repeated sign-in prompt. Then restart cliamp and select Spotify to sign in again. It does not fix `rate-limited on /v1/me` warnings: those are `429` responses to an accepted token, so the app is out of quota rather than unauthorized. See [spotify.md](spotify.md) for the setup guide.
 
-`qobuz reset`, `tidal reset` and `ytmusic reset` work the same way for their providers. See [qobuz.md](qobuz.md), [tidal.md](tidal.md) and [youtube-music.md](youtube-music.md).
+`qobuz reset`, `tidal reset`, `ibroadcast reset` and `ytmusic reset` work the same way for their providers. See [qobuz.md](qobuz.md), [tidal.md](tidal.md), [ibroadcast.md](ibroadcast.md) and [youtube-music.md](youtube-music.md).
 
 ## cliamp:// Links
 

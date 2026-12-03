@@ -27,6 +27,7 @@ func everyProviderConfig() config.Config {
 		Spotify:        config.SpotifyConfig{Enabled: true},
 		Qobuz:          config.QobuzConfig{Enabled: true},
 		Tidal:          config.TidalConfig{Enabled: true},
+		IBroadcast:     config.IBroadcastConfig{ClientID: "app-id"},
 		SoundCloud:     config.SoundCloudConfig{Enabled: true},
 		Mixcloud:       config.MixcloudConfig{Enabled: true},
 		NetEase:        config.NetEaseConfig{Enabled: true},
@@ -97,8 +98,10 @@ func TestDocsNameProviderCapabilities(t *testing.T) {
 			file:    "keybindings.md",
 			list:    regexp.MustCompile("Other `Ctrl\\+F` providers, including ([^.]+), send the"),
 			capable: isSearcher,
-			// The list above it names Local, which matches local.
-			skip: []string{"local"},
+			// The list above it names Local, which matches local. The
+			// paragraph after it names iBroadcast, which searches the
+			// downloaded library.
+			skip: []string{"local", "ibroadcast"},
 			// YouTube needs yt-dlp, so everyProviderConfig leaves it off.
 			extra: []string{"YouTube"},
 		},

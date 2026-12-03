@@ -123,6 +123,17 @@ type streamPlayedMsg struct {
 	err  error
 }
 
+// stationRefreshedMsg carries a directory lookup for a radio favorite whose
+// saved stream URL failed. err is the original playback error, kept for the
+// final report when the lookup found no moved station.
+type stationRefreshedMsg struct {
+	path  string
+	gen   uint64
+	track playlist.Track
+	ok    bool
+	err   error
+}
+
 // streamPreloadedMsg signals that an async PreloadForGeneration completed.
 type streamPreloadedMsg struct {
 	path string

@@ -316,6 +316,7 @@ var allowedTrackSchemes = map[string]bool{
 	"spotify":        true,
 	"qobuz":          true,
 	"tidal":          true,
+	"ibroadcast":     true,
 	"ytmusic":        true,
 	"youtube":        true,
 	"soundcloud":     true,

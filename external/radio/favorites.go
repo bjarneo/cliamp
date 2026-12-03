@@ -119,13 +119,61 @@ func (f *Favorites) Toggle(s CatalogStation) (bool, error) {
 			return false, fmt.Errorf("save radio favorites: %w", err)
 		}
 	}
+	f.setStations(stations)
+	return favorite, nil
+}
+
+// Update replaces the stored station with s. It matches the old entry by its
+// previous URL or by the directory UUID, so a station whose URL changed keeps
+// its place in the list. It reports false when the station is not a favorite.
+func (f *Favorites) Update(oldURL string, s CatalogStation) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.path == "" || s.URL == "" {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
+		return false, fmt.Errorf("create radio favorites directory: %w", err)
+	}
+	unlock, err := fileutil.LockFile(f.path + ".lock")
+	if err != nil {
+		return false, fmt.Errorf("lock radio favorites: %w", err)
+	}
+	defer func() { _ = unlock() }()
+
+	stations, err := loadFavoriteStations(f.path)
+	if err != nil {
+		return false, fmt.Errorf("load radio favorites: %w", err)
+	}
+	idx := -1
+	for i, station := range stations {
+		if station.URL == oldURL || (s.StationUUID != "" && station.StationUUID == s.StationUUID) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false, nil
+	}
+	if stations[idx] == s {
+		return false, nil
+	}
+	stations[idx] = s
+	if err := f.save(stations); err != nil {
+		return false, fmt.Errorf("save radio favorites: %w", err)
+	}
+	f.setStations(stations)
+	return true, nil
+}
+
+// setStations publishes a new snapshot and rebuilds the URL index.
+func (f *Favorites) setStations(stations []CatalogStation) {
 	f.stations = stations
 	f.byURL = make(map[string]struct{}, len(stations))
 	for _, station := range stations {
 		f.byURL[station.URL] = struct{}{}
 	}
 	f.revision++
-	return favorite, nil
 }
 
 func (f *Favorites) save(stations []CatalogStation) error {
@@ -140,8 +188,14 @@ func (f *Favorites) save(stations []CatalogStation) error {
 		fmt.Fprintln(&b, "[[station]]")
 		fmt.Fprintf(&b, "name = %q\n", s.Name)
 		fmt.Fprintf(&b, "url = %q\n", s.URL)
+		if s.StationUUID != "" {
+			fmt.Fprintf(&b, "stationuuid = %q\n", s.StationUUID)
+		}
 		if s.Country != "" {
 			fmt.Fprintf(&b, "country = %q\n", s.Country)
+		}
+		if s.CountryCode != "" {
+			fmt.Fprintf(&b, "countrycode = %q\n", s.CountryCode)
 		}
 		if s.State != "" {
 			fmt.Fprintf(&b, "state = %q\n", s.State)
@@ -176,13 +230,15 @@ func loadFavoriteStations(path string) ([]CatalogStation, error) {
 	var stations []CatalogStation
 	tomlutil.ParseSections(data, "station", func(f map[string]string) {
 		s := CatalogStation{
-			Name:     f["name"],
-			URL:      f["url"],
-			Country:  f["country"],
-			State:    f["state"],
-			Codec:    f["codec"],
-			Tags:     f["tags"],
-			Homepage: f["homepage"],
+			StationUUID: f["stationuuid"],
+			Name:        f["name"],
+			URL:         f["url"],
+			Country:     f["country"],
+			CountryCode: f["countrycode"],
+			State:       f["state"],
+			Codec:       f["codec"],
+			Tags:        f["tags"],
+			Homepage:    f["homepage"],
 		}
 		if n, err := strconv.Atoi(f["bitrate"]); err == nil {
 			s.Bitrate = n

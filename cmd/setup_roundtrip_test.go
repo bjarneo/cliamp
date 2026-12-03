@@ -119,6 +119,14 @@ func TestSetupBodyRoundTrip(t *testing.T) {
 			want: []string{"true", "hires"},
 		},
 		{
+			section: "ibroadcast",
+			values:  map[string]string{"client_id": " " + mixed, "client_secret": quote},
+			got: func(c config.Config) []string {
+				return []string{strconv.FormatBool(c.IBroadcast.IsSet()), c.IBroadcast.ClientID, c.IBroadcast.ClientSecret}
+			},
+			want: []string{"true", mixed, quote},
+		},
+		{
 			section: "netease",
 			values:  map[string]string{keyNetEaseBrowser: "custom", "cookies_from": `chrome:Profile "1"`, "user_id": backslash},
 			got: func(c config.Config) []string {

@@ -84,6 +84,8 @@ const (
 	// MetaMixcloudCreator is the profile username that owns a Mixcloud show.
 	MetaMixcloudCreator = "mixcloud.creator"
 
+	MetaIBroadcastID = "ibroadcast.id"
+
 	MetaAudiobookshelfID      = "audiobookshelf.id"
 	MetaAudiobookshelfEpisode = "audiobookshelf.episode"
 	MetaAudiobookshelfOffset  = "audiobookshelf.offset"
