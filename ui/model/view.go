@@ -273,7 +273,13 @@ func (m Model) View() tea.View {
 		rendered = m.renderFramed(content)
 	}
 
+	if box := m.renderActionPane(); box != "" {
+		rendered = overlayCentered(rendered, box, m.layout.frameWidth, m.height)
+	}
 	if box := m.renderLuaSelect(); box != "" {
+		rendered = overlayCentered(rendered, box, m.layout.frameWidth, m.height)
+	}
+	if box := m.renderLuaInput(); box != "" {
 		rendered = overlayCentered(rendered, box, m.layout.frameWidth, m.height)
 	}
 	view := tea.NewView(rendered)
