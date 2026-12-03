@@ -155,7 +155,7 @@ func TestUISelectCallsOnSelectMinusOneWhenOnCancelOmitted(t *testing.T) {
 		gotCancel func()
 	)
 	m.SetUIProvider(UIProvider{
-		ShowSelect: func(_ string, _ []string, _ int, done func(int), cancel func()) {
+		ShowSelect: func(_, _ string, _ []SelectOption, _ int, done func(int), cancel func()) {
 			gotDone = done
 			gotCancel = cancel
 		},
