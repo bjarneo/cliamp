@@ -70,7 +70,8 @@ type StateProvider struct {
 	RepeatMode    func() string // "Off", "All", "One"
 	Shuffle       func() bool
 	EQBands       func() [10]float64
-	CurrentTrack  func() Track // the track of cliamp.track.*; the zero Track when there is none
+	StreamTitle   func() string // raw stream title of a live stream; "" when none
+	CurrentTrack  func() Track  // the track of cliamp.track.*; the zero Track when there is none
 	PlaylistCount func() int
 	CurrentIndex  func() int          // 0-based
 	HasNext       func() bool         // a track follows in play order (queue, repeat, shuffle)
@@ -113,22 +114,23 @@ type QueueEntry struct {
 // Update loop in each one, so the Model applies every change and keeps
 // derived state consistent.
 type ControlProvider struct {
-	SetVolume     func(db float64)
-	SetSpeed      func(ratio float64)
-	SetEQBand     func(band int, db float64)
-	ToggleMono    func()
-	TogglePause   func()
-	Stop          func()
-	Seek          func(secs float64)
-	SetEQPreset   func(name string, bands *[10]float64)
-	Next          func()
-	Prev          func()
-	QueueAdd      func(path string)            // resolve path/URL and append
-	QueueAddTrack func(track Track)            // append a track table as given, without resolving its path
-	QueueJump     func(index int)              // make index current and play it
-	QueueRemove   func(index int)              // remove track at index
-	QueueMove     func(from, to int)           // reorder
-	QueueInsert   func(index int, track Track) // insert a track at index
+	SetVolume      func(db float64)
+	SetSpeed       func(ratio float64)
+	SetEQBand      func(band int, db float64)
+	ToggleMono     func()
+	TogglePause    func()
+	Stop           func()
+	Seek           func(secs float64)
+	SetEQPreset    func(name string, bands *[10]float64)
+	Next           func()
+	Prev           func()
+	QueueAdd       func(path string)            // resolve path/URL and append
+	QueueAddTrack  func(track Track)            // append a track table as given, without resolving its path
+	QueueJump      func(index int)              // make index current and play it
+	QueueRemove    func(index int)              // remove track at index
+	QueueMove      func(from, to int)           // reorder
+	QueueInsert    func(index int, track Track) // insert a track at index
+	SetStreamTitle func(title string)           // override the stream title; "" clears it
 }
 
 // UIProvider supplies callbacks that surface plugin output in the TUI.

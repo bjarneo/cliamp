@@ -76,6 +76,7 @@ var providerEmptyStateHint = map[string]string{
 	"netease cloud music": "Run `cliamp setup` and configure NetEase browser cookies.",
 	"qobuz":               "Press Ctrl+R to retry, or run `cliamp qobuz reset`.",
 	"tidal":               "Press Ctrl+R to retry, or run `cliamp tidal reset`.",
+	"ibroadcast":          "Press Ctrl+R to retry, or run `cliamp ibroadcast reset`.",
 	"mixcloud":            "Set [mixcloud] username in config.toml for account views.",
 	"lyrion":              "Only saved server playlists show here. Press N to browse.",
 	"yandex music":        "Verify [yandex] token in config.toml.",
@@ -446,7 +447,7 @@ func (m Model) mainSections(playlist string, includeTransient, contentFirst bool
 
 func (m Model) renderSimplifiedTrackInfo() string {
 	track, _ := m.currentPlaybackTrack()
-	name := trackInfoName(track, m.streamTitle)
+	name := trackInfoName(track, m.effectiveStreamTitle())
 
 	duration := formatTrackTime(int(m.cachedDur.Seconds()))
 	if duration == "" {
@@ -697,7 +698,7 @@ func (m Model) renderTitle() string {
 
 func (m Model) renderTrackInfo() string {
 	track, _ := m.currentPlaybackTrack()
-	name := trackInfoName(track, m.streamTitle)
+	name := trackInfoName(track, m.effectiveStreamTitle())
 	// The "♫ " prefix takes two cells; the rest of the row is the marquee's,
 	// so a name only scrolls once it genuinely cannot fit.
 	suffix := ""

@@ -1039,7 +1039,7 @@ func TestSetupValidateMatchesDocs(t *testing.T) {
 	want := map[string]bool{
 		"navidrome": true, "lyrion": true, "bandcamp": true, "plex": true, "jellyfin": true,
 		"emby": true, "audiobookshelf": true, "netease": true, "yandex": true,
-		"spotify": false, "qobuz": false, "tidal": false, "soundcloud": false,
+		"spotify": false, "qobuz": false, "tidal": false, "ibroadcast": false, "soundcloud": false,
 		"mixcloud": false, "ytmusic": false, "telegram": false,
 	}
 	specs := providers()

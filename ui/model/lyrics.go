@@ -54,8 +54,8 @@ func (m *Model) lyricsArtistTitle() (artist, title string) {
 		return "", ""
 	}
 	// For streams, prefer the live ICY stream title which updates per-song.
-	if m.streamTitle != "" && track.Stream {
-		if a, t, ok := splitStreamTitle(m.streamTitle); ok {
+	if streamTitle := m.effectiveStreamTitle(); streamTitle != "" && track.Stream {
+		if a, t, ok := splitStreamTitle(streamTitle); ok {
 			return a, t
 		}
 	}
@@ -119,6 +119,10 @@ func (m *Model) retryLyrics() tea.Cmd {
 	artist, title := m.lyricsArtistTitle()
 	q := lyricsLookupKey(track, artist, title)
 	if q == "" {
+		// Nothing to look up, so drop the lyrics of the previous title.
+		m.lyrics.query = ""
+		m.lyrics.lines = nil
+		m.lyrics.err = nil
 		return nil
 	}
 	m.lyrics.query = q

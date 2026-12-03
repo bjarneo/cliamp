@@ -294,6 +294,7 @@ func TestAllowsTrackPath(t *testing.T) {
 		{"spotify uri", "spotify:track:abc123", true},
 		{"qobuz uri", "qobuz://track/123", true},
 		{"tidal uri", "tidal://track/456", true},
+		{"ibroadcast uri", "ibroadcast://track/211504300", true},
 		{"lyrion uri", "lyrion://track/77", true},
 		{"yandex uri", "yandex:track:1001", true},
 		{"telegram uri", "telegram://chat/1/msg/2", true},

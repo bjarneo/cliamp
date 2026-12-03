@@ -83,7 +83,7 @@ func (m Model) metadataFields() []metadataField {
 			add("Type", "Live radio")
 		}
 		if playing, _ := m.currentPlaybackTrack(); m.player != nil && m.player.IsPlaying() && track.Path != "" && track.Path == playing.Path {
-			add("Playing", m.streamTitle)
+			add("Playing", m.effectiveStreamTitle())
 		}
 	}
 	return fields
