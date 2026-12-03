@@ -34,6 +34,7 @@ func luaStateProvider(clock engineClock, load func() model.PluginState) luaplugi
 		RepeatMode:    func() string { return load().Repeat },
 		Shuffle:       func() bool { return load().Shuffle },
 		EQBands:       func() [10]float64 { return load().EQBands },
+		StreamTitle:   func() string { return load().StreamTitle },
 		CurrentTrack:  func() luaplugin.Track { return load().Track },
 		PlaylistCount: func() int { return load().Count },
 		CurrentIndex:  func() int { return load().Index },
@@ -96,6 +97,9 @@ func luaControlProvider(send func(tea.Msg)) luaplugin.ControlProvider {
 				Genre: t.Genre, Year: t.Year, DurationSecs: t.Duration, Stream: t.Stream,
 				AlbumArtURL: t.ArtURL,
 			}})
+		},
+		SetStreamTitle: func(title string) {
+			send(model.PluginStreamTitleMsg{Title: title})
 		},
 	}
 }

@@ -990,6 +990,15 @@ func (p *Player) StreamTitle() string {
 	return v
 }
 
+// StreamTitleICY reports whether the active stream has sent inline ICY
+// metadata, as opposed to a title from the metadata resolver, Vorbis
+// comments, or none at all.
+func (p *Player) StreamTitleICY() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.current != nil && p.current.meta != nil && p.current.meta.icy.Load()
+}
+
 // setStreamTitle updates the published stream title directly.
 func (p *Player) setStreamTitle(title string) {
 	p.streamTitle.Store(title)

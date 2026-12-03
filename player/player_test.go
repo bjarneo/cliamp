@@ -594,6 +594,37 @@ func TestSetStreamTitle(t *testing.T) {
 	}
 }
 
+func TestStreamTitleICYFollowsTheActivePipeline(t *testing.T) {
+	p := newTestPlayer()
+	if p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = true with no pipeline")
+	}
+	active := &trackPipeline{meta: &pipelineMeta{}}
+	p.current = active
+	if p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = true before ICY metadata")
+	}
+	active.meta.icy.Store(true)
+	if !p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = false after ICY metadata")
+	}
+
+	// A preloaded pipeline's ICY state applies only once it plays.
+	next := &trackPipeline{meta: &pipelineMeta{}}
+	p.nextPipeline = next
+	if !p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = false while a pipeline without ICY is preloaded")
+	}
+	p.current, p.nextPipeline = next, nil
+	if p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = true after swapping to a pipeline without ICY")
+	}
+	p.current = &trackPipeline{}
+	if p.StreamTitleICY() {
+		t.Error("StreamTitleICY() = true for a pipeline without metadata")
+	}
+}
+
 func TestRegisterStreamerFactory(t *testing.T) {
 	p := newTestPlayer()
 	var noop StreamerFactory // nil factory is fine for this storage-only test

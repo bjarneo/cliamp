@@ -23,6 +23,7 @@ import (
 	"github.com/bjarneo/cliamp/cmd"
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/bandcamp"
+	"github.com/bjarneo/cliamp/external/ibroadcast"
 	"github.com/bjarneo/cliamp/external/qobuz"
 	"github.com/bjarneo/cliamp/external/spotify"
 	"github.com/bjarneo/cliamp/external/tidal"
@@ -92,6 +93,7 @@ func buildApp() *cli.Command {
 			spotifyCommand(),
 			qobuzCommand(),
 			tidalCommand(),
+			ibroadcastCommand(),
 			bandcampCommand(),
 			ytmusicCommand(),
 			ipcSimpleCommand("play", "resume playback"),
@@ -424,7 +426,7 @@ func setupCommand() *cli.Command {
 		Description: "Configure appearance (live theme and visualizer preview), startup provider\n" +
 			"and folders, ffmpeg and yt-dlp readiness, and remote providers: Navidrome,\n" +
 			"Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal,\n" +
-			"YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and\n" +
+			"iBroadcast, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and\n" +
 			"Telegram. Validates supported connections and writes ~/.config/cliamp/config.toml.\n" +
 			"Pass an optional target (such as navidrome, spotify, appearance, startup,\n" +
 			"or tools) to open that screen directly.\n",
@@ -441,6 +443,10 @@ func spotifyCommand() *cli.Command {
 
 func qobuzCommand() *cli.Command {
 	return providerCredsCommand("qobuz", "Qobuz", qobuz.CredsPath, qobuz.DeleteCreds)
+}
+
+func ibroadcastCommand() *cli.Command {
+	return providerCredsCommand("ibroadcast", "iBroadcast", ibroadcast.CredsPath, ibroadcast.DeleteCreds)
 }
 
 func tidalCommand() *cli.Command {

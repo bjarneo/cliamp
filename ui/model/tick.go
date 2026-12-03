@@ -546,19 +546,32 @@ func (m *Model) tickStreamHealth(now time.Time) {
 	}
 }
 
-// tickStreamTitle polls the ICY stream title for live radio display. When
-// the song changes while the lyrics overlay is open, it returns the command
-// that fetches the new lyrics.
+// tickStreamTitle polls the stream title for live radio display and drops a
+// plugin override once inline ICY metadata arrives. When the shown song
+// changes while the lyrics overlay is open, it returns the command that
+// fetches the new lyrics.
 func (m *Model) tickStreamTitle() tea.Cmd {
-	title := m.player.StreamTitle()
-	if title == "" || title == m.streamTitle {
+	// While a new track buffers, the engine still plays the previous one, so
+	// its title must not land on the new track.
+	if m.buffering {
 		return nil
 	}
-	m.streamTitle = title
-	m.resetTitleScroll()
-	m.applyHeightMode()
-	m.adjustScroll()
-	if !m.lyrics.visible || m.lyrics.loading {
+	before := m.effectiveStreamTitle()
+	if title := m.player.StreamTitle(); title != "" {
+		m.streamTitle = title
+	}
+	// Inline ICY metadata replaces a plugin override. A resolver title does not.
+	if m.player.StreamTitleICY() {
+		m.pluginStreamTitle = ""
+	}
+	title := m.effectiveStreamTitle()
+	if title == before {
+		return nil
+	}
+	m.refreshStreamTitleUI()
+	// A lookup still loading is for the old title. The new lookup below takes
+	// a new query and request generation, so the old result is dropped.
+	if !m.lyrics.visible {
 		return nil
 	}
 	artist, song, ok := splitStreamTitle(title)

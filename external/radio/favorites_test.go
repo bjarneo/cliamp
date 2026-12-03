@@ -55,7 +55,7 @@ func TestFavoritesRoundTrip(t *testing.T) {
 	f := &Favorites{byURL: make(map[string]struct{}), path: path}
 
 	stations := []CatalogStation{
-		{Name: "Jazz FM", URL: "https://jazz.example.com/stream", Country: "UK", State: "Région \"North\"", Bitrate: 320, Codec: "mp3", Homepage: "https://jazz.example.com"},
+		{StationUUID: "uuid-jazz", Name: "Jazz FM", URL: "https://jazz.example.com/stream", Country: "UK", CountryCode: "GB", State: "Région \"North\"", Bitrate: 320, Codec: "mp3", Homepage: "https://jazz.example.com"},
 		{Name: "Rock Radio", URL: "https://rock.example.com/stream", Country: "US", Bitrate: 192, Tags: "rock,metal"},
 	}
 	for _, s := range stations {
@@ -389,5 +389,41 @@ func TestToggleFavoriteReleasesProviderLockDuringWrite(t *testing.T) {
 				t.Errorf("Contains = %v, want %v", got, tc.wantAdded)
 			}
 		})
+	}
+}
+
+func TestFavoritesUpdateMovesAStationToItsNewURL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), favoritesFile)
+	f := &Favorites{byURL: make(map[string]struct{}), path: path}
+	old := CatalogStation{Name: "Power FM", URL: "https://old.example/live", Homepage: "https://power.example/"}
+	if added, err := f.Toggle(old); err != nil || !added {
+		t.Fatalf("Toggle = %v, %v", added, err)
+	}
+
+	next := old
+	next.StationUUID = "uuid-1"
+	next.URL = "https://new.example/live"
+	next.Codec = "AAC"
+
+	updated, err := f.Update(old.URL, next)
+	if err != nil || !updated {
+		t.Fatalf("Update = %v, %v", updated, err)
+	}
+	if f.Contains(old.URL) || !f.Contains(next.URL) {
+		t.Fatal("Update did not replace the saved URL")
+	}
+	if got := f.Stations(); len(got) != 1 || got[0] != next {
+		t.Fatalf("Stations = %+v, want %+v", got, next)
+	}
+	loaded, err := loadFavoriteStations(path)
+	if err != nil || len(loaded) != 1 || loaded[0] != next {
+		t.Fatalf("disk = %+v, %v", loaded, err)
+	}
+
+	if updated, err := f.Update(next.URL, next); err != nil || updated {
+		t.Fatalf("second Update = %v, %v; want false, nil", updated, err)
+	}
+	if updated, err := f.Update("https://missing.example/live", next); err != nil || updated {
+		t.Fatalf("missing Update = %v, %v; want false, nil", updated, err)
 	}
 }

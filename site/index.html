@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>cliamp — terminal music player</title>
-<meta name="description" content="A full music player that lives in your terminal. Play local files, podcasts, Spotify, Qobuz, Tidal, Bandcamp, YouTube Music, Telegram, Plex, Jellyfin, Emby, Navidrome, Lyrion, Audiobookshelf, SoundCloud, Mixcloud, NetEase, Yandex Music, and about 58,000 radio stations, with a 10-band equalizer, visualizers, synced lyrics, and Lua plugins.">
+<meta name="description" content="A full music player that lives in your terminal. Play local files, podcasts, Spotify, Qobuz, Tidal, iBroadcast, Bandcamp, YouTube Music, Telegram, Plex, Jellyfin, Emby, Navidrome, Lyrion, Audiobookshelf, SoundCloud, Mixcloud, NetEase, Yandex Music, and about 58,000 radio stations, with a 10-band equalizer, visualizers, synced lyrics, and Lua plugins.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg" id="favicon">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0b0c0d">
@@ -331,7 +331,7 @@ footer a{color:var(--fg-2)}
       <div class="eyebrow">~/audio/cliamp</div>
       <h1>cliamp</h1>
       <p class="tagline">A full <em>music player</em> that lives in your terminal. No browser tab required.</p>
-      <p class="lede">Playlists, a 10-band equalizer, 34 visualizers, synced lyrics, podcasts, remote control, and Lua plugins. Stream from <b>Spotify, Qobuz, Tidal, Bandcamp, YouTube Music, SoundCloud, Mixcloud, NetEase Cloud Music, Yandex Music, Telegram, Plex, Jellyfin, Emby, Navidrome, Lyrion, Audiobookshelf</b> — plus podcast feeds and about 58,000 internet radio stations.</p>
+      <p class="lede">Playlists, a 10-band equalizer, 34 visualizers, synced lyrics, podcasts, remote control, and Lua plugins. Stream from <b>Spotify, Qobuz, Tidal, iBroadcast, Bandcamp, YouTube Music, SoundCloud, Mixcloud, NetEase Cloud Music, Yandex Music, Telegram, Plex, Jellyfin, Emby, Navidrome, Lyrion, Audiobookshelf</b> — plus podcast feeds and about 58,000 internet radio stations.</p>
       <div class="btns">
         <a href="#install" class="btn go">$ install</a>
         <a href="https://github.com/bjarneo/cliamp" class="btn">view source</a>
@@ -578,6 +578,14 @@ p:<span class="k">on</span>(<span class="s">"track.change"</span>, <span class="
           <div class="d">Open a picker modal with your own options and callbacks, and resolve the current cover as a ready-to-use URL.</div>
         </div>
         <div class="api-i">
+          <div class="sig">cliamp.player.stream_title()</div>
+          <div class="d">The raw stream title from live radio (e.g. "Artist - Song"), without a plugin override. Empty when no metadata arrives.</div>
+        </div>
+        <div class="api-i">
+          <div class="sig">cliamp.player.set_stream_title(title)</div>
+          <div class="d">Overrides the stream title on a live stream without inline ICY metadata. Pass <code>""</code> to clear it. Requires the <code>control</code> permission. Cleared on stop, on track change and when ICY metadata arrives.</div>
+        </div>
+        <div class="api-i">
           <div class="sig">type = "visualizer" → p:render(bands, frame, rows, cols)</div>
           <div class="d">Draw your own visualizer from the smoothed spectrum bands of the sound that plays now. Optional <code>p:init</code> and <code>p:destroy</code> run when the mode is selected and left. <a href="https://github.com/bjarneo/cliamp/blob/main/docs/plugins.md">Plugin API reference ↗</a></div>
         </div>
@@ -648,6 +656,7 @@ var SOURCES=[
   {name:"Spotify",kind:"streaming",note:"Premium · OAuth"},
   {name:"Qobuz",kind:"streaming",note:"lossless FLAC · OAuth"},
   {name:"Tidal",kind:"streaming",note:"lossless FLAC · device code"},
+  {name:"iBroadcast",kind:"streaming",note:"your uploaded library · device code"},
   {name:"YouTube",kind:"streaming",note:"search & play · yt-dlp"},
   {name:"YouTube Music",kind:"streaming",note:"playlists & likes · cookies or OAuth"},
   {name:"SoundCloud",kind:"streaming",note:"search & genres · yt-dlp"},

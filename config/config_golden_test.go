@@ -81,6 +81,11 @@ client_id = "tidal-id"
 client_secret = "tidal-secret"
 quality = "hires"
 
+[ibroadcast]
+client_id = "ib-id"
+client_secret = "ib#secret"
+bitrate = "orig"
+
 [youtube]
 cookies_from = " firefox "
 client_id = "yt-id"
@@ -239,6 +244,7 @@ func TestLoadGolden(t *testing.T) {
 	sectionsWant.Spotify = SpotifyConfig{Enabled: true, ClientID: "spotify-client", Bitrate: 160}
 	sectionsWant.Qobuz = QobuzConfig{Enabled: true, Quality: 27}
 	sectionsWant.Tidal = TidalConfig{Enabled: true, ClientID: "tidal-id", ClientSecret: "tidal-secret", Quality: "hires"}
+	sectionsWant.IBroadcast = IBroadcastConfig{ClientID: "ib-id", ClientSecret: "ib#secret", Bitrate: "orig"}
 	sectionsWant.YouTubeMusic = YouTubeMusicConfig{
 		Enabled:        true,
 		ClientID:       "yt-id",
@@ -345,6 +351,7 @@ func TestLoadGolden(t *testing.T) {
 	allWant.Spotify = SpotifyConfig{Enabled: true, ClientID: "your-spotify-app-client-id", Bitrate: 320}
 	allWant.Qobuz = QobuzConfig{Enabled: true, Quality: 6}
 	allWant.Tidal = TidalConfig{Enabled: true, Quality: "lossless"}
+	allWant.IBroadcast = IBroadcastConfig{ClientID: "your-ibroadcast-app-client-id", Bitrate: "128"}
 	allWant.Navidrome = NavidromeConfig{
 		URL:        "https://music.example.com",
 		User:       "alice",

@@ -189,7 +189,7 @@ func (m Model) renderSettingsBuiltin(rows int) string {
 				key.playingPath = m.playingTrack.Path
 			}
 			key.isPlaying = m.isPlaying()
-			key.streamTitle = m.streamTitle
+			key.streamTitle = m.effectiveStreamTitle()
 		}
 		if m.settingsCache.valid && m.settingsCache.key == key {
 			return m.settingsCache.value

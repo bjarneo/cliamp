@@ -818,6 +818,44 @@ func providers() []providerSpec {
 			},
 		},
 		{
+			key:         "ibroadcast",
+			name:        "iBroadcast",
+			section:     "ibroadcast",
+			category:    catStreaming,
+			shortcut:    "I",
+			summaryLine: "Your uploaded iBroadcast library: playlists, tags, artists, albums.",
+			needs: []string{
+				"iBroadcast account",
+				"Your own iBroadcast app: media.ibroadcast.com > Apps > developer",
+				"Pick the Device Code grant type and copy the client_id",
+			},
+			tools: []toolReq{
+				{name: "ffmpeg", required: true, note: "Required for iBroadcast playback"},
+			},
+			docs:     "docs/ibroadcast.md",
+			nextStep: "Start cliamp, press I, press Enter, and approve the device code.",
+			intro: []string{
+				"Create an app at media.ibroadcast.com: open Apps, then developer.",
+				"Choose the Device Code grant type and copy its client_id here.",
+			},
+			fields: []fieldSpec{
+				{key: "client_id", label: "Client ID", required: true},
+				{key: "client_secret", label: "Client secret (optional)", help: "only when your app needs it; leave blank otherwise", secret: true},
+			},
+			owned: []string{"client_id", "client_secret"},
+			body: func(v map[string]string) []config.KeyValue {
+				kv := []config.KeyValue{quotedKV("client_id", strings.TrimSpace(v["client_id"]))}
+				if s := strings.TrimSpace(v["client_secret"]); s != "" {
+					kv = append(kv, quotedKV("client_secret", s))
+				}
+				return kv
+			},
+			prefill: func() map[string]string {
+				return copyKeys(rawSection("ibroadcast"), "client_id", "client_secret")
+			},
+			configured: func(cfg config.Config) bool { return cfg.IBroadcast.IsSet() },
+		},
+		{
 			key:         "ytmusic",
 			aliases:     []string{"youtube", "yt"},
 			name:        "YouTube & YT Music",

@@ -283,6 +283,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.handleFBTracksResolved(msg)
 		return m, cmd
 
+	case stationRefreshedMsg:
+		cmd := m.handleStationRefreshed(msg)
+		return m, cmd
+
 	case streamPlayedMsg:
 		cmd := m.handleStreamPlayed(msg)
 		return m, cmd
@@ -432,6 +436,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case PluginQueueMsg:
 		cmd := m.handlePluginQueue(msg)
+		return m, cmd
+
+	case PluginStreamTitleMsg:
+		cmd := m.handlePluginStreamTitle(msg)
 		return m, cmd
 
 	case pluginQueueAddedMsg:

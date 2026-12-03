@@ -148,3 +148,84 @@ func TestStationsInvalidJSON(t *testing.T) {
 		t.Error("Stations should error on invalid JSON")
 	}
 }
+
+func TestStationByUUID(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/json/stations/byuuid/uuid-1" {
+			t.Errorf("path = %q, want byuuid", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"stationuuid":"uuid-1","name":"Power FM","url_resolved":"https://new.example/live","homepage":"https://power.example/"}]`))
+	}))
+	defer srv.Close()
+	installCatalogClient(t, srv.URL)
+
+	got, ok, err := StationByUUID(context.Background(), "uuid-1")
+	if err != nil || !ok {
+		t.Fatalf("StationByUUID = %+v, %v, %v", got, ok, err)
+	}
+	if got.StationUUID != "uuid-1" || got.URL != "https://new.example/live" {
+		t.Fatalf("StationByUUID = %+v", got)
+	}
+}
+
+func TestFindStationMatchesHomepageIncludingBrokenEntries(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("hidebroken"); got != "false" {
+			t.Errorf("hidebroken = %q, want false", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{"stationuuid":"uuid-other","name":"Power FM","url_resolved":"https://other.example/live","homepage":"https://other.example/"},
+			{"stationuuid":"uuid-1","name":"Power FM","url_resolved":"https://new.example/live","homepage":"https://power.example/"}
+		]`))
+	}))
+	defer srv.Close()
+	installCatalogClient(t, srv.URL)
+
+	got, ok, err := FindStation(context.Background(), CatalogStation{Name: "Power FM", Homepage: "https://power.example/"})
+	if err != nil || !ok {
+		t.Fatalf("FindStation = %+v, %v, %v", got, ok, err)
+	}
+	if got.StationUUID != "uuid-1" {
+		t.Fatalf("StationUUID = %q, want uuid-1", got.StationUUID)
+	}
+}
+
+func TestFindStationNeedsAUniqueMatch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{"stationuuid":"a","name":"Power FM","url_resolved":"https://a.example/live"},
+			{"stationuuid":"b","name":"Power FM","url_resolved":"https://b.example/live"}
+		]`))
+	}))
+	defer srv.Close()
+	installCatalogClient(t, srv.URL)
+
+	if got, ok, err := FindStation(context.Background(), CatalogStation{Name: "Power FM"}); err != nil || ok {
+		t.Fatalf("FindStation = %+v, %v, %v; want no match", got, ok, err)
+	}
+}
+
+func TestFindStationPrefersAWorkingDuplicate(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{"stationuuid":"old","name":"Power FM","url_resolved":"https://old.example/live","homepage":"https://power.example/","lastcheckok":0},
+			{"stationuuid":"new","name":"Power FM","url_resolved":"https://new.example/live","homepage":"https://power.example/","lastcheckok":1}
+		]`))
+	}))
+	defer srv.Close()
+	installCatalogClient(t, srv.URL)
+
+	got, ok, err := FindStation(context.Background(), CatalogStation{
+		Name: "Power FM", URL: "https://old.example/live", Homepage: "https://power.example/",
+	})
+	if err != nil || !ok {
+		t.Fatalf("FindStation = %+v, %v, %v", got, ok, err)
+	}
+	if got.URL != "https://new.example/live" {
+		t.Fatalf("URL = %q, want the working duplicate", got.URL)
+	}
+}
