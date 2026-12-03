@@ -464,7 +464,7 @@ func TestLuaSelectSpaceConfirmsOption(t *testing.T) {
 	m := Model{
 		luaSelect: &luaSelectState{
 			title:   "Pick",
-			options: []string{"One", "Two"},
+			options: []luaplugin.SelectOption{{Title: "One"}, {Title: "Two"}},
 			cursor:  1,
 			onDone:  func(idx int) { gotIdx = idx },
 		},

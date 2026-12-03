@@ -2143,12 +2143,12 @@ func TestRenderErrorsLogOnceAndSkipStderr(t *testing.T) {
 func TestUISelectSafeAfterCloseAndSequentialOptions(t *testing.T) {
 	m := newTestManager()
 	var (
-		gotOpts  []string
+		gotOpts  []SelectOption
 		onDone   func(int)
 		onCancel func()
 	)
 	m.SetUIProvider(UIProvider{
-		ShowSelect: func(_ string, options []string, _ int, done func(int), cancel func()) {
+		ShowSelect: func(_, _ string, options []SelectOption, _ int, done func(int), cancel func()) {
 			gotOpts = slices.Clone(options)
 			onDone = done
 			onCancel = cancel
@@ -2164,7 +2164,7 @@ func TestUISelectSafeAfterCloseAndSequentialOptions(t *testing.T) {
 		})
 		assert(ok, tostring(err))
 	`)
-	if !slices.Equal(gotOpts, []string{"first", "second", "third"}) {
+	if !slices.Equal(gotOpts, []SelectOption{{Title: "first"}, {Title: "second"}, {Title: "third"}}) {
 		t.Fatalf("options = %v, want [first second third]", gotOpts)
 	}
 
