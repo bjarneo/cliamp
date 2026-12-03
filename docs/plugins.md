@@ -65,13 +65,23 @@ local p = plugin.register({
     description = "Write now-playing to /tmp for status bars",
 })
 
+local status
+
 p:on("track.change", function(track)
     cliamp.fs.write("/tmp/cliamp-now-playing", track.artist .. " - " .. track.title)
 end)
 
+-- playback.state also fires once per second while a track plays,
+-- so write only when the status changes.
 p:on("playback.state", function(ev)
+    if ev.status == status then
+        return
+    end
+    status = ev.status
     if ev.status == "paused" then
         cliamp.fs.write("/tmp/cliamp-now-playing", "paused")
+    elseif ev.status == "playing" then
+        cliamp.fs.write("/tmp/cliamp-now-playing", ev.artist .. " - " .. ev.title)
     end
 end)
 
