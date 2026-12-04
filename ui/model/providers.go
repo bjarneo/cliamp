@@ -331,6 +331,15 @@ func (m Model) activeProviderKey() string {
 	return m.providers[m.provPillIdx].Key
 }
 
+func (m Model) providerKeyFor(prov playlist.Provider) string {
+	for _, e := range m.providers {
+		if e.Provider == prov {
+			return e.Key
+		}
+	}
+	return ""
+}
+
 func (m Model) isCurrentNavRequest(gen uint64) bool {
 	return m.navBrowser.visible && gen == m.requests.nav
 }
