@@ -104,9 +104,9 @@ func (m *Model) SetVisVolumeLinked(linked bool) {
 	m.visVolumeLinked = linked
 }
 
-// SetVisRows sets the visualizer height in rows for the full layout tier.
-// Zero keeps the built-in default. The layout caps it at what the terminal
-// can spare.
+// SetVisRows sets the visualizer height in rows. Zero keeps the built-in
+// default. The frame is base_height rows plus this height, and a frame cut
+// short by the terminal shrinks the visualizer.
 func (m *Model) SetVisRows(rows int) {
 	m.visRows = rows
 	m.recomputeLayout()
@@ -116,6 +116,13 @@ func (m *Model) SetVisRows(rows int) {
 // above and below. The layout clamps it to the terminal size.
 func (m *Model) SetPadding(h, v int) {
 	m.paddingH, m.paddingV, m.paddingSet = h, v, true
+	m.recomputeLayout()
+}
+
+// SetFrameBase sets the default frame width and height before Ctrl+X
+// expansion. Zero width or height keeps the built-in default of 150 or 24.
+func (m *Model) SetFrameBase(width, height int) {
+	m.frameBaseWidth, m.frameBaseHeight = width, height
 	m.recomputeLayout()
 }
 

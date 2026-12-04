@@ -112,38 +112,36 @@ func (f focusArea) label() string {
 	}
 }
 
-// mainFocusAreas returns only controls rendered in the current density tier.
+// mainFocusAreas returns the settings the playback view renders, in reading
+// order: the rows the settings pane keeps in the two-column layout, or every
+// stacked setting.
 // Secondary screens own their input independently, so this applies to the
 // main playback screen and the provider playlist pane.
 func (m Model) mainFocusAreas() []focusArea {
 	areas := []focusArea{focusPlaylist}
-	if m.simplified || m.layout.tier == layoutMinimal || m.layout.tier == layoutTooSmall {
+	if m.simplified || m.layout.tooSmall() || !m.layout.twoColumn && m.layout.height < stackedSettingsMinHeight {
 		return areas
 	}
 	if m.layout.twoColumn {
-		rows := m.effectivePlaylistVisible()
-		return append(areas, m.settingsPaneFocusAreas(rows-m.metadataPaneRows(rows))...)
+		rows := m.layout.listRows()
+		gap, metaRows := m.metadataPaneBudget(rows)
+		for _, row := range m.settingsPaneRows(rows - gap - metaRows) {
+			areas = append(areas, row.focus...)
+		}
+		return areas
 	}
 	if len(m.providers) > 1 {
 		areas = append(areas, focusProvPill)
 	}
-	areas = append(areas, focusVolume)
-	// The closed pane keeps source/volume and the playlist mode badges, but
-	// draws no EQ or speed readout. Both stay reachable by their global keys.
-	if !m.layout.closedSettings {
-		areas = append(areas, focusEQ)
-	}
+	var modes []focusArea
 	if m.playlist != nil {
-		for _, area := range []focusArea{focusShuffle, focusRepeat} {
-			if m.playbackHeaderBadgeFits(area) {
-				areas = append(areas, area)
-			}
-		}
+		modes = []focusArea{focusShuffle, focusRepeat}
 	}
-	if !m.layout.closedSettings {
-		areas = append(areas, focusSpeed)
+	if m.layout.settingsOneRow() {
+		areas = append(append(append(areas, focusEQ), modes...), focusSpeed)
+		return append(areas, focusVolume)
 	}
-	return areas
+	return append(append(areas, focusVolume, focusSpeed, focusEQ), modes...)
 }
 
 func (m Model) mainFocusAllowed(focus focusArea) bool {
@@ -358,8 +356,6 @@ type Model struct {
 	width           int
 	height          int
 	layout          frameLayout
-	layoutKey       layoutInputs
-	layoutValid     bool
 	clockFresh      bool
 	textInput       textEditor
 	layoutText      string // what the layout typed for the key physicalKey rewrote, while it is handled
@@ -431,10 +427,12 @@ type Model struct {
 	spinnerTicking bool // a spinnerTickMsg is pending
 
 	visVolumeLinked bool // when true, visualizer samples are scaled by volume gain
-	visRows         int  // configured visualizer height at the full tier; 0 uses ui.DefaultVisRows
+	visRows         int  // configured visualizer height in rows; 0 uses ui.DefaultVisRows
+	frameBaseWidth  int  // default frame width before Ctrl+X; zero uses 150
+	frameBaseHeight int  // default frame height before vis_rows, before Ctrl+X; zero uses 24
 	paddingH        int  // configured frame padding left and right; used when paddingSet
 	paddingV        int  // configured frame padding above and below; used when paddingSet
-	paddingSet      bool // false uses defaultPaddingH and defaultPaddingV
+	paddingSet      bool // false uses zero padding
 
 	// Async stream buffering (true while HTTP connect is in progress)
 	buffering   bool

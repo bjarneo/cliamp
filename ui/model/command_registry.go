@@ -473,7 +473,7 @@ var commandRegistry = []commandSpec{
 		KeyLabel: "Ctrl+b",
 		Label:    "Toggle the settings pane",
 		Enabled: func(m *Model) bool {
-			return !m.simplified && m.layout.tier == layoutFull
+			return !m.simplified && m.layout.panelWidth >= twoColumnMinWidth
 		},
 		Keymap: true,
 	},

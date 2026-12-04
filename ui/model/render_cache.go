@@ -30,7 +30,8 @@ type helpCacheKey struct {
 	showMetadata   bool
 	playing        bool
 	paused         bool
-	layoutTier     layoutTier
+	layoutSmall    bool
+	layoutTwoCol   bool
 }
 
 type helpRenderCache struct {
@@ -237,6 +238,7 @@ func (m Model) helpCacheKey(mode commandMode, width int) helpCacheKey {
 		showMetadata:   m.showMetadata,
 		playing:        m.isPlaying(),
 		paused:         m.isPaused(),
-		layoutTier:     m.layout.tier,
+		layoutSmall:    m.layout.small,
+		layoutTwoCol:   m.layout.twoColumn,
 	}
 }
