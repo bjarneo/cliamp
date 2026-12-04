@@ -229,10 +229,6 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.plMgrResetFilter()
 			return nil
 		}
-		if m.localManagerInline() {
-			m.closePlManagerListInline()
-			return nil
-		}
 		m.plManager.visible = false
 	}
 	return nil
@@ -340,9 +336,9 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.plManager.cursor = 0
 		}
 		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "[":
+	case "shift+up", "[":
 		m.plMgrMoveTrack(-1)
-	case "]":
+	case "shift+down", "]":
 		m.plMgrMoveTrack(1)
 	case "ctrl+x":
 		m.toggleExpandedView()
