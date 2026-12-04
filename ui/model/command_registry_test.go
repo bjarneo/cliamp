@@ -409,18 +409,7 @@ func TestContextHelpAdvertisesProviderBrowsing(t *testing.T) {
 }
 
 func helpBarSlotBacked(mode commandMode, key string) bool {
-	if registryLists(mode, key) {
-		return true
-	}
-	for name, handlerMode := range focusKeyHandlers {
-		if handlerMode != mode {
-			continue
-		}
-		if slices.Contains(unlistedKeys[name], key) {
-			return true
-		}
-	}
-	return false
+	return registryLists(mode, key)
 }
 
 func TestHelpBarKeyOrderListsEveryKeyedRow(t *testing.T) {

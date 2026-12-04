@@ -750,6 +750,13 @@ var commandRegistry = []commandSpec{
 	},
 	{
 		Mode:     commandModeProviderPill,
+		Keys:     []string{"left", "right", "h", "l"},
+		KeyLabel: "←→",
+		Label:    "Provider",
+		Keymap:   true,
+	},
+	{
+		Mode:     commandModeProviderPill,
 		Keys:     []string{"enter"},
 		KeyLabel: "Enter",
 		Label:    "Open",

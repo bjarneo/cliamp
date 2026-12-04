@@ -384,7 +384,7 @@ var unlistedKeys = map[string][]string{
 	"handlePlMgrTracksKey":                {"ctrl+h", "backspace", "h", "left", "x"},
 	"handlePlaylistManagerKey":            {"S", "N", "P", "J", "E", "B", "Y", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "R", "O"},
 	"handlePlaylistPickerKey":             {"backspace"},
-	"handleProvPillKey":                   {"left", "h", "right", "l", "space"},
+	"handleProvPillKey":                   {"space"},
 	"handleProvSearchKey":                 {"ctrl+n", "ctrl+p"},
 	"handleProviderPaneKey":               {"y", "Y", "n", "space", "o", "ctrl+j", "ctrl+f", "S", "P", "J", "E", "B", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "R", "O"},
 	"handleQueueKey":                      {"A", "x"},
