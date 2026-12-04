@@ -704,6 +704,41 @@ func TestFbConfirmMixedSelectionSplitsDirsAndFiles(t *testing.T) {
 	}
 }
 
+func TestFbAppendWhileStoppedPlaysAddedTrack(t *testing.T) {
+	eng := &playbackFakeEngine{playing: false}
+	pl := playlist.New()
+	pl.Add(playlist.Track{Path: "/old.flac", Title: "Old"})
+	pl.SetIndex(0)
+	m := Model{player: eng, playlist: pl, plCursor: 0}
+
+	cmd := m.handleFBTracksResolved(fbTracksResolvedMsg{
+		replace: false,
+		tracks:  []playlist.Track{{Path: "/new.flac", Title: "New"}},
+	})
+	if cmd != nil {
+		switch msg := cmd().(type) {
+		case tea.BatchMsg:
+			for _, c := range msg {
+				if c != nil {
+					_ = c()
+				}
+			}
+		default:
+			_ = msg
+		}
+	}
+
+	if got := m.playlist.Index(); got != 1 {
+		t.Fatalf("playlist index = %d, want 1", got)
+	}
+	if m.plCursor != 1 {
+		t.Fatalf("plCursor = %d, want 1", m.plCursor)
+	}
+	if len(eng.playCalls) != 1 || eng.playCalls[0] != "/new.flac" {
+		t.Fatalf("playCalls = %v, want [/new.flac]", eng.playCalls)
+	}
+}
+
 // p opens the saved-playlist manager from any provider pane, following the
 // local provider rather than the active provider key or display name.
 func TestProviderPanePUsesLocalProviderKey(t *testing.T) {

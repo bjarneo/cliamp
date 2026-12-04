@@ -155,10 +155,11 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 		m.openPlaylistPicker(msg.tracks, fmt.Sprintf("%d tracks selected", len(msg.tracks)))
 		return nil
 	}
+	var startIdx int
 	if msg.replace {
 		m.replaceQueue(msg.tracks)
 	} else {
-		m.appendTracks(msg.tracks...)
+		startIdx = m.appendTracks(msg.tracks...)
 		m.focus = focusPlaylist
 		m.applyHeightMode()
 		m.adjustScroll()
@@ -171,6 +172,9 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 	if !m.player.IsPlaying() && m.playlist.Len() > 0 {
 		if msg.replace {
 			m.playlist.SetIndex(0)
+		} else {
+			m.playlist.SetIndex(startIdx)
+			m.plCursor = startIdx
 		}
 		return m.playCurrentTrack()
 	}
