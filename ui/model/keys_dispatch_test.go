@@ -22,7 +22,7 @@ func shortcutTestModel() Model {
 	m.provider = other
 	m.providers = []provider.Entry{{Key: "other", Name: "Other", Provider: other}}
 	for _, key := range []string{"navidrome", "spotify", "plex", "jellyfin", "emby", "audiobookshelf",
-		"yt", "soundcloud", "mixcloud", "netease", "qobuz", "tidal", "ibroadcast", "bandcamp", "local", "radio", "podcast"} {
+		"yt", "soundcloud", "mixcloud", "netease", "qobuz", "tidal", "bandcamp", "local", "radio", "podcast"} {
 		m.providers = append(m.providers, provider.Entry{Key: key, Name: key, Provider: commandsTestProvider{name: key}})
 	}
 	return m
@@ -41,7 +41,7 @@ func TestProviderShortcutsSwitchFromEveryFocus(t *testing.T) {
 	shortcuts := map[string]string{
 		"S": "spotify", "P": "plex", "J": "jellyfin", "E": "emby", "B": "audiobookshelf",
 		"Y": "yt", "C": "soundcloud", "X": "mixcloud", "M": "netease", "Q": "qobuz",
-		"T": "tidal", "I": "ibroadcast", "K": "bandcamp", "L": "local", "R": "radio", "O": "podcast",
+		"T": "tidal", "K": "bandcamp", "L": "local", "R": "radio", "O": "podcast",
 	}
 	for _, f := range focuses {
 		for key, want := range shortcuts {
@@ -480,6 +480,7 @@ func TestHandleGlobalKey(t *testing.T) {
 		{name: "ctrl+c quits", key: tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}, wantOK: true, wantQuit: true},
 		{name: "ctrl+z undoes", key: tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}, wantOK: true, wantUndo: true},
 		{name: "ctrl+k opens the keymap", key: tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}, wantOK: true, wantKeymap: true},
+		{name: "? opens the keymap", key: tea.KeyPressMsg{Text: "?"}, wantOK: true, wantKeymap: true},
 		{name: "ctrl+k over the keymap goes on", key: tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}, keymap: true, wantKeymap: true},
 		{name: "q goes on", key: tea.KeyPressMsg{Text: "q"}},
 		{name: "q quits when too small", key: tea.KeyPressMsg{Text: "q"}, tooSmall: true, wantOK: true, wantQuit: true},

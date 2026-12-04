@@ -306,6 +306,17 @@ func (m *Model) handleGlobalKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 			m.openKeymap()
 			return nil, true
 		}
+	case "?":
+		if !m.keymap.visible {
+			if _, ok := m.topOverlay(); ok {
+				return nil, false
+			}
+			if m.fullVis {
+				m.exitFullVisualizer()
+			}
+			m.openKeymap()
+			return nil, true
+		}
 	}
 	return nil, false
 }
@@ -692,14 +703,14 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 
 	case "e":
-		if m.simplified || m.layout.tier == layoutMinimal {
+		if m.simplified {
 			break
 		}
 		m.cycleEQPreset()
 		m.scheduleEQSave()
 
 	case "alt+e":
-		if m.simplified || m.layout.tier == layoutMinimal {
+		if m.simplified {
 			break
 		}
 		m.previousEQPreset()
@@ -841,9 +852,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	case "[":
 		m.changeSpeed(-0.25)
-
-	case "?":
-		m.openKeymap()
 
 	default:
 		if m.luaMgr != nil {
