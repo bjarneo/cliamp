@@ -452,7 +452,7 @@ func indexDirRecursive(root string) ([]fbEntry, error) {
 			return nil
 		}
 		isDir := d.IsDir()
-		display := rel
+		display := filepath.ToSlash(rel)
 		if isDir {
 			display += "/"
 		}
