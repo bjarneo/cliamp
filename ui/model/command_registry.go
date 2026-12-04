@@ -700,13 +700,6 @@ var commandRegistry = []commandSpec{
 	},
 	{
 		Mode:     commandModeMain,
-		Keys:     []string{"I"},
-		KeyLabel: "I",
-		Label:    "Open Cliamp Radios provider",
-		Keymap:   true,
-	},
-	{
-		Mode:     commandModeMain,
 		Keys:     []string{"R"},
 		KeyLabel: "R",
 		Label:    "Open radio provider",

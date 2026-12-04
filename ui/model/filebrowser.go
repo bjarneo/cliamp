@@ -472,6 +472,9 @@ func (m *Model) fbConfirm(replace bool) tea.Cmd {
 	if m.fileBrowser.targetPlaylist != "" {
 		m.fileBrowser.resumeLocal = false
 	}
+	if len(paths) == 0 {
+		return nil
+	}
 
 	target := m.fileBrowser.targetPlaylist
 	if target != "" && plMgrVirtualPlaylistName(target) == "" {

@@ -160,10 +160,11 @@ func (m *Model) replaceProviderLists(lists []playlist.PlaylistInfo) {
 	if m.provPane.cursor >= 0 && m.provPane.cursor < len(m.provPane.lists) {
 		selectedID = m.provPane.lists[m.provPane.cursor].ID
 	}
-	m.provPane.lists = providerListsWithBrowse(m.provider, lists)
+	lists = providerListsWithBrowse(m.provider, lists)
 	if m.showingLocalProvider() {
-		m.provPane.lists = localProviderLists()
+		lists = localProviderLists()
 	}
+	m.provPane.setLists(lists)
 	m.provPane.cursor = max(0, min(m.provPane.cursor, len(m.provPane.lists)-1))
 	if selectedID != "" {
 		for i, item := range m.provPane.lists {
@@ -473,8 +474,6 @@ func providerKeyForShortcut(key string) string {
 		return "local"
 	case "R":
 		return "radio"
-	case "I":
-		return "cliamp"
 	case "O":
 		return "podcast"
 	}

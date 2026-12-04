@@ -168,7 +168,7 @@ func TestBackToProviderContextHelpLabel(t *testing.T) {
 	m := keybindingTestModel()
 	m.provider = spotify
 	labelFor := func() string {
-		return registryContextLabel(t, commandModeMain, "esc", "Back to provider", m)
+		return registryContextLabel(t, commandModeMain, "esc", "Back to provider", &m)
 	}
 	if got := labelFor(); got != "Back to Spotify" {
 		t.Fatalf("provider = %q, want Back to Spotify", got)

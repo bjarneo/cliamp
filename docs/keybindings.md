@@ -56,7 +56,8 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `/` | Filter the playlist (navigate results with `↑` `↓` / `Ctrl+N` `Ctrl+P`; `Ctrl+U` clears the query; `Tab` toggles the queue for the selected result) |
 | `Ctrl+X` | Expand/collapse the frame to the full terminal size (remembered in `expanded`) |
 | `Ctrl+Z` | Undo the last playlist or queue change |
-| `o` | Open file browser |
+| `o` | Local files |
+| `p` | Local playlist manager |
 | `b` `Esc` | Back to provider |
 
 On the playback screen, the first `Tab` from the playlist focuses Source
@@ -162,6 +163,7 @@ and `Esc` clears it.
 | `M` | Open NetEase provider |
 | `Q` | Open Qobuz provider |
 | `T` | Open Tidal provider |
+| `I` | Open iBroadcast provider |
 | `K` | Open Bandcamp provider |
 | `U` | Open Telegram provider |
 | `B` | Open Audiobookshelf provider |
