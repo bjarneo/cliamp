@@ -39,7 +39,6 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		playlistCache:    &rc.playlist,
 		settingsCache:    &rc.settings,
 		titleCache:       &rc.title,
-		bodyCache:        &rc.body,
 		visTick:          &visTickScratch{},
 		player:           p,
 		playlist:         pl,

@@ -256,13 +256,6 @@ func (s topLevelScreen) label() string {
 	}
 }
 
-// maxPlVisible caps the playlist at a readable height even on tall terminals.
-// maxPlExpandVisible is the higher cap used by content-first list screens.
-const (
-	maxPlVisible       = 12
-	maxPlExpandVisible = 24
-)
-
 type plMgrScreenType int
 
 const (
@@ -316,7 +309,6 @@ type Model struct {
 	playlistCache      *playlistRenderCache
 	settingsCache      *settingsRenderCache
 	titleCache         *titleRenderCache
-	bodyCache          *bodyRenderCache
 	visTick            *visTickScratch
 	downloadsDirectory string
 	// audioDevice names the output device that the last device switch or
