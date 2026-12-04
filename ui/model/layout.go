@@ -61,6 +61,7 @@ const (
 	// settings.
 	stackedSettingsMinHeight = 14
 	settingsColumnWidth      = 30
+	playlistMinWidth         = 40
 	// columnGutter is the blank channel between the two columns. Its width is
 	// the declared one, not len(): a non-ASCII gutter would make those differ.
 	columnGutterWidth = 5
