@@ -76,7 +76,6 @@ var providerEmptyStateHint = map[string]string{
 	"netease cloud music": "Run `cliamp setup` and configure NetEase browser cookies.",
 	"qobuz":               "Press Ctrl+R to retry, or run `cliamp qobuz reset`.",
 	"tidal":               "Press Ctrl+R to retry, or run `cliamp tidal reset`.",
-	"ibroadcast":          "Press Ctrl+R to retry, or run `cliamp ibroadcast reset`.",
 	"mixcloud":            "Set [mixcloud] username in config.toml for account views.",
 	"lyrion":              "Only saved server playlists show here. Press N to browse.",
 	"yandex music":        "Verify [yandex] token in config.toml.",
@@ -97,7 +96,10 @@ func (m Model) renderProviderEmptyState(budget int) string {
 		if m.provSearch.query != "" {
 			found = fmt.Sprintf("  No results for %q.", m.provSearch.query)
 		}
-		lines := []string{dimStyle.Render(found), "", m.pressKeyHint(commandModeProvider, "esc", "to clear the search.")}
+		lines := []string{dimStyle.Render(found), ""}
+		if command, ok := m.findCommand(commandModeProvider, "esc"); ok {
+			lines = append(lines, fitHelpLine(dimStyle.Render("  Press ")+helpKeyStyle.Render(" "+command.KeyLabel+" ")+dimStyle.Render(" to clear the search."), m.layout.panelWidth))
+		}
 		return strings.Join(fitLines(lines, budget), "\n")
 	}
 	lines := []string{
@@ -264,14 +266,10 @@ func (m Model) View() tea.View {
 		content = strings.Join(m.mainSections(body, true, contentFirst), "\n")
 	}
 
-	// Fast path for pure fullscreen visualizer: the visualizer produces exact
-	// frameWidth x height output with zero padding.
-	var rendered string
-	if screen == screenFullVisualizer && m.pureVis && m.layout.paddingH == 0 && m.layout.paddingV == 0 && m.width == m.layout.frameWidth && m.height > 0 && m.isSingleBuiltinVisPane() {
-		rendered = content
-	} else {
-		rendered = m.renderFramed(content)
-	}
+	// Every screen now renders within the main frame, so frame and center
+	// uniformly.
+	rendered := m.centerFrame(m.layout.frameStyle().Render(content))
+	rendered = ui.FitRect(rendered, m.layout.frameWidth, max(1, m.height))
 
 	if box := m.renderLuaSelect(); box != "" {
 		rendered = overlayCentered(rendered, box, m.layout.frameWidth, m.height)
@@ -415,7 +413,7 @@ func (m Model) mainSections(playlist string, includeTransient, contentFirst bool
 		sections = append(sections, playlist)
 	}
 	if !m.layout.twoColumn && m.layout.tier != layoutCompact {
-		// The two-column body needs no spacer above the hint bar: the settings
+		// The two-column body needs no spacer above the help bar: the settings
 		// pane's own blank tail already separates the footer from the columns.
 		// Compact chrome also omits it so the speed row stays on-screen.
 		sections = append(sections, "")
@@ -441,7 +439,7 @@ func (m Model) mainSections(playlist string, includeTransient, contentFirst bool
 
 func (m Model) renderSimplifiedTrackInfo() string {
 	track, _ := m.currentPlaybackTrack()
-	name := trackInfoName(track, m.effectiveStreamTitle())
+	name := trackInfoName(track, m.streamTitle)
 
 	duration := formatTrackTime(int(m.cachedDur.Seconds()))
 	if duration == "" {
@@ -475,23 +473,20 @@ func trackInfoName(track playlist.Track, streamTitle string) string {
 		return terminalText(streamTitle)
 	}
 
-	var name string
+	name := trackViewName(track)
 	if track.Meta(provider.MetaPodcastFeed) != "" {
 		name = track.DisplayName()
 		if track.Restricted {
 			name = strings.TrimSpace(name) + restrictedViewSuffix
 		}
-		name = terminalText(name)
-	} else {
-		name = trackViewName(track)
 	}
 	if name == "" {
 		name = "No track loaded"
 	}
 	if track.Album != "" {
-		name += " · " + terminalText(track.Album)
+		name += " · " + track.Album
 	}
-	return name
+	return terminalText(name)
 }
 
 // scrollTrackName returns the width-cell window of name at the given tick.
@@ -585,7 +580,6 @@ func (m Model) renderCompactSource() string {
 	return m.settingsSource(m.layout.panelWidth)
 }
 
-// renderFramed pads, centers, and clips content in one pass.
 func (m Model) renderFramed(content string) string {
 	frameW := m.layout.frameWidth
 	maxH := max(1, m.height)
@@ -631,7 +625,6 @@ func (m Model) renderFramed(content string) string {
 		}
 	}
 
-	// Non-empty frame padding rows separate the frame from centering blanks above it.
 	vPadRow := " "
 	if leftIndent > 0 && leftIndent <= frameW {
 		vPadRow = repeatSpaces(leftIndent)
@@ -676,12 +669,40 @@ func (m Model) renderFramed(content string) string {
 	return b.String()
 }
 
+// centerFrame centers a pre-rendered frame in the terminal.
+func (m Model) centerFrame(frame string) string {
+	frameW := lipgloss.Width(frame)
+	frameH := lipgloss.Height(frame)
+	padLeft := max(0, (m.width-frameW)/2)
+	padTop := max(0, (m.height-frameH)/2)
+
+	if padLeft == 0 {
+		return strings.Repeat("\n", padTop) + frame
+	}
+	// Indent every line by padLeft spaces.
+	prefix := strings.Repeat(" ", padLeft)
+	lines := strings.Split(frame, "\n")
+	for i, l := range lines {
+		lines[i] = prefix + l
+	}
+	return strings.Repeat("\n", padTop) + strings.Join(lines, "\n")
+}
+
+func (m Model) titleBarContextLabel() string {
+	if screen := m.activeScreen(); screen != screenMain {
+		return screen.label()
+	}
+	if m.focus == focusProvider && m.provider != nil {
+		if name := m.provider.Name(); name != "" {
+			return name
+		}
+	}
+	return m.focus.label()
+}
+
 func (m Model) renderTitle() string {
 	title := titleStyle.Render("C L I A M P")
-	label := m.focus.label()
-	if screen := m.activeScreen(); screen != screenMain {
-		label = screen.label()
-	}
+	label := m.titleBarContextLabel()
 	if label == "" {
 		return title
 	}
@@ -692,7 +713,7 @@ func (m Model) renderTitle() string {
 
 func (m Model) renderTrackInfo() string {
 	track, _ := m.currentPlaybackTrack()
-	name := trackInfoName(track, m.effectiveStreamTitle())
+	name := trackInfoName(track, m.streamTitle)
 	// The "♫ " prefix takes two cells; the rest of the row is the marquee's,
 	// so a name only scrolls once it genuinely cannot fit.
 	suffix := ""
@@ -715,7 +736,7 @@ func (m Model) renderTimeStatus() string {
 	timeStr := fmt.Sprintf("%02d:%02d / %02d:%02d", posMin, posSec, durMin, durSec)
 
 	track, _ := m.currentPlaybackTrack()
-	if track.Stream && !m.playerSeekable() {
+	if track.Stream && !m.player.Seekable() {
 		timeStr = fmt.Sprintf("%02d:%02d / LIVE", posMin, posSec)
 	}
 
@@ -743,14 +764,6 @@ func (m Model) renderTimeStatus() string {
 	gap := max(m.layout.panelWidth-lipgloss.Width(left)-lipgloss.Width(status), 1)
 
 	return left + strings.Repeat(" ", gap) + status
-}
-
-func (m Model) isSingleBuiltinVisPane() bool {
-	if m.panes == nil || m.panes.IsBuiltinOnly(ui.RegionVisualizer) {
-		return true
-	}
-	panes := m.panes.RegionPanes(ui.RegionVisualizer)
-	return len(panes) == 1 && panes[0].Pane == ui.PaneBuiltin && panes[0].Vis == ""
 }
 
 func (m Model) renderSpectrum() string {
@@ -844,7 +857,7 @@ func (m Model) renderSeekBar() string {
 		return seekDimStyle.Render(strings.Repeat(seekEmptyGlyph, m.layout.panelWidth))
 	}
 	// Show a static streaming bar for non-seekable streams with no known duration.
-	if !m.playerSeekable() && m.player.IsPlaying() && m.cachedDur == 0 {
+	if !m.player.Seekable() && m.player.IsPlaying() && m.cachedDur == 0 {
 		label := " STREAMING "
 		pad := m.layout.panelWidth - lipgloss.Width(label)
 		if pad < 0 {
@@ -872,10 +885,9 @@ func (m Model) renderSeekBar() string {
 	}
 
 	var b strings.Builder
-	b.WriteString(seekFillStyle.Render(strings.Repeat(seekFillGlyph, filled) + seekHeadGlyph))
-	if empty := w - filled - 1; empty > 0 {
-		b.WriteString(seekDimStyle.Render(strings.Repeat(seekEmptyGlyph, empty)))
-	}
+	b.WriteString(seekFillStyle.Render(strings.Repeat(seekFillGlyph, filled)))
+	b.WriteString(seekFillStyle.Render(seekHeadGlyph))
+	b.WriteString(seekDimStyle.Render(strings.Repeat(seekEmptyGlyph, w-filled-1)))
 	return b.String()
 }
 
@@ -1029,12 +1041,13 @@ func (m Model) renderPlaylistHeader() string {
 }
 
 const (
-	playbackHeaderLabel        = "── Playlist ── "
-	playbackHeaderFocusedLabel = "▸─ Playlist ── "
+	playbackHeaderLabel        = "── Queue ── "
+	playbackHeaderFocusedLabel = "▸─ Queue ── "
 	playbackHeaderTrailer      = " ──"
-	playbackHeaderBaseWidth    = 15 + 3
 	shuffleBadgeWidth          = len("[Shuffle]")
 )
+
+var playbackHeaderBaseWidth = lipgloss.Width(playbackHeaderLabel) + lipgloss.Width(playbackHeaderTrailer)
 
 // playbackHeaderBadgeFits reports whether area fits in renderPlaybackHeader when
 // focused. It matches renderPlaybackHeader widths with no ANSI styles.
@@ -1048,19 +1061,16 @@ func (m Model) playbackHeaderBadgeFits(area focusArea) bool {
 		if m.playlist.Shuffled() {
 			valueLen = len("On")
 		}
-		// "[Shuffle ▸ " has 11 cells, plus value and "]".
 		return playbackHeaderBaseWidth+12+valueLen <= m.layout.panelWidth
 	case focusRepeat:
-		// Unfocused "[Shuffle]", one space, then "[Repeat ▸ <mode>]".
 		repeatLen := len(m.playlist.Repeat().String())
-		// "[Repeat ▸ " has 10 cells, plus value and "]".
 		return playbackHeaderBaseWidth+shuffleBadgeWidth+1+11+repeatLen <= m.layout.panelWidth
 	default:
 		return false
 	}
 }
 
-// renderPlaybackHeader renders the playback header and its status badges.
+// renderPlaybackHeader is also used to probe playback focus beneath overlays.
 func (m Model) renderPlaybackHeader() string {
 	// Badges in display order. A narrow pane drops whole badges off the tail
 	// rather than letting the separator slice one mid-token.
@@ -1092,7 +1102,7 @@ func (m Model) renderPlaybackHeader() string {
 	}
 
 	if qLen := m.playlist.QueueLen(); qLen > 0 {
-		badges = append(badges, activeToggle.Render(fmt.Sprintf("[Queue: %d]", qLen)))
+		badges = append(badges, activeToggle.Render(fmt.Sprintf("[Next: %d]", qLen)))
 	}
 	// Render from the cached favSet: the render path must not hit disk.
 	if count := len(m.favSet); count > 0 {
@@ -1181,9 +1191,6 @@ func (m Model) renderProviderList() string {
 				scroll := m.provSearch.scroll
 				for j := scroll; j < scroll+visible && j < len(m.provSearch.results); j++ {
 					idx := m.provSearch.results[j]
-					if idx < 0 || idx >= len(m.provPane.lists) {
-						continue
-					}
 					p := m.provPane.lists[idx]
 					prefix, style := m.providerRowStyle(p, j == m.provSearch.cursor)
 					lines = append(lines, style.Render(m.providerRowLabel(prefix, p)))
@@ -1351,9 +1358,9 @@ func (m Model) renderPlaylist() string {
 			lines = append(lines, loadingLine("Loading feed…"))
 		} else {
 			lines = append(lines, dimStyle.Render("  No tracks loaded."), dimStyle.Render("  To add music, press one of these keys:"), "")
-			for _, key := range []string{"esc", "o", "u", "ctrl+f"} {
-				if hint := m.commandHint(commandModeMain, key); hint != "" {
-					lines = append(lines, hint)
+			for _, key := range []string{"esc", "o", "p", "u", "ctrl+f"} {
+				if command, ok := m.findCommand(commandModeMain, key); ok {
+					lines = append(lines, fitHelpLine("  "+helpKey(command.KeyLabel, command.label(&m)), m.layout.panelWidth))
 				}
 			}
 		}
@@ -1403,31 +1410,16 @@ func (m Model) renderPlaylist() string {
 
 	scroll := m.playlistScroll(budget)
 	windowStart := max(0, scroll-1)
-	indices, tracks := m.playlist.OrderWindowShallow(windowStart, budget+1)
+	indices, tracks := m.playlist.OrderWindow(windowStart, budget+1)
 	localScroll := scroll - windowStart
 
 	lines := make([]string, 0, budget)
-	numWidth := 1
-	for n := trackCount; n >= 10; n /= 10 {
-		numWidth++
-	}
+	numWidth := len(fmt.Sprintf("%d", trackCount))
 	cols := markerColumns{
 		queue:    queueLen > 0,
 		favorite: true,
 		played:   hasPlayed,
 	}
-	markersWidth := 3 // cursor, playback state, and trailing space
-	if cols.queue {
-		markersWidth++
-	}
-	if cols.favorite {
-		markersWidth++
-	}
-	if cols.played {
-		markersWidth++
-	}
-	linePrefixWidth := markersWidth + numWidth + 2 // 2 for ". "
-
 	for row := range m.playlistRows(tracks, localScroll, showHeaders) {
 		if row.Index < 0 {
 			if len(lines)+1 >= budget {
@@ -1459,38 +1451,37 @@ func (m Model) renderPlaylist() string {
 				style = playlistUnavailableStyle
 			}
 		}
-
-		var rowBuf strings.Builder
+		cursorMarker := " "
 		if selected {
-			rowBuf.WriteString(dimStyle.Render(">"))
-		} else {
-			rowBuf.WriteByte(' ')
+			cursorMarker = ">"
 		}
 		// An unplayable track is never the playing one, so both share a cell.
+		stateMarker, stateStyle := " ", playlistActiveStyle
 		switch {
 		case t.Unplayable:
-			rowBuf.WriteString(playlistUnavailableStyle.Render("!"))
+			stateMarker, stateStyle = "!", playlistUnavailableStyle
 		case playing:
-			rowBuf.WriteString(playlistActiveStyle.Render("▶"))
-		default:
-			rowBuf.WriteByte(' ')
+			stateMarker = "▶"
 		}
+		markers := cursorMarker + stateMarker
+		styledMarkers := dimStyle.Render(cursorMarker) + stateStyle.Render(stateMarker)
 
-		queuePosition := 0
+		queuePosition := m.playlist.QueuePosition(i)
 		if cols.queue {
-			queuePosition = m.playlist.QueuePosition(i)
+			mark := " "
 			if queuePosition > 0 {
-				rowBuf.WriteString(activeToggle.Render("Q"))
-			} else {
-				rowBuf.WriteByte(' ')
+				mark = "N"
 			}
+			markers += mark
+			styledMarkers += activeToggle.Render(mark)
 		}
 		if cols.favorite {
+			mark := " "
 			if m.playlistTrackFavorited(t) {
-				rowBuf.WriteString(favMarkerStyle.Render(favHeart))
-			} else {
-				rowBuf.WriteByte(' ')
+				mark = favHeart
 			}
+			markers += mark
+			styledMarkers += favMarkerStyle.Render(mark)
 		}
 		if cols.played {
 			mark, markStyle := " ", dimStyle
@@ -1502,62 +1493,59 @@ func (m Model) renderPlaylist() string {
 					mark, markStyle = partialMarker, dimStyle
 				}
 			}
-			if mark != " " {
-				rowBuf.WriteString(markStyle.Render(mark))
-			} else {
-				rowBuf.WriteByte(' ')
-			}
+			markers += mark
+			styledMarkers += markStyle.Render(mark)
 		}
-		rowBuf.WriteByte(' ')
+		markers += " "
+		styledMarkers += " "
 
 		name := trackViewName(t)
 		queueSuffix := ""
 		if queuePosition > 0 && m.layout.panelWidth >= 64 {
-			queueSuffix = fmt.Sprintf(" [Q%d]", queuePosition)
+			queueSuffix = fmt.Sprintf(" [N%d]", queuePosition)
 		}
-		queueSuffixW := len(queueSuffix)
+		queueLen := lipgloss.Width(queueSuffix)
 		duration := formatTrackTime(t.DurationSecs)
-		durationLen := len(duration)
+		durationLen := lipgloss.Width(duration)
 		durationGap := 0
 		if duration != "" {
 			durationGap = durationLen + 1
 		}
 
+		linePrefixWidth := lipgloss.Width(markers) + numWidth + 2 // 2 for ". "
+
 		// State markers always occupy the same cells; low-priority queue position,
 		// album, and unavailable labels appear only when the terminal has room.
-		name = truncate(name, m.layout.panelWidth-linePrefixWidth-queueSuffixW-durationGap)
+		name = truncate(name, m.layout.panelWidth-linePrefixWidth-queueLen-durationGap)
 		// Truncate the album to fit whatever space remains after the track name.
 		albumSuffix := ""
 		nameLen := lipgloss.Width(name)
 		if t.Unplayable && m.layout.panelWidth >= 68 {
-			remaining := m.layout.panelWidth - linePrefixWidth - nameLen - queueSuffixW - durationGap
+			remaining := m.layout.panelWidth - linePrefixWidth - nameLen - queueLen - durationGap
 			if remaining >= len(" (unavailable)") {
-				albumSuffix = " (unavailable)"
+				albumSuffix = truncate(" (unavailable)", remaining)
 			}
 		} else if album := terminalText(t.Album); album != "" && !showHeaders && m.layout.panelWidth >= 56 {
-			remaining := m.layout.panelWidth - linePrefixWidth - nameLen - queueSuffixW - durationGap - 3 // 3 = " · "
+			remaining := m.layout.panelWidth - linePrefixWidth - nameLen - queueLen - durationGap - 3 // 3 = " · "
 			if remaining >= 4 {
 				albumSuffix = " · " + truncate(album, remaining)
 			}
 		}
 
 		numStr := fmt.Sprintf("%*d. ", numWidth, i+1)
-		rowBuf.WriteString(style.Render(numStr + name))
-		albumLen := 0
+		line := styledMarkers + style.Render(numStr)
+		line += style.Render(name)
 		if albumSuffix != "" {
-			albumLen = lipgloss.Width(albumSuffix)
-			rowBuf.WriteString(dimStyle.Render(albumSuffix))
+			line += dimStyle.Render(albumSuffix)
 		}
 		if queueSuffix != "" {
-			rowBuf.WriteString(activeToggle.Render(queueSuffix))
+			line += activeToggle.Render(queueSuffix)
 		}
 		if duration != "" {
-			lineWidth := linePrefixWidth + nameLen + albumLen + queueSuffixW
-			padding := max(1, m.layout.panelWidth-lineWidth-durationLen)
-			rowBuf.WriteString(repeatSpaces(padding))
-			rowBuf.WriteString(dimStyle.Render(duration))
+			padding := max(1, m.layout.panelWidth-lipgloss.Width(line)-durationLen)
+			line += strings.Repeat(" ", padding) + dimStyle.Render(duration)
 		}
-		lines = append(lines, rowBuf.String())
+		lines = append(lines, line)
 	}
 
 	out := strings.Join(padLines(lines, budget, len(lines)), "\n")
@@ -1569,10 +1557,28 @@ func (m Model) renderPlaylist() string {
 	return out
 }
 
-// renderHelp renders the key hints of what owns the keys.
+// renderHelpBar renders the key-binding help bar for what owns the keys.
+func (m Model) renderHelpBar() string {
+	mode, _ := m.commandContext()
+	return m.helpBar(mode)
+}
+
+// renderHelp renders the help bar with render caching for the main playback screen.
 func (m Model) renderHelp() string {
 	mode, _ := m.commandContext()
-	return m.commandHelp(mode)
+	width := m.helpBarWidth()
+	if m.helpCache != nil && helpModeCacheable(mode) {
+		key := m.helpCacheKey(mode, width)
+		if m.helpCache.valid && m.helpCache.key == key {
+			return m.helpCache.value
+		}
+		rendered := m.helpBar(mode)
+		m.helpCache.key = key
+		m.helpCache.value = rendered
+		m.helpCache.valid = true
+		return rendered
+	}
+	return m.helpBar(mode)
 }
 
 // renderBottomStatus renders the bottom status line: speed (left) and
