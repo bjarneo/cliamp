@@ -303,7 +303,11 @@ func (m *Model) handleGlobalKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 	}
 	switch msg.String() {
 	case "ctrl+z":
-		m.keepPlCursorRow(func() { cmd = m.undoPlaylistMutation() })
+		if m.playlistUndo.active {
+			m.keepPlCursorRow(func() { cmd = m.undoPlaylistMutation() })
+			return cmd, true
+		}
+		cmd = m.undoProviderFavoriteRemoval()
 		return cmd, true
 	case "ctrl+k":
 		if !m.keymap.visible {
@@ -581,6 +585,9 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		// keeps its ID across Refresh.
 		return m.refreshActiveProvider(true)
 	case "esc", "backspace", "b":
+		if m.confirmClearPlaylist {
+			m.confirmClearPlaylist = false
+		}
 		if m.focus == focusPlaylist {
 			if m.provider != nil {
 				// Keep current expanded/collapsed height mode when switching focus.
@@ -875,6 +882,11 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 			return cmd
 		}
 
+	case "c":
+		if m.focus == focusPlaylist {
+			return m.clearLivePlaylist(true)
+		}
+
 	case "d":
 		return m.openDevicePicker()
 
@@ -1067,6 +1079,7 @@ func (m *Model) handleJumpKey(msg tea.KeyPressMsg) tea.Cmd {
 // toggleExpandedView toggles the UI between default and expanded height.
 func (m *Model) toggleExpandedView() {
 	m.heightExpanded = !m.heightExpanded
+	_ = m.saveConfigBool("expanded", m.heightExpanded)
 	m.applyHeightMode()
 	m.adjustScroll()
 }
