@@ -685,9 +685,6 @@ func (m Model) renderPlaybackHeader() string {
 	if qLen := m.playlist.QueueLen(); qLen > 0 {
 		badges = append(badges, activeToggle.Render(fmt.Sprintf("[Next: %d]", qLen)))
 	}
-	if count := len(m.favSet); count > 0 {
-		badges = append(badges, activeToggle.Render(fmt.Sprintf("[%s %d]", favHeart, count)))
-	}
 	if total := m.playlist.Len(); total > 0 {
 		badges = append(badges, dimStyle.Render(fmt.Sprintf("[%d/%d]", m.playlist.Index()+1, total)))
 	}
