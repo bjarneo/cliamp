@@ -146,7 +146,7 @@ cliamp track.mp3 --repeat all --mono ~/Music
 | `--base-height` | int | 24 | default frame height in rows without `vis_rows` before `Ctrl+X` (10-200) |
 | `--padding-horizontal` | int | 0 | empty columns left and right of the frame (0-10) |
 | `--padding-vertical` | int | 0 | empty rows above and below the frame (0-5) |
-| `--provider` | string | cliamp | provider to open at start: cliamp, radio, podcast, navidrome, lyrion, plex, jellyfin, emby, spotify, qobuz, tidal, ibroadcast, bandcamp, soundcloud, mixcloud, netease, yandex, audiobookshelf (or abs), telegram, yt, youtube, ytmusic |
+| `--provider` | string | (unset: queue) | provider to open at start: cliamp, radio, podcast, navidrome, lyrion, plex, jellyfin, emby, spotify, qobuz, tidal, ibroadcast, bandcamp, soundcloud, mixcloud, netease, yandex, audiobookshelf (or abs), telegram, yt, youtube, ytmusic |
 | `--visualizer` | string | Bars | visualizer mode, such as Bars, Wave or None. See [configuration.md](configuration.md#options) for all modes. |
 | `--start-theme` | string | | theme name |
 | `--eq-preset` | string | | preset name |
