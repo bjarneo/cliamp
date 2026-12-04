@@ -11,7 +11,8 @@ import (
 func newEQTestModel(custom [eqBandCount]float64, saver ConfigSaver) Model {
 	player := &playbackFakeEngine{eqBands: custom}
 	m := New(player, playlist.New(), nil, "", nil, nil, nil, nil, nil, saver)
-	m.layout.tier = layoutFull
+	m.width, m.height = 120, 36
+	m.recomputeLayout()
 	m.focus = focusEQ
 	return m
 }
