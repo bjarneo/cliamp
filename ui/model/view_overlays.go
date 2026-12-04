@@ -13,18 +13,11 @@ import (
 // layout (renderPlaylistHeader / renderHelp).
 func (m Model) renderVisPickerList() string {
 	budget := m.effectivePlaylistVisible()
-	total := len(m.visPicker.modes)
-	count := m.visPicker.viewCount(total)
-	if count == 0 {
+	items := shownRows(&m.visPicker.filterList, m.visPicker.modes)
+	if len(items) == 0 {
 		return bodyMessage("No matches.", budget)
 	}
-	return windowListFunc(count, m.visPicker.cursor, m.visPicker.scroll, budget, func(i int) string {
-		raw, ok := m.visPicker.rawIndex(i, total)
-		if !ok {
-			return ""
-		}
-		return m.visPicker.modes[raw]
-	})
+	return windowList(items, m.visPicker.cursor, m.visPicker.scroll, budget)
 }
 
 func (m Model) visPickerHeaderLine() string {
@@ -122,56 +115,67 @@ func (m Model) renderPlMgrListBody() string {
 		}, budget)
 	}
 
-	startView := m.plManager.scroll
-	if startView < 0 || startView > visibleN {
-		startView = 0
+	type plRow struct {
+		label   string
+		realIdx int // -1 for "New" or spacer
+		viewIdx int // logical index for cursor comparison
+		spacer  bool
 	}
+
+	var rows []plRow
 	foundUser := false
-	for i := range startView {
-		if m.plManager.playlists[m.plMgrPlaylistRealIndex(i)].Name != history.PlaylistName {
+	for i := 0; i < visibleN; i++ {
+		idx := m.plMgrPlaylistRealIndex(i)
+		p := m.plManager.playlists[idx]
+
+		if p.Name != history.PlaylistName {
+			if !foundUser && i > 0 {
+				rows = append(rows, plRow{spacer: true, viewIdx: -1})
+			}
 			foundUser = true
+		}
+
+		rows = append(rows, plRow{
+			label:   playlistLabel("", p),
+			realIdx: idx,
+			viewIdx: i,
+		})
+	}
+
+	if visibleN > 0 {
+		rows = append(rows, plRow{spacer: true, viewIdx: -1})
+	}
+
+	newLabel := "+ New Playlist..."
+	if m.plManager.filter != "" {
+		newLabel = "+ New Playlist \"" + m.plManager.filter + "\"..."
+	}
+	rows = append(rows, plRow{label: newLabel, realIdx: -1, viewIdx: visibleN})
+
+	// Map the logical scroll position to our row index.
+	startIndex := 0
+	for i, r := range rows {
+		if r.viewIdx == m.plManager.scroll {
+			startIndex = i
 			break
 		}
 	}
 
 	lines := make([]string, 0, budget)
-	for i := startView; i < visibleN && len(lines) < budget; i++ {
-		idx := m.plMgrPlaylistRealIndex(i)
-		p := m.plManager.playlists[idx]
-		if p.Name != history.PlaylistName {
-			if !foundUser && i > startView {
-				lines = append(lines, "")
-				if len(lines) >= budget {
-					break
-				}
-			}
-			foundUser = true
+	for i := startIndex; i < len(rows) && len(lines) < budget; i++ {
+		r := rows[i]
+		if r.spacer {
+			lines = append(lines, "")
+			continue
 		}
-		if i == m.plManager.cursor {
-			if m.plManager.confirmDel {
-				lines = append(lines, playlistSelectedStyle.Render("> Delete \""+p.Name+"\"? [y/n]"))
+		if r.viewIdx == m.plManager.cursor {
+			if m.plManager.confirmDel && r.realIdx >= 0 {
+				lines = append(lines, playlistSelectedStyle.Render("> Delete \""+m.plManager.playlists[r.realIdx].Name+"\"? [y/n]"))
 			} else {
-				lines = append(lines, playlistSelectedStyle.Render("> "+playlistLabel("", p)))
+				lines = append(lines, playlistSelectedStyle.Render("> "+r.label))
 			}
 		} else {
-			lines = append(lines, dimStyle.Render("  "+playlistLabel("", p)))
-		}
-	}
-
-	if len(lines) < budget {
-		if visibleN > 0 && startView < visibleN {
-			lines = append(lines, "")
-		}
-		if len(lines) < budget {
-			newLabel := "+ New Playlist..."
-			if m.plManager.filter != "" {
-				newLabel = "+ New Playlist \"" + m.plManager.filter + "\"..."
-			}
-			if visibleN == m.plManager.cursor {
-				lines = append(lines, playlistSelectedStyle.Render("> "+newLabel))
-			} else {
-				lines = append(lines, dimStyle.Render("  "+newLabel))
-			}
+			lines = append(lines, dimStyle.Render("  "+r.label))
 		}
 	}
 	return bodyLines(lines, budget)
@@ -268,7 +272,7 @@ func (m Model) plMgrTrackLabel(realIdx int) string {
 	if realIdx < len(m.plManager.missingLocal) && m.plManager.missingLocal[realIdx] {
 		missing = "! "
 	}
-	return mark + missing + formatTrackRow(realIdx+1, trackViewName(t)+trackAlbumSuffix(t, m.plManager.showAlbumHeaders), t.DurationSecs, m.layout.panelWidth)
+	return mark + missing + formatTrackRow(realIdx+1, trackViewName(t)+trackAlbumSuffix(t, m.showAlbumHeaders), t.DurationSecs, m.layout.panelWidth)
 }
 
 // renderSearchList renders the playlist-search results for the playlist region
@@ -312,7 +316,7 @@ func (m Model) renderSearchList() string {
 		name := trackViewName(track)
 		queueSuffix := ""
 		if qp := m.playlist.QueuePosition(i); qp > 0 {
-			queueSuffix = fmt.Sprintf(" [Q%d]", qp)
+			queueSuffix = fmt.Sprintf(" [N%d]", qp)
 		}
 		// The cursor and row prefixes take two cells each, ". " two more.
 		name = truncate(name, m.layout.panelWidth-6-numWidth-len([]rune(queueSuffix)))
