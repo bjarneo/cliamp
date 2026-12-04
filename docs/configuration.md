@@ -258,6 +258,11 @@ value back to this key, so the frame comes back the way you left it. Start one
 session with `cliamp --expanded`, or `--no-expanded` to start collapsed despite
 this setting.
 
+`show_album_headers` pins album separator lines in playlist views. Without it,
+cliamp shows headers only when tracks look cohesive enough (roughly three tracks
+per album on average). `Ctrl+H` toggles headers and saves the choice in
+`show_album_headers`, so later sessions and playlist loads keep your preference.
+
 List views such as provider browsing, file selection, playlists, search results,
 themes, and keybindings use a content-first layout. It drops the visualizer and
 the settings and gives their rows to the list. The visualizer picker (live

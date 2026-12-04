@@ -236,6 +236,13 @@ func (m *Model) SetExpanded(v bool) {
 	m.adjustScroll()
 }
 
+// SetAlbumHeadersPreference pins album separator headers for the session and
+// across playlist loads, as when show_album_headers is set in config.toml.
+func (m *Model) SetAlbumHeadersPreference(on bool) {
+	m.showAlbumHeaders = on
+	m.headerManual = true
+}
+
 // SetInitialDirectory sets the initial directory for the file browser.
 func (m *Model) SetInitialDirectory(dir string) { m.initialDir = dir }
 
