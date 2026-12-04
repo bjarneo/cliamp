@@ -183,6 +183,7 @@ hide_help_bar = true
 hide_settings_pane = true
 keep_search_open = true
 show_metadata = true
+show_album_headers = true
 expanded = true
 audio_device = "USB DAC #2"
 initial_directory = ~/Music#Mixes
@@ -323,6 +324,8 @@ func TestLoadGolden(t *testing.T) {
 	topWant.HideSettingsPane = true
 	topWant.KeepSearchOpen = true
 	topWant.ShowMetadata = true
+	topWant.ShowAlbumHeaders = true
+	topWant.ShowAlbumHeadersSet = true
 	topWant.Expanded = true
 	topWant.AudioDevice = "USB DAC #2"
 	topWant.InitialDirectory = "~/Music#Mixes"
@@ -344,6 +347,8 @@ func TestLoadGolden(t *testing.T) {
 	allWant.HideHelpBar = true
 	allWant.HideSettingsPane = true
 	allWant.KeepSearchOpen = true
+	allWant.ShowAlbumHeaders = true
+	allWant.ShowAlbumHeadersSet = true
 	allWant.Expanded = true
 	allWant.Theme = "Tokyo Night"
 	allWant.Visualizer = "Bars"

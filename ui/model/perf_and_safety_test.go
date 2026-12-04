@@ -65,9 +65,9 @@ func TestBuiltinVisualizerWidthMatchesPaneSplit(t *testing.T) {
 	m.SetPaneSet(panes)
 	m.recomputeLayout()
 
-	// Default paddingH is 3, so panelWidth is 100 and a 1:1 split gives 50 cols.
-	if m.vis.Cols != 50 {
-		t.Fatalf("vis.Cols = %d, want 50", m.vis.Cols)
+	// Default padding is 0, so panelWidth is 106 and a 1:1 split gives 53 cols.
+	if m.vis.Cols != 53 {
+		t.Fatalf("vis.Cols = %d, want 53", m.vis.Cols)
 	}
 }
 
