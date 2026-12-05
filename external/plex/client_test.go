@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -980,9 +981,19 @@ func TestAccountClientFindsSelectedServer(t *testing.T) {
 	if got := discoveries.Load(); got != 1 {
 		t.Fatalf("resource discoveries = %d, want 1", got)
 	}
-	// The discovery probe, then the two requests.
-	if got := serverRequests.Load(); got != 3 {
-		t.Fatalf("server requests = %d, want 3", got)
+	// The discovery probe, then for each request on this plain-HTTP
+	// address the tokenless check and the request.
+	if got := serverRequests.Load(); got != 5 {
+		t.Fatalf("server requests = %d, want 5", got)
+	}
+
+	// A refresh finds the address again on the next request.
+	client.RefreshConnection()
+	if err := client.Ping(); err != nil {
+		t.Fatalf("Ping after refresh: %v", err)
+	}
+	if got := discoveries.Load(); got != 2 {
+		t.Fatalf("resource discoveries after refresh = %d, want 2", got)
 	}
 	want := media.URL + "/library/parts/1/2/file.flac?download=1&X-Plex-Token=server-token"
 	if got := client.StreamURL("/library/parts/1/2/file.flac"); got != want {
@@ -1056,5 +1067,621 @@ func TestClientKeepsTokenOnOrigin(t *testing.T) {
 	}
 	if got := foreign.Load(); got != 0 {
 		t.Fatalf("another host received %d requests, want 0", got)
+	}
+}
+
+// fakeNet answers requests by host name without opening a port. A host with
+// no handler refuses the connection, and a handler that panics with
+// http.ErrAbortHandler breaks it.
+type fakeNet map[string]http.HandlerFunc
+
+func (n fakeNet) RoundTrip(req *http.Request) (*http.Response, error) {
+	handler, ok := n[req.URL.Host]
+	if !ok {
+		return nil, errors.New("connection refused")
+	}
+	type result struct {
+		resp *http.Response
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r == http.ErrAbortHandler {
+				done <- result{err: io.ErrUnexpectedEOF}
+			} else if r != nil {
+				panic(r)
+			}
+		}()
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		resp := rec.Result()
+		resp.Request = req
+		done <- result{resp: resp}
+	}()
+	select {
+	case r := <-done:
+		return r.resp, r.err
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	}
+}
+
+const (
+	plexTVURL = "http://plex.tv.test"
+	deadURL   = "http://dead.test"
+	aliveURL  = "http://alive.test"
+)
+
+// useFakeNet routes the server requests and the plex.tv requests of one
+// test through n, and counts the lookups at plex.tv.
+func useFakeNet(t *testing.T, n fakeNet) (*AccountAPI, *atomic.Int32) {
+	t.Helper()
+	old := apiClient
+	apiClient = sameOrigin(&http.Client{Transport: n, Timeout: 30 * time.Second})
+	t.Cleanup(func() { apiClient = old })
+	discoveries := new(atomic.Int32)
+	if tv, ok := n["plex.tv.test"]; ok {
+		n["plex.tv.test"] = func(w http.ResponseWriter, r *http.Request) {
+			discoveries.Add(1)
+			tv(w, r)
+		}
+	}
+	return &AccountAPI{baseURL: plexTVURL, client: &http.Client{Transport: n}, pollInterval: time.Millisecond}, discoveries
+}
+
+// connectedClient returns an account client that already uses baseURL.
+func connectedClient(api *AccountAPI, baseURL string) *Client {
+	c := newAccountClient("account-token", "client-1", "server-1", api)
+	c.baseURL = baseURL
+	c.token = "server-token"
+	c.account.connected = true
+	return c
+}
+
+// plexTVLists answers a lookup with server-1 at the given addresses.
+func plexTVLists(addresses ...string) http.HandlerFunc {
+	connections := make([]string, len(addresses))
+	for i, address := range addresses {
+		connections[i] = fmt.Sprintf(`{"uri":%q,"protocol":"http","local":true}`, address)
+	}
+	body := `[{"name":"Home","clientIdentifier":"server-1","provides":"server","owned":true,"accessToken":"server-token","connections":[` +
+		strings.Join(connections, ",") + `]}]`
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, body)
+	}
+}
+
+func plexTVDown(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, "down", http.StatusServiceUnavailable)
+}
+
+const sectionsBody = `{"MediaContainer":{"Directory":[{"key":"3","type":"artist","title":"Music"}]}}`
+
+func aliveServer(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	switch r.URL.Path {
+	case "/identity":
+		io.WriteString(w, `{"MediaContainer":{"machineIdentifier":"server-1"}}`)
+	case "/library/sections":
+		io.WriteString(w, sectionsBody)
+	case "/library/metadata/200":
+		io.WriteString(w, `{"MediaContainer":{"Metadata":[{"ratingKey":"200","Media":[{"Part":[{"key":"/library/parts/1/111/file.flac"}]}]}]}}`)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// failingServer answers /identity as server-1. It passes the first failures
+// requests for anything else to fail, and then answers as aliveServer.
+func failingServer(failures int32, fail http.HandlerFunc) http.HandlerFunc {
+	var seen atomic.Int32
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/identity" && seen.Add(1) <= failures {
+			fail(w, r)
+			return
+		}
+		aliveServer(w, r)
+	}
+}
+
+func dropConnection(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+
+func hang(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+
+func shortHeaderDeadline(t *testing.T, d time.Duration) {
+	t.Helper()
+	old := responseHeaderTimeout
+	responseHeaderTimeout = d
+	t.Cleanup(func() { responseHeaderTimeout = old })
+}
+
+// failoverFixture returns a client on the dead address, which dead serves:
+// nil refuses the connection. plex.tv lists the dead and the live address.
+func failoverFixture(t *testing.T, dead http.HandlerFunc) (*Client, *atomic.Int32) {
+	t.Helper()
+	n := fakeNet{"alive.test": aliveServer, "plex.tv.test": plexTVLists(deadURL, aliveURL)}
+	if dead != nil {
+		n["dead.test"] = dead
+	}
+	api, discoveries := useFakeNet(t, n)
+	return connectedClient(api, deadURL), discoveries
+}
+
+func TestClientFailsOverFromDeadRoute(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		dead http.HandlerFunc
+	}{
+		{"connection refused", nil},
+		{"no response", hang},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			shortHeaderDeadline(t, 50*time.Millisecond)
+			c, discoveries := failoverFixture(t, tt.dead)
+			sections, err := c.MusicSections()
+			if err != nil || len(sections) != 1 {
+				t.Fatalf("MusicSections = %v, %v; want the live route's library", sections, err)
+			}
+			if c.baseURL != aliveURL || discoveries.Load() != 1 {
+				t.Fatalf("route = %q after %d discoveries, want %q after 1", c.baseURL, discoveries.Load(), aliveURL)
+			}
+		})
+	}
+}
+
+func TestClientKeepsRouteOnHTTPError(t *testing.T) {
+	c, discoveries := failoverFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/identity" {
+			aliveServer(w, r)
+			return
+		}
+		http.Error(w, "boom", http.StatusInternalServerError)
+	})
+	if _, err := c.MusicSections(); err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatalf("MusicSections error = %v, want the server's HTTP 500", err)
+	}
+	if discoveries.Load() != 0 || c.baseURL != deadURL {
+		t.Fatalf("an HTTP error rediscovered the route: %d discoveries, route %q", discoveries.Load(), c.baseURL)
+	}
+}
+
+func TestManualClientDoesNotFailOver(t *testing.T) {
+	useFakeNet(t, fakeNet{})
+	_, err := NewClient(deadURL, "secret-token").MusicSections()
+	if err == nil || !strings.Contains(err.Error(), "server unreachable") {
+		t.Fatalf("MusicSections error = %v, want server unreachable", err)
+	}
+	if strings.Contains(err.Error(), "secret-token") {
+		t.Fatalf("MusicSections error = %v names the token", err)
+	}
+}
+
+func mustRequest(t *testing.T, target string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
+// A route that died while a track played is found before the next track:
+// ResolveSource builds its URL on the route that answers.
+func TestResolveSourceMovesOffDeadRoute(t *testing.T) {
+	c, discoveries := failoverFixture(t, nil)
+	p := newProvider(c)
+	p.partKeys = map[string]string{"200": "/library/parts/1/111/file.flac"}
+
+	got, err := p.ResolveSource(TrackURIPrefix + "server-1:200")
+	if err != nil {
+		t.Fatalf("ResolveSource: %v", err)
+	}
+	if !strings.HasPrefix(got, aliveURL+"/library/parts/1/111/file.flac?") || discoveries.Load() != 1 {
+		t.Fatalf("ResolveSource = %q after %d discoveries, want the live route after 1", got, discoveries.Load())
+	}
+}
+
+// A manual client checks no route before a track.
+func TestManualResolveSourceSendsNoRequest(t *testing.T) {
+	useFakeNet(t, fakeNet{"manual.test": func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL.Path)
+	}})
+	client := NewClient("http://manual.test", "tok")
+	client.machineID = "server-1"
+	p := newProvider(client)
+	p.partKeys = map[string]string{"200": "/library/parts/1/111/file.flac"}
+	if _, err := p.ResolveSource(TrackURIPrefix + "server-1:200"); err != nil {
+		t.Fatalf("ResolveSource: %v", err)
+	}
+}
+
+// After a network change the cached plain-HTTP address can belong to
+// another Plex server. No request sends it the token: not a library request,
+// not the metadata lookup of a track whose part is unknown, not the check
+// before a track. Each moves to the route that answers as the selected
+// server.
+func TestPlainRouteGetsNoTokenFromAnotherServer(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		run  func(t *testing.T, c *Client) string
+	}{
+		{"library request", func(t *testing.T, c *Client) string {
+			sections, err := c.MusicSections()
+			if err != nil || len(sections) != 1 {
+				t.Fatalf("MusicSections = %v, %v", sections, err)
+			}
+			return ""
+		}},
+		{"track with a known part", func(t *testing.T, c *Client) string {
+			p := newProvider(c)
+			p.partKeys = map[string]string{"200": "/library/parts/1/111/file.flac"}
+			got, err := p.ResolveSource(TrackURIPrefix + "server-1:200")
+			if err != nil {
+				t.Fatalf("ResolveSource: %v", err)
+			}
+			return got
+		}},
+		{"track after a restart", func(t *testing.T, c *Client) string {
+			got, err := newProvider(c).ResolveSource(TrackURIPrefix + "server-1:200")
+			if err != nil {
+				t.Fatalf("ResolveSource: %v", err)
+			}
+			return got
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, discoveries := failoverFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query().Get("X-Plex-Token") + r.Header.Get("X-Plex-Token"); got != "" {
+					t.Errorf("other server got token %q on %s", got, r.URL.Path)
+				}
+				identityHandler("other-server")(w, r)
+			})
+
+			got := tt.run(t, c)
+			if got != "" && !strings.HasPrefix(got, aliveURL+"/library/parts/1/111/file.flac?") {
+				t.Fatalf("stream URL = %q, want the selected server", got)
+			}
+			if c.baseURL != aliveURL || discoveries.Load() != 1 {
+				t.Fatalf("route = %q after %d discoveries, want %q after 1", c.baseURL, discoveries.Load(), aliveURL)
+			}
+		})
+	}
+}
+
+// An HTTPS route needs no identity check: its certificate belongs to the
+// server. A manual client makes none either.
+func TestVerifyPlainRouteSkipsHTTPSAndManual(t *testing.T) {
+	var probes atomic.Int32
+	api, _ := useFakeNet(t, fakeNet{"plain.test": func(http.ResponseWriter, *http.Request) { probes.Add(1) }})
+	account := newAccountClient("account-token", "client-1", "server-1", api)
+	if err := account.verifyPlainRoute(t.Context(), "https://192-168-1-10.abc.plex.direct:32400"); err != nil {
+		t.Fatalf("https route: %v", err)
+	}
+	if err := NewClient("http://plain.test", "tok").verifyPlainRoute(t.Context(), "http://plain.test"); err != nil || probes.Load() != 0 {
+		t.Fatalf("manual client: err = %v, probes = %d", err, probes.Load())
+	}
+	if err := account.verifyPlainRoute(t.Context(), "http://plain.test"); err == nil || probes.Load() != 1 {
+		t.Fatalf("plain route with no identity: err = %v, probes = %d; want an error after 1", err, probes.Load())
+	}
+}
+
+// Ctrl+R calls RefreshConnection on the UI goroutine. It returns at once
+// even while a discovery holds the client, and the next request rediscovers.
+func TestRefreshConnectionDoesNotWaitForDiscovery(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once atomic.Bool
+	lists := plexTVLists(aliveURL)
+	api, discoveries := useFakeNet(t, fakeNet{
+		"alive.test": aliveServer,
+		"plex.tv.test": func(w http.ResponseWriter, r *http.Request) {
+			if once.CompareAndSwap(false, true) {
+				close(entered)
+				<-release
+			}
+			lists(w, r)
+		},
+	})
+	c := newAccountClient("account-token", "client-1", "server-1", api)
+
+	first := make(chan error, 1)
+	go func() {
+		_, err := c.MusicSections()
+		first <- err
+	}()
+	<-entered
+	refreshed := make(chan struct{})
+	go func() {
+		c.RefreshConnection()
+		close(refreshed)
+	}()
+	select {
+	case <-refreshed:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("RefreshConnection waited for the discovery")
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatalf("first request: %v", err)
+	}
+	if _, err := c.MusicSections(); err != nil {
+		t.Fatalf("second request: %v", err)
+	}
+	if got := discoveries.Load(); got != 2 {
+		t.Fatalf("discoveries = %d, want 2: the refresh must reach the next request", got)
+	}
+}
+
+// Ctrl+R reaches the client through the provider's Refresh.
+func TestProviderRefreshFindsServerAgain(t *testing.T) {
+	api, discoveries := useFakeNet(t, fakeNet{"alive.test": aliveServer, "plex.tv.test": plexTVLists(aliveURL)})
+	c := connectedClient(api, aliveURL)
+	newProvider(c).Refresh()
+	if _, err := c.MusicSections(); err != nil {
+		t.Fatalf("MusicSections: %v", err)
+	}
+	if discoveries.Load() != 1 {
+		t.Fatalf("discoveries = %d after Refresh, want 1", discoveries.Load())
+	}
+}
+
+// When the retry fails too, its route is dropped as well, so the next
+// request rediscovers instead of waiting on a known dead route.
+func TestClientDropsRouteWhenRetryFails(t *testing.T) {
+	api, _ := useFakeNet(t, fakeNet{
+		"alive.test":   failingServer(1, dropConnection),
+		"plex.tv.test": plexTVLists(aliveURL),
+	})
+	c := connectedClient(api, deadURL)
+	if _, err := c.MusicSections(); err == nil {
+		t.Fatal("MusicSections: want an error from the failing retry")
+	}
+	if c.baseURL != aliveURL || c.account.connected {
+		t.Fatalf("route %q, connected = %v; want the retry's route dropped", c.baseURL, c.account.connected)
+	}
+}
+
+// dropRoute leaves a route that another request has already replaced.
+func TestDropRouteKeepsNewerRoute(t *testing.T) {
+	c := connectedClient(nil, aliveURL)
+	if !c.dropRoute(deadURL) || !c.account.connected {
+		t.Fatalf("dropping the old route: connected = %v, want the newer route kept", c.account.connected)
+	}
+	if !c.dropRoute(aliveURL) || c.account.connected {
+		t.Fatalf("dropping the current route: connected = %v, want false", c.account.connected)
+	}
+	if NewClient(aliveURL, "tok").dropRoute(aliveURL) {
+		t.Fatal("a manual client reports another route to try")
+	}
+}
+
+// With plex.tv out of reach, a server that still answers keeps its address:
+// one broken connection or a Ctrl+R must not end a working session.
+func TestClientKeepsLastRouteWhenDiscoveryFails(t *testing.T) {
+	t.Run("after a broken connection", func(t *testing.T) {
+		api, discoveries := useFakeNet(t, fakeNet{"alive.test": failingServer(1, dropConnection), "plex.tv.test": plexTVDown})
+		c := connectedClient(api, aliveURL)
+		for i := range 2 {
+			if sections, err := c.MusicSections(); err != nil || len(sections) != 1 {
+				t.Fatalf("MusicSections %d = %v, %v; want one library", i+1, sections, err)
+			}
+		}
+		if c.baseURL != aliveURL || discoveries.Load() != 1 {
+			t.Fatalf("route = %q after %d discoveries, want %q after 1", c.baseURL, discoveries.Load(), aliveURL)
+		}
+	})
+
+	t.Run("after a refresh", func(t *testing.T) {
+		api, discoveries := useFakeNet(t, fakeNet{"alive.test": aliveServer, "plex.tv.test": plexTVDown})
+		c := connectedClient(api, aliveURL)
+		c.RefreshConnection()
+		if _, err := c.MusicSections(); err != nil {
+			t.Fatalf("MusicSections: %v", err)
+		}
+		if err := c.CheckRoute(); err != nil {
+			t.Fatalf("CheckRoute: %v", err)
+		}
+		if discoveries.Load() != 1 {
+			t.Fatalf("discoveries = %d, want 1", discoveries.Load())
+		}
+	})
+
+	// The lookup error is reported, and the dead address gets one tokenless
+	// check and no request.
+	t.Run("not when the address is dead too", func(t *testing.T) {
+		var requests atomic.Int32
+		api, _ := useFakeNet(t, fakeNet{"plex.tv.test": plexTVDown, "dead.test": func(http.ResponseWriter, *http.Request) {
+			requests.Add(1)
+			panic(http.ErrAbortHandler)
+		}})
+		c := connectedClient(api, deadURL)
+		c.RefreshConnection()
+		_, err := c.MusicSections()
+		if err == nil || !strings.Contains(err.Error(), "503") {
+			t.Fatalf("MusicSections error = %v, want the lookup's HTTP 503", err)
+		}
+		if c.account.connected || requests.Load() != 1 {
+			t.Fatalf("connected = %v after %d requests to the dead address, want false after 1", c.account.connected, requests.Load())
+		}
+	})
+}
+
+// An answer from plex.tv is final. A rejected token or a server that left
+// the account is reported, not hidden behind the last address.
+func TestClientReportsPlexTVAnswer(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		tv   http.HandlerFunc
+		want string
+	}{
+		{"token rejected", func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "no", http.StatusUnauthorized)
+		}, "401"},
+		{"server gone", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `[]`)
+		}, "no longer available"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			api, _ := useFakeNet(t, fakeNet{"alive.test": aliveServer, "plex.tv.test": tt.tv})
+			c := connectedClient(api, aliveURL)
+			c.RefreshConnection()
+			if _, err := c.MusicSections(); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("MusicSections error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// A server that needs longer than the header deadline is slow, not dead:
+// the first attempt gives up and looks the address up again, and the retry
+// waits for the answer.
+func TestSlowServerAnswersOnRetry(t *testing.T) {
+	shortHeaderDeadline(t, 50*time.Millisecond)
+	api, discoveries := useFakeNet(t, fakeNet{
+		"alive.test": failingServer(2, func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(250 * time.Millisecond)
+			aliveServer(w, r)
+		}),
+		"plex.tv.test": plexTVLists(aliveURL),
+	})
+	c := connectedClient(api, aliveURL)
+	sections, err := c.MusicSections()
+	if err != nil || len(sections) != 1 {
+		t.Fatalf("MusicSections = %v, %v; want one library", sections, err)
+	}
+	// One discovery proves the header deadline cut the first attempt.
+	if discoveries.Load() != 1 {
+		t.Fatalf("discoveries = %d, want 1", discoveries.Load())
+	}
+}
+
+// A request the caller cancelled says nothing about the address.
+func TestCancelledRequestKeepsRoute(t *testing.T) {
+	api, discoveries := useFakeNet(t, fakeNet{"alive.test": failingServer(1, hang), "plex.tv.test": plexTVDown})
+	c := connectedClient(api, aliveURL)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	var out struct{}
+	if err := c.get(ctx, "/library/sections", nil, &out); err == nil {
+		t.Fatal("get: want an error from the cancelled request")
+	}
+	if !c.account.connected || discoveries.Load() != 0 {
+		t.Fatalf("connected = %v after %d discoveries, want the route kept with none", c.account.connected, discoveries.Load())
+	}
+}
+
+// A manual client has no other route, so a slow server keeps the full API
+// timeout instead of the account client's header deadline.
+func TestManualClientWaitsPastHeaderDeadline(t *testing.T) {
+	shortHeaderDeadline(t, 20*time.Millisecond)
+	useFakeNet(t, fakeNet{"alive.test": func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		aliveServer(w, r)
+	}})
+	if sections, err := NewClient(aliveURL, "tok").MusicSections(); err != nil || len(sections) != 1 {
+		t.Fatalf("MusicSections = %v, %v; want one library", sections, err)
+	}
+}
+
+// lateTransport returns a response after the header deadline has fired,
+// ignoring the cancel, as a response that races the timer would.
+type lateTransport struct{ delay time.Duration }
+
+func (lt lateTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	time.Sleep(lt.delay)
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}")), Request: req}, nil
+}
+
+// A response that arrives after the deadline fired is not returned: its
+// body could already be cancelled.
+func TestHeaderDeadlineWinsOverLateResponse(t *testing.T) {
+	shortHeaderDeadline(t, 10*time.Millisecond)
+	client := &http.Client{Transport: lateTransport{delay: 50 * time.Millisecond}}
+	resp, err := doWithHeaderDeadline(client, mustRequest(t, "http://plex.invalid/"))
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("a response after the deadline was returned")
+	}
+	if err.Error() != "no response in 10ms" {
+		t.Fatalf("error = %v, want no response in 10ms", err)
+	}
+}
+
+// slowBody fails a read when the request context was cancelled during it,
+// as the body of a real response does.
+type slowBody struct {
+	ctx   context.Context
+	delay time.Duration
+	done  bool
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	if b.done {
+		return 0, io.EOF
+	}
+	time.Sleep(b.delay)
+	if err := b.ctx.Err(); err != nil {
+		return 0, err
+	}
+	b.done = true
+	return copy(p, "{}"), nil
+}
+
+func (b *slowBody) Close() error { return nil }
+
+type slowBodyTransport struct{ delay time.Duration }
+
+func (st slowBodyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: &slowBody{ctx: req.Context(), delay: st.delay}, Request: req}, nil
+}
+
+// The deadline covers the headers only: a body that takes longer is read
+// to its end.
+func TestHeaderDeadlineLeavesBodyAlone(t *testing.T) {
+	shortHeaderDeadline(t, 20*time.Millisecond)
+	client := &http.Client{Transport: slowBodyTransport{delay: 100 * time.Millisecond}}
+	resp, err := doWithHeaderDeadline(client, mustRequest(t, "http://plex.invalid/"))
+	if err != nil {
+		t.Fatalf("doWithHeaderDeadline: %v", err)
+	}
+	defer resp.Body.Close()
+	if body, err := io.ReadAll(resp.Body); err != nil || string(body) != "{}" {
+		t.Fatalf("body = %q, %v; want {}", body, err)
+	}
+}
+
+// countingNet counts the calls that drop the connections kept for reuse.
+type countingNet struct {
+	fakeNet
+	closed *atomic.Int32
+}
+
+func (n countingNet) CloseIdleConnections() { n.closed.Add(1) }
+
+// A lookup after the first one starts on fresh connections: the kept ones
+// can be dead after a network change.
+func TestRediscoveryDropsIdleConnections(t *testing.T) {
+	n := countingNet{fakeNet{"alive.test": aliveServer, "plex.tv.test": plexTVLists(aliveURL)}, new(atomic.Int32)}
+	api, _ := useFakeNet(t, n.fakeNet)
+	api.client = &http.Client{Transport: n}
+	apiClient = sameOrigin(&http.Client{Transport: n})
+	c := newAccountClient("account-token", "client-1", "server-1", api)
+	if _, err := c.MusicSections(); err != nil {
+		t.Fatalf("MusicSections: %v", err)
+	}
+	if got := n.closed.Load(); got != 0 {
+		t.Fatalf("the first lookup dropped connections %d times, want 0", got)
+	}
+	c.RefreshConnection()
+	if _, err := c.MusicSections(); err != nil {
+		t.Fatalf("MusicSections after a refresh: %v", err)
+	}
+	// The API client and the plex.tv client both use n here.
+	if got := n.closed.Load(); got != 2 {
+		t.Fatalf("the second lookup dropped connections %d times, want 2", got)
 	}
 }
