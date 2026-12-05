@@ -75,6 +75,13 @@ func TestParseM3UBOM(t *testing.T) {
 	}
 }
 
+func TestParseEXTINFQuotedCommaWithoutTitleSeparator(t *testing.T) {
+	dur, title := parseEXTINF(`120 group-title="Jazz, Blues"`)
+	if dur != -1 || title != "" {
+		t.Errorf("parseEXTINF without unquoted comma = (%d, %q), want (-1, %q)", dur, title, "")
+	}
+}
+
 func TestParseM3USkipsComments(t *testing.T) {
 	input := `#EXTM3U
 # This is a comment
