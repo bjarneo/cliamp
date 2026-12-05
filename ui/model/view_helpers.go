@@ -16,51 +16,6 @@ import (
 
 const restrictedViewSuffix = " [E]"
 
-const spaces64 = "                                                                "
-
-func repeatSpaces(n int) string {
-	if n <= 0 {
-		return ""
-	}
-	if n <= len(spaces64) {
-		return spaces64[:n]
-	}
-	return strings.Repeat(" ", n)
-}
-
-// ansiASCIIWidth returns the cell width of s when s contains only printable
-// ASCII bytes and CSI escape sequences. It returns false for any other byte.
-func ansiASCIIWidth(s string) (int, bool) {
-	w := 0
-	for i := 0; i < len(s); {
-		c := s[i]
-		if c >= 0x20 && c <= 0x7e {
-			w++
-			i++
-			continue
-		}
-		if c == 0x1b && i+1 < len(s) && s[i+1] == '[' {
-			j := i + 2
-			for j < len(s) && s[j] >= 0x20 && s[j] <= 0x3f {
-				j++
-			}
-			if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
-				i = j + 1
-				continue
-			}
-		}
-		return 0, false
-	}
-	return w, true
-}
-
-func singleLineWidth(s string) int {
-	if w, ok := ansiASCIIWidth(s); ok {
-		return w
-	}
-	return ansi.StringWidth(s)
-}
-
 // terminalText makes untrusted text inert before it is combined with the
 // application's own terminal styling. ANSI-aware layout helpers deliberately
 // preserve escape sequences, so network metadata must cross this boundary
@@ -172,6 +127,38 @@ func formatPlaylistDuration(secs int) string {
 		return fmt.Sprintf("%dm", m)
 	}
 	return fmt.Sprintf("%ds", secs)
+}
+
+// formatPodcastEpisodeDate renders podcast.published (YYYY-MM-DD) as a short
+// label: "15 Nov" in the current calendar year, or "15 Nov 25" otherwise.
+func formatPodcastEpisodeDate(published string, now time.Time) string {
+	if published == "" {
+		return ""
+	}
+	t, err := time.ParseInLocation("2006-01-02", published, time.Local)
+	if err != nil {
+		return ""
+	}
+	month := t.Format("Jan")
+	if t.Year() == now.Year() {
+		return fmt.Sprintf("%d %s", t.Day(), month)
+	}
+	return fmt.Sprintf("%d %s %02d", t.Day(), month, t.Year()%100)
+}
+
+// podcastEpisodeRowTail is the right-aligned podcast episode suffix:
+// "15 Nov · 5:22", or just one part when the other is missing.
+func podcastEpisodeRowTail(t playlist.Track, now time.Time) string {
+	date := formatPodcastEpisodeDate(t.Meta(provider.MetaPodcastPublished), now)
+	dur := formatTrackTime(t.DurationSecs)
+	switch {
+	case date != "" && dur != "":
+		return date + " · " + dur
+	case date != "":
+		return date
+	default:
+		return dur
+	}
 }
 
 // formatTrackRow renders a track list row of the form
