@@ -30,7 +30,8 @@ type helpCacheKey struct {
 	showMetadata   bool
 	playing        bool
 	paused         bool
-	layoutTier     layoutTier
+	layoutSmall    bool
+	layoutTwoCol   bool
 }
 
 type helpRenderCache struct {
@@ -124,20 +125,6 @@ type titleRenderCache struct {
 	valid bool
 }
 
-type bodyCacheKey struct {
-	left          string
-	right         string
-	playlistWidth int
-	settingsWidth int
-	rows          int
-}
-
-type bodyRenderCache struct {
-	key   bodyCacheKey
-	value string
-	valid bool
-}
-
 // renderCaches groups the pointer-backed render caches so New allocates them
 // together.
 type renderCaches struct {
@@ -145,7 +132,6 @@ type renderCaches struct {
 	playlist playlistRenderCache
 	settings settingsRenderCache
 	title    titleRenderCache
-	body     bodyRenderCache
 }
 
 type visAnalysisEntry struct {
@@ -237,6 +223,7 @@ func (m Model) helpCacheKey(mode commandMode, width int) helpCacheKey {
 		showMetadata:   m.showMetadata,
 		playing:        m.isPlaying(),
 		paused:         m.isPaused(),
-		layoutTier:     m.layout.tier,
+		layoutSmall:    m.layout.small,
+		layoutTwoCol:   m.layout.twoColumn,
 	}
 }

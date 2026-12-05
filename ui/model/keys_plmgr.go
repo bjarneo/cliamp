@@ -187,7 +187,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.status.Showf(statusTTLDefault, "%q is a virtual playlist with no directory sources", name)
 			return nil
 		}
-		m.openFileBrowserForPlaylist(name)
+		m.openFileBrowserForPlaylist(name, fbTargetAddDirSource)
 	case "w":
 		tracks := m.playlist.Tracks()
 		if len(tracks) == 0 {
@@ -227,10 +227,6 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.plManager.filter != "" {
 			// First Esc clears an active filter rather than closing.
 			m.plMgrResetFilter()
-			return nil
-		}
-		if m.localManagerInline() {
-			m.closePlManagerListInline()
 			return nil
 		}
 		m.plManager.visible = false
@@ -340,9 +336,9 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.plManager.cursor = 0
 		}
 		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "[":
+	case "shift+up", "[":
 		m.plMgrMoveTrack(-1)
-	case "]":
+	case "shift+down", "]":
 		m.plMgrMoveTrack(1)
 	case "ctrl+x":
 		m.toggleExpandedView()
@@ -411,7 +407,7 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.status.Showf(statusTTLDefault, "%q is a virtual playlist", name)
 			return nil
 		}
-		m.openFileBrowserForPlaylist(m.plManager.selPlaylist)
+		m.openFileBrowserForPlaylist(m.plManager.selPlaylist, fbTargetAddFiles)
 	case "D":
 		m.plMgrOpenDirs()
 	case "f":
@@ -559,7 +555,7 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "a":
 		// Open the file browser to pick a directory; the browser's D action
 		// adds the picked directory as a [[dir]] source to this playlist.
-		m.openFileBrowserForPlaylist(m.plManager.selPlaylist)
+		m.openFileBrowserForPlaylist(m.plManager.selPlaylist, fbTargetAddDirSource)
 		return nil
 	case "d":
 		return m.openDevicePicker()
@@ -619,7 +615,7 @@ func (m *Model) handlePlMgrNewNameKey(msg tea.KeyPressMsg) tea.Cmd {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			m.fileBrowser.dir = home
 		}
-		m.openFileBrowserForPlaylist(name)
+		m.openFileBrowserForPlaylist(name, fbTargetAddFiles)
 		m.status.Showf(statusTTLDefault, "Created %q — Space to select, Esc when done", name)
 		return cmd
 	default:
