@@ -332,3 +332,10 @@ func (zeroReader) Read(p []byte) (int, error) {
 	clear(p)
 	return len(p), nil
 }
+
+func TestParseEXTINFUnclosedQuoteKeepsFirstComma(t *testing.T) {
+	dur, title := parseEXTINF(`60 tvg-name="unclosed,Title "live"`)
+	if dur != 60 || title != `Title "live"` {
+		t.Errorf("parseEXTINF with unclosed quote = (%d, %q), want (60, %q)", dur, title, `Title "live"`)
+	}
+}

@@ -90,22 +90,17 @@ func parseM3U(r io.Reader, baseDir string) ([]m3uEntry, error) {
 func parseEXTINF(info string) (int, string) {
 	split := -1
 	inQuotes := false
-	openQuote := -1
 	for i := 0; i < len(info); i++ {
 		if info[i] == '"' {
 			inQuotes = !inQuotes
-			if inQuotes {
-				openQuote = i
-			}
 		} else if info[i] == ',' && !inQuotes {
 			split = i
 			break
 		}
 	}
 	if split < 0 && inQuotes {
-		if idx := strings.IndexByte(info[openQuote+1:], ','); idx >= 0 {
-			split = openQuote + 1 + idx
-		}
+		// Unclosed quote: fall back to the first comma.
+		split = strings.IndexByte(info, ',')
 	}
 	if split < 0 {
 		return -1, ""
