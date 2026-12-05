@@ -99,6 +99,7 @@ func (m *Model) handleNavTracksLoaded(msg navTracksLoadedMsg) {
 	}
 	m.navClearSearch()
 	m.navBrowser.tracks = msg.tracks
+	m.navClearTrackSelection()
 	m.navBrowser.showAlbumHeaders = tracksHaveAlbumCohesion(m.navBrowser.tracks)
 	m.navBrowser.cursor = 0
 	m.navBrowser.scroll = 0
