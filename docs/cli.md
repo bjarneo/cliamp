@@ -230,6 +230,10 @@ Playlists provider shows this data in the virtual "Recently Played" entry. See
 
 ```sh
 cliamp spotify reset                          # clear stored Spotify credentials
+cliamp spotify soloist install [--yes]        # download and install Spotify Soloist
+cliamp spotify soloist update [--yes]         # update an expiring or expired Soloist build
+cliamp spotify soloist pair [--yes]           # pair Soloist through Spotify Connect
+cliamp spotify soloist status                 # inspect Soloist binary, pairing, and audio mode
 cliamp qobuz reset                            # clear stored Qobuz credentials
 cliamp tidal reset                            # clear stored Tidal credentials
 cliamp tidal probe [query]                    # inspect Tidal stream quality for a track
@@ -238,7 +242,7 @@ cliamp bandcamp probe                         # test Bandcamp Subsonic endpoints
 cliamp ytmusic reset                          # clear stored YouTube Music credentials
 ```
 
-Use `spotify reset` for stale authentication errors, such as `401 Unauthorized` or a repeated sign-in prompt. Then restart cliamp and select Spotify to sign in again. It does not fix `rate-limited on /v1/me` warnings: those are `429` responses to an accepted token, so the app is out of quota rather than unauthorized. See [spotify.md](spotify.md) for the setup guide.
+Use `spotify reset` for stale authentication errors, such as `401 Unauthorized` or a repeated sign-in prompt. Then restart cliamp and select Spotify to sign in again. It does not fix `rate-limited on /v1/me` warnings: those are `429` responses to an accepted token, so the app is out of quota rather than unauthorized. Use `cliamp spotify soloist` to install, update, pair, or inspect the official [Spotify Soloist](spotify.md#spotify-soloist-backend) backend. Pass `--yes` to `install`, `update`, or `pair` to download the official binary without prompting. See [spotify.md](spotify.md) for the setup guide.
 
 `qobuz reset`, `tidal reset`, `ibroadcast reset` and `ytmusic reset` work the same way for their providers. See [qobuz.md](qobuz.md), [tidal.md](tidal.md), [ibroadcast.md](ibroadcast.md) and [youtube-music.md](youtube-music.md).
 

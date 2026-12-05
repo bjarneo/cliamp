@@ -373,6 +373,9 @@ func (p *SpotifyProvider) URISchemes() []string { return []string{"spotify:"} }
 //
 // Implements provider.CustomStreamer.
 func (p *SpotifyProvider) NewStreamer(uri string) (beep.StreamSeekCloser, beep.Format, time.Duration, error) {
+	if p.soloist != nil {
+		return p.soloist.NewCaptureStreamer(uri)
+	}
 	if err := p.ensureSession(); err != nil {
 		return nil, beep.Format{}, 0, err
 	}

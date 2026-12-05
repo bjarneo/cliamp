@@ -405,7 +405,7 @@ footer a{color:var(--fg-2)}
         <span class="cc-cmd">nix run github:bjarneo/cliamp</span>
       </button>
     </div>
-    <p class="note">then just run <b>cliamp</b> — <b>cliamp setup</b> walks you through themes, folders, tool checks, streaming services, and media servers. Optional: <i>ffmpeg</i> for AAC, ALAC, Opus, WMA, and the audio streams of MP4 and WebM, <i>yt-dlp</i> for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili and NetEase. GNOME Keyring browser cookies also require Python <i>secretstorage</i> on Linux. Behind a proxy? cliamp reads <i>HTTP_PROXY</i>, <i>HTTPS_PROXY</i>, <i>ALL_PROXY</i> and <i>NO_PROXY</i>, and SOCKS5 proxies work (<a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#proxy">proxy docs</a>). Windows builds are in <a href="https://github.com/bjarneo/cliamp/releases/latest">Releases</a>. Windows source builds need CGO and MSYS2 MinGW64 even when Spotify is not configured; see the <a href="https://github.com/bjarneo/cliamp/blob/main/README.md#building-from-source">source-build instructions</a>.</p>
+    <p class="note">then just run <b>cliamp</b> — <b>cliamp setup</b> walks you through themes, folders, tool checks, streaming services, and media servers, including installing and pairing official <i>Spotify Soloist</i>. Optional: <i>ffmpeg</i> for AAC, ALAC, Opus, WMA, and the audio streams of MP4 and WebM, <i>yt-dlp</i> for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili and NetEase. GNOME Keyring browser cookies also require Python <i>secretstorage</i> on Linux. Behind a proxy? cliamp reads <i>HTTP_PROXY</i>, <i>HTTPS_PROXY</i>, <i>ALL_PROXY</i> and <i>NO_PROXY</i>, and SOCKS5 proxies work (<a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#proxy">proxy docs</a>). Windows builds are in <a href="https://github.com/bjarneo/cliamp/releases/latest">Releases</a>. Windows source builds need CGO and MSYS2 MinGW64 even when Spotify is not configured; see the <a href="https://github.com/bjarneo/cliamp/blob/main/README.md#building-from-source">source-build instructions</a>.</p>
   </section>
 
   <!-- ═══ SOURCES ═══ -->
@@ -418,7 +418,7 @@ footer a{color:var(--fg-2)}
       <div class="filters" id="filters" role="group" aria-label="Filter sources"></div>
     </div>
     <div class="grid g-sources" id="sources-grid"></div>
-    <p class="sub">Setup steps and limits for each source are in the <a href="https://docs.cliamp.stream">docs ↗</a>. Guides: <a href="https://github.com/bjarneo/cliamp/blob/main/docs/radio.md#station-favorites">radio favorites</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/playlists.md#favorites">track favorites</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#download-directory">download directory</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/navidrome.md#transcoding">Navidrome transcoding</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/jellyfin.md">Jellyfin</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/spotify.md">Spotify</a>.</p>
+    <p class="sub">Setup steps and limits for each source are in the <a href="https://docs.cliamp.stream">docs ↗</a>. Guides: <a href="https://github.com/bjarneo/cliamp/blob/main/docs/radio.md#station-favorites">radio favorites</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/playlists.md#favorites">track favorites</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#download-directory">download directory</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/navidrome.md#transcoding">Navidrome transcoding</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/jellyfin.md">Jellyfin</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/spotify.md">Spotify</a>, <a href="https://github.com/bjarneo/cliamp/blob/main/docs/spotify.md#spotify-soloist-backend">Spotify Soloist</a>.</p>
   </section>
 
   <!-- ═══ FEATURES ═══ -->
@@ -459,6 +459,10 @@ footer a{color:var(--fg-2)}
         <div class="feat-k">GAPLESS &amp; STREAMS</div>
         <p>Preloads the next track for seamless transitions. Plays URLs, HLS (.m3u8) and internet radio with jitter buffering and live ICY metadata, and <b>cliamp://</b> links from a browser or chat.</p>
         <p>Select yt-dlp with <code>ytdlp_path</code> or <code>CLIAMP_YTDLP</code>. Fatal HTTP 403 errors get up to three attempts, even with <code>--color always</code>; warnings do not trigger retries. Status shows the fatal diagnostic without color escapes. Warnings and captured stderr go to <code>cliamp.log</code>, even at <code>log_level = "error"</code>; intentional teardown exits are debug-only. EOF diagnostics wait up to three seconds in the background without blocking controls. A yt-dlp failure does not wait for ffmpeg's exit. <a href="https://github.com/bjarneo/cliamp/blob/main/docs/yt-dlp.md">yt-dlp guide</a>.</p>
+      </div>
+      <div class="feat">
+        <div class="feat-k alt">SPOTIFY SOLOIST</div>
+        <p>Optional official Spotify playback backend alongside <code>go-librespot</code>. Streams up to 24-bit 44.1 kHz lossless FLAC where your Premium plan includes it and plays accounts that receive audio key refusals. On Linux, PipeWire PCM capture feeds Soloist audio into cliamp so visualizers and the 10-band EQ stay active. On macOS and Windows, Soloist plays directly through Core Audio and WASAPI, so visualizers stay flat and cliamp EQ does not apply. Run <b>cliamp setup spotify</b> to install and pair it, or manage builds with <b>cliamp spotify soloist</b>. <a href="https://github.com/bjarneo/cliamp/blob/main/docs/spotify.md#spotify-soloist-backend">Soloist guide</a>.</p>
       </div>
     </div>
   </section>
@@ -653,7 +657,7 @@ var STATIONS=[
 STATIONS.forEach(function(s){s.url=BASE+s.slug+"/stream";s.pls=s.url+".pls"});
 
 var SOURCES=[
-  {name:"Spotify",kind:"streaming",note:"Premium · OAuth"},
+  {name:"Spotify",kind:"streaming",note:"Premium · OAuth · librespot or Soloist lossless"},
   {name:"Qobuz",kind:"streaming",note:"lossless FLAC · OAuth"},
   {name:"Tidal",kind:"streaming",note:"lossless FLAC · device code"},
   {name:"iBroadcast",kind:"streaming",note:"your uploaded library · device code"},

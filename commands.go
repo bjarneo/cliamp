@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -438,7 +440,203 @@ func setupCommand() *cli.Command {
 }
 
 func spotifyCommand() *cli.Command {
-	return providerCredsCommand("spotify", "Spotify", spotify.CredsPath, spotify.DeleteCreds)
+	c := providerCredsCommand("spotify", "Spotify", spotify.CredsPath, spotify.DeleteCreds)
+	c.Commands = append(c.Commands, spotifySoloistCommand())
+	return c
+}
+
+func spotifySoloistCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "soloist",
+		Usage: "install, update, pair, and inspect Spotify Soloist",
+		Commands: []*cli.Command{
+			{
+				Name:    "install",
+				Aliases: []string{"update"},
+				Usage:   "download and install the official Spotify Soloist binary",
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "install without prompting"},
+				},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					return runSpotifySoloistInstall(ctx, c.Bool("yes"))
+				},
+			},
+			{
+				Name:  "pair",
+				Usage: "pair Spotify Soloist through Spotify Connect",
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "install Soloist automatically if missing"},
+				},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					return runSpotifySoloistPair(ctx, c.Bool("yes"))
+				},
+			},
+			{
+				Name:  "status",
+				Usage: "print sanitized Spotify Soloist diagnostics",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					return runSpotifySoloistStatus(ctx)
+				},
+			},
+		},
+	}
+}
+
+func confirmPrompt(in io.Reader, out io.Writer, prompt string) bool {
+	fmt.Fprint(out, prompt)
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && len(line) == 0 {
+		fmt.Fprintln(out)
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "", "y", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+func runSpotifySoloistInstall(ctx context.Context, assumeYes bool) error {
+	rawURL, err := spotify.SoloistDownloadURL()
+	if err != nil {
+		return err
+	}
+	destPath, err := spotify.SoloistManagedBinaryPath()
+	if err != nil {
+		return err
+	}
+	if !assumeYes {
+		if !isCharDevice(os.Stdin) {
+			return fmt.Errorf("non-interactive terminal: pass --yes to install Spotify Soloist")
+		}
+		fmt.Fprintf(os.Stderr, "Spotify Soloist binary will be downloaded from:\n  %s\n", rawURL)
+		fmt.Fprintf(os.Stderr, "Install destination:\n  %s\n", destPath)
+		fmt.Fprintf(os.Stderr, "By installing Soloist you accept the Spotify Terms of Use (%s).\n", spotify.SoloistTermsURL)
+		fmt.Fprintf(os.Stderr, "Builds expire 90 days after release; run 'cliamp spotify soloist update' to refresh.\n\n")
+		if !confirmPrompt(os.Stdin, os.Stderr, "Download and install Spotify Soloist now? [Y/n] ") {
+			fmt.Fprintln(os.Stderr, "Cancelled.")
+			return nil
+		}
+	}
+
+	fmt.Fprintln(os.Stderr, "Downloading Spotify Soloist...")
+	dlCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	installed, err := spotify.DownloadSoloist(dlCtx, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Installed Spotify Soloist at %s\n", installed)
+	if info, vErr := spotify.CheckSoloistVersion(ctx, installed); vErr == nil && info.Raw != "" {
+		fmt.Printf("Version: %s\n", info.Raw)
+		if !info.ExpiresAt.IsZero() {
+			fmt.Printf("Expires: %s (%d days remaining)\n", info.ExpiresAt.Format("2006-01-02"), info.DaysLeft)
+		}
+	}
+	return nil
+}
+
+func runSpotifySoloistPair(ctx context.Context, assumeYes bool) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	opts := spotify.SoloistOptions{
+		APIKey:      cfg.Spotify.SoloistAPIKey,
+		BinaryPath:  cfg.Spotify.SoloistPath,
+		DeviceName:  cfg.Spotify.SoloistDevice,
+		Quality:     cfg.Spotify.SoloistQuality,
+		Capture:     cfg.Spotify.SoloistCapture,
+		AudioDevice: cfg.AudioDevice,
+	}
+	if key, _ := spotify.ResolveSoloistAPIKey(opts.APIKey); key == "" {
+		return fmt.Errorf("%w\nGenerate a key at %s and run 'cliamp setup spotify'", spotify.ErrSoloistNoAPIKey, spotify.SoloistDashboardURL)
+	}
+	if _, err := spotify.ResolveSoloistBinary(opts.BinaryPath); errors.Is(err, spotify.ErrSoloistNotInstalled) {
+		if assumeYes || isCharDevice(os.Stdin) {
+			if err := runSpotifySoloistInstall(ctx, assumeYes); err != nil {
+				return err
+			}
+		} else {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+
+	device := strings.TrimSpace(opts.DeviceName)
+	if device == "" {
+		device = spotify.SoloistDefaultDeviceName
+	}
+	fmt.Fprintf(os.Stderr, "Starting Spotify Soloist pairing for device %q...\n", device)
+	fmt.Fprintf(os.Stderr, "Open Spotify on your phone or computer on this network and select %q in the device picker.\n", device)
+	fmt.Fprintln(os.Stderr, "Press Ctrl+C to cancel.")
+
+	pairCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	if err := spotify.PairSoloist(pairCtx, opts); err != nil {
+		return err
+	}
+	fmt.Println("Paired Spotify Soloist successfully.")
+	return nil
+}
+
+func runSpotifySoloistStatus(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	opts := spotify.SoloistOptions{
+		APIKey:      cfg.Spotify.SoloistAPIKey,
+		BinaryPath:  cfg.Spotify.SoloistPath,
+		DeviceName:  cfg.Spotify.SoloistDevice,
+		Quality:     cfg.Spotify.SoloistQuality,
+		Capture:     cfg.Spotify.SoloistCapture,
+		AudioDevice: cfg.AudioDevice,
+	}
+	st := spotify.SoloistStatus(ctx, opts)
+
+	backend := "librespot"
+	if cfg.Spotify.UsesSoloist() {
+		backend = "soloist"
+	}
+	fmt.Printf("Backend:  %s\n", backend)
+	fmt.Printf("Platform: supported=%v\n", st.SupportedPlatform)
+	if st.BinaryPath != "" {
+		fmt.Printf("Binary:   %s\n", st.BinaryPath)
+		if st.BuildInfo.Raw != "" {
+			fmt.Printf("Version:  %s\n", st.BuildInfo.Raw)
+		}
+		if st.BuildInfo.Expired {
+			fmt.Println("Lifetime: EXPIRED (run 'cliamp spotify soloist update')")
+		} else if !st.BuildInfo.ExpiresAt.IsZero() {
+			fmt.Printf("Lifetime: expires %s (%d days remaining)\n", st.BuildInfo.ExpiresAt.Format("2006-01-02"), st.BuildInfo.DaysLeft)
+		}
+	} else {
+		fmt.Printf("Binary:   not installed (%v)\n", st.BinaryErr)
+	}
+	switch st.APIKeySource {
+	case "config":
+		fmt.Println("API key:  configured in config.toml")
+	case "SOLOIST_API_KEY":
+		fmt.Println("API key:  from SOLOIST_API_KEY environment variable")
+	default:
+		fmt.Println("API key:  missing")
+	}
+	if st.Paired {
+		fmt.Printf("Pairing:  paired (%s)\n", st.DataDir)
+	} else {
+		fmt.Printf("Pairing:  not paired (%s)\n", st.DataDir)
+	}
+	fmt.Printf("Device:   %s\n", st.DeviceName)
+	fmt.Printf("Quality:  %s\n", st.Quality)
+	if st.AudioMode == "pipewire-capture" {
+		fmt.Println("Audio:    PipeWire PCM capture (EQ and visualizer active)")
+	} else {
+		fmt.Println("Audio:    direct OS output")
+	}
+	return nil
 }
 
 func qobuzCommand() *cli.Command {

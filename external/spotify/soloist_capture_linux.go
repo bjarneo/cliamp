@@ -1,0 +1,215 @@
+//go:build linux
+
+package spotify
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/bjarneo/cliamp/applog"
+)
+
+const (
+	soloistCaptureSampleRate = 44100
+	soloistCaptureChannels   = 2
+	soloistCaptureRingFrames = soloistCaptureSampleRate / 2 // 500 ms bounded cushion
+	soloistCaptureCmdTimeout = 3 * time.Second
+)
+
+var soloistSinkSeq atomic.Uint64
+
+// CanPipeWireCapture reports whether Linux PipeWire/PulseAudio capture tools
+// (pactl plus parec or pw-record) are available and the audio server responds.
+func CanPipeWireCapture() bool {
+	if _, err := exec.LookPath("pactl"); err != nil {
+		return false
+	}
+	if _, err := exec.LookPath("parec"); err != nil {
+		if _, err := exec.LookPath("pw-record"); err != nil {
+			return false
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "pactl", "info")
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	return cmd.Run() == nil
+}
+
+// soloistCapture owns a private PipeWire/PulseAudio virtual null sink and a
+// raw float32le PCM capture subprocess feeding a bounded pcmRing.
+type soloistCapture struct {
+	sinkName  string
+	moduleID  string
+	ring      *pcmRing
+	cmd       *exec.Cmd
+	stdout    io.ReadCloser
+	readDone  chan struct{}
+	closeOnce sync.Once
+}
+
+func newSoloistCapture() (*soloistCapture, error) {
+	sinkName := fmt.Sprintf("cliamp_soloist_%d_%d", os.Getpid(), soloistSinkSeq.Add(1))
+
+	ctx, cancel := context.WithTimeout(context.Background(), soloistCaptureCmdTimeout)
+	defer cancel()
+	loadCmd := exec.CommandContext(ctx,
+		"pactl", "load-module", "module-null-sink",
+		"sink_name="+sinkName,
+		"rate="+strconv.Itoa(soloistCaptureSampleRate),
+		"channels="+strconv.Itoa(soloistCaptureChannels),
+		"channel_map=front-left,front-right",
+		"sink_properties=device.description=cliamp-soloist-capture",
+	)
+	loadCmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := loadCmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("create PipeWire capture sink: %s (%w)", strings.TrimSpace(string(out)), err)
+	}
+	moduleID := strings.TrimSpace(string(out))
+	if moduleID == "" {
+		return nil, fmt.Errorf("create PipeWire capture sink: empty module id")
+	}
+
+	capCmd, toolName, err := buildCaptureCommand(sinkName)
+	if err != nil {
+		unloadCaptureModule(moduleID)
+		return nil, err
+	}
+	stdout, err := capCmd.StdoutPipe()
+	if err != nil {
+		unloadCaptureModule(moduleID)
+		return nil, fmt.Errorf("pipe %s stdout: %w", toolName, err)
+	}
+	capCmd.Stderr = io.Discard
+	if err := capCmd.Start(); err != nil {
+		unloadCaptureModule(moduleID)
+		return nil, fmt.Errorf("start %s: %w", toolName, err)
+	}
+
+	c := &soloistCapture{
+		sinkName: sinkName,
+		moduleID: moduleID,
+		ring:     newPCMRing(soloistCaptureRingFrames),
+		cmd:      capCmd,
+		stdout:   stdout,
+		readDone: make(chan struct{}),
+	}
+	applog.Info("spotify: Soloist PipeWire capture active (sink=%s tool=%s)", sinkName, toolName)
+	go c.readLoop(toolName)
+	return c, nil
+}
+
+func buildCaptureCommand(sinkName string) (*exec.Cmd, string, error) {
+	if path, err := exec.LookPath("parec"); err == nil {
+		cmd := exec.Command(path,
+			"--raw",
+			"--format=float32le",
+			"--rate="+strconv.Itoa(soloistCaptureSampleRate),
+			"--channels="+strconv.Itoa(soloistCaptureChannels),
+			"--device="+sinkName+".monitor",
+			"--latency-msec=40",
+			"--client-name=cliamp",
+			"--stream-name=soloist-capture",
+		)
+		return cmd, "parec", nil
+	}
+	if path, err := exec.LookPath("pw-record"); err == nil {
+		cmd := exec.Command(path,
+			"--container=raw",
+			"--format=f32",
+			"--rate="+strconv.Itoa(soloistCaptureSampleRate),
+			"--channels="+strconv.Itoa(soloistCaptureChannels),
+			"--latency=40ms",
+			"--target="+sinkName,
+			"-P", "stream.capture.sink=true",
+			"-",
+		)
+		return cmd, "pw-record", nil
+	}
+	return nil, "", fmt.Errorf("neither parec nor pw-record found on PATH")
+}
+
+func (c *soloistCapture) readLoop(toolName string) {
+	defer close(c.readDone)
+	const frameBytes = 8 // stereo float32le = 2 * 4 bytes
+	buf := make([]byte, 32768)
+	var rem [frameBytes]byte
+	remN := 0
+
+	for {
+		n, err := c.stdout.Read(buf[remN:])
+		if n > 0 {
+			if remN > 0 {
+				copy(buf[:remN], rem[:remN])
+			}
+			total := remN + n
+			aligned := total - (total % frameBytes)
+			if aligned > 0 {
+				c.ring.WriteFloat32LE(buf[:aligned])
+			}
+			remN = total - aligned
+			if remN > 0 {
+				copy(rem[:remN], buf[aligned:total])
+			}
+		}
+		if err != nil {
+			if err != io.EOF {
+				c.ring.Fail(fmt.Errorf("spotify: %s capture read: %w", toolName, err))
+			} else {
+				c.ring.Fail(fmt.Errorf("spotify: %s capture ended", toolName))
+			}
+			return
+		}
+	}
+}
+
+func (c *soloistCapture) SinkName() string {
+	if c == nil {
+		return ""
+	}
+	return c.sinkName
+}
+
+func (c *soloistCapture) Ring() *pcmRing {
+	if c == nil {
+		return nil
+	}
+	return c.ring
+}
+
+func (c *soloistCapture) Close() {
+	if c == nil {
+		return
+	}
+	c.closeOnce.Do(func() {
+		c.ring.Close()
+		if c.cmd != nil && c.cmd.Process != nil {
+			_ = c.cmd.Process.Kill()
+		}
+		<-c.readDone
+		if c.cmd != nil {
+			_ = c.cmd.Wait()
+		}
+		unloadCaptureModule(c.moduleID)
+	})
+}
+
+func unloadCaptureModule(moduleID string) {
+	if moduleID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), soloistCaptureCmdTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "pactl", "unload-module", moduleID)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	_ = cmd.Run()
+}

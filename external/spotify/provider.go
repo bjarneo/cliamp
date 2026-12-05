@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -25,14 +27,25 @@ var (
 	_ provider.Relater              = (*SpotifyProvider)(nil)
 )
 
+// Options configures a SpotifyProvider.
+type Options struct {
+	Session  *Session
+	ClientID string
+	Bitrate  int
+	Backend  string // "" or "librespot" (default), or "soloist"
+	Soloist  SoloistOptions
+}
+
 // SpotifyProvider implements playlist.Provider using the Spotify Web API
-// for playlist/track metadata and go-librespot for audio streaming.
+// for playlist/track metadata and either go-librespot or Spotify Soloist
+// for audio streaming.
 type SpotifyProvider struct {
 	session    *Session
 	clientID   string
 	bitrate    int
-	userID     string // Spotify user ID, fetched lazily on first Playlists() call
-	meFetched  bool   // /v1/me has been attempted this session; suppresses retry on failure
+	soloist    *soloistController // non-nil when backend == "soloist"
+	userID     string             // Spotify user ID, fetched lazily on first Playlists() call
+	meFetched  bool               // /v1/me has been attempted this session; suppresses retry on failure
 	mu         sync.Mutex
 	trackCache map[string]*playlistCache // playlist ID → cache entry
 	pending    map[string]*pendingTracks
@@ -49,18 +62,55 @@ type SpotifyProvider struct {
 // deferred until the user first selects the Spotify provider.
 // bitrate sets the preferred Spotify stream quality in kbps (96, 160, or 320).
 func New(session *Session, clientID string, bitrate int) *SpotifyProvider {
+	return NewWithOptions(Options{
+		Session:  session,
+		ClientID: clientID,
+		Bitrate:  bitrate,
+	})
+}
+
+// NewWithOptions creates a SpotifyProvider with full backend configuration.
+func NewWithOptions(opts Options) *SpotifyProvider {
+	var soloistCtrl *soloistController
+	if strings.EqualFold(strings.TrimSpace(opts.Backend), "soloist") {
+		soloistCtrl = newSoloistController(opts.Soloist)
+	}
 	return &SpotifyProvider{
-		session:    session,
-		clientID:   clientID,
-		bitrate:    bitrate,
+		session:    opts.Session,
+		clientID:   opts.ClientID,
+		bitrate:    opts.Bitrate,
+		soloist:    soloistCtrl,
 		trackCache: make(map[string]*playlistCache),
 		pending:    make(map[string]*pendingTracks),
 		writable:   make(map[string]bool),
 	}
 }
 
+// UsesSoloist reports whether this provider plays audio through Spotify Soloist.
+func (p *SpotifyProvider) UsesSoloist() bool {
+	return p != nil && p.soloist != nil
+}
+
+// UsesPipeWireCapture reports whether Soloist routes audio through cliamp's
+// Beep pipeline via Linux PipeWire PCM capture.
+func (p *SpotifyProvider) UsesPipeWireCapture() bool {
+	return p != nil && p.soloist != nil && p.soloist.UsesPipeWireCapture()
+}
+
+// ExternalPlayer returns the direct Soloist ExternalPlayer when the provider
+// uses Soloist, or nil otherwise.
+func (p *SpotifyProvider) ExternalPlayer() player.ExternalPlayer {
+	if p == nil || p.soloist == nil {
+		return nil
+	}
+	return p.soloist.DirectPlayer()
+}
+
 // newSessionSilent creates a session from stored credentials. Tests replace it.
 var newSessionSilent = NewSessionSilent
+
+// newWebAPISessionSilent creates a Web-API-only session for Soloist mode. Tests replace it.
+var newWebAPISessionSilent = NewWebAPISessionSilent
 
 // ensureSession tries to create a session using stored credentials only
 // (no browser). Returns playlist.ErrNeedsAuth if interactive sign-in is needed.
@@ -71,6 +121,7 @@ func (p *SpotifyProvider) ensureSession() error {
 		return nil
 	}
 	clientID := p.clientID
+	useSoloist := p.soloist != nil
 	p.mu.Unlock()
 
 	if clientID == "" {
@@ -78,7 +129,15 @@ func (p *SpotifyProvider) ensureSession() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	sess, err := newSessionSilent(ctx, clientID)
+	var (
+		sess *Session
+		err  error
+	)
+	if useSoloist {
+		sess, err = newWebAPISessionSilent(ctx, clientID)
+	} else {
+		sess, err = newSessionSilent(ctx, clientID)
+	}
 	if err != nil {
 		if errors.Is(err, playlist.ErrNeedsAuth) {
 			return playlist.ErrNeedsAuth
@@ -106,6 +165,14 @@ var signIn = func(ctx context.Context, clientID string, existing *Session) (*Ses
 	return NewSession(ctx, clientID)
 }
 
+// signInWebAPI runs interactive Web-API-only sign-in for Soloist mode. Tests replace it.
+var signInWebAPI = func(ctx context.Context, clientID string, existing *Session) (*Session, error) {
+	if existing != nil {
+		return nil, existing.ReconnectInteractive(ctx)
+	}
+	return NewWebAPISessionInteractive(ctx, clientID)
+}
+
 // Authenticate runs the interactive sign-in flow (opens browser, waits for callback).
 // Any previous in-progress OAuth flow is cancelled first to free the callback port.
 //
@@ -131,9 +198,18 @@ func (p *SpotifyProvider) Authenticate() error {
 	gen := p.authGen
 	p.authCancel = cancel
 	existing := p.session
+	useSoloist := p.soloist != nil
 	p.mu.Unlock()
 
-	sess, err := signIn(ctx, clientID, existing)
+	var (
+		sess *Session
+		err  error
+	)
+	if useSoloist {
+		sess, err = signInWebAPI(ctx, clientID, existing)
+	} else {
+		sess, err = signIn(ctx, clientID, existing)
+	}
 
 	var toClose *Session
 	p.mu.Lock()
@@ -178,7 +254,11 @@ func (p *SpotifyProvider) Close() {
 	if sess != nil {
 		p.resetSessionScopedStateLocked()
 	}
+	soloistCtrl := p.soloist
 	p.mu.Unlock()
+	if soloistCtrl != nil {
+		soloistCtrl.Close()
+	}
 	if sess != nil {
 		sess.Close()
 	}

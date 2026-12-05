@@ -27,8 +27,12 @@ const maxStationPages = 10
 const metadataBatchSize = 50
 
 // CanRelate reports whether track is a Spotify song. Podcast episodes have no
-// song radio. Implements provider.Relater.
+// song radio, and Soloist mode does not open a go-librespot spclient session.
+// Implements provider.Relater.
 func (p *SpotifyProvider) CanRelate(track playlist.Track) bool {
+	if p.UsesSoloist() {
+		return false
+	}
 	return strings.HasPrefix(track.Path, trackURIPrefix)
 }
 
@@ -59,8 +63,12 @@ func (p *SpotifyProvider) RelatedTracks(ctx context.Context, seed playlist.Track
 func (s *Session) relatedTracks(ctx context.Context, seedURI string, n int) ([]playlist.Track, error) {
 	s.mu.RLock()
 	sess := s.sess
+	webOnly := s.webOnly
 	s.mu.RUnlock()
 	if sess == nil {
+		if webOnly {
+			return nil, fmt.Errorf("spotify: song radio requires the librespot backend")
+		}
 		return nil, fmt.Errorf("spotify: session closed")
 	}
 	sp := sess.Spclient()

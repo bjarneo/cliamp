@@ -65,10 +65,12 @@ var authURLObserver authurl.Observer
 // the start of an interactive sign-in. Pass nil to remove.
 func SetAuthURLObserver(fn func(string)) { authURLObserver.Set(fn) }
 
-// Session manages a go-librespot session and player for Spotify integration.
+// Session manages a go-librespot session and player (or Web-API-only session
+// when using Spotify Soloist) for Spotify integration.
 type Session struct {
 	mu          sync.RWMutex
 	closed      bool
+	webOnly     bool // true when playback runs through Soloist instead of go-librespot
 	sess        *session.Session
 	player      *librespotPlayer.Player
 	devID       string
@@ -235,6 +237,68 @@ func NewSessionSilent(ctx context.Context, clientID string) (*Session, error) {
 		return nil, fmt.Errorf("spotify: no stored credentials: %w", playlist.ErrNeedsAuth)
 	}
 	return newSessionFromStored(ctx, clientID, creds, true)
+}
+
+// NewWebAPISessionSilent creates a Web-API-only session using a stored OAuth2
+// refresh token without opening a go-librespot playback connection. Used when
+// Spotify Soloist handles audio playback.
+func NewWebAPISessionSilent(ctx context.Context, clientID string) (*Session, error) {
+	creds, err := credsFile.Load()
+	if err != nil || creds.RefreshToken == "" {
+		return nil, fmt.Errorf("spotify: no stored web api token: %w", playlist.ErrNeedsAuth)
+	}
+	token, err := silentTokenRefresh(ctx, clientID, creds.RefreshToken)
+	if err != nil {
+		if isInvalidGrant(err) {
+			applog.UserError("spotify: stored refresh token is invalid; clearing credentials, please sign in again")
+			if len(creds.Data) == 0 {
+				if _, delErr := DeleteCreds(); delErr != nil {
+					applog.Warn("spotify: failed to clear stored credentials: %v", delErr)
+				}
+			} else {
+				creds.RefreshToken = ""
+				_ = credsFile.Save(creds)
+			}
+			return nil, fmt.Errorf("spotify: %w", playlist.ErrNeedsAuth)
+		}
+		return nil, fmt.Errorf("spotify: refresh web api token: %w", err)
+	}
+
+	stored := *creds
+	if token.RefreshToken != "" {
+		stored.RefreshToken = token.RefreshToken
+	}
+	if err := credsFile.Save(&stored); err != nil {
+		applog.UserError("spotify: failed to save credentials: %v", err)
+	}
+	return &Session{
+		webOnly:     true,
+		clientID:    clientID,
+		tokenSource: webAPITokenSource(clientID, token, stored),
+	}, nil
+}
+
+// NewWebAPISessionInteractive runs a single browser OAuth2 PKCE flow for Web API
+// access without creating a go-librespot playback session. Existing librespot
+// fields in spotify_credentials.json are preserved.
+func NewWebAPISessionInteractive(ctx context.Context, clientID string) (*Session, error) {
+	token, err := doWebAPIAuth(ctx, clientID)
+	if err != nil {
+		return nil, fmt.Errorf("spotify: %w", err)
+	}
+	var stored storedCreds
+	if existing, loadErr := credsFile.Load(); loadErr == nil && existing != nil {
+		stored = *existing
+	}
+	stored.RefreshToken = token.RefreshToken
+	if err := credsFile.Save(&stored); err != nil {
+		applog.UserError("spotify: failed to save credentials: %v", err)
+	}
+	return &Session{
+		webOnly:     true,
+		clientID:    clientID,
+		tokenSource: webAPITokenSource(clientID, token, stored),
+	}, nil
 }
 
 // newSessionFromStored creates a session from stored credentials.
@@ -745,6 +809,12 @@ func (s *Session) Reconnect(ctx context.Context) error {
 // Stored credentials are preserved until the new session succeeds —
 // newInteractiveSession overwrites them via credsFile.Save on success.
 func (s *Session) ReconnectInteractive(ctx context.Context) error {
+	s.mu.RLock()
+	webOnly := s.webOnly
+	s.mu.RUnlock()
+	if webOnly {
+		return s.reconnect(ctx, NewWebAPISessionInteractive)
+	}
 	return s.reconnect(ctx, newInteractiveSession)
 }
 

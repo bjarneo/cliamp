@@ -78,6 +78,7 @@ const (
 	stageDisableConfirm
 	stageValidating
 	stagePlexServer
+	stageSoloistPrompt
 	stageResult
 )
 
@@ -178,6 +179,9 @@ type setupModel struct {
 
 	// Plex browser sign-in, server list and sign-out
 	plex plexState
+
+	// Spotify Soloist download and Connect pairing
+	soloist soloistState
 
 	// sign-in offered after a successful save (Telegram)
 	signInLabel     string
@@ -455,6 +459,9 @@ func (m *setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case plexAuthStartedMsg, plexAuthApprovedMsg, plexAuthDoneMsg, plexSignOutDoneMsg, plexDiscardDoneMsg:
 		return m.plexUpdate(msg)
+
+	case soloistInstallDoneMsg, soloistPairDoneMsg:
+		return m.soloistUpdate(msg)
 	}
 	return m, nil
 }
@@ -491,6 +498,7 @@ func (m *setupModel) handlePaste(content string) (tea.Model, tea.Cmd) {
 
 func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
+		m.stopSoloistWork()
 		if model, cmd, handled := m.quitPlex(); handled {
 			return model, cmd
 		}
@@ -520,6 +528,9 @@ func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.plexRunning() {
 			return m.plexRunningKey(msg)
 		}
+		if m.soloistRunning() {
+			return m.soloistRunningKey(msg)
+		}
 		if msg.Code == tea.KeyEscape {
 			m.validateGen++
 			if len(m.visible) > 0 {
@@ -533,6 +544,8 @@ func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case stagePlexServer:
 		return m.plexServerKey(msg)
+	case stageSoloistPrompt:
+		return m.soloistPromptKey(msg)
 	case stageResult:
 		return m.resultKey(msg)
 	}
@@ -736,6 +749,7 @@ func (m *setupModel) startProvider(idx int) {
 	m.chatTouched, m.chatNote = false, ""
 	m.chatNames = nil
 	m.resetPlex()
+	m.resetSoloist()
 
 	if spec.picker != nil {
 		m.pickerOpts = m.pickerOpts[:0]
@@ -1136,6 +1150,11 @@ func (m *setupModel) submitForm() (tea.Model, tea.Cmd) {
 
 	if spec.section == "plex" {
 		if model, cmd, done := m.submitPlex(); done {
+			return model, cmd
+		}
+	}
+	if spec.section == "spotify" {
+		if model, cmd, done := m.submitSoloist(); done {
 			return model, cmd
 		}
 	}

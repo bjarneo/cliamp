@@ -615,11 +615,11 @@ func providers() []providerSpec {
 			section:     "spotify",
 			category:    catStreaming,
 			shortcut:    "S",
-			summaryLine: "Stream your Spotify Premium library and playlists.",
+			summaryLine: "Stream your Spotify Premium library with librespot or Spotify Soloist.",
 			needs: []string{
 				"Spotify Premium subscription",
-				"Recommended: own Developer app client_id for a private API quota",
-				"Redirect URI: http://127.0.0.1:19872/login",
+				"Built-in player: Developer app client_id (recommended) or shared fallback",
+				"Soloist backend: Soloist API key from developer.spotify.com/dashboard/soloist",
 				"Browser OAuth sign-in happens on first launch in cliamp",
 			},
 			docs:       "docs/spotify.md",
@@ -627,25 +627,50 @@ func providers() []providerSpec {
 			canDisable: true,
 			intro: []string{
 				"Requires a Spotify Premium account. Sign-in opens in your browser on first use.",
-				"Own app: register at developer.spotify.com/dashboard with redirect URI",
-				"http://127.0.0.1:19872/login for a private API rate-limit quota.",
-				"Built-in client: zero app setup, but shares quota and can hit 429 limits.",
+				"Built-in player (librespot) needs no external binary. Use your own client_id for a private API quota.",
+				"Spotify Soloist plays lossless FLAC and works for accounts that receive audio key refusals.",
 			},
 			picker: &pickerSpec{
 				key:   keySpotifyMode,
-				label: "Client ID",
+				label: "Playback backend and Client ID",
 				options: []pickerOption{
-					{value: "custom", label: "Use my own Spotify Developer app client_id (recommended)"},
-					{value: "default", label: "Use built-in shared client_id (zero app setup)"},
+					{value: "custom", label: "Built-in player (librespot) + own Developer app client_id (recommended)"},
+					{value: "default", label: "Built-in player (librespot) + shared client_id (zero app setup)"},
+					{value: "soloist", label: "Spotify Soloist (official player, lossless audio, fixes audio key refusal)"},
 				},
 			},
 			fields: []fieldSpec{
 				{key: "client_id", label: "Client ID", required: true,
 					help:   "from developer.spotify.com/dashboard; redirect URI http://127.0.0.1:19872/login",
 					onlyIf: func(v map[string]string) bool { return v[keySpotifyMode] == "custom" }},
-				{key: "bitrate", label: "Bitrate", help: "96, 160, or 320 kbps", defaultV: "320"},
+				{key: "bitrate", label: "Bitrate", help: "96, 160, or 320 kbps", defaultV: "320",
+					onlyIf: func(v map[string]string) bool { return v[keySpotifyMode] != "soloist" }},
+				{key: "soloist_api_key", label: "Soloist API key", required: true, secret: true,
+					help:   "from developer.spotify.com/dashboard/soloist; supports $SOLOIST_API_KEY",
+					onlyIf: func(v map[string]string) bool { return v[keySpotifyMode] == "soloist" }},
+				{key: "client_id", label: "Web API Client ID (optional)",
+					help:   "blank uses built-in shared client_id; set own app ID for private search/library quota",
+					onlyIf: func(v map[string]string) bool { return v[keySpotifyMode] == "soloist" }},
+				{key: "soloist_quality", label: "Audio quality", defaultV: "lossless",
+					help:   "normal, high, very_high, or lossless",
+					onlyIf: func(v map[string]string) bool { return v[keySpotifyMode] == "soloist" }},
+				{key: "soloist_device", label: "Connect device name", defaultV: "cliamp",
+					help:   "name shown in Spotify's device picker when pairing",
+					onlyIf: func(v map[string]string) bool { return v[keySpotifyMode] == "soloist" }},
+				{key: "soloist_path", label: "Soloist binary path (optional)",
+					help:   "blank installs/uses cliamp's managed soloist binary or soloist from PATH",
+					onlyIf: func(v map[string]string) bool { return v[keySpotifyMode] == "soloist" }},
 			},
 			extraValidate: func(v map[string]string) error {
+				if v[keySpotifyMode] == "soloist" {
+					q := strings.ToLower(strings.TrimSpace(v["soloist_quality"]))
+					switch q {
+					case "", "normal", "high", "very_high", "lossless":
+						return nil
+					default:
+						return fmt.Errorf("audio quality must be normal, high, very_high, or lossless")
+					}
+				}
 				if v["bitrate"] == "" {
 					return nil
 				}
@@ -654,8 +679,31 @@ func providers() []providerSpec {
 				}
 				return nil
 			},
-			owned: []string{"enabled", "client_id", "bitrate"},
+			owned: []string{"enabled", "backend", "client_id", "bitrate", "soloist_api_key", "soloist_quality", "soloist_device", "soloist_path"},
 			body: func(v map[string]string) []config.KeyValue {
+				if v[keySpotifyMode] == "soloist" {
+					kv := []config.KeyValue{
+						quotedKV("backend", "soloist"),
+						quotedKV("soloist_api_key", strings.TrimSpace(v["soloist_api_key"])),
+					}
+					if cid := strings.TrimSpace(v["client_id"]); cid != "" {
+						kv = append(kv, quotedKV("client_id", cid))
+					}
+					q := strings.ToLower(strings.TrimSpace(v["soloist_quality"]))
+					if q == "" {
+						q = "lossless"
+					}
+					kv = append(kv, quotedKV("soloist_quality", q))
+					dev := strings.TrimSpace(v["soloist_device"])
+					if dev == "" {
+						dev = "cliamp"
+					}
+					kv = append(kv, quotedKV("soloist_device", dev))
+					if sp := strings.TrimSpace(v["soloist_path"]); sp != "" {
+						kv = append(kv, quotedKV("soloist_path", sp))
+					}
+					return kv
+				}
 				br := strings.TrimSpace(v["bitrate"])
 				if br == "" {
 					br = "320"
@@ -668,15 +716,18 @@ func providers() []providerSpec {
 			},
 			prefill: func() map[string]string {
 				raw := rawSection("spotify")
-				vals := copyKeys(raw, "client_id", "bitrate")
+				vals := copyKeys(raw, "client_id", "bitrate", "soloist_api_key", "soloist_quality", "soloist_device", "soloist_path")
 				cfg, err := config.Load()
 				if err == nil && cfg.Spotify.IsSet() {
 					if vals["bitrate"] == "" && cfg.Spotify.Bitrate > 0 {
 						vals["bitrate"] = strconv.Itoa(cfg.Spotify.Bitrate)
 					}
-					if vals["client_id"] != "" {
+					switch {
+					case cfg.Spotify.UsesSoloist():
+						vals[keySpotifyMode] = "soloist"
+					case vals["client_id"] != "":
 						vals[keySpotifyMode] = "custom"
-					} else {
+					default:
 						vals[keySpotifyMode] = "default"
 					}
 				}
@@ -684,6 +735,30 @@ func providers() []providerSpec {
 			},
 			configured: func(cfg config.Config) bool { return cfg.Spotify.IsSet() },
 			statusDetails: func(cfg config.Config, raw map[string]string) []string {
+				if cfg.Spotify.UsesSoloist() {
+					q := cfg.Spotify.SoloistQuality
+					if q == "" {
+						q = "lossless"
+					}
+					dev := cfg.Spotify.SoloistDevice
+					if dev == "" {
+						dev = "cliamp"
+					}
+					keyStatus := "Missing"
+					if name, ok := config.EnvRef(raw["soloist_api_key"]); ok {
+						keyStatus = "$" + name
+					} else if cfg.Spotify.SoloistAPIKey != "" || raw["soloist_api_key"] != "" {
+						keyStatus = "Configured"
+					} else if os.Getenv("SOLOIST_API_KEY") != "" {
+						keyStatus = "$SOLOIST_API_KEY"
+					}
+					return []string{
+						kvLine("Backend", "Spotify Soloist"),
+						kvLine("Quality", q),
+						kvLine("Device", dev),
+						kvLine("API key", keyStatus),
+					}
+				}
 				mode := "Built-in shared client_id"
 				if raw["client_id"] != "" || cfg.Spotify.ClientID != "" {
 					mode = "Custom Developer app client_id"

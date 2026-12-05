@@ -2,6 +2,7 @@ package player
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -32,6 +33,40 @@ type StreamerFactory func(uri string) (beep.StreamSeekCloser, beep.Format, time.
 type Interrupter interface {
 	Interrupt()
 }
+
+// PauseNotifier is an optional interface of a streamer from a StreamerFactory
+// backed by an external realtime source. TogglePause calls SetPaused outside
+// the speaker lock so the external source pauses and resumes with the speaker.
+type PauseNotifier interface {
+	SetPaused(paused bool)
+}
+
+// LockFreeStatus is an optional interface of a streamer from a StreamerFactory
+// whose Position, Len, and Err methods are thread-safe without holding the
+// speaker lock.
+type LockFreeStatus interface {
+	LockFreeStatus()
+}
+
+// ExternalPlayer handles playback directly outside Beep's speaker chain, for
+// example Spotify Soloist in direct OS-audio mode. Implementations must be
+// safe for concurrent calls and must not block indefinitely in Stop, SetPaused,
+// Seek, or SetVolume.
+type ExternalPlayer interface {
+	Play(ctx context.Context, uri string, knownDuration, offset time.Duration) error
+	Stop()
+	SetPaused(paused bool)
+	Seek(d time.Duration) error
+	SetVolume(db, minDB float64)
+	PositionAndDuration() (pos, dur time.Duration)
+	Drained() bool
+	Seekable() bool
+	Err() error
+}
+
+// ErrPreloadUnsupported reports that the track or active playback engine cannot
+// open a second concurrent stream for gapless preloading.
+var ErrPreloadUnsupported = errors.New("preload unsupported for source")
 
 // Player is the audio engine managing the playback pipeline:
 //
@@ -98,9 +133,16 @@ type Player struct {
 	// The source registries are guarded by mu. Register writes them, and
 	// buildPipeline reads them when a track starts.
 	customFactories  map[string]StreamerFactory // URI scheme prefix -> factory (e.g. "spotify:" -> fn)
+	externalPlayers  map[string]ExternalPlayer  // URI scheme prefix -> direct external playback engine
+	noPreloadSchemes map[string]bool            // URI scheme prefixes that cannot preload concurrently
 	bufferedURLMatch func(string) bool          // optional: returns true for URLs needing navBuffer pipeline
 	sourceResolvers  map[string]SourceResolver  // URI scheme prefix -> play-time source resolver (e.g. "tidal://")
 	ytdlURLMatch     func(string) bool          // optional: returns true for page URLs that play through yt-dlp
+
+	activeExt     ExternalPlayer     // active external player when playing outside Beep; guarded by mu
+	extActive     atomic.Bool        // lock-free mirror of activeExt != nil for visualizer sample reads
+	extPlayCancel context.CancelFunc // cancels an in-flight ExternalPlayer.Play; guarded by mu
+	extPlayGen    uint64             // identifies the active ExternalPlayer.Play call; guarded by mu
 
 	streamMetaResolver StreamMetadataResolver // optional: API-based now-playing for streams without ICY
 	metaCancel         context.CancelFunc     // cancels the active metadata poller; guarded by mu
@@ -254,7 +296,14 @@ func (p *Player) PlayAt(path string, knownDuration, offset time.Duration) error 
 func (p *Player) SetPlaybackGeneration(generation uint64) {
 	p.lifecycleMu.Lock()
 	p.playGen.Store(generation)
+	p.mu.Lock()
+	cancel := p.extPlayCancel
+	p.extPlayCancel = nil
+	p.mu.Unlock()
 	p.lifecycleMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // PlayAtForGeneration is PlayAt that starts path only when generation is
@@ -266,11 +315,83 @@ func (p *Player) PlayAtForGeneration(path string, knownDuration, offset time.Dur
 // playAt builds the pipeline for path and plays it. A generation of 0 plays
 // it without the check.
 func (p *Player) playAt(path string, knownDuration, offset time.Duration, generation uint64) error {
+	if ext := p.matchExternalPlayer(path); ext != nil {
+		return p.playExternalForGeneration(ext, path, knownDuration, offset, generation)
+	}
 	tp, err := p.buildSource(path, knownDuration, offset, true, staleFor(&p.playGen, generation))
 	if err != nil {
 		return err
 	}
 	return p.playPipelineForGeneration(tp, generation)
+}
+
+func (p *Player) playExternalForGeneration(ext ExternalPlayer, path string, knownDuration, offset time.Duration, generation uint64) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	p.lifecycleMu.Lock()
+	if generation != 0 && p.playGen.Load() != generation {
+		p.lifecycleMu.Unlock()
+		return nil
+	}
+	p.preloadGen.Add(1)
+	oldCurrent, oldNext := p.stopBeepLocked()
+
+	p.mu.Lock()
+	prevCancel := p.extPlayCancel
+	p.extPlayGen++
+	playID := p.extPlayGen
+	p.extPlayCancel = cancel
+	prevExt := p.activeExt
+	if prevExt != nil && prevExt != ext {
+		p.activeExt = nil
+		p.extActive.Store(false)
+	}
+	p.mu.Unlock()
+	p.lifecycleMu.Unlock()
+
+	if prevCancel != nil {
+		prevCancel()
+	}
+	if prevExt != nil && prevExt != ext {
+		prevExt.Stop()
+	}
+	p.closeAsync(oldCurrent, oldNext)
+
+	ext.SetVolume(p.Volume(), p.VolumeMin())
+	err := ext.Play(ctx, path, knownDuration, offset)
+
+	p.lifecycleMu.Lock()
+	p.mu.Lock()
+	if p.extPlayGen == playID {
+		p.extPlayCancel = nil
+	}
+	stale := ctx.Err() != nil || (generation != 0 && p.playGen.Load() != generation)
+	if err != nil || stale {
+		if p.activeExt == ext && err != nil {
+			p.activeExt = nil
+			p.extActive.Store(false)
+			p.playing.Store(false)
+			p.paused.Store(false)
+		}
+		p.mu.Unlock()
+		p.lifecycleMu.Unlock()
+		if stale {
+			if err == nil {
+				ext.Stop()
+			}
+			return nil
+		}
+		return fmt.Errorf("play at %v: %w", offset, err)
+	}
+	p.activeExt = ext
+	p.extActive.Store(true)
+	p.streamTitle.Store("")
+	p.playing.Store(true)
+	p.paused.Store(false)
+	p.mu.Unlock()
+	p.lifecycleMu.Unlock()
+	return nil
 }
 
 // staleFor returns a check that reports true once current no longer holds
@@ -293,6 +414,7 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		p.closeAsync(tp)
 		return nil
 	}
+	p.stopExternalLocked()
 	// The suspended speaker still holds the samples of a paused track. Only
 	// a plain resume of that track may play them.
 	p.resumeSpeaker(p.paused.Load())
@@ -389,6 +511,9 @@ func (p *Player) BeginPreload() uint64 {
 // knownDuration is the metadata duration (use 0 if unknown). buildSource
 // picks the pipeline.
 func (p *Player) PreloadForGeneration(path string, knownDuration time.Duration, generation uint64) error {
+	if p.activeExternal() != nil || p.matchExternalPlayer(path) != nil || p.isNoPreload(path) {
+		return ErrPreloadUnsupported
+	}
 	tp, err := p.buildSource(path, knownDuration, 0, false, staleFor(&p.preloadGen, generation))
 	if err != nil {
 		return err
@@ -454,6 +579,13 @@ func (p *Player) TogglePause() {
 		return
 	}
 
+	if ext := p.activeExternal(); ext != nil {
+		paused := !p.paused.Load()
+		p.paused.Store(paused)
+		ext.SetPaused(paused)
+		return
+	}
+
 	speaker.Lock()
 	if p.ctrl == nil {
 		speaker.Unlock()
@@ -462,8 +594,17 @@ func (p *Player) TogglePause() {
 	paused := !p.ctrl.Paused
 	p.ctrl.Paused = paused
 	p.paused.Store(paused)
+	var pauseNotify PauseNotifier
+	p.mu.Lock()
+	if p.current != nil {
+		pauseNotify, _ = p.current.decoder.(PauseNotifier)
+	}
+	p.mu.Unlock()
 	speaker.Unlock()
 
+	if pauseNotify != nil {
+		pauseNotify.SetPaused(paused)
+	}
 	if paused {
 		p.suspendSpeaker(false)
 	} else {
@@ -471,16 +612,27 @@ func (p *Player) TogglePause() {
 	}
 }
 
-// Stop halts playback and releases resources. The speaker is suspended so
-// the ALSA audio callback goroutine blocks (zero CPU) instead of streaming
-// silence. Resume is called automatically on the next track start. The next
-// start drops the samples that the speaker queued. When the track played to
-// its end, they are its last samples, and the next start plays them.
-func (p *Player) Stop() {
-	// Reject a preload still loading in the background, as ClearPreload does,
-	// so it cannot arm a next track on the stopped player.
-	p.preloadGen.Add(1)
-	p.lifecycleMu.Lock()
+// stopExternalLocked cancels any in-flight external playback and stops the
+// active external player. Caller must hold p.lifecycleMu.
+func (p *Player) stopExternalLocked() {
+	p.mu.Lock()
+	ext := p.activeExt
+	cancel := p.extPlayCancel
+	p.activeExt = nil
+	p.extPlayCancel = nil
+	p.extActive.Store(false)
+	p.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if ext != nil {
+		ext.Stop()
+	}
+}
+
+// stopBeepLocked halts any active Beep pipeline and suspends the speaker.
+// Caller must hold p.lifecycleMu.
+func (p *Player) stopBeepLocked() (*trackPipeline, *trackPipeline) {
 	// Read this before the interrupt below, which can end the track early.
 	drained := p.gapless != nil && p.gapless.Drained()
 	p.mu.Lock()
@@ -524,6 +676,21 @@ func (p *Player) Stop() {
 
 	p.stopStreamMetadata()
 	p.suspendSpeaker(!drained)
+	return oldCurrent, oldNext
+}
+
+// Stop halts playback and releases resources. The speaker is suspended so
+// the ALSA audio callback goroutine blocks (zero CPU) instead of streaming
+// silence. Resume is called automatically on the next track start. The next
+// start drops the samples that the speaker queued. When the track played to
+// its end, they are its last samples, and the next start plays them.
+func (p *Player) Stop() {
+	// Reject a preload still loading in the background, as ClearPreload does,
+	// so it cannot arm a next track on the stopped player.
+	p.preloadGen.Add(1)
+	p.lifecycleMu.Lock()
+	p.stopExternalLocked()
+	oldCurrent, oldNext := p.stopBeepLocked()
 	p.lifecycleMu.Unlock()
 
 	// Close decoder resources after releasing all locks.
@@ -537,6 +704,9 @@ func (p *Player) Stop() {
 // lock only covers decoder commit and preload invalidation.
 // Clears the preloaded next pipeline to prevent a stale gapless transition.
 func (p *Player) Seek(d time.Duration) error {
+	if ext := p.activeExternal(); ext != nil {
+		return ext.Seek(d)
+	}
 	p.mu.Lock()
 	cur := p.current
 	p.mu.Unlock()
@@ -825,6 +995,9 @@ func (p *Player) Duration() time.Duration {
 // PositionAndDuration returns both position and duration.
 // It skips the speaker lock for prefetched streams and lock-free decoders.
 func (p *Player) PositionAndDuration() (time.Duration, time.Duration) {
+	if ext := p.activeExternal(); ext != nil {
+		return ext.PositionAndDuration()
+	}
 	p.mu.Lock()
 	cur := p.current
 	p.mu.Unlock()
@@ -835,6 +1008,9 @@ func (p *Player) PositionAndDuration() (time.Duration, time.Duration) {
 		return cur.positionAndDuration()
 	}
 	if _, ok := cur.decoder.(atomicClock); ok {
+		return cur.positionAndDuration()
+	}
+	if _, ok := cur.decoder.(LockFreeStatus); ok {
 		return cur.positionAndDuration()
 	}
 	speaker.Lock()
@@ -874,6 +1050,9 @@ func (p *Player) SetVolumeMin(db float64) {
 			break
 		}
 	}
+	if ext := p.activeExternal(); ext != nil {
+		ext.SetVolume(p.Volume(), newMin)
+	}
 }
 
 // VolumeMin returns the current minimum volume floor in dB.
@@ -887,7 +1066,12 @@ func (p *Player) SetVolume(db float64) {
 	if math.IsNaN(db) {
 		return
 	}
-	p.volume.Store(math.Float64bits(max(min(db, 6), p.VolumeMin())))
+	minDB := p.VolumeMin()
+	clamped := max(min(db, 6), minDB)
+	p.volume.Store(math.Float64bits(clamped))
+	if ext := p.activeExternal(); ext != nil {
+		ext.SetVolume(clamped, minDB)
+	}
 }
 
 // Volume returns the current volume in dB.
@@ -973,6 +1157,9 @@ func (p *Player) IsLiveStream() bool {
 
 // Drained returns true if the current track ended with no preloaded next track.
 func (p *Player) Drained() bool {
+	if ext := p.activeExternal(); ext != nil {
+		return ext.Drained()
+	}
 	return p.gapless.Drained()
 }
 
@@ -1095,6 +1282,9 @@ func (p *Player) pollStreamMetadata(ctx context.Context, gen uint64, fetch func(
 // Returns true for local files, buffered FFmpeg tracks, and yt-dlp streams
 // with a known duration.
 func (p *Player) Seekable() bool {
+	if ext := p.activeExternal(); ext != nil {
+		return ext.Seekable()
+	}
 	p.mu.Lock()
 	cur := p.current
 	p.mu.Unlock()
@@ -1107,6 +1297,9 @@ func (p *Player) Seekable() bool {
 // StreamErr returns the current streamer error, if any.
 // It skips the speaker lock for prefetched streams and lock-free decoders.
 func (p *Player) StreamErr() error {
+	if ext := p.activeExternal(); ext != nil {
+		return ext.Err()
+	}
 	p.mu.Lock()
 	cur := p.current
 	p.mu.Unlock()
@@ -1117,6 +1310,9 @@ func (p *Player) StreamErr() error {
 		return cur.livePrefetch.Err()
 	}
 	if _, ok := cur.decoder.(atomicErr); ok {
+		return cur.decoder.Err()
+	}
+	if _, ok := cur.decoder.(LockFreeStatus); ok {
 		return cur.decoder.Err()
 	}
 	speaker.Lock()
@@ -1146,6 +1342,9 @@ func (p *Player) SetTapEnabled(enabled bool) {
 // SamplesInto copies the latest audio samples into dst without locking p.mu.
 // It returns the number of samples written.
 func (p *Player) SamplesInto(dst []float64) int {
+	if p.extActive.Load() {
+		return 0
+	}
 	t := p.tap.Load()
 	if t == nil {
 		return 0
@@ -1156,6 +1355,9 @@ func (p *Player) SamplesInto(dst []float64) int {
 // WaveformSamplesInto copies audio samples at the current audible position.
 // It returns the number of samples written.
 func (p *Player) WaveformSamplesInto(dst []float64) int {
+	if p.extActive.Load() {
+		return 0
+	}
 	t := p.tap.Load()
 	if t == nil {
 		return 0
@@ -1166,6 +1368,9 @@ func (p *Player) WaveformSamplesInto(dst []float64) int {
 // StereoSamplesInto copies the latest stereo audio frames into dst.
 // It returns the number of frames written.
 func (p *Player) StereoSamplesInto(dst [][2]float64) int {
+	if p.extActive.Load() {
+		return 0
+	}
 	t := p.tap.Load()
 	if t == nil {
 		return 0
@@ -1205,6 +1410,35 @@ func (p *Player) RegisterStreamerFactory(scheme string, f StreamerFactory) {
 		p.customFactories = make(map[string]StreamerFactory)
 	}
 	p.customFactories[scheme] = f
+}
+
+// RegisterExternalPlayer registers an ExternalPlayer for a URI scheme prefix
+// (e.g., "spotify:"). Matching paths play through ext instead of Beep.
+func (p *Player) RegisterExternalPlayer(scheme string, ext ExternalPlayer) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.externalPlayers == nil {
+		p.externalPlayers = make(map[string]ExternalPlayer)
+	}
+	p.externalPlayers[scheme] = ext
+}
+
+// RegisterNoPreloadScheme marks a URI scheme prefix whose backend cannot open a
+// second concurrent stream for gapless preloading.
+func (p *Player) RegisterNoPreloadScheme(scheme string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.noPreloadSchemes == nil {
+		p.noPreloadSchemes = make(map[string]bool)
+	}
+	p.noPreloadSchemes[scheme] = true
+}
+
+func (p *Player) activeExternal() ExternalPlayer {
+	p.mu.Lock()
+	ext := p.activeExt
+	p.mu.Unlock()
+	return ext
 }
 
 // RegisterBufferedURLMatcher registers a function that identifies HTTP URLs

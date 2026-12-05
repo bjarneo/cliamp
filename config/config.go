@@ -356,20 +356,31 @@ func (b *BandcampConfig) set(key, val string) {
 // SpotifyConfig holds settings for the Spotify provider. Requires a Spotify
 // Premium account. If client_id is empty, a built-in fallback (the librespot
 // keymaster ID) is used so search and catalog endpoints work even for users
-// who never registered their own developer app — see Spotify's Nov 27, 2024
-// dev-mode quota restriction.
+// who never registered their own developer app. Backend selects the playback
+// engine: "librespot" (the default) or "soloist".
 // Enable rule: section.
 type SpotifyConfig struct {
-	Disabled bool   // true only when user explicitly sets enabled = false
-	Enabled  bool   // true when [spotify] section exists (even without client_id)
-	ClientID string // Spotify Developer app client ID (overrides built-in fallback)
-	Bitrate  int    // preferred Spotify stream bitrate in kbps
+	Disabled       bool   // true only when user explicitly sets enabled = false
+	Enabled        bool   // true when [spotify] section exists (even without client_id)
+	ClientID       string // Spotify Developer app client ID (overrides built-in fallback)
+	Bitrate        int    // preferred Spotify stream bitrate in kbps for librespot
+	Backend        string // playback backend: "librespot" (default) or "soloist"
+	SoloistAPIKey  string // personal Spotify Soloist API key from developer.spotify.com/dashboard/soloist
+	SoloistPath    string // explicit soloist binary path (empty = managed install or PATH)
+	SoloistDevice  string // Spotify Connect device name (default "cliamp")
+	SoloistQuality string // Soloist quality ceiling: "normal", "high", "very_high", or "lossless"
+	SoloistCapture *bool  // nil = auto PipeWire capture on Linux, false = direct output, true = PipeWire capture
 }
 
 // IsSet reports whether the Spotify provider should be shown. Section presence
 // is enough — a built-in fallback client_id is used when none is configured.
 func (s SpotifyConfig) IsSet() bool {
 	return !s.Disabled && s.Enabled
+}
+
+// UsesSoloist reports whether the Spotify provider uses the Soloist backend.
+func (s SpotifyConfig) UsesSoloist() bool {
+	return strings.EqualFold(strings.TrimSpace(s.Backend), "soloist")
 }
 
 // ResolveClientID returns the user's configured client_id, or fallbackID when
@@ -393,6 +404,27 @@ func (s *SpotifyConfig) set(key, val string) {
 	case "bitrate":
 		if v, ok := parseInt(val); ok {
 			s.Bitrate = v
+		}
+	case "backend":
+		b := strings.ToLower(strings.TrimSpace(parseString(val)))
+		if b == "librespot" || b == "soloist" {
+			s.Backend = b
+		}
+	case "soloist_api_key":
+		s.SoloistAPIKey = strings.TrimSpace(parseString(val))
+	case "soloist_path":
+		s.SoloistPath = strings.TrimSpace(parseString(val))
+	case "soloist_device":
+		s.SoloistDevice = strings.TrimSpace(parseString(val))
+	case "soloist_quality":
+		q := strings.ToLower(strings.TrimSpace(parseString(val)))
+		switch q {
+		case "normal", "high", "very_high", "lossless":
+			s.SoloistQuality = q
+		}
+	case "soloist_capture":
+		if v, ok := parseBool(val); ok {
+			s.SoloistCapture = &v
 		}
 	}
 }

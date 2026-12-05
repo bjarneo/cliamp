@@ -211,7 +211,19 @@ func buildProviders(cfg config.Config, interactive bool) *providerSet {
 	}
 	if cfg.Spotify.IsSet() {
 		clientID := cfg.Spotify.ResolveClientID(spotify.DefaultClientID)
-		add("spotify", spotify.New(nil, clientID, cfg.Spotify.Bitrate))
+		add("spotify", spotify.NewWithOptions(spotify.Options{
+			ClientID: clientID,
+			Bitrate:  cfg.Spotify.Bitrate,
+			Backend:  cfg.Spotify.Backend,
+			Soloist: spotify.SoloistOptions{
+				APIKey:      cfg.Spotify.SoloistAPIKey,
+				BinaryPath:  cfg.Spotify.SoloistPath,
+				DeviceName:  cfg.Spotify.SoloistDevice,
+				Quality:     cfg.Spotify.SoloistQuality,
+				Capture:     cfg.Spotify.SoloistCapture,
+				AudioDevice: cfg.AudioDevice,
+			},
+		}))
 	}
 	if cfg.Qobuz.IsSet() {
 		add("qobuz", qobuz.New(cfg.Qobuz.Quality))
@@ -374,6 +386,17 @@ func (s *providerSet) resumeServer(key string) *embyapi.Provider {
 func (s *providerSet) registerPlayerHooks(p *player.Player) {
 	var servers []*embyapi.Provider
 	for _, e := range s.entries {
+		if sp, ok := e.Provider.(*spotify.SpotifyProvider); ok && sp.UsesSoloist() {
+			for _, scheme := range sp.URISchemes() {
+				p.RegisterNoPreloadScheme(scheme)
+				if sp.UsesPipeWireCapture() {
+					p.RegisterStreamerFactory(scheme, sp.NewStreamer)
+				} else {
+					p.RegisterExternalPlayer(scheme, sp.ExternalPlayer())
+				}
+			}
+			continue
+		}
 		if cs, ok := e.Provider.(provider.CustomStreamer); ok {
 			for _, scheme := range cs.URISchemes() {
 				p.RegisterStreamerFactory(scheme, cs.NewStreamer)

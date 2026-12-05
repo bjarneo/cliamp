@@ -145,6 +145,8 @@ func (m *setupModel) View() tea.View {
 		body = m.viewValidating()
 	case stagePlexServer:
 		body = m.viewPlexServers()
+	case stageSoloistPrompt:
+		body = m.viewSoloistPrompt()
 	case stageResult:
 		body = m.viewResult()
 	}
@@ -255,6 +257,10 @@ func (m *setupModel) breadcrumb() string {
 	case stagePlexServer:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
 			return m.provs[m.pidx].name + " › Server"
+		}
+	case stageSoloistPrompt:
+		if m.pidx >= 0 && m.pidx < len(m.provs) {
+			return m.provs[m.pidx].name + " › Soloist"
 		}
 	case stageResult:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
@@ -1567,6 +1573,9 @@ func (m *setupModel) viewValidating() string {
 	if m.plexRunning() {
 		return m.viewPlexRunning()
 	}
+	if m.soloistRunning() {
+		return m.viewSoloistRunning()
+	}
 	s := m.styles
 	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	frame := frames[m.spinFrame%len(frames)]
@@ -1744,6 +1753,8 @@ func (m *setupModel) viewFooter(width int) string {
 		}
 	case stagePlexServer:
 		items = []string{pill("↑/↓", "choose"), pill("Enter", "select"), pill("Esc", "cancel")}
+	case stageSoloistPrompt:
+		items = []string{pill("y", "yes"), pill("n", "skip"), pill("Ctrl+C", "quit")}
 	case stageResult:
 		switch {
 		case m.awaitingSave:

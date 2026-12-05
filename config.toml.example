@@ -150,6 +150,18 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # client_id = "your-spotify-app-client-id"
 # bitrate = 320
 #
+# Optional: use Spotify Soloist instead of go-librespot for playback. Soloist
+# supports lossless FLAC audio and plays accounts where librespot gets an audio
+# key refusal. Run "cliamp setup spotify" to install and pair Soloist.
+# On Linux with PipeWire, cliamp captures Soloist PCM so EQ and visualizers work.
+# On macOS and Windows, or with soloist_capture = false, Soloist plays directly.
+# backend = "soloist"              # "librespot" (default) or "soloist"
+# soloist_api_key = "${SOLOIST_API_KEY}"
+# soloist_quality = "lossless"     # "normal", "high", "very_high", or "lossless"
+# soloist_device = "cliamp"        # Spotify Connect device name
+# soloist_path = ""                # optional path; blank uses managed install or PATH
+# soloist_capture = true           # Linux PipeWire PCM capture (default: auto)
+#
 # Development Mode limits /v1/search to 10 results per request. cliamp pages
 # automatically with offset, so search works with your own client_id.
 #

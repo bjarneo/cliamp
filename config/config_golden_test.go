@@ -72,6 +72,12 @@ browse_sort = " alphabeticalByArtist "
 [spotify]
 client_id = "spotify-client"
 bitrate = 160
+backend = "soloist"
+soloist_api_key = "soloist-secret"
+soloist_path = "/usr/local/bin/soloist"
+soloist_device = "Studio"
+soloist_quality = "very_high"
+soloist_capture = false
 
 [qobuz]
 quality = 27
@@ -219,6 +225,7 @@ libraries = Audiobooks, Podcasts # unquoted
 func TestLoadGolden(t *testing.T) {
 	t.Setenv("CLIAMP_GOLDEN_YT_SECRET", "yt-secret")
 	t.Setenv("MIXCLOUD_ACCESS_TOKEN", "mc-env-token")
+	t.Setenv("SOLOIST_API_KEY", "soloist-env-key")
 	example := readExampleConfig(t)
 	f, tr := false, true
 
@@ -241,7 +248,17 @@ func TestLoadGolden(t *testing.T) {
 		Password:   "band#camp",
 		BrowseSort: "alphabeticalByArtist",
 	}
-	sectionsWant.Spotify = SpotifyConfig{Enabled: true, ClientID: "spotify-client", Bitrate: 160}
+	sectionsWant.Spotify = SpotifyConfig{
+		Enabled:        true,
+		ClientID:       "spotify-client",
+		Bitrate:        160,
+		Backend:        "soloist",
+		SoloistAPIKey:  "soloist-secret",
+		SoloistPath:    "/usr/local/bin/soloist",
+		SoloistDevice:  "Studio",
+		SoloistQuality: "very_high",
+		SoloistCapture: &f,
+	}
 	sectionsWant.Qobuz = QobuzConfig{Enabled: true, Quality: 27}
 	sectionsWant.Tidal = TidalConfig{Enabled: true, ClientID: "tidal-id", ClientSecret: "tidal-secret", Quality: "hires"}
 	sectionsWant.IBroadcast = IBroadcastConfig{ClientID: "ib-id", ClientSecret: "ib#secret", Bitrate: "orig"}
@@ -348,7 +365,16 @@ func TestLoadGolden(t *testing.T) {
 	allWant.Theme = "Tokyo Night"
 	allWant.Visualizer = "Bars"
 	allWant.Podcast = PodcastConfig{Country: "no"}
-	allWant.Spotify = SpotifyConfig{Enabled: true, ClientID: "your-spotify-app-client-id", Bitrate: 320}
+	allWant.Spotify = SpotifyConfig{
+		Enabled:        true,
+		ClientID:       "your-spotify-app-client-id",
+		Bitrate:        320,
+		Backend:        "soloist",
+		SoloistAPIKey:  "soloist-env-key",
+		SoloistDevice:  "cliamp",
+		SoloistQuality: "lossless",
+		SoloistCapture: &tr,
+	}
 	allWant.Qobuz = QobuzConfig{Enabled: true, Quality: 6}
 	allWant.Tidal = TidalConfig{Enabled: true, Quality: "lossless"}
 	allWant.IBroadcast = IBroadcastConfig{ClientID: "your-ibroadcast-app-client-id", Bitrate: "128"}

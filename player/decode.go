@@ -140,6 +140,32 @@ func (p *Player) matchSourceResolver(path string) SourceResolver {
 	return nil
 }
 
+// matchExternalPlayer returns the ExternalPlayer for path if it matches a
+// registered scheme prefix, or nil otherwise.
+func (p *Player) matchExternalPlayer(path string) ExternalPlayer {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for scheme, ext := range p.externalPlayers {
+		if strings.HasPrefix(path, scheme) {
+			return ext
+		}
+	}
+	return nil
+}
+
+// isNoPreload reports whether path matches a scheme registered with
+// RegisterNoPreloadScheme.
+func (p *Player) isNoPreload(path string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for scheme := range p.noPreloadSchemes {
+		if strings.HasPrefix(path, scheme) {
+			return true
+		}
+	}
+	return false
+}
+
 // sourceResult holds the opened stream and optional HTTP metadata.
 type sourceResult struct {
 	body          io.ReadCloser
