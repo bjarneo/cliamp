@@ -597,8 +597,10 @@ func TestSettingsPaneFocusAreasMatchesSettingsPaneRows(t *testing.T) {
 
 					var want []focusArea
 					for _, row := range m.settingsPaneRows(budget) {
-						if row.focus != focusPlaylist {
-							want = append(want, row.focus)
+						for _, area := range row.focus {
+							if area != focusPlaylist {
+								want = append(want, area)
+							}
 						}
 					}
 					got := m.settingsPaneFocusAreas(budget)
@@ -606,39 +608,6 @@ func TestSettingsPaneFocusAreasMatchesSettingsPaneRows(t *testing.T) {
 						t.Fatalf("settingsPaneFocusAreas(%d) = %v, want %v", budget, got, want)
 					}
 				})
-			}
-		}
-	}
-}
-
-func TestPlaybackHeaderBadgeFitsMatchesRender(t *testing.T) {
-	for _, shuffled := range []bool{false, true} {
-		for _, repeat := range []playlist.RepeatMode{playlist.RepeatOff, playlist.RepeatAll, playlist.RepeatOne} {
-			for panelWidth := 0; panelWidth <= 80; panelWidth++ {
-				pl := playlist.New()
-				pl.Replace([]playlist.Track{
-					{Path: "/music/a.flac", Title: "A"},
-					{Path: "/music/b.flac", Title: "B"},
-				})
-				if shuffled {
-					pl.ToggleShuffle()
-				}
-				pl.SetRepeat(repeat)
-
-				m := Model{
-					playlist: pl,
-					layout:   frameLayout{tier: layoutCompact, panelWidth: panelWidth},
-				}
-				for _, area := range []focusArea{focusShuffle, focusRepeat} {
-					probe := m
-					probe.focus = area
-					want := strings.Contains(ansi.Strip(probe.renderPlaybackHeader()), "["+area.label()+" ")
-					got := m.playbackHeaderBadgeFits(area)
-					if got != want {
-						t.Fatalf("width=%d shuffled=%t repeat=%s area=%s: fits=%t, render=%t header=%q",
-							panelWidth, shuffled, repeat, area.label(), got, want, ansi.Strip(probe.renderPlaybackHeader()))
-					}
-				}
 			}
 		}
 	}
@@ -1417,10 +1386,10 @@ func TestRenderFramedParityAndBounds(t *testing.T) {
 					paddingV:   tt.padV,
 				},
 			}
-			out := m.renderFramed(tt.content)
+			out := ui.FitRect(m.centerFrame(m.layout.frameStyle().Render(tt.content)), tt.width, tt.height)
 			lines := strings.Split(out, "\n")
 			if len(lines) > tt.height {
-				t.Fatalf("renderFramed height = %d, want <= %d", len(lines), tt.height)
+				t.Fatalf("frame height = %d, want <= %d", len(lines), tt.height)
 			}
 			for i, line := range lines {
 				if w := lipgloss.Width(line); w > tt.width {
@@ -1732,8 +1701,8 @@ func TestPaneGenTracksMutationsInLayoutAndTick(t *testing.T) {
 	m.width, m.height = 100, 30
 	m.recomputeLayout()
 
-	if m.layoutKey.paneGen != 0 || m.vis.Cols != m.layout.panelWidth {
-		t.Fatalf("initial layout paneGen=%d cols=%d, want 0 and %d", m.layoutKey.paneGen, m.vis.Cols, m.layout.panelWidth)
+	if m.vis.Cols != m.layout.panelWidth {
+		t.Fatalf("initial vis cols=%d, want %d", m.vis.Cols, m.layout.panelWidth)
 	}
 	m.tickVisualizer(time.Unix(1, 0))
 	if !m.panePruned || m.lastPrunedPaneGen != 0 {
@@ -1744,9 +1713,6 @@ func TestPaneGenTracksMutationsInLayoutAndTick(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.recomputeLayout()
-	if m.layoutKey.paneGen != panes.Generation() {
-		t.Fatalf("layout paneGen = %d, want %d", m.layoutKey.paneGen, panes.Generation())
-	}
 	if m.vis.Cols >= m.layout.panelWidth {
 		t.Fatalf("builtin vis cols = %d, want narrowed below %d after pane add", m.vis.Cols, m.layout.panelWidth)
 	}
