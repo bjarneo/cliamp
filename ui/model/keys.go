@@ -196,6 +196,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if isModifierKey(msg.Code) {
 		return nil
 	}
+	msg = dropControlText(msg)
 	msg, m.layoutText = physicalKey(msg)
 	defer func() { m.layoutText = "" }()
 	msg = normalizeShiftedLetter(msg)
