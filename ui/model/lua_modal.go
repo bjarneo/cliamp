@@ -7,13 +7,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/bjarneo/cliamp/luaplugin"
 )
 
 // LuaSelectMsg asks the UI to show a selector requested by a plugin. OnDone
 // runs with the chosen index, or -1 when the user cancels.
 type LuaSelectMsg struct {
 	Title   string
-	Options []string
+	Body    string
+	Options []luaplugin.SelectOption
 	// Cursor is the 1-based option to start on; 0 starts at the first one.
 	Cursor   int
 	OnDone   func(index int)
@@ -35,7 +38,8 @@ var luaSelectBoxStyle = lipgloss.NewStyle().
 // luaSelectState is the open plugin selector.
 type luaSelectState struct {
 	title          string
-	options        []string
+	body           string
+	options        []luaplugin.SelectOption
 	cursor         int
 	maxOptionWidth int
 	widthComputed  bool
@@ -44,19 +48,29 @@ type luaSelectState struct {
 }
 
 func newLuaSelectState(msg LuaSelectMsg, cursor int) *luaSelectState {
-	maxOptionWidth := 0
-	for _, option := range msg.Options {
-		maxOptionWidth = max(maxOptionWidth, lipgloss.Width(option))
-	}
 	return &luaSelectState{
 		title:          msg.Title,
+		body:           msg.Body,
 		options:        msg.Options,
 		cursor:         cursor,
-		maxOptionWidth: maxOptionWidth,
+		maxOptionWidth: luaSelectOptionWidth(msg.Options),
 		widthComputed:  true,
 		onDone:         msg.OnDone,
 		onCancel:       msg.OnCancel,
 	}
+}
+
+func luaSelectOptionWidth(options []luaplugin.SelectOption) int {
+	width := 0
+	for _, option := range options {
+		width = max(width, lipgloss.Width(oneLine(option.Title)))
+		width = max(width, lipgloss.Width(oneLine(option.Subtitle)))
+		width = max(width, lipgloss.Width(oneLine(option.Description)))
+		for _, line := range imageLines(option.Image) {
+			width = max(width, lipgloss.Width(line)+4)
+		}
+	}
+	return width
 }
 
 // handleLuaSelectKey drives the open selector. It returns true when the key was
@@ -95,64 +109,115 @@ func (m *Model) handleLuaSelectKey(msg tea.KeyPressMsg) bool {
 	return true
 }
 
-// renderLuaSelect draws the selector as a centered box over the frame.
+// renderLuaSelect draws the selector as a centered box over the frame. An
+// option can be one line or three: title, subtitle and description.
 func (m Model) renderLuaSelect() string {
 	sel := m.luaSelect
-	if sel == nil {
+	if sel == nil || len(sel.options) == 0 {
 		return ""
 	}
-	optWidth := sel.maxOptionWidth
+	width := sel.maxOptionWidth
 	if !sel.widthComputed {
-		for _, option := range sel.options {
-			optWidth = max(optWidth, lipgloss.Width(option))
-		}
+		width = luaSelectOptionWidth(sel.options)
 	}
-	width := min(max(optWidth+6, 24), max(20, m.layout.frameWidth-4))
+	for _, line := range wrapBlock(sel.body, 40) {
+		width = max(width, lipgloss.Width(line))
+	}
+	width = min(max(width+8, 40), max(20, m.layout.frameWidth-4))
 
 	title := truncate(sel.title, width-2)
-	// The list can be longer than the screen (the visualizer picker lists every
-	// mode). Show a window around the cursor so the selected option is always
-	// visible, with markers when there is more above or below.
-	// Title, blank line, options, up to two "more" indicators, blank line,
-	// footer and the box borders: keep the whole box inside the terminal.
-	visible := len(sel.options)
-	if maxRows := max(1, m.height-8); visible > maxRows {
-		visible = maxRows
+	bodyLines := wrapBlock(sel.body, width-4)
+	if maxBody := max(1, (m.height-10)/2); len(bodyLines) > maxBody {
+		bodyLines = append(bodyLines[:maxBody], "…")
 	}
-	start := 0
-	if sel.cursor >= visible {
-		start = sel.cursor - visible + 1
+
+	linesOf := func(option luaplugin.SelectOption) int {
+		lines := len(imageLines(option.Image)) + 1
+		if option.Subtitle != "" {
+			lines++
+		}
+		if option.Description != "" {
+			lines++
+		}
+		return lines
 	}
-	if end := start + visible; end > len(sel.options) {
-		start = max(0, len(sel.options)-visible)
+	maxRows := max(3, m.height-8-len(bodyLines))
+	start := max(0, min(sel.cursor, len(sel.options)-1))
+	rows := linesOf(sel.options[start])
+	for start > 0 && rows+linesOf(sel.options[start-1]) <= maxRows {
+		start--
+		rows += linesOf(sel.options[start])
 	}
-	end := min(start+visible, len(sel.options))
+	end := start
+	rows = 0
+	for end < len(sel.options) && rows+linesOf(sel.options[end]) <= maxRows {
+		rows += linesOf(sel.options[end])
+		end++
+	}
+	if end <= sel.cursor {
+		end = min(len(sel.options), sel.cursor+1)
+		if start > sel.cursor {
+			start = sel.cursor
+		}
+	}
 
 	var b strings.Builder
 	b.WriteString(title)
 	b.WriteString("\n\n")
+	for _, line := range bodyLines {
+		b.WriteString(truncate(line, width-4))
+		b.WriteString("\n")
+	}
+	if len(bodyLines) > 0 {
+		b.WriteString("\n")
+	}
 	if start > 0 {
 		b.WriteString(dimStyle.Render("  ↑ ") + truncate(fmt.Sprintf("%d more", start), width-6))
 		b.WriteString("\n")
 	}
 	for i := start; i < end; i++ {
-		option := truncate(sel.options[i], width-4)
-		line := "  " + option
-		if i == sel.cursor {
-			line = "▸ " + option
-		}
-		b.WriteString(line)
-		if i < end-1 || end < len(sel.options) {
+		option := sel.options[i]
+		if i > start {
 			b.WriteString("\n")
+		}
+		lines := imageLines(option.Image)
+		if budget := maxRows - (linesOf(option) - len(lines)); len(lines) > budget {
+			lines = lines[:max(0, budget)]
+		}
+		for _, line := range lines {
+			b.WriteString("  " + line + imageResetSuffix() + "\n")
+		}
+		marker := "  "
+		if i == sel.cursor {
+			marker = "▸ "
+		}
+		b.WriteString(marker + truncate(oneLine(option.Title), width-6))
+		if option.Subtitle != "" {
+			b.WriteString("\n  " + dimStyle.Render(truncate(oneLine(option.Subtitle), width-6)))
+		}
+		if option.Description != "" {
+			b.WriteString("\n  " + dimStyle.Render(truncate(oneLine(option.Description), width-6)))
 		}
 	}
 	if end < len(sel.options) {
-		b.WriteString(dimStyle.Render("  ↓ ") + truncate(fmt.Sprintf("%d more", len(sel.options)-end), width-6))
+		b.WriteString("\n" + dimStyle.Render("  ↓ ") + truncate(fmt.Sprintf("%d more", len(sel.options)-end), width-6))
 	}
 	b.WriteString("\n\n")
-	b.WriteString(dimStyle.Render("  ↑/↓ move   enter select   esc cancel"))
+	b.WriteString(dimStyle.Render("  ↑/↓ move   enter   esc"))
 
 	return luaSelectBoxStyle.Width(width).Render(b.String())
+}
+
+// oneLine folds the line breaks a plugin may put in an option. A selector
+// counts options, not rendered lines, so an embedded newline would make the
+// box taller than the terminal and hide the rows below.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\r' || r == '\t' {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 // overlayCentered places box over frame, centered. Whole frame lines are
