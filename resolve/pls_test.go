@@ -51,6 +51,17 @@ Version=2
 	}
 }
 
+func TestParsePLSBOM(t *testing.T) {
+	input := "\xef\xbb\xbfFile1=http://radio.example.com/stream1\nTitle1=Station One\n"
+	entries, err := parsePLS(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("parsePLS error: %v", err)
+	}
+	if len(entries) != 1 || entries[0].File != "http://radio.example.com/stream1" {
+		t.Fatalf("got entries %+v, want 1 entry for stream1", entries)
+	}
+}
+
 func TestParsePLSSortedByNumber(t *testing.T) {
 	// Entries out of order should be sorted
 	input := `[playlist]
@@ -285,5 +296,16 @@ func TestResolveLocalPLSRelativePaths(t *testing.T) {
 		if tracks[i].Path != w {
 			t.Errorf("track %d path = %q, want %q", i, tracks[i].Path, w)
 		}
+	}
+}
+
+func TestParsePLSBOMOnlyStrippedOnFirstLine(t *testing.T) {
+	input := "File1=http://radio.example.com/stream1\n\xef\xbb\xbfFile1=http://radio.example.com/other\n"
+	entries, err := parsePLS(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("parsePLS error: %v", err)
+	}
+	if len(entries) != 1 || entries[0].File != "http://radio.example.com/stream1" {
+		t.Fatalf("got entries %+v, want 1 entry for stream1", entries)
 	}
 }

@@ -75,6 +75,13 @@ func TestParseM3UBOM(t *testing.T) {
 	}
 }
 
+func TestParseEXTINFQuotedCommaWithoutTitleSeparator(t *testing.T) {
+	dur, title := parseEXTINF(`120 group-title="Jazz, Blues"`)
+	if dur != -1 || title != "" {
+		t.Errorf("parseEXTINF without unquoted comma = (%d, %q), want (-1, %q)", dur, title, "")
+	}
+}
+
 func TestParseM3USkipsComments(t *testing.T) {
 	input := `#EXTM3U
 # This is a comment
@@ -324,4 +331,11 @@ type zeroReader struct{}
 func (zeroReader) Read(p []byte) (int, error) {
 	clear(p)
 	return len(p), nil
+}
+
+func TestParseEXTINFUnclosedQuoteKeepsFirstComma(t *testing.T) {
+	dur, title := parseEXTINF(`60 tvg-name="unclosed,Title "live"`)
+	if dur != 60 || title != `Title "live"` {
+		t.Errorf("parseEXTINF with unclosed quote = (%d, %q), want (60, %q)", dur, title, `Title "live"`)
+	}
 }
