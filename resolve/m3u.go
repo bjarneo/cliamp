@@ -88,7 +88,7 @@ func parseM3U(r io.Reader, baseDir string) ([]m3uEntry, error) {
 // outside quotes: IPTV and radio lists put attributes such as
 // group-title="Jazz, Blues" between the two. Durations may have decimals.
 func parseEXTINF(info string) (int, string) {
-	split := strings.IndexByte(info, ',')
+	split := -1
 	inQuotes := false
 	for i := 0; i < len(info); i++ {
 		if info[i] == '"' {
@@ -97,6 +97,10 @@ func parseEXTINF(info string) (int, string) {
 			split = i
 			break
 		}
+	}
+	if split < 0 && inQuotes {
+		// Unclosed quote: fall back to the first comma.
+		split = strings.IndexByte(info, ',')
 	}
 	if split < 0 {
 		return -1, ""

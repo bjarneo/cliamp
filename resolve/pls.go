@@ -38,8 +38,14 @@ func parsePLS(r io.Reader) ([]plsEntry, error) {
 	lengths := map[int]int{}
 
 	scanner := bufio.NewScanner(r)
+	firstLine := true
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+		line := scanner.Text()
+		if firstLine {
+			line = strings.TrimPrefix(line, "\xef\xbb\xbf")
+			firstLine = false
+		}
+		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "[") || strings.HasPrefix(line, ";") {
 			continue
 		}
