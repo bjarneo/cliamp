@@ -103,6 +103,23 @@ func (m *Model) handleFeedsLoaded(msg feedsLoadedMsg) tea.Cmd {
 	return nil
 }
 
+// handleFBIndex installs a completed recursive listing, and re-runs the filter
+// so a query typed while the walk ran now reaches the subfolders.
+func (m *Model) handleFBIndex(msg fbIndexMsg) tea.Cmd {
+	if msg.gen != m.fileBrowser.indexGen {
+		return nil
+	}
+	m.fileBrowser.indexLoading = false
+	if msg.err != nil || msg.dir != m.fileBrowser.dir {
+		return nil
+	}
+	m.fileBrowser.index = msg.entries
+	m.fileBrowser.indexDir = msg.dir
+	m.fbUpdateFilter()
+	m.fbMaybeAdjustScroll(m.fbVisible())
+	return nil
+}
+
 // handleFBTracksResolved adds the tracks that the file browser picked to a
 // playlist file, to the playlist picker or to the queue. It drops a replace
 // when another queue replace started after the walk began.
@@ -138,10 +155,11 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 		m.openPlaylistPicker(msg.tracks, fmt.Sprintf("%d tracks selected", len(msg.tracks)))
 		return nil
 	}
+	var startIdx int
 	if msg.replace {
 		m.replaceQueue(msg.tracks)
 	} else {
-		m.appendTracks(msg.tracks...)
+		startIdx = m.appendTracks(msg.tracks...)
 		m.focus = focusPlaylist
 		m.applyHeightMode()
 		m.adjustScroll()
@@ -154,6 +172,9 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 	if !m.player.IsPlaying() && m.playlist.Len() > 0 {
 		if msg.replace {
 			m.playlist.SetIndex(0)
+		} else {
+			m.playlist.SetIndex(startIdx)
+			m.plCursor = startIdx
 		}
 		return m.playCurrentTrack()
 	}
