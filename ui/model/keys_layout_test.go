@@ -23,6 +23,30 @@ var (
 	arQMark  = tea.KeyPressMsg{Code: 'ظ', ShiftedCode: '/', BaseCode: '/', Mod: tea.ModShift, Text: "؟"}
 )
 
+func TestDropControlText(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		key  tea.KeyPressMsg
+		want string
+	}{
+		{"Enter with its text", tea.KeyPressMsg{Code: tea.KeyEnter, Text: "\r"}, "enter"},
+		{"Shift+Enter with its text", tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift, Text: "\r"}, "shift+enter"},
+		{"Tab with its text", tea.KeyPressMsg{Code: tea.KeyTab, Text: "\t"}, "tab"},
+		{"Esc with its text", tea.KeyPressMsg{Code: tea.KeyEscape, Text: "\x1b"}, "esc"},
+		{"Backspace with its text", tea.KeyPressMsg{Code: tea.KeyBackspace, Text: "\x7f"}, "backspace"},
+		{"Space keeps its text", tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}, "space"},
+		{"letter keeps its text", tea.KeyPressMsg{Code: 'a', Text: "a"}, "a"},
+		{"Cyrillic letter keeps its text", tea.KeyPressMsg{Code: 'й', Text: "й"}, "й"},
+		{"Enter without text", tea.KeyPressMsg{Code: tea.KeyEnter}, "enter"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := dropControlText(tt.key).String(); got != tt.want {
+				t.Fatalf("dropControlText = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPhysicalKey(t *testing.T) {
 	for _, tt := range []struct {
 		name     string

@@ -89,6 +89,21 @@ func physicalKey(msg tea.KeyPressMsg) (key tea.KeyPressMsg, layoutText string) {
 	return msg, layoutText
 }
 
+// dropControlText clears the text of a key that typed a control character.
+// With the associated text flag on, a terminal may send Enter, Tab, Backspace
+// or Esc with that character as its text ("\x1b[13;1;13u" for Enter), and
+// String then returns "\r" rather than "enter", so no binding matches. A
+// control character is never typed text, so the key is named by its code.
+func dropControlText(msg tea.KeyPressMsg) tea.KeyPressMsg {
+	for _, r := range msg.Text {
+		if unicode.IsControl(r) {
+			msg.Text = ""
+			break
+		}
+	}
+	return msg
+}
+
 // isModifierKey reports whether code is a modifier or lock key on its own.
 // Terminals report those as key presses once every key is sent as an escape
 // code, and none of them is a command.
