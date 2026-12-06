@@ -887,9 +887,11 @@ type Config struct {
 	HideSettingsPane bool                         // close the settings pane beside the playlist
 	KeepSearchOpen   bool                         // keep the Ctrl+F results open after q (queue next) or a (append)
 	ShowMetadata     bool                         // expand highlighted-track metadata below settings (default false)
-	Expanded         bool                         // start with the playlist expanded (the Ctrl+X state)
-	PaddingH         int                          // horizontal padding for the UI frame (default 3)
-	PaddingV         int                          // vertical padding for the UI frame (default 1)
+	Expanded         bool                         // start with the frame expanded to full terminal size (the Ctrl+X state)
+	BaseWidth        int                          // default frame width before Ctrl+X (default 150)
+	BaseHeight       int                          // frame body height budget without vis_rows (default 24)
+	PaddingH         int                          // horizontal padding for the UI frame (default 0)
+	PaddingV         int                          // vertical padding for the UI frame (default 0)
 	AudioDevice      string                       // preferred audio output device name (empty = system default)
 	Playlist         string                       // local TOML playlist name to load on startup
 	YtdlpPath        string                       // explicit yt-dlp binary path (empty = look up "yt-dlp" on PATH)
@@ -938,8 +940,10 @@ func defaultConfig() Config {
 		BufferMs:        250,
 		ResampleQuality: 4,
 		BitDepth:        16,
-		PaddingH:        3,
-		PaddingV:        1,
+		BaseWidth:       150,
+		BaseHeight:      24,
+		PaddingH:        0,
+		PaddingV:        0,
 		Spotify:         SpotifyConfig{Bitrate: 320},
 		Qobuz:           QobuzConfig{Quality: 6},
 		LogLevel:        "info",
@@ -1299,6 +1303,14 @@ func (c *Config) setTopLevel(key, val string) {
 		c.WelcomeTrack = parseString(val)
 	case "ytdlp_path":
 		c.YtdlpPath = parseString(val)
+	case "base_width":
+		if v, ok := parseInt(val); ok {
+			c.BaseWidth = v
+		}
+	case "base_height":
+		if v, ok := parseInt(val); ok {
+			c.BaseHeight = v
+		}
 	case "padding_horizontal":
 		if v, ok := parseInt(val); ok {
 			c.PaddingH = v
@@ -1651,6 +1663,8 @@ func (c *Config) clamp() {
 	c.ResampleQuality = max(min(c.ResampleQuality, 4), 1)
 	c.BitDepth = clampBitDepth(c.BitDepth)
 	c.Spotify.Bitrate = clampSpotifyBitrate(c.Spotify.Bitrate)
+	c.BaseWidth = max(min(c.BaseWidth, 500), 40)
+	c.BaseHeight = max(min(c.BaseHeight, 200), 10)
 	c.PaddingH = max(min(c.PaddingH, 10), 0)
 	c.PaddingV = max(min(c.PaddingV, 5), 0)
 	if c.VisRows != 0 {
