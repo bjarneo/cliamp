@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/internal/netdiag"
 )
@@ -35,6 +38,10 @@ type Client struct {
 	clientID  string     // device identity sent with Plex requests
 	libraries []string   // if non-empty, MusicSections filters to these titles (case-insensitive)
 	account   *accountBinding
+	// refresh asks endpoint to find the server address again. It is set
+	// without c.mu, which endpoint holds for a whole lookup, so the UI
+	// goroutine never waits on plex.tv.
+	refresh atomic.Bool
 
 	machineMu sync.Mutex
 	machineID string
@@ -78,20 +85,217 @@ func newAccountClient(accountToken, clientID, serverID string, api *AccountAPI, 
 }
 
 // endpoint returns the server address and token for one request. An
-// account-backed client finds them through plex.tv on the first call.
+// account-backed client finds them through plex.tv on the first call, and
+// again after the address failed or RefreshConnection asked for it. When
+// that later lookup gets no answer from plex.tv, endpoint keeps the last
+// address if it still answers as the server without a token. An answer from
+// plex.tv is final: a rejected token or a missing server is returned.
 func (c *Client) endpoint(ctx context.Context) (baseURL, token string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.account != nil && c.refresh.Swap(false) {
+		c.account.connected = false
+	}
 	if c.account != nil && !c.account.connected {
-		server, err := c.account.api.ConnectServer(ctx, c.account.token, c.account.clientID, c.account.serverID)
-		if err != nil {
-			return "", "", err
+		if c.baseURL != "" {
+			c.account.closeIdleConnections()
 		}
-		c.baseURL = server.URL
-		c.token = server.AccessToken
+		server, err := c.account.api.ConnectServer(ctx, c.account.token, c.account.clientID, c.account.serverID)
+		switch {
+		case err == nil:
+			c.baseURL = server.URL
+			c.token = server.AccessToken
+		case c.baseURL == "" || !noAnswer(err) || c.account.verify(ctx, c.baseURL) != nil:
+			return "", "", err
+		default:
+			applog.Info("plex: find server address: %v; keeping the last address", err)
+		}
 		c.account.connected = true
 	}
 	return c.baseURL, c.token, nil
+}
+
+// noAnswer reports whether a server lookup failed before plex.tv answered.
+func noAnswer(err error) bool {
+	_, ok := errors.AsType[lookupError](err)
+	return ok
+}
+
+// responseHeaderTimeout bounds the wait for a server's response headers on
+// one attempt of an account-backed client. A dead address then fails in
+// seconds, not after the full request timeout, and send can move to another
+// address. Tests shorten it.
+var responseHeaderTimeout = 10 * time.Second
+
+// send runs one request against the current server address; build makes it
+// for a base URL and token. When an account-backed client cannot reach the
+// address, send drops it, finds one through plex.tv and retries once, so a
+// dead local, remote or relay address does not end the session. The retry
+// waits the full request timeout: its address has just answered the lookup,
+// so a late answer there is a slow server, not a dead address. An HTTP error
+// response is returned as it is. label names the call in errors.
+//
+// On a plain-HTTP address of an account-backed client, send first checks
+// without the token that the address still answers as the server: after a
+// network change another host can hold it. An HTTPS address needs no check,
+// since its certificate belongs to the server. A failed check counts as an
+// unreachable address.
+func (c *Client) send(ctx context.Context, label string, build func(baseURL, token string) (*http.Request, error)) (*http.Response, error) {
+	for retried := false; ; retried = true {
+		baseURL, token, err := c.endpoint(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("plex: %s: %w", label, err)
+		}
+		req, err := build(baseURL, token)
+		if err != nil {
+			return nil, fmt.Errorf("plex: %s: %w", label, scrubURLError(err))
+		}
+		err = c.verifyPlainRoute(ctx, baseURL)
+		if err == nil {
+			var resp *http.Response
+			if resp, err = c.do(req, !retried); err == nil {
+				return resp, nil
+			}
+		}
+		err = scrubURLError(err)
+		// The address goes even when this was the retry, so the next
+		// request does not wait on it again.
+		if ctx.Err() != nil || !c.dropRoute(baseURL) || retried {
+			return nil, fmt.Errorf("plex: %s: server unreachable: %w", label, netdiag.Explain(err))
+		}
+		applog.Info("plex: %s: %v; finding another server address", label, netdiag.Explain(err))
+	}
+}
+
+// dropRoute makes the next request find the server address again when
+// baseURL is still the current one. It reports whether that is possible: a
+// manual client has only its configured URL.
+func (c *Client) dropRoute(baseURL string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.account == nil {
+		return false
+	}
+	if c.baseURL == baseURL {
+		c.account.connected = false
+	}
+	return true
+}
+
+// do sends one request. With failFast an account-backed client bounds the
+// wait for headers, so it can move to another address; a manual client has
+// no other address and keeps the client's own timeout.
+func (c *Client) do(req *http.Request, failFast bool) (*http.Response, error) {
+	if c.account == nil || !failFast {
+		return apiClient.Do(req)
+	}
+	return doWithHeaderDeadline(apiClient, req)
+}
+
+// doWithHeaderDeadline sends req and cancels it when no response headers
+// arrive within responseHeaderTimeout. The body read is not limited by it.
+// When the deadline fires, the request fails even if headers arrived at the
+// same moment: the cancel may already be on its way to the body.
+func doWithHeaderDeadline(client *http.Client, req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(req.Context())
+	timeout := responseHeaderTimeout
+	timer := time.AfterFunc(timeout, cancel)
+	resp, err := client.Do(req.WithContext(ctx))
+	fired := !timer.Stop()
+	if err == nil && fired {
+		resp.Body.Close()
+	}
+	if err != nil || fired {
+		cancel()
+		if fired && req.Context().Err() == nil {
+			return nil, fmt.Errorf("no response in %s", timeout)
+		}
+		if err == nil {
+			err = req.Context().Err()
+		}
+		return nil, err
+	}
+	resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnClose releases a request context when its response body closes.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelOnClose) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
+}
+
+// CheckRoute makes sure an account-backed client has an address that
+// answers as its server. A stream goes to the player, not through send, so
+// an address that died during playback is found here, before the next
+// track's URL is built on it. The check sends no token: after a network
+// change the cached local address can belong to another host. When the
+// address fails, CheckRoute finds one again, once. A manual client has no
+// other address and makes no request.
+func (c *Client) CheckRoute() error {
+	account := c.account
+	if account == nil {
+		return nil
+	}
+	ctx := context.Background()
+	for retried := false; ; retried = true {
+		baseURL, _, err := c.endpoint(ctx)
+		if err != nil {
+			return fmt.Errorf("plex: find server address: %w", err)
+		}
+		err = account.verify(ctx, baseURL)
+		if err == nil {
+			return nil
+		}
+		c.dropRoute(baseURL)
+		if retried {
+			return fmt.Errorf("plex: check server address: %w", netdiag.Explain(err))
+		}
+		applog.Info("plex: check server address: %v; finding another server address", netdiag.Explain(err))
+	}
+}
+
+// closeIdleConnections drops the connections kept open for reuse. After a
+// network change they are dead, and a request sent into one waits for its
+// whole timeout, so a new lookup must not start on them.
+func (a *accountBinding) closeIdleConnections() {
+	apiClient.CloseIdleConnections()
+	a.api.client.CloseIdleConnections()
+	httpclient.Streaming.CloseIdleConnections()
+}
+
+// verify checks without a token that baseURL answers as the selected
+// server. The error does not name the URL.
+func (a *accountBinding) verify(ctx context.Context, baseURL string) error {
+	ctx, cancel := context.WithTimeout(ctx, responseHeaderTimeout)
+	defer cancel()
+	err := a.api.probe(ctx, baseURL, a.serverID, a.clientID)
+	if uerr, ok := errors.AsType[*url.Error](err); ok {
+		return uerr.Err
+	}
+	return err
+}
+
+// verifyPlainRoute runs verify for an account-backed client on an address
+// that is not HTTPS. Other addresses need no check and return nil.
+func (c *Client) verifyPlainRoute(ctx context.Context, baseURL string) error {
+	if c.account == nil || strings.HasPrefix(baseURL, "https://") {
+		return nil
+	}
+	return c.account.verify(ctx, baseURL)
+}
+
+// RefreshConnection makes an account-backed client find its server address
+// again on the next request. A manual client keeps its configured URL. It
+// does not block: the UI goroutine calls it, also while a lookup runs.
+func (c *Client) RefreshConnection() {
+	c.refresh.Store(true)
 }
 
 // MachineIdentifier returns the server's Plex machine identifier, which names
@@ -184,27 +388,23 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, result
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	baseURL, token, err := c.endpoint(ctx)
+	resp, err := c.send(ctx, path, func(baseURL, token string) (*http.Request, error) {
+		rawURL := baseURL + path
+		if len(params) > 0 {
+			rawURL += "?" + params.Encode()
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("X-Plex-Token", token)
+		req.Header.Set("X-Plex-Product", accountProduct)
+		req.Header.Set("X-Plex-Client-Identifier", c.clientID)
+		return req, nil
+	})
 	if err != nil {
-		return fmt.Errorf("plex: %s: %w", path, err)
-	}
-	rawURL := baseURL + path
-	if len(params) > 0 {
-		rawURL += "?" + params.Encode()
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return fmt.Errorf("plex: %s: %w", path, scrubURLError(err))
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Plex-Token", token)
-	req.Header.Set("X-Plex-Product", accountProduct)
-	req.Header.Set("X-Plex-Client-Identifier", c.clientID)
-
-	resp, err := apiClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("plex: %s: server unreachable: %w", path, netdiag.Explain(scrubURLError(err)))
+		return err
 	}
 	defer resp.Body.Close()
 
