@@ -39,7 +39,6 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		playlistCache:    &rc.playlist,
 		settingsCache:    &rc.settings,
 		titleCache:       &rc.title,
-		bodyCache:        &rc.body,
 		visTick:          &visTickScratch{},
 		player:           p,
 		playlist:         pl,
@@ -80,13 +79,14 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 			break
 		}
 	}
-	// Fallback: select first available provider. When the default names no
-	// registered provider, such as --provider qobuz with no [qobuz] section,
-	// show the setup hint of the provider shortcuts. See issue #428.
-	if m.provider == nil && len(providers) > 0 {
+	// When a default was requested but did not register, such as --provider qobuz
+	// with no [qobuz] section, select the first provider and show the setup hint.
+	// With no default configured, stay on the queue and let the user pick a
+	// provider. See issue #428.
+	if m.provider == nil && defaultProvider != "" && len(providers) > 0 {
 		m.provPillIdx = 0
 		m.provider = providers[0].Provider
-		if defaultProvider != "" && !m.hasProvider(defaultProvider) {
+		if !m.hasProvider(defaultProvider) {
 			m.status.Warning(unconfiguredProviderHint(defaultProvider), statusTTLLong)
 		}
 	}
@@ -104,9 +104,9 @@ func (m *Model) SetVisVolumeLinked(linked bool) {
 	m.visVolumeLinked = linked
 }
 
-// SetVisRows sets the visualizer height in rows for the full layout tier.
-// Zero keeps the built-in default. The layout caps it at what the terminal
-// can spare.
+// SetVisRows sets the visualizer height in rows. Zero keeps the built-in
+// default. The frame is base_height rows plus this height, and a frame cut
+// short by the terminal shrinks the visualizer.
 func (m *Model) SetVisRows(rows int) {
 	m.visRows = rows
 	m.recomputeLayout()
@@ -116,6 +116,13 @@ func (m *Model) SetVisRows(rows int) {
 // above and below. The layout clamps it to the terminal size.
 func (m *Model) SetPadding(h, v int) {
 	m.paddingH, m.paddingV, m.paddingSet = h, v, true
+	m.recomputeLayout()
+}
+
+// SetFrameBase sets the default frame width and height before Ctrl+X
+// expansion. Zero width or height keeps the built-in default of 150 or 24.
+func (m *Model) SetFrameBase(width, height int) {
+	m.frameBaseWidth, m.frameBaseHeight = width, height
 	m.recomputeLayout()
 }
 
