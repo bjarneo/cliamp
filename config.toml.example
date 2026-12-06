@@ -94,15 +94,18 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # section opens full info instead. Closing Settings preserves this preference.
 # show_metadata = false
 
-# Start with the playlist at the expanded height, the state Ctrl+X toggles: the
-# list gets every body row the terminal has left instead of the shorter default.
-# The key keeps working and collapses the view as before.
+# Start with the frame expanded to the full terminal size, the state Ctrl+X
+# toggles. The key keeps working and collapses the view as before.
 # expanded = true
 
-# Empty space around the UI: columns on the left and right (0-10, default 3)
-# and rows above and below (0-5, default 1).
-# padding_horizontal = 3
-# padding_vertical = 1
+# Default frame size before Ctrl+X expansion (and before vis_rows is added).
+# base_width = 150
+# base_height = 24
+
+# Empty space around the UI: columns on the left and right (0-10, default 0)
+# and rows above and below (0-5, default 0).
+# padding_horizontal = 0
+# padding_vertical = 0
 
 # UI theme name (check ~/.config/cliamp/themes/ for available themes)
 # theme = "Tokyo Night"
