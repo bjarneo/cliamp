@@ -520,6 +520,24 @@ func (p *Playlist) ActivateSelected() (SelectionActivation, bool) {
 func (p *Playlist) Next() (Track, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.nextLocked(p.repeat)
+}
+
+// Skip is Next for a skip the user asks for. RepeatOne repeats a track when it
+// ends, so a skip moves on in play order as with repeat off, the way Prev
+// already moves back. RepeatOff and RepeatAll skip as Next advances.
+func (p *Playlist) Skip() (Track, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	mode := p.repeat
+	if mode == RepeatOne {
+		mode = RepeatOff
+	}
+	return p.nextLocked(mode)
+}
+
+// nextLocked is Next with repeat read as mode. The caller holds p.mu.
+func (p *Playlist) nextLocked(mode RepeatMode) (Track, bool) {
 	if len(p.tracks) == 0 {
 		return Track{}, false
 	}
@@ -533,7 +551,7 @@ func (p *Playlist) Next() (Track, bool) {
 		// The play order resumes after the queue. Without this, it plays the
 		// queued track again when that track was next in the order. With
 		// queuedIdx set, advanceFromOrder does not reshuffle.
-		if p.repeat != RepeatOne {
+		if mode != RepeatOne {
 			if orderPos, next, ok := p.advanceFromOrder(); ok && next == idx {
 				p.pos = orderPos
 				p.queuedIdx = -1
@@ -548,7 +566,7 @@ func (p *Playlist) Next() (Track, bool) {
 		p.queuePositions = nil
 		queueCleared = true
 	}
-	if p.repeat == RepeatOne {
+	if mode == RepeatOne {
 		idx := p.currentOrderTrackIndex()
 		if p.isPlayable(idx) {
 			p.queuedIdx = -1

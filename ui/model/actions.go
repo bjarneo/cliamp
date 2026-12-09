@@ -14,10 +14,10 @@ import (
 // comes from playTrack and stopPlayback, and Update tells the media controls
 // and plugins about each change.
 
-// skipNext starts the next track. playTrack or stopPlayback scrobbles the
-// track that it leaves.
+// skipNext starts the next track, and moves on even when repeat is One.
+// playTrack or stopPlayback scrobbles the track that it leaves.
 func (m *Model) skipNext() tea.Cmd {
-	return m.nextTrack()
+	return m.startNext(true)
 }
 
 // skipPrev goes to the previous track. Past 3 seconds into a track, it

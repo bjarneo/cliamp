@@ -186,7 +186,7 @@ preference remains saved for a wider layout. See
 | `F` | Subscribed shows overlay (any provider that keeps subscriptions) |
 | `x` | Remove the highlighted track from the current playlist |
 | `p` | Playlist |
-| `r` | Cycle repeat mode (Off / All / One) |
+| `r` | Cycle repeat mode (Off / All / One). One replays the track when it ends. `>` `.` still move on to the next track |
 | `z` | Toggle shuffle |
 
 While shuffle is on, the playlist lists tracks in play order. The tracks that
