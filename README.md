@@ -10,8 +10,29 @@ cliamp uses [Bubbletea](https://github.com/charmbracelet/bubbletea), [Lip Gloss]
 
 https://github.com/user-attachments/assets/55e251f2-e13b-43d9-bb6a-7b1960e7d7d0
 
+## Sponsors
+
 <div align="center">
-  <a href="https://contextowl.co"><img src="https://contextowl.co/uploads/_brand/sponsor-dark.svg" alt="Proudly sponsored by contextowl.co" width="400"></a>
+  <br>
+  <p>
+    <a href="https://n8n.io/">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="site/sponsors/n8n-logo-white-accent.svg">
+        <source media="(prefers-color-scheme: light)" srcset="site/sponsors/n8n-logo-black-accent.svg">
+        <img src="site/sponsors/n8n-logo-black-accent.svg" alt="n8n" width="220">
+      </picture>
+    </a>
+  </p>
+  <br>
+  <p>
+    <a href="https://contextowl.co">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="https://contextowl.co/uploads/_brand/sponsor-dark.svg">
+        <source media="(prefers-color-scheme: light)" srcset="https://contextowl.co/uploads/_brand/sponsor-light.svg">
+        <img src="https://contextowl.co/uploads/_brand/sponsor-dark.svg" alt="Proudly sponsored by contextowl.co" width="360">
+      </picture>
+    </a>
+  </p>
 </div>
 
 ## Install

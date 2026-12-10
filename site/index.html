@@ -178,6 +178,19 @@ section{padding:clamp(40px,5vw,72px) 0;border-top:1px solid var(--line-3)}
 .tty-hint code{color:var(--fg-2);font-family:inherit;word-break:break-all}
 .tty-hint code .p{color:var(--accent)}
 
+/* ── sponsors ────────────────────────────────────────────────────── */
+.sponsors{padding:clamp(24px,3vw,34px) 0;display:flex;align-items:center;gap:18px 28px;flex-wrap:wrap}
+.sp-title{font-family:var(--mono);font-size:12px;font-weight:500;letter-spacing:.16em;text-transform:uppercase;color:var(--fg-2);white-space:nowrap}
+.sp-list{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.sp-card{display:inline-flex;align-items:center;justify-content:center;height:78px;border:1px solid var(--line);border-radius:6px;background:var(--panel);overflow:hidden;transition:border-color .15s,background-color .15s;max-width:100%}
+.sp-card:hover{border-color:var(--accent);background:var(--panel-2);text-decoration:none}
+.sp-card .sp-light{display:none}
+html[data-omarchy-mode="light"] .sp-card .sp-dark{display:none}
+html[data-omarchy-mode="light"] .sp-card .sp-light{display:block}
+.sp-n8n{padding:26px 40px}
+.sp-n8n img{height:24px;width:auto;display:block}
+.sp-img img{height:78px;width:auto;display:block;margin:-1px}
+
 /* ── install ─────────────────────────────────────────────────────── */
 .g-install{grid-template-columns:repeat(auto-fit,minmax(228px,1fr))}
 .copy-card{all:unset;cursor:pointer;display:block;border:1px solid var(--line);border-radius:6px;padding:16px;background:var(--panel);box-sizing:border-box}
@@ -380,6 +393,21 @@ footer a{color:var(--fg-2)}
         </div>
       </div>
       <div class="tty-hint"><code id="t-cmd"><span class="p">$ </span>cliamp https://radio.cliamp.stream/lofi/stream.pls</code><span>space · &lt; &gt;</span></div>
+    </div>
+  </section>
+
+  <!-- ═══ SPONSORS ═══ -->
+  <section class="sponsors" id="sponsors" aria-labelledby="sponsors-heading">
+    <h2 id="sponsors-heading" class="sp-title">Sponsored by</h2>
+    <div class="sp-list">
+      <a href="https://n8n.io/" class="sp-card sp-n8n">
+        <img src="sponsors/n8n-logo-white-accent.svg" alt="n8n" class="sp-dark" width="480" height="96">
+        <img src="sponsors/n8n-logo-black-accent.svg" alt="n8n" class="sp-light" width="480" height="96">
+      </a>
+      <a href="https://contextowl.co" class="sp-card sp-img">
+        <img src="https://contextowl.co/uploads/_brand/sponsor-dark.svg" alt="Proudly sponsored by contextowl.co" class="sp-dark" width="400" height="112">
+        <img src="https://contextowl.co/uploads/_brand/sponsor-light.svg" alt="Proudly sponsored by contextowl.co" class="sp-light" width="400" height="112">
+      </a>
     </div>
   </section>
 
@@ -617,7 +645,7 @@ p:<span class="k">on</span>(<span class="s">"track.change"</span>, <span class="
       <a href="https://github.com/bjarneo/cliamp">github</a>
       <a href="https://docs.cliamp.stream">docs</a>
       <a href="https://x.com/iamdothash">@iamdothash</a>
-      <a href="https://contextowl.co">sponsored by contextowl.co</a>
+      <a href="#sponsors">sponsors</a>
     </span>
   </footer>
 </main>
