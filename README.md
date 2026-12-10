@@ -1,8 +1,6 @@
-[![Docs on contextowl.co](https://contextowl.co/uploads/_brand/badge-docs.svg)](https://contextowl.co)
-
 A retro terminal music player inspired by Winamp. Play local files, streams, podcasts, YouTube, YouTube Music, SoundCloud, Mixcloud, Bilibili, Spotify, Qobuz, Tidal, iBroadcast, Bandcamp purchases, NetEase Cloud Music, Yandex Music, Xiaoyuzhou (小宇宙), Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, and Telegram. Use the spectrum visualizer, parametric EQ, and playlists.
 
-**[cliamp.stream](https://cliamp.stream)** | **[docs](https://whiterose.org.contextowl.co/docs/cliamp)** | **[android](https://github.com/cliamp/cliamp-mobile)** | **[discord](https://discord.gg/4VpCzXPuj2)**
+**[cliamp.stream](https://cliamp.stream)** | **[docs](https://docs.cliamp.stream)** | **[android](https://github.com/cliamp/cliamp-mobile)** | **[discord](https://discord.gg/4VpCzXPuj2)**
 
 On a phone, run [cliamp mobile](https://github.com/cliamp/cliamp-mobile). It is a native Android client for radio, podcasts, and the same servers this player talks to.
 
@@ -20,16 +18,6 @@ https://github.com/user-attachments/assets/55e251f2-e13b-43d9-bb6a-7b1960e7d7d0
         <source media="(prefers-color-scheme: dark)" srcset="site/sponsors/n8n-logo-white-accent.svg">
         <source media="(prefers-color-scheme: light)" srcset="site/sponsors/n8n-logo-black-accent.svg">
         <img src="site/sponsors/n8n-logo-black-accent.svg" alt="n8n" width="220">
-      </picture>
-    </a>
-  </p>
-  <br>
-  <p>
-    <a href="https://contextowl.co">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://contextowl.co/uploads/_brand/sponsor-dark.svg">
-        <source media="(prefers-color-scheme: light)" srcset="https://contextowl.co/uploads/_brand/sponsor-light.svg">
-        <img src="https://contextowl.co/uploads/_brand/sponsor-dark.svg" alt="Proudly sponsored by contextowl.co" width="360">
       </picture>
     </a>
   </p>
@@ -259,7 +247,7 @@ A source build uses the same optional runtime dependencies as the other install 
 
 ## Docs
 
-Full documentation is hosted at **[whiterose.org.contextowl.co/docs/cliamp](https://whiterose.org.contextowl.co/docs/cliamp)**.
+Full documentation is hosted at **[docs.cliamp.stream](https://docs.cliamp.stream)**.
 
 ## Troubleshooting
 
