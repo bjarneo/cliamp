@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/ipc"
+	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
@@ -1798,7 +1799,7 @@ func TestLuaSelectPrecomputesWidthOnOpen(t *testing.T) {
 
 	updated, _ := m.Update(LuaSelectMsg{
 		Title:   "Choose",
-		Options: []string{"Short", "A Much Longer Option Name"},
+		Options: []luaplugin.SelectOption{{Title: "Short"}, {Title: "A Much Longer Option Name"}},
 	})
 	m = updated.(Model)
 	if m.luaSelect == nil || !m.luaSelect.widthComputed {

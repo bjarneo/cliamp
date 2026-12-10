@@ -34,6 +34,7 @@ var (
 	_ provider.CustomStreamer    = (*Provider)(nil)
 	_ provider.TrackPager        = (*Provider)(nil)
 	_ provider.CodeAuthenticator = (*Provider)(nil)
+	_ provider.ChatCommander     = (*Provider)(nil)
 	_ provider.Closer            = (*Provider)(nil)
 )
 
@@ -84,6 +85,7 @@ type Provider struct {
 	closeOnce  sync.Once
 	client     *tgclient.Client
 	api        *tg.Client
+	write      writeAPI // tests inject a fake; production uses api
 	authReq    chan authRequest
 	mu         sync.Mutex // guards started, running, runDone, state, and connectErr
 	started    bool
@@ -409,10 +411,28 @@ func (p *Provider) snapshotState() (provState, error) {
 // wait returns once the connection is usable. playlist.ErrNeedsAuth means the
 // pane must collect the login code; other errors keep the call retryable.
 func (p *Provider) wait() error {
+	return p.waitContext(context.Background())
+}
+
+// waitContext is wait with a caller that can give up. The provider can spend
+// up to connectWait settling, and a canceled UI action should not stay blocked
+// in the polling loop until that deadline.
+func (p *Provider) waitContext(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	p.ensureStarted()
 	deadline := time.Now().Add(connectWait)
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
 	done := p.doneChan()
 	for {
+		if p.baseContext().Err() != nil {
+			return errors.New("telegram: provider closed")
+		}
 		state, connectErr := p.snapshotState()
 		switch state {
 		case provReady:
@@ -429,9 +449,11 @@ func (p *Provider) wait() error {
 			return errors.New("telegram: still connecting, try again")
 		}
 		select {
+		case <-ctx.Done():
+			return ctx.Err()
 		case <-done:
 			return errors.New("telegram: provider closed")
-		case <-time.After(100 * time.Millisecond):
+		case <-ticker.C:
 		}
 	}
 }
