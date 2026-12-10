@@ -35,6 +35,7 @@ func (m *Model) replacePlaylistAt(tracks []playlist.Track, start int) {
 	// The new queue no longer holds the provider playlist loaded before it.
 	// A provider load sets its own after replacing.
 	m.activeProviderPlaylistID = ""
+	m.providerOpenPrevSet = false
 	m.resetYTDLBatch()
 	m.playlistUndo = playlistUndo{}
 	if m.resumeSaver != nil {

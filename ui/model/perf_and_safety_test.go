@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -31,7 +32,7 @@ func TestLuaSelectEmptyOptionsAndCtrlC(t *testing.T) {
 
 	m.luaSelect = &luaSelectState{
 		title:   "Pick",
-		options: []string{"One", "Two"},
+		options: []luaplugin.SelectOption{{Title: "One"}, {Title: "Two"}},
 	}
 	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	m = updated.(Model)

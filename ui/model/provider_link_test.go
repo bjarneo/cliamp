@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -38,10 +39,20 @@ func TestReplacingQueueForgetsProviderPlaylist(t *testing.T) {
 	}
 	m.provPane.loading = false
 
+	m.handlePluginOpenProvider(PluginOpenProviderMsg{
+		ProviderName: "Wave",
+		Playlist:     playlist.PlaylistInfo{ID: "pending", Name: "Pending"},
+	})
+	pendingGeneration := m.requests.tracks
 	m.plManager.tracks = []playlist.Track{{Title: "X", Path: "x.mp3"}, {Title: "Y", Path: "y.mp3"}}
 	m.plMgrLoadAndPlay(0)
 	if m.isProviderRowActive(playlist.PlaylistInfo{ID: "wave"}) {
 		t.Fatal("the provider playlist is still marked as loaded after another queue replaced it")
+	}
+	next, _ = m.Update(tracksLoadedMsg{playlistID: "pending", providerName: "Wave", gen: pendingGeneration, err: errors.New("load failed")})
+	m = next.(Model)
+	if m.activeProviderPlaylistID != "" {
+		t.Fatalf("failed provider load restored %q after the queue was replaced", m.activeProviderPlaylistID)
 	}
 	next, _ = m.Update(ctrlR)
 	m = next.(Model)
