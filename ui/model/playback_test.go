@@ -1728,3 +1728,44 @@ func TestNextTrackRulesAgree(t *testing.T) {
 		})
 	}
 }
+
+// Repeat One replays a track when it ends, but a skip the user asks for moves
+// on to the next track (#640).
+func TestSkipNextMovesOnInRepeatOne(t *testing.T) {
+	tests := []struct {
+		name      string
+		advance   func(m *Model) tea.Cmd
+		wantIndex int
+	}{
+		{name: "skip moves on", advance: (*Model).skipNext, wantIndex: 1},
+		{name: "track end replays", advance: (*Model).nextTrack, wantIndex: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			player := &playbackFakeEngine{playing: true}
+			p := playlist.New()
+			p.Replace([]playlist.Track{
+				{Title: "One", Path: "one.mp3"},
+				{Title: "Two", Path: "two.mp3"},
+				{Title: "Three", Path: "three.mp3"},
+			})
+			p.SetIndex(0)
+			p.SetRepeat(playlist.RepeatOne)
+			m := Model{
+				player:   player,
+				playlist: p,
+				vis:      ui.NewVisualizer(float64(player.SampleRate())),
+			}
+			m.setPlaybackTrack(p.Tracks()[0])
+
+			settlePlay(t, &m, tt.advance(&m))
+
+			if got := m.playlist.Index(); got != tt.wantIndex {
+				t.Fatalf("Index() = %d, want %d", got, tt.wantIndex)
+			}
+			if got := m.playlist.Repeat(); got != playlist.RepeatOne {
+				t.Fatalf("Repeat() = %v, want One", got)
+			}
+		})
+	}
+}

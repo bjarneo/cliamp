@@ -573,6 +573,63 @@ func TestNextRepeatOneUnplayableCurrentReturnsFalse(t *testing.T) {
 	}
 }
 
+func TestSkip(t *testing.T) {
+	tests := []struct {
+		name      string
+		repeat    RepeatMode
+		start     int
+		wantTitle string
+		wantOK    bool
+	}{
+		{name: "repeat one moves on", repeat: RepeatOne, start: 1, wantTitle: "C", wantOK: true},
+		{name: "repeat one stops at the end like off", repeat: RepeatOne, start: 2, wantOK: false},
+		{name: "repeat off moves on", repeat: RepeatOff, start: 0, wantTitle: "B", wantOK: true},
+		{name: "repeat all wraps", repeat: RepeatAll, start: 2, wantTitle: "A", wantOK: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := makePlaylist(3, false)
+			p.repeat = tt.repeat
+			p.SetIndex(tt.start)
+
+			track, ok := p.Skip()
+			if ok != tt.wantOK {
+				t.Fatalf("Skip() ok = %v, want %v", ok, tt.wantOK)
+			}
+			if ok && track.Title != tt.wantTitle {
+				t.Fatalf("Skip() = %q, want %q", track.Title, tt.wantTitle)
+			}
+			if p.Repeat() != tt.repeat {
+				t.Fatalf("repeat = %v, want %v unchanged", p.Repeat(), tt.repeat)
+			}
+		})
+	}
+}
+
+func TestNextRepeatOneStillReplays(t *testing.T) {
+	p := makePlaylist(3, false)
+	p.repeat = RepeatOne
+	p.SetIndex(1)
+
+	if track, ok := p.Next(); !ok || track.Title != "B" {
+		t.Fatalf("Next() = (%q,%v), want (\"B\",true)", track.Title, ok)
+	}
+}
+
+func TestSkipRepeatOnePlaysQueuedTrackThenMovesOn(t *testing.T) {
+	p := makePlaylist(4, false)
+	p.repeat = RepeatOne
+	p.SetIndex(0)
+	p.Queue(1)
+
+	if track, ok := p.Skip(); !ok || track.Title != "B" {
+		t.Fatalf("first Skip() = (%q,%v), want (\"B\",true)", track.Title, ok)
+	}
+	if track, ok := p.Skip(); !ok || track.Title != "C" {
+		t.Fatalf("second Skip() = (%q,%v), want (\"C\",true)", track.Title, ok)
+	}
+}
+
 func TestActivateSelectedUsesSelectedOrderEvenWhenQueueChangesCurrent(t *testing.T) {
 	tests := []struct {
 		name           string

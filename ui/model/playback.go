@@ -114,7 +114,13 @@ func (m *Model) tickResumeSave(now time.Time) {
 // nextTrack advances to the next playlist track and starts playing it.
 // Unplayable tracks are skipped automatically.
 func (m *Model) nextTrack() tea.Cmd {
-	track, ok := m.advanceToNext()
+	return m.startNext(false)
+}
+
+// startNext is nextTrack. With skip set, the user asked for the next track, so
+// repeat One moves on instead of playing the same track again.
+func (m *Model) startNext(skip bool) tea.Cmd {
+	track, ok := m.advanceToNext(skip)
 	if !ok {
 		return nil
 	}
@@ -126,7 +132,7 @@ func (m *Model) nextTrack() tea.Cmd {
 // selected row of the new list, or the first playable row after it. When
 // nothing playable follows, it ends the queue and returns false. nextTrack
 // then starts the track, and a gapless switch already plays it.
-func (m *Model) advanceToNext() (playlist.Track, bool) {
+func (m *Model) advanceToNext(skip bool) (playlist.Track, bool) {
 	var track playlist.Track
 	var ok bool
 	if m.playbackDetached {
@@ -140,6 +146,8 @@ func (m *Model) advanceToNext() (playlist.Track, bool) {
 		case activation.Skipped:
 			m.status.Warning("Track unavailable, skipping...", statusTTLDefault)
 		}
+	} else if skip {
+		track, ok = m.playlist.Skip()
 	} else {
 		track, ok = m.playlist.Next()
 	}

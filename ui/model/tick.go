@@ -653,7 +653,7 @@ func (m *Model) tickGapless() (cmds []tea.Cmd, playing bool) {
 	}
 	m.leaveTrack(fullDur, fullDur)
 
-	newTrack, ok := m.advanceToNext()
+	newTrack, ok := m.advanceToNext(false)
 	if !ok {
 		return nil, false
 	}
@@ -705,7 +705,7 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 		return nil
 	}
 
-	next, ok := m.advanceToNext()
+	next, ok := m.advanceToNext(false)
 	if !ok {
 		return nil
 	}
