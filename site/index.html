@@ -253,7 +253,7 @@ kbd{font-family:var(--mono);font-size:12px;color:var(--fg);border:1px solid var(
 .card-bar b{color:var(--accent);font-weight:400;white-space:nowrap}
 .card-bar .mute{color:var(--mute)}
 .globe-wrap{position:relative;flex:1;min-height:340px}
-#globe{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#globe{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:pan-y}
 #globe.drag{cursor:grabbing}
 #tip{position:fixed;pointer-events:none;opacity:0;left:0;top:0;font:11.5px var(--mono);background:var(--panel-2);border:1px solid var(--line-hi);color:var(--fg);padding:5px 8px;border-radius:4px;white-space:nowrap;transform:translate(-50%,-150%);transition:opacity .12s;z-index:50}
 .globe-empty{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-family:var(--mono);font-size:12px;color:var(--mute);text-align:center;padding:20px}
@@ -514,7 +514,7 @@ footer a{color:var(--fg-2)}
     <div class="sec-head">
       <div>
         <h2>Who's listening right now</h2>
-        <p class="sub">Live connections to the cliamp radio channels and their playlists, by country. Drag the globe to spin it, click a dot or a country to swing it into view, or hover a country for its count.</p>
+        <p class="sub">Live connections to the cliamp radio channels and their playlists, by country. Drag the globe to spin it (swipe sideways on touch screens), or tap or click a dot or a country to swing it into view. Hover a country for its count.</p>
       </div>
       <div class="big" aria-live="polite">
         <div><div class="n" id="n-listeners">–</div><div class="l">LISTENERS</div></div>
@@ -1185,8 +1185,8 @@ var globe=(function(){
   var W=0,H=0,R=0,cx=0,cy=0,rot=[-18,-14],dragging=false,last=null,t=0,live=true;
   var visible=true,raf=0,failed=false,pending=null,hover=false,lastDraw=0;
   var DOT_MIN=2.5,DOT_MAX=11;
-  var fly=null,sel=null,focusMark=null,focusAt=0,holdUntil=0,pendingFly=false,down=null;
-  var FLY_MS=1050,HOLD_MS=9000;
+  var fly=null,sel=null,focusMark=null,focusAt=0,holdUntil=0,pendingFly=false,gesture=null,pressing=false;
+  var FLY_MS=1050,HOLD_MS=3000;
 
   function clock(){return performance.now()}
   function fail(msg){failed=true;cv.style.display="none";empty.textContent=msg;empty.classList.add("show")}
@@ -1201,16 +1201,17 @@ var globe=(function(){
       resize();start();
     }).catch(function(){fail("could not load the world map")});
     if(window.ResizeObserver)new ResizeObserver(function(){resize();draw()}).observe(wrap);
-    else window.addEventListener("resize",function(){resize();draw()});
+    window.addEventListener("resize",function(){resize();draw()});
     if("IntersectionObserver" in window){
       new IntersectionObserver(function(es){es.forEach(function(e){visible=e.isIntersecting;if(visible)start()})},{threshold:.05}).observe(wrap);
     }
     bindPointer();
-    bindSide();
+    watchDPR();
   }
   function resize(){
     var r=wrap.getBoundingClientRect();
     W=Math.max(200,r.width);H=Math.max(200,r.height);
+    dpr=Math.min(2,window.devicePixelRatio||1);
     cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
     g.setTransform(dpr,0,0,dpr,0,0);
     R=Math.min(W,H)/2-8;cx=W/2;cy=H/2;
@@ -1337,7 +1338,7 @@ var globe=(function(){
       draw();
     }else if(now-lastDraw>=33){
       lastDraw=now;t+=.033;
-      if(!dragging&&!hover&&!reduce&&now>holdUntil)rot[0]+=.32;
+      if(!dragging&&!hover&&!pressing&&!reduce&&now>holdUntil)rot[0]+=.32;
       draw();
     }
     raf=requestAnimationFrame(frame);
@@ -1355,30 +1356,64 @@ var globe=(function(){
     });
     return best;
   }
-  function endDrag(){dragging=false;last=null;down=null;cv.classList.remove("drag");cv.style.cursor=""}
+  function endDrag(){
+    if(gesture&&gesture.timer)clearTimeout(gesture.timer);
+    pressing=false;dragging=false;last=null;gesture=null;
+    cv.classList.remove("drag");cv.style.cursor="";
+  }
+  function startDrag(e){
+    dragging=true;last=[e.clientX,e.clientY];
+    fly=null;holdUntil=0;cv.classList.add("drag");
+  }
   function bindPointer(){
     cv.addEventListener("pointerdown",function(e){
-      dragging=true;down=[e.clientX,e.clientY];last=[e.clientX,e.clientY];
-      fly=null;cv.style.cursor="";cv.classList.add("drag");
+      var g=gesture={x:e.clientX,y:e.clientY,type:e.pointerType,scrolling:false,timer:0};
+      /* A swipe on a touch screen belongs to the page. Only a clearly
+         horizontal drag claims the gesture; vertical moves scroll. */
+      if(e.pointerType!=="touch")startDrag(e);
+      else g.timer=setTimeout(function(){
+        /* A finger held on the globe stops the spin; a swipe does not. */
+        if(gesture!==g||dragging||g.scrolling)return;
+        pressing=true;g.held=true;
+      },200);
       try{cv.setPointerCapture(e.pointerId)}catch(x){}
     });
     cv.addEventListener("pointerup",function(e){
-      var wasDown=down;endDrag();
-      if(!wasDown||Math.hypot(e.clientX-wasDown[0],e.clientY-wasDown[1])>=6)return;
+      var g=gesture;endDrag();
+      if(g&&g.type==="touch"&&!g.scrolling)holdUntil=clock()+HOLD_MS;
+      if(!g||g.scrolling)return;
+      if(Math.hypot(e.clientX-g.x,e.clientY-g.y)>=10)return;
       var r=cv.getBoundingClientRect(),m=markAt(e.clientX-r.left,e.clientY-r.top);
       if(m)selectMark(m);else clearFocus();
     });
-    cv.addEventListener("pointercancel",endDrag);
-    cv.addEventListener("pointerenter",function(){hover=true});
-    cv.addEventListener("pointerleave",function(){hover=false;tip.style.opacity=0;endDrag()});
+    cv.addEventListener("pointercancel",function(){
+      var g=gesture;
+      if(g&&g.type==="touch"&&!g.scrolling)holdUntil=clock()+HOLD_MS;
+      endDrag();
+    });
+    cv.addEventListener("pointerenter",function(e){if(e.pointerType==="mouse")hover=true});
+    cv.addEventListener("pointerleave",function(e){
+      if(e.pointerType!=="mouse")return;
+      hover=false;tip.style.opacity=0;endDrag();
+    });
     cv.addEventListener("pointermove",function(e){
+      if(gesture&&!dragging&&gesture.type==="touch"){
+        var dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
+        if(Math.hypot(dx,dy)>10){
+          if(gesture.timer){clearTimeout(gesture.timer);gesture.timer=0}
+          if(Math.abs(dy)>Math.abs(dx))gesture.scrolling=true;
+          else startDrag(e);
+        }
+      }
       if(dragging&&last){
         rot[0]+=(e.clientX-last[0])*.3;
         rot[1]=Math.max(-80,Math.min(80,rot[1]-(e.clientY-last[1])*.3));
         last=[e.clientX,e.clientY];tip.style.opacity=0;
+        if(gesture&&gesture.type==="touch")holdUntil=clock()+3000;
         if(reduce)draw();
         return;
       }
+      if(e.pointerType!=="mouse")return;
       if(!features)return;
       var r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
       var best=markAt(mx,my),text=null;
@@ -1400,14 +1435,13 @@ var globe=(function(){
       else tip.style.opacity=0;
     });
   }
-  function bindSide(){
-    var side=$("#countries");if(!side)return;
-    /* Reading the list should stop the globe drifting away from the selection. */
-    side.addEventListener("pointerenter",function(){holdUntil=clock()+30000});
-    side.addEventListener("pointermove",function(){holdUntil=Math.max(holdUntil,clock()+1500)});
-    side.addEventListener("pointerleave",function(){holdUntil=clock()+1500});
-    side.addEventListener("focusin",function(){holdUntil=clock()+30000});
-    side.addEventListener("focusout",function(){holdUntil=clock()+1500});
+  /* Moving the window to a screen with another pixel ratio resizes the bitmap. */
+  function watchDPR(){
+    if(!window.matchMedia)return;
+    var mq=window.matchMedia("(resolution: "+(window.devicePixelRatio||1)+"dppx)");
+    var onChange=function(){resize();draw();watchDPR()};
+    if(mq.addEventListener)mq.addEventListener("change",onChange,{once:true});
+    else if(mq.addListener)mq.addListener(onChange);
   }
   return {
     init:init,
