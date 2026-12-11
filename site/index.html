@@ -131,8 +131,6 @@ section{padding:clamp(40px,5vw,72px) 0;border-top:1px solid var(--line-3)}
 .tty-cap b{color:var(--accent);font-weight:400}
 .tty{border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 30px 70px -30px rgba(0,0,0,.9);overflow:hidden}
 .tty-bar{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line-2);background:var(--panel-2);font-family:var(--mono);font-size:11px;color:var(--mute)}
-.dots{display:flex;gap:5px}
-.dots span{width:9px;height:9px;border-radius:50%;background:var(--line-hi)}
 .tty-bar .brandline{margin-left:auto;letter-spacing:.24em;color:var(--accent)}
 .tty-body{padding:16px;font-family:var(--mono)}
 .t-title{display:flex;align-items:baseline;gap:10px}
@@ -208,7 +206,7 @@ html[data-omarchy-mode="light"] .sp-card .sp-light{display:block}
 .filters button:hover{color:var(--fg);border-color:var(--line-hi)}
 .filters button:focus-visible{outline:2px solid var(--accent)}
 .filters button.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
-.g-sources{grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:10px;margin-top:24px}
+.g-sources{grid-template-columns:repeat(auto-fill,minmax(215px,1fr));grid-auto-rows:1fr;gap:10px;margin-top:24px}
 .src{border:1px solid var(--line);border-radius:6px;padding:15px 16px;background:var(--panel);transition:border-color .15s}
 .src:hover{border-color:var(--c)}
 .src-name{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:14px;color:var(--fg)}
@@ -216,8 +214,8 @@ html[data-omarchy-mode="light"] .sp-card .sp-light{display:block}
 .src-note{font-family:var(--mono);font-size:11.5px;color:var(--mute);margin-top:8px}
 
 /* ── features ────────────────────────────────────────────────────── */
-.g-feat{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
-.feat{border:1px solid var(--line);border-radius:6px;padding:20px;background:var(--panel)}
+.g-feat{display:block;columns:280px;column-gap:12px}
+.feat{border:1px solid var(--line);border-radius:6px;padding:20px;background:var(--panel);display:inline-block;width:100%;break-inside:avoid;-webkit-column-break-inside:avoid;margin-bottom:12px;vertical-align:top}
 .feat:hover{border-color:var(--line-hi)}
 .feat-k{font-family:var(--mono);color:var(--accent);font-size:12px;letter-spacing:.14em}
 .feat-k.alt{color:var(--purple)}
@@ -276,12 +274,13 @@ kbd{font-family:var(--mono);font-size:12px;color:var(--fg);border:1px solid var(
 .err{font-family:var(--mono);font-size:12px;color:var(--rose);margin:12px 0 0;min-height:0}
 
 /* ── keys ────────────────────────────────────────────────────────── */
-.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:clamp(24px,4vw,48px)}
-.keys p{line-height:1.6;max-width:46ch}
-#keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-content:start}
-.key{border:1px solid var(--line);border-radius:5px;padding:11px 13px;background:var(--panel)}
-.key .k{font-family:var(--mono);font-size:13px;color:var(--accent)}
-.key .d{font-size:13px;color:var(--fg-2);margin-top:4px}
+.keys p{line-height:1.6;max-width:64ch}
+.keys-grid{display:grid;grid-template-columns:repeat(2,1fr);grid-auto-rows:1fr;gap:8px;margin-top:24px;align-content:start}
+@media (min-width:640px){.keys-grid{grid-template-columns:repeat(3,1fr)}}
+@media (min-width:900px){.keys-grid{grid-template-columns:repeat(6,1fr)}}
+.key{border:1px solid var(--line);border-radius:5px;padding:11px 13px;background:var(--panel);display:flex;flex-direction:column;gap:6px}
+.key .k{font-family:var(--mono);font-size:12px;color:var(--accent);align-self:flex-start;border:1px solid var(--line-hi);border-bottom-width:2px;border-radius:4px;padding:2px 6px;background:var(--panel-2)}
+.key .d{font-size:13px;color:var(--fg-2)}
 
 /* ── plugins ─────────────────────────────────────────────────────── */
 .g-plug{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:24px;align-items:start}
@@ -367,7 +366,6 @@ footer a{color:var(--fg-2)}
       <div class="tty-cap"><span>$ cliamp --provider radio</span><b>plays live in your browser</b></div>
       <div class="tty" id="player">
         <div class="tty-bar">
-          <span class="dots"><span></span><span></span><span></span></span>
           <span>tty1</span>
           <span class="brandline">C L I A M P</span>
         </div>
@@ -546,7 +544,7 @@ footer a{color:var(--fg-2)}
       <h2>Keyboard first</h2>
       <p class="sub">Everything is one keystroke away — no mouse, no menus. Vim-style <code>j</code>/<code>k</code> movement, <kbd>Tab</kbd> cycles the controls, and <kbd>?</kbd> or <kbd>Ctrl+K</kbd> shows the full keymap for the screen you are on. Select a command and press <kbd>Enter</kbd> to run it. In terminals with the full Kitty keyboard protocol, keys also work by position from Cyrillic, Greek, Arabic and other non-Latin layouts. Other terminals send keys as before. <a href="https://docs.cliamp.stream/docs/cliamp/keybindings">All keybindings ↗</a></p>
     </div>
-    <div id="keys-grid" class="keys-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-content:start"></div>
+    <div id="keys-grid" class="keys-grid"></div>
   </section>
 
   <!-- ═══ PLUGINS ═══ -->
