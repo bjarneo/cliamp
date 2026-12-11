@@ -3,44 +3,105 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
 <title>cliamp — terminal music player</title>
-<meta name="description" content="A full music player that lives in your terminal. Play local files, podcasts, Spotify, Qobuz, Tidal, iBroadcast, Bandcamp, YouTube Music, Telegram, Plex, Jellyfin, Emby, Navidrome, Lyrion, Audiobookshelf, SoundCloud, Mixcloud, NetEase, Yandex Music, and about 58,000 radio stations, with a 10-band equalizer, visualizers, synced lyrics, and Lua plugins.">
+<meta name="description" content="A terminal music player for Spotify, Plex, Jellyfin, podcasts and 58,000 radio stations, with a 10-band EQ, visualizers, synced lyrics and Lua plugins.">
+<meta name="author" content="bjarneo">
+<meta name="application-name" content="cliamp">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<link rel="canonical" href="https://www.cliamp.stream/">
 <link rel="icon" type="image/svg+xml" href="favicon.svg" id="favicon">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0b0c0d">
 
 <!-- Open Graph -->
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="cliamp">
+<meta property="og:locale" content="en_US">
 <meta property="og:title" content="cliamp — terminal music player">
-<meta property="og:description" content="A full music player that lives in your terminal. Streaming services, media servers, podcasts, and 58,000 radio stations with a 10-band EQ, visualizers, synced lyrics, and Lua plugins.">
-<meta property="og:image" content="https://cliamp.stream/og-image.png?v=2">
+<meta property="og:description" content="A full music player in your terminal: streaming services, media servers, podcasts and 58,000 radio stations, with EQ, visualizers and Lua plugins.">
+<meta property="og:image" content="https://www.cliamp.stream/og-image.png?v=2">
+<meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:url" content="https://cliamp.stream">
+<meta property="og:image:alt" content="cliamp terminal music player">
+<meta property="og:url" content="https://www.cliamp.stream/">
 
 <!-- Twitter Card -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="cliamp — terminal music player">
-<meta name="twitter:description" content="A full music player that lives in your terminal. Streaming services, media servers, podcasts, and 58,000 radio stations with a 10-band EQ, visualizers, synced lyrics, and Lua plugins.">
-<meta name="twitter:image" content="https://cliamp.stream/og-image.png?v=2">
+<meta name="twitter:description" content="A full music player in your terminal: streaming services, media servers, podcasts and 58,000 radio stations, with EQ, visualizers and Lua plugins.">
+<meta name="twitter:image" content="https://www.cliamp.stream/og-image.png?v=2">
+<meta name="twitter:image:alt" content="cliamp terminal music player">
 
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://www.cliamp.stream/#org",
+      "name": "cliamp",
+      "url": "https://www.cliamp.stream/",
+      "logo": "https://www.cliamp.stream/logo.svg",
+      "sameAs": [
+        "https://github.com/bjarneo/cliamp",
+        "https://discord.gg/4VpCzXPuj2",
+        "https://x.com/iamdothash"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://www.cliamp.stream/#website",
+      "url": "https://www.cliamp.stream/",
+      "name": "cliamp",
+      "inLanguage": "en",
+      "publisher": { "@id": "https://www.cliamp.stream/#org" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://www.cliamp.stream/#app",
+      "name": "cliamp",
+      "description": "A terminal music player for Spotify, Plex, Jellyfin, podcasts and 58,000 radio stations, with a 10-band EQ, visualizers, synced lyrics and Lua plugins.",
+      "url": "https://www.cliamp.stream/",
+      "downloadUrl": "https://github.com/bjarneo/cliamp/releases/latest",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Linux, macOS, Windows",
+      "isAccessibleForFree": true,
+      "license": "https://opensource.org/license/mit",
+      "screenshot": "https://www.cliamp.stream/og-image.png",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "author": { "@id": "https://www.cliamp.stream/#org" },
+      "publisher": { "@id": "https://www.cliamp.stream/#org" },
+      "sameAs": [
+        "https://github.com/bjarneo/cliamp",
+        "https://docs.cliamp.stream"
+      ]
+    }
+  ]
+}
+</script>
+
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
 
 <style>
+@font-face{font-family:'Space Grotesk';font-style:normal;font-weight:300 700;font-display:swap;src:url('fonts/space-grotesk.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:100 800;font-display:swap;src:url('fonts/jetbrains-mono.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 /* ── tokens ──────────────────────────────────────────────────────── */
 :root{
   color-scheme:dark;
   --bg:#0b0c0d;--panel:#0e1012;--panel-2:#121517;--panel-3:#15181a;
   --line:#23282b;--line-2:#1c2124;--line-3:#16191b;--line-hi:#2b3134;
-  --fg:#e9ece9;--fg-2:#98a09f;--mute:#6a7273;--mute-2:#8a9291;
+  --fg:#e9ece9;--fg-2:#98a09f;--mute:#7a8283;--mute-2:#8a9291;
   --accent:var(--st-accent,#74e08c);--accent-hi:var(--st-accent-hi,#a9f0b8);
   --warm:var(--st-warm,#e9b455);--purple:#c39ad9;--rose:#d99a8f;--blue:#8fb3d9;--eq-neg:#3a4145;
   --viz-bg:#0a0c0d;--top-bg:rgba(11,12,13,.85);
   --sans:'Space Grotesk',system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --wrap:1240px;--pad:clamp(16px,3vw,32px);
+  --t:.16s;--ease:cubic-bezier(.2,.7,.3,1);
 }
 /* Omarchy Theme Sync (omacom/omarchy-theme-sync) publishes the desktop theme as
    --omarchy-* properties plus data-omarchy-theme/-mode on <html>. When it is
@@ -56,7 +117,7 @@ html[data-omarchy-theme]{
   --rose:var(--omarchy-red,var(--omarchy-bright-red,#d99a8f));
   --blue:var(--omarchy-blue,var(--omarchy-bright-blue,#8fb3d9));
   --fg-2:var(--omarchy-dark-foreground,color-mix(in srgb,var(--fg) 62%,var(--bg)));
-  --mute:var(--omarchy-muted,color-mix(in srgb,var(--fg) 42%,var(--bg)));
+  --mute:var(--omarchy-muted,color-mix(in srgb,var(--fg) 55%,var(--bg)));
   --mute-2:color-mix(in srgb,var(--fg) 52%,var(--bg));
   --panel:color-mix(in srgb,var(--bg) 97%,var(--fg));
   --panel-2:color-mix(in srgb,var(--bg) 94%,var(--fg));
@@ -71,11 +132,14 @@ html[data-omarchy-theme]{
 }
 html[data-omarchy-mode="light"]{color-scheme:light}
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:84px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 a{color:var(--accent);text-decoration:none}
 a:hover{color:var(--accent-hi);text-decoration:underline}
+/* An inline link needs a shape of its own, not just a colour. */
+.note a,.sub a,.lede a,.feat p a,.api-i .d a{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.note a:hover,.sub a:hover,.lede a:hover,.feat p a:hover,.api-i .d a:hover{color:var(--accent-hi)}
 ::selection{background:var(--accent);color:var(--bg)}
 input[type=range]{accent-color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -109,9 +173,12 @@ section{padding:clamp(40px,5vw,72px) 0;border-top:1px solid var(--line-3)}
 .grid{display:grid;gap:12px;margin-top:26px}
 .link-btn{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line-hi);border-radius:4px;padding:8px 13px;color:var(--fg);white-space:nowrap}
 .link-btn:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+.skip{position:fixed;top:10px;left:10px;z-index:100;padding:10px 14px;border-radius:5px;background:var(--accent);color:var(--bg);font-family:var(--mono);font-size:13px;transform:translateY(-220%);transition:transform var(--t) var(--ease)}
+.skip:focus{transform:none;text-decoration:none;color:var(--bg)}
+#main:focus{outline:none}
 
 /* ── hero ────────────────────────────────────────────────────────── */
-.hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:clamp(28px,4vw,56px);align-items:center;padding:clamp(40px,6vw,80px) 0 clamp(28px,4vw,48px);border-top:0}
+.hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:clamp(28px,4vw,56px);align-items:center;padding:clamp(40px,6vw,80px) 0 clamp(28px,4vw,48px);border-top:0}
 .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.22em;color:var(--mute);text-transform:uppercase}
 .hero h1{font-size:clamp(48px,8vw,92px);line-height:.94;margin:18px 0 0}
 .tagline{font-family:var(--mono);font-size:clamp(16px,2vw,21px);color:var(--fg);margin:16px 0 0;line-height:1.4}
@@ -159,7 +226,7 @@ section{padding:clamp(40px,5vw,72px) 0;border-top:1px solid var(--line-3)}
 .t-src{margin-left:auto;font-size:11px;color:var(--mute)}
 .t-src b{color:var(--fg-2);font-weight:400}
 .t-plhead{margin-top:14px;border-top:1px solid var(--line-2);padding-top:10px;font-size:11px;color:var(--mute);display:flex;gap:10px;flex-wrap:wrap}
-#t-list{max-height:190px;overflow-y:auto;margin-top:6px;display:flex;flex-direction:column;gap:1px;scrollbar-width:thin;scrollbar-color:var(--line-hi) transparent}
+#t-list{height:190px;overflow-y:auto;margin-top:6px;display:flex;flex-direction:column;gap:1px;scrollbar-width:thin;scrollbar-color:var(--line-hi) transparent}
 .st{all:unset;cursor:pointer;display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:3px;font-family:var(--mono);font-size:12.5px;color:var(--fg-2);box-sizing:border-box;width:100%}
 .st:hover{background:var(--panel-3)}
 .st:focus-visible{outline:2px solid var(--accent)}
@@ -224,7 +291,7 @@ html[data-omarchy-mode="light"] .sp-card .sp-light{display:block}
 kbd{font-family:var(--mono);font-size:12px;color:var(--fg);border:1px solid var(--line);border-radius:3px;padding:1px 5px;white-space:nowrap}
 
 /* ── radio channels ──────────────────────────────────────────────── */
-.g-ch{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-top:24px}
+.g-ch{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:10px;margin-top:24px}
 .ch{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:15px 16px;display:flex;flex-direction:column;gap:12px;transition:border-color .15s}
 .ch:hover,.ch.on{border-color:var(--c)}
 .ch-head{display:flex;align-items:center;gap:9px}
@@ -245,7 +312,7 @@ kbd{font-family:var(--mono);font-size:12px;color:var(--fg);border:1px solid var(
 .big .n{font-size:clamp(24px,3vw,34px);color:var(--accent);letter-spacing:-.02em;line-height:1.1}
 .big .n.fg{color:var(--fg)}
 .big .l{font-size:11.5px;color:var(--fg-2);letter-spacing:.12em}
-.g-stats{grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:clamp(16px,3vw,32px);margin-top:26px;align-items:stretch}
+.g-stats{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:clamp(16px,3vw,32px);margin-top:26px;align-items:stretch}
 .globe-card{border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden;min-height:380px;display:flex;flex-direction:column}
 .card-bar{display:flex;justify-content:space-between;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line-2);font-family:var(--mono);font-size:11px;color:var(--fg-2)}
 .card-bar b{color:var(--accent);font-weight:400;white-space:nowrap}
@@ -283,7 +350,7 @@ kbd{font-family:var(--mono);font-size:12px;color:var(--fg);border:1px solid var(
 .key .d{font-size:13px;color:var(--fg-2)}
 
 /* ── plugins ─────────────────────────────────────────────────────── */
-.g-plug{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:24px;align-items:start}
+.g-plug{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));margin-top:24px;align-items:start}
 .code{border:1px solid var(--line);border-radius:6px;background:var(--panel);overflow:hidden}
 .code pre{margin:0;padding:14px;font-family:var(--mono);font-size:12.5px;line-height:1.7;color:var(--fg-2);overflow-x:auto}
 .code .c{color:var(--mute)}.code .k{color:var(--accent)}.code .s{color:var(--warm)}
@@ -315,6 +382,7 @@ footer a{color:var(--fg-2)}
 </style>
 </head>
 <body>
+<a class="skip" href="#main">skip to content</a>
 <canvas id="bg" aria-hidden="true"></canvas>
 <div id="tip" role="tooltip" aria-hidden="true"></div>
 
@@ -341,7 +409,7 @@ footer a{color:var(--fg-2)}
 
 <noscript><p>The live radio player and listener statistics on this page need JavaScript.</p></noscript>
 
-<main class="wrap">
+<main class="wrap" id="main" tabindex="-1">
 
   <!-- ═══ HERO ═══ -->
   <section class="hero" id="top">
@@ -404,9 +472,9 @@ footer a{color:var(--fg-2)}
   <section class="sponsors" id="sponsors" aria-labelledby="sponsors-heading">
     <h2 id="sponsors-heading" class="sp-title">Sponsored by</h2>
     <div class="sp-list">
-      <a href="https://n8n.io/" class="sp-card sp-n8n">
-        <img src="sponsors/n8n-logo-white-accent.svg" alt="n8n" class="sp-dark" width="480" height="96">
-        <img src="sponsors/n8n-logo-black-accent.svg" alt="n8n" class="sp-light" width="480" height="96">
+      <a href="https://n8n.io/" class="sp-card sp-n8n" rel="sponsored">
+        <img src="sponsors/n8n-logo-white-accent.svg" alt="n8n" class="sp-dark" width="480" height="96" decoding="async">
+        <img src="sponsors/n8n-logo-black-accent.svg" alt="n8n" class="sp-light" width="480" height="96" decoding="async">
       </a>
     </div>
   </section>
@@ -565,7 +633,7 @@ p:on(&quot;track.change&quot;, function(track)
         track.artist .. &quot; - &quot; .. track.title)
 end)"><span data-copylabel>copy</span></button>
         </div>
-<pre><span class="c">-- write the current track for Waybar, Polybar, tmux…</span>
+<pre tabindex="0" aria-label="Plugin example: write the current track"><span class="c">-- write the current track for Waybar, Polybar, tmux…</span>
 <span class="k">local</span> p = plugin.<span class="k">register</span>({
     name = <span class="s">"now-playing"</span>,
     type = <span class="s">"hook"</span>,
@@ -810,7 +878,8 @@ function externalLinks(){
     if(!/^https?:\/\//i.test(a.getAttribute("href")))return;
     var u;try{u=new URL(a.getAttribute("href"))}catch(e){return}
     if(u.hostname===location.hostname)return;
-    a.target="_blank";a.rel="noopener noreferrer";
+    a.target="_blank";
+    a.rel=(a.rel?a.rel+" ":"")+"noopener noreferrer";
   });
 }
 
@@ -1160,11 +1229,10 @@ function renderCountries(rows){
   var max=rows[0].n||1,sel=globe.focusedCode();
   rows.forEach(function(c){
     var el=document.createElement("button");el.type="button";el.className="row";el.dataset.code=c.code;
-    el.innerHTML='<span class="row-main"><span class="nm"><span></span></span><span class="bar"><i></i></span></span><span class="v"></span>';
+    el.innerHTML='<span class="row-main"><span class="nm"><span></span></span><span class="bar"><i></i></span></span><span class="v"></span><span class="vh">. Center the globe on this country.</span>';
     el.querySelector(".nm span").textContent=c.name;
     el.querySelector(".bar i").style.width=Math.max(2,Math.round(c.n/max*100))+"%";
     el.querySelector(".v").textContent=fmt(c.n);
-    el.setAttribute("aria-label",c.name+", "+fmt(c.n)+". Center the globe on "+c.name+".");
     el.title="Center the globe on "+c.name;
     if(c.code===sel){el.classList.add("on");el.setAttribute("aria-current","true")}
     el.addEventListener("click",function(){globe.focus(c.code)});
