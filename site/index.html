@@ -260,12 +260,19 @@ kbd{font-family:var(--mono);font-size:12px;color:var(--fg);border:1px solid var(
 .globe-empty.show{display:flex}
 .side{display:flex;flex-direction:column;gap:14px}
 .side-h{font-family:var(--mono);font-size:11.5px;color:var(--fg-2);letter-spacing:.12em;display:flex;justify-content:space-between;gap:10px}
-#countries{display:flex;flex-direction:column;gap:9px;min-height:60px}
-.row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;font-family:var(--mono);font-size:12.5px}
-.row .nm{color:var(--fg);display:flex;justify-content:space-between}
-.row .bar{height:4px;background:var(--line-2);border-radius:2px;margin-top:5px;overflow:hidden}
-.row .bar i{display:block;height:100%;background:var(--accent)}
-.row .v{color:var(--fg-2);min-width:48px;text-align:right}
+#countries{display:flex;flex-direction:column;gap:2px;min-height:60px}
+.row{appearance:none;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;width:100%;margin:0;padding:5px 6px;border:0;border-radius:4px;background:none;color:inherit;font-family:var(--mono);font-size:12.5px;text-align:left;cursor:pointer;transition:background .15s,color .15s}
+.row-main{display:block;min-width:0}
+.row .nm{color:var(--fg);display:flex;justify-content:space-between;transition:color .15s}
+.row .bar{display:block;height:4px;background:var(--line-2);border-radius:2px;margin-top:5px;overflow:hidden}
+.row .bar i{display:block;height:100%;background:var(--accent);transition:background .15s}
+.row .v{color:var(--fg-2);min-width:48px;text-align:right;transition:color .15s}
+.row:hover,.row.on{background:var(--panel-2)}
+.row:hover .nm,.row.on .nm,.row.on .v{color:var(--accent)}
+.row:hover .bar i{background:var(--accent-hi)}
+.row:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.row.empty{cursor:default;background:none;padding-left:0}
+.row.empty .nm{color:var(--mute)}
 .err{font-family:var(--mono);font-size:12px;color:var(--rose);margin:12px 0 0;min-height:0}
 
 /* ── keys ────────────────────────────────────────────────────────── */
@@ -507,7 +514,7 @@ footer a{color:var(--fg-2)}
     <div class="sec-head">
       <div>
         <h2>Who's listening right now</h2>
-        <p class="sub">Live connections to the cliamp radio channels and their playlists, by country. Drag the globe to spin it, or hover a country for its count.</p>
+        <p class="sub">Live connections to the cliamp radio channels and their playlists, by country. Drag the globe to spin it, click a dot or a country to swing it into view, or hover a country for its count.</p>
       </div>
       <div class="big" aria-live="polite">
         <div><div class="n" id="n-listeners">–</div><div class="l">LISTENERS</div></div>
@@ -521,7 +528,7 @@ footer a{color:var(--fg-2)}
       <div class="globe-card">
         <div class="card-bar"><span>$ cliamp radio --stats --globe</span><b id="globe-live">● live</b></div>
         <div class="globe-wrap" id="globe-wrap">
-          <canvas id="globe" aria-label="Globe of current radio listeners by country. Drag to rotate."></canvas>
+          <canvas id="globe" aria-label="Globe of current radio listeners by country. Drag to rotate, or click a dot to center it."></canvas>
           <div class="globe-empty" id="globe-empty"></div>
         </div>
       </div>
@@ -1136,19 +1143,37 @@ function renderStats(d,t){
   globe.setData(rows,live);
 }
 function renderCountries(rows){
-  var wrap=$("#countries");wrap.textContent="";
+  var wrap=$("#countries");
+  var active=document.activeElement,keepFocus=active&&active.classList&&active.classList.contains("row")?active.dataset.code:null;
+  wrap.textContent="";
   if(!rows.length){
-    var e=document.createElement("div");e.className="row";e.innerHTML='<div class="nm" style="color:var(--mute)">nobody is tuned in right now</div>';
+    var e=document.createElement("div");e.className="row empty";e.innerHTML='<div class="nm">nobody is tuned in right now</div>';
     wrap.appendChild(e);return;
   }
-  var max=rows[0].n||1;
+  var max=rows[0].n||1,sel=globe.focusedCode();
   rows.forEach(function(c){
-    var el=document.createElement("div");el.className="row";
-    el.innerHTML='<div><div class="nm"><span></span></div><div class="bar"><i></i></div></div><span class="v"></span>';
+    var el=document.createElement("button");el.type="button";el.className="row";el.dataset.code=c.code;
+    el.innerHTML='<span class="row-main"><span class="nm"><span></span></span><span class="bar"><i></i></span></span><span class="v"></span>';
     el.querySelector(".nm span").textContent=c.name;
     el.querySelector(".bar i").style.width=Math.max(2,Math.round(c.n/max*100))+"%";
     el.querySelector(".v").textContent=fmt(c.n);
+    el.setAttribute("aria-label",c.name+", "+fmt(c.n)+". Center the globe on "+c.name+".");
+    el.title="Center the globe on "+c.name;
+    if(c.code===sel){el.classList.add("on");el.setAttribute("aria-current","true")}
+    el.addEventListener("click",function(){globe.focus(c.code)});
     wrap.appendChild(el);
+  });
+  if(keepFocus){
+    var again=$$(".row",wrap).filter(function(el){return el.dataset.code===keepFocus})[0];
+    if(again){try{again.focus({preventScroll:true})}catch(e){again.focus()}}
+  }
+}
+function paintCountryFocus(){
+  var code=globe.focusedCode();
+  $$("#countries .row").forEach(function(el){
+    var on=!!code&&el.dataset.code===code;
+    el.classList.toggle("on",on);
+    if(el.dataset.code)el.setAttribute("aria-current",on?"true":"false");
   });
 }
 
@@ -1160,7 +1185,10 @@ var globe=(function(){
   var W=0,H=0,R=0,cx=0,cy=0,rot=[-18,-14],dragging=false,last=null,t=0,live=true;
   var visible=true,raf=0,failed=false,pending=null,hover=false,lastDraw=0;
   var DOT_MIN=2.5,DOT_MAX=11;
+  var fly=null,sel=null,focusMark=null,focusAt=0,holdUntil=0,pendingFly=false,down=null;
+  var FLY_MS=1050,HOLD_MS=9000;
 
+  function clock(){return performance.now()}
   function fail(msg){failed=true;cv.style.display="none";empty.textContent=msg;empty.classList.add("show")}
   function setEmpty(msg){if(failed)return;empty.textContent=msg||"";empty.classList.toggle("show",!!msg)}
   function init(){
@@ -1178,6 +1206,7 @@ var globe=(function(){
       new IntersectionObserver(function(es){es.forEach(function(e){visible=e.isIntersecting;if(visible)start()})},{threshold:.05}).observe(wrap);
     }
     bindPointer();
+    bindSide();
   }
   function resize(){
     var r=wrap.getBoundingClientRect();
@@ -1187,6 +1216,12 @@ var globe=(function(){
     R=Math.min(W,H)/2-8;cx=W/2;cy=H/2;
     if(proj)proj.translate([cx,cy]).scale(R);
   }
+  function markForCode(code){
+    var n=A2NUM[code];if(n==null)return null;
+    var id=("00"+n).slice(-3);
+    for(var i=0;i<marks.length;i++)if(marks[i].id===id)return marks[i];
+    return null;
+  }
   function setData(rows,isLive){
     live=isLive;
     if(!features){pending={rows:rows,live:isLive};return}
@@ -1194,19 +1229,68 @@ var globe=(function(){
     rows.forEach(function(c){
       var n=A2NUM[c.code];if(n==null)return;
       var id=("00"+n).slice(-3);
-      byId[id]={n:c.n,name:c.name};if(c.n>maxV)maxV=c.n;
+      byId[id]={n:c.n,name:c.name,code:c.code};if(c.n>maxV)maxV=c.n;
     });
     marks=[];
     features.forEach(function(f){
       var v=byId[String(f.id)];if(!v)return;
       var c=d3.geoCentroid(f);if(!c||isNaN(c[0]))return;
-      marks.push({lon:c[0],lat:c[1],v:v.n,name:(f.properties&&f.properties.name)||v.name});
+      marks.push({id:String(f.id),code:v.code,lon:c[0],lat:c[1],v:v.n,name:(f.properties&&f.properties.name)||v.name});
     });
     marks.sort(function(a,b){return a.v-b.v});
+    if(sel){
+      focusMark=markForCode(sel);
+      if(!focusMark){sel=null;pendingFly=false}
+    }
+    if(pendingFly&&sel&&focusMark){pendingFly=false;selectMark(focusMark)}
+    else paintCountryFocus();
     setEmpty(rows.length?"":"nobody is tuned in right now");
     draw();
   }
   function radiusFor(v){return DOT_MIN+Math.sqrt(v/maxV)*(DOT_MAX-DOT_MIN)}
+  function ensureVisible(){
+    var card=wrap.closest?wrap.closest(".globe-card"):null;if(!card)return;
+    var r=card.getBoundingClientRect(),vh=window.innerHeight||document.documentElement.clientHeight||0;
+    if(r.height>vh-16||r.top<8||r.bottom>vh-8){
+      try{card.scrollIntoView({behavior:reduce?"auto":"smooth",block:"center"})}catch(e){card.scrollIntoView()}
+    }
+  }
+  function flyTo(lon,lat){
+    /* Center a point on the visible face: d3 rotates by the negative of its coordinates. */
+    var targetLon=(((-lon)%360)+360)%360;
+    var targetLat=Math.max(-58,Math.min(58,-lat));
+    var from0=rot[0],delta=((targetLon-from0+540)%360)-180;
+    holdUntil=clock()+HOLD_MS;
+    if(reduce){rot=[from0+delta,targetLat];fly=null;draw();return}
+    fly={lon0:from0,dlon:delta,lat0:rot[1],lat1:targetLat,t0:clock(),dur:FLY_MS};
+    start();
+  }
+  function selectMark(m){
+    if(!m)return false;
+    sel=m.code;focusMark=m;focusAt=clock();
+    ensureVisible();
+    flyTo(m.lon,m.lat);
+    paintCountryFocus();
+    return true;
+  }
+  function focus(code){
+    sel=code||null;
+    var m=sel?markForCode(sel):null;
+    if(!m){
+      pendingFly=!!sel;
+      if(sel)ensureVisible();
+      paintCountryFocus();
+      return !!sel;
+    }
+    pendingFly=false;
+    return selectMark(m);
+  }
+  function clearFocus(){
+    if(!sel&&!focusMark&&!pendingFly)return;
+    sel=null;focusMark=null;pendingFly=false;focusAt=0;fly=null;
+    paintCountryFocus();
+    if(reduce)draw();
+  }
   function draw(){
     if(!proj)return;
     proj.rotate(rot);
@@ -1231,6 +1315,11 @@ var globe=(function(){
         g.beginPath();g.arc(p[0],p[1],rad*2.4*pulse,0,Math.PI*2);g.fillStyle="rgba("+a+","+(.1*depth)+")";g.fill();
         g.beginPath();g.arc(p[0],p[1],rad*pulse,0,Math.PI*2);g.fillStyle="rgba("+a+","+(.9*depth)+")";g.fill();
         g.lineWidth=1;g.strokeStyle="rgba("+rgb(bg)+",.85)";g.stroke();
+        if(m===focusMark){
+          var age=(clock()-focusAt)/1000,glow=Math.max(0,1-age/3);
+          g.beginPath();g.arc(p[0],p[1],rad*2.6+3,0,Math.PI*2);
+          g.strokeStyle="rgba("+a+","+(.18+.5*glow).toFixed(3)+")";g.lineWidth=1.2;g.stroke();
+        }
       });
     }
     g.beginPath();g.arc(cx,cy,R,0,Math.PI*2);g.strokeStyle="rgba("+a+",.28)";g.lineWidth=1;g.stroke();
@@ -1238,21 +1327,50 @@ var globe=(function(){
   function frame(now){
     raf=0;
     if(!visible||failed)return;
-    if(now-lastDraw>=33){
+    if(fly){
+      var k=(now-fly.t0)/fly.dur;if(k>1)k=1;
+      var e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;
+      rot[0]=fly.lon0+fly.dlon*e;
+      rot[1]=fly.lat0+(fly.lat1-fly.lat0)*e;
+      if(k>=1){rot[0]=fly.lon0+fly.dlon;rot[1]=fly.lat1;fly=null}
+      lastDraw=now;t+=.016;
+      draw();
+    }else if(now-lastDraw>=33){
       lastDraw=now;t+=.033;
-      if(!dragging&&!hover&&!reduce)rot[0]+=.32;
+      if(!dragging&&!hover&&!reduce&&now>holdUntil)rot[0]+=.32;
       draw();
     }
     raf=requestAnimationFrame(frame);
   }
   function start(){if(!raf&&!failed&&features)raf=requestAnimationFrame(frame)}
   function label(name,n){return name+"  "+fmt(n)+(live?" listening":" sessions")}
+  function markAt(mx,my){
+    if(!features)return null;
+    var rr=d3.geoRotation(rot),best=null,bestD=18;
+    marks.forEach(function(m){
+      if(Math.abs(rr([m.lon,m.lat])[0])>89)return;
+      var p=proj([m.lon,m.lat]);if(!p)return;
+      var d=Math.hypot(p[0]-mx,p[1]-my);
+      if(d<bestD){bestD=d;best=m}
+    });
+    return best;
+  }
+  function endDrag(){dragging=false;last=null;down=null;cv.classList.remove("drag");cv.style.cursor=""}
   function bindPointer(){
-    var up=function(){dragging=false;last=null;cv.classList.remove("drag")};
-    cv.addEventListener("pointerdown",function(e){dragging=true;last=[e.clientX,e.clientY];cv.classList.add("drag");try{cv.setPointerCapture(e.pointerId)}catch(x){}});
-    cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
+    cv.addEventListener("pointerdown",function(e){
+      dragging=true;down=[e.clientX,e.clientY];last=[e.clientX,e.clientY];
+      fly=null;cv.style.cursor="";cv.classList.add("drag");
+      try{cv.setPointerCapture(e.pointerId)}catch(x){}
+    });
+    cv.addEventListener("pointerup",function(e){
+      var wasDown=down;endDrag();
+      if(!wasDown||Math.hypot(e.clientX-wasDown[0],e.clientY-wasDown[1])>=6)return;
+      var r=cv.getBoundingClientRect(),m=markAt(e.clientX-r.left,e.clientY-r.top);
+      if(m)selectMark(m);else clearFocus();
+    });
+    cv.addEventListener("pointercancel",endDrag);
     cv.addEventListener("pointerenter",function(){hover=true});
-    cv.addEventListener("pointerleave",function(){hover=false;tip.style.opacity=0;up()});
+    cv.addEventListener("pointerleave",function(){hover=false;tip.style.opacity=0;endDrag()});
     cv.addEventListener("pointermove",function(e){
       if(dragging&&last){
         rot[0]+=(e.clientX-last[0])*.3;
@@ -1263,13 +1381,7 @@ var globe=(function(){
       }
       if(!features)return;
       var r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
-      var rr=d3.geoRotation(rot),best=null,bestD=18,text=null;
-      marks.forEach(function(m){
-        if(Math.abs(rr([m.lon,m.lat])[0])>89)return;
-        var p=proj([m.lon,m.lat]);if(!p)return;
-        var d=Math.hypot(p[0]-mx,p[1]-my);
-        if(d<bestD){bestD=d;best=m}
-      });
+      var best=markAt(mx,my),text=null;
       if(best)text=label(best.name,best.v);
       else if(Math.hypot(mx-cx,my-cy)<=R){
         var inv=proj.invert([mx,my]);
@@ -1283,11 +1395,28 @@ var globe=(function(){
           }
         }
       }
+      cv.style.cursor=best?"pointer":"";
       if(text){tip.textContent=text;tip.style.left=e.clientX+"px";tip.style.top=e.clientY+"px";tip.style.opacity=1}
       else tip.style.opacity=0;
     });
   }
-  return {init:init,setData:setData,setEmpty:setEmpty,redraw:draw};
+  function bindSide(){
+    var side=$("#countries");if(!side)return;
+    /* Reading the list should stop the globe drifting away from the selection. */
+    side.addEventListener("pointerenter",function(){holdUntil=clock()+30000});
+    side.addEventListener("pointermove",function(){holdUntil=Math.max(holdUntil,clock()+1500)});
+    side.addEventListener("pointerleave",function(){holdUntil=clock()+1500});
+    side.addEventListener("focusin",function(){holdUntil=clock()+30000});
+    side.addEventListener("focusout",function(){holdUntil=clock()+1500});
+  }
+  return {
+    init:init,
+    setData:setData,
+    setEmpty:setEmpty,
+    redraw:draw,
+    focus:focus,
+    focusedCode:function(){return sel}
+  };
 })();
 
 /* ---------- boot ---------- */
