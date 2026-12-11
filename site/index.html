@@ -806,6 +806,15 @@ function bindCopy(){
     b.addEventListener("click",function(){copyText(b.getAttribute("data-copy"),b.querySelector("[data-copylabel]"))});
   });
 }
+/* Off-site links open in a new tab, without handing it our window. */
+function externalLinks(){
+  $$("a[href]").forEach(function(a){
+    if(!/^https?:\/\//i.test(a.getAttribute("href")))return;
+    var u;try{u=new URL(a.getAttribute("href"))}catch(e){return}
+    if(u.hostname===location.hostname)return;
+    a.target="_blank";a.rel="noopener noreferrer";
+  });
+}
 
 /* ---------- player ---------- */
 var audio=null,actx=null,analyser=null,bins=null,corsOK=true;
@@ -1455,7 +1464,7 @@ var globe=(function(){
 
 /* ---------- boot ---------- */
 function init(){
-  renderStations();renderChannels();renderFilters();renderSources();renderKeys();renderCommunity();renderEq();bindCopy();
+  renderStations();renderChannels();renderFilters();renderSources();renderKeys();renderCommunity();renderEq();bindCopy();externalLinks();
   applyTheme(STATIONS[0].accent,STATIONS[0].warm);
   newAudio();
   $("#play").addEventListener("click",toggle);
