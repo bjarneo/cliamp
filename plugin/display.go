@@ -20,11 +20,11 @@ import (
 func (p *guest) display(ctx context.Context, group, op string, params json.RawMessage) (any, error) {
 	m := p.manager
 	var a struct {
-		Region, Pane, Position, Vis, Name, Text, Title, Source, Token string
-		Weight, Cursor, Cols, Rows, ID                                int
-		Enabled                                                       bool
-		Seconds                                                       float64
-		Options                                                       []string
+		Region, Pane, Position, Vis, Name, Text, Title, Token string
+		Weight, Cursor                                        int
+		Enabled                                               bool
+		Seconds                                               float64
+		Options                                               []string
 	}
 	if err := json.Unmarshal(params, &a); err != nil {
 		return nil, err
@@ -118,6 +118,14 @@ func (p *guest) display(ctx context.Context, group, op string, params json.RawMe
 			return nil, errUnavailable
 		}
 	case "image":
+		// Image rows are a height. Screen rows are an array of table cells.
+		var a struct {
+			Source         string
+			Cols, Rows, ID int
+		}
+		if err := json.Unmarshal(params, &a); err != nil {
+			return nil, err
+		}
 		if a.ID != 0 && !p.images[a.ID] {
 			return nil, errors.New("unknown image")
 		}

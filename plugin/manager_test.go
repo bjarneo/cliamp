@@ -19,7 +19,7 @@ func TestHostAndIsolation(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
 	t.Setenv("HOME", dir)
 	plugins := filepath.Join(dir, "plugins")
-	manifest := wasm.Manifest{ID: "one", Commands: []string{"host", "ping", "run"}, Visualizer: true, Permissions: []string{"control"}}
+	manifest := wasm.Manifest{ID: "one", Commands: []string{"host", "ping", "run"}, Visualizer: true, Permissions: []string{"control", "ui"}}
 	wasmtest.Install(t, plugins, manifest)
 	manifest.ID = "two"
 	manifest.Permissions = nil
@@ -35,12 +35,16 @@ func TestHostAndIsolation(t *testing.T) {
 		t.Fatalf("loaded %d plugins", m.PluginCount())
 	}
 	var db float64
+	var screen Screen
+	m.SetUIProvider(UIProvider{ShowSelect: func(string, []string, int, func(int), func()) {}, ShowScreen: func(s Screen) { screen = s }})
 	m.SetControlProvider(ControlProvider{SetVolume: func(value float64) { db = value }})
 	for _, tc := range []struct {
 		id, method, args, want string
 		denied                 bool
 	}{
 		{"one", "player.set_volume", `{"db":3}`, "true", false},
+		{"one", "ui.screen", `{"title":"Pick","rows":[["A"],["B"]]}`, "true", false},
+		{"two", "ui.screen", `{"rows":[["C"]]}`, "", true},
 		{"two", "player.set_volume", `{"db":4}`, "", true},
 		{"two", "fs.read", `{"path":"a"}`, "", true},
 		{"one", "http.get", `{"url":"https://example.org"}`, "", true},
@@ -59,6 +63,9 @@ func TestHostAndIsolation(t *testing.T) {
 	}
 	if db != 3 {
 		t.Fatalf("volume = %f", db)
+	}
+	if screen.Owner != "one" || len(screen.Rows) != 2 || screen.Rows[1][0] != "B" {
+		t.Fatalf("screen: %+v", screen)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
