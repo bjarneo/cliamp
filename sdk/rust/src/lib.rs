@@ -3,6 +3,7 @@ pub use serde_json::{Value, json};
 use std::cell::RefCell;
 pub type Reply = Result<Value, String>;
 
+#[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "cliamp")]
 unsafe extern "C" {
     #[link_name = "call"]
@@ -10,6 +11,13 @@ unsafe extern "C" {
     fn read(p: *mut u8, n: u32) -> u32;
 }
 
+// Native tests have no guest imports. In particular, read is a libc symbol.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn call(_: &str, _: Value) -> Reply {
+    Err("cliamp host calls require WebAssembly".into())
+}
+
+#[cfg(target_arch = "wasm32")]
 pub fn call(method: &str, params: Value) -> Reply {
     let data = json!({"method":method,"params":params}).to_string();
     let n = unsafe { request(data.as_ptr(), data.len() as u32) };

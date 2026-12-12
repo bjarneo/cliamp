@@ -80,6 +80,7 @@ The installer records the source for updates. A manual copy needs `trust` and ma
 In a terminal, `cliamp plugins setup subsonic` opens the same wizard. With piped input it reads one line per field in manifest order. Blank lines keep saved values.
 A secret field requires `credentials` and uses the credential store. The wizard never loads a stored secret into the editor. `Ctrl+T` reveals only new input.
 `cliamp plugins test hello/hello.wasm` starts an isolated diagnostic host. It exercises lifecycle hooks, `ping`, `test` and a visualizer frame when available.
+For a Rust project, run `cargo test --manifest-path hello/Cargo.toml` to test guest logic locally. Native tests receive an error for host calls. Use the Wasm diagnostic host to test the callbacks.
 `cliamp plugins dev hello` watches source changes and repeats the build and diagnostic test. It does not approve code.
 After an update or fresh approval, use `cliamp plugins reload hello` to replace the code in the running player. Omit the ID to reload all active plugins.
 Restart cliamp for new plugins, changes to registrations, or new configuration. If verification fails, the old instance continues to run.
