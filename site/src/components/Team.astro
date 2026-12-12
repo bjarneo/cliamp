@@ -1,0 +1,35 @@
+---
+const team = [
+  { name: 'Bjarne Øverli', login: 'bjarneo', id: 1419214, role: 'Creator' },
+  { name: 'Gjermund Garaba', login: 'gjermundgaraba', id: 1344105, role: 'Core contributor' },
+  { name: 'Taha Sadough', login: 'tahadx', id: 152646159, role: 'Core contributor' },
+];
+---
+<section id="team" class="section">
+  <h2>Team</h2>
+  <ul>
+    {team.map(person => (
+      <li>
+        <a href={`https://github.com/${person.login}`}>
+          <img src={`https://avatars.githubusercontent.com/u/${person.id}?s=160`} alt="" width="80" height="80" loading="lazy" decoding="async" />
+          <span class="name">{person.name}</span>
+          <span class="role">{person.role}</span>
+          <span class="login">@{person.login}</span>
+        </a>
+      </li>
+    ))}
+  </ul>
+</section>
+<style>
+  ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px; margin-top: 36px; padding: 0; list-style: none; }
+  a { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 18px; align-items: center; color: var(--fg); text-decoration: none; }
+  img { grid-row: span 3; border-radius: 50%; border: 1px solid var(--rim); background: var(--panel); }
+  a:hover img { border-color: var(--accent); }
+  .name { font-weight: 640; font-size: 18px; letter-spacing: -.02em; }
+  .role { color: var(--accent); font-size: 14px; font-weight: 560; }
+  .login { color: var(--muted); font-size: 14px; }
+  a:hover .name { color: var(--accent); }
+  @media (max-width: 800px) {
+    ul { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  }
+</style>

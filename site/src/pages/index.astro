@@ -10,6 +10,7 @@ import Features from '../components/Features.astro';
 import Sources from '../components/Sources.astro';
 import Radio from '../components/Radio.astro';
 import Plugins from '../components/Plugins.astro';
+import Team from '../components/Team.astro';
 import { install } from '../data/install';
 import skyline from '../assets/skyline.webp';
 
@@ -143,6 +144,7 @@ const schema = {
         <Sources />
         <Radio />
         <Plugins />
+        <Team />
         <section class="section closing">
           <h2>Install cliamp</h2>
           <div class="command"><Copy text={install} label="Copy install command"><span class="prompt" aria-hidden="true">$</span><code>{install.slice(0, wrapAt)}<wbr />{install.slice(wrapAt)}</code></Copy></div>
