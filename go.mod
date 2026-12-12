@@ -17,6 +17,7 @@ require (
 	github.com/jfreymuth/oggvorbis v1.0.5
 	github.com/kkdai/youtube/v2 v2.10.6
 	github.com/mewkiz/flac v1.0.14
+	github.com/tetratelabs/wazero v1.12.0
 	github.com/urfave/cli/v3 v3.11.0
 	github.com/yuin/gopher-lua v1.1.2
 	golang.org/x/net v0.62.0
