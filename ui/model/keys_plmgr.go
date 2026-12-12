@@ -18,6 +18,12 @@ import (
 
 // handlePlaylistManagerKey dispatches keys to the active manager screen.
 func (m *Model) handlePlaylistManagerKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.plManager.loading != "" {
+		if msg.String() == "esc" || msg.String() == "q" {
+			m.plManager.loading = ""
+		}
+		return nil
+	}
 	// Quick-switch (Shift+letter) jumps to another provider. Only honored when
 	// the manager isn't currently capturing text input (filter, new-name) or
 	// waiting for a y/n answer, where Y confirms and other keys cancel.
@@ -131,7 +137,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter", "l", "right":
 		realIdx := m.plMgrPlaylistRealIndex(m.plManager.cursor)
 		if realIdx >= 0 {
-			m.plMgrEnterTrackList(m.plManager.playlists[realIdx].Name)
+			return m.requestLocalTracks(m.plManager.playlists[realIdx].Name, false)
 		} else {
 			// "+ New Playlist..." selected. Pre-fill the input with the
 			// active filter so a no-match search doubles as "create this".
@@ -447,7 +453,6 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 					} else {
 						m.detachSavedPlaylist(m.plManager.selPlaylist)
 						m.plMgrReloadDirs()
-						m.plMgrRefreshTracksForSel()
 						m.plMgrRefreshList()
 						m.status.Showf(statusTTLDefault, "Removed %q from %q", src.Path, m.plManager.selPlaylist)
 					}
@@ -494,14 +499,13 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 					mode = "flat"
 				}
 				m.plMgrReloadDirs()
-				m.plMgrRefreshTracksForSel()
 				m.plMgrRefreshList()
 				m.status.Showf(statusTTLDefault, "Set %q %s", src.Path, mode)
 			}
 		}
 	case "esc", "backspace", "h", "left", "q":
 		// Back to the tracks screen; reload tracks so dir changes are shown.
-		m.plMgrEnterTrackList(m.plManager.selPlaylist)
+		return m.requestLocalTracks(m.plManager.selPlaylist, false)
 	}
 	return nil
 }

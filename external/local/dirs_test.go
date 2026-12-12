@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -466,6 +467,34 @@ func TestPlaylistsCountIncludesDirTracks(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("music playlist missing from Playlists()")
+	}
+}
+
+func TestSummariesSkipDirectoryWalksAndRefreshCounts(t *testing.T) {
+	p := newTestProvider(t)
+	dir := t.TempDir()
+	for _, name := range []string{"One", "Two"} {
+		if err := p.CreateDirPlaylist(name, []string{dir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := scanDir
+	t.Cleanup(func() { scanDir = old })
+	walks := 0
+	scanDir = func(path string, recursive bool) ([]string, error) {
+		walks++
+		return old(path, recursive)
+	}
+	for i := 1; i <= 2; i++ {
+		writeAudioFile(t, filepath.Join(dir, fmt.Sprintf("%d.mp3", i)))
+		fast, err := p.PlaylistSummaries()
+		if err != nil || len(fast) != 2 || fast[0].TrackCount != i-1 || walks != i-1 {
+			t.Fatalf("summaries: %v, walks %d, %v", fast, walks, err)
+		}
+		full, err := p.Playlists()
+		if err != nil || len(full) != 2 || full[0].TrackCount != i || full[1].TrackCount != i || walks != i {
+			t.Fatalf("full counts: %v, walks %d, %v", full, walks, err)
+		}
 	}
 }
 

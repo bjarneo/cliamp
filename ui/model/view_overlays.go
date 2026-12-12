@@ -68,6 +68,9 @@ func (m Model) plMgrHeaderLine() string {
 }
 
 func (m Model) renderPlMgrBody() string {
+	if m.plManager.loading != "" {
+		return bodyMessage("Loading "+terminalText(m.plManager.loading)+"... Esc to cancel", m.effectivePlaylistVisible())
+	}
 	switch m.plManager.screen {
 	case plMgrScreenTracks:
 		return m.renderPlMgrTracksBody()
@@ -150,6 +153,12 @@ func (m Model) renderPlMgrListBody() string {
 			foundUser = true
 		}
 		label := playlistLabel("", p)
+		if p.DirSourceCount > 0 {
+			label += fmt.Sprintf(" · %d dir", p.DirSourceCount)
+			if p.DirSourceCount > 1 {
+				label += "s"
+			}
+		}
 		if p.Name == m.loadedPlaylist && m.loadedPlaylist != "" {
 			label = playlistActiveStyle.Render("● " + label)
 		}

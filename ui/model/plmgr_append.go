@@ -46,12 +46,10 @@ func (m *Model) plMgrAppendPlaylist() tea.Cmd {
 	if realIdx < 0 || realIdx >= len(m.plManager.playlists) {
 		return nil
 	}
-	name := m.plManager.playlists[realIdx].Name
-	tracks, err := m.localProvider.Tracks(name)
-	if err != nil {
-		m.status.Errorf(statusTTLDefault, "Loading %q failed: %s", name, err)
-		return nil
-	}
+	return m.requestLocalTracks(m.plManager.playlists[realIdx].Name, true)
+}
+
+func (m *Model) appendLocalPlaylist(name string, tracks []playlist.Track) tea.Cmd {
 	if len(tracks) == 0 {
 		m.status.Warningf(statusTTLDefault, "%q is empty", name)
 		return nil

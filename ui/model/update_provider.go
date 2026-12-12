@@ -44,6 +44,9 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 		m.status.Warningf(statusTTLLong, "%s", msg.err)
 	}
 	m.replaceProviderLists(msg.playlists)
+	if m.plManager.visible && m.localManagerInline() {
+		m.applyLocalCounts(msg.playlists)
+	}
 	if cmd := m.maybeFetchRadioListeners(); cmd != nil {
 		return tea.Batch(cmd, m.startCatalogLoading())
 	}

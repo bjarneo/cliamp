@@ -16,7 +16,7 @@ func (m *Model) openPlaylistPicker(tracks []playlist.Track, title string) {
 		m.status.Warning("Local playlists are unavailable", statusTTLDefault)
 		return
 	}
-	lists, err := m.localProvider.Playlists()
+	lists, err := localSummaries(m.localProvider)
 	if err != nil {
 		m.status.Errorf(statusTTLDefault, "Playlist list failed: %s", err)
 		return

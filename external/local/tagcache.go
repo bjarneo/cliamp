@@ -27,6 +27,8 @@ type tagCacheEntry struct {
 type tagCache struct {
 	mu         sync.RWMutex
 	entries    map[string]tagCacheEntry
+	paths      []string
+	next       int
 	maxEntries int
 }
 
@@ -97,8 +99,15 @@ func (c *tagCache) read(files []string, loader func([]string) []playlist.Track) 
 			continue
 		}
 		path := keys[idx].path
-		if _, exists := c.entries[path]; !exists && len(c.entries) >= limit {
-			clear(c.entries)
+		if _, exists := c.entries[path]; !exists {
+			// Evict one old entry instead of discarding every cached album.
+			if len(c.paths) < limit {
+				c.paths = append(c.paths, path)
+			} else {
+				delete(c.entries, c.paths[c.next])
+				c.paths[c.next] = path
+				c.next = (c.next + 1) % limit
+			}
 		}
 		c.entries[path] = tagCacheEntry{
 			key:   keys[idx],

@@ -44,8 +44,10 @@ type Provider struct {
 	history   *history.Store
 	favorites *favorites.Store
 
-	mu   sync.Mutex // see lock
-	tags tagCache
+	mu        sync.Mutex // see lock
+	tags      tagCache
+	summaryMu sync.Mutex
+	summaries map[string]playlistSummary
 }
 
 func (p *Provider) readTagsCached(files []string) []playlist.Track {
@@ -140,6 +142,25 @@ func isFavoritesName(name string) bool {
 // prepending the virtual "Recently Played" entry when the user has any
 // recorded plays. Returns an empty list (not error) when neither exists.
 func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
+	return p.playlists(true)
+}
+
+// PlaylistSummaries returns the last known counts for directory playlists.
+// The manager can show these rows while Playlists refreshes them off the UI thread.
+func (p *Provider) PlaylistSummaries() ([]playlist.PlaylistInfo, error) {
+	return p.playlists(false)
+}
+
+type playlistSummary struct {
+	file os.FileInfo
+	info playlist.PlaylistInfo
+}
+
+func (s playlistSummary) matches(file os.FileInfo) bool {
+	return os.SameFile(file, s.file) && file.Size() == s.file.Size() && file.ModTime().Equal(s.file.ModTime())
+}
+
+func (p *Provider) playlists(scan bool) ([]playlist.PlaylistInfo, error) {
 	var lists []playlist.PlaylistInfo
 	if info, ok := p.favoritesInfo(); ok {
 		lists = append(lists, info)
@@ -156,6 +177,12 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 		return nil, err
 	}
 
+	// A single refresh can cover multiple playlists that share a directory.
+	scans := make(map[playlist.DirSource][]string)
+	p.summaryMu.Lock()
+	previous := p.summaries
+	p.summaryMu.Unlock()
+	current := make(map[string]playlistSummary, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".toml") {
 			continue
@@ -166,24 +193,34 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 		if fileName == favoritesFileName {
 			continue
 		}
-		name := strings.TrimSuffix(fileName, filepath.Ext(fileName))
-		doc, err := p.loadDoc(filepath.Join(p.dir, fileName))
+		path := filepath.Join(p.dir, fileName)
+		file, err := os.Stat(path)
 		if err != nil {
 			continue
 		}
-		// Count without tag reads so the playlist browser stays fast; durations
-		// stay unknown (0) for directory-backed playlists, which the browser
-		// omits from display. Directory sources are still walked to count the
-		// files they supply.
-		tracks := doc.expand(false)
-		lists = append(lists, playlist.PlaylistInfo{
-			ID:             name,
-			Name:           name,
-			TrackCount:     len(tracks),
-			DurationSecs:   playlist.TotalDurationSecs(tracks),
-			DirSourceCount: len(doc.dirs),
-		})
+		cached, ok := previous[fileName]
+		if ok && (!scan || cached.info.DirSourceCount == 0) && cached.matches(file) {
+			current[fileName] = cached
+			lists = append(lists, cached.info)
+			continue
+		}
+		doc, err := p.loadDoc(path)
+		if err != nil {
+			continue
+		}
+		name := strings.TrimSuffix(fileName, filepath.Ext(fileName))
+		info := playlist.PlaylistInfo{ID: name, Name: name, DirSourceCount: len(doc.dirs), DurationSecs: playlist.TotalDurationSecs(doc.tracks)}
+		if len(doc.dirs) == 0 {
+			info.TrackCount = len(doc.tracks)
+		} else if scan {
+			info.TrackCount = doc.countTracks(scans)
+		}
+		current[fileName] = playlistSummary{file: file, info: info}
+		lists = append(lists, info)
 	}
+	p.summaryMu.Lock()
+	p.summaries = current
+	p.summaryMu.Unlock()
 	return lists, nil
 }
 

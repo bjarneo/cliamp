@@ -267,6 +267,10 @@ type subsOverlay struct {
 
 // plManagerState holds state for the playlist manager overlay.
 type plManagerState struct {
+	refreshCounts    bool
+	countGen         uint64
+	loadGen          uint64
+	loading          string
 	visible          bool
 	screen           plMgrScreenType
 	cursor           int // view-index: offset into filtered when filter != "", else direct index

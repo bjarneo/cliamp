@@ -86,6 +86,31 @@ func parsePlaylistDoc(data []byte) *playlistDoc {
 	return doc
 }
 
+// countTracks avoids tag reads and track allocations. Explicit copies count
+// separately. A file from overlapping directory sources counts only once.
+func (d *playlistDoc) countTracks(scans map[playlist.DirSource][]string) int {
+	seen := make(map[string]bool, len(d.tracks))
+	for _, track := range d.tracks {
+		seen[track.Path] = true
+	}
+	count := len(d.tracks)
+	for _, src := range d.dirs {
+		src.Path = ExpandPath(src.Path)
+		files, ok := scans[src]
+		if !ok {
+			files, _ = scanDir(src.Path, src.Recursive)
+			scans[src] = files
+		}
+		for _, file := range files {
+			if !seen[file] {
+				seen[file] = true
+				count++
+			}
+		}
+	}
+	return count
+}
+
 // expand returns the full track list: explicit [[track]] entries plus tracks
 // scanned from [[dir]] sources, in document order. A file supplied by a
 // directory scan is skipped when an explicit [[track]] with the same path

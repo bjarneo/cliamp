@@ -462,8 +462,7 @@ title = "My Radio"
 | `u` | Undo the last playlist edit |
 | `←` / `Backspace` | Go back from tracks screen to list |
 
-The playlist list marks playlists with `[[dir]]` sources with a `· N dir(s)`
-indicator next to the track count.
+The playlist list shows the number of `[[dir]]` sources. It displays the last known track count while cliamp scans those directories in the background. Press `Esc` to cancel an open or append request before it changes the view or playback.
 
 **Directory sources screen (tracks screen, `D`):**
 

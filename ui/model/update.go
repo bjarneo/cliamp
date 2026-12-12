@@ -47,6 +47,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
 		if !nm.headless {
+			if nm.plManager.refreshCounts {
+				cmd = tea.Batch(cmd, nm.refreshLocalCounts())
+			}
 			if nm.listening.showDetails && nm.listening.lengths == nil && !nm.quitting && !nm.tracksPaging {
 				cmd = tea.Batch(cmd, nm.probeLengths())
 			}
@@ -77,6 +80,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}()
 
 	switch msg := msg.(type) {
+	case localCountsMsg:
+		if m.plManager.visible && msg.gen == m.plManager.countGen {
+			m.applyLocalCounts(msg.lists)
+		}
+		return m, nil
+	case localTracksMsg:
+		cmd := m.finishLocalTracks(msg)
+		return m, cmd
 	case lengthsMsg:
 		if msg.gen == m.listening.probeGen && m.listening.showDetails {
 			m.listening.lengths = msg.lengths

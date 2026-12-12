@@ -269,6 +269,7 @@ func (m *Model) plMgrTracksMaybeAdjustScroll(visible int) {
 
 // openPlaylistManager loads playlist metadata and opens the manager overlay.
 func (m *Model) openPlaylistManager() {
+	m.plManager.loading = ""
 	name := m.plManager.selPlaylist
 	if m.plManager.screen == plMgrScreenList {
 		if idx := m.plMgrPlaylistRealIndex(m.plManager.cursor); idx >= 0 && idx < len(m.plManager.playlists) {
@@ -319,15 +320,9 @@ func (m *Model) closePlManagerListInline() {
 	m.focus = focusPlaylist
 }
 
-// plMgrEnterTrackList loads the tracks for a playlist and switches to screen 1.
-func (m *Model) plMgrEnterTrackList(name string) {
-	tracks, err := m.localProvider.Tracks(name)
-	if err != nil {
-		m.status.Errorf(statusTTLDefault, "Load failed: %s", err)
-		return
-	}
+func (m *Model) plMgrShowTracks(name string, tracks []playlist.Track, missing []bool) {
 	m.plManager.selPlaylist = name
-	m.plMgrLoadTracks(tracks)
+	m.plManager.tracks, m.plManager.missingLocal = tracks, missing
 	m.plManager.marked = make(map[int]bool)
 	m.plManager.sortMode = 0
 	m.plManager.showAlbumHeaders = tracksHaveAlbumCohesion(tracks)
@@ -394,10 +389,16 @@ func (m *Model) plMgrEnsureMissingLocal() {
 }
 
 func (m *Model) plMgrRefreshMissingLocal() {
-	m.plManager.missingLocal = make([]bool, len(m.plManager.tracks))
-	for i, track := range m.plManager.tracks {
-		m.plManager.missingLocal[i] = missingLocalTrack(track)
+	m.plManager.missingLocal = missingLocalTracks(m.plManager.tracks)
+}
+
+func missingLocalTracks(tracks []playlist.Track) []bool {
+	missing := make([]bool, len(tracks))
+	for i, track := range tracks {
+		// A directory scan just found this file.
+		missing[i] = !track.DirSourced && missingLocalTrack(track)
 	}
+	return missing
 }
 
 func missingLocalTrack(track playlist.Track) bool {
@@ -537,7 +538,6 @@ func (m *Model) plMgrAddDirSources(target string, dirs []string) (added, skipped
 		switch m.plManager.screen {
 		case plMgrScreenDirs:
 			m.plMgrReloadDirs()
-			m.plMgrRefreshTracksForSel()
 		case plMgrScreenTracks:
 			m.plMgrRefreshTracksForSel()
 		}
@@ -633,7 +633,9 @@ func (m *Model) plMgrRefreshList() {
 	if m.localProvider == nil {
 		return
 	}
-	playlists, err := m.localProvider.Playlists()
+	playlists, err := localSummaries(m.localProvider)
+	nextRequest(&m.plManager.countGen)
+	_, m.plManager.refreshCounts = m.localProvider.(playlistSummaryProvider)
 	if err != nil {
 		m.status.Errorf(statusTTLDefault, "Load failed: %s", err)
 	}
