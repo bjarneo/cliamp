@@ -1034,22 +1034,55 @@ func (p *Playlist) Move(from, to int) bool {
 // and, with shuffle on, the play order keep pointing at the same tracks.
 // With shuffle off, playback follows the new visual order.
 func (p *Playlist) Reverse() {
+	p.reverse(false)
+}
+
+// ReverseExplicit reverses only rows that a saved playlist can reorder.
+func (p *Playlist) ReverseExplicit() {
+	p.reverse(true)
+}
+
+// ReversePositions maps each row to its new position. A directory source
+// keeps its slots when the queue mirrors a saved playlist.
+func ReversePositions(tracks []Track, keepDirs bool) []int {
+	positions := make([]int, len(tracks))
+	j := len(tracks) - 1
+	for i, t := range tracks {
+		if keepDirs && t.DirSourced {
+			positions[i] = i
+			continue
+		}
+		for keepDirs && tracks[j].DirSourced {
+			j--
+		}
+		positions[i] = j
+		j--
+	}
+	return positions
+}
+
+func (p *Playlist) reverse(keepDirs bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	n := len(p.tracks)
 	if n < 2 {
 		return
 	}
-	slices.Reverse(p.tracks)
+	positions := ReversePositions(p.tracks, keepDirs)
+	for i, j := range positions {
+		if j > i {
+			p.tracks[i], p.tracks[j] = p.tracks[j], p.tracks[i]
+		}
+	}
 	for i, idx := range p.order {
-		p.order[i] = n - 1 - idx
+		p.order[i] = positions[idx]
 	}
 	for i, idx := range p.queue {
-		p.queue[i] = n - 1 - idx
+		p.queue[i] = positions[idx]
 	}
 	p.rebuildQueuePositions()
 	if p.queuedIdx >= 0 {
-		p.queuedIdx = n - 1 - p.queuedIdx
+		p.queuedIdx = positions[p.queuedIdx]
 	}
 	if !p.shuffle {
 		cur := p.order[p.pos]

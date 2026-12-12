@@ -91,10 +91,11 @@ type V2RequestResult struct {
 }
 
 type ipcV2ResponseMsg struct {
-	Jobs      *ipc.JobStore
-	JobID     string
-	Operation string
-	Response  ipc.Response
+	Jobs            *ipc.JobStore
+	JobID           string
+	Operation       string
+	ChangedPlaylist string
+	Response        ipc.Response
 }
 
 func (m *Model) handleReadOnlyV2Request(msg V2RequestMsg) bool {
@@ -577,7 +578,14 @@ func (m *Model) handleV2LibraryRequest(ctx context.Context, jobs *ipc.JobStore, 
 	reply := make(chan ipc.Response, 1)
 	req.Reply = reply
 	cmd := m.handleIPCLibrary(req)
-	return tea.Batch(cmd, waitV2ResponseCmd(ctx, jobs, jobID, reply))
+	result := ipcV2ResponseMsg{Jobs: jobs, JobID: jobID, Operation: request.Cmd}
+	switch request.Cmd {
+	case "playlist.add", "playlist.add_many", "playlist.delete", "playlist.remove", "playlist.replace":
+		if entry, ok := m.ipcProvider(request.Provider); ok && entry.Key == providerKeyLocal {
+			result.ChangedPlaylist = request.Playlist
+		}
+	}
+	return tea.Batch(cmd, waitV2ResponseCmd(ctx, result, reply))
 }
 
 func (m *Model) handleV2DeferredRequest(ctx context.Context, jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
@@ -594,14 +602,15 @@ func (m *Model) handleV2DeferredRequest(ctx context.Context, jobs *ipc.JobStore,
 	default:
 		cmd = m.handleIPCHistory(ipcHistoryRequest{Op: request.Cmd, Limit: request.Limit, Reply: reply})
 	}
-	return tea.Batch(cmd, waitV2ResponseCmd(ctx, jobs, jobID, reply))
+	return tea.Batch(cmd, waitV2ResponseCmd(ctx, ipcV2ResponseMsg{Jobs: jobs, JobID: jobID}, reply))
 }
 
-func waitV2ResponseCmd(ctx context.Context, jobs *ipc.JobStore, jobID string, reply <-chan ipc.Response) tea.Cmd {
+func waitV2ResponseCmd(ctx context.Context, result ipcV2ResponseMsg, reply <-chan ipc.Response) tea.Cmd {
 	return func() tea.Msg {
 		select {
 		case response := <-reply:
-			return ipcV2ResponseMsg{Jobs: jobs, JobID: jobID, Response: response}
+			result.Response = response
+			return result
 		case <-ctx.Done():
 			return nil
 		}
@@ -611,6 +620,16 @@ func waitV2ResponseCmd(ctx context.Context, jobs *ipc.JobStore, jobID string, re
 // handleV2Response finishes a V2 job with the response of its async work.
 func (m *Model) handleV2Response(msg ipcV2ResponseMsg) {
 	if msg.Response.OK {
+		if name := msg.ChangedPlaylist; name != "" {
+			m.detachSavedPlaylist(name)
+			if m.plManager.visible {
+				if m.plManager.selPlaylist == name && msg.Operation == "playlist.delete" {
+					m.openPlaylistManager()
+				} else {
+					m.refreshPlaylistManagerAfterWrite(name)
+				}
+			}
+		}
 		if msg.Operation == "device" {
 			m.applyV2DeviceResponse(msg.Response)
 		}

@@ -113,6 +113,8 @@ that hold letters, digits, `.`, `_` and `-`.
 
 `playlist.replace` keeps the directory sources of the destination playlist. A track from another directory becomes an explicit entry unless the destination already supplies it.
 
+If a saved playlist operation changes the list in use, playback continues on a temporary copy. A rename keeps the link to the new name. Use `provider.load` to load the edited playlist again.
+
 The `bookmark` field of `track` keeps its name for existing scripts. It reports
 the favorite ♥ state of the track, the same state as the playlist row marker.
 `cliamp status --json` shows it for the current track. cliamp ignores the field
@@ -150,7 +152,7 @@ follow the same rules:
 - `queue`, `queue.move`, and `queue.remove` record no undo. After one of
   them, `Ctrl+Z` does not undo the last TUI edit, because that undo would
   drop the new change.
-- While the live playlist mirrors a saved local playlist, `queue.remove`
+- While the live playlist mirrors a saved local playlist, `queue.remove` and `queue.move`
   fails with `conflict` for a track that a directory source of that playlist
   supplies. A removal of the playing track stops playback.
 - `queue` appends a track. The live playlist then mirrors no saved playlist.

@@ -530,6 +530,9 @@ func (m *Model) plMgrAddDirSources(target string, dirs []string) (added, skipped
 	// Reflect any successful additions in an open manager screen for this
 	// playlist before reporting a partial failure, so the open screen never
 	// shows stale sources or counts after an AddDirSource error mid-loop.
+	if added > 0 {
+		m.detachSavedPlaylist(target)
+	}
 	if added > 0 && m.plManager.visible && m.plManager.selPlaylist == target {
 		switch m.plManager.screen {
 		case plMgrScreenDirs:

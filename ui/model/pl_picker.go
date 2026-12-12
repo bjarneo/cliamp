@@ -267,6 +267,9 @@ func (m *Model) prependPickerTracks(name string) bool {
 		m.plPicker.inputErr = "Write failed: " + err.Error()
 		return false
 	}
+	if added+moved > 0 {
+		m.detachSavedPlaylist(name)
+	}
 	switch {
 	case added+moved == 0 && skipped > 0:
 		m.status.Warningf(statusTTLDefault, "Nothing added to the start of %q, skipped %d", name, skipped)
@@ -289,7 +292,11 @@ func (m *Model) writeTracksToPlaylist(name string, tracks []playlist.Track) (add
 	if len(tracks) == 0 {
 		return 0, 0, nil
 	}
-	return provider.AddTracks(context.Background(), m.localProvider, name, tracks)
+	added, skipped, err = provider.AddTracks(context.Background(), m.localProvider, name, tracks)
+	if added > 0 {
+		m.detachSavedPlaylist(name)
+	}
+	return added, skipped, err
 }
 
 func (m *Model) refreshPlaylistManagerAfterWrite(name string) {
@@ -298,10 +305,18 @@ func (m *Model) refreshPlaylistManagerAfterWrite(name string) {
 	}
 	m.plMgrRefreshList()
 	if m.plManager.screen == plMgrScreenTracks && m.plManager.selPlaylist == name {
-		if tracks, err := m.localProvider.Tracks(name); err == nil {
-			m.plMgrLoadTracks(tracks)
-			m.plMgrRecomputeFilter()
-			m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
+		// A prepend changes row numbers. Follow the marked tracks instead.
+		marked := make(map[pathRow]bool)
+		for i, row := range pathRowsOf(m.plManager.tracks) {
+			if m.plManager.marked[i] {
+				marked[row] = true
+			}
+		}
+		m.plMgrReloadTracks(name)
+		for i, row := range pathRowsOf(m.plManager.tracks) {
+			if marked[row] {
+				m.plManager.marked[i] = true
+			}
 		}
 	}
 }

@@ -22,6 +22,148 @@ import (
 // The queue edits, the playlist manager and the duration backfill save
 // through playlistUpdater. A changed method set would make them skip the save.
 var _ playlistUpdater = (*local.Provider)(nil)
+var _ playlistRowEditor = (*local.Provider)(nil)
+
+func TestManagerUndoProtectsLaterWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		deleteList bool
+		replace    bool
+		want       []string
+	}{
+		{"append", false, false, []string{"A", "B", "C", "New"}},
+		{"replace", false, true, []string{"New"}},
+		{"recreate", true, true, []string{"New"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, lp, _ := queueOpModel(t, false, "Mix", 0)
+			m.openPlaylistManager()
+			if !tc.deleteList {
+				m.plMgrEnterTrackList("Mix")
+			}
+			m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: "x"})
+			if tc.deleteList {
+				m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: "y"})
+			}
+			if m.loadedPlaylist != "" || m.playlist.Len() != 3 {
+				t.Fatalf("expected temporary playback copy, got %q with %d tracks", m.loadedPlaylist, m.playlist.Len())
+			}
+			other := local.New(nil, nil)
+			track := playlist.Track{Path: "/new.mp3", Title: "New"}
+			var err error
+			if tc.replace {
+				err = other.SavePlaylist("Mix", []playlist.Track{track})
+			} else {
+				err = other.AddTrack("Mix", track)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: "u"})
+			got, err := lp.Tracks("Mix")
+			if err != nil || !slices.Equal(trackTitles(got), tc.want) || (m.status.kind == feedbackError) != tc.replace {
+				t.Fatalf("after undo: %v, %v, status %s", trackTitles(got), err, m.status.text)
+			}
+		})
+	}
+}
+
+func TestQueueEditKeepsDuplicateIdentityAndDirectorySlots(t *testing.T) {
+	m, lp, _ := queueOpModel(t, false, "Mix", 0)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "D.mp3"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := lp.SavePlaylist("Mix", []playlist.Track{{Path: "/a.mp3", Title: "A1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lp.AddDirSource("Mix", dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := lp.UpdatePlaylist("Mix", func(ts []playlist.Track) ([]playlist.Track, error) {
+		return append(ts, playlist.Track{Path: "/a.mp3", Title: "A2"}, playlist.Track{Path: "/b.mp3", Title: "B"}), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tracks, err := lp.Tracks("Mix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.playlist.Replace(tracks)
+	check := func(want ...string) {
+		t.Helper()
+		saved, err := lp.Tracks("Mix")
+		live := trackTitles(m.playlist.Tracks())
+		if err != nil || !slices.Equal(trackTitles(saved), want) || !slices.Equal(live, want) {
+			t.Fatalf("disk %v, live %v, want %v, err %v", trackTitles(saved), live, want, err)
+		}
+	}
+	if _, err := m.moveTrack(0, 1); err != errQueueDirTrack {
+		t.Fatalf("move directory: %v", err)
+	}
+	check("A1", "D", "A2", "B")
+	if _, err := m.removeTrack(2, true); err != nil {
+		t.Fatal(err)
+	}
+	check("A1", "D", "B")
+	m.undoPlaylistMutation()
+	check("A1", "D", "A2", "B")
+	if _, err := m.removeTrack(0, true); err != nil {
+		t.Fatal(err)
+	}
+	check("D", "A2", "B")
+	m.undoPlaylistMutation()
+	check("A1", "D", "A2", "B")
+	if _, err := m.moveTrack(0, 2); err != nil {
+		t.Fatal(err)
+	}
+	check("A2", "D", "A1", "B")
+	if _, err := m.reverseTracks(); err != nil {
+		t.Fatal(err)
+	}
+	check("B", "D", "A1", "A2")
+}
+
+func TestManagerMarkFollowsPrepend(t *testing.T) {
+	m, p, _ := queueOpModel(t, false, "Mix", 0)
+	m.openPlaylistManager()
+	m.plMgrEnterTrackList("Mix")
+	m.plManager.cursor = 2
+	m.handlePlaylistManagerKey(tea.KeyPressMsg{Code: tea.KeySpace})
+	m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: "w"})
+	m.handlePlaylistPickerKey(tea.KeyPressMsg{Text: "p"})
+	m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: "x"})
+	got, err := p.Tracks("Mix")
+	if err != nil || !slices.Equal(trackTitles(got), []string{"A", "B"}) {
+		t.Fatalf("remaining tracks: %v, %v", got, err)
+	}
+}
+
+func TestSavedPlaylistChangesDetachPlayback(t *testing.T) {
+	for _, op := range []string{"manager", "playlist.remove", "playlist.delete", "playlist.replace"} {
+		t.Run(op, func(t *testing.T) {
+			m, p, _ := queueOpModel(t, false, "Mix", 1)
+			if op == "manager" {
+				m.openPlaylistManager()
+				m.plMgrEnterTrackList("Mix")
+				m.plMgrMoveTrack(1)
+			} else if r := runV2(t, &m, op, ipc.Request{Provider: "local", Playlist: "Mix", Tracks: []ipc.TrackInfo{{Path: "/new.mp3"}}}); !r.OK {
+				t.Fatal(r.Error)
+			}
+			if m.loadedPlaylist != "" {
+				t.Fatalf("still linked to %q", m.loadedPlaylist)
+			}
+			before, _ := p.PlaylistDocument("Mix")
+			if _, err := m.removeTrack(1, true); err != nil {
+				t.Fatal(err)
+			}
+			after, _ := p.PlaylistDocument("Mix")
+			if m.playlist.Len() != 2 || !slices.Equal(before, after) {
+				t.Fatalf("queue edit changed file: %s", after)
+			}
+		})
+	}
+}
 
 func TestV2ReplaceCopiesDirectoryTracks(t *testing.T) {
 	m, lp, _ := queueOpModel(t, false, "", 0)
@@ -499,7 +641,7 @@ func TestOrderByRows(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := orderByRows(tc.saved, tc.order); !reflect.DeepEqual(got, tc.want) {
+			if got := orderByRowKeys(tc.saved, tc.order, pathRowsOf(tc.order)); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("orderByRows = %+v, want %+v", got, tc.want)
 			}
 		})

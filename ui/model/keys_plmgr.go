@@ -76,26 +76,28 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 			if realIdx >= 0 {
 				name := m.plManager.playlists[realIdx].Name
 				undo := plManagerUndo{kind: plUndoPlaylist, name: name}
-				// Snapshot the raw document so undo can restore [[dir]]
-				// sources verbatim; tracks are the fallback when the
-				// provider cannot hand back its document.
-				if d, ok := m.localProvider.(provider.PlaylistDocumenter); ok {
-					if data, err := d.PlaylistDocument(name); err == nil {
-						undo.doc = data
+				var err error
+				if editor, ok := m.localProvider.(playlistRowEditor); ok {
+					undo.restore, err = editor.DeletePlaylistWithUndo(name)
+				} else if d, ok := provider.As[provider.PlaylistDeleter](m.localProvider); ok {
+					if docs, ok := m.localProvider.(provider.PlaylistDocumenter); ok {
+						undo.doc, _ = docs.PlaylistDocument(name)
 					}
+					if undo.doc == nil {
+						undo.tracks, err = m.localProvider.Tracks(name)
+					}
+					if err == nil {
+						err = d.DeletePlaylist(name)
+					}
+				} else {
+					err = fmt.Errorf("playlist deletion is unavailable")
 				}
-				if undo.doc == nil {
-					if tracks, err := m.localProvider.Tracks(name); err == nil {
-						undo.tracks = cloneTracks(tracks)
-					}
-				}
-				m.plManager.undo = undo
-				if d, ok := provider.As[provider.PlaylistDeleter](m.localProvider); ok {
-					if err := d.DeletePlaylist(name); err != nil {
-						m.status.Errorf(statusTTLDefault, "Delete failed: %s", err)
-					} else {
-						m.status.Showf(statusTTLDefault, "Ctrl+Z to undo. Deleted %q", name)
-					}
+				if err != nil {
+					m.status.Errorf(statusTTLDefault, "Delete failed: %s", err)
+				} else {
+					m.plManager.undo = undo
+					m.detachSavedPlaylist(name)
+					m.status.Showf(statusTTLDefault, "Ctrl+Z to undo. Deleted %q", name)
 				}
 				m.plMgrRefreshList()
 				// The provider pane lists playlists too; re-pull so the
@@ -439,6 +441,7 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 					if err := dm.RemoveDirSource(m.plManager.selPlaylist, src.Path); err != nil {
 						m.status.Errorf(statusTTLDefault, "Remove failed: %s", err)
 					} else {
+						m.detachSavedPlaylist(m.plManager.selPlaylist)
 						m.plMgrReloadDirs()
 						m.plMgrRefreshTracksForSel()
 						m.plMgrRefreshList()
@@ -481,6 +484,7 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 			if err := dm.SetDirRecursive(m.plManager.selPlaylist, src.Path, next); err != nil {
 				m.status.Errorf(statusTTLDefault, "Toggle recursive: %s", err)
 			} else {
+				m.detachSavedPlaylist(m.plManager.selPlaylist)
 				mode := "recursive"
 				if !next {
 					mode = "flat"
@@ -579,6 +583,9 @@ func (m *Model) plMgrCommitRename() bool {
 	}
 	m.status.Showf(statusTTLDefault, "Renamed %q to %q", oldName, newName)
 	m.renameLoadedPlaylist(oldName, newName)
+	if m.plManager.undo.name == oldName {
+		m.plManager.undo.name = newName
+	}
 	m.plMgrRefreshList()
 	return true
 }
@@ -596,22 +603,14 @@ func cloneTracks(tracks []playlist.Track) []playlist.Track {
 	return cloned
 }
 
-func (m *Model) plMgrSetTrackUndo() {
+func (m *Model) plMgrTrackUndo() plManagerUndo {
 	m.plMgrEnsureMissingLocal()
-	undo := plManagerUndo{
+	return plManagerUndo{
 		kind:         plUndoTracks,
 		name:         m.plManager.selPlaylist,
 		tracks:       cloneTracks(m.plManager.tracks),
 		missingLocal: append([]bool(nil), m.plManager.missingLocal...),
 	}
-	// Snapshot the raw document too so undo restores [[dir]] sources that
-	// SavePlaylist would drop.
-	if d, ok := m.localProvider.(provider.PlaylistDocumenter); ok {
-		if data, err := d.PlaylistDocument(undo.name); err == nil {
-			undo.doc = data
-		}
-	}
-	m.plManager.undo = undo
 }
 
 // plMgrUndoLast restores the last deleted playlist or removed tracks and
@@ -622,6 +621,14 @@ func (m *Model) plMgrUndoLast() tea.Cmd {
 	if undo.kind == plUndoNone || undo.name == "" {
 		m.status.Warning("Nothing to undo", statusTTLShort)
 		return nil
+	}
+	if undo.restore != nil {
+		if err := undo.restore(undo.name); err != nil {
+			m.status.Errorf(statusTTLDefault, "Undo failed: %s", err)
+			return nil
+		}
+		m.plMgrFinishUndo(undo)
+		return m.undoRefreshCmd(undo)
 	}
 	saver := m.localSaver()
 	if saver == nil {
@@ -658,10 +665,15 @@ func (m *Model) undoRefreshCmd(undo plManagerUndo) tea.Cmd {
 // plMgrFinishUndo clears the undo slot and refreshes the manager list plus an
 // open tracks screen after a successful restore.
 func (m *Model) plMgrFinishUndo(undo plManagerUndo) {
+	m.detachSavedPlaylist(undo.name)
 	m.plManager.undo = plManagerUndo{}
 	m.plMgrRefreshList()
 	if m.plManager.screen == plMgrScreenTracks && m.plManager.selPlaylist == undo.name {
-		m.plMgrRestoreTracks(undo.tracks, undo.missingLocal)
+		if undo.restore != nil {
+			m.plMgrReloadTracks(undo.name)
+		} else {
+			m.plMgrRestoreTracks(undo.tracks, undo.missingLocal)
+		}
 		m.plManager.marked = make(map[int]bool)
 		m.plMgrRecomputeFilter()
 		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
@@ -739,30 +751,46 @@ func (m *Model) plMgrToggleMarkAll() {
 	}
 }
 
-// plMgrUpdateTracks writes an edit of the open playlist through fn in one
-// locked update, so a change that another writer made after the manager
-// loaded the playlist is kept.
-func (m *Model) plMgrUpdateTracks(status string, fn func([]playlist.Track) ([]playlist.Track, error)) bool {
-	updater, ok := m.localProvider.(playlistUpdater)
-	if !ok {
-		m.status.Warning("Playlist saving is not supported", statusTTLDefault)
-		return false
+// A separate edit of a saved playlist leaves playback on a temporary copy.
+func (m *Model) detachSavedPlaylist(name string) {
+	if name != "" && m.writableLoadedPlaylist() == name {
+		m.clearLoadedPlaylist()
 	}
-	if err := updater.UpdatePlaylist(m.plManager.selPlaylist, fn); err != nil {
+}
+
+func (m *Model) plMgrUpdateRows(undo plManagerUndo, status string, edit func([]playlist.Track) ([]int, error)) bool {
+	var err error
+	if editor, ok := m.localProvider.(playlistRowEditor); ok {
+		undo.restore, err = editor.EditPlaylistRows(undo.name, edit)
+	} else if updater, ok := m.localProvider.(playlistUpdater); ok {
+		err = updater.UpdatePlaylist(undo.name, func(saved []playlist.Track) ([]playlist.Track, error) {
+			rows, err := edit(saved)
+			if err != nil {
+				return nil, err
+			}
+			return tracksAt(saved, rows), nil
+		})
+	} else {
+		err = fmt.Errorf("playlist edits are unavailable")
+	}
+	if err != nil {
 		m.status.Errorf(statusTTLDefault, "Save failed: %s", err)
 		return false
 	}
-	if status != "" {
-		m.status.Show(status, statusTTLDefault)
+	if undo.restore != nil {
+		undo.tracks, undo.missingLocal = nil, nil
 	}
+	m.plManager.undo = undo
+	m.detachSavedPlaylist(undo.name)
+	m.status.Show(status, statusTTLDefault)
 	return true
 }
 
 // plMgrSaveOrder writes the row order of the manager to the open playlist.
-func (m *Model) plMgrSaveOrder(status string) bool {
+func (m *Model) plMgrSaveOrder(undo plManagerUndo, rows []pathRow, status string) bool {
 	order := m.plManager.tracks
-	return m.plMgrUpdateTracks(status, func(tracks []playlist.Track) ([]playlist.Track, error) {
-		return orderByRows(tracks, order), nil
+	return m.plMgrUpdateRows(undo, status, func(tracks []playlist.Track) ([]int, error) {
+		return savedRowOrder(tracks, order, rows), nil
 	})
 }
 
@@ -786,11 +814,10 @@ func (m *Model) plMgrRemoveSelectedTracks() {
 			return
 		}
 	}
-	m.plMgrSetTrackUndo()
-	rows := pathRowsOf(m.plManager.tracks)
-	drop := make(map[pathRow]bool, len(indices))
-	for _, idx := range indices {
-		drop[rows[idx]] = true
+	undo := m.plMgrTrackUndo()
+	status := fmt.Sprintf("Removed %d track(s) from %q", len(indices), undo.name)
+	if !m.plMgrUpdateRows(undo, status, removeRows(m.plManager.tracks, indices)) {
+		return
 	}
 	for i := len(indices) - 1; i >= 0; i-- {
 		idx := indices[i]
@@ -798,19 +825,6 @@ func (m *Model) plMgrRemoveSelectedTracks() {
 		m.plManager.missingLocal = append(m.plManager.missingLocal[:idx], m.plManager.missingLocal[idx+1:]...)
 	}
 	m.plManager.marked = make(map[int]bool)
-	removed := m.plMgrUpdateTracks(fmt.Sprintf("Removed %d track(s) from %q", len(indices), m.plManager.selPlaylist), func(tracks []playlist.Track) ([]playlist.Track, error) {
-		kept := make([]playlist.Track, 0, len(tracks))
-		for i, row := range pathRowsOf(tracks) {
-			if !drop[row] {
-				kept = append(kept, tracks[i])
-			}
-		}
-		return kept, nil
-	})
-	if !removed {
-		m.plMgrRestoreTracks(m.plManager.undo.tracks, m.plManager.undo.missingLocal)
-		return
-	}
 	if m.plManager.filter != "" {
 		m.plMgrRecomputeFilter()
 	}
@@ -825,6 +839,10 @@ func (m *Model) plMgrRemoveSelectedTracks() {
 }
 
 func (m *Model) plMgrMoveTrack(delta int) {
+	if plMgrVirtualPlaylistName(m.plManager.selPlaylist) != "" {
+		m.status.Warning("This playlist has a fixed order", statusTTLDefault)
+		return
+	}
 	if m.plManager.filter != "" {
 		m.status.Warning("Clear filter before moving tracks", statusTTLDefault)
 		return
@@ -834,15 +852,21 @@ func (m *Model) plMgrMoveTrack(delta int) {
 	if from < 0 || from >= len(m.plManager.tracks) || to < 0 || to >= len(m.plManager.tracks) {
 		return
 	}
-	m.plMgrSetTrackUndo()
+	if m.plManager.tracks[from].DirSourced || m.plManager.tracks[to].DirSourced {
+		m.status.Warning("Directory tracks keep their scan order", statusTTLDefault)
+		return
+	}
+	undo := m.plMgrTrackUndo()
+	rows := pathRowsOf(m.plManager.tracks)
+	rows[from], rows[to] = rows[to], rows[from]
 	m.plManager.tracks[from], m.plManager.tracks[to] = m.plManager.tracks[to], m.plManager.tracks[from]
-	m.plManager.missingLocal[from], m.plManager.missingLocal[to] = m.plManager.missingLocal[to], m.plManager.missingLocal[from]
-	m.plManager.cursor = to
-	m.plManager.marked = make(map[int]bool)
-	if m.plMgrSaveOrder(fmt.Sprintf("Reordered %q", m.plManager.selPlaylist)) {
+	if m.plMgrSaveOrder(undo, rows, fmt.Sprintf("Reordered %q", undo.name)) {
+		m.plManager.missingLocal[from], m.plManager.missingLocal[to] = m.plManager.missingLocal[to], m.plManager.missingLocal[from]
+		m.plManager.cursor = to
+		m.plManager.marked = make(map[int]bool)
 		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
 	} else {
-		m.plMgrRestoreTracks(m.plManager.undo.tracks, m.plManager.undo.missingLocal)
+		m.plManager.tracks = undo.tracks
 	}
 }
 
@@ -852,31 +876,46 @@ func (m *Model) plMgrSortTracks() {
 	if len(m.plManager.tracks) < 2 {
 		return
 	}
-	m.plMgrSetTrackUndo()
-	mode := plMgrSortModes[m.plManager.sortMode%len(plMgrSortModes)]
-	m.plManager.sortMode++
-	order := make([]int, len(m.plManager.tracks))
-	for i := range order {
-		order[i] = i
+	if plMgrVirtualPlaylistName(m.plManager.selPlaylist) != "" {
+		m.status.Warning("This playlist has a fixed order", statusTTLDefault)
+		return
 	}
+	var order []int
+	for i, t := range m.plManager.tracks {
+		if !t.DirSourced {
+			order = append(order, i)
+		}
+	}
+	if len(order) < 2 {
+		m.status.Warning("Directory tracks keep their scan order", statusTTLDefault)
+		return
+	}
+	undo := m.plMgrTrackUndo()
+	mode := plMgrSortModes[m.plManager.sortMode%len(plMgrSortModes)]
 	sort.SliceStable(order, func(i, j int) bool {
 		return compareUITracks(m.plManager.tracks[order[i]], m.plManager.tracks[order[j]], mode) < 0
 	})
-	tracks := make([]playlist.Track, len(order))
-	missingLocal := make([]bool, len(order))
-	for i, idx := range order {
-		tracks[i] = m.plManager.tracks[idx]
-		missingLocal[i] = m.plManager.missingLocal[idx]
+	original := pathRowsOf(undo.tracks)
+	rows := make([]pathRow, len(original))
+	j := 0
+	for i, track := range undo.tracks {
+		idx := i
+		if !track.DirSourced {
+			idx = order[j]
+			j++
+		}
+		rows[i] = original[idx]
+		m.plManager.tracks[i] = undo.tracks[idx]
+		m.plManager.missingLocal[i] = undo.missingLocal[idx]
 	}
-	m.plManager.tracks = tracks
-	m.plManager.missingLocal = missingLocal
-	m.plManager.marked = make(map[int]bool)
-	if m.plMgrSaveOrder(fmt.Sprintf("Sorted %q by %s", m.plManager.selPlaylist, mode)) {
+	if m.plMgrSaveOrder(undo, rows, fmt.Sprintf("Sorted %q by %s", undo.name, mode)) {
+		m.plManager.sortMode++
+		m.plManager.marked = make(map[int]bool)
 		m.plManager.cursor = 0
 		m.plManager.scroll = 0
 		m.plMgrRecomputeFilter()
 	} else {
-		m.plMgrRestoreTracks(m.plManager.undo.tracks, m.plManager.undo.missingLocal)
+		m.plMgrRestoreTracks(undo.tracks, undo.missingLocal)
 	}
 }
 

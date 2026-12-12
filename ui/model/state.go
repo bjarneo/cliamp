@@ -54,16 +54,13 @@ type searchState struct {
 // playlistUndo is the Ctrl+Z undo of the last queue edit. snapshot holds the
 // queue before the edit. revision and loaded hold the playlist revision and
 // the loaded playlist right after the edit. When either changes, the snapshot
-// is stale and the undo is refused. When persisted, the edit took the track
-// removed from index savedIdx of the loaded playlist file.
+// is stale and the undo is refused. restore checks the saved file too.
 type playlistUndo struct {
-	active    bool
-	snapshot  playlist.Snapshot
-	revision  uint64
-	loaded    string
-	persisted bool
-	removed   playlist.Track
-	savedIdx  int
+	active   bool
+	snapshot playlist.Snapshot
+	revision uint64
+	loaded   string
+	restore  func(string) error
 }
 
 // netSearchScreenType identifies which screen of the net search overlay is active.
@@ -307,6 +304,7 @@ const (
 )
 
 type plManagerUndo struct {
+	restore      func(string) error
 	kind         plManagerUndoKind
 	name         string
 	tracks       []playlist.Track

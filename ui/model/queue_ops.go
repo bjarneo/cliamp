@@ -3,7 +3,6 @@ package model
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -49,8 +48,14 @@ func (m *Model) moveTrack(from, to int) (tea.Cmd, error) {
 	if from < 0 || from >= len(tracks) || to < 0 || to >= len(tracks) || from == to {
 		return nil, errQueueIndex
 	}
+	if m.writableLoadedPlaylist() != "" && (tracks[from].DirSourced || tracks[to].DirSourced) {
+		m.status.Warning("Directory tracks keep their scan order", statusTTLDefault)
+		return nil, errQueueDirTrack
+	}
+	rows := pathRowsOf(tracks)
+	rows[from], rows[to] = rows[to], rows[from]
 	tracks[from], tracks[to] = tracks[to], tracks[from]
-	if err := m.persistLoadedPlaylistOrder(tracks, pathRowsOf(tracks)); err != nil {
+	if err := m.persistLoadedPlaylistOrder(tracks, rows); err != nil {
 		return nil, err
 	}
 	m.playlist.Move(from, to)
@@ -90,17 +95,31 @@ func (m *Model) reverseTracks() (tea.Cmd, error) {
 	// The rows are named before the reverse, so two rows of one path keep
 	// the saved rows they were loaded from.
 	rows := pathRowsOf(tracks)
-	slices.Reverse(tracks)
-	slices.Reverse(rows)
+	keepDirs := m.writableLoadedPlaylist() != ""
+	positions := playlist.ReversePositions(tracks, keepDirs)
+	swapped := false
+	for i, j := range positions {
+		if j > i {
+			tracks[i], tracks[j] = tracks[j], tracks[i]
+			rows[i], rows[j] = rows[j], rows[i]
+			swapped = true
+		}
+	}
+	if !swapped {
+		m.status.Warning("Directory tracks keep their scan order", statusTTLDefault)
+		return nil, errQueueDirTrack
+	}
 	if err := m.persistLoadedPlaylistOrder(tracks, rows); err != nil {
 		return nil, err
 	}
-	m.playlist.Reverse()
-	if m.plCursor >= 0 && m.plCursor < n {
-		m.plCursor = n - 1 - m.plCursor
-	}
-	if m.writableLoadedPlaylist() == "" {
+	if keepDirs {
+		m.playlist.ReverseExplicit()
+	} else {
+		m.playlist.Reverse()
 		m.status.Show("Reversed playlist order", statusTTLDefault)
+	}
+	if m.plCursor >= 0 && m.plCursor < n {
+		m.plCursor = positions[m.plCursor]
 	}
 	m.recountHeaderState(tracks)
 	m.normalizeQueueOverlay()
@@ -126,30 +145,15 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 		return nil, errQueueDirTrack
 	}
 	snapshot := m.playlist.Snapshot()
-	var removed playlist.Track
-	savedIdx := -1
-	persisted := false
+	var restore func(string) error
 	if loaded != "" {
-		if updater, ok := m.localProvider.(playlistUpdater); ok {
-			err := updater.UpdatePlaylist(loaded, func(tracks []playlist.Track) ([]playlist.Track, error) {
-				// Another writer or a new file in a directory source can
-				// have shifted indexes since the queue was loaded. Match the
-				// persisted explicit track by path so the wrong track is
-				// never removed.
-				savedIdx = slices.IndexFunc(tracks, func(candidate playlist.Track) bool {
-					return !candidate.DirSourced && candidate.Path == track.Path
-				})
-				if savedIdx < 0 {
-					return nil, fmt.Errorf("selected track is no longer in %q", loaded)
-				}
-				removed = cloneTracks(tracks[savedIdx : savedIdx+1])[0]
-				return slices.Delete(tracks, savedIdx, savedIdx+1), nil
-			})
+		if editor, ok := m.localProvider.(playlistRowEditor); ok {
+			var err error
+			restore, err = editor.EditPlaylistRows(loaded, removeRows(m.playlist.Tracks(), []int{idx}))
 			if err != nil {
 				m.status.Errorf(statusTTLDefault, "Remove failed: %s", err)
 				return nil, err
 			}
-			persisted = true
 		}
 	}
 	// A detached track plays outside the list, so the selected row of the
@@ -161,7 +165,7 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 	m.normalizeQueueOverlay()
 	undoHint := ""
 	if recordUndo {
-		m.recordPlaylistUndo(playlistUndo{snapshot: snapshot, persisted: persisted, removed: removed, savedIdx: savedIdx})
+		m.recordPlaylistUndo(playlistUndo{snapshot: snapshot, restore: restore})
 		undoHint = "Ctrl+Z to undo. "
 	}
 	if wasActive {
@@ -178,12 +182,38 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 	}
 	m.recountHeaderState(m.playlist.Tracks())
 	m.adjustScroll()
-	if persisted {
+	if restore != nil {
 		m.status.Showf(statusTTLDefault, "%sRemoved from %q: %s", undoHint, loaded, track.DisplayName())
 	} else {
 		m.status.Showf(statusTTLDefault, "%sRemoved: %s", undoHint, track.DisplayName())
 	}
 	return m.rearmStalePreload(), nil
+}
+
+type playlistRowEditor interface {
+	EditPlaylistRows(string, func([]playlist.Track) ([]int, error)) (func(string) error, error)
+	DeletePlaylistWithUndo(string) (func(string) error, error)
+}
+
+// removeRows matches each selected occurrence against the current file.
+func removeRows(tracks []playlist.Track, indices []int) func([]playlist.Track) ([]int, error) {
+	rows := pathRowsOf(tracks)
+	drop := make(map[pathRow]bool, len(indices))
+	for _, i := range indices {
+		drop[rows[i]] = true
+	}
+	return func(saved []playlist.Track) ([]int, error) {
+		kept := make([]int, 0, len(saved))
+		for i, row := range pathRowsOf(saved) {
+			if !drop[row] {
+				kept = append(kept, i)
+			}
+		}
+		if len(saved)-len(kept) != len(drop) {
+			return nil, fmt.Errorf("the selection changed. Reload the playlist")
+		}
+		return kept, nil
+	}
 }
 
 // pathRow names a row of a track list by its path and by the count of
@@ -204,39 +234,41 @@ func pathRowsOf(tracks []playlist.Track) []pathRow {
 	return rows
 }
 
-// orderByRows returns the saved tracks of a playlist file in the order of the
-// same rows in order. Saved tracks that order does not hold, such as a track
-// that another writer added, keep their order at the end. Rows of order that
-// the file does not hold are left out. Each track keeps its saved fields, and
-// a saved duration of 0 takes the duration of the row in order.
-func orderByRows(saved, order []playlist.Track) []playlist.Track {
-	return orderByRowKeys(saved, order, pathRowsOf(order))
+// orderByRowKeys keeps each saved row's fields and any new rows at the end.
+func orderByRowKeys(saved, order []playlist.Track, rows []pathRow) []playlist.Track {
+	indices := savedRowOrder(saved, order, rows)
+	return tracksAt(saved, indices)
 }
 
-// orderByRowKeys is orderByRows with the row of each track of order given
-// in rows, for an edit that knows which saved row each track came from.
-func orderByRowKeys(saved, order []playlist.Track, rows []pathRow) []playlist.Track {
+func tracksAt(saved []playlist.Track, indices []int) []playlist.Track {
+	tracks := make([]playlist.Track, len(indices))
+	for i, j := range indices {
+		tracks[i] = saved[j]
+	}
+	return tracks
+}
+
+func savedRowOrder(saved, order []playlist.Track, rows []pathRow) []int {
 	at := make(map[pathRow]int, len(saved))
 	for i, row := range pathRowsOf(saved) {
 		at[row] = i
 	}
 	used := make([]bool, len(saved))
-	out := make([]playlist.Track, 0, len(saved))
+	out := make([]int, 0, len(saved))
 	for i, row := range rows {
 		j, ok := at[row]
 		if !ok {
 			continue
 		}
 		used[j] = true
-		t := saved[j]
-		if t.DurationSecs == 0 {
-			t.DurationSecs = order[i].DurationSecs
+		if saved[j].DurationSecs == 0 {
+			saved[j].DurationSecs = order[i].DurationSecs
 		}
-		out = append(out, t)
+		out = append(out, j)
 	}
-	for j, t := range saved {
+	for j := range saved {
 		if !used[j] {
-			out = append(out, t)
+			out = append(out, j)
 		}
 	}
 	return out

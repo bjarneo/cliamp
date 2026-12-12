@@ -495,6 +495,11 @@ func (p *Provider) CreatePlaylist(_ context.Context, name string) (string, error
 	if err := validateNewName(name); err != nil {
 		return "", err
 	}
+	unlock, err := p.lock()
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	path, err := p.safePath(name)
 	if err != nil {
 		return "", err
@@ -753,6 +758,13 @@ func (p *Provider) saveDoc(name string, doc *playlistDoc) error {
 		return fmt.Errorf("stat playlist %q: %w", name, err)
 	}
 
+	if err := fileutil.WriteFileAtomicInExistingDir(path, doc.bytes(), 0o600); err != nil {
+		return fmt.Errorf("saving playlist %q: %w", name, err)
+	}
+	return nil
+}
+
+func (doc *playlistDoc) bytes() []byte {
 	var b strings.Builder
 	ti, di, sections := 0, 0, 0
 	for _, kind := range doc.order {
@@ -769,10 +781,7 @@ func (p *Provider) saveDoc(name string, doc *playlistDoc) error {
 		sections++
 	}
 
-	if err := fileutil.WriteFileAtomicInExistingDir(path, []byte(b.String()), 0o600); err != nil {
-		return fmt.Errorf("saving playlist %q: %w", name, err)
-	}
-	return nil
+	return []byte(b.String())
 }
 
 // Exists reports whether a playlist with the given name exists on disk, or
@@ -1199,22 +1208,21 @@ func (p *Provider) RemoveTrack(name string, index int) error {
 		return fmt.Errorf("track %d (%s) is supplied by a directory source; remove the file from the directory or edit the playlist's [[dir]] section", index+1, tracks[index].Path)
 	}
 
-	kept := tracks[:0]
-	removed := false
+	var kept []int
+	explicit := 0
 	for i, t := range tracks {
 		if t.DirSourced {
 			continue
 		}
-		if i == index {
-			removed = true
-			continue
+		if i != index {
+			kept = append(kept, explicit)
 		}
-		kept = append(kept, t)
+		explicit++
 	}
-	if !removed {
-		return fmt.Errorf("track index %d out of range", index)
+	if err := doc.applyRows(kept); err != nil {
+		return err
 	}
-	return p.savePlaylistWithDoc(name, doc, kept)
+	return p.saveDoc(name, doc)
 }
 
 // writeTrack writes a single [[track]] TOML section to w: the track fields

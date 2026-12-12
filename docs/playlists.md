@@ -20,6 +20,8 @@ In the playlist (`p`):
 
 `A` starts playback only when the playlist was empty to begin with.
 
+When playback mirrors a saved local playlist, a move or removal in playback also changes the file. An append makes the playback list temporary. If you edit the same file in the manager or through a saved playlist IPC operation, playback continues on a temporary copy. Open the saved playlist again to use its new order.
+
 ## Saving the Current List
 
 Press `p` for the playlist, then `w` on the list screen to save
@@ -338,10 +340,10 @@ other view to open it as an overlay:
 5. **Rename playlist**: Press `r` on the list screen.
 6. **Delete playlist**: Press `x`, then `y` to confirm.
 7. **Mark tracks**: Open a playlist. Press `Space` to mark a track and advance, or unmark it and stay on the row. Press `a` to mark or unmark all visible tracks.
-8. **Move tracks**: Press `Shift+Up` or `Shift+Down`. The keys `[` and `]` also work. cliamp saves the playlist immediately.
+8. **Move tracks**: Press `Shift+Up` or `Shift+Down`. The keys `[` and `]` also work. cliamp saves the playlist immediately. Directory tracks keep their positions during a move, sort or reversal.
 9. **Sort tracks**: Press `s` to cycle `track`, `title`, `artist`, `album`, `artist+album`, and `path`.
 10. **Remove tracks**: Press `x` to remove marked tracks, or the selected track when none are marked.
-11. **Undo manager edits**: Press `Ctrl+Z` or `u` after a delete, removal, move or sort.
+11. **Undo manager edits**: Press `Ctrl+Z` or `u` after a delete, removal, move or sort. Undo keeps later additions when the edited file still has the same prefix. It refuses to overwrite conflicting edits or a new playlist with the same name.
 12. **Write tracks elsewhere**: Press `w` to copy marked or selected tracks to another playlist. cliamp skips duplicate paths.
 13. **Add files**: Press `o` inside a playlist to browse and add files to it.
 14. **Play this**: Press `Enter` in the track list to start at the selected track. The rest of the playlist follows.

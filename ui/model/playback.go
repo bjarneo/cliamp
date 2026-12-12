@@ -3,7 +3,6 @@ package model
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -422,26 +421,14 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 		m.status.Warning("Can't undo: the playlist changed since the edit", statusTTLDefault)
 		return nil
 	}
-	if undo.persisted {
-		// Put back only the removed track in one locked update, so a track
-		// that another writer added since the edit is kept.
-		updater, ok := m.localProvider.(playlistUpdater)
-		if !ok {
-			m.status.Warning("Undo unavailable", statusTTLDefault)
-			return nil
-		}
-		err := updater.UpdatePlaylist(undo.loaded, func(tracks []playlist.Track) ([]playlist.Track, error) {
-			if slices.ContainsFunc(tracks, func(t playlist.Track) bool { return t.Path == undo.removed.Path }) {
-				return nil, playlist.ErrPlaylistUnchanged
-			}
-			return slices.Insert(tracks, min(undo.savedIdx, len(tracks)), undo.removed), nil
-		})
-		if err != nil {
+	if undo.restore != nil {
+		if err := undo.restore(undo.loaded); err != nil {
 			m.status.Errorf(statusTTLDefault, "Undo failed: %s", err)
 			return nil
 		}
 	}
 	m.playlist.Restore(undo.snapshot)
+	m.recountHeaderState(m.playlist.Tracks())
 	m.normalizeQueueOverlay()
 	m.playlistUndo = playlistUndo{}
 	if m.plCursor >= m.playlist.Len() {
