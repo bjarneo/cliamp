@@ -32,8 +32,21 @@ jobs:
           ref: ${{ inputs.tag || github.event.workflow_run.head_branch }}
           persist-credentials: false
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: hashFiles('site/package-lock.json') != ''
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build the static site
+        if: hashFiles('site/package-lock.json') != ''
+        working-directory: site
+        run: |
+          npm ci
+          npm run build
+      # Older release tags contain a ready-to-publish site.
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: site
+          path: ${{ hashFiles('site/package-lock.json') != '' && 'site/dist' || 'site' }}
       - id: deployment
         uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0

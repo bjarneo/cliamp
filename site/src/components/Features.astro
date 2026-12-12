@@ -1,0 +1,36 @@
+---
+import FeatureList from './FeatureList.astro';
+import { keys } from '../data/keys';
+import Icon from './Icon.astro';
+---
+<section id="features" class="section split">
+  <div class="lead" id="keys">
+    <h2>Keyboard first</h2>
+    <p>Press <kbd>?</kbd> to find a command for the current screen. Press <kbd>/</kbd> to filter the list, then <kbd>Enter</kbd> to run the command.</p>
+    <dl>
+      {keys.slice(0, 6).map(([key, action]) => <div><dt><kbd>{key}</kbd></dt><dd>{action}</dd></div>)}
+    </dl>
+    <details>
+      <summary>More shortcuts</summary>
+      <p>Use <kbd>j</kbd> and <kbd>k</kbd> to move through lists. Press <kbd>Esc</kbd> to clear the filter. Press <kbd>Ctrl+K</kbd> in a text field. Terminals with the full Kitty keyboard protocol support key positions on non-Latin layouts.</p>
+      <p>In setup, press <kbd>p</kbd> to open the player or a provider’s uppercase letter to configure it. In Appearance, press <kbd>Tab</kbd> to switch between theme and visualizer previews.</p>
+      <dl>
+        {keys.slice(6).map(([key, action]) => <div><dt><kbd>{key}</kbd></dt><dd>{action}</dd></div>)}
+      </dl>
+    </details>
+    <a class="link" href="https://docs.cliamp.stream/docs/cliamp/keybindings">All keybindings <Icon name="external" size={16} /></a>
+  </div>
+  <div class="features">
+    <h2>Inside the player</h2>
+    <p>Run <code>cliamp --help</code> for commands and examples. The player and <code>cliamp setup</code> fit a 40 × 10 terminal.</p>
+    <FeatureList />
+  </div>
+</section>
+<style>
+  dl { padding-block: 6px 12px; font-size: 15px; }
+  dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-block: 6px; }
+  dd { color: var(--secondary); text-align: right; }
+  dd::first-letter { text-transform: uppercase; }
+  .lead .link { margin-top: 24px; }
+  .features > p { margin-top: 16px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+</style>

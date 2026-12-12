@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T12:15:01Z",
+  "title": "Design System: cliamp.stream",
+  "extensions": {
+    "colorMeta": {
+      "accent": {"role":"primary","displayName":"Station lavender","tonalRamp":["oklch(15% 0.1264 295.2)","oklch(26% 0.1264 295.2)","oklch(38% 0.1264 295.2)","oklch(49% 0.1264 295.2)","oklch(61% 0.1264 295.2)","oklch(72% 0.1264 295.2)","oklch(84% 0.1264 295.2)","oklch(95% 0.1264 295.2)"]},
+      "peak": {"role":"secondary","displayName":"Peak peach","tonalRamp":["oklch(15% 0.1146 47.7)","oklch(26% 0.1146 47.7)","oklch(38% 0.1146 47.7)","oklch(49% 0.1146 47.7)","oklch(61% 0.1146 47.7)","oklch(72% 0.1146 47.7)","oklch(84% 0.1146 47.7)","oklch(95% 0.1146 47.7)"]},
+      "bg": {"role":"neutral","displayName":"Midnight blue","tonalRamp":["oklch(15% 0.0256 279.3)","oklch(26% 0.0256 279.3)","oklch(38% 0.0256 279.3)","oklch(49% 0.0256 279.3)","oklch(61% 0.0256 279.3)","oklch(72% 0.0256 279.3)","oklch(84% 0.0256 279.3)","oklch(95% 0.0256 279.3)"]},
+      "live": {"role":"tertiary","displayName":"Live green","tonalRamp":["oklch(15% 0.0968 159.5)","oklch(26% 0.0968 159.5)","oklch(38% 0.0968 159.5)","oklch(49% 0.0968 159.5)","oklch(61% 0.0968 159.5)","oklch(72% 0.0968 159.5)","oklch(84% 0.0968 159.5)","oklch(95% 0.0968 159.5)"]},
+      "screen": {"role":"neutral","displayName":"Terminal screen","tonalRamp":["oklch(15% 0.0305 282.9)","oklch(26% 0.0305 282.9)","oklch(38% 0.0305 282.9)","oklch(49% 0.0305 282.9)","oklch(61% 0.0305 282.9)","oklch(72% 0.0305 282.9)","oklch(84% 0.0305 282.9)","oklch(95% 0.0305 282.9)"]},
+      "panel": {"role":"neutral","displayName":"Title panel","tonalRamp":["oklch(15% 0.0334 283.1)","oklch(26% 0.0334 283.1)","oklch(38% 0.0334 283.1)","oklch(49% 0.0334 283.1)","oklch(61% 0.0334 283.1)","oklch(72% 0.0334 283.1)","oklch(84% 0.0334 283.1)","oklch(95% 0.0334 283.1)"]},
+      "fg": {"role":"neutral","displayName":"Cool white","tonalRamp":["oklch(15% 0.0133 290.8)","oklch(26% 0.0133 290.8)","oklch(38% 0.0133 290.8)","oklch(49% 0.0133 290.8)","oklch(61% 0.0133 290.8)","oklch(72% 0.0133 290.8)","oklch(84% 0.0133 290.8)","oklch(95% 0.0133 290.8)"]},
+      "secondary": {"role":"neutral","displayName":"Body text","tonalRamp":["oklch(15% 0.0262 290.7)","oklch(26% 0.0262 290.7)","oklch(38% 0.0262 290.7)","oklch(49% 0.0262 290.7)","oklch(61% 0.0262 290.7)","oklch(72% 0.0262 290.7)","oklch(84% 0.0262 290.7)","oklch(95% 0.0262 290.7)"]},
+      "muted": {"role":"neutral","displayName":"Metadata","tonalRamp":["oklch(15% 0.0345 287.4)","oklch(26% 0.0345 287.4)","oklch(38% 0.0345 287.4)","oklch(49% 0.0345 287.4)","oklch(61% 0.0345 287.4)","oklch(72% 0.0345 287.4)","oklch(84% 0.0345 287.4)","oklch(95% 0.0345 287.4)"]},
+      "line": {"role":"neutral","displayName":"Row divider","tonalRamp":["oklch(15% 0.0359 284)","oklch(26% 0.0359 284)","oklch(38% 0.0359 284)","oklch(49% 0.0359 284)","oklch(61% 0.0359 284)","oklch(72% 0.0359 284)","oklch(84% 0.0359 284)","oklch(95% 0.0359 284)"]},
+      "rim": {"role":"neutral","displayName":"Control border","tonalRamp":["oklch(15% 0.045 287.6)","oklch(26% 0.045 287.6)","oklch(38% 0.045 287.6)","oklch(49% 0.045 287.6)","oklch(61% 0.045 287.6)","oklch(72% 0.045 287.6)","oklch(84% 0.045 287.6)","oklch(95% 0.045 287.6)"]}
+    },
+    "typographyMeta": {
+      "display": {"displayName":"Display","purpose":"Two-line introduction."},
+      "headline": {"displayName":"Headline","purpose":"Section headings."},
+      "title": {"displayName":"Title","purpose":"Subsection headings."},
+      "body": {"displayName":"Body","purpose":"Descriptions and setup instructions."},
+      "label": {"displayName":"Action label","purpose":"Install button."},
+      "code": {"displayName":"Code","purpose":"Inline commands and key names."},
+      "command": {"displayName":"Install command","purpose":"Full copy button."},
+      "terminal": {"displayName":"Terminal","purpose":"Player metadata, controls, readouts and playlist."}
+    },
+    "shadows": [
+      {"name":"player","value":"0 22px 54px #05041970, 0 4px 14px #05041942","purpose":"Terminal player above the skyline."},
+      {"name":"command","value":"0 6px 20px #06031436","purpose":"Install command."},
+      {"name":"menu","value":"0 15px 32px #06051660","purpose":"Mobile navigation."}
+    ],
+    "motion": [
+      {"name":"controls","value":"color .15s, background-color .15s, border-color .15s","purpose":"Links, buttons and disclosure summaries."},
+      {"name":"spectrum","value":"30 fps","purpose":"Upper limit for visible playback with audio analysis."},
+      {"name":"reduced-motion","value":"prefers-reduced-motion: reduce","purpose":"Disable transitions, smooth scroll, spectrum updates and automatic globe rotation."}
+    ],
+    "breakpoints": [
+      {"name":"compact-hero","value":"1100px"}, {"name":"stack","value":"920px"},
+      {"name":"plugin-list","value":"800px"}, {"name":"menu","value":"760px"},
+      {"name":"install-rows","value":"700px"}, {"name":"radio-rows","value":"640px"},
+      {"name":"single-source-column","value":"620px"}, {"name":"compact-player","value":"485px"},
+      {"name":"compact-hints","value":"410px"}, {"name":"two-row-playlist","value":"355px"}
+    ]
+  },
+  "components": [
+    {
+      "name":"Navigation", "kind":"nav", "refersTo":"navigation",
+      "description":"Section links in the desktop header.",
+      "html":"<nav class='ds-nav' aria-label='Main'><a href='#features'>Features</a><a href='#sources'>Sources</a><a href='#radio'>Radio</a><a href='#plugins'>Plugins</a></nav>",
+      "css":".ds-nav{display:flex;align-items:center;gap:clamp(20px,2.6vw,38px)}.ds-nav a{display:flex;align-items:center;min-height:44px;color:var(--secondary,#ceccdf);font:540 15px/1.6 var(--sans,'Schibsted Grotesk Variable',system-ui,sans-serif);text-decoration:none}.ds-nav a:hover{color:var(--accent,#bda6ff)}.ds-nav a:focus-visible{outline:2px solid var(--accent,#bda6ff);outline-offset:4px}@media(prefers-reduced-motion:no-preference){.ds-nav a{transition:color .15s}}"
+    },
+    {
+      "name":"Install", "kind":"button", "refersTo":"install",
+      "description":"Link to platform options.",
+      "html":"<a class='ds-install' href='#install'><svg width='17' height='17' viewBox='0 0 24 24' aria-hidden='true' fill='none' stroke='currentColor' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4'/></svg>Install</a>",
+      "css":".ds-install{display:inline-flex;align-items:center;gap:9px;padding:11px 20px;border-radius:8px;background:var(--accent,#bda6ff);color:var(--bg,#0a0b17);font:660 15px/1.4 var(--sans,'Schibsted Grotesk Variable',system-ui,sans-serif);text-decoration:none}.ds-install:hover{background:color-mix(in srgb,var(--accent,#bda6ff) 80%,var(--fg,#f6f5ff))}.ds-install:focus-visible{outline:2px solid var(--accent,#bda6ff);outline-offset:4px}@media(prefers-reduced-motion:no-preference){.ds-install{transition:background-color .15s}}"
+    },
+    {
+      "name":"Install command", "kind":"button", "refersTo":"command",
+      "description":"The prompt and copy symbol surround the command.",
+      "html":"<button type='button' class='ds-command' aria-label='Copy install command'><b aria-hidden='true'>$</b><code>curl -fsSL https://cliamp.stream/<wbr>install.sh | sh</code><span><svg width='18' height='18' viewBox='0 0 24 24' aria-hidden='true' fill='none' stroke='currentColor' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'><path d='M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM15 4v-.2A1.8 1.8 0 0 0 13.2 2H4a2 2 0 0 0-2 2v9.2A1.8 1.8 0 0 0 3.8 15H4'/></svg></span></button>",
+      "css":".ds-command{display:flex;align-items:center;gap:12px;max-width:100%;padding:8px 9px 8px 19px;text-align:left;cursor:pointer;border:1px solid var(--rim,#474560);border-radius:11px;box-shadow:0 6px 20px #06031436;background:var(--screen,#10101f);color:var(--fg,#f6f5ff);font:500 clamp(12px,1.02vw,14px)/1.5 var(--mono,'JetBrains Mono',ui-monospace,monospace)}.ds-command code{font:inherit;overflow-wrap:anywhere}.ds-command b{font-size:17px;color:var(--accent,#bda6ff)}.ds-command span{display:grid;place-items:center;flex:none;width:38px;height:38px;margin-left:7px;background:var(--accent,#bda6ff);color:var(--bg,#0a0b17);border-radius:6px}.ds-command:hover{border-color:var(--accent,#bda6ff)}.ds-command:focus-visible{outline:2px solid var(--accent,#bda6ff);outline-offset:4px}@media(prefers-reduced-motion:no-preference){.ds-command{transition:border-color .15s}}"
+    },
+    {
+      "name":"Source filters", "kind":"chip", "refersTo":"filter",
+      "description":"An underline identifies the selected source group.",
+      "html":"<div class='ds-filters' role='group' aria-label='Filter sources'><button type='button' aria-pressed='true'>All</button><button type='button' aria-pressed='false'>Streaming</button></div>",
+      "css":".ds-filters{display:flex;gap:12px 28px;flex-wrap:wrap}.ds-filters button{padding:13px 0;border:0;border-bottom:2px solid transparent;cursor:pointer;background:none;color:var(--muted,#a5a4bc);font:580 15px/1.6 var(--sans,'Schibsted Grotesk Variable',system-ui,sans-serif)}.ds-filters button:hover,.ds-filters [aria-pressed=true]{color:var(--accent,#bda6ff);border-color:currentColor}.ds-filters button:focus-visible{outline:2px solid var(--accent,#bda6ff);outline-offset:4px}@media(prefers-reduced-motion:no-preference){.ds-filters button{transition:color .15s,border-color .15s}}"
+    },
+    {
+      "name":"Terminal spectrum", "kind":"card", "refersTo":"player",
+      "description":"ClassicLED and Bars share 60 frequency bands. The idle preview stays still under reduced motion.",
+      "html":"<div class='ds-player'><div><strong>C L I A M P</strong>[Playlist]</div><div><b>Lofi</b>Stopped</div><div>Lo-fi · Chillhop<span>00:00 / LIVE</span></div><svg viewBox='0 0 60 22' preserveAspectRatio='none' aria-hidden='true'><defs><linearGradient id='ds-spectrum' x1='0' y1='22' x2='0' y2='0' gradientUnits='userSpaceOnUse'><stop stop-color='#8370fc'/><stop offset='.36' style='stop-color:var(--accent,#bda6ff)'/><stop offset='.65' stop-color='#f193ca'/><stop offset='1' style='stop-color:var(--peak,#ffab80)'/></linearGradient><path id='ds-levels' d='M0 17V22M1 14V22M2 13V22M3 15V22M4 10V22M5 7V22M6 8V22M7 5V22M8 3V22M9 6V22M10 10V22M11 8V22M12 12V22M13 13V22M14 16V22M15 15V22M16 18V22M17 16V22M18 13V22M19 14V22M20 11V22M21 8V22M22 9V22M23 6V22M24 10V22M25 11V22M26 14V22M27 16V22M28 13V22M29 12V22M30 14V22M31 10V22M32 7V22M33 4V22M34 6V22M35 8V22M36 5V22M37 9V22M38 12V22M39 11V22M40 14V22M41 16V22M42 18V22M43 15V22M44 16V22M45 12V22M46 10V22M47 8V22M48 10V22M49 12V22M50 10V22M51 13V22M52 15V22M53 17V22M54 14V22M55 16V22M56 18V22M57 17V22M58 19V22M59 18V22'/></defs><g stroke='url(#ds-spectrum)' stroke-width='.74' transform='translate(.37 0)'><use href='#ds-levels' stroke-dasharray='.63 .37'/><use href='#ds-levels' stroke-dasharray='.45 22' y='-.7'/></g></svg></div>",
+      "css":".ds-player{width:min(100%,518px);background:var(--screen,#10101f);border:1px solid var(--rim,#474560);border-radius:14px;box-shadow:0 22px 54px #05041970,0 4px 14px #05041942;padding:13px clamp(16px,1.65vw,24px) 10px;font:500 clamp(12px,1vw,14px)/1.5 var(--mono,'JetBrains Mono',ui-monospace,monospace);color:var(--muted,#a5a4bc)}.ds-player div{display:flex;align-items:center;justify-content:space-between;min-height:21px}.ds-player strong,.ds-player span{color:var(--accent,#bda6ff)}.ds-player strong{font-weight:800}.ds-player b{color:var(--fg,#f6f5ff)}.ds-player svg{display:block;width:100%;height:clamp(68px,5.2vw,80px);margin-top:7px}@media(max-width:920px){.ds-player{font-size:clamp(12px,3.1vw,14px)}}@media(max-width:485px){.ds-player{padding:9px 12px 6px}.ds-player div{min-height:18px}.ds-player svg{height:54px;margin-top:4px}}@media(max-width:485px) and (max-height:770px){.ds-player svg{height:42px}}"
+    },
+    {
+      "name":"Keyboard actions", "kind":"button", "refersTo":"hints",
+      "description":"Each hint is a button. The row follows the playlist above 920px and precedes it at 920px and below.",
+      "html":"<div class='ds-hints'><button type='button' aria-pressed='false' aria-keyshortcuts='Space'><kbd>Space</kbd>Play</button><button type='button' aria-keyshortcuts=','><kbd>&lt;</kbd>Prev</button><button type='button' aria-keyshortcuts='.'><kbd>&gt;</kbd>Next</button><button type='button' aria-keyshortcuts='v'><kbd>v</kbd>Visualizer</button></div>",
+      "css":".ds-hints{display:flex;justify-content:space-between;gap:.5ch;padding-top:8px;font:500 clamp(12px,1vw,14px)/1.5 var(--mono,'JetBrains Mono',ui-monospace,monospace)}.ds-hints button{display:flex;align-items:center;gap:.7ch;height:32px;font:inherit;font-size:.94em;color:var(--fg,#f6f5ff);cursor:pointer;background:none;border:none;padding:0}.ds-hints kbd{font:inherit;border:0;border-radius:2px;background:var(--panel,#161627);color:var(--accent,#bda6ff);padding:1px .65ch}.ds-hints button:hover{color:var(--accent,#bda6ff)}.ds-hints button:hover kbd,.ds-hints button:first-child kbd{color:var(--bg,#0a0b17);background:var(--accent,#bda6ff)}.ds-hints button:first-child:hover kbd{background:var(--fg,#f6f5ff)}.ds-hints button:focus-visible{outline:2px solid var(--accent,#bda6ff);outline-offset:4px}@media(max-width:920px){.ds-hints{padding-top:0;font-size:clamp(12px,3.1vw,14px)}}@media(max-width:410px),(min-width:921px) and (max-width:1010px){.ds-hints button:last-child{display:none}}"
+    },
+    {
+      "name":"Playlist row", "kind":"button", "refersTo":"station",
+      "description":"The numbered playlist expands from four rows to eight. The active station has a green cursor.",
+      "html":"<button type='button' class='ds-station' aria-current='true' aria-label='Stop Lofi'><svg width='13' height='13' viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><path d='M6 4.7c0-1.5 1.4-2.1 2.6-1.4l12 7.3a1.65 1.65 0 0 1 0 2.8l-12 7.3c-1.2.7-2.6.1-2.6-1.4Z'/></svg><span>01.</span>Lofi</button>",
+      "css":".ds-station{display:flex;align-items:center;width:100%;height:26px;padding:0 1ch 0 .5ch;gap:1ch;border:0;cursor:pointer;font:700 clamp(12px,1vw,14px)/1.5 var(--mono,'JetBrains Mono',ui-monospace,monospace);color:var(--accent,#bda6ff);background:color-mix(in srgb,var(--accent,#bda6ff) 16%,transparent)}.ds-station svg{color:var(--live,var(--omarchy-green,#92dfb5))}.ds-station:focus-visible{outline:2px solid var(--accent,#bda6ff);outline-offset:-2px}@media(max-width:485px){.ds-station{height:25px}}"
+    },
+    {
+      "name":"Volume", "kind":"input", "refersTo":"volume",
+      "description":"VOL toggles mute. A transparent range input covers ten blocks. The initial level is 75 percent, or -2 dB.",
+      "html":"<div class='ds-volume'><button type='button' aria-label='VOL: Mute' aria-pressed='false'>VOL</button><label><span aria-hidden='true'>████████░░</span><input type='range' min='0' max='100' value='75' aria-label='Volume'></label><span>-2 dB</span></div>",
+      "css":".ds-volume{display:flex;align-items:center;gap:1ch;color:var(--secondary,#ceccdf);font:500 clamp(12px,1vw,14px)/1.5 var(--mono,'JetBrains Mono',ui-monospace,monospace)}.ds-volume button{cursor:pointer;font:inherit;border:0;background:none;padding:0;color:var(--muted,#a5a4bc)}.ds-volume button:hover{color:var(--accent,#bda6ff);text-decoration:underline;text-underline-offset:3px}.ds-volume label{position:relative;display:flex;align-items:center;height:26px;color:var(--accent,#bda6ff)}.ds-volume input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.ds-volume>span{min-width:6ch;text-align:right}.ds-volume button:focus-visible,.ds-volume label:focus-within{outline:2px solid var(--accent,#bda6ff);outline-offset:4px}.ds-volume label:focus-within{outline-offset:2px}@media(max-width:485px){.ds-volume label{height:25px}}"
+    },
+    {
+      "name":"Favorite station", "kind":"button", "refersTo":"favorite",
+      "description":"A solid heart identifies a favorite station.",
+      "html":"<button type='button' class='ds-favorite' aria-label='Favorite station' aria-keyshortcuts='f' aria-pressed='true'><svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.85' aria-hidden='true'><path d='M20.8 5.7c-2.2-2.4-5.9-2.4-8.2 0l-.6.7-.6-.7a5.6 5.6 0 0 0-8.2 0c-2.2 2.3-2.1 6 .3 8.4l8.5 7.4 8.5-7.4c2.4-2.4 2.5-6.1.3-8.4Z'/></svg><span>Favorite</span></button>",
+      "css":".ds-favorite{display:flex;align-items:center;gap:.8ch;min-height:26px;font:500 calc(.92 * clamp(12px,1vw,14px))/1.5 var(--mono,'JetBrains Mono',ui-monospace,monospace);padding:0;border:0;background:none;color:var(--secondary,#ceccdf);cursor:pointer}.ds-favorite:hover,.ds-favorite[aria-pressed=true]{color:var(--accent,#bda6ff)}.ds-favorite[aria-pressed=true] svg{fill:currentColor}.ds-favorite:focus-visible{outline:2px solid var(--accent,#bda6ff);outline-offset:4px}@media(max-width:485px){.ds-favorite{min-height:25px}}@media(max-width:355px){.ds-favorite span{display:none}}@media(prefers-reduced-motion:no-preference){.ds-favorite{transition:color .15s}}"
+    }
+  ],
+  "narrative": {
+    "northStar":"Midnight broadcast",
+    "overview":"A violet pixel skyline sits behind the install command and a live terminal player. Keyboard hints double as action buttons.\n\nThe n8n sponsor link comes immediately below the hero, before the service logos. The radio directory shows station artwork. The player and directory omit per-station listener counts.",
+    "keyCharacteristics":["A two-line headline with an accented second line.","One station palette across the page and player.","A live spectrum, block volume meter and numbered playlist."],
+    "rules":[
+      {"name":"The Station Rule","body":"Update the accent, peak, playlist position and selected directory row together. Omarchy Theme Sync takes precedence over station colors.","section":"colors"},
+      {"name":"The Readout Rule","body":"Use JetBrains Mono throughout the player and for commands and keys. Align player controls in character units.","section":"typography"},
+      {"name":"The Flat List Rule","body":"Separate directory rows with a `1px` line. Keep the playlist inside the player. Reserve soft shadows for the player, command and mobile menu.","section":"elevation"}
+    ],
+    "dos":["Do use a `2px` accent focus outline. Offset it by `4px` normally, `2px` on the meter and `-2px` on playlist rows.","Do keep setup commands and reference links available without JavaScript."],
+    "donts":["Don't start audio before a user action.","Don't animate the spectrum or rotate the globe automatically under reduced motion."]
+  }
+}

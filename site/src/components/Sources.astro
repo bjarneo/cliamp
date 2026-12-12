@@ -1,0 +1,100 @@
+---
+import { stations } from '../data/stations';
+import Icon from './Icon.astro';
+
+const sources = {
+  Streaming: [
+    ['Spotify', 'Premium · librespot or Soloist lossless', 'spotify'],
+    ['Qobuz', 'Lossless FLAC · OAuth', 'qobuz'],
+    ['Tidal', 'Lossless FLAC · device code', 'tidal'],
+    ['iBroadcast', 'Uploaded library · device code', 'ibroadcast'],
+    ['YouTube', 'Search and play with yt-dlp', 'yt-dlp'],
+    ['YouTube Music', 'Playlists and likes · cookies or OAuth', 'youtube-music'],
+    ['SoundCloud', 'Search and genres · yt-dlp', 'soundcloud'],
+    ['Mixcloud', 'Shows and creators · New Shows requires cookies', 'mixcloud'],
+    ['NetEase Cloud Music', 'Browser session or cookies file · yt-dlp', 'netease'],
+    ['Yandex Music', 'OAuth token', 'yandex'],
+    ['Telegram', 'MTProto · phone login', 'telegram'],
+    ['Bandcamp', 'Purchases via the Subsonic API', 'bandcamp'],
+    ['Bilibili', 'Video audio via yt-dlp', 'yt-dlp'],
+  ],
+  'Self-hosted': [
+    ['Plex', 'Browser sign-in and remote discovery', 'plex'],
+    ['Jellyfin', 'API key or password · gapless playback and resume', 'jellyfin'],
+    ['Emby', 'API key or password · resume', 'emby'],
+    ['Navidrome', 'Subsonic API · lyrics', 'navidrome'],
+    ['Lyrion', 'Lyrion Music Server', 'lyrion'],
+    ['Audiobookshelf', 'Audiobooks and podcasts', 'audiobookshelf'],
+  ],
+  Local: [
+    ['Local files', 'MP3, FLAC, Ogg, Opus, WAV, AAC, ALAC, MP4, WebM and WMA', 'audio-quality'],
+    ['M3U and PLS', 'Local and remote playlists · HLS', 'playlists'],
+    ['SSH', 'Play ssh:// paths without a mount', 'ssh-streaming'],
+  ],
+  Radio: [
+    ['Internet radio', 'About 58,000 stations from Radio Browser', 'radio'],
+    ['cliamp radio', `${stations.length} channels from cliamp`, 'radio'],
+  ],
+  Podcasts: [
+    ['Podcasts', 'Apple charts and RSS · no account required', 'podcasts'],
+    ['Xiaoyuzhou', 'Paste an episode URL', 'podcasts'],
+  ],
+};
+const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
+---
+<section id="sources" class="section">
+  <div class="lead">
+    <h2>One queue for every source</h2>
+    <p>Mix local tracks, streams and podcasts in the same playlist. Select a source for setup instructions.</p>
+  </div>
+  <div class="filters" role="group" aria-label="Filter sources" hidden>
+    {['All', ...Object.keys(sources)].map(filter => <button aria-pressed={filter === 'All' ? 'true' : 'false'}>{filter}</button>)}
+  </div>
+  <div class="sources">
+    {Object.entries(sources).map(([group, items]) => items.map(([name, note, guide]) => (
+      <a id={`source-${name.toLowerCase().replaceAll(' ', '-')}`} data-group={group} href={`${docs}${guide}.md`}>
+        <strong>{name} <Icon name="external" size={14} /></strong><span>{note}</span>
+      </a>
+    )))}
+  </div>
+  <div class="guides">
+    <a href={docs + 'radio.md#station-favorites'}>Radio favorites</a>
+    <a href={docs + 'playlists.md#favorites'}>Track favorites</a>
+    <a href={docs + 'configuration.md#download-directory'}>Download directory</a>
+    <a href={docs + 'navidrome.md#transcoding'}>Navidrome transcoding</a>
+    <a href={docs + 'spotify.md#spotify-soloist-backend'}>Spotify Soloist</a>
+  </div>
+</section>
+<script>
+  const filters = document.querySelector<HTMLElement>('.filters')!;
+  const groups = document.querySelectorAll<HTMLElement>('[data-group]');
+  filters.hidden = false;
+  const buttons = filters.querySelectorAll('button');
+  function filterBy(button: HTMLButtonElement) {
+    for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+    for (const source of groups) source.hidden = button !== buttons[0] && source.dataset.group !== button.textContent;
+  }
+  for (const button of buttons) button.onclick = () => filterBy(button);
+  for (const link of document.querySelectorAll('a[href^="#source-"]')) {
+    link.addEventListener('click', () => filterBy(buttons[0]));
+  }
+</script>
+<style>
+  .filters, .guides { display: flex; gap: 12px 28px; flex-wrap: wrap; }
+  .filters button { padding-block: 13px; font-size: 15px; font-weight: 580; color: var(--muted); border-bottom: 2px solid transparent; }
+  .filters button:hover, .filters button[aria-pressed=true] { color: var(--accent); border-color: currentColor; }
+  .sources { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 40px; }
+  .sources a { padding: 20px 0; border-top: 1px solid var(--line); text-decoration: none; color: var(--fg); }
+  .sources strong { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; }
+  .sources span { color: var(--muted); font-size: 14px; }
+  .sources :global(svg) { color: var(--muted); }
+  .sources a:hover strong, .sources a:target strong { color: var(--accent); }
+  .guides { margin-top: 24px; font-size: 14px; }
+  @media (max-width: 920px) { .sources { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 620px) {
+    .filters { gap: 0 18px; margin-bottom: 20px; }
+    .filters button { padding-block: 9px; }
+    .sources { grid-template-columns: 1fr; }
+    .sources a { padding-block: 12px; }
+  }
+</style>

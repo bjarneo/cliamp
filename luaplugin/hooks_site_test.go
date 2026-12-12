@@ -38,17 +38,18 @@ func TestSiteEventCount(t *testing.T) {
 		t.Fatal("hooks.go has no Event* constants")
 	}
 
-	data, err := os.ReadFile(filepath.Join("..", "site", "index.html"))
+	path := filepath.Join("..", "site", "src", "components", "PluginAPI.astro")
+	data, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read site/index.html: %v", err)
+		t.Fatal(err)
 	}
 	matches := regexp.MustCompile(`(\d+) events`).FindAllStringSubmatch(string(data), -1)
 	if len(matches) == 0 {
-		t.Fatal("site/index.html has no event count")
+		t.Fatalf("%s has no event count", path)
 	}
 	for _, m := range matches {
 		if got, _ := strconv.Atoi(m[1]); got != want {
-			t.Errorf("site/index.html says %q, want %d", m[0], want)
+			t.Errorf("%s says %q, want %d", path, m[0], want)
 		}
 	}
 }

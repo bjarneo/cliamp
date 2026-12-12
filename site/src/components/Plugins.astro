@@ -1,0 +1,67 @@
+---
+import { Code } from 'astro:components';
+import { community } from '../data/community';
+import PluginAPI from './PluginAPI.astro';
+import Copy from './Copy.astro';
+import Icon from './Icon.astro';
+
+const example = `local p = plugin.register({
+    name = "now-playing",
+    type = "hook",
+})
+
+p:on("track.change", function(track)
+    cliamp.fs.write("/tmp/cliamp-now-playing",
+        track.artist .. " - " .. track.title)
+end)`;
+---
+<section id="plugins" class="section">
+  <div class="split">
+    <div class="lead">
+      <h2>Extend cliamp with Lua</h2>
+      <p>Add a shortcut, draw a visualizer or send the current track to your status bar. Each plugin runs in its own Lua 5.1 sandbox.</p>
+      <p>Save this example as <code>~/.config/cliamp/plugins/now-playing.lua</code>.</p>
+      <a class="link" href="https://github.com/bjarneo/cliamp/blob/main/docs/plugins.md">Plugin guide <Icon name="external" size={16} /></a>
+    </div>
+    <div class="code">
+      <div><span>now-playing.lua</span><Copy text={example} label="Copy Lua example" /></div>
+      <Code code={example} lang="lua" theme="tokyo-night" />
+    </div>
+  </div>
+  <details>
+    <summary>Plugin API</summary>
+    <PluginAPI />
+  </details>
+  <details>
+    <summary>Community plugins</summary>
+    <p>To install a plugin, run <code>cliamp plugins install user/cliamp-plugin-name</code>.</p>
+    <ul>
+      {community.map(plugin => (
+        <li>
+          <a href={plugin.url}>{plugin.name}</a>
+          <p>{plugin.desc}</p>
+          <a class="author" href={`https://github.com/${plugin.author}`}>@{plugin.author}</a>
+        </li>
+      ))}
+    </ul>
+  </details>
+</section>
+<style>
+  .split { margin-bottom: 42px; align-items: center; }
+  .code { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+  .code div { display: flex; align-items: center; justify-content: space-between; padding: 5px 12px 5px 24px; font: 13px var(--mono); color: var(--secondary); }
+  .code :global(pre) { padding: 24px; font-size: clamp(12px, 1.2vw, 15px); }
+  details { overflow-wrap: anywhere; }
+  details :global(dl), ul { display: grid; gap: 18px 30px; margin-bottom: 30px; }
+  details :global(dl) { grid-template-columns: 2fr 3fr; }
+  details :global(dt code) { color: var(--accent); }
+  details :global(dd) { color: var(--secondary); font-size: 15px; }
+  ul { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; list-style: none; }
+  li { border-top: 1px solid var(--line); padding: 18px 0; }
+  li p { padding: 8px 0; }
+  .author { color: var(--muted); font-size: 14px; }
+  @media (max-width: 800px) {
+    details :global(dl), ul { grid-template-columns: minmax(0, 1fr); }
+    .code :global(pre) { padding: 15px; }
+  }
+</style>

@@ -1,0 +1,18 @@
+{
+  "name": "cliamp-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "5.3.1",
+    "astro": "7.5.1",
+    "d3-geo": "3.1.1",
+    "simple-icons": "16.40.0",
+    "topojson-client": "3.1.0",
+    "world-atlas": "2.0.2"
+  }
+}

@@ -1,0 +1,99 @@
+---
+import { stations } from '../data/stations';
+import Copy from './Copy.astro';
+import Icon from './Icon.astro';
+---
+<section id="radio" class="section">
+  <div class="split">
+    <div class="lead">
+      <h2>cliamp radio</h2>
+      <p>Play any of our {stations.length} stations here, or copy a stream URL into your player. In cliamp, stations with a song library also open as playlists.</p>
+      <p>To play the selected station in your terminal, run:</p>
+      <code id="player-command">cliamp {stations[0].url}.pls</code>
+      <a class="link" href="#player">Back to the player <Icon name="arrow" size={16} /></a>
+      <a class="link" href="https://github.com/bjarneo/cliamp/blob/main/docs/radio.md">Radio guide <Icon name="external" size={16} /></a>
+    </div>
+    <div class="channels">
+      {stations.map((station, i) => (
+        <div class="channel">
+          <button data-tune={i} aria-current={i === 0 ? 'true' : 'false'}>
+            <span class="sr-only" data-action>Play</span>
+            <span class="art" style={{ '--cover': station.cover }}></span>
+            <span class="name">{station.name}</span>
+            <span class="genre">{station.genre}</span>
+            <Icon name="play" size={17} /><Icon name="stop" size={17} />
+          </button>
+          <Copy text={station.url} label={`Copy ${station.name} stream URL`} />
+        </div>
+      ))}
+    </div>
+  </div>
+  <section id="stats" class="split">
+    <div class="globe-card">
+      <div id="globe-wrap">
+        <canvas id="globe" aria-label="Radio listeners by country. Drag the globe or select a country."></canvas>
+        <span id="globe-empty"></span>
+      </div>
+      <code>cliamp radio --stats --globe</code>
+      <span id="tip"></span>
+    </div>
+    <div>
+      <h3>Who’s listening?</h3>
+      <p>Drag the globe or select a country to see where people listen to cliamp radio and its playlists.</p>
+      <div id="stats-err" role="status"></div>
+      <noscript>Enable JavaScript for live listener statistics.</noscript>
+      <dl>
+        <div><dt>Listeners</dt><dd id="n-listeners">–</dd></div>
+        <div><dt>On playlists</dt><dd id="n-playlists">–</dd></div>
+        <div><dt>Countries</dt><dd id="n-countries">–</dd></div>
+      </dl>
+      <div id="country-label"></div>
+      <div id="countries"></div>
+    </div>
+  </section>
+</section>
+<script>
+  import '../scripts/listeners.js';
+</script>
+<style>
+  .lead { align-self: start; position: sticky; top: 50px; }
+  .lead .link { margin-right: 22px; }
+  #player-command { display: block; color: var(--accent); overflow-wrap: anywhere; margin: -8px 0 24px; }
+  .channel, .channel [data-tune] { display: flex; align-items: center; gap: 15px; }
+  .channel { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  .channel [data-tune] { flex: 1; min-width: 0; padding-block: 10px; text-align: left; }
+  .art { width: 42px; height: 42px; }
+  .channel .name { width: 150px; font-size: 16px; font-weight: 580; color: var(--fg); }
+  .channel [data-tune]:hover .name, .channel [aria-current=true] .name, .active { color: var(--accent); }
+  .channel .active :global(svg:first-of-type), .channel button:not(.active) :global(svg:last-child) { display: none; }
+  .channel [data-tune] :global(svg) { margin-left: auto; }
+  #stats { padding-top: 96px; align-items: center; }
+  .globe-card { text-align: center; }
+  #globe-wrap { position: relative; width: min(100%, 480px); aspect-ratio: 1; margin: 0 auto 18px; }
+  #globe { display: block; touch-action: pan-y; cursor: grab; width: 100%; height: 100%; }
+  #globe.drag { cursor: grabbing; }
+  #tip { position: fixed; transform: translate(-50%, -145%); opacity: 0; pointer-events: none; background: var(--screen); padding: 5px 10px; font-size: 14px; border-radius: 5px; }
+  #globe-empty { position: absolute; top: 50%; left: 0; width: 100%; pointer-events: none; background: var(--bg); }
+  #stats-err { color: var(--peak); }
+  h3 { margin-bottom: 12px; }
+  dl { display: flex; justify-content: space-between; margin: 28px 0; align-items: end; }
+  dl div { display: grid; }
+  dt, #country-label { font-size: 14px; color: var(--muted); }
+  dd { grid-row: 1; font: 550 26px var(--mono); color: var(--accent); }
+  #countries { margin-top: 12px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 26px; }
+  #countries :global(button) { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; text-align: left; font-size: 14px; border-top: 1px solid var(--line); }
+  #countries :global([aria-current=true]) { color: var(--accent); }
+  @media (max-width: 920px) { .lead { position: static; } }
+  @media (min-width: 921px) and (max-width: 1190px), (max-width: 640px) {
+    .genre { display: none; }
+  }
+  @media (max-width: 640px) {
+    .channel, .channel [data-tune] { gap: 9px; }
+    .channel .name { width: auto; font-size: 14px; }
+    #countries { grid-template-columns: 1fr; }
+    #stats { padding-top: 54px; }
+  }
+  @media (max-width: 390px) {
+    .art { width: 32px; height: 32px; }
+  }
+</style>

@@ -18,3 +18,9 @@ docs/ideas.md
 .github/workflows/contextowl-changelog.yml
 /gui/
 coverage.out
+/site/.astro/
+/site/dist/
+/site/node_modules/
+/.impeccable/review/
+/.impeccable/mocks/
+/.impeccable/questions/

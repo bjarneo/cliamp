@@ -131,8 +131,8 @@ the provider list.
   the provider implements `Searcher`.
 - [ ] `README.md`: the provider list of the intro, and the setup list when the
   wizard supports the provider.
-- [ ] `site/index.html`: the meta description, the lede and the `SOURCES`
-  list.
+- [ ] `site/src/components/Sources.astro`: add the source and link to its guide.
+  Update the introduction in `site/src/pages/index.astro` if applicable.
 - [ ] `CLAUDE.md`: the provider list in "What cliamp is" and the
   `external/<name>/` row.
 

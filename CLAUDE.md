@@ -142,7 +142,7 @@ Every provider implements `playlist.Provider` in `playlist/provider.go`. The opt
 Lua plugins run in isolated `gopher-lua` VMs. A crash stays in its plugin. Each plugin runs its events and key presses in order from its own queue, and each callback has a timeout. Plugins read the `PluginState` snapshot that the Model publishes. Their controls reach the Model as messages through `lua_wiring.go`. Plugins can register visualizers. When you add or change a plugin API, update **all three** of:
 1. `luaplugin/api_*.go` and its tests.
 2. `docs/plugins.md`, the user-facing reference.
-3. `site/index.html`, the plugin API grid. `luaplugin/hooks_site_test.go` checks the event count on the site.
+3. `site/src/components/PluginAPI.astro`, the plugin API reference. `luaplugin/hooks_site_test.go` checks the event count on the site.
 
 ---
 
@@ -163,7 +163,7 @@ Lua plugins run in isolated `gopher-lua` VMs. A crash stays in its plugin. Each 
 | `make tidy-check` | `go mod tidy -diff`. Fails when `go.mod` or `go.sum` is not tidy |
 | `make coverage` | Tests with a coverage profile and a summary for each function |
 | `make security` | `govulncheck ./...` |
-| `make ci` | What CI runs: `fmt-check`, `tidy-check`, `vet`, `staticcheck`, `security`, race tests with coverage, `shellcheck site/install.sh` and `git diff --exit-code` |
+| `make ci` | What CI runs: `fmt-check`, `tidy-check`, `vet`, `staticcheck`, `security`, race tests with coverage, `shellcheck site/public/install.sh` and `git diff --exit-code` |
 | `make check` | `fmt`, `vet` and `test` |
 | `make install` | Builds and installs the binary into `~/.local/bin` |
 | `make clean` | Removes the binary |
@@ -176,7 +176,9 @@ Keep these versions in step:
 
 On Linux the build needs the ALSA, FLAC, Vorbis, Ogg and mpg123 headers: `libasound2-dev libflac-dev libvorbis-dev libogg-dev libmpg123-dev` on Debian and Ubuntu. For audio on PipeWire or PulseAudio, install `pipewire-alsa` or `pulseaudio-alsa`. The README troubleshooting section has the details. Optional runtime tools are `ffmpeg` for AAC, ALAC, Opus and WMA, and `yt-dlp` for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili and NetEase.
 
-Tests are colocated with sources (`*_test.go`). Favor table-driven tests — the codebase already uses them heavily in `player/`, `playlist/`, `config/`, `ui/model/`, and `luaplugin/`. Tests read `site/index.html` to check the counts of visualizers, EQ presets, themes and plugin events. `config/config_golden_test.go` loads every setting of `config.toml.example`. Other tests check the lists and defaults that `docs/*.md` and `config.toml.example` name, and the anchor links of `docs/*.md` and `README.md`. A docs edit can therefore fail `make test`.
+Tests are colocated with sources (`*_test.go`). Favor table-driven tests — the codebase already uses them heavily in `player/`, `playlist/`, `config/`, `ui/model/`, and `luaplugin/`. Tests read `site/src/components/FeatureList.astro` and `PluginAPI.astro` to check the counts of visualizers, EQ presets, themes and plugin events. `config/config_golden_test.go` loads every setting of `config.toml.example`. Other tests check the lists and defaults that `docs/*.md` and `config.toml.example` name, and the anchor links of `docs/*.md` and `README.md`. A docs edit can therefore fail `make test`.
+
+The Astro website starts at `site/src/pages/index.astro`. See `site/README.md` for the local commands. The Pages workflow publishes `site/dist/`.
 
 Config lives at `~/.config/cliamp/config.toml` (example at `config.toml.example`); plugins at `~/.config/cliamp/plugins/`; custom radios at `~/.config/cliamp/radios.toml`; themes at `~/.config/cliamp/themes/`. The IPC socket is `~/.config/cliamp/cliamp.sock`, and the log is `~/.config/cliamp/cliamp.log`. Set HOME and every `XDG_*` directory to a temp directory when you run a cliamp binary. Build the binary first in the normal environment, for example with `mise exec -- make build`. Do not run `mise exec` or `go` under the isolated HOME. mise then loses its installed tools, and go loses its build cache and module cache. `CLIAMP_CONFIG_DIR` and `XDG_CONFIG_HOME` move only the config directory, which holds the socket and the log. The data directory `~/.local/share/cliamp`, the `~/Music/cliamp` save directory and `~` in local music paths still follow HOME.
 
@@ -188,7 +190,7 @@ Config lives at `~/.config/cliamp/config.toml` (example at `config.toml.example`
 - **Error handling:** wrap with `fmt.Errorf("context: %w", err)`. Surface user-facing messages from `main.go` / `run(...)` only.
 - **Build tags:** a platform file uses the GOOS suffix `_linux.go`, `_darwin.go` or `_windows.go`. `player/audio_device_macos.go` is the one exception, with `//go:build darwin && !ios`. The file for the other platforms uses `_stub.go`, `_other.go` or `_unix.go`, with a `//go:build` line such as `!windows`. Follow these patterns. Do not invent new conditional-compile styles.
 - **Bubbletea messages:** put shared message types in `internal/playback/` so UI code and non-UI callers (Lua, IPC) can both send them via `prog.Send(...)`.
-- **Keep `docs/` and `site/index.html` in sync** on any user-visible change (keybindings, plugin APIs, providers, config keys). This is recorded as user feedback — the automation depends on it.
+- **Keep `docs/` and `site/src/` in sync** on any user-visible change (keybindings, plugin APIs, providers, config keys). This is recorded as user feedback — the automation depends on it.
 - **Don't add emojis** to code or docs unless the user asks for them.
 - **Minimal diffs:** prefer editing in place over rewriting files. No speculative abstractions.
 
@@ -210,7 +212,7 @@ Golden path for a non-trivial change:
 3. Implement the narrowest change that works. Add/extend table-driven tests.
 4. Run `make check`.
 5. Invoke `/simplify` on the diff.
-6. If user-visible: update both `docs/` and `site/index.html`.
+6. If user-visible: update both `docs/` and `site/src/`.
 
 ---
 
@@ -240,7 +242,7 @@ Golden path for a non-trivial change:
 
 - Keep responses and commits terse; no trailing "here's what I did" summaries unless asked.
 - Bundled PRs for refactors in one area are preferred over many small ones (per feedback memory).
-- User-facing changes must update `docs/` *and* `site/index.html` in the same change.
+- User-facing changes must update `docs/` *and* `site/src/` in the same change.
 - Avoid adding new top-level dependencies casually — the dependency list in `go.mod` is intentional.
 
 ## Commits

@@ -1,0 +1,53 @@
+---
+import Icon from './Icon.astro';
+import Copy from './Copy.astro';
+import Promo from './Promo.astro';
+import { install } from '../data/install';
+
+const commands = [
+  ['Linux and macOS', install],
+  ['Homebrew', 'brew install bjarneo/cliamp/cliamp'],
+  ['Arch Linux', 'yay -S cliamp'],
+  ['Nix', 'nix run github:bjarneo/cliamp'],
+];
+---
+<section id="install" class="section split">
+  <div class="lead">
+    <h2>Get cliamp</h2>
+    <p>Copy the command for your system. Run <code>cliamp</code> to start the player or <code>cliamp setup</code> to connect your music library.</p>
+    <a href="https://github.com/bjarneo/cliamp/releases/latest" class="link">Download a release <Icon name="external" size={16} /></a>
+    <Promo />
+  </div>
+  <div class="methods">
+    {commands.map(([name, command]) => (
+      <Copy text={command} label={`Copy ${name} command`}>
+        <span>{name}</span><code>{command}</code>
+      </Copy>
+    ))}
+    <a class="windows" href="https://github.com/bjarneo/cliamp/releases/latest">
+      <span>Windows</span><code>cliamp-windows-amd64.zip</code><Icon name="external" size={18} />
+    </a>
+    <details>
+      <summary>Setup and optional tools</summary>
+      <p>On macOS, Homebrew installs the codec libraries. For other install methods, run <code>brew install flac libvorbis libogg mpg123</code> first.</p>
+      <p>On Windows, extract the full ZIP file. To build from source, use CGO and MSYS2 MinGW64. See the <a href="https://github.com/bjarneo/cliamp#building-from-source">build instructions</a>.</p>
+      <p>For AAC, ALAC, Opus, WMA, MP4 and WebM, install <code>ffmpeg</code>. For YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili and NetEase, install <code>yt-dlp</code>. To use browser cookies from GNOME Keyring, install Python <code>secretstorage</code>.</p>
+      <p>Run <code>cliamp setup</code> to select a theme, folders, services and media servers. It also checks your tools and helps you pair Spotify Soloist. For HTTP and SOCKS5 settings, see the <a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#proxy">proxy guide</a>.</p>
+    </details>
+  </div>
+</section>
+<style>
+  .methods { border-top: 1px solid var(--line); }
+  .methods :global(.copy), .windows {
+    width: 100%; display: grid; grid-template-columns: 145px minmax(0, 1fr) 38px; align-items: center;
+    text-decoration: none; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line);
+    color: var(--fg); font-size: 15px; font-weight: 550;
+  }
+  .methods :global(.copy:hover), .windows:hover { background: var(--panel); }
+  .methods code { color: var(--accent); overflow-wrap: anywhere; }
+  .windows :global(svg) { margin: 10px; }
+  @media (min-width: 921px) and (max-width: 1120px), (max-width: 700px) {
+    .methods :global(.copy), .windows { grid-template-columns: minmax(0, 1fr) 38px; gap: 3px 10px; }
+    .methods :global(.symbol), .windows :global(svg) { grid-column: 2; grid-row: 1 / 3; }
+  }
+</style>

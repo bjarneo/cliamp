@@ -1,0 +1,46 @@
+<details name="feature">
+  <summary>10-band equalizer</summary>
+  <p>Choose from 16 presets such as Rock, Jazz, Classical, Bass Boost, Vocal and Podcast. Adjust individual bands to save your own curve. The Custom preset survives restarts.</p>
+</details>
+<details name="feature">
+  <summary>34 visualizers</summary>
+  <p>Press <kbd>v</kbd> to cycle through 34 built-in modes. Press <kbd>V</kbd> for full screen. The visualizers use live frequency data. Pause to keep a dim copy of the last frame. Bars shows a static baseline when playback stops.</p>
+  <p>ClassicPeak aligns its stereo meters and peak caps with the sound you hear. ClassicLED updates its LEDs at 30 Hz and averages adjacent bands for each bar.</p>
+  <p>YinYang draws koi that cross a narrow strip or circle a lotus that responds to bass in taller panels. Ethereal draws stars and clouds with Braille pixels. It uses your terminal palette or cliamp theme without an Omarchy dependency.</p>
+</details>
+<details name="feature">
+  <summary>Synced lyrics</summary>
+  <p>Press <kbd>y</kbd> for lyrics. Use <kbd>[</kbd> and <kbd>]</kbd> to adjust the timing. cliamp checks embedded lyrics and adjacent <code>.lrc</code> files first, then Spotify, LRCLIB and NetEase. Live radio updates on each ICY track change and lets you scroll manually.</p>
+</details>
+<details name="feature">
+  <summary>Playlists and queue</summary>
+  <p>Press <kbd>a</kbd> to queue a track and <kbd>A</kbd> to see what plays next. Use <kbd>Shift+↑</kbd> and <kbd>Shift+↓</kbd> to move tracks. Press <kbd>Ctrl+Z</kbd> to undo an edit. Press <kbd>Alt+R</kbd> to restore a source’s last list.</p>
+  <p>Single-artist albums share a heading. Mixed playlists separate artists and titles. Filters underline matches. <b>▸</b> marks the selection and <b>▶</b> marks the current track. <b>Q1</b> and <b>Q2</b> show what plays next.</p>
+  <p>The settings pane shows an EQ graph and up to three upcoming tracks. Track details show the format, bitrate and decoder rate when available.</p>
+  <p>Import or export M3U and PLS files, mark favorites across playlists or add a live <code>[[dir]]</code> folder. Folder scans skip names that start with <code>.</code> unless you specify the file directly. You can also set a <a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#welcome-track">welcome track</a> for the first start.</p>
+</details>
+<details name="feature">
+  <summary>Remote control</summary>
+  <p>Control cliamp from scripts, status bars and apps with newline-delimited JSON over a local Unix socket. Run <code>cliamp --daemon</code> for headless playback with the same plugins, scrobbling and history.</p>
+  <p>Media keys use MPRIS on Linux, Now Playing on macOS and global hotkeys on Windows, with or without the Windows key. MPRIS and Now Playing include album art when available.</p>
+</details>
+<details name="feature">
+  <summary>Themes</summary>
+  <p>Press <kbd>t</kbd> to choose from 22 built-in color schemes, including Catppuccin, Dracula, Gruvbox, Nord, Tokyo Night and Winamp. To add your own theme, save a TOML file in <code>~/.config/cliamp/themes</code>.</p>
+</details>
+<details name="feature">
+  <summary>Podcasts</summary>
+  <p>Browse Apple’s charts, 19 genres or any RSS feed. Episodes appear newest first and resume where you left off. Install <code>ffmpeg</code> to seek within an episode.</p>
+  <p>Press <kbd>f</kbd> to subscribe locally without an account. Press <kbd>F</kbd> to get the newest episode of one or all subscriptions without replacing the queue.</p>
+</details>
+<details name="feature">
+  <summary>Gapless playback and streams</summary>
+  <p>cliamp preloads the next track for gapless playback. Open URLs, HLS playlists, radio streams with live ICY metadata or <code>cliamp://</code> links from a browser or chat.</p>
+  <p>Select yt-dlp with <code>ytdlp_path</code> or <code>CLIAMP_YTDLP</code>. cliamp makes up to three attempts for a fatal HTTP 403. It writes warnings to <code>cliamp.log</code>. See the <a href="https://github.com/bjarneo/cliamp/blob/main/docs/yt-dlp.md">yt-dlp guide</a> for diagnostics.</p>
+</details>
+<details name="feature">
+  <summary>Spotify Soloist</summary>
+  <p>Run <code>cliamp setup spotify</code> to install and pair the official Soloist backend as an alternative to <code>go-librespot</code>. Use <code>cliamp spotify soloist</code> to manage builds.</p>
+  <p>By default, cliamp requests lossless FLAC and asks Soloist to disable automatic quality downgrades. Spotify delivers up to 24-bit 44.1 kHz audio when your Premium plan and the track support it. The player shows <b>Lossless</b> below the title only when Soloist confirms FLAC for that track.</p>
+  <p>On Linux, PipeWire capture keeps the visualizers and EQ active. On macOS and Windows, Soloist sends audio directly to the device and bypasses both features. Read the <a href="https://github.com/bjarneo/cliamp/blob/main/docs/spotify.md#spotify-soloist-backend">Soloist guide</a>.</p>
+</details>

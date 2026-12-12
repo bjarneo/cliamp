@@ -1,0 +1,28 @@
+export const stations = [
+  { slug: 'lofi', name: 'Lofi', genre: 'Lo-fi · Chillhop', art: 0, accent: '#bda6ff', peak: '#ffab80' },
+  { slug: 'meditative', name: 'Meditative', genre: 'Ambient', art: 7, accent: '#f7b9bd', peak: '#ffc784' },
+  { slug: 'synthwave', name: 'Synthwave', genre: 'Retrowave', art: 1, accent: '#f4a3e5', peak: '#ffad6c' },
+  { slug: 'edm', name: 'EDM', genre: 'Electronic', art: 2, accent: '#75dcff', peak: '#a791ff' },
+  { slug: 'omarchy', name: 'Omarchy', genre: 'Community', art: 3, accent: '#a3b5ff', peak: '#d8a0fa' },
+  { slug: 'chiptune', name: 'Chiptunes', genre: '8-bit', art: 4, accent: '#b1e777', peak: '#ffe486' },
+  { slug: 'amiga', name: 'Amiga', genre: 'MOD · Tracker', art: 5, accent: '#ffb97a', peak: '#f787a9' },
+  { slug: 'ncs', name: 'NCS', genre: 'NoCopyrightSounds', art: 6, accent: '#fd90a8', peak: '#ffc986' },
+  { slug: 'ncs-house', name: 'NCS House', genre: 'House', art: 8, accent: '#7fe4cc', peak: '#8eaeff' },
+  { slug: 'ncs-dubstep', name: 'NCS Dubstep', genre: 'Dubstep', art: 3, accent: '#ad9aff', peak: '#f99cff' },
+  {
+    slug: 'ncs-dnb',
+    name: 'NCS Drum & Bass',
+    genre: 'Drum and bass',
+    art: 2,
+    accent: '#a0e797',
+    peak: '#ffe48c',
+  },
+  { slug: 'ncs-trap', name: 'NCS Trap', genre: 'Trap', art: 1, accent: '#f7c674', peak: '#f9899b' },
+  { slug: 'ncs-phonk', name: 'NCS Phonk', genre: 'Phonk', art: 6, accent: '#ff8fbf', peak: '#b49bef' },
+  { slug: 'ncs-pop', name: 'NCS Pop', genre: 'Pop', art: 8, accent: '#82dbff', peak: '#ffa2c8' },
+  { slug: 'ncs-chill', name: 'NCS Chill', genre: 'Chill', art: 7, accent: '#c2e680', peak: '#62e9c8' },
+].map((station) => ({
+  ...station,
+  url: `https://radio.cliamp.stream/${station.slug}/stream`,
+  cover: `${(station.art % 3) * 50}% ${Math.floor(station.art / 3) * 50}%`,
+}));

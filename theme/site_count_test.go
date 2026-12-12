@@ -16,17 +16,18 @@ func TestSiteThemeCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("glob embedded themes: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join("..", "site", "index.html"))
+	path := filepath.Join("..", "site", "src", "components", "FeatureList.astro")
+	data, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read site/index.html: %v", err)
+		t.Fatal(err)
 	}
 	matches := regexp.MustCompile(`(\d+) built-in color schemes`).FindAllStringSubmatch(string(data), -1)
 	if len(matches) == 0 {
-		t.Fatal("site/index.html has no theme count")
+		t.Fatalf("%s has no theme count", path)
 	}
 	for _, m := range matches {
 		if got, _ := strconv.Atoi(m[1]); got != len(files) {
-			t.Errorf("site/index.html says %q, want %d", m[0], len(files))
+			t.Errorf("%s says %q, want %d", path, m[0], len(files))
 		}
 	}
 }

@@ -1,0 +1,61 @@
+---
+import cover from '../assets/cliamp-cover.webp';
+import Icon from './Icon.astro';
+---
+<a id="promo" data-promo href="/cliamp-after-dark.mp4" aria-label="Watch the cliamp demo, 0:30">
+  <img src={cover.src} alt="" width={cover.width} height={cover.height} loading="lazy" />
+  <span><Icon name="play" size={16} />0:30</span>
+</a>
+<dialog id="demo" aria-labelledby="demo-title">
+  <div>
+    <strong id="demo-title">cliamp After Dark</strong>
+    <button type="button" aria-label="Close video"><Icon name="close" /></button>
+  </div>
+  <video controls playsinline preload="none" width="1440" height="810" aria-label="cliamp demo: queue a track, adjust the equalizer and switch visualizers">
+    <source src="/cliamp-after-dark.mp4" type="video/mp4" />
+    <track kind="captions" label="English" srclang="en" src="/cliamp-after-dark.vtt" />
+    <a href="/cliamp-after-dark.mp4">Download the video</a>
+  </video>
+</dialog>
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>('#demo')!;
+  const video = dialog.querySelector('video')!;
+  for (const trigger of document.querySelectorAll<HTMLAnchorElement>('[data-promo]')) {
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      dialog.showModal();
+      // The native play control remains available if the browser blocks playback.
+      void video.play().catch(() => {});
+    });
+  }
+  dialog.querySelector('button')!.onclick = () => dialog.close();
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener('close', () => video.pause());
+</script>
+
+<style>
+  #promo {
+    display: block; position: relative; width: min(100%, 354px); margin-top: 24px;
+    border-radius: 12px; border: 1px solid var(--rim); overflow: hidden;
+  }
+  #promo:hover { border-color: var(--accent); }
+  img { display: block; width: 100%; height: auto; }
+  #promo span {
+    position: absolute; bottom: 12px; left: 12px; display: flex; align-items: center; gap: 6px;
+    background: #0a0b17ed; color: #f6f5ff; border-radius: 5px; padding: 6px 10px;
+    font: 600 13px var(--mono);
+  }
+  dialog {
+    width: min(1040px, 94vw, (94dvh - 52px) * 16 / 9); max-width: none; max-height: none;
+    padding: 0; border: 1px solid var(--rim); border-radius: 14px; color: var(--fg); background: var(--panel);
+  }
+  dialog::backdrop { background: #050510e8; }
+  dialog div { display: flex; align-items: center; justify-content: space-between; padding-inline: 18px 6px; min-height: 48px; }
+  button { display: grid; place-items: center; width: 40px; height: 40px; }
+  video { display: block; width: 100%; height: auto; background: black; }
+</style>

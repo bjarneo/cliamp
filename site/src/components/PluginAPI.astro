@@ -1,0 +1,24 @@
+<dl>
+<dt><code>track.change · playback.state · queue.end</code></dt>
+<dd>12 events to subscribe to: track changes, scrobbles, seeks, volume, EQ, shuffle and repeat, queue edits, end of queue, explicit stops, start and quit. Each plugin gets its events in the order they happen. Track-change events fire after playback starts successfully, including YouTube, SoundCloud, and gapless transitions. Buffering, failed, or superseded starts do not emit a track change. End-of-queue events report the last track that started playing; a manual stop, a stream still buffering, or a failed start does not emit one. Playback-state events fire once for each change, and once per second while a track plays. A hook reads the state that includes the change its event reports. Ask <code>cliamp.track.is_live()</code> before treating a track as one that ends.</dd>
+<dt><code>cliamp.queue.has_next()</code></dt>
+<dd>Reports whether another playable track exists, honoring the play-next queue, repeat, and shuffle.</dd>
+<dt><code>cliamp.queue.add(&#123; path, title, artist, … &#125;)</code></dt>
+<dd>Queue a track exactly as described, such as a Spotify track with its title and artist, without resolving its path.</dd>
+<dt><code>cliamp.queue.move(from, to) · cliamp.queue.remove(i)</code></dt>
+<dd>Edit the queue by the rules of the keys and IPC. While shuffle is on, a move changes nothing. A loaded saved playlist gets the same edit.</dd>
+<dt><code>p:bind("ctrl+n", fn) · p:command("name", fn)</code></dt>
+<dd>Register your own key bindings and shell-invokable commands.</dd>
+<dt><code>cliamp.http · cliamp.fs · cliamp.store · cliamp.timer</code></dt>
+<dd>Talk to any API, read, write, and resolve local file paths, persist state and schedule work — inside a sandbox with declared permissions.</dd>
+<dt><code>cliamp.layout · cliamp.image · cliamp.vis</code></dt>
+<dd>Add panes to any region, read an image file for terminal graphics and blend your own canvas frame with the built-in visualizer.</dd>
+<dt><code>cliamp.ui.select · cliamp.track.album_art_url()</code></dt>
+<dd>Open a picker modal with your own options and callbacks, and resolve the current cover as a ready-to-use URL.</dd>
+<dt><code>cliamp.player.stream_title()</code></dt>
+<dd>The raw stream title from live radio (e.g. "Artist - Song"), without a plugin override. Empty when no metadata arrives.</dd>
+<dt><code>cliamp.player.set_stream_title(title)</code></dt>
+<dd>Overrides the stream title on a live stream without inline ICY metadata. Pass <code>""</code> to clear it. Requires the <code>control</code> permission. Cleared on stop, on track change and when ICY metadata arrives.</dd>
+<dt><code>type = "visualizer" → p:render(bands, frame, rows, cols)</code></dt>
+<dd>Draw your own visualizer from the smoothed spectrum bands of the sound that plays now. Optional <code>p:init</code> and <code>p:destroy</code> run when the mode is selected and left. <a href="https://github.com/bjarneo/cliamp/blob/main/docs/plugins.md">Plugin API reference ↗</a></dd>
+</dl>

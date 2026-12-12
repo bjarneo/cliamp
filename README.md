@@ -15,9 +15,9 @@ https://github.com/user-attachments/assets/32e02c94-282e-49d6-976e-5b426dd7e259
   <p>
     <a href="https://n8n.io/">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="site/sponsors/n8n-logo-white-accent.svg">
-        <source media="(prefers-color-scheme: light)" srcset="site/sponsors/n8n-logo-black-accent.svg">
-        <img src="site/sponsors/n8n-logo-black-accent.svg" alt="n8n" width="220">
+        <source media="(prefers-color-scheme: dark)" srcset="site/public/sponsors/n8n-logo-white-accent.svg">
+        <source media="(prefers-color-scheme: light)" srcset="site/public/sponsors/n8n-logo-black-accent.svg">
+        <img src="site/public/sponsors/n8n-logo-black-accent.svg" alt="n8n" width="220">
       </picture>
     </a>
   </p>
