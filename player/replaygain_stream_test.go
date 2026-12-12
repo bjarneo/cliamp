@@ -147,6 +147,16 @@ func mp4File(audioFirst bool, tags ...[]byte) []byte {
 	return joinBytes(ftyp, moov, mdat)
 }
 
+// mp4MoovWithEarlyTags builds the head of an MP4 stream whose moov box has
+// the size moovSize and holds its tags before a large track box. The stream
+// ends before the track box does.
+func mp4MoovWithEarlyTags(moovSize uint32) []byte {
+	udta := mp4BoxOf("udta", mp4BoxOf("meta", make([]byte, 4), mp4Box("hdlr", 25), mp4BoxOf("ilst", mp4Freeform("replaygain_track_gain", "-3.00 dB"))))
+	mvhd := mp4Box("mvhd", 100)
+	trak := mp4Header("trak", moovSize-uint32(8+len(mvhd)+len(udta)))
+	return joinBytes(mp4Box("ftyp", 20), mp4Header("moov", moovSize), mvhd, udta, trak, make([]byte, 4096))
+}
+
 // The tags at the head of a downloading stream give its ReplayGain, even when
 // they end beyond the fixed head size.
 func TestStreamReplayGain(t *testing.T) {
@@ -198,13 +208,13 @@ func TestStreamReplayGain(t *testing.T) {
 			// The moov box of a very long track passes the limit. Its tags
 			// before the track box are still read from the head.
 			name: "MP4 tags before the track box of a moov box above the limit",
-			body: func() []byte {
-				udta := mp4BoxOf("udta", mp4BoxOf("meta", make([]byte, 4), mp4Box("hdlr", 25), mp4BoxOf("ilst", mp4Freeform("replaygain_track_gain", "-3.00 dB"))))
-				mvhd := mp4Box("mvhd", 100)
-				trak := mp4Header("trak", streamTagLimit+1)
-				moov := mp4Header("moov", uint32(8+len(mvhd)+len(udta))+streamTagLimit+1)
-				return joinBytes(mp4Box("ftyp", 20), moov, mvhd, udta, trak, make([]byte, 4096))
-			}(),
+			body: mp4MoovWithEarlyTags(streamTagLimit + 1),
+			want: replaygain.Values{TrackGain: -3, HasTrack: true},
+		},
+		{
+			// The moov box itself fits the limit, but it ends after it.
+			name: "MP4 tags before the track box of a moov box that ends after the limit",
+			body: mp4MoovWithEarlyTags(streamTagLimit),
 			want: replaygain.Values{TrackGain: -3, HasTrack: true},
 		},
 		{

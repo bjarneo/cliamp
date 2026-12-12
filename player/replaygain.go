@@ -164,7 +164,7 @@ func mp4MoovEnd(nb *navBuffer, cancel <-chan struct{}) int {
 			return 0
 		}
 		off += int(boxSize)
-		if string(h[4:8]) == "moov" {
+		if string(h[4:8]) == "moov" && off <= streamTagLimit {
 			return off
 		}
 	}
