@@ -384,6 +384,8 @@ cliamp playlist add "Name" file1 dir/ ...        # append, skipping duplicate pa
 cliamp playlist add "Name" --dir ~/Music         # add another directory source
 cliamp playlist dirs "Name"                      # list directory sources
 cliamp playlist rename "Old" "New"
+cliamp playlist copy "Music" "Live"
+cliamp playlist copy "Music" "Static" --snapshot
 cliamp playlist dedupe "Name"
 cliamp playlist sort "Name" --by artist+album
 cliamp playlist doctor                           # report missing local files in all playlists
@@ -399,6 +401,8 @@ cliamp playlist delete "Name"
 ```
 
 Use `track`, `title`, `artist`, `album`, `artist+album`, or `path` as sort keys.
+
+`cliamp playlist copy "Music" "Live"` copies the playlist file, including comments and directory sources. To save only the current tracks, run `cliamp playlist copy "Music" "Static" --snapshot`. You can move or remove each track in the snapshot. The command copies no audio files. Both commands require a new destination name. Use `--snapshot` for Favorites or Recently Played.
 
 The CLI saves absolute paths for local files and relative directory arguments. A directory reference such as `~/Music` can still follow your home directory.
 

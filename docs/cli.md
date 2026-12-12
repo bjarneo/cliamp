@@ -222,6 +222,8 @@ cliamp playlist add "Name" file1 ...          # append tracks to existing playli
 cliamp playlist add "Name" --dir ~/Music      # add another directory source
 cliamp playlist dirs "Name"                   # list directory sources
 cliamp playlist rename "Old" "New"            # rename a playlist
+cliamp playlist copy "Mix" "Live"             # keep directory sources
+cliamp playlist copy "Mix" "Static" --snapshot # save the current tracks as explicit entries
 cliamp playlist show "Name"                   # display tracks
 cliamp playlist show "Name" --json            # machine-readable output
 cliamp playlist remove "Name" --index 3       # remove track by index

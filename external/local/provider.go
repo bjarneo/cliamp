@@ -559,16 +559,63 @@ func (p *Provider) CreatePlaylist(_ context.Context, name string) (string, error
 // when the playlist already exists or a directory does not exist, leaving no
 // file behind.
 func (p *Provider) CreateDirPlaylist(name string, dirs []string) error {
+	var b strings.Builder
+	for i, dir := range dirs {
+		if err := validateDirSource(dir); err != nil {
+			return err
+		}
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		writeDir(&b, playlist.DirSource{Path: dir, Recursive: true})
+	}
+	return p.createDocument(name, []byte(b.String()))
+}
+
+// CopyPlaylist keeps the source document intact. A snapshot instead saves
+// the current tracks as explicit entries, including repeated paths.
+func (p *Provider) CopyPlaylist(source, name string, snapshot bool) error {
+	if writable(source) != nil {
+		if !snapshot {
+			return fmt.Errorf("use --snapshot to copy the virtual playlist %q", source)
+		}
+		tracks, err := p.Tracks(source)
+		if err != nil {
+			return fmt.Errorf("read playlist %q: %w", source, err)
+		}
+		return p.CreateTrackPlaylist(name, tracks)
+	}
+	data, err := p.PlaylistDocument(source)
+	if err != nil {
+		return err
+	}
+	if !snapshot {
+		return p.createDocument(name, data)
+	}
+	if err := validateDocument(data); err != nil {
+		return fmt.Errorf("snapshot %q: %w", source, err)
+	}
+	doc := parsePlaylistDoc(data)
+	for _, dir := range doc.dirs {
+		if err := validateDirSource(dir.Path); err != nil {
+			return err
+		}
+	}
+	return p.CreateTrackPlaylist(name, doc.expand(true))
+}
+
+// CreateTrackPlaylist saves an ordered list without directory references.
+func (p *Provider) CreateTrackPlaylist(name string, tracks []playlist.Track) error {
+	doc := playlistDoc{tracks: tracks, order: make([]uint8, len(tracks))} // itemTrack is zero.
+	return p.createDocument(name, doc.bytes())
+}
+
+func (p *Provider) createDocument(name string, data []byte) error {
 	if err := writable(name); err != nil {
 		return err
 	}
 	if err := validateNewName(name); err != nil {
 		return err
-	}
-	for _, dir := range dirs {
-		if err := validateDirSource(dir); err != nil {
-			return err
-		}
 	}
 	unlock, err := p.lock()
 	if err != nil {
@@ -582,21 +629,13 @@ func (p *Provider) CreateDirPlaylist(name string, dirs []string) error {
 	if err != nil {
 		return fmt.Errorf("resolving playlist path: %w", err)
 	}
-	if _, err := os.Stat(path); err == nil {
+	if _, err := os.Lstat(path); err == nil {
 		return fmt.Errorf("playlist %q already exists", name)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("stat playlist %q: %w", name, err)
 	}
 
-	var b strings.Builder
-	for i, dir := range dirs {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		writeDir(&b, playlist.DirSource{Path: dir, Recursive: true})
-	}
-
-	if err := fileutil.WriteFileAtomic(path, []byte(b.String()), 0o600); err != nil {
+	if err := fileutil.WriteFileAtomic(path, data, 0o600); err != nil {
 		return fmt.Errorf("creating playlist %q: %w", name, err)
 	}
 	return nil

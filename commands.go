@@ -799,6 +799,21 @@ func playlistCommand() *cli.Command {
 				},
 			},
 			{
+				Name:      "copy",
+				Usage:     "copy a local playlist to a new name",
+				ArgsUsage: "\"Source\" \"New\" [--snapshot]",
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "snapshot", Usage: "save the current tracks without live directory sources"},
+				},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.Args().Len() != 2 {
+						return fmt.Errorf("usage: cliamp playlist copy \"Source\" \"New\" [--snapshot]")
+					}
+					args := c.Args().Slice()
+					return cmd.PlaylistCopy(args[0], args[1], c.Bool("snapshot"))
+				},
+			},
+			{
 				Name:      "rename",
 				Usage:     "rename a playlist",
 				ArgsUsage: "\"Old\" \"New\"",

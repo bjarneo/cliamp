@@ -14,10 +14,9 @@
 </details>
 <details name="feature">
   <summary>Playlists and queue</summary>
-  <p>The playback header identifies the playlist that auto-save updates. Press <kbd>w</kbd> to save tracks and <kbd>/</kbd> to filter destinations by name.</p>
-  <p>Edit a saved playlist in the manager while playback continues on a temporary copy. Undo checks for later edits before it restores a playlist. cliamp scans folders in the background when you open a playlist. Directory tracks keep their scan order.</p>
-  <p>The playlist CLI saves absolute file paths so you can start cliamp from any directory. Run <code>cliamp playlist doctor</code> to find missing files, unavailable folders and invalid playlist fields. cliamp refuses to rewrite incomplete playlists.</p>
   <p>Press <kbd>a</kbd> to queue a track and <kbd>A</kbd> to see what plays next. Use <kbd>Shift+↑</kbd> and <kbd>Shift+↓</kbd> to move tracks. Press <kbd>Ctrl+Z</kbd> to undo an edit. Press <kbd>Alt+R</kbd> to restore a source’s last list.</p>
+  <p>Press <kbd>w</kbd> to save tracks and <kbd>/</kbd> to filter destinations. The playback header shows the auto-save target. Edit that playlist in the manager to continue playback on a temporary copy. Undo checks for later edits.</p>
+  <p>cliamp scans live folders in the background. To make an editable copy, run <code>cliamp playlist copy Music Mix --snapshot</code>. Omit <code>--snapshot</code> to keep live folders. Run <code>cliamp playlist doctor</code> to find missing files, unavailable folders and invalid fields.</p>
   <p>Single-artist albums share a heading. Mixed playlists separate artists and titles. Filters underline matches. <b>▸</b> marks the selection and <b>▶</b> marks the current track. <b>Q1</b> and <b>Q2</b> show what plays next.</p>
   <p>The settings pane shows an EQ graph and up to three upcoming tracks. Track details show the format, bitrate and decoder rate when available.</p>
   <p>Import or export M3U and PLS files, mark favorites across playlists or add a live <code>[[dir]]</code> folder. Folder scans skip names that start with <code>.</code> unless you specify the file directly. You can also set a <a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#welcome-track">welcome track</a> for the first start.</p>

@@ -1,6 +1,7 @@
 package playlist
 
 import (
+	"cmp"
 	"net/url"
 	pathpkg "path"
 	"strings"
@@ -61,6 +62,24 @@ func TotalDurationSecs(tracks []Track) int {
 		}
 	}
 	return total
+}
+
+// CompareTracks defines the saved playlist sort order for the CLI and the manager.
+func CompareTracks(a, b Track, key string) int {
+	compare := func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) }
+	number := cmp.Compare(a.TrackNumber, b.TrackNumber)
+	switch key {
+	case "track":
+		return cmp.Or(number, compare(a.Title, b.Title), compare(a.Path, b.Path))
+	case "artist", "artist+album":
+		return cmp.Or(compare(a.Artist, b.Artist), compare(a.Album, b.Album), number, compare(a.Title, b.Title), compare(a.Path, b.Path))
+	case "album":
+		return cmp.Or(compare(a.Album, b.Album), number, compare(a.Title, b.Title), compare(a.Path, b.Path))
+	case "path":
+		return compare(a.Path, b.Path)
+	default:
+		return cmp.Or(compare(a.Title, b.Title), compare(a.Artist, b.Artist), compare(a.Path, b.Path))
+	}
 }
 
 // TrackFromPath creates a Track by parsing the filename or URL.

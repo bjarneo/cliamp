@@ -308,6 +308,42 @@ func TestPlaylistRename(t *testing.T) {
 	}
 }
 
+func TestPlaylistCopyKeepsSourcesOrFreezesTracks(t *testing.T) {
+	home := setupTestEnv(t)
+	dir := filepath.Join(home, "music")
+	writeAudioFile(t, filepath.Join(dir, "a.mp3"))
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CreateDirPlaylist("Source", []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := PlaylistCopy("Source", "Live", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := PlaylistCopy("Source", "Static", true); err != nil {
+		t.Fatal(err)
+	}
+	writeAudioFile(t, filepath.Join(dir, "b.mp3"))
+	if err := PlaylistCopy("Source", "Static", false); err == nil {
+		t.Fatal("copy overwrote an existing destination")
+	}
+	for _, name := range []string{"Source", "Live", "Static"} {
+		tracks, err := p.Tracks(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "Static" {
+			if len(tracks) != 1 || tracks[0].DirSourced {
+				t.Fatalf("snapshot: %+v", tracks)
+			}
+		} else if len(tracks) != 2 || !tracks[0].DirSourced {
+			t.Fatalf("%s: %+v", name, tracks)
+		}
+	}
+}
+
 func TestPlaylistDedupeAndSort(t *testing.T) {
 	home := setupTestEnv(t)
 	a := filepath.Join(home, "a.mp3")

@@ -379,6 +379,19 @@ func PlaylistRename(oldName, newName string) error {
 	return nil
 }
 
+// PlaylistCopy duplicates a playlist or saves the current rows as a snapshot.
+func PlaylistCopy(source, name string, snapshot bool) error {
+	p, err := newProvider()
+	if err != nil {
+		return err
+	}
+	if err := p.CopyPlaylist(source, name, snapshot); err != nil {
+		return fmt.Errorf("copy playlist: %w", err)
+	}
+	fmt.Printf("Copied %q to %q.\n", source, name)
+	return nil
+}
+
 // PlaylistDedupe removes duplicate tracks by exact path, keeping first wins.
 func PlaylistDedupe(name string) error {
 	prov, err := newProvider()
@@ -601,7 +614,7 @@ func PlaylistImport(path, name string) error {
 	if err != nil {
 		return fmt.Errorf("importing %q: %w", path, err)
 	}
-	if err := prov.SavePlaylist(name, tracks); err != nil {
+	if err := prov.CreateTrackPlaylist(name, tracks); err != nil {
 		return fmt.Errorf("saving playlist %q: %w", name, err)
 	}
 	fmt.Printf("Imported %d tracks into %q.\n", len(tracks), name)
@@ -951,37 +964,9 @@ func sortTracks(tracks []playlist.Track, by string) error {
 		return fmt.Errorf("unsupported sort key %q (use track, title, artist, album, artist+album, or path)", by)
 	}
 	sort.SliceStable(tracks, func(i, j int) bool {
-		return compareTracks(tracks[i], tracks[j], key) < 0
+		return playlist.CompareTracks(tracks[i], tracks[j], key) < 0
 	})
 	return nil
-}
-
-func compareTracks(a, b playlist.Track, key string) int {
-	cmpString := func(x, y string) int {
-		return strings.Compare(strings.ToLower(x), strings.ToLower(y))
-	}
-	firstNonZero := func(values ...int) int {
-		for _, v := range values {
-			if v != 0 {
-				return v
-			}
-		}
-		return 0
-	}
-	switch key {
-	case "track":
-		return firstNonZero(a.TrackNumber-b.TrackNumber, cmpString(a.Title, b.Title), cmpString(a.Path, b.Path))
-	case "artist":
-		return firstNonZero(cmpString(a.Artist, b.Artist), cmpString(a.Album, b.Album), a.TrackNumber-b.TrackNumber, cmpString(a.Title, b.Title), cmpString(a.Path, b.Path))
-	case "album":
-		return firstNonZero(cmpString(a.Album, b.Album), a.TrackNumber-b.TrackNumber, cmpString(a.Title, b.Title), cmpString(a.Path, b.Path))
-	case "artist+album":
-		return firstNonZero(cmpString(a.Artist, b.Artist), cmpString(a.Album, b.Album), a.TrackNumber-b.TrackNumber, cmpString(a.Title, b.Title), cmpString(a.Path, b.Path))
-	case "path":
-		return cmpString(a.Path, b.Path)
-	default:
-		return firstNonZero(cmpString(a.Title, b.Title), cmpString(a.Artist, b.Artist), cmpString(a.Path, b.Path))
-	}
 }
 
 func missingLocalFile(t playlist.Track) bool {

@@ -901,7 +901,7 @@ func (m *Model) plMgrSortTracks() {
 	undo := m.plMgrTrackUndo()
 	mode := plMgrSortModes[m.plManager.sortMode%len(plMgrSortModes)]
 	sort.SliceStable(order, func(i, j int) bool {
-		return compareUITracks(m.plManager.tracks[order[i]], m.plManager.tracks[order[j]], mode) < 0
+		return playlist.CompareTracks(m.plManager.tracks[order[i]], m.plManager.tracks[order[j]], mode) < 0
 	})
 	original := pathRowsOf(undo.tracks)
 	rows := make([]pathRow, len(original))
@@ -924,34 +924,6 @@ func (m *Model) plMgrSortTracks() {
 		m.plMgrRecomputeFilter()
 	} else {
 		m.plMgrRestoreTracks(undo.tracks, undo.missingLocal)
-	}
-}
-
-func compareUITracks(a, b playlist.Track, mode string) int {
-	cmpString := func(x, y string) int {
-		return strings.Compare(strings.ToLower(x), strings.ToLower(y))
-	}
-	first := func(values ...int) int {
-		for _, v := range values {
-			if v != 0 {
-				return v
-			}
-		}
-		return 0
-	}
-	switch mode {
-	case "track":
-		return first(a.TrackNumber-b.TrackNumber, cmpString(a.Title, b.Title), cmpString(a.Path, b.Path))
-	case "artist":
-		return first(cmpString(a.Artist, b.Artist), cmpString(a.Album, b.Album), a.TrackNumber-b.TrackNumber, cmpString(a.Title, b.Title), cmpString(a.Path, b.Path))
-	case "album":
-		return first(cmpString(a.Album, b.Album), a.TrackNumber-b.TrackNumber, cmpString(a.Title, b.Title), cmpString(a.Path, b.Path))
-	case "artist+album":
-		return first(cmpString(a.Artist, b.Artist), cmpString(a.Album, b.Album), a.TrackNumber-b.TrackNumber, cmpString(a.Title, b.Title), cmpString(a.Path, b.Path))
-	case "path":
-		return cmpString(a.Path, b.Path)
-	default:
-		return first(cmpString(a.Title, b.Title), cmpString(a.Artist, b.Artist), cmpString(a.Path, b.Path))
 	}
 }
 
