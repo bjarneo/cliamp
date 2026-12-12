@@ -105,6 +105,15 @@ For the Rust visualizer, run `cliamp plugins build plugins/spectrum` from the re
 
 ## Music visualizers
 
+For a terminal version of Music's [Skull](https://github.com/cliamp/cliamp-plugin-skull), install the standalone cliamp plugin:
+
+```sh
+cliamp plugins install cliamp/cliamp-plugin-skull
+cliamp --visualizer Skull
+```
+
+Press `V` for full screen. Press `f` to hide the controls. Run `cliamp setup skull` to choose a color or turn off the code rain.
+
 Use an existing import-free Music visualizer for ABI 1 directly:
 
 ```sh
