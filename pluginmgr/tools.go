@@ -49,6 +49,8 @@ func Update(id string, all, yes bool) error {
 	return install(string(b), id, yes)
 }
 
+func stem(path string) string { return strings.TrimSuffix(filepath.Base(path), ".wasm") }
+
 func Manage(command, id string) error {
 	path := id
 	if command != "check" {
@@ -88,7 +90,7 @@ func Manage(command, id string) error {
 	if command == "disable" || command == "enable" {
 		return config.SaveSection("plugins."+id, []config.KeyValue{{Key: "enabled", Value: strconv.FormatBool(command == "enable")}}, nil)
 	}
-	m, err := wasm.Inspect(data)
+	m, err := wasm.Inspect(data, stem(path))
 	if err != nil {
 		return err
 	}

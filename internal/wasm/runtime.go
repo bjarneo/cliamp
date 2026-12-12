@@ -25,10 +25,11 @@ type Instance struct {
 	module   api.Module
 	host     Host
 	reply    []byte
+	music    musicState
 }
 
-func Inspect(data []byte) (Manifest, error) {
-	i, err := compile(data, wazero.NewRuntimeConfigInterpreter())
+func Inspect(data []byte, id string) (Manifest, error) {
+	i, err := compile(data, wazero.NewRuntimeConfigInterpreter(), id)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -37,15 +38,15 @@ func Inspect(data []byte) (Manifest, error) {
 }
 
 // Compile only links host definitions. Start runs after approval and registration checks.
-func Compile(data []byte, cache wazero.CompilationCache) (*Instance, error) {
+func Compile(data []byte, cache wazero.CompilationCache, id string) (*Instance, error) {
 	config := wazero.NewRuntimeConfig()
 	if cache != nil {
 		config = config.WithCompilationCache(cache)
 	}
-	return compile(data, config)
+	return compile(data, config, id)
 }
 
-func compile(data []byte, config wazero.RuntimeConfig) (*Instance, error) {
+func compile(data []byte, config wazero.RuntimeConfig, id string) (*Instance, error) {
 	if len(data) > MaxFile {
 		return nil, errors.New("plugin exceeds 8 MiB")
 	}
@@ -63,9 +64,13 @@ func compile(data []byte, config wazero.RuntimeConfig) (*Instance, error) {
 		return nil, fmt.Errorf("compile wasm: %w", err)
 	}
 	i.compiled = c
-	i.Manifest, err = readManifest(c)
+	i.Manifest, err = readManifest(c, id)
 	if err != nil {
 		return nil, err
+	}
+	if i.Music {
+		ok = true
+		return i, nil
 	}
 	if _, err = wasi_snapshot_preview1.Instantiate(ctx, r); err != nil {
 		return nil, err
@@ -94,11 +99,18 @@ func (i *Instance) Start(ctx context.Context, host Host) error {
 	defer cancel()
 	// WASI has no preopened directories, environment, arguments or terminal.
 	cfg := wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize").WithRandSource(rand.Reader).WithSysNanotime().WithSysWalltime()
+	i.host = nil
+	if i.Music {
+		cfg = cfg.WithStartFunctions()
+	}
 	mod, err := i.runtime.InstantiateModule(ctx, i.compiled, cfg)
 	if err != nil {
 		return fmt.Errorf("initialize plugin: %w", err)
 	}
 	i.module = mod
+	if i.Music {
+		return i.startMusic(ctx)
+	}
 	i.host = host
 	return nil
 }
@@ -161,6 +173,9 @@ func (i *Instance) read(_ context.Context, mod api.Module, ptr, size uint32) uin
 }
 
 func (i *Instance) Invoke(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if i.Music {
+		return json.RawMessage("null"), nil
+	}
 	data, err := json.Marshal(map[string]any{"method": method, "params": params})
 	if err != nil {
 		return nil, err
@@ -183,6 +198,9 @@ func (i *Instance) Invoke(ctx context.Context, method string, params any) (json.
 }
 
 func (i *Instance) Render(ctx context.Context, data []byte) ([]byte, error) {
+	if i.Music {
+		return i.RenderMusic(ctx, data, MusicInput{})
+	}
 	return i.exchange(ctx, "cliamp_render", data)
 }
 

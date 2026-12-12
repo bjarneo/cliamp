@@ -15,7 +15,7 @@ func TestReactor(t *testing.T) {
 	if _, err := wasm.Pack(data, []byte(`{"id":"second","abi":1}`)); err == nil {
 		t.Fatal("accepted duplicate manifest")
 	}
-	i, err := wasm.Compile(data, nil)
+	i, err := wasm.Compile(data, nil, "guest")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -139,7 +139,7 @@ func approved(f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) 
 	if err = plugintrust.VerifyBytes(trust, f.Name, data); err != nil {
 		return nil, fmt.Errorf("%w. Run `cliamp plugins trust %s`", err, f.Name)
 	}
-	i, err := wasm.Compile(data, cache)
+	i, err := wasm.Compile(data, cache, f.Name)
 	if err != nil {
 		return nil, err
 	}

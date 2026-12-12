@@ -44,7 +44,7 @@ func Setup(ctx context.Context, id string) error {
 	if err = plugintrust.VerifyBytes(trust, id, data); err != nil {
 		return err
 	}
-	m, err := wasm.Inspect(data)
+	m, err := wasm.Inspect(data, id)
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func Test(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	i, err := wasm.Compile(data, nil)
+	i, err := wasm.Compile(data, nil, stem(path))
 	if err != nil {
 		return err
 	}

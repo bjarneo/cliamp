@@ -43,6 +43,7 @@ type Manifest struct {
 	Provider    *Provider         `json:"provider,omitempty"`
 	Fields      []Field           `json:"fields,omitempty"`
 	Extensions  []string          `json:"extensions,omitempty"`
+	Music       bool              `json:"-"`
 }
 
 type Provider struct {
@@ -143,11 +144,11 @@ func Pack(module, manifest []byte) ([]byte, error) {
 	content = append(content, manifest...)
 	out := append(bytes.Clone(module), 0)
 	out = append(binary.AppendUvarint(out, uint64(len(content))), content...)
-	_, err := Inspect(out)
+	_, err := Inspect(out, "")
 	return out, err
 }
 
-func readManifest(compiled wazero.CompiledModule) (Manifest, error) {
+func readManifest(compiled wazero.CompiledModule, id string) (Manifest, error) {
 	var m Manifest
 	found := false
 	for _, s := range compiled.CustomSections() {
@@ -168,6 +169,9 @@ func readManifest(compiled wazero.CompiledModule) (Manifest, error) {
 		}
 	}
 	if !found {
+		if compiled.ExportedFunctions()["music_vis_abi"] != nil {
+			return musicManifest(compiled, id)
+		}
 		return m, errors.New("missing cliamp custom section")
 	}
 	if err := m.validate(); err != nil {

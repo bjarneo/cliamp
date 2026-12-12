@@ -78,6 +78,19 @@ Request permissions explicitly for files, HTTP and notifications.
 See the ports of [auto-eq](../plugins/auto-eq), [now-playing](../plugins/now-playing), [status-messages](../plugins/status-messages) and [webhook](../plugins/webhook).
 For the Rust visualizer, run `cliamp plugins build plugins/spectrum` from the repository root.
 
+## Music visualizers
+
+Use an existing import-free Music visualizer for ABI 1 directly:
+
+```sh
+cliamp plugins test ../Music/plugins/aurora/aurora.wasm
+cliamp plugins install ../Music/plugins/aurora/aurora.wasm
+cliamp --visualizer aurora
+```
+
+The file stem supplies the name and ID. The adapter translates 64 bands, peaks, beat, track information and timing into the Music input block.
+The terminal draws the field with ANSI palette colors. cliamp owns the layout. The adapter does not supply cover tones or place Music screen elements.
+
 ## Manifest and configuration
 
 `cliamp plugins build` compiles the project and attaches `plugin.json` as a custom section named `cliamp`.

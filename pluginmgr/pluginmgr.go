@@ -201,7 +201,7 @@ func install(source, updateID string, yes bool) error {
 		return fmt.Errorf("could not download plugin from any of: %s", strings.Join(urls, ", "))
 	}
 
-	md, err := wasm.Inspect(body)
+	md, err := wasm.Inspect(body, name)
 	if err != nil {
 		return fmt.Errorf("inspect plugin metadata: %w", err)
 	}
@@ -281,7 +281,7 @@ func Trust(name string, assumeYes bool) error {
 	if err != nil {
 		return err
 	}
-	md, err := wasm.Inspect(data)
+	md, err := wasm.Inspect(data, name)
 	if err != nil {
 		return fmt.Errorf("inspect plugin metadata: %w", err)
 	}
@@ -415,7 +415,7 @@ func extractMetadata(path string) pluginInfo {
 	if err != nil {
 		return pluginInfo{Type: "invalid", err: err}
 	}
-	md, err := wasm.Inspect(data)
+	md, err := wasm.Inspect(data, stem(path))
 	typ := "hook"
 	if err != nil {
 		typ = "invalid"

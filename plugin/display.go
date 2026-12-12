@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/bjarneo/cliamp/internal/kittyimg"
+	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/ui"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -218,7 +219,29 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 			for _, v := range levels {
 				data = le.AppendUint32(data, math.Float32bits(float32(v)))
 			}
-			out, err := p.instance.Render(ctx, data)
+			var out []byte
+			var err error
+			if p.Music {
+				var in wasm.MusicInput
+				if sample := m.audio.Load(); sample != nil {
+					in.Beat = sample.Beat
+					in.Peaks = sample.Peaks
+					in.Loudness = sample.Loudness
+				}
+				if sp := m.state.Load(); sp != nil {
+					t := get(sp.CurrentTrack)
+					in.Title, in.Artist, in.Album, in.Live = t.Title, t.Artist, t.Album, t.Live
+					in.Playing = get(sp.PlayerState) == "playing"
+					in.Position = get(sp.Position)
+					in.Duration = get(sp.Duration)
+					in.Volume = min(1, math.Pow(10, get(sp.Volume)/20))
+					in.Index = get(sp.CurrentIndex)
+					in.Count = get(sp.PlaylistCount)
+				}
+				out, err = p.instance.RenderMusic(ctx, data, in)
+			} else {
+				out, err = p.instance.Render(ctx, data)
+			}
 			if err == nil {
 				var text string
 				text, err = decodeFrame(out, rows, cols)

@@ -42,7 +42,7 @@ func InstalledProvider(id string) bool {
 	if err != nil || plugintrust.VerifyBytes(manifest, id, data) != nil {
 		return false
 	}
-	m, err := wasm.Inspect(data)
+	m, err := wasm.Inspect(data, id)
 	return err == nil && m.ID == id && m.Provider != nil && slices.Equal(m.Permissions, manifest.Permissions[id])
 }
 
