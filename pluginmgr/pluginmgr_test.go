@@ -645,7 +645,7 @@ func TestListReturnsNonNotExistScanErrors(t *testing.T) {
 	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Make the plugins path a regular file so ReadDir returns ENOTDIR (not ErrNotExist).
+	// A regular file must produce an error even if ReadDir returns no entries.
 	if err := os.WriteFile(filepath.Join(cfgDir, "plugins"), []byte("not-a-dir"), 0o600); err != nil {
 		t.Fatal(err)
 	}
