@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"io"
 	"path/filepath"
 	"testing"
@@ -11,7 +12,42 @@ import (
 	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
+
+func TestProviderCodeSignIn(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{ID: "account", Permissions: []string{"provider"}, Provider: &wasm.Provider{Features: []string{"auth"}, CodePrompt: "Type your code"}})
+	m, err := New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	p := m.Providers()[0].Provider
+	if _, err := p.Playlists(); !errors.Is(err, playlist.ErrNeedsAuth) {
+		t.Fatalf("before sign-in: %v", err)
+	}
+	if _, ok := provider.As[playlist.Authenticator](p); ok {
+		t.Fatal("the code provider also advertises browser sign-in")
+	}
+	if _, ok := provider.As[provider.Searcher](p); ok {
+		t.Fatal("the provider advertises undeclared search")
+	}
+	auth, ok := provider.As[provider.CodeAuthenticator](p)
+	if !ok || auth.Prompt() != "Type your code" {
+		t.Fatal("missing prompt")
+	}
+	if err := auth.Authenticate("wrong"); err == nil {
+		t.Fatal("wrong code accepted")
+	}
+	if err := auth.Authenticate("example"); err != nil {
+		t.Fatal(err)
+	}
+	if lists, err := p.Playlists(); err != nil || len(lists) != 1 || lists[0].ID != "demo" {
+		t.Fatalf("after sign-in: %+v %v", lists, err)
+	}
+}
 
 func TestStandaloneExtensions(t *testing.T) {
 	dir := t.TempDir()

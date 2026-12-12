@@ -47,8 +47,9 @@ type Manifest struct {
 }
 
 type Provider struct {
-	Features []string `json:"features,omitempty"`
-	Schemes  []string `json:"schemes,omitempty"`
+	Features   []string `json:"features,omitempty"`
+	Schemes    []string `json:"schemes,omitempty"`
+	CodePrompt string   `json:"code_prompt,omitempty"`
 }
 
 type Field struct {
@@ -57,7 +58,7 @@ type Field struct {
 	Secret bool   `json:"secret,omitempty"`
 }
 
-const permissions = "control keymap ui layout image http websocket fs exec notify credentials library provider"
+const permissions = "control keymap ui layout image http websocket fs exec notify credentials library provider browser"
 const features = "search resolve artists albums genres related artwork lyrics favorite rating report progress position resume write create delete rename save refresh auth page"
 const events = "app.start app.quit playback.state playback.stop track.change track.scrobble queue.change queue.end player.seek player.volume player.mode player.eq"
 
@@ -125,6 +126,9 @@ func (m *Manifest) validate() error {
 		return err
 	}
 	if p := m.Provider; p != nil {
+		if p.CodePrompt != "" && (!slices.Contains(p.Features, "auth") || strings.IndexFunc(p.CodePrompt, unicode.IsControl) >= 0) {
+			return errors.New("code_prompt needs auth and a single line of text")
+		}
 		if !slices.Contains(m.Permissions, "provider") {
 			return errors.New("a provider needs the provider permission")
 		}

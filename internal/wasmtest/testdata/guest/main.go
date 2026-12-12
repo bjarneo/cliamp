@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -14,8 +15,25 @@ func init() {
 	cliamp.Render = func(f cliamp.Frame) []byte { return fmt.Appendf(nil, "%dx%d:%.1f", f.Cols, f.Rows, f.Bands[0]) }
 }
 
+var signedIn bool
+
 func handle(method string, params json.RawMessage) (any, error) {
 	switch method {
+	case "provider.playlists":
+		if !signedIn {
+			return nil, errors.New("auth_required")
+		}
+		return []map[string]string{{"id": "demo", "name": "Demo"}}, nil
+	case "provider.authenticate":
+		var in struct{ Code string }
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, err
+		}
+		if in.Code != "example" {
+			return nil, errors.New("wrong code")
+		}
+		signedIn = true
+		return true, nil
 	case "command.run", "spin":
 		for {
 		}

@@ -72,7 +72,7 @@ func List() error {
 	}
 	for i := range plugins {
 		switch err := plugintrust.Verify(manifest, plugins[i].id, plugins[i].path); {
-		case err == nil:
+		case err == nil && plugins[i].err == nil && plugins[i].ID == plugins[i].id && slices.Equal(manifest.Permissions[plugins[i].id], plugins[i].Permissions):
 			plugins[i].trust = "trusted"
 		case err == plugintrust.ErrHashMismatch:
 			plugins[i].trust = "changed"
@@ -84,13 +84,19 @@ func List() error {
 	// The metadata comes from plugin code that may be untrusted. Drop its
 	// control characters, so it cannot move the cursor or hide text.
 	for i := range plugins {
+		if plugins[i].Name != plugins[i].id {
+			plugins[i].Name = plugins[i].id + " / " + plugins[i].Name
+		}
+		if plugins[i].err != nil {
+			plugins[i].Description = plugins[i].err.Error()
+		}
 		plugins[i].Name = printable(plugins[i].Name)
 		plugins[i].Version = printable(plugins[i].Version)
 		plugins[i].Description = printable(plugins[i].Description)
 	}
 
 	// Calculate column widths.
-	nameW, typeW, verW := 4, 4, 7 // "NAME", "TYPE", "VERSION"
+	nameW, typeW, verW := 9, 4, 7
 	for _, p := range plugins {
 		if len(p.Name) > nameW {
 			nameW = len(p.Name)
@@ -103,7 +109,7 @@ func List() error {
 		}
 	}
 
-	fmt.Fprintf(output, "%-*s  %-*s  %-*s  %-9s  %s\n", nameW, "NAME", typeW, "TYPE", verW, "VERSION", "TRUST", "DESCRIPTION")
+	fmt.Fprintf(output, "%-*s  %-*s  %-*s  %-9s  %s\n", nameW, "ID / NAME", typeW, "TYPE", verW, "VERSION", "TRUST", "DESCRIPTION")
 	for _, p := range plugins {
 		fmt.Fprintf(output, "%-*s  %-*s  %-*s  %-9s  %s\n", nameW, p.Name, typeW, p.Type, verW, p.Version, p.trust, p.Description)
 	}

@@ -169,6 +169,7 @@ The host queues player controls in order. Read the next event for the new state.
 | `ipc.<operation>` | V2 playback, device, mode and queue operations, such as `ipc.shuffle` | `control` |
 | `library.<operation>` | V2 `provider.*`, `playlist.*`, `lyrics`, `history`, `history.clear`, `load` | `library` |
 | `config`, `time` | Plugin config or Unix milliseconds | None |
+| `browser.open` | `url` for HTTP or HTTPS sign-in in interactive mode | `browser` |
 | `log`, `ui.message` | `level` and `message` for logs, `text` and optional `seconds` for status | None |
 | `publish` | `topic`, `payload`, optional `retain`. The broker adds `plugin.<id>.` | None |
 | `keymap.bind`, `keymap.unbind` | `key`, optional `description` | `keymap` |
@@ -261,6 +262,10 @@ Each optional feature enables the following methods with the `provider.` prefix:
 | `rename`, `save` | `rename` with `id,name`, `save` with `id,tracks` |
 
 Track arguments from the provider bridge use the exported fields of `playlist.Track`. The original track ID is `ProviderMeta["plugin.track"]`.
+
+For device authorization, return `auth_required` from `provider.playlists`. The TUI offers sign-in. Use `browser.open` in `provider.authenticate` to open the verification page.
+For a typed code, add `code_prompt` to the `provider` object. cliamp collects the code before it calls `provider.authenticate` with `{"code":"..."}`.
+Authentication has a five-minute deadline. Keep tokens in `credentials` and handle refresh and logout in the guest.
 
 ## ABI and limits
 

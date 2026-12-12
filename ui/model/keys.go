@@ -258,7 +258,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 // openAuthCodeInput shows the code input. Enter there runs the handshake.
 func (m *Model) openAuthCodeInput() tea.Cmd {
 	m.authCode = authCodeState{active: true, name: m.provider.Name()}
-	if ca, ok := m.provider.(provider.CodeAuthenticator); ok {
+	if ca, ok := provider.As[provider.CodeAuthenticator](m.provider); ok {
 		m.authCode.hint = ca.Prompt()
 	}
 	return nil
@@ -271,7 +271,7 @@ func (m *Model) handleAuthCodeKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.authCode.active = false
 	case tea.KeyEnter:
 		code := strings.TrimSpace(m.authCode.input)
-		ca, ok := m.provider.(provider.CodeAuthenticator)
+		ca, ok := provider.As[provider.CodeAuthenticator](m.provider)
 		if !ok {
 			m.authCode.active = false
 			return nil
@@ -384,7 +384,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.maybeLoadCatalogBatch()
 	case "enter":
 		if m.provPane.signIn {
-			if _, ok := m.provider.(provider.CodeAuthenticator); ok {
+			if _, ok := provider.As[provider.CodeAuthenticator](m.provider); ok {
 				// A typed code needs the input first; the handshake waits
 				// for it on the live connection.
 				return m.openAuthCodeInput()

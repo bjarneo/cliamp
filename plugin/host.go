@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/browser"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -71,6 +72,7 @@ func (p *guest) host(ctx context.Context, method string, params json.RawMessage)
 		return nil, errUnavailable
 	}
 	var a struct {
+		URL                                               string
 		Key, Message, Level, Data, Topic, ID, Description string
 		Payload                                           json.RawMessage
 		Retain                                            bool
@@ -80,6 +82,14 @@ func (p *guest) host(ctx context.Context, method string, params json.RawMessage)
 		return nil, err
 	}
 	switch method {
+	case "browser.open":
+		if err := p.require("browser"); err != nil {
+			return nil, err
+		}
+		if ui := m.ui.Load(); ui == nil || ui.ShowSelect == nil {
+			return nil, errUnavailable
+		}
+		return true, browser.Open(a.URL)
 	case "config":
 		return p.config, nil
 	case "log":

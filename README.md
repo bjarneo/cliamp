@@ -125,6 +125,19 @@ Browse Apple's top 100 shows and 19 categories, search with `/` then `Enter`,
 and subscribe with `f`. No account or API key is needed.
 See the [Podcasts guide](docs/podcasts.md).
 
+## WebAssembly plugins
+
+Install a music provider, visualizer or integration from a `.wasm` file:
+
+```sh
+cliamp plugins check ./example.wasm
+cliamp plugins install ./example.wasm
+cliamp plugins list
+```
+
+Restart cliamp to load a new plugin. The [plugin guide](docs/plugins.md) covers Go and Rust projects, Music visualizers and migration from Lua.
+The [Subsonic example](plugins/navidrome) adds a Navidrome server as a provider without a new cliamp build.
+
 ## Remote Control
 
 Control a running cliamp from a script, a status bar, or a key binding:

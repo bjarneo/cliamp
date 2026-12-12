@@ -12,6 +12,31 @@ import (
 	"github.com/bjarneo/cliamp/plugin"
 )
 
+func TestFreshSDKProject(t *testing.T) {
+	for _, lang := range []string{"go", "rust"} {
+		t.Run(lang, func(t *testing.T) {
+			if lang == "rust" && os.Getenv("CLIAMP_TEST_RUST") == "" {
+				t.Skip("set CLIAMP_TEST_RUST after installing wasm32-unknown-unknown")
+			}
+			t.Chdir(t.TempDir())
+			out := silenceOutput(t)
+			if err := Scaffold("hello", lang); err != nil {
+				t.Fatal(err)
+			}
+			path, err := Build(t.Context(), "hello")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Test(t.Context(), path); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), `command.ping: "pong"`) {
+				t.Fatalf("guest did not reply: %s", out)
+			}
+		})
+	}
+}
+
 func TestLocalPluginLifecycle(t *testing.T) {
 	home := withTempHome(t)
 	silenceOutput(t)

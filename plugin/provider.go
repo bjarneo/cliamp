@@ -108,7 +108,11 @@ func (m *Manager) Providers() []provider.Entry {
 			case "refresh":
 				expose[playlist.Refresher](f)
 			case "auth":
-				expose[playlist.Authenticator](f)
+				if g.Provider.CodePrompt != "" {
+					s.caps[reflect.TypeFor[provider.CodeAuthenticator]()] = codeAuth{s}
+				} else {
+					expose[playlist.Authenticator](f)
+				}
 			case "page":
 				expose[provider.TrackPager](f)
 			}
@@ -137,7 +141,11 @@ func (s *Source) call(ctx context.Context, op string, in args, out any) error {
 	if in == nil {
 		in = args{}
 	}
-	data, err := s.guest.request(ctx, providerTimeout, "provider."+op, in)
+	limit := providerTimeout
+	if op == "authenticate" {
+		limit = 5 * time.Minute
+	}
+	data, err := s.guest.request(ctx, limit, "provider."+op, in)
 	if err != nil {
 		if err.Error() == "auth_required" {
 			return playlist.ErrNeedsAuth
@@ -150,6 +158,14 @@ func (s *Source) call(ctx context.Context, op string, in args, out any) error {
 		}
 	}
 	return nil
+}
+
+// CodeAuthenticator and Authenticator have different Authenticate signatures.
+type codeAuth struct{ *Source }
+
+func (a codeAuth) Prompt() string { return a.guest.Provider.CodePrompt }
+func (a codeAuth) Authenticate(code string) error {
+	return a.call(context.Background(), "authenticate", args{"code": code}, nil)
 }
 
 func fetch[T any](s *Source, op string, in args) (T, error) {
