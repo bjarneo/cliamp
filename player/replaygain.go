@@ -112,10 +112,11 @@ const streamTagLimit = 16 << 20
 // streamReplayGain reads the ReplayGain tags at the start of a downloading
 // stream. ID3v2, FLAC, Ogg and MP4 state where their tags end. Those bytes
 // come before the first audio frame, so the decoder needs them too. A stream
-// of another format gives the values in its first streamHeadSize bytes. An
-// MP4 file with its audio first gives no values here: applyReplayGain reads
-// its tags from the complete download. The wait ends without values when
-// stale reports true.
+// of another format, or an MP4 stream whose moov box does not end within
+// streamTagLimit, gives the values in its first streamHeadSize bytes. An MP4
+// file with its audio first gives no values here: applyReplayGain reads its
+// tags from the complete download. The wait ends without values when stale
+// reports true.
 func streamReplayGain(nb *navBuffer, stale func() bool) replaygain.Values {
 	ctx, stop := staleContext(stale)
 	defer stop()
@@ -135,7 +136,11 @@ func streamReplayGain(nb *navBuffer, stale func() bool) replaygain.Values {
 	case len(head) >= 4 && string(head[:4]) == "OggS":
 		size = oggCommentSize(nb, cancel)
 	case len(head) >= 8 && string(head[4:8]) == "ftyp":
-		size = mp4MoovEnd(nb, cancel)
+		// A moov box that does not end within the limit can still hold
+		// its tags before its large track box, as in a long audiobook.
+		if end := mp4MoovEnd(nb, cancel); end > 0 {
+			size = end
+		}
 	}
 	if size <= 0 || size > streamTagLimit {
 		return replaygain.Values{}

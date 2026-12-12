@@ -195,6 +195,19 @@ func TestStreamReplayGain(t *testing.T) {
 			body: mp4File(false, mp4Freeform("MusicBrainz Album Id", "x")),
 		},
 		{
+			// The moov box of a very long track passes the limit. Its tags
+			// before the track box are still read from the head.
+			name: "MP4 tags before the track box of a moov box above the limit",
+			body: func() []byte {
+				udta := mp4BoxOf("udta", mp4BoxOf("meta", make([]byte, 4), mp4Box("hdlr", 25), mp4BoxOf("ilst", mp4Freeform("replaygain_track_gain", "-3.00 dB"))))
+				mvhd := mp4Box("mvhd", 100)
+				trak := mp4Header("trak", streamTagLimit+1)
+				moov := mp4Header("moov", uint32(8+len(mvhd)+len(udta))+streamTagLimit+1)
+				return joinBytes(mp4Box("ftyp", 20), moov, mvhd, udta, trak, make([]byte, 4096))
+			}(),
+			want: replaygain.Values{TrackGain: -3, HasTrack: true},
+		},
+		{
 			// applyReplayGain reads these tags from the complete download.
 			name: "MP4 with its audio first",
 			body: mp4File(true, mp4Freeform("replaygain_track_gain", "-7.50 dB")),
