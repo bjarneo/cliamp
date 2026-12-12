@@ -12,6 +12,49 @@ import (
 	"github.com/bjarneo/cliamp/provider"
 )
 
+type formatProvider struct {
+	commandsTestProvider
+	codec string
+}
+
+func (p *formatProvider) PlaybackFormat(uri string) (string, int) {
+	if uri != "spotify:track:song" {
+		return "", 0
+	}
+	return p.codec, 44100
+}
+
+func TestNowPlayingSourceFormat(t *testing.T) {
+	for _, tt := range []struct {
+		width       int
+		codec, want string
+	}{
+		{100, "flac", "Spotify · FLAC · Lossless · 44.1 kHz"},
+		{56, "flac", "FLAC · Lossless"},
+		{100, "vorbis", "Spotify · VORBIS · 44.1 kHz"},
+		{100, "", "44.1 kHz"},
+	} {
+		m := newLayoutTestModel(tt.width, 24)
+		p := &formatProvider{commandsTestProvider: commandsTestProvider{name: "Spotify"}, codec: tt.codec}
+		m.providers = []provider.Entry{{Key: "spotify", Provider: p}}
+		m.provider = commandsTestProvider{name: "Radio"}
+		m.playingProvider = "Spotify"
+		m.listening.decodedRate = 44100
+		m.player.(*playbackFakeEngine).playing = true
+		m.playlist.Replace([]playlist.Track{{Title: "Signals", Artist: "North", Album: "Night", Path: "spotify:track:song", Stream: true, DurationSecs: 230}})
+		first, second := m.nowPlayingRows()
+		line := ansi.Strip(second)
+		if !strings.Contains(ansi.Strip(first), "North") || !strings.Contains(line, tt.want) || ansi.StringWidth(second) != m.layout.panelWidth ||
+			strings.Contains(line, "Lossless") != (tt.codec == "flac") || strings.Count(line, "Spotify") > 1 || strings.Count(line, "kHz") > 1 {
+			t.Errorf("width %d codec %q: %q / %q", tt.width, tt.codec, ansi.Strip(first), line)
+		}
+		m.buffering = true
+		if _, hint := m.nowPlayingRows(); strings.Contains(hint, "Lossless") {
+			t.Fatal("previous quality visible during buffering")
+		}
+	}
+}
+
 func TestListeningControls(t *testing.T) {
 	m := newLayoutTestModel(100, 30)
 	p := m.player.(*playbackFakeEngine)

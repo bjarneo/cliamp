@@ -126,7 +126,10 @@ Settings in `[spotify]` for Soloist:
 
 By default, cliamp requests lossless FLAC on metered and unmetered connections and asks Soloist to disable automatic quality downgrades.
 If cliamp cannot apply the audio settings, it reports an error before it starts Soloist.
-`cliamp spotify soloist status` shows the requested quality. To check the quality of the current track, open **Playing quality** in Spotify Connect.
+`cliamp spotify soloist status` shows the requested quality.
+When Soloist reports the current track's codec, cliamp shows it below the title, for example `Spotify · FLAC · Lossless · 44.1 kHz`.
+Only a confirmed FLAC stream gets the `Lossless` label. A sample rate alone does not identify the codec.
+If Soloist omits the codec, check **Playing quality** in Spotify Connect.
 Lossless availability depends on your plan and the track.
 
 With `backend = "soloist"`, cliamp opens one browser OAuth tab for the Spotify Web API to browse playlists, saved albums, search, Liked Songs, and lyrics. It does not open a `go-librespot` playback session. Cliamp owns the queue, disables Soloist shuffle and repeat, handles Spotify track relinking, stops Spotify Autoplay when a track finishes, and plays Spotify tracks alongside local files, radio, and other providers in one queue.

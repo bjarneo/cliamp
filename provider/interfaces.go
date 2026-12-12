@@ -332,6 +332,12 @@ type CustomStreamer interface {
 	NewStreamer(uri string) (beep.StreamSeekCloser, beep.Format, time.Duration, error)
 }
 
+// PlaybackFormatReporter reports the source format of the active stream without I/O.
+// An empty codec means that the provider cannot confirm the format for this URI.
+type PlaybackFormatReporter interface {
+	PlaybackFormat(uri string) (codec string, sampleRate int)
+}
+
 // ArtworkProvider is implemented by providers whose album art is not known
 // when the track list is built, for example when the cover lives inside the
 // audio file and must be read while it downloads. The UI asks for it when it

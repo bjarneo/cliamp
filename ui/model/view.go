@@ -724,13 +724,18 @@ func (m Model) nowPlayingRows() (string, string) {
 		detail = strings.TrimSpace(rating + "  " + detail)
 	}
 	w := m.layout.panelWidth
+	if m.clockOnBar() {
+		clock = ""
+	}
+	detailRoom := w - lipgloss.Width(clock) - 3
+	format := m.sourceFormat(track, detailRoom)
 	room := max(1, w-lipgloss.Width(status)-4)
 	artist := ""
 	if track.Artist != "" && stream == "" {
 		performer := terminalText(track.Artist)
 		if song, ok := strings.CutPrefix(name, performer+" - "); ok {
 			name = song
-			if detail == "" || detail == performer {
+			if format == "" && (detail == "" || detail == performer) {
 				detail = performer
 				detailStyle = playlistItemStyle
 			} else {
@@ -739,16 +744,20 @@ func (m Model) nowPlayingRows() (string, string) {
 			}
 		}
 	}
+	title := scrollTrackName(name, room, m.titleOff)
+	first := alignedRow(trackStyle.Render("♫ ")+playlistItemStyle.Render(artist)+labelStyle.Render(title), status, w)
+	if format != "" {
+		line := "  " + playlistItemStyle.Render(format)
+		if detail != "" && detail != track.Artist && detailRoom-lipgloss.Width(format) >= 8 {
+			line += detailStyle.Render(" · " + detail)
+		}
+		return first, alignedRow(line, clock, w)
+	}
 	if quality := m.audioDetail(track); quality != "" {
 		if detail != "" {
 			detail += " · "
 		}
 		detail += quality
-	}
-	title := scrollTrackName(name, room, m.titleOff)
-	first := alignedRow(trackStyle.Render("♫ ")+playlistItemStyle.Render(artist)+labelStyle.Render(title), status, w)
-	if m.clockOnBar() {
-		clock = ""
 	}
 	return first, alignedRow(detailStyle.Render("  "+detail), clock, w)
 }
@@ -756,6 +765,10 @@ func (m Model) nowPlayingRows() (string, string) {
 func (m Model) renderTimeStatus() string {
 	track, _ := m.currentPlaybackTrack()
 	clock, status := m.playbackReadout(track)
+	room := m.layout.panelWidth - lipgloss.Width(clock) - lipgloss.Width(status) - 2
+	if format := m.sourceFormat(track, room); format != "" {
+		clock += " " + playlistItemStyle.Render(format)
+	}
 	return clock + repeatSpaces(max(1, m.layout.panelWidth-lipgloss.Width(clock)-lipgloss.Width(status))) + status
 }
 

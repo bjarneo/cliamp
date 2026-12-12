@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/bjarneo/cliamp/applog"
 )
 
@@ -39,7 +41,9 @@ type soloistTrackTracker struct {
 	active        bool
 	targetURI     string
 	playingURI    string // canonical item URI Soloist started (may differ on track relinking)
-	playAcked     bool   // command_result for play arrived
+	decoderURI    string
+	format        soloistFormat
+	playAcked     bool // command_result for play arrived
 	awaitingStart bool
 	started       bool
 	startedAt     time.Time
@@ -83,6 +87,8 @@ func (t *soloistTrackTracker) beginTrack(uri string, knownDuration time.Duration
 	t.active = true
 	t.targetURI = uri
 	t.playingURI = ""
+	t.decoderURI = ""
+	t.format = soloistFormat{}
 	t.playAcked = false
 	t.awaitingStart = true
 	t.started = false
@@ -417,7 +423,6 @@ type soloistDaemon struct {
 	stderrMu     sync.Mutex
 	busyDir      bool
 	unpairedHint bool
-	lastStderr   string
 
 	closeOnce sync.Once
 }
@@ -480,6 +485,7 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 		"--cache-dir", cacheDir,
 		"--cache-size", strconv.Itoa(soloistCacheSizeMB),
 		"--ws", "127.0.0.1:0",
+		"--verbose", // Only the decoder diagnostics identify the source codec.
 	}
 	if pipewireSink != "" {
 		args = append(args, "--pipewire-device", pipewireSink, "--initial-volume", "100")
@@ -489,7 +495,6 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 
 	// SECURITY: never log cmd.Args because it carries the user's API key.
 	cmd := exec.Command(binPath, args...)
-	cmd.Stdout = io.Discard
 	if pipewireSink != "" {
 		cmd.Env = append(os.Environ(), "PULSE_SINK="+pipewireSink)
 	} else if runtime.GOOS == "linux" && strings.TrimSpace(opts.AudioDevice) != "" {
@@ -500,6 +505,7 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 	if err != nil {
 		return nil, fmt.Errorf("spotify: pipe Soloist stderr: %w", err)
 	}
+	cmd.Stdout = cmd.Stderr
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("spotify: start Soloist: %w", err)
 	}
@@ -512,7 +518,7 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 		done:    make(chan struct{}),
 	}
 
-	go d.scanStderr(stderrPipe)
+	go d.scanDiagnostics(stderrPipe)
 	go d.waitProcess()
 
 	wsURL, err := d.waitWSEndpoint(ctx)
@@ -549,16 +555,37 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 	return d, nil
 }
 
-func (d *soloistDaemon) scanStderr(r io.Reader) {
-	scanner := bufio.NewScanner(r)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+// Discard raw diagnostics. They can contain account data. Drain even oversized
+// lines so a full pipe cannot block playback.
+func (d *soloistDaemon) scanDiagnostics(r io.Reader) {
+	reader := bufio.NewReader(r)
+	for {
+		buf, more, err := reader.ReadLine()
+		if err != nil {
+			return
+		}
+		if more {
+			for more {
+				_, more, _ = reader.ReadLine()
+			}
 			continue
+		}
+		line := strings.TrimSpace(string(buf))
+		if strings.Contains(line, "\x1b") {
+			line = strings.TrimSpace(ansi.Strip(line))
+		}
+		if _, msg, ok := strings.Cut(line, "] "); ok && strings.Contains(line, "[f:") {
+			line = strings.TrimSpace(msg)
+		}
+		if key, value, ok := strings.Cut(line, ": "); ok {
+			switch key {
+			case "track_uri", "codec", "sample rate":
+				d.tracker.decoderField(key, strings.TrimSpace(value))
+				continue
+			}
 		}
 		lower := strings.ToLower(line)
 		d.stderrMu.Lock()
-		d.lastStderr = line
 		if strings.Contains(lower, "another session is running") {
 			d.busyDir = true
 		}
@@ -660,16 +687,12 @@ func (d *soloistDaemon) startupFailureError() error {
 	d.stderrMu.Lock()
 	busy := d.busyDir
 	unpaired := d.unpairedHint
-	detail := d.lastStderr
 	d.stderrMu.Unlock()
 	if busy {
 		return ErrSoloistBusy
 	}
 	if unpaired {
 		return ErrSoloistNotPaired
-	}
-	if detail != "" {
-		return fmt.Errorf("spotify: Soloist exited during startup: %s", detail)
 	}
 	return fmt.Errorf("spotify: Soloist exited during startup (%v)", d.exitErr)
 }

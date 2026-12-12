@@ -11,9 +11,11 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/bjarneo/cliamp/internal/audioinfo"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 type listeningState struct {
@@ -254,6 +256,48 @@ func (m *Model) transportClock(pos, dur time.Duration, live bool) string {
 	default:
 		return stamp(pos) + " / " + stamp(dur)
 	}
+}
+
+// Prefer the decoder report over the capture device's sample rate. Only show
+// complete fields, with the codec and lossless label first in tight spaces.
+func (m *Model) sourceFormat(t playlist.Track, room int) string {
+	key, _, ok := strings.Cut(t.Path, ":")
+	if !ok || m.buffering || !m.isPlaying() {
+		return ""
+	}
+	for _, entry := range m.providers {
+		if entry.Key != key {
+			continue
+		}
+		reporter, ok := entry.Provider.(provider.PlaybackFormatReporter)
+		if !ok {
+			continue
+		}
+		codec, rate := reporter.PlaybackFormat(t.Path)
+		if codec == "" {
+			continue
+		}
+		label := strings.ToUpper(terminalText(codec))
+		if label == "FLAC" {
+			label += " · Lossless"
+			if room < lipgloss.Width(label) {
+				label = "Lossless"
+			}
+		}
+		if lipgloss.Width(label) > room {
+			return ""
+		}
+		if full := terminalText(entry.Provider.Name()) + " · " + label; lipgloss.Width(full) <= room {
+			label = full
+		}
+		if rate > 0 {
+			if full := label + fmt.Sprintf(" · %g kHz", float64(rate)/1000); lipgloss.Width(full) <= room {
+				label = full
+			}
+		}
+		return label
+	}
+	return ""
 }
 
 func (m *Model) audioDetail(t playlist.Track) string {
