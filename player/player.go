@@ -89,6 +89,7 @@ var ErrPreloadUnsupported = errors.New("preload unsupported for source")
 // before speaker.Lock, so it must not take a lock that Stream holds.
 // Close pipelines and wait for processes only after these locks are released.
 type Player struct {
+	replayGain      replayGainState
 	mu              sync.Mutex
 	lifecycleMu     sync.Mutex // serializes source commits without covering setup or process waits
 	sr              beep.SampleRate
