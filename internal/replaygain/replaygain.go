@@ -3,8 +3,10 @@
 package replaygain
 
 import (
+	"maps"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -66,13 +68,24 @@ func ReadFile(path string) Values {
 // FromTags extracts ReplayGain from raw tag data as dhowden/tag returns it:
 // ID3v2 TXXX frames, Vorbis comments, and MP4 freeform atoms. Opus R128 gains
 // are used only when no ReplayGain tag is present.
+//
+// A file can hold one value in two tags, for example with names that differ
+// only in case. The map has no order, so FromTags reads the keys in sorted
+// order and keeps the first value that parses. The same file then gives the
+// same gain each time.
 func FromTags(raw map[string]interface{}) Values {
 	var v Values
 	var r128Track, r128Album float64
-	var hasR128Track, hasR128Album bool
-	for key, value := range raw {
+	var hasR128Track, hasR128Album, hasTrackPeak, hasAlbumPeak bool
+	keep := func(dst *float64, has *bool, parse func(string) (float64, bool), text string) {
+		if *has {
+			return
+		}
+		*dst, *has = parse(text)
+	}
+	for _, key := range slices.Sorted(maps.Keys(raw)) {
 		name, text := strings.ToLower(key), ""
-		switch val := value.(type) {
+		switch val := raw[key].(type) {
 		case *tag.Comm:
 			if !strings.HasPrefix(name, "txx") {
 				continue
@@ -89,17 +102,17 @@ func FromTags(raw map[string]interface{}) Values {
 		text = strings.Trim(text, "\x00")
 		switch name {
 		case "replaygain_track_gain":
-			v.TrackGain, v.HasTrack = parseDB(text)
+			keep(&v.TrackGain, &v.HasTrack, parseDB, text)
 		case "replaygain_album_gain":
-			v.AlbumGain, v.HasAlbum = parseDB(text)
+			keep(&v.AlbumGain, &v.HasAlbum, parseDB, text)
 		case "replaygain_track_peak":
-			v.TrackPeak, _ = parseNumber(text)
+			keep(&v.TrackPeak, &hasTrackPeak, parseNumber, text)
 		case "replaygain_album_peak":
-			v.AlbumPeak, _ = parseNumber(text)
+			keep(&v.AlbumPeak, &hasAlbumPeak, parseNumber, text)
 		case "r128_track_gain":
-			r128Track, hasR128Track = parseR128(text)
+			keep(&r128Track, &hasR128Track, parseR128, text)
 		case "r128_album_gain":
-			r128Album, hasR128Album = parseR128(text)
+			keep(&r128Album, &hasR128Album, parseR128, text)
 		}
 	}
 	if !v.HasTrack && hasR128Track {

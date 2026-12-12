@@ -476,8 +476,9 @@ replaygain_preamp = 0     # dB added on top, -15 to 15
 - **Streams** that cliamp downloads as it plays, such as Navidrome tracks: the
   same tags, read from the start of the stream before playback. Navidrome sends
   them whether it transcodes or not, so tracks played from a saved playlist,
-  favorites or history keep their gain. Tags stored at the end of a file, as in
-  some MP4 files, are not read from a stream.
+  favorites or history keep their gain. An MP4 file that stores its tags after
+  the audio plays when its download is complete, and cliamp reads the tags
+  then.
 - **Spotify** normalizes on its own and ignores this setting.
 
 `album` keeps the level differences within an album; `track` levels every track

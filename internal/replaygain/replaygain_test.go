@@ -103,11 +103,43 @@ func TestFromTags(t *testing.T) {
 			raw:  map[string]interface{}{"replaygain_track_gain": "loud"},
 			want: Values{},
 		},
+		{
+			// Two taggers can leave one value in two frames. The first key
+			// in sorted order wins, so the gain is the same on each read.
+			name: "the first of two tags that differ in case",
+			raw: map[string]interface{}{
+				"TXXX":   &tag.Comm{Description: "REPLAYGAIN_TRACK_GAIN", Text: "-6.99 dB"},
+				"TXXX_0": &tag.Comm{Description: "replaygain_track_gain", Text: "-2.00 dB"},
+				"TXXX_1": &tag.Comm{Description: "REPLAYGAIN_TRACK_PEAK", Text: "0.5"},
+				"TXXX_2": &tag.Comm{Description: "replaygain_track_peak", Text: "0.9"},
+			},
+			want: Values{TrackGain: -6.99, TrackPeak: 0.5, HasTrack: true},
+		},
+		{
+			name: "a second tag that does not parse keeps the first value",
+			raw: map[string]interface{}{
+				"TXXX":   &tag.Comm{Description: "REPLAYGAIN_ALBUM_GAIN", Text: "-4.20 dB"},
+				"TXXX_0": &tag.Comm{Description: "replaygain_album_gain", Text: "loud"},
+			},
+			want: Values{AlbumGain: -4.2, HasAlbum: true},
+		},
+		{
+			name: "a first tag that does not parse gives way to the second",
+			raw: map[string]interface{}{
+				"REPLAYGAIN_TRACK_GAIN": "loud",
+				"replaygain_track_gain": "-3.00 dB",
+			},
+			want: Values{TrackGain: -3, HasTrack: true},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := FromTags(tc.raw); got != tc.want {
-				t.Errorf("FromTags = %+v, want %+v", got, tc.want)
+			// A map has no order. Many reads show that the result does not
+			// follow the order of one read.
+			for range 50 {
+				if got := FromTags(tc.raw); got != tc.want {
+					t.Fatalf("FromTags = %+v, want %+v", got, tc.want)
+				}
 			}
 		})
 	}

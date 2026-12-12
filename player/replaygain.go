@@ -39,10 +39,13 @@ func (p *Player) applyReplayGain(tp *trackPipeline, stale func() bool) {
 		return
 	}
 	var v replaygain.Values
-	switch {
-	case tp.download != nil:
+	if d, ok := tp.decoder.(*localFFmpegStreamer); ok && tp.download != nil {
+		// An MP4 file with its audio first plays from the complete
+		// download, and its tags follow the audio.
+		v = replaygain.ReadFile(d.path)
+	} else if tp.download != nil {
 		v = streamReplayGain(tp.download, stale)
-	case !isURL(tp.path):
+	} else if !isURL(tp.path) {
 		v = replaygain.ReadFile(tp.path)
 	}
 	db, used, ok := v.GainFrom(mode, preamp)
@@ -107,11 +110,12 @@ const streamHeadSize = 64 << 10
 const streamTagLimit = 16 << 20
 
 // streamReplayGain reads the ReplayGain tags at the start of a downloading
-// stream. ID3v2, FLAC and Ogg state where their tags end, and those bytes come
-// before the first audio frame, so waiting for them adds nothing to the time
-// the decoder needs anyway. Tags that are not in the head of the stream, as
-// in an MP4 file with its metadata at the end, give no values. The wait ends
-// without values when stale reports true.
+// stream. ID3v2, FLAC, Ogg and MP4 state where their tags end. Those bytes
+// come before the first audio frame, so the decoder needs them too. A stream
+// of another format gives the values in its first streamHeadSize bytes. An
+// MP4 file with its audio first gives no values here: applyReplayGain reads
+// its tags from the complete download. The wait ends without values when
+// stale reports true.
 func streamReplayGain(nb *navBuffer, stale func() bool) replaygain.Values {
 	ctx, stop := staleContext(stale)
 	defer stop()
@@ -130,6 +134,8 @@ func streamReplayGain(nb *navBuffer, stale func() bool) replaygain.Values {
 		size = flacMetadataSize(nb, cancel)
 	case len(head) >= 4 && string(head[:4]) == "OggS":
 		size = oggCommentSize(nb, cancel)
+	case len(head) >= 8 && string(head[4:8]) == "ftyp":
+		size = mp4MoovEnd(nb, cancel)
 	}
 	if size <= 0 || size > streamTagLimit {
 		return replaygain.Values{}
@@ -139,6 +145,25 @@ func streamReplayGain(nb *navBuffer, stale func() bool) replaygain.Values {
 		return replaygain.Values{}
 	}
 	return replaygain.FromTags(m.Raw())
+}
+
+// mp4MoovEnd walks the top-level MP4 boxes and returns where the moov box
+// ends. The tags are in that box. It returns 0 when the mdat box comes first,
+// when the stream ends first or when the size passes the limit.
+func mp4MoovEnd(nb *navBuffer, cancel <-chan struct{}) int {
+	for off := 0; off <= streamTagLimit; {
+		h := readStream(nb, off, 16, cancel)
+		boxSize, headerLen, ok := mp4BoxSize(h)
+		// A size of 0 means that the box runs to the end of the file.
+		if !ok || string(h[4:8]) == "mdat" || boxSize < headerLen || boxSize > streamTagLimit {
+			return 0
+		}
+		off += int(boxSize)
+		if string(h[4:8]) == "moov" {
+			return off
+		}
+	}
+	return 0
 }
 
 // flacMetadataSize walks the FLAC metadata block headers and returns where the

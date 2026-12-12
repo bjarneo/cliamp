@@ -47,11 +47,16 @@ home this adds up to a second to the search. Public plain-HTTP addresses are nev
 without the token, whether it is the selected server.
 
 If the address stops answering during a session, for example after a network
-change, the next Plex request notices within about 10 seconds, asks Plex for
-the current addresses again, and retries once on the best one that answers.
-The retry waits the full 30 seconds, so a slow server still gets its answer
-through. When plex.tv cannot be reached, cliamp keeps the last address as long
-as it still answers as the selected server.
+change, a Plex request that gets no answer in 5 seconds checks the address
+with one small request. When the address fails this check, cliamp stops the
+request within 10 seconds, asks Plex for the current addresses again, and
+retries once on the best one that answers. When the address answers the
+check, the server is slow. The request then keeps its full 30 seconds, and
+cliamp does not ask Plex. After a network change, a broken connection to an
+address that still answers can also wait the full 30 seconds. The retry also
+waits the full 30 seconds. When plex.tv cannot be reached, or answers that
+cliamp must try again later, cliamp keeps the last address as long as it
+still answers as the selected server.
 Before each track starts, cliamp checks the address with one small request, so
 playback moves on to the next track without a restart. Pressing `Ctrl+R` also
 finds the server again. A manual setup has one fixed URL and makes no such
