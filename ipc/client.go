@@ -3,6 +3,7 @@ package ipc
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,7 +31,16 @@ type V2Client struct {
 
 // DialV2 connects to the IPC socket at sockPath and returns a reusable client.
 func DialV2(sockPath string) (*V2Client, error) {
-	conn, err := dialSocket(sockPath, 3*time.Second)
+	return DialV2Context(context.Background(), sockPath)
+}
+
+// DialV2Context limits the connection attempt to the caller's deadline.
+func DialV2Context(ctx context.Context, sockPath string) (*V2Client, error) {
+	if err := checkSocketPath(sockPath); err != nil {
+		return nil, fmt.Errorf("connect: %w", err)
+	}
+	dialer := net.Dialer{Timeout: 3 * time.Second}
+	conn, err := dialer.DialContext(ctx, "unix", sockPath)
 	if err != nil {
 		if isSocketUnavailable(err) {
 			return nil, fmt.Errorf("no socket at %s: %w", sockPath, ErrNotRunning)
@@ -64,6 +74,9 @@ func (c *V2Client) SendWithDeadline(request V2Request, deadline time.Duration) (
 	data, err := json.Marshal(request)
 	if err != nil {
 		return V2Response{}, fmt.Errorf("marshal request: %w", err)
+	}
+	if len(data) >= maxIPCFrameSize {
+		return V2Response{}, fmt.Errorf("request exceeds 1 MiB")
 	}
 	if _, err := c.conn.Write(append(data, '\n')); err != nil {
 		return V2Response{}, fmt.Errorf("write: %w", err)

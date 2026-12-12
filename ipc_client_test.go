@@ -97,9 +97,9 @@ func TestIPCSendWithin(t *testing.T) {
 	}{
 		{name: "success", operation: "next", timeout: ipcWait, want: ipc.Response{OK: true, State: "playing"}},
 		{name: "params", operation: "vis", params: ipc.Request{Name: "wave"}, timeout: ipcWait, want: ipc.Response{OK: true, Visualizer: "Wave"}},
-		{name: "result error", operation: "eq", timeout: ipcWait, wantErr: `unknown EQ preset "Rokc"`},
-		{name: "failed job", operation: "device", timeout: ipcWait, wantErr: "job failed (not_found): resource not found (no device DAC)"},
-		{name: "no result in time", operation: "load", timeout: 300 * time.Millisecond, wantErr: "load did not finish within 300ms"},
+		{name: "result error", operation: "eq", params: ipc.Request{Name: "Rokc"}, timeout: ipcWait, wantErr: `unknown EQ preset "Rokc"`},
+		{name: "failed job", operation: "device", params: ipc.Request{Name: "DAC"}, timeout: ipcWait, wantErr: "job failed (not_found): resource not found (no device DAC)"},
+		{name: "no result in time", operation: "load", params: ipc.Request{Playlist: "Mix"}, timeout: 300 * time.Millisecond, wantErr: "load did not finish within 300ms"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			start := time.Now()
@@ -265,13 +265,27 @@ func TestVisModes(t *testing.T) {
 	}
 }
 
+func TestIPCSendExplicitZero(t *testing.T) {
+	startTestIPC(t, ipc.RuntimeSnapshot{}, func(jobs *ipc.JobStore, id string, req ipc.V2Request) {
+		_, _ = jobs.Start(id)
+		_ = jobs.Succeed(id, json.RawMessage(`{"ok":true}`))
+	})
+	for _, op := range []string{"volume", "seek", "eq"} {
+		if _, err := ipcSend(op, ipc.Request{Value: 0, Band: 0}); err != nil {
+			t.Errorf("%s: %v", op, err)
+		}
+	}
+}
+
 func TestIPCSendPersistentConnectionAndReconnect(t *testing.T) {
 	tests := []struct {
 		name            string
 		closeAfterCount int // close server conn after this many requests, 0 means keep open
 		wantAccepts     int32
+		legacy          bool
 	}{
 		{name: "reuses one connection across submit and polls", closeAfterCount: 0, wantAccepts: 1},
+		{name: "falls back to job.get on older servers", legacy: true, wantAccepts: 1},
 		{name: "reconnects after close between submit and poll", closeAfterCount: 1, wantAccepts: 4},
 		{name: "reconnects after close mid-poll", closeAfterCount: 2, wantAccepts: 2},
 	}
@@ -309,7 +323,15 @@ func TestIPCSendPersistentConnectionAndReconnect(t *testing.T) {
 							switch req.Method {
 							case "operation.submit":
 								resp.Job = &ipc.Job{ID: "job-1", Operation: req.Operation, State: ipc.JobQueued}
-							case "job.get":
+							case "job.wait", "job.get":
+								if tt.legacy && req.Method == "job.wait" {
+									resp.OK = false
+									resp.Error = &ipc.V2Error{Code: ipc.V2ErrorCodeInvalidRequest}
+									break
+								}
+								if !tt.legacy && req.Method == "job.get" {
+									t.Error("unexpected short poll")
+								}
 								n := polls.Add(1)
 								state := ipc.JobRunning
 								var res json.RawMessage

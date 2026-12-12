@@ -1485,6 +1485,7 @@ func remoteCommand() *cli.Command {
 					&cli.StringFlag{Name: "params-file", Usage: "read JSON parameters from a file, or - for stdin"},
 					&cli.BoolFlag{Name: "params-stdin", Usage: "read JSON parameters from stdin"},
 					&cli.BoolFlag{Name: "wait", Usage: "wait for a submitted job to finish"},
+					&cli.DurationFlag{Name: "timeout", Usage: "time limit for --wait, for example 10s or 2m", Value: ipcWait},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.Args().Len() == 0 {
@@ -1494,24 +1495,35 @@ func remoteCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					response, err := sendV2(ipc.V2Request{
-						Method:    "operation.submit",
-						Operation: c.Args().First(),
-						Params:    params,
-					})
+					wait := c.Bool("wait")
+					if c.IsSet("timeout") && !wait {
+						return fmt.Errorf("--timeout requires --wait")
+					}
+					if wait {
+						if c.Duration("timeout") <= 0 {
+							return fmt.Errorf("--timeout must be positive")
+						}
+						var cancel context.CancelFunc
+						ctx, cancel = context.WithTimeout(ctx, c.Duration("timeout"))
+						defer cancel()
+					}
+					response, err := submitV2(ctx, c.Args().First(), params, wait)
+					if errors.Is(err, context.DeadlineExceeded) {
+						response.OK = false
+						response.ID = json.RawMessage(cliRequestID)
+						response.Error = &ipc.V2Error{Code: "timeout", Message: "The wait for the operation timed out."}
+						return printV2Response(response)
+					}
 					if err != nil {
 						return err
 					}
-					if err := v2ResponseError(response); err != nil {
+					if err := printV2Response(response); err != nil {
 						return err
 					}
-					if c.Bool("wait") && response.Job != nil {
-						response, err = waitForV2Job(ctx, response.Job.ID)
-						if err != nil {
-							return err
-						}
+					if wait && response.Job != nil {
+						return jobError(response.Job)
 					}
-					return printV2Response(response)
+					return nil
 				},
 			},
 			{

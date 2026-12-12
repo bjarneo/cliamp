@@ -576,6 +576,19 @@ func (s *Server) dispatchV2(req V2Request) V2Response {
 		return s.v2Capabilities(response)
 	case "job.get":
 		return s.v2GetJob(response, req.JobID)
+	case "job.wait":
+		// A terminal transition closes the job context. Bound each wait so
+		// an idle client can use the normal five-second exchange deadline.
+		if s.jobs != nil {
+			if ctx, ok := s.jobs.Context(req.JobID); ok {
+				select {
+				case <-ctx.Done():
+				case <-s.done:
+				case <-time.After(2 * time.Second):
+				}
+			}
+		}
+		return s.v2GetJob(response, req.JobID)
 	case "job.cancel":
 		return s.v2CancelJob(response, req.JobID)
 	case "state.get", "spectrum.get":
@@ -703,6 +716,11 @@ func (s *Server) v2CancelJob(response V2Response, jobID string) V2Response {
 
 func writeV2Response(conn net.Conn, response V2Response) bool {
 	data, err := json.Marshal(response)
+	if len(data) >= maxIPCFrameSize {
+		return writeJSONLine(conn, V2Response{ID: response.ID, Error: &V2Error{
+			Code: V2ErrorCodeInternal, Message: V2MessageInternal, Detail: "Response exceeds 1 MiB. Request a smaller page.",
+		}})
+	}
 	if err != nil {
 		fallback := V2Response{
 			ID:    response.ID,

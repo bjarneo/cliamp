@@ -41,11 +41,12 @@ Use these methods:
 
 | Method | Purpose |
 | --- | --- |
-| `capabilities` | List available operation names and parameter hints |
+| `capabilities` | List operations, accepted parameters and required parameters |
 | `state.get` | Read the runtime snapshot |
 | `spectrum.get` | Read current visualizer bands |
 | `operation.submit` | Start a runtime or library operation |
 | `job.get` | Read an operation job by `job_id` |
+| `job.wait` | Wait up to two seconds for a job to finish and return its current record |
 | `job.cancel` | Request cancellation of an active job |
 | `subscribe` | Start a server-to-client event stream |
 
@@ -69,6 +70,13 @@ operation result and the snapshot from the committed operation.
 Fast operations can finish before the client requests `job.get`. Slow work,
 such as provider access, URL resolution, downloads, lyrics, and saved playlist
 writes, remains asynchronous.
+
+Send `job.wait` again if the job is still `queued` or `running`. Each request
+uses the same `job_id`. A wait does not resubmit the operation.
+
+```json
+{"version":2,"id":"wait","method":"job.wait","job_id":"8f0d..."}
+```
 
 ## Runtime Snapshot
 
@@ -129,6 +137,11 @@ when a client sends a track, so use `playlist.bookmark` to change a favorite.
 ## Operations
 
 Run `cliamp remote capabilities` to get the current machine-readable list.
+Each `required` list names the parameters that you must supply. Send an
+explicit `0` for the first index, the first EQ band or a zero value.
+`playlist.replace` requires a nonempty `tracks` array. Each track requires
+a `path`. The server rejects missing parameters with `invalid_params` before
+it starts a job.
 
 | Group | Operations |
 | --- | --- |
@@ -251,7 +264,7 @@ frame with `spectrum.get`.
 cliamp remote state
 cliamp remote capabilities
 cliamp remote call queue.enqueue --params '{"index":4,"if_revision":18}' --wait
-cliamp remote call provider.search --params-file params.json --wait
+cliamp remote call provider.search --params-file params.json --wait --timeout 2m
 printf '{"index":4,"if_revision":18}\n' | cliamp remote call queue.enqueue --params-stdin --wait
 cliamp remote job JOB_ID
 cliamp remote cancel JOB_ID
@@ -263,6 +276,16 @@ operation. Use it in scripts and to validate a GUI integration. Pass parameters
 via `--params '<json>'`, from a file via `--params-file <path>`, or via stdin
 using `--params-file -` or `--params-stdin` to avoid exposing sensitive
 parameters in process argument lists (`ps` / `/proc`).
+
+`--wait` has a 30-second limit. To change it, add `--timeout` with a positive
+duration such as `10s` or `2m`. A timeout ends the wait. The job continues.
+Use `cliamp remote job JOB_ID` to check the job.
+
+The command prints the V2 JSON response on stdout even when the server
+rejects a request or a job fails. It also returns a nonzero exit status.
+Read `error.code` for a rejected request or `job.error.code` for a failed
+or canceled job. A client timeout sets `error.code` to `timeout` and includes
+the last job record if the server acknowledged the request.
 
 Named CLI commands such as `cliamp volume`, `cliamp seek`, `cliamp load`, and
 `cliamp plugins call` use V2 jobs internally. `volume` sets an absolute dB

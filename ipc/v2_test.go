@@ -49,6 +49,40 @@ func TestV2JSONEnvelope(t *testing.T) {
 	}
 }
 
+func TestRequiredOperationParams(t *testing.T) {
+	registry := DefaultOperationRegistry()
+	for _, tc := range []struct {
+		op, params string
+		valid      bool
+	}{
+		{"queue.remove", `{}`, false},
+		{"runtime.queue.remove", `{"index":null}`, false},
+		{"queue.remove", `{"index":0,"if_revision":0}`, true},
+		{"queue.move", `{"index":1}`, false},
+		{"runtime.queue.move", `{"to":0}`, false},
+		{"playnext.move", `{"index":1,"to":0}`, true},
+		{"playnext.remove", `null`, false},
+		{"playlist.remove", `{"provider":"local","playlist":"Mix"}`, false},
+		{"playlist.replace", `{"provider":"local","playlist":"Mix"}`, false},
+		{"playlist.replace", `{"provider":"local","playlist":"Mix","tracks":[]}`, false},
+		{"playlist.replace", `{"provider":"local","playlist":"Mix","tracks":[{}]}`, false},
+		{"playlist.replace", `{"provider":"local","playlist":"Mix","tracks":[{"path":"a.mp3"}]}`, true},
+		{"provider.load", `{"provider":"local","playlist":"Mix"}`, true},
+		{"volume", `{"value":0}`, true},
+		{"volume", `{"value":null}`, false},
+		{"runtime.seek", `{}`, false},
+		{"eq", `{"band":0,"value":0}`, true},
+		{"eq", `{"name":"Rock"}`, true},
+		{"eq", `{"band":0}`, false},
+		{"shuffle", `{}`, true},
+	} {
+		err := registry.Validate(tc.op, json.RawMessage(tc.params))
+		if (err == nil) != tc.valid || err != nil && err.Code != V2ErrorCodeInvalidParams {
+			t.Errorf("%s %s: %v, want valid=%v", tc.op, tc.params, err, tc.valid)
+		}
+	}
+}
+
 func TestOperationRegistryValidation(t *testing.T) {
 	registry := DefaultOperationRegistry()
 	tests := []struct {
@@ -70,7 +104,7 @@ func TestOperationRegistryValidation(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			err := registry.Validate("queue.enqueue", json.RawMessage(test.params))
+			err := registry.Validate("queue.list", json.RawMessage(test.params))
 			if got := errorCode(err); got != test.want {
 				t.Fatalf("Validate() error code = %q, want %q", got, test.want)
 			}
@@ -102,6 +136,9 @@ func TestCapabilitiesListParameters(t *testing.T) {
 	parameters := make(map[string][]string, len(operations))
 	for _, operation := range operations {
 		parameters[operation.Name] = operation.Parameters
+		if operation.Name == "provider.load" && !slices.Equal(operation.Required, []string{"provider", "playlist"}) {
+			t.Errorf("provider.load required = %v", operation.Required)
+		}
 	}
 	for _, test := range []struct {
 		operation string
@@ -188,6 +225,48 @@ func TestJobStorePreservesFailureDetail(t *testing.T) {
 	completed, ok := store.Get(job.ID)
 	if !ok || completed.Error == nil || completed.Error.Detail != "provider timed out" {
 		t.Fatalf("job = %#v", completed)
+	}
+}
+
+func TestJobWait(t *testing.T) {
+	sock := filepath.Join(shortTempDir(t), "cliamp.sock")
+	srv, err := NewServer(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	jobs := srv.JobStore()
+	job, err := jobs.Create("play")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := V2Request{Method: "job.wait", JobID: job.ID}
+	result := make(chan V2Response, 1)
+	go func() {
+		response, err := SendV2(sock, req)
+		if err != nil {
+			t.Errorf("job.wait: %v", err)
+		}
+		result <- response
+	}()
+	select {
+	case response := <-result:
+		t.Fatalf("job.wait returned before completion: %+v", response)
+	case <-time.After(30 * time.Millisecond):
+	}
+	if err := jobs.Cancel(job.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case response := <-result:
+		if !response.OK || response.Job == nil || response.Job.State != JobCanceled {
+			t.Fatalf("job.wait = %+v", response)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("job.wait missed cancellation")
+	}
+	if resp := sendV2Request(t, sock, V2Request{Method: "job.wait", JobID: "missing"}); errorCode(resp.Error) != V2ErrorCodeNotFound {
+		t.Fatalf("unknown job: %+v", resp)
 	}
 }
 

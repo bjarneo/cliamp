@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ type Operation struct {
 	Description string   `json:"description,omitempty"`
 	Async       bool     `json:"async,omitempty"`
 	Parameters  []string `json:"parameters,omitempty"`
+	Required    []string `json:"required,omitempty"`
 }
 
 // OperationRegistry centralizes V2 operation metadata and parameter checks.
@@ -46,9 +48,8 @@ func (r *OperationRegistry) Register(operation Operation) {
 		return
 	}
 	operation.Name = name
-	operation.Parameters = append([]string(nil), operation.Parameters...)
 	r.mu.Lock()
-	r.operations[name] = operation
+	r.operations[name] = operation.clone()
 	r.mu.Unlock()
 }
 
@@ -70,8 +71,13 @@ func (r *OperationRegistry) Lookup(name string) (Operation, bool) {
 	if !ok {
 		return Operation{}, false
 	}
-	operation.Parameters = append([]string(nil), operation.Parameters...)
-	return operation, true
+	return operation.clone(), true
+}
+
+func (op Operation) clone() Operation {
+	op.Parameters = slices.Clone(op.Parameters)
+	op.Required = slices.Clone(op.Required)
+	return op
 }
 
 // Operations returns capability metadata in deterministic name order.
@@ -79,8 +85,7 @@ func (r *OperationRegistry) Operations() []Operation {
 	r.mu.RLock()
 	operations := make([]Operation, 0, len(r.operations))
 	for _, operation := range r.operations {
-		operation.Parameters = append([]string(nil), operation.Parameters...)
-		operations = append(operations, operation)
+		operations = append(operations, operation.clone())
 	}
 	r.mu.RUnlock()
 	sort.Slice(operations, func(i, j int) bool { return operations[i].Name < operations[j].Name })
@@ -90,10 +95,11 @@ func (r *OperationRegistry) Operations() []Operation {
 // Validate checks that operation is registered and that common numeric, index,
 // and batch parameter forms are well-formed.
 func (r *OperationRegistry) Validate(operation string, params json.RawMessage) *V2Error {
-	if _, ok := r.Lookup(operation); !ok {
+	op, ok := r.Lookup(operation)
+	if !ok {
 		return v2Error(V2ErrorCodeUnknownOperation, V2MessageUnknownOperation)
 	}
-	return validateOperationParams(params)
+	return validateOperationParams(op, params)
 }
 
 // DefaultOperationRegistry returns the runtime capabilities provided by the
@@ -115,7 +121,7 @@ func DefaultOperationRegistry() *OperationRegistry {
 		{Name: "runtime.queue.play", Description: "play a live playlist track", Parameters: []string{"index", "if_revision"}},
 		{Name: "runtime.queue.enqueue", Description: "add a live track to play-next", Parameters: []string{"index", "if_revision"}},
 		{Name: "runtime.queue.remove", Description: "remove a live playlist track", Parameters: []string{"index", "if_revision"}},
-		{Name: "runtime.queue.move", Description: "move a live playlist track", Parameters: []string{"index", "to", "if_revision"}},
+		{Name: "runtime.queue.move", Description: "swap two live playlist tracks", Parameters: []string{"index", "to", "if_revision"}},
 		{Name: "runtime.queue.clear", Description: "clear the live playlist", Parameters: []string{"if_revision"}},
 		{Name: "runtime.library.search", Description: "search a provider", Parameters: []string{"provider", "query", "offset", "limit"}},
 		{Name: "runtime.history", Description: "read playback history", Parameters: []string{"limit"}},
@@ -134,7 +140,7 @@ func DefaultOperationRegistry() *OperationRegistry {
 		{Name: "shuffle", Description: "set shuffle mode", Parameters: []string{"name"}},
 		{Name: "repeat", Description: "set repeat mode", Parameters: []string{"name"}},
 		{Name: "mono", Description: "set mono output", Parameters: []string{"name"}},
-		{Name: "eq", Description: "set an EQ preset or band", Parameters: []string{"name", "band", "value"}},
+		{Name: "eq", Description: "set a preset with name or set a band with band and value", Parameters: []string{"name", "band", "value"}},
 		{Name: "device", Description: "list or switch audio devices", Parameters: []string{"name"}},
 		{Name: "theme", Description: "list or change themes", Parameters: []string{"name"}},
 		{Name: "vis", Description: "list or change visualizers", Parameters: []string{"name"}},
@@ -146,7 +152,7 @@ func DefaultOperationRegistry() *OperationRegistry {
 		{Name: "queue.play", Description: "play a live playlist track", Async: true, Parameters: []string{"index", "if_revision"}},
 		{Name: "queue.enqueue", Description: "add a live track to play-next", Parameters: []string{"index", "if_revision"}},
 		{Name: "queue.remove", Description: "remove a live playlist track", Parameters: []string{"index", "if_revision"}},
-		{Name: "queue.move", Description: "move a live playlist track", Parameters: []string{"index", "to", "if_revision"}},
+		{Name: "queue.move", Description: "swap two live playlist tracks", Parameters: []string{"index", "to", "if_revision"}},
 		{Name: "queue.clear", Description: "clear the live playlist", Parameters: []string{"if_revision"}},
 		{Name: "track.play", Description: "play a supplied track", Async: true, Parameters: []string{"track", "if_revision"}},
 		{Name: "track.queue", Description: "queue a supplied track next", Parameters: []string{"track", "if_revision"}},
@@ -185,27 +191,71 @@ func DefaultOperationRegistry() *OperationRegistry {
 	// single completion and cancellation model. Direct V2 methods are documented
 	// separately from this operation registry.
 	for i := range operations {
-		if operations[i].Name != "runtime.snapshot" && operations[i].Name != "runtime.status" {
-			operations[i].Async = true
+		op := &operations[i]
+		op.Async = op.Name != "runtime.snapshot" && op.Name != "runtime.status"
+		for _, name := range op.Parameters {
+			if requiredParam(op.Name, name) {
+				op.Required = append(op.Required, name)
+			}
 		}
 	}
 	return NewOperationRegistry(operations...)
 }
 
-func validateOperationParams(params json.RawMessage) *V2Error {
-	if len(params) == 0 || bytes.Equal(bytes.TrimSpace(params), []byte("null")) {
-		return nil
+func requiredParam(operation, name string) bool {
+	switch name {
+	case "offset", "limit", "if_revision", "play", "sort", "args":
+		return false
+	case "index":
+		return operation != "provider.load"
+	case "playlist":
+		return operation != "playlist.bookmark"
+	case "name":
+		switch operation {
+		case "shuffle", "repeat", "mono", "plugin.reload":
+			return false
+		}
 	}
+	// EQ accepts two alternative sets of parameters.
+	return operation != "eq"
+}
+
+func validateOperationParams(op Operation, params json.RawMessage) *V2Error {
 	var values map[string]json.RawMessage
-	if err := json.Unmarshal(params, &values); err != nil {
+	if len(params) > 0 && json.Unmarshal(params, &values) != nil {
 		return invalidV2Params()
+	}
+	required := op.Required
+	if op.Name == "eq" {
+		if _, preset := values["name"]; preset {
+			if values["band"] != nil || values["value"] != nil {
+				return invalidV2Params()
+			}
+			required = []string{"name"}
+		} else {
+			required = []string{"band", "value"}
+		}
+	}
+	for _, name := range required {
+		raw := values[name]
+		if len(raw) == 0 || bytes.Equal(raw, []byte("null")) || bytes.Equal(raw, []byte(`""`)) {
+			err := invalidV2Params()
+			err.Detail = name + " is required"
+			return err
+		}
+		switch name {
+		case "provider", "playlist", "path", "new_name", "artist", "album", "query", "name", "sub":
+			if raw[0] != '"' {
+				return invalidV2Params()
+			}
+		}
 	}
 	for _, name := range []string{"value", "position", "offset_seconds", "speed", "volume", "gain"} {
 		if raw, ok := values[name]; ok && !validFiniteNumber(raw) {
 			return invalidV2Params()
 		}
 	}
-	for _, name := range []string{"index", "to", "offset", "limit", "if_revision"} {
+	for _, name := range []string{"index", "to", "offset", "limit", "if_revision", "band"} {
 		raw, ok := values[name]
 		if !ok {
 			continue
@@ -215,7 +265,24 @@ func validateOperationParams(params json.RawMessage) *V2Error {
 			return invalidV2Params()
 		}
 	}
-	for _, name := range []string{"batch", "items", "indexes", "tracks"} {
+	if raw, ok := values["track"]; ok {
+		var track TrackInfo
+		if json.Unmarshal(raw, &track) != nil || track.Path == "" {
+			return invalidV2Params()
+		}
+	}
+	if raw, ok := values["tracks"]; ok {
+		var tracks []TrackInfo
+		if json.Unmarshal(raw, &tracks) != nil || len(tracks) == 0 || len(tracks) > maxOperationBatchSize {
+			return invalidV2Params()
+		}
+		for _, track := range tracks {
+			if track.Path == "" {
+				return invalidV2Params()
+			}
+		}
+	}
+	for _, name := range []string{"batch", "items", "indexes"} {
 		raw, ok := values[name]
 		if !ok {
 			continue
@@ -229,7 +296,7 @@ func validateOperationParams(params json.RawMessage) *V2Error {
 
 func validFiniteNumber(raw json.RawMessage) bool {
 	var value float64
-	if json.Unmarshal(raw, &value) != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+	if bytes.Equal(raw, []byte("null")) || json.Unmarshal(raw, &value) != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 		return false
 	}
 	return true

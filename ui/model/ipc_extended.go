@@ -367,6 +367,10 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 			return nil
 		}
 	case "playlist.replace":
+		if len(request.Tracks) == 0 {
+			request.Reply <- ipc.Response{OK: false, Error: "tracks are required"}
+			return nil
+		}
 		saver, ok := provider.As[provider.PlaylistSaver](entry.Provider)
 		if !ok {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support replacing playlists"}

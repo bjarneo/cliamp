@@ -41,8 +41,8 @@ func userIPCError(err error) error {
 }
 
 // dialV2 opens a persistent version 2 IPC connection to the running cliamp.
-func dialV2() (*ipc.V2Client, error) {
-	client, err := ipc.DialV2(ipc.DefaultSocketPath())
+func dialV2(ctx context.Context) (*ipc.V2Client, error) {
+	client, err := ipc.DialV2Context(ctx, ipc.DefaultSocketPath())
 	if err != nil {
 		return nil, userIPCError(err)
 	}
@@ -50,10 +50,18 @@ func dialV2() (*ipc.V2Client, error) {
 }
 
 // sendV2On sends one request with the CLI request ID on an open client.
-func sendV2On(client *ipc.V2Client, request ipc.V2Request) (ipc.V2Response, error) {
+func sendV2On(ctx context.Context, client *ipc.V2Client, request ipc.V2Request) (ipc.V2Response, error) {
+	if err := ctx.Err(); err != nil {
+		return ipc.V2Response{}, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stop()
 	request.ID = json.RawMessage(cliRequestID)
 	response, err := client.Send(request)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ipc.V2Response{}, ctx.Err()
+		}
 		return ipc.V2Response{}, userIPCError(err)
 	}
 	return response, nil
@@ -88,24 +96,22 @@ func ipcSendWithin(operation string, params ipc.Request, timeout time.Duration) 
 }
 
 func ipcSendWithContext(ctx context.Context, operation string, params ipc.Request) (ipc.Response, error) {
-	raw, err := json.Marshal(params)
+	// The common request omits zero values. Preserve explicit zeroes for
+	// commands that require a numeric argument.
+	var body any = params
+	switch operation {
+	case "volume", "volume.adjust", "seek", "seek.absolute", "speed", "speed.adjust":
+		body = map[string]float64{"value": params.Value}
+	case "eq":
+		if params.Name == "" {
+			body = map[string]any{"band": params.Band, "value": params.Value}
+		}
+	}
+	raw, err := json.Marshal(body)
 	if err != nil {
 		return ipc.Response{}, fmt.Errorf("marshal %s parameters: %w", operation, err)
 	}
-	client, err := dialV2()
-	if err != nil {
-		return ipc.Response{}, err
-	}
-	defer func() {
-		if client != nil {
-			_ = client.Close()
-		}
-	}()
-	response, err := sendV2On(client, ipc.V2Request{
-		Method:    "operation.submit",
-		Operation: operation,
-		Params:    raw,
-	})
+	response, err := submitV2(ctx, operation, raw, true)
 	if err != nil {
 		return ipc.Response{}, err
 	}
@@ -115,12 +121,8 @@ func ipcSendWithContext(ctx context.Context, operation string, params ipc.Reques
 	if response.Job == nil {
 		return ipc.Response{}, fmt.Errorf("%s returned no job", operation)
 	}
-	response, err = waitForV2JobWithClient(ctx, &client, response.Job.ID)
-	if err != nil {
+	if err := jobError(response.Job); err != nil {
 		return ipc.Response{}, err
-	}
-	if response.Job == nil {
-		return ipc.Response{}, fmt.Errorf("%s completed without a job", operation)
 	}
 	var result ipc.Response
 	if err := json.Unmarshal(response.Job.Result, &result); err != nil {
@@ -132,9 +134,9 @@ func ipcSendWithContext(ctx context.Context, operation string, params ipc.Reques
 	return result, nil
 }
 
-// waitForV2Job polls the job until it ends or ctx is done.
-func waitForV2Job(ctx context.Context, jobID string) (ipc.V2Response, error) {
-	client, err := dialV2()
+// submitV2 submits once. Only the read of the job can retry on a new socket.
+func submitV2(ctx context.Context, operation string, raw json.RawMessage, wait bool) (ipc.V2Response, error) {
+	client, err := dialV2(ctx)
 	if err != nil {
 		return ipc.V2Response{}, err
 	}
@@ -143,7 +145,11 @@ func waitForV2Job(ctx context.Context, jobID string) (ipc.V2Response, error) {
 			_ = client.Close()
 		}
 	}()
-	return waitForV2JobWithClient(ctx, &client, jobID)
+	response, err := sendV2On(ctx, client, ipc.V2Request{Method: "operation.submit", Operation: operation, Params: raw})
+	if err != nil || !response.OK || !wait || response.Job == nil {
+		return response, err
+	}
+	return waitForV2JobWithClient(ctx, &client, response)
 }
 
 // isConnResetOrEOF reports whether the peer closed or reset the connection.
@@ -164,70 +170,67 @@ func isConnResetOrEOF(err error) bool {
 		strings.Contains(msg, "closed by the remote host")
 }
 
-// sendV2JobPoll sends job.get on client and redials once after EOF or reset.
-func sendV2JobPoll(client **ipc.V2Client, jobID string) (ipc.V2Response, error) {
-	req := ipc.V2Request{Method: "job.get", JobID: jobID}
+// sendV2JobPoll redials once after EOF or reset.
+func sendV2JobPoll(ctx context.Context, client **ipc.V2Client, req ipc.V2Request) (ipc.V2Response, error) {
 	if *client != nil {
-		response, err := sendV2On(*client, req)
+		response, err := sendV2On(ctx, *client, req)
 		if err == nil || !isConnResetOrEOF(err) {
 			return response, err
 		}
 		_ = (*client).Close()
 		*client = nil
 	}
-	fresh, err := dialV2()
+	fresh, err := dialV2(ctx)
 	if err != nil {
 		return ipc.V2Response{}, err
 	}
 	*client = fresh
-	return sendV2On(fresh, req)
+	return sendV2On(ctx, fresh, req)
 }
 
-// waitForV2JobWithClient polls jobID on a persistent client until it ends or ctx ends.
-func waitForV2JobWithClient(ctx context.Context, client **ipc.V2Client, jobID string) (ipc.V2Response, error) {
+// Older V2 servers reject job.wait. Only those servers need short polls.
+func waitForV2JobWithClient(ctx context.Context, client **ipc.V2Client, last ipc.V2Response) (ipc.V2Response, error) {
+	req := ipc.V2Request{Method: "job.wait", JobID: last.Job.ID}
 	delay := 5 * time.Millisecond
-	const maxDelay = 100 * time.Millisecond
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	if !timer.Stop() {
-		select {
-		case <-timer.C:
-		default:
-		}
-	}
-	for {
-		response, err := sendV2JobPoll(client, jobID)
+	for last.Job.State == ipc.JobQueued || last.Job.State == ipc.JobRunning {
+		response, err := sendV2JobPoll(ctx, client, req)
 		if err != nil {
-			if ctx.Err() != nil {
-				return ipc.V2Response{}, ctx.Err()
+			return last, err
+		}
+		if req.Method == "job.wait" && response.Error != nil && response.Error.Code == ipc.V2ErrorCodeInvalidRequest {
+			req.Method = "job.get"
+			continue
+		}
+		if !response.OK {
+			return response, nil
+		}
+		if response.Job == nil || response.Job.ID != req.JobID {
+			return last, fmt.Errorf("unexpected job response for %s", req.JobID)
+		}
+		last = response
+		if req.Method == "job.get" && (last.Job.State == ipc.JobQueued || last.Job.State == ipc.JobRunning) {
+			select {
+			case <-ctx.Done():
+				return last, ctx.Err()
+			case <-time.After(delay):
 			}
-			return ipc.V2Response{}, err
+			delay = min(delay*2, 100*time.Millisecond)
 		}
-		if err := v2ResponseError(response); err != nil {
-			return ipc.V2Response{}, err
-		}
-		if response.Job != nil {
-			switch response.Job.State {
-			case ipc.JobSucceeded:
-				return response, nil
-			case ipc.JobFailed, ipc.JobCanceled:
-				if response.Job.Error != nil {
-					if response.Job.Error.Detail != "" {
-						return ipc.V2Response{}, fmt.Errorf("job %s (%s): %s (%s)", response.Job.State, response.Job.Error.Code, response.Job.Error.Message, response.Job.Error.Detail)
-					}
-					return ipc.V2Response{}, fmt.Errorf("job %s (%s): %s", response.Job.State, response.Job.Error.Code, response.Job.Error.Message)
-				}
-				return ipc.V2Response{}, fmt.Errorf("job %s", response.Job.State)
-			}
-		}
-		timer.Reset(delay)
-		select {
-		case <-ctx.Done():
-			return ipc.V2Response{}, ctx.Err()
-		case <-timer.C:
-		}
-		delay = min(delay*2, maxDelay)
 	}
+	return last, nil
+}
+
+func jobError(job *ipc.Job) error {
+	if job.State == ipc.JobSucceeded {
+		return nil
+	}
+	if job.Error == nil {
+		return fmt.Errorf("job %s", job.State)
+	}
+	if job.Error.Detail != "" {
+		return fmt.Errorf("job %s (%s): %s (%s)", job.State, job.Error.Code, job.Error.Message, job.Error.Detail)
+	}
+	return fmt.Errorf("job %s (%s): %s", job.State, job.Error.Code, job.Error.Message)
 }
 
 func ipcState() (ipc.RuntimeSnapshot, error) {
@@ -283,10 +286,10 @@ func newStatusJSON(resp ipc.Response) statusJSON {
 }
 
 func printV2Response(response ipc.V2Response) error {
-	if err := v2ResponseError(response); err != nil {
+	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(response)
+	return v2ResponseError(response)
 }
 
 func v2ResponseError(response ipc.V2Response) error {

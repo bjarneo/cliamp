@@ -738,6 +738,51 @@ func TestReadRemoteCallParams(t *testing.T) {
 	}
 }
 
+func TestRemoteCallFailureJSON(t *testing.T) {
+	startTestIPC(t, ipc.RuntimeSnapshot{}, func(jobs *ipc.JobStore, id string, request ipc.V2Request) {
+		_, _ = jobs.Start(id)
+		switch request.Operation {
+		case "next":
+			_ = jobs.Fail(id, ipc.V2Error{Code: ipc.V2ErrorCodeConflict, Message: ipc.V2MessageConflict})
+		case "play":
+			// Leave the job active past the client deadline.
+		default:
+			t.Errorf("unexpected dispatch: %s", request.Operation)
+		}
+	})
+	for _, tc := range []struct {
+		op, code string
+		job      bool
+	}{
+		{"queue.remove", "invalid_params", false},
+		{"next", "conflict", true},
+		{"play", "timeout", true},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			var runErr error
+			stdout, _ := captureOutput(t, func() {
+				runErr = buildApp().Run(t.Context(), []string{"cliamp", "remote", "call", tc.op, "--wait", "--timeout", "200ms"})
+			})
+			var response ipc.V2Response
+			if err := json.Unmarshal([]byte(stdout), &response); err != nil || runErr == nil || response.Version != 2 {
+				t.Fatalf("stdout=%q error=%v decode=%v", stdout, runErr, err)
+			}
+			failure := response.Error
+			if tc.job {
+				if response.Job == nil || response.Job.ID == "" {
+					t.Fatalf("missing job ID: %s", stdout)
+				}
+				if failure == nil {
+					failure = response.Job.Error
+				}
+			}
+			if failure == nil || failure.Code != tc.code {
+				t.Fatalf("stdout=%q, want %s", stdout, tc.code)
+			}
+		})
+	}
+}
+
 func TestRemoteCallParamsIntegration(t *testing.T) {
 	tempDir := t.TempDir()
 	paramsFile := filepath.Join(tempDir, "request.json")
