@@ -104,7 +104,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 		fmt.Fprintf(os.Stderr, "Wasm plugins: %v\n", pluginErr)
 	}
 	defer pluginMgr.Close()
-	providers := buildProviders(cfg, !headless && isCharDevice(os.Stdin))
+	providers := buildProviders(cfg)
 	providers.addPlugins(pluginMgr)
 	defer providers.Close()
 
@@ -128,8 +128,8 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 			}
 		}
 	}
-	if cfg.YouTubeMusic.ExpandPlaylist != nil {
-		resolve.ExpandYTPlaylist = *cfg.YouTubeMusic.ExpandPlaylist
+	if cfg.ExpandPlaylist != nil {
+		resolve.ExpandYTPlaylist = *cfg.ExpandPlaylist
 	}
 	resolved, err := resolve.Args(positional)
 	if welcome && (err != nil || len(resolved.Tracks) != 1 || resolved.Tracks[0].Path != positional[0]) {

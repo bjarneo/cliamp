@@ -215,6 +215,22 @@ For a playlist plugin named `formats`, run `cliamp plugins call formats export` 
 
 ## Providers
 
+See the [standalone providers](providers.md) for installation and migration. For `cliamp/provider-<id>`, the installer fetches `<id>.wasm` from the repository root.
+
+Optional `provider` manifest fields:
+
+- `views` adds IDs and names to the provider pane. Each request includes its `view` ID.
+- `album_sort` and `genre_sort` list `{id,name}` options. `labels` supplies the artist and album labels.
+- `legacy_prefix` handles a previous provider URI such as `lyrion://track/`. New entries use the stable plugin URI.
+- Track results can include a `meta` map keyed by the provider ID prefix. They can also include `unplayable` and `restricted` flags.
+
+`window` enables `provider.window` with `id,offset,limit` and a `tracks,more` result. `chats` enables `dialogs`, `chats` and `set_chats` with `ids`.
+`genre_search` and `genre_favorite` enable server search and a saved category toggle.
+
+`catalog` allows `catalog.batch` to resolve a supported media URL or search with yt-dlp. YouTube uses `catalog.playlists` for account lists.
+`browser.oauth` uses the `browser` permission to open an HTTPS authorization page and receive a code on a temporary loopback redirect.
+`telegram` permits up to eight connections to Telegram production data centers on port 443. The guest implements MTProto.
+
 The [Navidrome example](../plugins/navidrome) uses the ID `subsonic`. To try it, set the following values in `config.toml`:
 
 ```toml
@@ -280,7 +296,7 @@ Set `"bands":64` or `"bands":128` in the manifest for a higher resolution spectr
 Return UTF-8 text or byte `0xff` and one cell per position in row order. Each cell holds a little-endian `u32` code point and two ANSI palette bytes for foreground and background.
 `vis.init` supplies `rows,cols`. `vis.destroy` runs on deselection. Render calls run off the UI thread. A busy plugin keeps its previous frame.
 
-The player loads at most 64 modules. Each has 64 MiB of linear memory, an 8 MiB file and message limit, and a 256-entry queue.
+The player loads at most 64 modules. The normal limits are 8 MiB per file, 64 MiB of linear memory and 256 queued events. A provider larger than 8 MiB can use a 64 MiB file and 256 MiB of linear memory. Messages have an 8 MiB limit.
 Events and keys run in order. A full queue drops new events. The host allows 5 seconds per hook, 50 ms per frame, 30 seconds per provider request and 5 minutes per command.
 The WASI runtime supplies no directories, terminal or environment. A timeout closes the instance. The next event or command starts a fresh instance.
 Read `plugins.log` in the config directory for errors.

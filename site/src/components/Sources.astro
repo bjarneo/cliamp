@@ -8,11 +8,11 @@ const sources = {
     ['Qobuz', 'Lossless FLAC · OAuth', 'qobuz'],
     ['Tidal', 'Lossless FLAC · device code', 'tidal'],
     ['iBroadcast', 'Uploaded library · device code', 'ibroadcast'],
-    ['YouTube', 'Search and play with yt-dlp', 'yt-dlp'],
+    ['YouTube', 'Search and play with yt-dlp', 'youtube-music'],
     ['YouTube Music', 'Playlists and likes · cookies or OAuth', 'youtube-music'],
     ['SoundCloud', 'Search and genres · yt-dlp', 'soundcloud'],
-    ['Mixcloud', 'Shows and creators · New Shows requires cookies', 'mixcloud'],
-    ['NetEase Cloud Music', 'Browser session or cookies file · yt-dlp', 'netease'],
+    ['Mixcloud', 'Shows and creators · discovery and genres', 'mixcloud'],
+    ['NetEase Cloud Music', 'Charts and public playlists · yt-dlp', 'netease'],
     ['Yandex Music', 'OAuth token', 'yandex'],
     ['Telegram', 'MTProto · phone login', 'telegram'],
     ['Bandcamp', 'Purchases via the Subsonic API', 'bandcamp'],
@@ -40,12 +40,13 @@ const sources = {
     ['Xiaoyuzhou', 'Paste an episode URL', 'podcasts'],
   ],
 };
+const plugins = new Set(['audiobookshelf', 'bandcamp', 'ibroadcast', 'lyrion', 'mixcloud', 'netease', 'qobuz', 'soundcloud', 'telegram', 'tidal', 'yandex', 'youtube-music']);
 const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
 ---
 <section id="sources" class="section">
   <div class="lead">
     <h2>One queue for every source</h2>
-    <p>Mix local tracks, streams and podcasts in the same playlist. Select a source for setup instructions.</p>
+    <p>Mix local tracks, streams and podcasts in the same playlist. Install a Wasm provider with <code>cliamp plugins install cliamp/provider-lyrion</code>. Select a source for setup instructions.</p>
   </div>
   <div class="filters" role="group" aria-label="Filter sources" hidden>
     {['All', ...Object.keys(sources)].map(filter => <button aria-pressed={filter === 'All' ? 'true' : 'false'}>{filter}</button>)}
@@ -53,7 +54,7 @@ const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
   <div class="sources">
     {Object.entries(sources).map(([group, items]) => items.map(([name, note, guide]) => (
       <a id={`source-${name.toLowerCase().replaceAll(' ', '-')}`} data-group={group} href={`${docs}${guide}.md`}>
-        <strong>{name} <Icon name="external" size={14} /></strong><span>{note}</span>
+        <strong>{name} <Icon name="external" size={14} /></strong><span>{plugins.has(guide) ? 'Wasm · ' : ''}{note}</span>
       </a>
     )))}
   </div>

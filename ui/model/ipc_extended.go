@@ -432,7 +432,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 		}
 	case "provider.tracks":
 		favorite := m.trackFavoriteLookup(false)
-		if window, ok := entry.Provider.(provider.TrackWindow); ok {
+		if window, ok := provider.As[provider.TrackWindow](entry.Provider); ok {
 			return func() tea.Msg {
 				limit := request.Limit
 				if limit <= 0 || limit > 200 {

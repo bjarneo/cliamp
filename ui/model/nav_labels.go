@@ -18,7 +18,7 @@ type navLabels struct {
 // navLabels returns provider-specific vocabulary for the active browse route.
 func (m Model) navLabels() navLabels {
 	l := navLabels{artist: "Artist", album: "Album", genre: "Genres"}
-	if bl, ok := m.navBrowser.prov.(provider.BrowseLabeler); ok {
+	if bl, ok := provider.As[provider.BrowseLabeler](m.navBrowser.prov); ok {
 		if artist, album := bl.BrowseLabels(); artist != "" && album != "" {
 			l.artist, l.album = artist, album
 		}

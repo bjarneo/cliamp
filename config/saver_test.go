@@ -246,37 +246,20 @@ func TestSaveNavidromeSortAppendsKeyInExistingSection(t *testing.T) {
 	}
 }
 
-func TestSaveMixcloudStylesReplacesOnlyMixcloudStyles(t *testing.T) {
+func TestSaveProviderPluginKeepsLegacySection(t *testing.T) {
 	home := withHome(t)
-	dir := filepath.Join(home, ".config", "cliamp")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	initial := "# keep\n[mixcloud]\nenabled = true\nstyles = [\"ambient\"] # old\nusername = \"alice\"\n[other]\nstyles = [\"untouched\"]\n"
-	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(initial), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	const legacy = "# keep\n[bandcamp]\npassword = \"$OLD_PASSWORD\"\nbrowse_sort = \"newest\"\n\n[navidrome]\nbrowse_sort = \"recent\"\n"
+	writeConfig(t, home, legacy)
 
-	if err := SaveMixcloudStyles([]string{"deep-house", "drum-bass"}); err != nil {
-		t.Fatalf("SaveMixcloudStyles: %v", err)
-	}
-	got := readConfig(t, home)
-	if !strings.Contains(got, `styles = ["deep-house", "drum-bass"]`) {
-		t.Fatalf("updated Mixcloud styles missing:\n%s", got)
-	}
-	if !strings.Contains(got, "[other]\nstyles = [\"untouched\"]") || !strings.Contains(got, "# keep") || !strings.Contains(got, `username = "alice"`) {
-		t.Fatalf("unrelated config changed:\n%s", got)
-	}
-}
-
-func TestSaveMixcloudStylesCreatesSection(t *testing.T) {
-	home := withHome(t)
-	if err := SaveMixcloudStyles([]string{"house"}); err != nil {
-		t.Fatalf("SaveMixcloudStyles: %v", err)
-	}
-	got := readConfig(t, home)
-	if !strings.Contains(got, "[mixcloud]") || !strings.Contains(got, `styles = ["house"]`) {
-		t.Fatalf("Mixcloud section missing:\n%s", got)
+	// The first save creates the plugin section. The second updates only that section.
+	for _, sort := range []string{"alphabeticalByName", "alphabeticalByArtist"} {
+		if err := SaveSection("plugins.bandcamp", []KeyValue{{"browse_sort", QuoteString(sort)}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		want := legacy + "\n[plugins.bandcamp]\nbrowse_sort = " + QuoteString(sort) + "\n"
+		if got := readConfig(t, home); got != want {
+			t.Errorf("config =\n%s\nwant\n%s", got, want)
+		}
 	}
 }
 

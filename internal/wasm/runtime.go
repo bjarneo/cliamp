@@ -48,10 +48,14 @@ func Compile(data []byte, cache wazero.CompilationCache, id string) (*Instance, 
 
 func compile(data []byte, config wazero.RuntimeConfig, id string) (*Instance, error) {
 	if len(data) > MaxFile {
-		return nil, errors.New("plugin exceeds 8 MiB")
+		return nil, errors.New("plugin exceeds 64 MiB")
 	}
 	ctx := context.Background()
-	r := wazero.NewRuntimeWithConfig(ctx, config.WithMemoryLimitPages(1024).WithCustomSections(true).WithCloseOnContextDone(true))
+	pages := uint32(1024)
+	if len(data) > 8<<20 {
+		pages = 4096
+	}
+	r := wazero.NewRuntimeWithConfig(ctx, config.WithMemoryLimitPages(pages).WithCustomSections(true).WithCloseOnContextDone(true))
 	i := &Instance{runtime: r}
 	ok := false
 	defer func() {
@@ -67,6 +71,9 @@ func compile(data []byte, config wazero.RuntimeConfig, id string) (*Instance, er
 	i.Manifest, err = readManifest(c, id)
 	if err != nil {
 		return nil, err
+	}
+	if len(data) > 8<<20 && i.Provider == nil {
+		return nil, errors.New("non-provider plugin exceeds 8 MiB")
 	}
 	if i.Music {
 		ok = true

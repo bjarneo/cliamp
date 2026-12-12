@@ -61,21 +61,13 @@ func TestLoadBoolKeysIgnoreLetterCase(t *testing.T) {
 		{"invalid keeps default", "vis_volume_linked = maybe", func(c Config) bool { return c.VisVolumeLinked }, true},
 		{"navidrome scrobble", "[navidrome]\nscrobble = False", func(c Config) bool { return c.Navidrome.ScrobbleDisabled }, true},
 		{"navidrome scrobble zero", "[navidrome]\nscrobble = 0", func(c Config) bool { return c.Navidrome.ScrobbleDisabled }, true},
-		{"lyrion show_unplayable", "[lyrion]\nshow_unplayable = True", func(c Config) bool { return c.Lyrion.ShowUnplayable }, true},
 		{"spotify enabled", "[spotify]\nenabled = False", func(c Config) bool { return c.Spotify.IsSet() }, false},
-		{"qobuz enabled", "[qobuz]\nenabled = FALSE", func(c Config) bool { return c.Qobuz.IsSet() }, false},
-		{"tidal enabled", "[tidal]\nenabled = False", func(c Config) bool { return c.Tidal.IsSet() }, false},
-		{"ytmusic enabled", "[ytmusic]\nenabled = False", func(c Config) bool { return c.YouTubeMusic.Disabled }, true},
-		{"ytmusic expand_playlist", "[ytmusic]\nexpand_playlist = False", func(c Config) bool {
-			return c.YouTubeMusic.ExpandPlaylist != nil && !*c.YouTubeMusic.ExpandPlaylist
+		{"expand_playlist", "expand_playlist = False", func(c Config) bool {
+			return c.ExpandPlaylist != nil && !*c.ExpandPlaylist
 		}, true},
 		{"ytmusic expand_playlist invalid", "[ytmusic]\nexpand_playlist = maybe", func(c Config) bool {
-			return c.YouTubeMusic.ExpandPlaylist == nil
+			return c.ExpandPlaylist == nil
 		}, true},
-		{"soundcloud enabled", "[soundcloud]\nenabled = True", func(c Config) bool { return c.SoundCloud.Enabled }, true},
-		{"mixcloud enabled", "[mixcloud]\nenabled = True", func(c Config) bool { return c.Mixcloud.Enabled }, true},
-		{"netease enabled", "[netease]\nenabled = True", func(c Config) bool { return c.NetEase.Enabled }, true},
-		{"yandex enabled", "[yandex]\nenabled = True", func(c Config) bool { return c.Yandex.Enabled }, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

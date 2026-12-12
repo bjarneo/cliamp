@@ -21,6 +21,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/pluginservice"
 	"github.com/bjarneo/cliamp/internal/plugintrust"
 	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/resolve"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -55,6 +56,7 @@ type guest struct {
 	wasm.Manifest
 	manager   *Manager
 	instance  *wasm.Instance
+	deferred  func() (*wasm.Instance, error)
 	service   *pluginservice.Service
 	config    map[string]string
 	queue     chan func()
@@ -132,7 +134,7 @@ func New(cfg map[string]map[string]string, publisher EventPublisher, reserved ma
 	return m, errors.Join(errs...)
 }
 
-func approved(f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) {
+func approvedBytes(f PluginFile, trust plugintrust.Manifest) ([]byte, error) {
 	data, err := pluginservice.ReadRegular(f.Path, wasm.MaxFile)
 	if err != nil {
 		return nil, err
@@ -140,6 +142,18 @@ func approved(f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) 
 	if err = plugintrust.VerifyBytes(trust, f.Name, data); err != nil {
 		return nil, fmt.Errorf("%w. Run `cliamp plugins trust %s`", err, f.Name)
 	}
+	return data, nil
+}
+
+func approved(f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) {
+	data, err := approvedBytes(f, trust)
+	if err != nil {
+		return nil, err
+	}
+	return compileApproved(data, f, trust)
+}
+
+func compileApproved(data []byte, f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) {
 	i, err := wasm.Compile(data, cache, f.Name)
 	if err != nil {
 		return nil, err
@@ -152,17 +166,32 @@ func approved(f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) 
 }
 
 func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]map[string]string) error {
-	i, err := approved(f, trust)
+	data, err := approvedBytes(f, trust)
 	if err != nil {
 		return err
 	}
+	i, lazy := wasm.ProviderManifest(data)
+	var instance *wasm.Instance
+	if lazy {
+		if i.ID != f.Name || !slices.Equal(trust.Permissions[f.Name], i.Permissions) {
+			return errors.New("plugin ID or approved permissions do not match")
+		}
+	} else {
+		instance, err = compileApproved(data, f, trust)
+		if err != nil {
+			return err
+		}
+		i = instance.Manifest
+	}
 	for _, other := range m.plugins {
 		if strings.EqualFold(other.Name, i.Name) {
-			i.Close()
+			if instance != nil {
+				instance.Close()
+			}
 			return fmt.Errorf("duplicate plugin name %q", i.Name)
 		}
 	}
-	p := &guest{Manifest: i.Manifest, manager: m, instance: i, config: cfg[i.ID], queue: make(chan func(), eventQueueSize), keys: maps.Clone(i.Keys), retained: make(map[string]bool), timers: make(map[string]context.CancelFunc), images: make(map[int]bool)}
+	p := &guest{Manifest: i, manager: m, instance: instance, config: cfg[i.ID], queue: make(chan func(), eventQueueSize), keys: maps.Clone(i.Keys), retained: make(map[string]bool), timers: make(map[string]context.CancelFunc), images: make(map[int]bool)}
 	if p.keys == nil {
 		p.keys = map[string]string{}
 	}
@@ -172,11 +201,20 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 			m.logger.log(i.ID, "warn", "reserved key %q", key)
 		}
 	}
-	if err = i.Start(m.ctx, p.host); err != nil {
-		i.Close()
+	if lazy {
+		// Keep the approved digest, not the module's bytes. Check the same
+		// digest again even if the installation changes after discovery.
+		p.deferred = func() (*wasm.Instance, error) { return approved(f, trust) }
+	} else if err = instance.Start(m.ctx, p.host); err != nil {
+		instance.Close()
 		return err
 	}
 	p.service = pluginservice.New(i.ID, cfg, p.emit)
+	if i.Provider != nil && slices.Contains(i.Permissions, "catalog") && p.config["cookies_from"] != "" {
+		for _, domain := range map[string][]string{"ytmusic": {"youtube.com", "youtu.be", "music.youtube.com"}, "soundcloud": {"soundcloud.com"}, "mixcloud": {"mixcloud.com"}, "netease": {"music.163.com"}}[i.ID] {
+			resolve.SetYTDLCookiesForHost(domain, p.config["cookies_from"])
+		}
+	}
 	m.plugins = append(m.plugins, p)
 	m.workers.Go(p.run)
 	return nil
@@ -189,7 +227,7 @@ func (p *guest) run() {
 		}
 		job()
 	}
-	if slices.Contains(p.Events, EventAppQuit) {
+	if p.instance != nil && slices.Contains(p.Events, EventAppQuit) {
 		p.event(context.Background(), EventAppQuit, struct{}{})
 	}
 	p.release()
@@ -203,7 +241,9 @@ func (p *guest) release() {
 	for id := range p.images {
 		kittyimg.Clear(id)
 	}
-	p.instance.Close()
+	if p.instance != nil {
+		p.instance.Close()
+	}
 	if pub := p.manager.publisher; pub != nil {
 		pub.ClearPrefix("plugin." + p.ID + ".")
 	}
@@ -269,6 +309,7 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		p.enriched.Store(nil)
 		p.lastErr = ""
 		p.instance = i
+		p.deferred = nil
 		p.service = pluginservice.New(p.ID, p.manager.settings, p.emit)
 		if slices.Contains(p.Events, EventAppStart) {
 			p.event(p.manager.ctx, EventAppStart, struct{}{})
@@ -330,6 +371,18 @@ func (p *guest) enqueue(job func()) error {
 func (p *guest) invoke(ctx context.Context, method string, data any) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if p.deferred != nil {
+		i, err := p.deferred()
+		if err != nil {
+			return nil, err
+		}
+		if !reflect.DeepEqual(i.Manifest, p.Manifest) {
+			i.Close()
+			return nil, errors.New("provider manifest changed")
+		}
+		p.instance = i
+		p.deferred = nil
 	}
 	// wazero closes the module on deadline expiry. Restore the reactor on
 	// the next call without replaying the interrupted operation.

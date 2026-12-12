@@ -20,7 +20,7 @@ type providerPickLoadedMsg struct {
 // every dialog with a checkbox and keeps the current filter marked; enter
 // writes the checked ids through provider.ChatFilter.
 func (m *Model) startChatPicker() tea.Cmd {
-	cf, ok := m.provider.(provider.ChatFilter)
+	cf, ok := provider.As[provider.ChatFilter](m.provider)
 	if !ok {
 		return nil
 	}
@@ -136,7 +136,7 @@ func (m *Model) cancelChatPicker() {
 // chat, or none, means no filter: the pane keeps the full list and new
 // dialogs show up later.
 func (m *Model) applyChatPicker() tea.Cmd {
-	cf, ok := m.provider.(provider.ChatFilter)
+	cf, ok := provider.As[provider.ChatFilter](m.provider)
 	if !ok {
 		m.cancelChatPicker()
 		return nil

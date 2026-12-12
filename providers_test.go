@@ -14,7 +14,6 @@ import (
 	"github.com/gopxl/beep/v2"
 
 	"github.com/bjarneo/cliamp/config"
-	"github.com/bjarneo/cliamp/external/bandcamp"
 	"github.com/bjarneo/cliamp/external/emby"
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/navidrome"
@@ -34,7 +33,7 @@ import (
 func isolateProviderEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	for _, name := range []string{"CLIAMP_CONFIG_DIR", "XDG_CONFIG_HOME", "NAVIDROME_URL", "LYRION_URL"} {
+	for _, name := range []string{"CLIAMP_CONFIG_DIR", "XDG_CONFIG_HOME", "NAVIDROME_URL"} {
 		t.Setenv(name, "")
 	}
 }
@@ -70,22 +69,14 @@ func TestBuildProviders(t *testing.T) {
 			want: append(slices.Clone(always), "navidrome", "plex"),
 		},
 		{
-			name: "navidrome and bandcamp",
-			cfg: config.Config{
-				Navidrome: config.NavidromeConfig{URL: "https://nd.example.com", User: "user", Password: "secret"},
-				Bandcamp:  config.BandcampConfig{User: "fan", Password: "secret"},
-			},
-			want: append(slices.Clone(always), "navidrome", "bandcamp"),
-		},
-		{
-			name: "ibroadcast",
-			cfg:  config.Config{IBroadcast: config.IBroadcastConfig{ClientID: "app-id"}},
-			want: append(slices.Clone(always), "ibroadcast"),
+			name: "all native providers",
+			cfg:  everyProviderConfig(),
+			want: append(slices.Clone(always), "navidrome", "plex", "jellyfin", "emby", "spotify"),
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			isolateProviderEnv(t)
-			set := buildProviders(tt.cfg, false)
+			set := buildProviders(tt.cfg)
 			t.Cleanup(set.Close)
 
 			var keys []string
@@ -114,9 +105,6 @@ func TestBuildProviders(t *testing.T) {
 				if nav, ok := e.Provider.(*navidrome.NavidromeClient); ok && nav.SaveSort == nil {
 					t.Error("the Navidrome album sort is not saved to the config")
 				}
-				if bc, ok := e.Provider.(*bandcamp.Provider); ok && bc.SaveSort == nil {
-					t.Error("the Bandcamp album sort is not saved to the config")
-				}
 			}
 		})
 	}
@@ -127,7 +115,7 @@ func TestBuildProviders(t *testing.T) {
 // through the set shows in the local provider at once.
 func TestBuildProvidersSharesTheStores(t *testing.T) {
 	isolateProviderEnv(t)
-	set := buildProviders(config.Config{}, false)
+	set := buildProviders(config.Config{})
 	t.Cleanup(set.Close)
 	if set.favorites == nil || set.history == nil {
 		t.Fatal("the favorites and history stores must be set")
@@ -152,10 +140,10 @@ func TestBuildProvidersSharesTheStores(t *testing.T) {
 // does not panic.
 func TestBuildProvidersWithoutConfigDir(t *testing.T) {
 	// APPDATA and USERPROFILE are the config dir fallbacks on Windows.
-	for _, name := range []string{"HOME", "CLIAMP_CONFIG_DIR", "XDG_CONFIG_HOME", "APPDATA", "USERPROFILE", "NAVIDROME_URL", "LYRION_URL"} {
+	for _, name := range []string{"HOME", "CLIAMP_CONFIG_DIR", "XDG_CONFIG_HOME", "APPDATA", "USERPROFILE", "NAVIDROME_URL"} {
 		t.Setenv(name, "")
 	}
-	set := buildProviders(config.Config{}, false)
+	set := buildProviders(config.Config{})
 	t.Cleanup(set.Close)
 	if set.local != nil {
 		t.Fatal("local provider set without a config directory")
@@ -225,6 +213,24 @@ func TestProviderSetRegistersPlexSourceResolver(t *testing.T) {
 	}
 }
 
+func TestIsBufferedProviderURL(t *testing.T) {
+	for _, tc := range []struct {
+		url  string
+		want bool
+	}{
+		{"https://music.example.com/rest/stream.view?id=77", true},
+		{"https://music.example.com/Items/77/Download", true},
+		{"https://music.example.com/library/parts/77/file.flac", true},
+		{"plugin://example/77", false},
+		{"https://stream.example.com/live.mp3", false},
+		{"http://nas.local:9000/music/current/cover.jpg", false},
+	} {
+		if got := isBufferedProviderURL(tc.url); got != tc.want {
+			t.Errorf("isBufferedProviderURL(%q) = %t, want %t", tc.url, got, tc.want)
+		}
+	}
+}
+
 // A page URL that playlist.IsYTDL accepts opens through yt-dlp, also when a
 // Jellyfin server registers a source resolver for every https URL.
 func TestPlayerHooksSendYTDLPagesToYTDLP(t *testing.T) {
@@ -259,9 +265,16 @@ func TestPlayerHooksSendYTDLPagesToYTDLP(t *testing.T) {
 		{name: "preload", open: func(path string) error { return engine.PreloadForGeneration(path, time.Minute, preloadGen) }},
 	} {
 		t.Run(op.name, func(t *testing.T) {
-			err := op.open("https://www.youtube.com/watch?v=abc")
-			if err == nil || !strings.Contains(err.Error(), "fake yt-dlp ran") {
-				t.Fatalf("open error = %v, want the error of the fake yt-dlp", err)
+			for _, page := range []string{
+				"https://www.youtube.com/watch?v=abc",
+				"https://soundcloud.com/artist/track",
+				"https://artist.bandcamp.com/track/song",
+				"https://www.mixcloud.com/creator/show/",
+				"https://music.163.com/song?id=42",
+			} {
+				if err := op.open(page); err == nil || !strings.Contains(err.Error(), "fake yt-dlp ran") {
+					t.Fatalf("open %s: %v, want the error of the fake yt-dlp", page, err)
+				}
 			}
 		})
 	}

@@ -351,6 +351,9 @@ func AllowsTrackPath(path string) bool {
 		return false
 	}
 	scheme := strings.ToLower(u.Scheme)
+	if scheme == "plugin" {
+		return u.User == nil && validateProvider(u.Host) == nil && len(u.Path) > 1
+	}
 	if !allowedTrackSchemes[scheme] {
 		return false
 	}

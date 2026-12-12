@@ -492,7 +492,9 @@ func (m Model) hasProvider(key string) bool {
 func unconfiguredProviderHint(key string) string {
 	switch key {
 	case "yt", "youtube", "ytmusic":
-		return "YouTube not configured. Run `cliamp setup` and install yt-dlp."
+		return "YouTube not configured. Install yt-dlp. Run cliamp plugins install cliamp/provider-ytmusic"
+	case "audiobookshelf", "lyrion", "soundcloud", "mixcloud", "netease", "yandex", "bandcamp", "qobuz", "tidal", "ibroadcast", "telegram":
+		return "Provider not configured. Run `cliamp plugins install cliamp/provider-" + key + "`."
 	case "spotify":
 		return "Spotify not configured — run `cliamp setup` to sign in"
 	case "local":

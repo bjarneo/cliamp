@@ -20,7 +20,7 @@ func TestBuildProvidersWiresSpotifySoloist(t *testing.T) {
 			SoloistCapture: &captureOff,
 		},
 	}
-	set := buildProviders(cfg, false)
+	set := buildProviders(cfg)
 	t.Cleanup(set.Close)
 
 	var sp *spotify.SpotifyProvider

@@ -24,12 +24,7 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/cmd"
 	"github.com/bjarneo/cliamp/config"
-	"github.com/bjarneo/cliamp/external/bandcamp"
-	"github.com/bjarneo/cliamp/external/ibroadcast"
-	"github.com/bjarneo/cliamp/external/qobuz"
 	"github.com/bjarneo/cliamp/external/spotify"
-	"github.com/bjarneo/cliamp/external/tidal"
-	"github.com/bjarneo/cliamp/external/ytmusic"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -51,7 +46,7 @@ func buildApp() *cli.Command {
 		&cli.BoolWithInverseFlag{Name: "simplified", Usage: "show only the track, time and progress", HideDefault: true},
 		&cli.BoolWithInverseFlag{Name: "help-bar", Usage: "show key hints. Press ? for the full keymap", Value: true, HideDefault: true},
 		&cli.BoolWithInverseFlag{Name: "expanded", Usage: "expand the playlist at startup", HideDefault: true},
-		&cli.StringFlag{Name: "provider", Usage: providerFlagUsage()},
+		&cli.StringFlag{Name: "provider", Usage: "default provider: " + providerFlagValues()},
 		&cli.StringFlag{Name: "start-theme", Usage: "UI theme name"},
 		&cli.StringFlag{Name: "visualizer", Usage: "visualizer mode"},
 		// Retired: cliamp ignores this flag, so that old scripts still start.
@@ -103,11 +98,6 @@ func buildApp() *cli.Command {
 			radioCommand(),
 			setupCommand(),
 			spotifyCommand(),
-			qobuzCommand(),
-			tidalCommand(),
-			ibroadcastCommand(),
-			bandcampCommand(),
-			ytmusicCommand(),
 			ipcSimpleCommand("play", "resume playback"),
 			ipcSimpleCommand("pause", "pause playback"),
 			ipcSimpleCommand("toggle", "play/pause toggle"),
@@ -137,7 +127,7 @@ func buildApp() *cli.Command {
 		switch c.Name {
 		case "playlist", "history", "setup", "plugins", "upgrade":
 			c.Category = "Library and setup"
-		case "spotify", "qobuz", "tidal", "ibroadcast", "bandcamp", "ytmusic":
+		case "spotify":
 			c.Category = "Providers"
 		case "open", "protocol", "remote", "visstream":
 			c.Category = "Integration"
@@ -524,13 +514,10 @@ func setupCommand() *cli.Command {
 		Name:      "setup",
 		Usage:     "configure appearance, folders, tools and providers",
 		ArgsUsage: "[target]",
-		Description: "Configure appearance (live theme and visualizer preview), startup provider\n" +
-			"and folders, ffmpeg and yt-dlp readiness, and remote providers: Navidrome,\n" +
-			"Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal,\n" +
-			"iBroadcast, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and\n" +
-			"Telegram. Validates supported connections and writes ~/.config/cliamp/config.toml.\n" +
-			"Pass an optional target (such as navidrome, spotify, appearance, startup,\n" +
-			"or tools) to open that screen directly.\n",
+		Description: "Choose a theme, visualizer, startup provider and folders. Check ffmpeg and yt-dlp.\n" +
+			"Configure Navidrome, Plex, Jellyfin, Emby or Spotify. Setup saves changes to\n" +
+			"~/.config/cliamp/config.toml. To open a screen directly, pass a provider name,\n" +
+			"appearance, startup or tools. For installed plugins, use cliamp plugins setup <id>.\n",
 
 		Action: func(ctx context.Context, c *cli.Command) error {
 			return cmd.SetupWithPlayer(c.Args().First(), c.Root().String("start-theme"), func(source string) error {
@@ -545,9 +532,34 @@ func setupCommand() *cli.Command {
 }
 
 func spotifyCommand() *cli.Command {
-	c := providerCredsCommand("spotify", "Spotify", spotify.CredsPath, spotify.DeleteCreds)
-	c.Commands = append(c.Commands, spotifySoloistCommand())
-	return c
+	return &cli.Command{
+		Name:  "spotify",
+		Usage: "manage Spotify integration",
+		Commands: []*cli.Command{
+			{
+				Name:  "reset",
+				Usage: "clear stored Spotify credentials and force re-authentication",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					path, err := spotify.CredsPath()
+					if err != nil {
+						return fmt.Errorf("locate credentials: %w", err)
+					}
+					removed, err := spotify.DeleteCreds()
+					if err != nil {
+						return fmt.Errorf("remove credentials: %w", err)
+					}
+					if !removed {
+						fmt.Println("No stored Spotify credentials to remove.")
+						return nil
+					}
+					fmt.Printf("Removed %s\n", path)
+					fmt.Println("Restart cliamp and select Spotify to sign in again.")
+					return nil
+				},
+			},
+			spotifySoloistCommand(),
+		},
+	}
 }
 
 func spotifySoloistCommand() *cli.Command {
@@ -742,95 +754,6 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 		fmt.Println("Audio:    direct OS output")
 	}
 	return nil
-}
-
-func qobuzCommand() *cli.Command {
-	return providerCredsCommand("qobuz", "Qobuz", qobuz.CredsPath, qobuz.DeleteCreds)
-}
-
-func ibroadcastCommand() *cli.Command {
-	return providerCredsCommand("ibroadcast", "iBroadcast", ibroadcast.CredsPath, ibroadcast.DeleteCreds)
-}
-
-func tidalCommand() *cli.Command {
-	cmd := providerCredsCommand("tidal", "Tidal", tidal.CredsPath, tidal.DeleteCreds)
-	cmd.Commands = append(cmd.Commands, &cli.Command{
-		Name:      "probe",
-		Usage:     "print sanitized playback diagnostics for each quality tier (no tokens or signed URLs)",
-		ArgsUsage: "[search query]",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			query := strings.Join(c.Args().Slice(), " ")
-			if query == "" {
-				query = "Random Access Memories Get Lucky"
-			}
-			cfg, err := config.Load()
-			if err != nil {
-				return fmt.Errorf("config: %w", err)
-			}
-			probeCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-			defer cancel()
-			return tidal.Probe(probeCtx, os.Stdout, query, cfg.Tidal.ClientID, cfg.Tidal.ClientSecret)
-		},
-	})
-	return cmd
-}
-
-func bandcampCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "bandcamp",
-		Usage: "manage Bandcamp integration",
-		Commands: []*cli.Command{
-			{
-				Name:  "probe",
-				Usage: "print sanitized Subsonic API diagnostics (no tokens or signed URLs)",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					cfg, err := config.Load()
-					if err != nil {
-						return fmt.Errorf("config: %w", err)
-					}
-					probeCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-					defer cancel()
-					return bandcamp.Probe(probeCtx, os.Stdout, cfg.Bandcamp)
-				},
-			},
-		},
-	}
-}
-
-func ytmusicCommand() *cli.Command {
-	return providerCredsCommand("ytmusic", "YouTube Music", ytmusic.CredsPath, ytmusic.DeleteCreds)
-}
-
-// providerCredsCommand builds the `cliamp <provider> reset` subcommand shared
-// by providers that cache OAuth credentials on disk.
-func providerCredsCommand(key, display string, credsPath func() (string, error), deleteCreds func() (bool, error)) *cli.Command {
-	return &cli.Command{
-		Name:  key,
-		Usage: "manage " + display + " integration",
-		Commands: []*cli.Command{
-			{
-				Name:  "reset",
-				Usage: "clear stored " + display + " credentials and force re-authentication",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					path, err := credsPath()
-					if err != nil {
-						return fmt.Errorf("locate credentials: %w", err)
-					}
-					removed, err := deleteCreds()
-					if err != nil {
-						return fmt.Errorf("remove credentials: %w", err)
-					}
-					if !removed {
-						fmt.Printf("No stored %s credentials to remove.\n", display)
-						return nil
-					}
-					fmt.Printf("Removed %s\n", path)
-					fmt.Printf("Restart cliamp and select %s to sign in again.\n", display)
-					return nil
-				},
-			},
-		},
-	}
 }
 
 func playlistCommand() *cli.Command {

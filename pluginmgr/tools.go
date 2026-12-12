@@ -205,7 +205,7 @@ func Build(ctx context.Context, dir string) (string, error) {
 		cmd = exec.CommandContext(ctx, "cargo", "build", "--lib", "--release", "--target", "wasm32-unknown-unknown", "--target-dir", tmp)
 		module = ""
 	} else {
-		cmd = exec.CommandContext(ctx, "go", "build", "-buildmode=c-shared", "-trimpath", "-ldflags=-s -w", "-o", module, ".")
+		cmd = exec.CommandContext(ctx, "go", "build", "-buildmode=c-shared", "-buildvcs=false", "-trimpath", "-ldflags=-s -w", "-o", module, ".")
 		cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0")
 	}
 	cmd.Dir = dir

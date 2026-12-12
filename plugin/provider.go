@@ -39,18 +39,28 @@ func InstalledProvider(id string) bool {
 	if err != nil {
 		return false
 	}
-	data, err := pluginservice.ReadRegular(filepath.Join(dir, id+".wasm"), wasm.MaxFile)
-	if err != nil || plugintrust.VerifyBytes(manifest, id, data) != nil {
+	fileID := id
+	if id == "yt" || id == "youtube" {
+		if _, ok := manifest.Plugins[id]; !ok {
+			fileID = "ytmusic"
+		}
+	}
+	data, err := pluginservice.ReadRegular(filepath.Join(dir, fileID+".wasm"), wasm.MaxFile)
+	if err != nil || plugintrust.VerifyBytes(manifest, fileID, data) != nil {
 		return false
 	}
-	m, err := wasm.Inspect(data, id)
-	return err == nil && m.ID == id && m.Provider != nil && slices.Equal(m.Permissions, manifest.Permissions[id])
+	m, err := wasm.Inspect(data, fileID)
+	if err != nil || m.ID != fileID || m.Provider == nil || !slices.Equal(m.Permissions, manifest.Permissions[fileID]) {
+		return false
+	}
+	return id == fileID || slices.ContainsFunc(m.Provider.Views, func(v wasm.View) bool { return v.ID == id })
 }
 
 // Source implements only the base playlist interface. The capability map
 // describes the optional operations that the module actually offers.
 type Source struct {
 	guest           *guest
+	view            wasm.View
 	caps            map[reflect.Type]any
 	artMu           sync.Mutex
 	artPath, artURL string
@@ -64,60 +74,73 @@ func (m *Manager) Providers() []provider.Entry {
 		if g.Provider == nil {
 			continue
 		}
-		s := &Source{guest: g, caps: make(map[reflect.Type]any)}
-		f := features{s}
-		for _, op := range g.Provider.Features {
-			switch op {
-			case "search":
-				expose[provider.Searcher](f)
-			case "artists":
-				expose[provider.ArtistBrowser](f)
-				expose[provider.AlbumTrackLoader](f)
-			case "albums":
-				expose[provider.AlbumBrowser](f)
-				expose[provider.AlbumTrackLoader](f)
-			case "genres":
-				expose[provider.GenreBrowser](f)
-			case "related":
-				expose[provider.Relater](f)
-			case "artwork":
-				expose[provider.ArtworkProvider](f)
-			case "favorite":
-				expose[provider.TrackFavoriter](f)
-			case "rating":
-				expose[provider.TrackRater](f)
-			case "report":
-				expose[provider.PlaybackReporter](f)
-			case "progress":
-				expose[provider.PlaybackReporter](f)
-				expose[provider.ProgressReporter](f)
-			case "position":
-				expose[provider.TrackPosition](f)
-			case "resume":
-				expose[provider.ResumeTarget](f)
-			case "write":
-				expose[provider.PlaylistWriter](f)
-			case "create":
-				expose[provider.PlaylistCreator](f)
-			case "delete":
-				expose[provider.PlaylistDeleter](f)
-			case "rename":
-				expose[provider.PlaylistRenamer](f)
-			case "save":
-				expose[provider.PlaylistSaver](f)
-			case "refresh":
-				expose[playlist.Refresher](f)
-			case "auth":
-				if g.Provider.CodePrompt != "" {
-					s.caps[reflect.TypeFor[provider.CodeAuthenticator]()] = codeAuth{s}
-				} else {
-					expose[playlist.Authenticator](f)
-				}
-			case "page":
-				expose[provider.TrackPager](f)
+		for _, v := range append([]wasm.View{{ID: g.ID, Name: g.Name}}, g.Provider.Views...) {
+			s := &Source{guest: g, view: v, caps: make(map[reflect.Type]any)}
+			f := features{s}
+			if len(g.Provider.Labels) == 2 {
+				expose[provider.BrowseLabeler](f)
 			}
+			for _, op := range g.Provider.Features {
+				switch op {
+				case "search":
+					expose[provider.Searcher](f)
+				case "artists":
+					expose[provider.ArtistBrowser](f)
+					expose[provider.AlbumTrackLoader](f)
+				case "albums":
+					expose[provider.AlbumBrowser](f)
+					expose[provider.AlbumTrackLoader](f)
+				case "genres":
+					expose[provider.GenreBrowser](f)
+				case "related":
+					expose[provider.Relater](f)
+				case "artwork":
+					expose[provider.ArtworkProvider](f)
+				case "favorite":
+					expose[provider.TrackFavoriter](f)
+				case "rating":
+					expose[provider.TrackRater](f)
+				case "report":
+					expose[provider.PlaybackReporter](f)
+				case "progress":
+					expose[provider.PlaybackReporter](f)
+					expose[provider.ProgressReporter](f)
+				case "position":
+					expose[provider.TrackPosition](f)
+				case "resume":
+					expose[provider.ResumeTarget](f)
+				case "write":
+					expose[provider.PlaylistWriter](f)
+				case "create":
+					expose[provider.PlaylistCreator](f)
+				case "delete":
+					expose[provider.PlaylistDeleter](f)
+				case "rename":
+					expose[provider.PlaylistRenamer](f)
+				case "save":
+					expose[provider.PlaylistSaver](f)
+				case "refresh":
+					expose[playlist.Refresher](f)
+				case "auth":
+					if g.Provider.CodePrompt != "" {
+						s.caps[reflect.TypeFor[provider.CodeAuthenticator]()] = codeAuth{s}
+					} else {
+						expose[playlist.Authenticator](f)
+					}
+				case "page":
+					expose[provider.TrackPager](f)
+				case "window":
+					expose[provider.TrackWindow](f)
+				case "chats":
+					expose[provider.ChatFilter](f)
+				case "genre_search":
+					expose[provider.GenreSearcher](f)
+				case "genre_favorite":
+					expose[provider.GenreFavoriteToggler](f)
+				}
+			}
+			entries = append(entries, provider.Entry{Key: v.ID, Name: v.Name, Provider: s})
 		}
-		entries = append(entries, provider.Entry{Key: g.ID, Name: g.Name, Provider: s})
 	}
 	return entries
 }
@@ -128,10 +151,15 @@ func expose[T any](f features) {
 	f.caps[reflect.TypeFor[T]()] = any(f).(T)
 }
 func (s *Source) Capability(t reflect.Type) any { return s.caps[t] }
-func (s *Source) Name() string                  { return s.guest.Name }
-func (s *Source) prefix() string                { return "plugin://" + s.guest.ID + "/" }
+func (s *Source) Name() string {
+	if s.view.Name != "" {
+		return s.view.Name
+	}
+	return s.guest.Name
+}
+func (s *Source) prefix() string { return "plugin://" + s.guest.ID + "/" }
 func (s *Source) owns(t playlist.Track) bool {
-	return strings.HasPrefix(t.Path, s.prefix()) || t.ProviderMeta["plugin.id"] == s.guest.ID
+	return strings.HasPrefix(t.Path, s.prefix()) || t.ProviderMeta["plugin.id"] == s.guest.ID || t.ProviderMeta[s.guest.ID+".id"] != ""
 }
 func (s *Source) has(feature string) bool { return slices.Contains(s.guest.Provider.Features, feature) }
 
@@ -140,6 +168,9 @@ type args = map[string]any
 func (s *Source) call(ctx context.Context, op string, in args, out any) error {
 	if in == nil {
 		in = args{}
+	}
+	if s.view.ID != "" {
+		in["view"] = s.view.ID
 	}
 	limit := providerTimeout
 	if op == "authenticate" {
@@ -184,9 +215,12 @@ func (s *Source) Tracks(id string) ([]playlist.Track, error) {
 // ID instead of a URL so saved playlists never contain expiring URLs.
 type item struct {
 	Track
-	ID       string `json:"id"`
-	Rating   int    `json:"rating"`
-	Favorite bool   `json:"favorite"`
+	Meta       map[string]string `json:"meta"`
+	Unplayable bool              `json:"unplayable"`
+	Restricted bool              `json:"restricted"`
+	ID         string            `json:"id"`
+	Rating     int               `json:"rating"`
+	Favorite   bool              `json:"favorite"`
 }
 
 func (s *Source) convert(items []item) ([]playlist.Track, error) {
@@ -204,7 +238,13 @@ func (s *Source) convert(items []item) ([]playlist.Track, error) {
 		if v.Duration < 0 || v.Duration > 1<<31-1 || v.Rating < 0 || v.Rating > 5 {
 			return nil, errors.New("invalid duration or rating")
 		}
-		tracks = append(tracks, playlist.Track{Path: path, Title: v.Title, Artist: v.Artist, Album: v.Album, Genre: v.Genre, TrackNumber: v.Number, DurationSecs: v.Duration, Year: v.Year, Stream: true, Realtime: v.Live, UserRating: v.Rating, Bookmark: v.Favorite, AlbumArtURL: v.ArtURL, ProviderMeta: map[string]string{"plugin.id": s.guest.ID, "plugin.track": v.ID}})
+		meta := map[string]string{"plugin.id": s.guest.ID, "plugin.track": v.ID}
+		for k, value := range v.Meta {
+			if strings.HasPrefix(k, s.guest.ID+".") || k == playlist.MetaKind || k == playlist.MetaAlbumID {
+				meta[k] = value
+			}
+		}
+		tracks = append(tracks, playlist.Track{Path: path, Title: v.Title, Artist: v.Artist, Album: v.Album, Genre: v.Genre, TrackNumber: v.Number, DurationSecs: v.Duration, Year: v.Year, Stream: true, Realtime: v.Live, UserRating: v.Rating, Bookmark: v.Favorite, AlbumArtURL: v.ArtURL, ProviderMeta: meta, Unplayable: v.Unplayable, Restricted: v.Restricted})
 	}
 	return tracks, nil
 }
@@ -224,12 +264,18 @@ func (s *Source) Register(p *player.Player) {
 		return
 	}
 	p.RegisterSourceResolver(s.prefix(), s.Resolve)
+	if legacy := s.guest.Provider.LegacyPrefix; legacy != "" {
+		p.RegisterSourceResolver(legacy, s.Resolve)
+	}
 	for _, scheme := range s.guest.Provider.Schemes {
 		p.RegisterSourceResolver("plugin+"+scheme+"://"+s.guest.ID+"/", s.Resolve)
 	}
 }
 func (s *Source) Resolve(uri string) (player.ResolvedSource, error) {
 	_, raw, ok := strings.Cut(uri, "://"+s.guest.ID+"/")
+	if !ok && s.guest.Provider != nil && s.guest.Provider.LegacyPrefix != "" {
+		raw, ok = strings.CutPrefix(uri, s.guest.Provider.LegacyPrefix)
+	}
 	if !ok {
 		return player.ResolvedSource{}, errors.New("wrong plugin URI")
 	}
@@ -303,6 +349,21 @@ func (b *byteStream) Close() error {
 func (f features) SearchTracks(ctx context.Context, q string, limit int) ([]playlist.Track, error) {
 	return f.tracks(ctx, "search", args{"query": q, "limit": limit})
 }
+func (f features) BrowseLabels() (string, string) {
+	labels := f.guest.Provider.Labels
+	return labels[0], labels[1]
+}
+func (f features) TracksWindow(id string, offset, limit int) ([]playlist.Track, bool, error) {
+	var page struct {
+		Tracks []item
+		More   bool
+	}
+	if err := f.call(context.Background(), "window", args{"id": id, "offset": offset, "limit": limit}, &page); err != nil {
+		return nil, false, err
+	}
+	tracks, err := f.convert(page.Tracks)
+	return tracks, page.More, err
+}
 func (f features) Artists() ([]provider.ArtistInfo, error) {
 	return fetch[[]provider.ArtistInfo](f.Source, "artists", nil)
 }
@@ -312,8 +373,23 @@ func (f features) ArtistAlbums(id string) ([]provider.AlbumInfo, error) {
 func (f features) AlbumList(sort string, offset, size int) ([]provider.AlbumInfo, error) {
 	return fetch[[]provider.AlbumInfo](f.Source, "albums", args{"sort": sort, "offset": offset, "limit": size})
 }
-func (f features) DefaultAlbumSort() string { return "name" }
+func (f features) DefaultAlbumSort() string {
+	if values := f.guest.Provider.AlbumSort; len(values) > 0 {
+		return values[0].ID
+	}
+	return "name"
+}
+func sortOptions(views []wasm.View) []provider.SortType {
+	options := make([]provider.SortType, len(views))
+	for j, v := range views {
+		options[j] = provider.SortType{ID: v.ID, Label: v.Name}
+	}
+	return options
+}
 func (f features) AlbumSortTypes() []provider.SortType {
+	if len(f.guest.Provider.AlbumSort) > 0 {
+		return sortOptions(f.guest.Provider.AlbumSort)
+	}
 	return []provider.SortType{{ID: "name", Label: "Name"}, {ID: "newest", Label: "Newest"}}
 }
 func (f features) AlbumTracks(id string) ([]playlist.Track, error) {
@@ -323,7 +399,25 @@ func (f features) Genres() ([]provider.GenreInfo, error) {
 	return fetch[[]provider.GenreInfo](f.Source, "genres", nil)
 }
 func (f features) GenreSortTypes() []provider.SortType {
+	if len(f.guest.Provider.GenreSort) > 0 {
+		return sortOptions(f.guest.Provider.GenreSort)
+	}
 	return []provider.SortType{{ID: "name", Label: "Name"}}
+}
+func (f features) SearchGenres(ctx context.Context, query string, limit int) ([]provider.GenreInfo, error) {
+	var out []provider.GenreInfo
+	err := f.call(ctx, "genre_search", args{"query": query, "limit": limit}, &out)
+	return out, err
+}
+func (f features) ToggleGenreFavorite(id string) (bool, error) {
+	return fetch[bool](f.Source, "genre_favorite", args{"id": id})
+}
+func (f features) Dialogs() ([]playlist.PlaylistInfo, error) {
+	return fetch[[]playlist.PlaylistInfo](f.Source, "dialogs", nil)
+}
+func (f features) Chats() []string { chats, _ := fetch[[]string](f.Source, "chats", nil); return chats }
+func (f features) SetChats(ids []string) error {
+	return f.guest.enqueue(func() { f.guest.event(f.guest.manager.ctx, "provider.set_chats", args{"ids": ids}) })
 }
 func (f features) GenreTracks(id, sort string) ([]playlist.Track, error) {
 	return f.tracks(context.Background(), "genre_tracks", args{"id": id, "sort": sort})
@@ -340,7 +434,7 @@ func (f features) TracksPage(id string, offset int) ([]playlist.Track, int, erro
 	if err := f.call(context.Background(), "page", args{"id": id, "offset": offset}, &page); err != nil {
 		return nil, 0, err
 	}
-	if page.Next != 0 && (page.Next <= offset || len(page.Tracks) == 0) {
+	if page.Next < 0 || page.Next != 0 && page.Next == offset {
 		return nil, 0, errors.New("invalid next page offset")
 	}
 	tracks, err := f.convert(page.Tracks)

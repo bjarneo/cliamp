@@ -67,7 +67,9 @@ eq_preset = "Flat"
 # Saved Custom curve; applied when eq_preset is "Custom" or empty
 eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-# Default provider on startup: "cliamp" (the cliamp radio channels), "radio", "podcast", "navidrome", "lyrion", "spotify", "qobuz", "tidal", "ibroadcast", "bandcamp", "plex", "jellyfin", "emby", "soundcloud", "mixcloud", "netease", "yandex", "audiobookshelf", "telegram", or a YouTube provider
+# Default provider on startup: "cliamp", "radio", "podcast", "navidrome", "plex", "jellyfin", "emby", "spotify", or an installed Wasm provider ID.
+# To configure an installed provider plugin, run `cliamp plugins setup <id>`.
+# Plugin settings use [plugins.<id>]. Old provider sections do not supply plugin credentials.
 # provider = "cliamp"
 
 # Simplified mode: artist/title and time strip without a visualizer or playlist.
@@ -128,6 +130,10 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # one somewhere else and point cliamp at it. CLIAMP_YTDLP overrides this.
 # ytdlp_path = "~/.local/bin/yt-dlp"
 
+# Load the full playlist for YouTube URLs with a list= parameter.
+# Set this to false to play only the linked video.
+# expand_playlist = true
+
 # ---
 # Podcasts (always available; no enabled setting, API key, or account)
 # Start with cliamp --provider podcast, or set provider = "podcast" above.
@@ -170,96 +176,6 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # librespot-based client, so you may see occasional 429s.
 
 # ---
-# Qobuz (optional)
-# Requires an active Qobuz subscription.
-#
-# Enable the provider, then run cliamp, select Qobuz, and press Enter to
-# sign in. A browser window opens for Qobuz's OAuth login; credentials are
-# cached at ~/.config/cliamp/qobuz_credentials.json and refreshed silently
-# on later launches. Run "cliamp qobuz reset" to clear them.
-# [qobuz]
-# enabled = true
-#
-# Stream quality (format_id). Default 6.
-#   5  = MP3 320kbps
-#   6  = FLAC 16-bit/44.1kHz (CD)
-#   7  = FLAC 24-bit up to 96kHz
-#   27 = FLAC 24-bit up to 192kHz (Hi-Res)
-# quality = 6
-
-# ---
-# Tidal (optional)
-# Requires a paid Tidal subscription (all paid plans include lossless FLAC).
-#
-# Enable the provider, then run cliamp, select Tidal, and press Enter to
-# sign in. A link.tidal.com URL with a short code is shown (and opened in a
-# browser); approve the device there. Credentials are cached at
-# ~/.config/cliamp/tidal_credentials.json and refreshed silently on later
-# launches. Run "cliamp tidal reset" to clear them.
-# [tidal]
-# enabled = true
-#
-# Stream quality. Default "lossless".
-#   "low"      = 96 kbps AAC
-#   "high"     = 320 kbps AAC
-#   "lossless" = FLAC up to 24-bit/192kHz where available (see note)
-#   "hires"    = same delivery as "lossless"
-# Note: Tidal serves FLAC to this client type only for tracks with a hi-res
-# ("Max") master; other tracks are downgraded to AAC 320 server-side. cliamp
-# shows a footer notice when that happens. See docs/tidal.md.
-# quality = "lossless"
-#
-# cliamp uses built-in fallback OAuth client credentials. Tidal revokes leaked
-# client IDs from time to time; if sign-in fails with a client error, set a
-# fresh pair here without waiting for a cliamp release.
-# client_id = ""
-# client_secret = ""
-
-# ---
-# iBroadcast (optional)
-# Plays the music library of your iBroadcast account.
-#
-# iBroadcast has no shared app for cliamp, so create your own: open
-# media.ibroadcast.com, then Apps, then developer. Pick the Device Code grant
-# type and copy the client_id. Then run cliamp, select iBroadcast, and press
-# Enter to sign in. An oauth.ibroadcast.com URL with a short code is shown
-# (and opened in a browser); approve the device there. Credentials are cached
-# at ~/.config/cliamp/ibroadcast_credentials.json. Run "cliamp ibroadcast
-# reset" to clear them. See docs/ibroadcast.md.
-# [ibroadcast]
-# client_id = "your-ibroadcast-app-client-id"
-#
-# Only when your app needs a secret:
-# client_secret = ""
-#
-# Stream bitrate. Default "128". Free accounts get "128" only.
-#   "128"  = 128 kbps MP3
-#   "96", "192", "256", "320" = MP3 transcoded from your upload (Premium)
-#   "orig" = the file as you uploaded it ("original" also works) (Premium)
-# bitrate = "128"
-
-# ---
-# Bandcamp (optional)
-# Streams your purchased Bandcamp collection via Bandcamp's official
-# Subsonic API (open beta). Generate dedicated Subsonic credentials on
-# bandcamp.com: Fan Settings -> Subsonic -> generate username/password.
-# These are NOT your Bandcamp login. No developer registration needed.
-# See docs/bandcamp.md. Run "cliamp bandcamp probe" for diagnostics.
-# [bandcamp]
-# user = "your-subsonic-username"
-# password = "your-subsonic-password"
-#
-# Optional: API endpoint override (default shown; the beta URL may move).
-# Must be https (plain http only for localhost): credentials travel in the
-# query string of every request.
-# url = "https://bandcamp.com/api/subsonic"
-#
-# Optional: default album browse sort (persisted automatically when you
-# cycle sort with `s` in the browser): "newest", "alphabeticalByName",
-# "alphabeticalByArtist".
-# browse_sort = "newest"
-
-# ---
 # Navidrome / Subsonic server (optional)
 # When configured, cliamp opens the playlist browser on startup and streams
 # tracks directly from your server.
@@ -280,77 +196,6 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # configured, otherwise the original file. "raw" always requests the original.
 # Other requested formats do not override per-player transcoding.
 # format = "raw"
-
-# ---
-# Lyrion Music Server / LMS (optional)
-# Only `url` is required; add credentials if the server has password
-# protection enabled. Port 9000 is the LMS default — the same port as its web
-# interface, not the 9090 CLI port.
-# These values take precedence over the LYRION_URL / LYRION_USER /
-# LYRION_PASS environment variables when both are present.
-# [lyrion]
-# url      = "http://nas.local:9000"
-# user     = "alice"
-# password = "secret"
-#
-# Tracks and playlists contributed by LMS plugins (Spotty and similar) are not
-# file-backed, so cliamp cannot stream them and hides them by default. Set this
-# to show them anyway, flagged as unplayable and skipped during playback.
-# See docs/lyrion.md.
-# show_unplayable = true
-
-# ---
-# SoundCloud (optional, opt-in)
-# Off by default. Set `enabled = true` to register the provider; then search,
-# URL playback, and a curated browse list work via yt-dlp. Set `user` to
-# expose your profile's Tracks, Likes, and Reposts. Set `cookies_from` to use
-# your browser's signed-in session for Go+ / subscriber-gated tracks.
-# [soundcloud]
-# enabled = true
-# user = "yourname"
-# cookies_from = "firefox"   # chrome, brave, edge, opera, safari, vivaldi…
-
-# ---
-# Mixcloud (optional, opt-in)
-# Public discovery, show search, the live genre catalogue, genre/tag search,
-# creator jumps, and Latest/Popular charts work with enabled=true. Set username
-# for profile activity, uploads, read-only show favorites,
-# listening history, collections, and followed-creator browsing. A developer
-# OAuth access_token makes /me the account identity and adds Listen Later.
-# cookies_from supplies browser cookies via yt-dlp for cliamp's New Shows GraphQL
-# requests and signed-in playback. yt-dlp handles playback, not feed requests.
-# styles is the local genre-favorites list; toggle it with [f] in Mixcloud's Genres browser.
-# [mixcloud]
-# enabled = true
-# username = "yourname"
-# access_token = "${MIXCLOUD_ACCESS_TOKEN}"
-# cookies_from = "firefox"   # chrome, brave, edge, chromium, opera, safari, vivaldi, whale…
-# styles = ["ambient", "deep-house", "house", "jazz", "techno"]
-# max_items = 100
-
-# ---
-# NetEase Cloud Music (optional, opt-in)
-# Sign in to music.163.com in your browser, then run `cliamp setup` or set
-# cookies_from manually. The provider lists your account playlists, saved
-# playlists, liked songs, and public charts. Playback uses yt-dlp.
-# When yt-dlp cannot read the browser cookies (the DPAPI error on Windows),
-# set cookies_file to an exported Netscape cookies.txt instead of cookies_from.
-# [netease]
-# enabled = true
-# cookies_from = "chrome"
-# cookies_file = "/path/to/cookies.txt"
-# user_id = "optional-account-user-id"
-
-# ---
-# Yandex Music (optional, opt-in)
-# Get a personal OAuth token by opening:
-# https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d
-# The token appears in the address bar after `#access_token=`. The provider
-# lists liked tracks and your playlists. Playback uses direct signed CDN URLs.
-# Without a Yandex Music Plus subscription only low-bitrate previews play.
-# [yandex]
-# enabled = true
-# token = "y0_YourPersonalOAuthToken"
 
 # ---
 # Plex Media Server (optional)
@@ -379,23 +224,6 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # user_id = "optional-user-id"
 
 # ---
-# YouTube & YouTube Music (optional)
-# Zero OAuth setup: set `cookies_from` to browse your Liked Music, Liked Videos,
-# and account playlists using your browser session without Google Cloud setup.
-# Alternatively, supply your own Google Cloud OAuth client credentials.
-#
-# [ytmusic]
-# cookies_from = "chrome"   # chrome, firefox, brave, edge, safari, opera…
-#
-# Custom OAuth client (optional, overrides cookie-only mode):
-# client_id = "your-google-oauth-client-id"
-# client_secret = "your-google-oauth-client-secret"
-#
-# Resolve full playlists from list= URLs (default true).
-# When false, only the single video is resolved and playlist links are stripped.
-# expand_playlist = true
-
-# ---
 # Emby server (optional)
 # Authenticate either with an API key or with your username/password.
 # user_id is optional and is discovered automatically when omitted.
@@ -405,38 +233,6 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # password = "secret"
 # token = "optional-api-key"
 # user_id = "optional-user-id"
-
-# ---
-# Audiobookshelf server (optional)
-# Audiobooks and podcasts from your own Audiobookshelf server. Authenticate
-# either with an API key (Settings -> Users -> API Keys) or with your
-# username/password.
-
-# [audiobookshelf]
-# url = "https://abs.example.com"
-# token = "your-api-key"
-# user = "listener"
-# password = "secret"
-#
-# Restrict to specific libraries (default: all).
-# libraries = ["Audiobooks", "Podcasts"]
-
-# ---
-# Telegram user account. The provider browses your own chats and plays the
-# audio documents they hold. It is not a bot: create an application at
-# https://my.telegram.org/apps and use its api_id and api_hash.
-#
-# The first run asks for the login code before the interface starts and stores
-# the session in session_file.
-#
-# [telegram]
-# api_id    = 123456
-# api_hash  = "0123456789abcdef0123456789abcdef"
-# phone     = "+5491100000000"
-# password  = ""                    # only when the account has 2FA
-# chats     = []                    # optional: ids picked with ctrl+p in setup, or usernames; empty = every dialog
-# buffer_mb = 1                     # megabytes buffered before playback starts
-# session_file = "~/.local/share/cliamp/telegram.session"
 
 # Destination for TUI Ctrl+S saves. Empty uses ~/Music/cliamp.
 # Use an absolute path; mount external drives before saving.

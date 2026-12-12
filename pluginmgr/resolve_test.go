@@ -147,3 +147,9 @@ func TestResolveSourceNonPrefixedRepo(t *testing.T) {
 		t.Fatalf("url = %q, want %q", urls[0], want)
 	}
 }
+func TestProviderRepoSource(t *testing.T) {
+	urls, name, err := resolveSource("cliamp/provider-lyrion@v1.0.0")
+	if err != nil || name != "lyrion" || len(urls) != 1 || urls[0] != "https://raw.githubusercontent.com/cliamp/provider-lyrion/v1.0.0/lyrion.wasm" {
+		t.Fatalf("%v, %s, %v", urls, name, err)
+	}
+}

@@ -116,7 +116,7 @@ token = "$CLIAMP_TEST_PLEX_TOKEN"
 url = "https://jelly.example.com"
 token = "${CLIAMP_TEST_JELLY_TOKEN}"
 
-[ytmusic]
+[plugins.ytmusic]
 client_id = "literal-id"
 client_secret = "${CLIAMP_TEST_YT_SECRET}"
 `)
@@ -138,11 +138,11 @@ client_secret = "${CLIAMP_TEST_YT_SECRET}"
 	if cfg.Jellyfin.Token != "jelly-tok" {
 		t.Errorf("Jellyfin.Token = %q, want %q", cfg.Jellyfin.Token, "jelly-tok")
 	}
-	if cfg.YouTubeMusic.ClientID != "literal-id" {
-		t.Errorf("YouTubeMusic.ClientID = %q, want %q", cfg.YouTubeMusic.ClientID, "literal-id")
+	if got := cfg.Plugins["ytmusic"]["client_id"]; got != "literal-id" {
+		t.Errorf("plugins.ytmusic.client_id = %q, want literal-id", got)
 	}
-	if cfg.YouTubeMusic.ClientSecret != "yt-secret" {
-		t.Errorf("YouTubeMusic.ClientSecret = %q, want %q", cfg.YouTubeMusic.ClientSecret, "yt-secret")
+	if got := cfg.Plugins["ytmusic"]["client_secret"]; got != "yt-secret" {
+		t.Errorf("plugins.ytmusic.client_secret = %q, want yt-secret", got)
 	}
 }
 

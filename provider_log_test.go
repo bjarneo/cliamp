@@ -33,16 +33,16 @@ func readLog(t *testing.T) func() string {
 func TestLogProviderRegistered(t *testing.T) {
 	readBack := readLog(t)
 
-	logProviderRegistered("YouTube Music", "ytmusic")
+	logProviderRegistered("cliamp radio", "cliamp")
 
 	got := readBack()
 	if !strings.Contains(got, "provider registered") {
 		t.Errorf("log missing %q: %s", "provider registered", got)
 	}
-	if !strings.Contains(got, "name=YouTube Music") {
+	if !strings.Contains(got, "name=cliamp radio") {
 		t.Errorf("log missing provider name: %s", got)
 	}
-	if !strings.Contains(got, "key=ytmusic") {
+	if !strings.Contains(got, "key=cliamp") {
 		t.Errorf("log missing provider key: %s", got)
 	}
 }
@@ -61,22 +61,6 @@ func TestLogProviderSkipped(t *testing.T) {
 	}
 	if !strings.Contains(got, "reason=not configured") {
 		t.Errorf("log missing skip reason: %s", got)
-	}
-}
-
-func TestLogYouTubeSkippedCoversAllThreeProviders(t *testing.T) {
-	readBack := readLog(t)
-
-	logYouTubeSkipped("no credentials available")
-
-	got := readBack()
-	for _, key := range []string{"key=yt ", "key=youtube ", "key=ytmusic "} {
-		if !strings.Contains(got, key) {
-			t.Errorf("log missing %q: %s", key, got)
-		}
-	}
-	if strings.Count(got, "provider skipped") != 3 {
-		t.Errorf("expected 3 skip lines, got: %s", got)
 	}
 }
 

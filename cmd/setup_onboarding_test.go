@@ -12,6 +12,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -104,9 +106,8 @@ func TestPrefillPreservesEnvRefsAndSelectsPicker(t *testing.T) {
 		`user = "bob"`,
 		`password = "${CLIAMP_TEST_JF_PASS}"`,
 		``,
-		`[qobuz]`,
-		`enabled = true`,
-		`quality = 27`,
+		`[spotify]`,
+		`bitrate = 160`,
 	}, "\n") + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(cfgText), 0o600); err != nil {
 		t.Fatal(err)
@@ -136,12 +137,12 @@ func TestPrefillPreservesEnvRefsAndSelectsPicker(t *testing.T) {
 		t.Fatalf("jellyfin password prefill = %q", m.values["password"])
 	}
 
-	// Qobuz preselects quality 27 (index 2).
+	// Spotify selects the shared client ID when no custom ID is set.
 	m.stage = stageMenu
-	m.menuCursor = menuIndexForSection(t, m, "qobuz")
+	m.menuCursor = menuIndexForSection(t, m, "spotify")
 	m.handleKey(keyPress(tea.KeyEnter, ""))
-	if m.stage != stagePicker || m.provs[m.pidx].picker.options[m.pickerCursor].value != "27" {
-		t.Fatalf("qobuz picker option = %q, want 27", m.provs[m.pidx].picker.options[m.pickerCursor].value)
+	if m.stage != stagePicker || m.pickerOpts[m.pickerCursor].value != "default" || m.values["bitrate"] != "160" {
+		t.Fatalf("Spotify picker = %d, bitrate = %q", m.pickerCursor, m.values["bitrate"])
 	}
 }
 
@@ -195,7 +196,7 @@ func TestValidationFailureEditAndRetryAndCancel(t *testing.T) {
 	}
 
 	// Fail again, then press 'r' to retry.
-	m.onValidateDone(errors.New("temporary"), nil)
+	m.onValidateDone(errors.New("temporary"))
 	beforeCalls := calls
 	_, retryCmd := m.handleKey(keyPress('r', "r"))
 	if m.stage != stageValidating || retryCmd == nil {
@@ -344,6 +345,55 @@ func TestStartupAndFoldersSave(t *testing.T) {
 	if cfg.Provider != "radio" || cfg.InitialDirectory != "~/Music" || cfg.Downloads.Directory != "~/Music/saved" || cfg.Podcast.Country != "no" {
 		t.Fatalf("saved startup cfg = provider:%q init:%q dl:%q pod:%q",
 			cfg.Provider, cfg.InitialDirectory, cfg.Downloads.Directory, cfg.Podcast.Country)
+	}
+}
+
+func TestStartupKeepsOnlyInstalledWasmProvider(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	if err := config.SaveString("provider", "example"); err != nil {
+		t.Fatal(err)
+	}
+	m := newSetupModel()
+	m.openStartup()
+	for _, opt := range m.startup.options {
+		if opt.key == "example" {
+			t.Fatal("setup offers a missing plugin")
+		}
+	}
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{
+		ID: "example", Permissions: []string{"provider"}, Provider: &wasm.Provider{},
+	})
+	m.openStartup()
+	if got := m.startup.options[m.startup.provIdx].key; got != "example" {
+		t.Fatalf("startup provider = %q, want example", got)
+	}
+}
+
+func TestMissingYtdlpHint(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for _, tc := range []struct {
+		name, env, path, source string
+	}{
+		{"default", "", "", ""},
+		{"config", "", filepath.Join(dir, "configured"), "ytdlp_path"},
+		{"environment", filepath.Join(dir, "override"), filepath.Join(dir, "configured"), "CLIAMP_YTDLP"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CLIAMP_YTDLP", tc.env)
+			tools := detectTools(config.Config{YtdlpPath: tc.path})
+			if tools.ytdlpFound || tools.ytdlpSource != tc.source {
+				t.Fatalf("unexpected yt-dlp status: %+v", tools)
+			}
+			if tc.source == "" {
+				if !strings.Contains(tools.ytdlpHint, "install") {
+					t.Errorf("missing install hint: %q", tools.ytdlpHint)
+				}
+			} else if !strings.Contains(tools.ytdlpHint, tc.source) || !strings.Contains(tools.ytdlpHint, firstSet(tc.env, tc.path)) {
+				t.Errorf("hint must identify the selected binary: %q", tools.ytdlpHint)
+			}
+		})
 	}
 }
 
@@ -498,9 +548,14 @@ func TestOpenTarget(t *testing.T) {
 		{"startup", stageStartup, false},
 		{"tools", stageTools, false},
 		{"navidrome", stageForm, false},
-		{"abs", stagePicker, false},
-		{"sc", stagePicker, false},
-		{"yandex", stageForm, false},
+		{"subsonic", stageForm, false},
+		{"plex", stagePicker, false},
+		{"spotify", stagePicker, false},
+		{"jellyfin", stagePicker, false},
+		{"emby", stagePicker, false},
+		{"abs", stageMenu, true},
+		{"sc", stageMenu, true},
+		{"yandex", stageMenu, true},
 		{"unknown-service", stageMenu, true},
 	}
 	for _, tt := range tests {
@@ -520,10 +575,10 @@ func TestOpenTarget(t *testing.T) {
 func TestResultScreenSetAsDefaultProvider(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	m := newSetupModel()
-	if err := m.openTarget("yandex"); err != nil {
+	if err := m.openTarget("navidrome"); err != nil {
 		t.Fatal(err)
 	}
-	m.values["token"] = "y0_tok"
+	m.values = map[string]string{"url": "https://music.example.com", "user": "user", "password": "pw"}
 	m.persistAndDone(false)
 	if m.stage != stageResult || m.resultErr != nil {
 		t.Fatalf("stage=%v err=%v", m.stage, m.resultErr)
@@ -537,19 +592,20 @@ func TestResultScreenSetAsDefaultProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Provider != "yandex" {
-		t.Fatalf("cfg.Provider = %q, want yandex", cfg.Provider)
+	if cfg.Provider != "navidrome" {
+		t.Fatalf("cfg.Provider = %q, want navidrome", cfg.Provider)
 	}
 }
 
 func TestSecretRevealToggle(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	m := newSetupModel()
-	if err := m.openTarget("yandex"); err != nil {
+	if err := m.openTarget("navidrome"); err != nil {
 		t.Fatal(err)
 	}
 	m.w, m.h = 100, 30
-	m.values["token"] = "super-secret-tok"
+	m.fcursor = 2
+	m.values["password"] = "super-secret-tok"
 
 	maskedView := m.viewForm()
 	if strings.Contains(maskedView, "super-secret-tok") {
@@ -600,8 +656,8 @@ func TestSetupViewsFitViewport(t *testing.T) {
 				{"appearance", func() *setupModel { return setupModelForStage("appearance") }},
 				{"startup", func() *setupModel { return setupModelForStage("startup") }},
 				{"tools", func() *setupModel { return setupModelForStage("tools") }},
-				{"picker_mixcloud", func() *setupModel { return setupModelForStage("mixcloud") }},
-				{"form_telegram", func() *setupModel { return setupModelForStage("telegram") }},
+				{"picker_spotify", func() *setupModel { return setupModelForStage("spotify") }},
+				{"form_navidrome", func() *setupModel { return setupModelForStage("navidrome") }},
 				{"form_error", func() *setupModel {
 					m := setupModelForStage("navidrome")
 					m.submitForm()
@@ -613,14 +669,14 @@ func TestSetupViewsFitViewport(t *testing.T) {
 					return m
 				}},
 				{"result_ok", func() *setupModel {
-					m := setupModelForStage("qobuz")
-					m.values[keyQobuzQuality] = "6"
+					m := setupModelForStage("spotify")
+					m.values[keySpotifyMode] = "default"
 					m.persistAndDone(false)
 					return m
 				}},
 				{"result_fail", func() *setupModel {
 					m := setupModelForStage("navidrome")
-					m.onValidateDone(errors.New("dial tcp 192.168.1.10:4533: connect: connection refused"), nil)
+					m.onValidateDone(errors.New("dial tcp 192.168.1.10:4533: connect: connection refused"))
 					return m
 				}},
 				{"confirm", func() *setupModel {

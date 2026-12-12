@@ -220,7 +220,7 @@ func (m *Model) handleNavGenreListKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.navBrowser.loading || !ok {
 			return nil
 		}
-		browser, ok := m.navGenreBrowser().(provider.GenreFavoriteToggler)
+		browser, ok := provider.As[provider.GenreFavoriteToggler](m.navGenreBrowser())
 		if !ok {
 			return nil
 		}
@@ -607,7 +607,7 @@ func (m *Model) handleNavSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.navBrowser.searching = false
 		if m.navBrowser.mode == navBrowseModeByGenre && m.navBrowser.screen == navBrowseScreenList {
 			query := strings.TrimSpace(m.navBrowser.search)
-			searcher, ok := m.navGenreBrowser().(provider.GenreSearcher)
+			searcher, ok := provider.As[provider.GenreSearcher](m.navGenreBrowser())
 			if ok && query != "" {
 				m.navBrowser.genreQuery = query
 				m.navBrowser.search = ""

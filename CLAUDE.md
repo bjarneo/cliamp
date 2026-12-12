@@ -29,7 +29,7 @@ Package `main` at the repo root:
 | File | Responsibility |
 |------|----------------|
 | `main.go` | `run(...)` for the TUI and headless mode: config, player, playlist, Model, Bubbletea program, IPC server and exit save. It also holds the V2 dispatcher `newV2Dispatcher`, the operation set `v2Operations` and the plugin jobs |
-| `providers.go` | `buildProviders` and the `providerKeys` table that `--provider` reads. The player hooks `registerPlayerHooks` and `isBufferedProviderURL`. The sign-in URL observers, the Jellyfin and Emby resume context and the yt-dlp install prompt |
+| `providers.go` | `buildProviders` registers native sources. `addPlugins` registers installed Wasm providers. The player hooks are `registerPlayerHooks` and `isBufferedProviderURL`. This file also owns Spotify sign-in messages and the Jellyfin and Emby resume context |
 | `plugin_wiring.go` | The Wasm state, control and UI providers. `newOrderedSender` queues the plugin messages for `prog.Send`, so a plugin never waits on the event loop |
 | `commands.go` | The root flags and every subcommand |
 | `ipc_client.go` | The V2 client of the subcommands, `cliamp open` and `cliamp remote`. Each call waits a bounded time |
@@ -44,7 +44,7 @@ Each directory below is a Go package:
 | `player/` | The audio engine: decoding, FFmpeg and yt-dlp pipelines, the buffered provider pipeline, gapless, the 10-band EQ, volume, speed, ICY and the visualizer tap. `audio_device_*.go` holds the platform audio devices |
 | `playlist/` | The `Track` model, the queue with shuffle, repeat and play-next, M3U and PLS, the track TOML format, and the base `playlist.Provider` interface in `provider.go` |
 | `provider/` | The optional capability interfaces in `interfaces.go`, `Entry`, the `ProviderMeta` keys in `types.go`, and `AddTracks` |
-| `external/<name>/` | One package per provider: `audiobookshelf`, `bandcamp`, `emby`, `ibroadcast`, `jellyfin`, `local`, `lyrion`, `mixcloud`, `navidrome`, `netease`, `plex`, `podcast`, `qobuz`, `radio`, `soundcloud`, `spotify`, `tidal`, `yandex`, `ytmusic`. `radio` also serves the cliamp radio channels. `radiometa` is not a provider. It reads the now-playing data of stations that send no ICY metadata |
+| `external/<name>/` | Native packages: `emby`, `jellyfin`, `local`, `navidrome`, `plex`, `podcast`, `radio`, `spotify`. `radio` also serves cliamp radio. `radiometa` supplies station metadata. `resolve/` handles streams and links. The other providers live in `cliamp/provider-<id>` repositories. See `docs/providers.md` |
 | `favorites/`, `history/` | The ♥ favorites and Recently Played stores in the config directory. `buildProviders` makes one of each and shares them with the local provider and the Model |
 | `resolve/` | Turns the user arguments into tracks: files, directories, globs, URLs, M3U, PLS, feeds, yt-dlp playlists and Xiaoyuzhou |
 | `tracksave/` | Saves a downloaded track in the download directory |
@@ -69,7 +69,7 @@ Other directories: `docs/` holds the user docs, one `.md` per feature. `site/` i
 1. `main()` sets the version and runs `buildApp()` from `commands.go`. Most subcommands are thin V2 clients in `ipc_client.go`. They talk to the running instance over the socket.
 2. `run(overrides, positional, headless)` is the path of the TUI and of headless mode:
    1. Load `config.toml`, apply the CLI overrides and open `cliamp.log`. In headless mode `checkNotRunning` ends the run when another instance serves the socket.
-   2. Create the IPC broker and load Wasm plugins with `plugin.New`. Call `buildProviders` and `addPlugins` in `providers.go`. cliamp radio, Radio, Local and Podcasts always register. The other providers register when they are configured. YouTube also needs credentials and yt-dlp.
+   2. Create the IPC broker and discover plugins with `plugin.New`. Call `buildProviders` and `addPlugins` in `providers.go`. cliamp radio, Radio, Local and Podcasts always register. The host compiles provider modules on first use.
    3. Resolve the positional arguments with `resolve.Args`. Feeds, M3U, PLS and yt-dlp pages go to `Pending` and resolve after start.
    4. Build the start playlist from `--playlist`, the cliamp radio channels or a saved Jellyfin or Emby context.
    5. Open the `player.Player` in `newPlayer`. `registerPlayerHooks` adds the stream factories, source resolvers and URL matchers of the providers.
@@ -135,7 +135,7 @@ Overlays are rows in `overlayStack`, not a mode stack. `Update` dispatches with 
 
 ### Provider contract
 
-Every provider implements `playlist.Provider` in `playlist/provider.go`. The optional capabilities are interfaces in `provider/interfaces.go`. The UI finds them with type assertions. Register a provider in `buildProviders` and `providerKeys` in `providers.go`. `docs/provider-development.md` lists every file that a new provider touches. Use Navidrome, Plex or Jellyfin as a template.
+Every provider implements `playlist.Provider` in `playlist/provider.go`. Use `provider.As` to find optional capabilities of native and Wasm providers. Use `docs/plugins.md` for a standalone provider. Use `docs/provider-development.md` for native sources. Set `CLIAMP_TEST_PROVIDER_ROOT` to the parent of the provider checkouts to run `TestProviderDistributions`.
 
 ### Plugin surface
 

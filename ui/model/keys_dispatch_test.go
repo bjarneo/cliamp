@@ -594,10 +594,10 @@ func TestNewHintsUnregisteredDefaultProvider(t *testing.T) {
 		wantProvider string
 		want         []string // the warning names these. Empty means no warning.
 	}{
-		{name: "unconfigured qobuz", provider: "qobuz", wantProvider: "cliamp radio", want: []string{"not configured", "cliamp setup"}},
-		{name: "unconfigured ytmusic", provider: "ytmusic", wantProvider: "cliamp radio", want: []string{"YouTube", "cliamp setup", "yt-dlp"}},
+		{name: "unconfigured qobuz", provider: "qobuz", wantProvider: "cliamp radio", want: []string{"not configured", "cliamp plugins install cliamp/provider-qobuz"}},
+		{name: "unconfigured ytmusic", provider: "ytmusic", wantProvider: "cliamp radio", want: []string{"YouTube", "provider-ytmusic", "yt-dlp"}},
 		{name: "unknown name", provider: "nosuch", wantProvider: "cliamp radio", want: []string{"not configured", "cliamp setup"}},
-		{name: "headless unconfigured", provider: "qobuz", headless: true, wantProvider: "cliamp radio", want: []string{"cliamp setup"}},
+		{name: "headless unconfigured", provider: "qobuz", headless: true, wantProvider: "cliamp radio", want: []string{"provider-qobuz"}},
 		{name: "configured provider", provider: "spotify", wantProvider: "Spotify"},
 		{name: "no default", wantProvider: "cliamp radio"},
 	}

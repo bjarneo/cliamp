@@ -454,7 +454,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+f":
 		m.openProviderSearch()
 	case "ctrl+p":
-		if _, ok := m.provider.(provider.ChatFilter); ok {
+		if _, ok := provider.As[provider.ChatFilter](m.provider); ok {
 			return m.startChatPicker()
 		}
 	}

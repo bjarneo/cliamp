@@ -83,6 +83,9 @@ func resolveSource(source string) (urls []string, name string, err error) {
 
 	// Convention: repos are named cliamp-plugin-<name> with entry point <name>.wasm.
 	short := strings.TrimPrefix(repoName, "cliamp-plugin-")
+	if strings.EqualFold(owner, "cliamp") && forge == "github" {
+		short = strings.TrimPrefix(short, "provider-")
+	}
 	if err := validateForgeSegment("entrypoint", short); err != nil {
 		return nil, "", err
 	}

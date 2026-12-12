@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ type Service struct {
 	nextID    int64
 	processes map[int64]context.CancelFunc
 	sockets   map[int64]*websocket.Conn
+	dc        map[int64]net.Conn
 }
 
 // New captures the host policy before the plugin starts. emit must accept
@@ -76,6 +78,8 @@ func (s *Service) Call(ctx context.Context, method string, params json.RawMessag
 	}
 	prefix, op, _ := strings.Cut(method, ".")
 	switch prefix {
+	case "telegram":
+		return s.telegramCall(ctx, op, params)
 	case "fs":
 		return s.rules.call(op, params)
 	case "http":
@@ -100,6 +104,10 @@ func (s *Service) Call(ctx context.Context, method string, params json.RawMessag
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.cancel()
+	for _, conn := range s.dc {
+		conn.Close()
+	}
+	clear(s.dc)
 	s.mu.Unlock()
 	s.wg.Wait()
 	s.client.CloseIdleConnections()

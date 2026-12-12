@@ -19,7 +19,7 @@ import (
 
 const (
 	ABI         = 1
-	MaxFile     = 8 << 20
+	MaxFile     = 64 << 20
 	MaxMessage  = 8 << 20
 	maxManifest = 64 << 10
 	section     = "cliamp"
@@ -47,9 +47,19 @@ type Manifest struct {
 }
 
 type Provider struct {
-	Features   []string `json:"features,omitempty"`
-	Schemes    []string `json:"schemes,omitempty"`
-	CodePrompt string   `json:"code_prompt,omitempty"`
+	AlbumSort    []View   `json:"album_sort,omitempty"`
+	GenreSort    []View   `json:"genre_sort,omitempty"`
+	Views        []View   `json:"views,omitempty"`
+	Labels       []string `json:"labels,omitempty"`
+	LegacyPrefix string   `json:"legacy_prefix,omitempty"`
+	Features     []string `json:"features,omitempty"`
+	Schemes      []string `json:"schemes,omitempty"`
+	CodePrompt   string   `json:"code_prompt,omitempty"`
+}
+
+type View struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type Field struct {
@@ -58,8 +68,8 @@ type Field struct {
 	Secret bool   `json:"secret,omitempty"`
 }
 
-const permissions = "control keymap ui layout image http websocket fs exec notify credentials library provider browser"
-const features = "search resolve artists albums genres related artwork lyrics favorite rating report progress position resume write create delete rename save refresh auth page"
+const permissions = "control keymap ui layout image http websocket fs exec notify credentials library provider browser catalog telegram"
+const features = "search resolve artists albums genres genre_search genre_favorite related artwork lyrics favorite rating report progress position resume write create delete rename save refresh auth page window chats"
 const events = "app.start app.quit playback.state playback.stop track.change track.scrobble queue.change queue.end player.seek player.volume player.mode player.eq"
 
 func validateList(kind string, entries []string, allowed string) error {
@@ -126,6 +136,25 @@ func (m *Manifest) validate() error {
 		return err
 	}
 	if p := m.Provider; p != nil {
+		if len(p.Views) > 8 {
+			return errors.New("too many provider views")
+		}
+		ids := []string{m.ID}
+		for _, v := range p.Views {
+			if v.Name == "" || len(v.Name) > 100 || strings.IndexFunc(v.Name, unicode.IsControl) >= 0 {
+				return errors.New("invalid provider view name")
+			}
+			ids = append(ids, v.ID)
+		}
+		if err := validateList("view", ids, ""); err != nil {
+			return err
+		}
+		if p.LegacyPrefix != "" && (!slices.Contains(p.Features, "resolve") || !slices.Contains([]string{m.ID + "://track/", m.ID + ":track:", m.ID + ":"}, p.LegacyPrefix) || slices.Contains([]string{"http", "https", "file", "ssh", "spotify", "plex", "plugin", "cliamp"}, m.ID)) {
+			return errors.New("invalid legacy track prefix")
+		}
+		if len(p.Labels) != 0 && len(p.Labels) != 2 {
+			return errors.New("provider labels need two names")
+		}
 		if p.CodePrompt != "" && (!slices.Contains(p.Features, "auth") || strings.IndexFunc(p.CodePrompt, unicode.IsControl) >= 0) {
 			return errors.New("code_prompt needs auth and a single line of text")
 		}
@@ -158,6 +187,51 @@ func Pack(module, manifest []byte) ([]byte, error) {
 	return out, err
 }
 
+// ProviderManifest reads the section of a previously validated and approved
+// file without compiling the module. Compile validates the ABI again on use.
+func ProviderManifest(data []byte) (Manifest, bool) {
+	if len(data) < 8 || string(data[:8]) != "\x00asm\x01\x00\x00\x00" {
+		return Manifest{}, false
+	}
+	var manifest Manifest
+	for rest := data[8:]; len(rest) > 0; {
+		kind := rest[0]
+		size, n := binary.Uvarint(rest[1:])
+		if n <= 0 || size > uint64(len(rest)-n-1) {
+			return Manifest{}, false
+		}
+		body := rest[n+1:][:size]
+		rest = rest[n+1:][size:]
+		if kind != 0 {
+			continue
+		}
+		length, start := binary.Uvarint(body)
+		if start <= 0 || length > uint64(len(body)-start) {
+			return Manifest{}, false
+		}
+		if string(body[start:][:length]) != section {
+			continue
+		}
+		raw := body[start:][length:]
+		if manifest.ID != "" || len(raw) > maxManifest || decodeManifest(raw, &manifest) != nil {
+			return Manifest{}, false
+		}
+	}
+	return manifest, manifest.Provider != nil && !manifest.Visualizer && manifest.validate() == nil
+}
+
+func decodeManifest(data []byte, m *Manifest) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(m); err != nil {
+		return fmt.Errorf("cliamp manifest: %w", err)
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return errors.New("trailing data in manifest")
+	}
+	return nil
+}
+
 func readManifest(compiled wazero.CompiledModule, id string) (Manifest, error) {
 	var m Manifest
 	found := false
@@ -169,13 +243,8 @@ func readManifest(compiled wazero.CompiledModule, id string) (Manifest, error) {
 			return m, errors.New("duplicate or oversized cliamp section")
 		}
 		found = true
-		d := json.NewDecoder(bytes.NewReader(s.Data()))
-		d.DisallowUnknownFields()
-		if err := d.Decode(&m); err != nil {
-			return m, fmt.Errorf("cliamp manifest: %w", err)
-		}
-		if d.Decode(new(any)) != io.EOF {
-			return m, errors.New("trailing data in manifest")
+		if err := decodeManifest(s.Data(), &m); err != nil {
+			return m, err
 		}
 	}
 	if !found {

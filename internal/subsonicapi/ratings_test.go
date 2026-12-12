@@ -174,20 +174,3 @@ func TestSetTrackRatingHonorsContext(t *testing.T) {
 		t.Fatal("SetTrackRating with canceled context returned nil")
 	}
 }
-
-func TestBandcampRatingGatedOff(t *testing.T) {
-	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
-	defer srv.Close()
-	c := NewBandcampClient(Config{BaseURL: srv.URL, User: "u", Password: "p"})
-	track := playlist.Track{ProviderMeta: map[string]string{provider.MetaBandcampID: "song-1"}}
-	if c.CanRateTrack(track) {
-		t.Error("CanRateTrack() = true for unverified Bandcamp ratings")
-	}
-	if err := c.SetTrackRating(context.Background(), track, 4); err == nil || !strings.Contains(err.Error(), "not supported") {
-		t.Fatalf("SetTrackRating error = %v, want unsupported", err)
-	}
-	if calls != 0 {
-		t.Fatalf("requests = %d, want 0", calls)
-	}
-}

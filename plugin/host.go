@@ -41,7 +41,12 @@ func (p *guest) host(ctx context.Context, method string, params json.RawMessage)
 			return get(state.Theme), nil
 		}
 		return nil, errUnavailable
-	case "store", "fs", "exec", "credentials", "notify", "http", "websocket":
+	case "catalog":
+		if err := p.require("catalog"); err != nil {
+			return nil, err
+		}
+		return p.catalog(ctx, op, params)
+	case "store", "fs", "exec", "credentials", "notify", "http", "websocket", "telegram":
 		if group != "store" {
 			if err := p.require(group); err != nil {
 				return nil, err
@@ -82,12 +87,15 @@ func (p *guest) host(ctx context.Context, method string, params json.RawMessage)
 		return nil, err
 	}
 	switch method {
-	case "browser.open":
+	case "browser.open", "browser.oauth":
 		if err := p.require("browser"); err != nil {
 			return nil, err
 		}
 		if ui := m.ui.Load(); ui == nil || ui.ShowSelect == nil {
 			return nil, errUnavailable
+		}
+		if op == "oauth" {
+			return authorize(ctx, params, browser.Open)
 		}
 		return true, browser.Open(a.URL)
 	case "config":
