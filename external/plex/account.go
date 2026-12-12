@@ -22,6 +22,12 @@ const (
 	accountPollInterval    = time.Second
 	connectionProbeTimeout = 4 * time.Second
 	connectionSelectGrace  = 100 * time.Millisecond
+	// connectionLocalGrace is the wait for a local address after a remote
+	// one has answered. The first DNS lookup of a local plex.direct name
+	// can take over half a second, and a remote address chosen at home
+	// sends every request out through the internet connection, or through
+	// a VPN.
+	connectionLocalGrace = time.Second
 )
 
 // AccountAPI implements Plex browser sign-in and server discovery.
@@ -228,6 +234,9 @@ func (a *AccountAPI) ReachableServers(ctx context.Context, accountToken, clientI
 func (a *AccountAPI) ConnectServer(ctx context.Context, accountToken, clientID, serverID string) (ReachableServer, error) {
 	servers, err := a.Servers(ctx, accountToken, clientID)
 	if err != nil {
+		if transient(err) {
+			err = lookupError{err}
+		}
 		return ReachableServer{}, err
 	}
 	for _, server := range servers {
@@ -248,6 +257,13 @@ func (a *AccountAPI) ConnectServer(ctx context.Context, accountToken, clientID, 
 	}
 	return ReachableServer{}, fmt.Errorf("plex: selected server is no longer available to this account")
 }
+
+// lookupError marks a server lookup that did not get an answer from plex.tv:
+// a network failure or a server error. It says nothing about the account or
+// the server, unlike a rejected token or a server missing from the list.
+type lookupError struct{ error }
+
+func (e lookupError) Unwrap() error { return e.error }
 
 // ReachableConnection returns the best currently reachable connection for a server.
 func (a *AccountAPI) ReachableConnection(ctx context.Context, server AccountServer, accountToken, clientID string) (AccountConnection, string, error) {
@@ -291,11 +307,18 @@ func (a *AccountAPI) ReachableConnection(ctx context.Context, server AccountServ
 		}()
 	}
 
+	pendingLocal := 0
+	for _, connection := range valid {
+		if connection.Local {
+			pendingLocal++
+		}
+	}
 	var (
 		best       AccountConnection
 		bestRank   = 101
 		grace      *time.Timer
 		graceTimer <-chan time.Time
+		forLocal   bool // grace runs for connectionLocalGrace
 	)
 	for range valid {
 		select {
@@ -304,6 +327,14 @@ func (a *AccountAPI) ReachableConnection(ctx context.Context, server AccountServ
 		case <-graceTimer:
 			return best, token, nil
 		case result := <-results:
+			if result.connection.Local {
+				pendingLocal--
+			}
+			if forLocal && pendingLocal == 0 {
+				// No local address is left to wait for.
+				forLocal = false
+				grace.Reset(connectionSelectGrace)
+			}
 			if result.err != nil {
 				continue
 			}
@@ -314,7 +345,11 @@ func (a *AccountAPI) ReachableConnection(ctx context.Context, server AccountServ
 				return best, token, nil
 			}
 			if grace == nil {
-				grace = time.NewTimer(connectionSelectGrace)
+				wait := connectionSelectGrace
+				if forLocal = bestRank > 1 && pendingLocal > 0; forLocal {
+					wait = connectionLocalGrace
+				}
+				grace = time.NewTimer(wait)
 				defer grace.Stop()
 				graceTimer = grace.C
 			}

@@ -47,6 +47,14 @@ type userAgentTransport struct {
 	base http.RoundTripper
 }
 
+// CloseIdleConnections passes the call of http.Client.CloseIdleConnections
+// on to the wrapped transport. Without it the call stops at this wrapper.
+func (t userAgentTransport) CloseIdleConnections() {
+	if base, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		base.CloseIdleConnections()
+	}
+}
+
 func (t userAgentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if _, ok := req.Header["User-Agent"]; ok {
 		return t.base.RoundTrip(req)

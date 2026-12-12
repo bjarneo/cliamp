@@ -218,6 +218,12 @@ type socks5RoundTripper struct {
 	transport *http.Transport
 }
 
+// CloseIdleConnections passes the call of http.Client.CloseIdleConnections
+// on to the wrapped transport. Without it the call stops at this wrapper.
+func (rt *socks5RoundTripper) CloseIdleConnections() {
+	rt.transport.CloseIdleConnections()
+}
+
 // redactedRequestURL returns u with only scheme, host, and path so proxy errors
 // do not include userinfo or query parameters.
 func redactedRequestURL(u *url.URL) string {

@@ -163,8 +163,12 @@ func TestReachableConnectionDoesNotWaitForSlowLocalAddress(t *testing.T) {
 	if connection.URI != remote.URL {
 		t.Fatalf("connection URI = %q, want %q", connection.URI, remote.URL)
 	}
-	if elapsed := time.Since(started); elapsed >= time.Second {
+	elapsed := time.Since(started)
+	if elapsed >= connectionProbeTimeout-time.Second {
 		t.Fatalf("probe took %s; slow local address blocked remote fallback", elapsed)
+	}
+	if elapsed < connectionLocalGrace {
+		t.Fatalf("probe took %s; a remote address must wait %s for a local one", elapsed, connectionLocalGrace)
 	}
 }
 
@@ -454,5 +458,67 @@ func TestAccountSignOutNeedsToken(t *testing.T) {
 	api := &AccountAPI{baseURL: "unused", client: http.DefaultClient}
 	if err := api.SignOut(context.Background(), " ", "client-1"); err == nil {
 		t.Fatal("SignOut accepted an empty token")
+	}
+}
+
+// A local address that answers later than a remote one still wins inside
+// connectionLocalGrace: the first DNS lookup of its name can take that long.
+func TestReachableConnectionWaitsForLocalAddress(t *testing.T) {
+	local := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(3 * connectionSelectGrace)
+		identityHandler("server-1")(w, r)
+	}))
+	defer local.Close()
+	remote := httptest.NewTLSServer(identityHandler("server-1"))
+	defer remote.Close()
+	// One client that trusts both test certificates.
+	client := local.Client()
+	client.Transport.(*http.Transport).TLSClientConfig.RootCAs.AddCert(remote.Certificate())
+
+	api := &AccountAPI{baseURL: "unused", client: client, pollInterval: time.Millisecond}
+	connection, _, err := api.ReachableConnection(t.Context(), AccountServer{
+		Name:             "Home",
+		ClientIdentifier: "server-1",
+		Connections: []AccountConnection{
+			{URI: local.URL, Protocol: "https", Local: true},
+			{URI: remote.URL, Protocol: "https"},
+		},
+	}, "account-token", "client-1")
+	if err != nil {
+		t.Fatalf("ReachableConnection: %v", err)
+	}
+	if connection.URI != local.URL {
+		t.Fatalf("connection URI = %q, want the local %q", connection.URI, local.URL)
+	}
+}
+
+// When the last local address fails after a remote one has answered, the
+// wait for a local address ends.
+func TestReachableConnectionStopsWaitingWhenLocalFails(t *testing.T) {
+	local := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(3 * connectionSelectGrace)
+		identityHandler("other-server")(w, r)
+	}))
+	defer local.Close()
+	remote := httptest.NewTLSServer(identityHandler("server-1"))
+	defer remote.Close()
+	client := local.Client()
+	client.Transport.(*http.Transport).TLSClientConfig.RootCAs.AddCert(remote.Certificate())
+
+	api := &AccountAPI{baseURL: "unused", client: client, pollInterval: time.Millisecond}
+	started := time.Now()
+	connection, _, err := api.ReachableConnection(t.Context(), AccountServer{
+		Name:             "Home",
+		ClientIdentifier: "server-1",
+		Connections: []AccountConnection{
+			{URI: local.URL, Protocol: "https", Local: true},
+			{URI: remote.URL, Protocol: "https"},
+		},
+	}, "account-token", "client-1")
+	if err != nil || connection.URI != remote.URL {
+		t.Fatalf("ReachableConnection = %q, %v; want the remote %q", connection.URI, err, remote.URL)
+	}
+	if elapsed := time.Since(started); elapsed >= connectionLocalGrace {
+		t.Fatalf("probe took %s; it waited for a local address that had already failed", elapsed)
 	}
 }

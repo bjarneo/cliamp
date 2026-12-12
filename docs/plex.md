@@ -40,11 +40,27 @@ then a plain-HTTP local address, then a secure direct remote address, and
 finally a secure relay. It does not wait long for a better address: when one
 address has answered, a better one must answer within 100 ms. A slow secure
 local address can therefore lose to a plain-HTTP local one, and a slow direct
-address to a relay. Public plain-HTTP addresses are never selected. Before cliamp sends the token to an address, it asks the address,
+address to a relay. A local address gets more time: when a remote address
+answers first, cliamp waits up to one second for a local one, so at home it
+does not send the music through the internet connection or a VPN. Away from
+home this adds up to a second to the search. Public plain-HTTP addresses are never selected. Before cliamp sends the token to an address, it asks the address,
 without the token, whether it is the selected server.
 
-cliamp keeps the address it found until it exits. After a network change,
-restart cliamp to find the server again.
+If the address stops answering during a session, for example after a network
+change, the next Plex request notices within about 10 seconds, asks Plex for
+the current addresses again, and retries once on the best one that answers.
+The retry waits the full 30 seconds, so a slow server still gets its answer
+through. When plex.tv cannot be reached, cliamp keeps the last address as long
+as it still answers as the selected server.
+Before each track starts, cliamp checks the address with one small request, so
+playback moves on to the next track without a restart. Pressing `Ctrl+R` also
+finds the server again. A manual setup has one fixed URL and makes no such
+check.
+
+Before each request to a plain-HTTP local address, cliamp asks the address
+again, without the token, whether it is still the selected server; another
+host at the same address gets no token. A secure address needs no such check:
+its certificate belongs to the server.
 
 On a plain-HTTP local address the token travels unencrypted inside the local
 network. Use the manual setup with an `https://` URL where you do not trust

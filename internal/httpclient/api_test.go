@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -390,5 +391,49 @@ func TestNewAPIDialErrorKeepsAddress(t *testing.T) {
 	got, ok := opErr.Addr.(*net.TCPAddr)
 	if !ok || !got.IP.Equal(want.IP) || got.Port != want.Port {
 		t.Errorf("OpError.Addr = %v, want %v", opErr.Addr, want)
+	}
+}
+
+// http.Client.CloseIdleConnections must reach the pooled connections through
+// the wrappers of NewAPI and Streaming: a caller drops them after a network
+// change, when a kept connection is dead.
+func TestCloseIdleConnectionsReachesTransport(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		client *http.Client
+	}{
+		{"NewAPI", NewAPI(5 * time.Second)},
+		{"Streaming", Streaming},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var opened atomic.Int32
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+				if state == http.StateNew {
+					opened.Add(1)
+				}
+			}
+			srv.Start()
+			defer srv.Close()
+			get := func() {
+				t.Helper()
+				resp, err := tt.client.Get(srv.URL)
+				if err != nil {
+					t.Fatalf("Get: %v", err)
+				}
+				io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+			}
+			get()
+			get()
+			if got := opened.Load(); got != 1 {
+				t.Fatalf("connections after two requests = %d, want 1 kept for reuse", got)
+			}
+			tt.client.CloseIdleConnections()
+			get()
+			if got := opened.Load(); got != 2 {
+				t.Fatalf("connections after CloseIdleConnections = %d, want 2", got)
+			}
+		})
 	}
 }
