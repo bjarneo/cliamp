@@ -202,6 +202,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	providers.registerPlayerHooks(p)
 	pluginMgr.RegisterResolvers(p)
 	cfg.ApplyPlayer(p)
+	p.SetReplayGain(cfg.ReplayGain, cfg.ReplayGainPreamp)
 	cfg.ApplyPlaylist(pl)
 
 	var themes []theme.Theme

@@ -57,6 +57,10 @@ type trackPipeline struct {
 	// sourceInterrupt unblocks an underlying source process such as ssh.
 	sourceInterrupt func()
 
+	// download is the buffered HTTP download behind the pipeline, nil for
+	// other sources. applyReplayGain reads the stream's tags from it.
+	download *navBuffer
+
 	// livePrefetch is set when stream is wrapped in a livePrefetchStreamer
 	// (non-seekable HTTP sources and yt-dlp pages). close() stops its fill
 	// goroutine.
@@ -215,6 +219,7 @@ func (p *Player) bufferedPipeline(path string, nb *navBuffer, contentLen int64, 
 		path:          path,
 		bytesRead:     &nb.bytesIn,
 		contentLength: contentLen,
+		download:      nb,
 	}, nil
 }
 
@@ -271,6 +276,7 @@ func (p *Player) buildSource(path string, knownDuration, offset time.Duration, p
 	if err != nil {
 		return nil, fmt.Errorf("play at %v: %w", offset, err)
 	}
+	p.applyReplayGain(tp, stale)
 	tp.setKnownDuration(knownDuration)
 	if offset > 0 && tp.seekable {
 		if sample := relativeSeekSample(tp, offset); sample > 0 {
