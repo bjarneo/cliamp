@@ -70,6 +70,20 @@ Important UI states also use stable text markers: `>`, `Q`, `♥`, `!`, `WARN:`,
 and `ERR:`. These markers keep state and feedback distinct in monochrome
 terminals.
 
+## Terminal colors
+
+With no theme, cliamp draws with the 16 ANSI colors of your terminal. The
+player then follows the color scheme of the terminal.
+
+Muted text is the exception. Most terminal palettes give ANSI color 8 a low
+contrast on the background. cliamp asks the terminal for its default
+foreground and background colors, and blends the muted color from them. The
+blend keeps a contrast of 4.5:1 on the background when the terminal
+foreground has that contrast. cliamp reads the colors at start, and again
+when the terminal window gets the focus.
+
+When the terminal does not report its colors, muted text uses ANSI color 8.
+
 ## Overriding a built-in theme
 
 If a custom file has the same name as a built-in theme, the custom file takes

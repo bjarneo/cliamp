@@ -245,6 +245,7 @@ func (m Model) View() tea.View {
 			view.ForegroundColor = ui.ColorText
 		}
 		view.AltScreen = true
+		view.ReportFocus = m.usesTerminalColors()
 		view.KeyboardEnhancements = m.keyboardEnhancements()
 		return view
 	}
@@ -289,6 +290,7 @@ func (m Model) View() tea.View {
 		view.ForegroundColor = ui.ColorText
 	}
 	view.AltScreen = true
+	view.ReportFocus = m.usesTerminalColors()
 	view.KeyboardEnhancements = m.keyboardEnhancements()
 	view.WindowTitle = m.cachedWindowTitle()
 	return view
