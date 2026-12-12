@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"sync"
 	"sync/atomic"
@@ -1498,6 +1499,9 @@ type ResolvedSource struct {
 	URL      string
 	Segments []string
 	Buffered bool
+	// Open supplies a finite encoded stream on the download worker. The
+	// reader must stop when its context ends. The player owns decoding.
+	Open func(context.Context) (io.ReadCloser, int64, error) `json:"-"`
 }
 
 // SourceResolver turns a custom URI (e.g. "tidal://track/123") into a

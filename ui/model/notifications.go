@@ -132,6 +132,7 @@ func (m *Model) clearArtworkCache() {
 // provider keep playing while m.provider points at the new one. Ask the
 // provider that owns the track, and fall back to the active one.
 func (m *Model) artworkURL(track playlist.Track) string {
+	track = m.pluginMgr.Enriched(track)
 	key := artworkCacheKey{
 		path:            track.Path,
 		albumArtURL:     track.AlbumArtURL,
@@ -183,7 +184,7 @@ func (m *Model) playerStatus() string {
 // resolveTrackDisplay returns the display artist and title, applying ICY
 // stream title override for radio streams.
 func (m *Model) resolveTrackDisplay(track playlist.Track) (artist, title string) {
-	return streamDisplay(track, m.effectiveStreamTitle())
+	return streamDisplay(m.pluginMgr.Enriched(track), m.effectiveStreamTitle())
 }
 
 // effectiveStreamTitle returns the stream title to display: a plugin override
@@ -272,6 +273,9 @@ func (m *Model) stopByUser() {
 
 // nowPlaying fires a now-playing notification for the given track if configured.
 func (m *Model) nowPlaying(track playlist.Track) {
+	if m.pluginMgr != nil {
+		m.pluginMgr.Enrich(track)
+	}
 	m.playingTrackStarted = true
 	m.listening.decodedRate = m.player.DecodedSampleRate()
 	if m.onTrackStart != nil && m.onTrackStart(track) {

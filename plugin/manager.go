@@ -66,6 +66,7 @@ type guest struct {
 	images    map[int]bool
 	frame     atomic.Pointer[frame]
 	rendering atomic.Bool
+	enriched  atomic.Pointer[Track]
 }
 
 type PluginFile struct{ Name, Path string }
@@ -265,6 +266,7 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		clear(p.images)
 		clear(p.retained)
 		p.frame.Store(nil)
+		p.enriched.Store(nil)
 		p.lastErr = ""
 		p.instance = i
 		p.service = pluginservice.New(p.ID, p.manager.settings, p.emit)
@@ -447,12 +449,21 @@ func (m *Manager) CommandList() []string {
 		for _, cmd := range p.Commands {
 			list = append(list, p.ID+" "+cmd)
 		}
+		if p.supports("playlist") {
+			list = append(list, p.ID+" export")
+			if p.require("control") == nil {
+				list = append(list, p.ID+" import")
+			}
+		}
 	}
 	slices.Sort(list)
 	return list
 }
 func (m *Manager) EmitCommand(ctx context.Context, id, cmd string, args []string) (string, error) {
 	for _, p := range m.plugins {
+		if p.ID == id && p.supports("playlist") && (cmd == "import" || cmd == "export") {
+			return p.playlistCommand(ctx, cmd, args)
+		}
 		if p.ID == id && slices.Contains(p.Commands, cmd) {
 			if args == nil {
 				args = []string{}

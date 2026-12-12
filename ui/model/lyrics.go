@@ -27,6 +27,9 @@ func (m Model) trackLyricsSources() []trackLyricsSource {
 			sources = append(sources, s)
 		}
 	}
+	if m.pluginMgr != nil && m.pluginMgr.PluginCount() > 0 {
+		sources = append(sources, m.pluginMgr)
+	}
 	return sources
 }
 

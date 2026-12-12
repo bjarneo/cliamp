@@ -198,6 +198,20 @@ Press `Tab` to change focus. Type to filter rows. Use the arrow keys to select a
 `Enter` sends `ui.result` with `token`, `action`, original row `index` and field `values`. `Esc` cancels with an empty action and no values.
 `ui.confirm` supplies `Cancel` and `Confirm`. Headless mode rejects interactive requests.
 
+## Standalone extensions
+
+An extension adds a service without a provider pane. Combine names in the manifest, for example `"extensions":["lyrics","metadata"]`.
+
+| Extension | Contract |
+|---|---|
+| `lyrics` | `lyrics` receives a `playlist.Track`. Return LRC or plain text. Return an empty string for no match. |
+| `metadata` | `metadata` receives the track at playback start. Return `title`, `artist`, `album`, `genre`, `year` or `track_number` for display. |
+| `artwork` | `artwork` receives the track at playback start. Return a cover URL. |
+| `resolver` | Handle `provider.resolve` for `plugin://<id>/<track>`. Declare `provider` permission. A module with a provider should use its `resolve` feature instead. |
+| `playlist` | `playlist.export` receives `args` and queue `tracks`. Return text. With `control`, `playlist.import` receives `args` and returns tracks to append. |
+
+For a playlist plugin named `formats`, run `cliamp plugins call formats export` or `cliamp plugins call formats import songs.txt`.
+
 ## Providers
 
 The [Navidrome example](../plugins/navidrome) uses the ID `subsonic`. To try it, set the following values in `config.toml`:
@@ -224,6 +238,11 @@ Implement `provider.playlists` to return an array of `{id,name,trackCount,sectio
 Return `path` for direct HTTP audio or `id` for a resolved track. A resolved track persists as `plugin://<id>/<escaped-track-id>`.
 The player calls `provider.resolve` with `id` and `uri` at playback time. Return `url` and optional `buffered`, or an ordered `segments` array of HTTP URLs.
 The provider permission lets the player fetch these audio sources. The player handles audio transport, buffering and decoding.
+
+For a custom transport, return `{"stream":"opaque-handle","size":123456}` instead of a URL. Use a known byte count up to 16 GiB.
+`provider.read` receives `stream`, `offset` and `limit` in bytes. Return a base64 string with 1 to `limit` bytes. Go encodes `[]byte` automatically.
+`provider.close` receives the handle on completion or cancellation. The download worker reads the guest. FFmpeg decodes the file as the buffer fills.
+For binary HTTP data, call `http.request` with `method`, `url`, `binary:true` and optional range headers.
 
 Each optional feature enables the following methods with the `provider.` prefix:
 

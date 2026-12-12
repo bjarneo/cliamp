@@ -83,6 +83,13 @@ func pluginControlProvider(send func(tea.Msg)) plugin.ControlProvider {
 				Genre: t.Genre, Year: t.Year, DurationSecs: t.Duration, Stream: t.Stream,
 			}})
 		},
+		QueueAppend: func(rows []plugin.Track) {
+			tracks := make([]playlist.Track, len(rows))
+			for j, t := range rows {
+				tracks[j] = playlist.Track{Path: t.Path, Title: t.Title, Artist: t.Artist, Album: t.Album, Genre: t.Genre, Year: t.Year, TrackNumber: t.Number, DurationSecs: t.Duration, Stream: t.Stream || playlist.IsURL(t.Path) || playlist.IsPluginURI(t.Path), Realtime: t.Live}
+			}
+			send(model.PluginQueueMsg{Op: "append", Tracks: tracks})
+		},
 		QueueJump: func(index int) {
 			send(model.PluginQueueMsg{Op: "jump", Index: index})
 		},

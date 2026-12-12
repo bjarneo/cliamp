@@ -39,7 +39,7 @@ func metadataText(value string) string {
 }
 
 func (m Model) metadataFields() []metadataField {
-	track := m.selectedMetadataTrack()
+	track := m.pluginMgr.Enriched(m.selectedMetadataTrack())
 	var fields []metadataField
 	add := func(label, value string) {
 		if value = metadataText(value); value != "" {

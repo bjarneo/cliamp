@@ -2,6 +2,7 @@ package player
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -159,6 +160,18 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			wantDecoder:  "*player.playbackTestDecoder",
 			seekable:     true,
 			wantDuration: time.Minute,
+		},
+		{
+			name: "provider byte stream",
+			path: "plugin://test/1",
+			register: func(p *Player) {
+				p.RegisterSourceResolver("plugin://test/", func(string) (ResolvedSource, error) {
+					return ResolvedSource{Open: func(context.Context) (io.ReadCloser, int64, error) {
+						return io.NopCloser(strings.NewReader("stream")), 6, nil
+					}}, nil
+				})
+			},
+			wantDecoder: "*player.navFFmpegStreamer", wantPath: "plugin://test/1", seekable: true, counted: true, wantLength: 6,
 		},
 		{
 			name: "source resolver segments",

@@ -21,6 +21,29 @@ func handle(method string, params json.RawMessage) (any, error) {
 		}
 	case "command.ping":
 		return "pong", nil
+	case "metadata":
+		return map[string]string{"title": "Enriched", "path": "ignored"}, nil
+	case "artwork":
+		return "https://example.org/art.png", nil
+	case "lyrics":
+		return "[00:01.00]Line one", nil
+	case "playlist.import":
+		return []map[string]string{{"title": "Imported", "path": "a.flac"}}, nil
+	case "playlist.export":
+		return "#EXTM3U", nil
+	case "provider.resolve":
+		if strings.Contains(string(params), "finite") {
+			return map[string]any{"stream": "bytes", "size": 6}, nil
+		}
+		return map[string]string{"url": "https://example.org/song.mp3"}, nil
+	case "provider.read":
+		var r struct{ Offset, Limit int }
+		if err := json.Unmarshal(params, &r); err != nil {
+			return nil, err
+		}
+		return []byte("abcdef")[r.Offset : r.Offset+r.Limit], nil
+	case "provider.close":
+		return nil, nil
 	case "command.host":
 		var args []string
 		if err := json.Unmarshal(params, &args); err != nil {

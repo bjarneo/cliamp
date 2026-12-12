@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 
@@ -16,7 +15,23 @@ import (
 )
 
 var buildEnv = os.Environ()
-var fixture = sync.OnceValues(func() ([]byte, error) { return build("./testdata/guest") })
+var fixture = sync.OnceValues(func() ([]byte, error) { return build("./internal/wasmtest/testdata/guest") })
+
+// Locate the module from the test directory. A -trimpath build has no
+// absolute source paths in the executable.
+var root = sync.OnceValue(func() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+	for filepath.Dir(dir) != dir {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		dir = filepath.Dir(dir)
+	}
+	panic("cannot find cliamp go.mod")
+})
 
 func build(pkg string) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "cliamp-reactor-")
@@ -24,11 +39,10 @@ func build(pkg string) ([]byte, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	_, file, _, _ := runtime.Caller(0)
 	path := filepath.Join(dir, "test.wasm")
 	cmd := exec.Command("go", "build", "-trimpath", "-buildmode=c-shared", "-ldflags=-s -w", "-o", path, pkg)
 	cmd.Env = append(buildEnv, "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0", "GOFLAGS=")
-	cmd.Dir = filepath.Dir(file)
+	cmd.Dir = root()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("guest build: %w: %s", err, out)
 	}
@@ -37,13 +51,12 @@ func build(pkg string) ([]byte, error) {
 
 func Example(t testing.TB, name string) []byte {
 	t.Helper()
-	pkg := "../../plugins/" + name
+	pkg := "./plugins/" + name
 	b, err := build(pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, file, _, _ := runtime.Caller(0)
-	manifest, err := os.ReadFile(filepath.Join(filepath.Dir(file), pkg, "plugin.json"))
+	manifest, err := os.ReadFile(filepath.Join(root(), pkg, "plugin.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

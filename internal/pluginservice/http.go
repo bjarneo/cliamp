@@ -122,10 +122,12 @@ func requestHeaders(headers map[string]string) http.Header {
 }
 
 func (s *Service) httpCall(ctx context.Context, op string, params json.RawMessage) (any, error) {
-	if op != "get" && op != "post" {
+	if op != "get" && op != "post" && op != "request" {
 		return nil, fmt.Errorf("unknown http method %q", op)
 	}
 	var p struct {
+		Method  string
+		Binary  bool
 		URL     string
 		Headers map[string]string
 		Body    *string
@@ -133,6 +135,14 @@ func (s *Service) httpCall(ctx context.Context, op string, params json.RawMessag
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
+	}
+	if op == "request" {
+		op = strings.ToLower(p.Method)
+		switch op {
+		case "get", "head", "put", "post", "patch", "delete":
+		default:
+			return nil, errors.New("unsupported HTTP method")
+		}
 	}
 	if u, err := url.Parse(p.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, errors.New("only http and https URLs are allowed")
@@ -160,5 +170,8 @@ func (s *Service) httpCall(ctx context.Context, op string, params json.RawMessag
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": resp.StatusCode, "body": string(data)}, nil
+	if p.Binary {
+		return map[string]any{"status": resp.StatusCode, "body": data, "headers": resp.Header}, nil
+	}
+	return map[string]any{"status": resp.StatusCode, "body": string(data), "headers": resp.Header}, nil
 }

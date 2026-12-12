@@ -63,7 +63,7 @@ func (m *Model) publishPluginState() {
 		return
 	}
 	track, _ := m.currentPlaybackTrack()
-	pTrack := pluginTrack(track)
+	pTrack := pluginTrack(m.pluginMgr.Enriched(track))
 	pTrack.Artist, pTrack.Title = m.resolveTrackDisplay(track)
 	// Providers resolve the cover on demand, so the playlist row may not have it.
 	pTrack.ArtURL = m.artworkURL(track)

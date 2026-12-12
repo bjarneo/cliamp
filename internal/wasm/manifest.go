@@ -100,6 +100,12 @@ func (m *Manifest) validate() error {
 	if err := validateList("extension", m.Extensions, "lyrics artwork metadata resolver playlist"); err != nil {
 		return err
 	}
+	if slices.Contains(m.Extensions, "resolver") && (!slices.Contains(m.Permissions, "provider") || m.Provider != nil) {
+		return errors.New("standalone resolvers need the provider permission and no provider declaration")
+	}
+	if slices.Contains(m.Extensions, "playlist") && (slices.Contains(m.Commands, "import") || slices.Contains(m.Commands, "export")) {
+		return errors.New("playlist extensions reserve import and export")
+	}
 	if len(m.Keys) > 0 && !slices.Contains(m.Permissions, "keymap") {
 		return errors.New("keys require the keymap permission")
 	}

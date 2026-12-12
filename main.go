@@ -200,6 +200,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	}
 	defer closePlayer()
 	providers.registerPlayerHooks(p)
+	pluginMgr.RegisterResolvers(p)
 	cfg.ApplyPlayer(p)
 	cfg.ApplyPlaylist(pl)
 

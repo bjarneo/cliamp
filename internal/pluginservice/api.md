@@ -12,6 +12,7 @@ Create one `pluginservice.New(id, cfg, emit)` per installed plugin. Check permis
 | `fs.write`, `fs.append` | `{"path":"/tmp/notes.txt","content":"text"}` | File size limit of 16 MiB |
 | `fs.mkdir`, `fs.remove` | `{"path":"/tmp/example"}` | Create directories recursively or remove one entry |
 | `http.get`, `http.post` | `{"url":"https://example.org","headers":{"Accept":"text/plain"},"json":{"n":1}}` | `{"status":200,"body":"text"}`. The host returns the first 1 MiB. |
+| `http.request` | `{"method":"GET","binary":true,"url":"https://example.org/audio"}` | `status`, `headers` and `body`. `binary` selects base64. Methods: GET, HEAD, PUT, POST, PATCH, DELETE. |
 | `notify` | `{"title":"Track","body":"Artist"}` | `notify-send` with a 2 second timeout |
 | `store.set`, `credentials.set` | `{"key":"k","value":{"n":1}}` | Any JSON value |
 | `store.get`, `credentials.get` | `{"key":"k"}` | Value or `null` |

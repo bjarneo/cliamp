@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -20,7 +22,6 @@ import (
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
-	"path/filepath"
 )
 
 const providerTimeout = 30 * time.Second
@@ -220,9 +221,23 @@ func (s *Source) Resolve(uri string) (player.ResolvedSource, error) {
 	if err != nil {
 		return player.ResolvedSource{}, err
 	}
-	src, err := fetch[player.ResolvedSource](s, "resolve", args{"id": id, "uri": uri})
+	resolved, err := fetch[struct {
+		player.ResolvedSource
+		Stream string
+		Size   int64
+	}](s, "resolve", args{"id": id, "uri": uri})
 	if err != nil {
 		return player.ResolvedSource{}, err
+	}
+	src := resolved.ResolvedSource
+	if resolved.Stream != "" {
+		if resolved.Size <= 0 || resolved.Size > 16<<30 || len(resolved.Stream) > 1024 || src.URL != "" || len(src.Segments) > 0 {
+			return player.ResolvedSource{}, errors.New("invalid provider byte stream")
+		}
+		src.Open = func(ctx context.Context) (io.ReadCloser, int64, error) {
+			return &byteStream{ctx: ctx, source: s, token: resolved.Stream, size: resolved.Size}, resolved.Size, nil
+		}
+		return src, nil
 	}
 	if len(src.Segments) == 0 && !webURL(src.URL) {
 		return player.ResolvedSource{}, errors.New("expected an HTTP audio source")
@@ -233,6 +248,40 @@ func (s *Source) Resolve(uri string) (player.ResolvedSource, error) {
 		}
 	}
 	return src, nil
+}
+
+type byteStream struct {
+	ctx          context.Context
+	source       *Source
+	token        string
+	offset, size int64
+}
+
+func (b *byteStream) Read(dst []byte) (int, error) {
+	if b.offset == b.size {
+		return 0, io.EOF
+	}
+	if len(dst) == 0 {
+		return 0, nil
+	}
+	limit := min(int64(len(dst)), b.size-b.offset, 256<<10)
+	var chunk []byte
+	if err := b.source.call(b.ctx, "read", args{"stream": b.token, "offset": b.offset, "limit": limit}, &chunk); err != nil {
+		return 0, err
+	}
+	if len(chunk) == 0 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	if int64(len(chunk)) > limit {
+		return 0, errors.New("provider chunk exceeds requested size")
+	}
+	b.offset += int64(len(chunk))
+	return copy(dst, chunk), nil
+}
+
+func (b *byteStream) Close() error {
+	b.source.guest.emit("provider.close", args{"stream": b.token})
+	return nil
 }
 
 func (f features) SearchTracks(ctx context.Context, q string, limit int) ([]playlist.Track, error) {
