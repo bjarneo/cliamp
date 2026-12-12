@@ -84,8 +84,9 @@ func FromTags(raw map[string]interface{}) Values {
 			continue
 		}
 		// ID3v2 lets a text value end in a NUL terminator, which ffmpeg and
-		// other taggers write and the tag reader passes through.
-		text = strings.TrimRight(text, "\x00")
+		// other taggers write and the tag reader passes through. An MP4
+		// freeform value arrives behind its four NUL locale bytes.
+		text = strings.Trim(text, "\x00")
 		switch name {
 		case "replaygain_track_gain":
 			v.TrackGain, v.HasTrack = parseDB(text)

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,6 +40,66 @@ func id3Tag(padding int, frames ...[]byte) []byte {
 	return append(append(h, body...), bytes.Repeat([]byte{0xff, 0xfb}, 4096)...)
 }
 
+// vorbisComments builds a Vorbis comment block holding comments.
+func vorbisComments(comments ...string) []byte {
+	vc := binary.LittleEndian.AppendUint32(nil, 6)
+	vc = append(vc, "cliamp"...)
+	vc = binary.LittleEndian.AppendUint32(vc, uint32(len(comments)))
+	for _, c := range comments {
+		vc = binary.LittleEndian.AppendUint32(vc, uint32(len(c)))
+		vc = append(vc, c...)
+	}
+	return vc
+}
+
+// oggFile builds an Ogg stream that holds packets, each on its own pages.
+func oggFile(packets ...[]byte) []byte {
+	var out []byte
+	seq := uint32(0)
+	for _, p := range packets {
+		// The lacing values of a packet end in one below 255.
+		lacing := append(bytes.Repeat([]byte{255}, len(p)/255), byte(len(p)%255))
+		for first := true; len(lacing) > 0; first = false {
+			segments := lacing[:min(255, len(lacing))]
+			lacing = lacing[len(segments):]
+			n := 0
+			for _, s := range segments {
+				n += int(s)
+			}
+			page := make([]byte, 27, 27+len(segments)+n)
+			copy(page, "OggS")
+			if !first {
+				page[5] = 1 // continues a packet
+			}
+			binary.LittleEndian.PutUint32(page[18:], seq)
+			page[26] = byte(len(segments))
+			page = append(append(page, segments...), p[:n]...)
+			p = p[n:]
+			binary.LittleEndian.PutUint32(page[22:], oggCRC(page))
+			out = append(out, page...)
+			seq++
+		}
+	}
+	return out
+}
+
+// oggCRC is the Ogg page checksum, which hash/crc32 cannot compute because it
+// is not bit-reflected.
+func oggCRC(page []byte) uint32 {
+	var crc uint32
+	for _, b := range page {
+		crc ^= uint32(b) << 24
+		for range 8 {
+			if crc&0x80000000 != 0 {
+				crc = crc<<1 ^ 0x04c11db7
+			} else {
+				crc <<= 1
+			}
+		}
+	}
+	return crc
+}
+
 // flacFile builds a FLAC stream: STREAMINFO, a padding block, then a Vorbis
 // comment block holding comments.
 func flacFile(padding int, comments ...string) []byte {
@@ -49,23 +110,19 @@ func flacFile(padding int, comments ...string) []byte {
 		n := len(body)
 		return append([]byte{typ, byte(n >> 16), byte(n >> 8), byte(n)}, body...)
 	}
-	vc := binary.LittleEndian.AppendUint32(nil, 6)
-	vc = append(vc, "cliamp"...)
-	vc = binary.LittleEndian.AppendUint32(vc, uint32(len(comments)))
-	for _, c := range comments {
-		vc = binary.LittleEndian.AppendUint32(vc, uint32(len(c)))
-		vc = append(vc, c...)
-	}
 	out := []byte("fLaC")
 	out = append(out, block(0, false, make([]byte, 34))...)
 	out = append(out, block(1, false, make([]byte, padding))...)
-	out = append(out, block(4, true, vc)...)
+	out = append(out, block(4, true, vorbisComments(comments...))...)
 	return append(out, bytes.Repeat([]byte{0xff, 0xf8}, 4096)...)
 }
 
 // The tags at the head of a downloading stream give its ReplayGain, even when
 // they end beyond the fixed head size.
 func TestStreamReplayGain(t *testing.T) {
+	gain := "REPLAYGAIN_TRACK_GAIN=-6.00 dB"
+	art := "METADATA_BLOCK_PICTURE=" + strings.Repeat("A", 140<<10)
+	audio := make([]byte, 100<<10)
 	tests := []struct {
 		name string
 		body []byte
@@ -81,6 +138,21 @@ func TestStreamReplayGain(t *testing.T) {
 			name: "FLAC Vorbis comments after a large block",
 			body: flacFile(300<<10, "REPLAYGAIN_ALBUM_GAIN=-4.20 dB", "REPLAYGAIN_ALBUM_PEAK=0.95"),
 			want: replaygain.Values{AlbumGain: -4.2, AlbumPeak: 0.95, HasAlbum: true},
+		},
+		{
+			name: "Ogg Vorbis comments with large cover art",
+			body: oggFile([]byte("\x01vorbis"), append([]byte("\x03vorbis"), vorbisComments(gain, art)...), audio),
+			want: replaygain.Values{TrackGain: -6, HasTrack: true},
+		},
+		{
+			name: "Ogg Opus comments with large cover art",
+			body: oggFile([]byte("OpusHead"), append([]byte("OpusTags"), vorbisComments(art, gain)...), audio),
+			want: replaygain.Values{TrackGain: -6, HasTrack: true},
+		},
+		{
+			name: "Ogg comments in a stream shorter than the fixed head",
+			body: oggFile([]byte("OpusHead"), append([]byte("OpusTags"), vorbisComments(gain)...)),
+			want: replaygain.Values{TrackGain: -6, HasTrack: true},
 		},
 		{
 			name: "ID3v2 without ReplayGain",

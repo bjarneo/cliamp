@@ -99,7 +99,7 @@ func (g *gainStreamer) Reset() {
 }
 
 // streamHeadSize is how much of a stream streamReplayGain reads when the
-// format does not say where its tags end. Ogg keeps them in the second packet.
+// format does not say where its tags end.
 const streamHeadSize = 64 << 10
 
 // streamTagLimit caps the tag section streamReplayGain waits for. A tag
@@ -107,7 +107,7 @@ const streamHeadSize = 64 << 10
 const streamTagLimit = 16 << 20
 
 // streamReplayGain reads the ReplayGain tags at the start of a downloading
-// stream. ID3v2 and FLAC state where their tags end, and those bytes come
+// stream. ID3v2, FLAC and Ogg state where their tags end, and those bytes come
 // before the first audio frame, so waiting for them adds nothing to the time
 // the decoder needs anyway. Tags that are not in the head of the stream, as
 // in an MP4 file with its metadata at the end, give no values. The wait ends
@@ -128,6 +128,8 @@ func streamReplayGain(nb *navBuffer, stale func() bool) replaygain.Values {
 		}
 	case len(head) >= 4 && string(head[:4]) == "fLaC":
 		size = flacMetadataSize(nb, cancel)
+	case len(head) >= 4 && string(head[:4]) == "OggS":
+		size = oggCommentSize(nb, cancel)
 	}
 	if size <= 0 || size > streamTagLimit {
 		return replaygain.Values{}
@@ -151,6 +153,38 @@ func flacMetadataSize(nb *navBuffer, cancel <-chan struct{}) int {
 		off += 4 + (int(h[1])<<16 | int(h[2])<<8 | int(h[3]))
 		if h[0]&0x80 != 0 {
 			return off
+		}
+	}
+	return 0
+}
+
+// oggCommentSize walks the Ogg page headers and returns where the page that
+// completes the second packet ends, or 0 when the stream ends first or the
+// size passes the limit. Vorbis and Opus keep their comments in that packet.
+// It returns at least streamHeadSize, because in a file with several streams
+// the comments can follow the other streams' first packets.
+func oggCommentSize(nb *navBuffer, cancel <-chan struct{}) int {
+	const headerSize = 27
+	packets := 0
+	for off := 0; off <= streamTagLimit; {
+		h := readStream(nb, off, headerSize, cancel)
+		if len(h) < headerSize || string(h[:4]) != "OggS" {
+			return 0
+		}
+		segments := readStream(nb, off+headerSize, int(h[26]), cancel)
+		if len(segments) < int(h[26]) {
+			return 0
+		}
+		off += headerSize + len(segments)
+		for _, s := range segments {
+			off += int(s)
+			// A segment shorter than 255 bytes ends its packet.
+			if s < 255 {
+				packets++
+			}
+		}
+		if packets >= 2 {
+			return max(off, streamHeadSize)
 		}
 	}
 	return 0

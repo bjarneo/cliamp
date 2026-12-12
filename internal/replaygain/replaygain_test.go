@@ -71,6 +71,14 @@ func TestFromTags(t *testing.T) {
 			want: Values{TrackGain: -6.73, TrackPeak: 0.999969, HasTrack: true},
 		},
 		{
+			name: "MP4 freeform values behind their locale bytes",
+			raw: map[string]interface{}{
+				"replaygain_track_gain": "\x00\x00\x00\x00-6.00 dB",
+				"replaygain_track_peak": "\x00\x00\x00\x000.5",
+			},
+			want: Values{TrackGain: -6, TrackPeak: 0.5, HasTrack: true},
+		},
+		{
 			name: "Vorbis comments",
 			raw:  map[string]interface{}{"replaygain_track_gain": "-8.3 dB", "replaygain_track_peak": "1.02"},
 			want: Values{TrackGain: -8.3, TrackPeak: 1.02, HasTrack: true},
