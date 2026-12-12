@@ -337,6 +337,33 @@ func TestPublishV2JobEvents(t *testing.T) {
 		t.Fatal("no runtime.job event")
 	}
 
+	large, err := jobs.Create("provider.tracks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobs.Start(large.ID); err != nil {
+		t.Fatal(err)
+	}
+	result := json.RawMessage(`{"title":"` + strings.Repeat("a", 70<<10) + `"}`)
+	if err := jobs.SucceedWithSnapshot(large.ID, result, ipc.RuntimeSnapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-subscription.Events():
+		var got ipc.JobEvent
+		if err := json.Unmarshal(event.Data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !got.Truncated || got.Job.ID != large.ID || got.Job.State != ipc.JobSucceeded || got.Job.Result != nil || got.Job.Snapshot != nil {
+			t.Fatalf("unexpected compact job event: %s", event.Data)
+		}
+		if full, ok := jobs.Get(large.ID); !ok || string(full.Result) != string(result) || full.Snapshot == nil {
+			t.Fatal("compact event changed the stored job")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event for the large job")
+	}
+
 	close(done)
 	select {
 	case <-stopped:

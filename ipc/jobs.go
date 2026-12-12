@@ -48,8 +48,22 @@ type Job struct {
 
 // JobEvent is emitted once for every terminal job transition.
 type JobEvent struct {
-	Type string `json:"type"`
-	Job  Job    `json:"job"`
+	Type      string `json:"type"`
+	Job       Job    `json:"job"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+// Payload keeps the job ID and state when a full result exceeds the event limit.
+func (event JobEvent) Payload() ([]byte, error) {
+	data, err := json.Marshal(event)
+	if err != nil || len(data) <= maxEventPayloadSize {
+		return data, err
+	}
+	event.Truncated = true
+	event.Job.Result = nil
+	event.Job.Snapshot = nil
+	event.Job.Error = nil
+	return json.Marshal(event)
 }
 
 type storedJob struct {

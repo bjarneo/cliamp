@@ -215,7 +215,9 @@ the shared event envelope, so plugin and runtime events use the same form.
 
 Core retained topics are `runtime.state`, `runtime.playback`,
 `runtime.playlist`, and `runtime.settings`. `runtime.job` is temporary and
-contains final job records. Plugin topics keep their `plugin.*` names.
+contains final job records. If a record exceeds 64 KiB, `data.truncated` is
+`true`. The event keeps the job ID and state. Use `job.get` with `data.job.id`
+to read the result, snapshot or error. Plugin topics keep their `plugin.*` names.
 
 If a client cannot keep up, it receives `system.overflow` with
 `{"resync_required":true}` before the stream closes. Reconnect and request

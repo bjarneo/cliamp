@@ -658,9 +658,12 @@ func publishV2JobEvents(done <-chan struct{}, jobs *ipc.JobStore, broker *ipc.Br
 		case <-done:
 			return
 		case event := <-jobs.Events():
-			data, err := json.Marshal(event)
+			data, err := event.Payload()
 			if err == nil {
-				_ = broker.Publish("runtime.job", data, false)
+				err = broker.Publish("runtime.job", data, false)
+			}
+			if err != nil {
+				applog.Warn("ipc: publish job event: %v", err)
 			}
 		}
 	}
