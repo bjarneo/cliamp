@@ -130,7 +130,8 @@ func TestSettingsPaneRows(t *testing.T) {
 		{
 			name:      "multiple providers",
 			providers: []provider.Entry{{Name: "Local"}, {Name: "Navidrome"}},
-			want:      []string{"EQ", "[Rock]", "VOL", "+0dB", "SRC", "[Local] 1/2", "SPD", "[1x]", "SHF", "RPT"},
+			want:      []string{"EQ    Rock", "VOL", "+0 dB", "SRC   Local", "1/2", "SPD   1.0x", "SHF   Off", "RPT   Off"},
+			absent:    []string{"[", "]"},
 		},
 		{
 			name:      "single provider",
@@ -161,25 +162,21 @@ func TestSettingsPaneRows(t *testing.T) {
 	}
 }
 
-// TestSettingsPaneShowsAllEQBands checks that splitting the bands across two
-// rows still shows all ten, since the column cannot fit them on one row.
+// The curve shows ten bands and the scale marks the frequency range.
 func TestSettingsPaneShowsAllEQBands(t *testing.T) {
-	// A band left at 0 dB shows its frequency, so the flat model is the one
-	// that renders every label.
 	m := newLayoutTestModel(100, 30)
-
+	m.player.SetEQBand(0, -12)
+	m.player.SetEQBand(9, 12)
 	rows := m.settingsEQBands()
 	if len(rows) != 2 {
 		t.Fatalf("band rows = %d, want 2", len(rows))
 	}
-	joined := ansi.Strip(strings.Join(rows, " "))
-	for _, label := range eqBandLabels {
-		if !strings.Contains(joined, label) {
-			t.Fatalf("band %q missing from %q", label, joined)
-		}
+	curve := strings.Fields(ansi.Strip(rows[0]))
+	if len(curve) != 10 || curve[0] != "▁" || curve[9] != "█" || curve[5] != "▅" {
+		t.Fatalf("unexpected curve: %v", curve)
 	}
 	for _, row := range rows {
-		if got, want := lipgloss.Width(ansi.Strip(row)), len(eqBandIndent)+5*eqBandCellWidth+4; got != want {
+		if got, want := lipgloss.Width(ansi.Strip(row)), len(eqBandIndent)+19; got != want {
 			t.Fatalf("band row width = %d, want %d: %q", got, want, row)
 		}
 	}
@@ -235,22 +232,17 @@ func TestTwoColumnPlaylistRendersAtColumnWidth(t *testing.T) {
 	}
 }
 
-// TestMarkerColumnsReserveOnlyWhatIsUsed checks that the playlist reserves a
-// state column only once something can appear in it, which is what lets the
-// titles start further left on a plain playlist. The favorite column is the
-// exception: it stays pinned so toggling the first/last favorite never shifts
-// the titles.
-func TestMarkerColumnsReserveOnlyWhatIsUsed(t *testing.T) {
+func TestMarkerColumnsReserveQueuePosition(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(*Model)
 		want  markerColumns
 	}{
-		{name: "plain playlist", setup: func(*Model) {}, want: markerColumns{favorite: true}},
+		{name: "plain playlist", setup: func(*Model) {}, want: markerColumns{queueWidth: 2}},
 		{
 			name:  "queued track",
 			setup: func(m *Model) { m.playlist.Queue(1) },
-			want:  markerColumns{queue: true, favorite: true},
+			want:  markerColumns{queueWidth: 2},
 		},
 		{
 			name: "legacy bookmark reserves nothing",
@@ -259,20 +251,22 @@ func TestMarkerColumnsReserveOnlyWhatIsUsed(t *testing.T) {
 				track.Bookmark = true
 				m.playlist.SetTrack(1, track)
 			},
-			want: markerColumns{favorite: true},
+			want: markerColumns{queueWidth: 2},
 		},
 		{
 			name:  "favorite track",
 			setup: func(m *Model) { m.favSet = map[string]struct{}{"/tmp/track-1.mp3": {}} },
-			want:  markerColumns{favorite: true},
+			want:  markerColumns{queueWidth: 2},
 		},
 		{
 			name: "queue and favorite",
 			setup: func(m *Model) {
-				m.playlist.Queue(1)
+				for i := range 10 {
+					m.playlist.Queue(i)
+				}
 				m.favSet = map[string]struct{}{"/tmp/track-3.mp3": {}}
 			},
-			want: markerColumns{queue: true, favorite: true},
+			want: markerColumns{queueWidth: 3},
 		},
 	}
 
@@ -287,11 +281,7 @@ func TestMarkerColumnsReserveOnlyWhatIsUsed(t *testing.T) {
 	}
 }
 
-// TestPlaylistTitleColumnTightensWhenUnused checks the payoff: an untouched
-// playlist starts its track numbers further left than one using every dynamic
-// state column, and rows stay aligned with each other either way. The favorite
-// column stays pinned, so it is excluded from the reclaimed width.
-func TestPlaylistTitleColumnTightensWhenUnused(t *testing.T) {
+func TestQueueAndFavoriteKeepTitleColumnStable(t *testing.T) {
 	// The fixture titles are the only run of letters in a row, so their start
 	// column is the title column. Every row must share it.
 	const fixtureTitle = "A very long"
@@ -326,11 +316,8 @@ func TestPlaylistTitleColumnTightensWhenUnused(t *testing.T) {
 	full.favSet = map[string]struct{}{"/tmp/track-3.mp3": {}}
 	used := titleColumn(full)
 
-	if plain >= used {
-		t.Fatalf("plain playlist starts at column %d, want left of the used one at %d", plain, used)
-	}
-	if want := used - 1; plain != want {
-		t.Fatalf("plain playlist starts at column %d, want %d (one column reclaimed)", plain, want)
+	if plain != used {
+		t.Fatalf("queue and favorite moved titles from %d to %d", plain, used)
 	}
 }
 
@@ -363,7 +350,7 @@ func TestFavoriteToggleKeepsTitleColumnStable(t *testing.T) {
 // TestPlaylistHeaderDropsBadgesThatDoNotFit checks that a narrow pane sheds
 // whole badges off the tail instead of letting one be sliced mid-token.
 func TestPlaylistHeaderDropsBadgesThatDoNotFit(t *testing.T) {
-	// Enough badges that they cannot all fit a 45-column playlist pane. A
+	// Enough badges that they cannot all fit the smallest playlist pane. A
 	// six-digit favorite count makes the heart badge wide.
 	favSet := make(map[string]struct{}, 100000)
 	for i := range 100000 {
@@ -381,16 +368,16 @@ func TestPlaylistHeaderDropsBadgesThatDoNotFit(t *testing.T) {
 	}
 
 	m := withBadges(80, 24)
-	header := headerAt(m, m.layout.playlistWidth)
+	header := headerAt(m, playlistMinWidth)
 
-	if got := lipgloss.Width(header); got > m.layout.playlistWidth {
-		t.Fatalf("header width = %d, want at most %d: %q", got, m.layout.playlistWidth, header)
+	if got := lipgloss.Width(header); got != playlistMinWidth {
+		t.Fatalf("header width = %d, want %d: %q", got, playlistMinWidth, header)
 	}
 	if strings.Count(header, "[") != strings.Count(header, "]") {
 		t.Fatalf("header has an unclosed badge: %q", header)
 	}
-	if !strings.HasSuffix(header, "──") {
-		t.Fatalf("header should end in separator fill, not a clipped badge: %q", header)
+	if !strings.HasSuffix(header, fmt.Sprintf("1/%d", m.playlist.Len())) {
+		t.Fatalf("header lost the playlist position: %q", header)
 	}
 
 	// Same state in a pane with room keeps more badges, so the narrow header
@@ -682,8 +669,8 @@ func TestClosedSettingsHeaderSpansFullWidth(t *testing.T) {
 			if got := lipgloss.Width(header); got != m.layout.panelWidth {
 				t.Fatalf("header width = %d, want the full panel width %d: %q", got, m.layout.panelWidth, header)
 			}
-			if !strings.HasSuffix(header, "─") {
-				t.Fatalf("header should end in rule fill: %q", header)
+			if !strings.HasSuffix(header, fmt.Sprintf("1/%d", m.playlist.Len())) {
+				t.Fatalf("header should end in playlist position: %q", header)
 			}
 		})
 	}

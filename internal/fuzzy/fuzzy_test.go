@@ -1,9 +1,33 @@
 package fuzzy
 
 import (
+	"strings"
 	"sync"
 	"testing"
 )
+
+func TestHighlights(t *testing.T) {
+	for _, tc := range []struct{ query, title, want string }{
+		{"lst", "Love Story", "LSt"},
+		{"allica", "Metallica", "allica"},
+		{"second first", "First and Second", "FirstSecond"},
+		{"天使テーゼ", "残酷な天使のテーゼ", "天使テーゼ"},
+		{"'love story", "A Love Story", "Love Story"},
+		{"^love", "A Love Story", ""},
+		{"x", "", ""},
+	} {
+		mask := Highlights(tc.query, tc.title)
+		var got strings.Builder
+		for i, r := range []rune(tc.title) {
+			if mask[i] {
+				got.WriteRune(r)
+			}
+		}
+		if got.String() != tc.want {
+			t.Errorf("%q in %q highlights %q, want %q", tc.query, tc.title, got.String(), tc.want)
+		}
+	}
+}
 
 func TestMatch(t *testing.T) {
 	tests := []struct {

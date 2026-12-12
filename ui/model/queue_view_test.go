@@ -130,7 +130,7 @@ func TestRenderQueueBodyOneRowShowsTheTrackNotTheHeader(t *testing.T) {
 	if got := strings.Count(body, "\n") + 1; got != 1 {
 		t.Fatalf("rows = %d, want 1:\n%s", got, body)
 	}
-	if !strings.Contains(body, "> ") || !strings.Contains(body, "1. Track 0") {
+	if !strings.Contains(body, cursorMarker+" ") || !strings.Contains(body, "1. Track 0") {
 		t.Errorf("the selected track is not the one row:\n%q", body)
 	}
 }
@@ -173,7 +173,7 @@ func TestRenderQueueBodyKeepsCursorVisiblePastHeaders(t *testing.T) {
 
 	body := stripAnsi(m.renderQueueBody())
 
-	if !strings.Contains(body, "> ") {
+	if !strings.Contains(body, cursorMarker+" ") {
 		t.Errorf("cursor row not rendered:\n%s", body)
 	}
 	if !strings.Contains(body, "5. Track 4") {

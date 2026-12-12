@@ -19,6 +19,7 @@ import (
 	"github.com/bjarneo/cliamp/external/local"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/internal/audioinfo"
 	"github.com/bjarneo/cliamp/internal/sshurl"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/resolve"
@@ -780,12 +781,7 @@ func probeDuration(path string) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", "-i", path)
-	out, err := cmd.Output()
-	if err != nil {
-		return 0
-	}
-	return parseProbeDuration(out)
+	return audioinfo.Duration(ctx, path)
 }
 
 func parseProbeDuration(out []byte) int {

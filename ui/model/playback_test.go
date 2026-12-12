@@ -45,6 +45,7 @@ type playbackFakeEngine struct {
 	eqBands             [eqBandCount]float64
 	speed               float64 // 0 reads as the default speed 1.0
 	volume              float64
+	muted               bool
 	mono                bool
 	streamTitle         string
 	streamTitleICY      bool
@@ -129,6 +130,9 @@ func (f *playbackFakeEngine) SetVolumeMin(float64)                   {}
 func (f *playbackFakeEngine) VolumeMin() float64                     { return -50 }
 func (f *playbackFakeEngine) SetVolume(db float64)                   { f.volume = db }
 func (f *playbackFakeEngine) Volume() float64                        { return f.volume }
+func (f *playbackFakeEngine) SetMuted(muted bool)                    { f.muted = muted }
+func (f *playbackFakeEngine) Muted() bool                            { return f.muted }
+func (f *playbackFakeEngine) DecodedSampleRate() int                 { return 44100 }
 func (f *playbackFakeEngine) ToggleMono()                            { f.mono = !f.mono }
 func (f *playbackFakeEngine) Mono() bool                             { return f.mono }
 func (f *playbackFakeEngine) SetEQBand(band int, gain float64)       { f.eqBands[band] = gain }

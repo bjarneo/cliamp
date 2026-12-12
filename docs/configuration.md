@@ -184,6 +184,33 @@ Shuffle and repeat move out of the playlist header here, which keeps its
 counts: queue, favorites, and position. The rows those
 controls used to occupy above and below the playlist go to the playlist itself.
 The title, track line, time, visualizer, seek bar, and hint bar stay full width.
+The full and compact layouts put playback status beside the title. The second row shows album details and time.
+Artist names use the theme's normal text color. Album details and durations use the secondary color.
+The settings pane aligns the values and marks the focused control with `▸`.
+Themes with a background color add a subtle tint to the selected row.
+
+When available, the track details include the audio format, station bitrate and decoder sample rate.
+The decoder rate can differ from the output device rate. The source appears beside the details when you browse another provider.
+Single-artist albums share a heading. Wider playlists use separate artist and title columns.
+
+With space below Settings, **Up next** previews up to three playable tracks. The preview follows the queue, shuffle and repeat modes.
+At the end of a shuffle cycle, the preview stops before the next random order.
+
+Press `Alt+L` for remaining playlist time and gapless status. The total includes the remaining part of the current track and the play-next queue.
+When needed, cliamp uses `ffprobe` in the background to check local file lengths. It stops the check after 20 seconds.
+Unknown durations show `--:--`. Repeat mode replaces the estimate when playback has no fixed end.
+`Gapless ready` means the player has preloaded the next track.
+
+`Alt+T` changes the clock display. The full and compact layouts put the alternate clocks beside the seek bar for seekable tracks.
+`Z` cycles the sleep timer. When time expires, cliamp stops playback and stays open.
+These controls apply to the current session.
+
+If a stream drops, the player shows the retry number and countdown. Failed restarts use delays of 1, 2, 4, 8 and 16 seconds.
+For a drained live yt-dlp stream, cliamp tries three restarts before it advances. Press `s` in the playlist to stop retries.
+
+The default Bars visualizer shows a static baseline when playback stops.
+When you pause, the main built-in visualizer keeps a dim copy of the last frame.
+
 Narrower terminals, simplified mode, overlays, and list views keep the stacked
 single-column layout, with shuffle and repeat back in the header.
 

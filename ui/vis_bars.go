@@ -2,6 +2,19 @@ package ui
 
 import "strings"
 
+// RestingBars draws one low segment per band. It uses the live spectrum's
+// column widths without an FFT or animation clock.
+func RestingBars(cols int) string {
+	var b strings.Builder
+	for i := range DefaultSpectrumBands {
+		b.WriteString(strings.Repeat("▁", visBandWidth(DefaultSpectrumBands, i, cols)))
+		if bandGapAfter(DefaultSpectrumBands, i, cols) {
+			b.WriteByte(' ')
+		}
+	}
+	return b.String()
+}
+
 // renderBars is the default smooth spectrum with fractional Unicode blocks.
 func (v *Visualizer) renderBars(bands []float64) string {
 	height := v.Rows

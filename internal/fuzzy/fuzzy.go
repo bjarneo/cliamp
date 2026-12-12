@@ -115,11 +115,7 @@ func compileQuery(query string) *compiledQuery {
 // relevance score where higher is a better match. An empty query matches
 // every target with score 0.
 func Match(query, target string) (score int, ok bool) {
-	cq := lastCompiled.Load()
-	if cq == nil || cq.raw != query {
-		cq = compileQuery(query)
-		lastCompiled.Store(cq)
-	}
+	cq := compiled(query)
 	if cq.empty {
 		return 0, true
 	}
@@ -137,20 +133,64 @@ func Match(query, target string) (score int, ok bool) {
 		sc.q = nil
 		scratchPool.Put(sc)
 	}()
-	sc.t = appendLower(sc.t[:0], target)
-	sc.starts = sc.starts[:0]
-	for i := range sc.t {
-		sc.starts = append(sc.starts, startsWord(sc.t, i))
-	}
+	sc.prepare(target)
 	for _, w := range cq.words {
 		sc.q = w
-		s, ok := sc.matchWord()
+		s, ok := sc.matchWord(nil)
 		if !ok {
 			return 0, false
 		}
 		score += s
 	}
 	return score, true
+}
+
+func compiled(query string) *compiledQuery {
+	cq := lastCompiled.Load()
+	if cq == nil || cq.raw != query {
+		cq = compileQuery(query)
+		lastCompiled.Store(cq)
+	}
+	return cq
+}
+
+func (sc *scratch) prepare(target string) {
+	sc.t = appendLower(sc.t[:0], target)
+	sc.starts = sc.starts[:0]
+	for i := range sc.t {
+		sc.starts = append(sc.starts, startsWord(sc.t, i))
+	}
+}
+
+// Highlights returns a mask of matched runes for a visible text column. A
+// different column may contain the other words of a multi-word query.
+func Highlights(query, target string) []bool {
+	cq := compiled(query)
+	if cq.empty || target == "" {
+		return nil
+	}
+	var sc scratch
+	sc.prepare(target)
+	mask := make([]bool, len(sc.t))
+	if cq.phrase != nil {
+		for i := 0; i+len(cq.phrase) <= len(sc.t); i++ {
+			if slices.Equal(sc.t[i:i+len(cq.phrase)], cq.phrase) {
+				for j := range cq.phrase {
+					mask[i+j] = true
+				}
+				break
+			}
+			if cq.prefix {
+				break
+			}
+		}
+		return mask
+	}
+	for _, word := range cq.words {
+		sc.q = word
+		sc.matchWord(mask)
+	}
+	return mask
 }
 
 // matchCompiledPhrase reports whether target starts with phrase, or with prefix
@@ -220,10 +260,16 @@ func isLowerSubsequence(qr []rune, target string) bool {
 // t. A query rune may match a target rune that starts a word, or one in the
 // same word as the rune before it. Of all such matches it returns the best
 // score.
-func (sc *scratch) matchWord() (int, bool) {
+func (sc *scratch) matchWord(mask []bool) (int, bool) {
 	q, t, starts := sc.q, sc.t, sc.starts
 	if len(q) > len(t) {
 		return 0, false
+	}
+	// Only the visible rows request a trace. Bound the optional table for
+	// unusually wide terminals and large pasted queries.
+	var trace []int
+	if mask != nil && len(q) <= 65536/len(t) {
+		trace = make([]int, len(q)*len(t))
 	}
 	// prev[j] is the best score with the previous query rune at target j.
 	prev := resize(sc.prev, len(t))
@@ -232,6 +278,7 @@ func (sc *scratch) matchWord() (int, bool) {
 	for i, qr := range q {
 		bestBefore := noMatch // best prev[k] for any k < j
 		bestInWord := noMatch // best prev[k] for k < j in the word of j
+		bestIndex, wordIndex := -1, -1
 		for j, tr := range t {
 			if starts[j] {
 				bestInWord = noMatch
@@ -251,36 +298,57 @@ func (sc *scratch) matchWord() (int, bool) {
 					}
 				} else {
 					from := bestInWord
+					index := wordIndex
 					if starts[j] {
 						from = bestBefore
+						index = bestIndex
 					}
 					if j > 0 && prev[j-1] != noMatch && prev[j-1]+bonusConsecutive > from {
 						from = prev[j-1] + bonusConsecutive
+						index = j - 1
 					}
 					if from != noMatch {
 						cur[j] = from + scoreMatch + bonus
+						if trace != nil {
+							trace[i*len(t)+j] = index
+						}
 					}
 				}
 			}
 			if i > 0 && prev[j] > bestBefore {
 				bestBefore = prev[j]
+				bestIndex = j
 			}
 			if i > 0 && prev[j] > bestInWord {
 				bestInWord = prev[j]
+				wordIndex = j
 			}
 		}
 		prev, cur = cur, prev
 	}
-	best := noMatch
-	for _, s := range prev {
-		best = max(best, s)
+	best, last := noMatch, -1
+	for j, s := range prev {
+		if s > best {
+			best, last = s, j
+		}
 	}
 	if best != noMatch {
+		if trace != nil {
+			for i := len(q) - 1; i >= 0; i-- {
+				mask[last] = true
+				last = trace[i*len(t)+last]
+			}
+		}
 		return best, true
 	}
 	// A literal substring that starts inside a word still matches, below the
 	// matches that follow word starts.
-	if containsRunes(t, q) {
+	if start := indexRunes(t, q); start >= 0 {
+		if mask != nil {
+			for i := range q {
+				mask[start+i] = true
+			}
+		}
 		return len(q)*scoreMatch + (len(q)-1)*bonusConsecutive/2, true
 	}
 	return 0, false
@@ -295,12 +363,11 @@ func resize(buf []int, n int) []int {
 	return buf[:n]
 }
 
-// containsRunes reports whether q occurs in t as a contiguous run.
-func containsRunes(t, q []rune) bool {
+func indexRunes(t, q []rune) int {
 	for i := 0; i+len(q) <= len(t); i++ {
 		if slices.Equal(t[i:i+len(q)], q) {
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
 }

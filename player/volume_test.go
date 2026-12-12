@@ -25,6 +25,27 @@ func (f *fakeStreamer) Stream(samples [][2]float64) (int, bool) {
 
 func (f *fakeStreamer) Err() error { return nil }
 
+func TestMuteConsumesAudioAndRestoresGain(t *testing.T) {
+	p := &Player{}
+	p.SetVolumeMin(-20)
+	p.SetVolume(-6)
+	src := &fakeStreamer{val: [2]float64{1, -1}, count: 6}
+	v := volumeStreamer{s: src, vol: &p.volume, mono: &p.mono, muted: &p.muted, cachedDB: math.NaN()}
+	buf := make([][2]float64, 2)
+	v.Stream(buf)
+	before := buf[0]
+	p.SetMuted(true)
+	n, ok := v.Stream(buf)
+	if !ok || n != 2 || src.count != 2 || buf[0] != [2]float64{} || buf[1] != [2]float64{} {
+		t.Fatalf("mute did not consume two silent frames: %v, %d left", buf, src.count)
+	}
+	p.SetMuted(false)
+	v.Stream(buf)
+	if before[0] <= 0 || buf[0] != before || p.Volume() != -6 {
+		t.Fatalf("gain after mute: %v, want %v", buf[0], before)
+	}
+}
+
 func TestVolumeStreamerZeroDB(t *testing.T) {
 	src := &fakeStreamer{val: [2]float64{0.5, -0.5}, count: 4}
 	var vol atomic.Uint64

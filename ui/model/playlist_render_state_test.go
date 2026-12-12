@@ -30,9 +30,9 @@ func TestRenderQueueBodyPreservesVisibleQueuePositions(t *testing.T) {
 	// The rows reserve a cursor column and a state column, matching how the
 	// playlist pane renders the same tracks.
 	want := []string{
-		"    5. Track 5",
-		">   6. Track 6",
-		"    7. Track 7",
+		"   05. Track 5",
+		"▸  06. Track 6",
+		"   07. Track 7",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("renderQueueBody() rows = %d, want %d: %q", len(got), len(want), got)

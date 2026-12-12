@@ -269,10 +269,22 @@ func (m *Model) plMgrTracksMaybeAdjustScroll(visible int) {
 
 // openPlaylistManager loads playlist metadata and opens the manager overlay.
 func (m *Model) openPlaylistManager() {
+	name := m.plManager.selPlaylist
+	if m.plManager.screen == plMgrScreenList {
+		if idx := m.plMgrPlaylistRealIndex(m.plManager.cursor); idx >= 0 && idx < len(m.plManager.playlists) {
+			name = m.plManager.playlists[idx].Name
+		}
+	}
 	m.plMgrResetFilter()
 	m.plMgrRefreshList()
 	m.plManager.screen = plMgrScreenList
 	m.plManager.cursor = 0
+	for i, p := range m.plManager.playlists {
+		if p.Name == name {
+			m.plManager.cursor = i
+			break
+		}
+	}
 	m.plManager.scroll = 0
 	m.plManager.confirmDel = false
 	m.plManager.renameOldName = ""

@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -174,39 +175,6 @@ func formatPlaylistDuration(secs int) string {
 	return fmt.Sprintf("%ds", secs)
 }
 
-// formatTrackRow renders a track list row of the form
-//
-//	"01. Title · Album         3:42"
-//
-// with the duration right-aligned at width - 4 (to leave space for
-// the cursor prefix the caller adds). The title column is truncated as
-// needed; the duration is hidden when secs is 0.
-func formatTrackRow(num int, name string, secs, width int) string {
-	const prefixOverhead = 4 // leaves room for "  " / "> " caller prefix
-	dur := formatTrackTime(secs)
-	numStr := fmt.Sprintf("%d. ", num)
-	numLen := lipgloss.Width(numStr)
-	durLen := lipgloss.Width(dur)
-
-	titleBudget := width - prefixOverhead - numLen
-	if dur != "" {
-		titleBudget -= durLen + 1 // +1 for spacing gap
-	}
-	if titleBudget < 4 {
-		titleBudget = 4
-	}
-	title := truncate(name, titleBudget)
-	if dur == "" {
-		return numStr + title
-	}
-
-	pad := width - prefixOverhead - durLen - numLen - lipgloss.Width(title)
-	if pad < 1 {
-		pad = 1
-	}
-	return numStr + title + strings.Repeat(" ", pad) + dur
-}
-
 // truncate shortens s to maxW terminal cells, preserving ANSI escapes and
 // avoiding splits inside wide characters.
 func truncate(s string, maxW int) string {
@@ -246,37 +214,78 @@ func wrapText(s string, maxW int) []string {
 	return lines
 }
 
-// markerColumns says which optional state columns the playlist rows reserve.
-// The cursor and playing/unavailable cells are always drawn. Queue and played
-// cost a column of title width each, so they are reserved only once the
-// playlist has something to put in them. The favorite column is always
-// reserved: toggling the first/last favorite would otherwise shift every title
-// by one cell.
+// Keep a slot for Q1 and a favorite even before the first queue edit.
 type markerColumns struct {
-	queue    bool
-	favorite bool
-	played   bool
+	queueWidth int
+	played     bool
 }
 
-// markerColumns decides the reserved marker columns for one render pass. It is
-// a per-pass decision, not a per-row one: a row-by-row choice would shift the
-// title column as you scrolled. With no queue or playback state the titles
-// start two columns further left; the favorite cell stays put so favoriting
-// never moves the titles.
+func trackColumns(queueLen int, played bool) markerColumns {
+	width := 2
+	for n := queueLen; n >= 10; n /= 10 {
+		width++
+	}
+	return markerColumns{queueWidth: width, played: played}
+}
+
 func (m Model) markerColumns() markerColumns {
-	return markerColumns{
-		queue:    m.playlist.QueueLen() > 0,
-		favorite: true,
-		played:   m.hasPlaybackState(),
-	}
+	return trackColumns(m.playlist.QueueLen(), m.hasPlaybackState())
 }
 
-// cursorLine renders a list item with "> " prefix when active, "  " otherwise.
-func cursorLine(label string, active bool) string {
-	if active {
-		return playlistSelectedStyle.Render("> " + label)
+// Underline only the matching runes. Keep the foreground and selection tint.
+func markMatches(label, query string) string {
+	if query == "" || label == "" || strings.ContainsRune(label, '\x1b') {
+		return label
 	}
-	return dimStyle.Render("  " + label)
+	mask := fuzzy.Highlights(query, label)
+	if len(mask) == 0 {
+		return label
+	}
+	var b strings.Builder
+	on, i := false, 0
+	for _, r := range label {
+		if mask[i] != on {
+			on = mask[i]
+			if on {
+				b.WriteString("\x1b[4m")
+			} else {
+				b.WriteString("\x1b[24m")
+			}
+		}
+		b.WriteRune(r)
+		i++
+	}
+	if on {
+		b.WriteString("\x1b[24m")
+	}
+	return b.String()
+}
+
+// cursorLine keeps the text aligned as the cursor moves.
+func (m *Model) cursorLine(label string, active bool) string {
+	if m.layout.panelWidth > 0 {
+		label = truncate(label, max(1, m.layout.panelWidth-2))
+	}
+	switch m.activeScreen() {
+	case screenMain:
+		if m.provSearch.active {
+			label = markMatches(label, m.provSearch.query)
+		}
+	case screenPlaylistManager:
+		label = markMatches(label, m.plManager.filter)
+	case screenThemePicker:
+		label = markMatches(label, m.themePicker.filter)
+	case screenVisPicker:
+		label = markMatches(label, m.visPicker.filter)
+	case screenNavBrowser:
+		label = markMatches(label, m.navBrowser.search)
+	case screenSubs:
+		label = markMatches(label, m.subs.filter)
+	}
+	if active {
+		return selectedRow(playlistSelectedStyle.Render(cursorMarker+" "+label), m.layout.panelWidth)
+	}
+	return playlistItemStyle.Render("  " + label)
 }
 
 // spinnerFrames is the braille-dot animation used to indicate loading. The
@@ -316,7 +325,7 @@ func fitLines(lines []string, budget int) []string {
 	return padLines(lines, budget, len(lines))
 }
 
-// helpKey renders a key as a pill (background-highlighted) followed by a dim label.
+// helpKey pairs a bold key with a muted action in an inline prompt.
 func helpKey(key, label string) string {
 	return helpKeyStyle.Render(" "+key+" ") + helpStyle.Render(" "+label)
 }
@@ -388,6 +397,8 @@ func (m *Model) setHeaderStateFromTracks(tracks []playlist.Track) {
 // after a queue edit that moved or removed tracks. A manual override stays.
 func (m *Model) recountHeaderState(tracks []playlist.Track) {
 	m.headerLastAlbum = ""
+	m.headerArtist = ""
+	m.hasArtists = false
 	m.headerSegments = 0
 	m.headerTracks = 0
 	m.addToHeaderState(tracks)
@@ -397,6 +408,12 @@ func (m *Model) recountHeaderState(tracks []playlist.Track) {
 // (O(k)) and refreshes header visibility, unless the user has pinned it.
 func (m *Model) addToHeaderState(tracks []playlist.Track) {
 	for _, t := range tracks {
+		if m.headerTracks == 0 {
+			m.headerArtist = t.Artist
+		} else if t.Artist != m.headerArtist {
+			m.headerArtist = ""
+		}
+		m.hasArtists = m.hasArtists || t.Artist != ""
 		if m.headerTracks == 0 || t.Album != m.headerLastAlbum {
 			m.headerSegments++
 		}
@@ -411,16 +428,8 @@ func (m *Model) addToHeaderState(tracks []playlist.Track) {
 		m.showAlbumHeaders = false
 		return
 	}
-	m.showAlbumHeaders = float64(m.headerTracks)/float64(m.headerSegments) >= minTracksPerAlbum
-}
-
-// trackAlbumSuffix returns the " · Album" suffix shown after track names when
-// album headers are hidden. Empty when headers are on or the track has no album.
-func trackAlbumSuffix(t playlist.Track, showHeaders bool) string {
-	if showHeaders || t.Album == "" {
-		return ""
-	}
-	return " · " + terminalText(t.Album)
+	m.showAlbumHeaders = float64(m.headerTracks)/float64(m.headerSegments) >= minTracksPerAlbum ||
+		(m.headerTracks > 1 && m.headerSegments == 1 && m.headerLastAlbum != "")
 }
 
 // playlistRow represents a single line in a track list, which can be either
@@ -624,13 +633,13 @@ func (m Model) navScrollItems(total int, labelFn func(int) string) []string {
 				continue
 			}
 			label := terminalText(labelFn(idx))
-			lines = append(lines, cursorLine(label, j == m.navBrowser.cursor))
+			lines = append(lines, m.cursorLine(label, j == m.navBrowser.cursor))
 			rendered++
 		}
 	} else {
 		for i := scroll; i < total && rendered < maxVisible; i++ {
 			label := terminalText(labelFn(i))
-			lines = append(lines, cursorLine(label, i == m.navBrowser.cursor))
+			lines = append(lines, m.cursorLine(label, i == m.navBrowser.cursor))
 			rendered++
 		}
 	}

@@ -37,6 +37,10 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `Shift+Left` `Shift+Right` | Seek -/+30s (configurable) |
 | `N` then `j` | Seek to N * 10% of the track (for example, `7j` jumps to 70%, `0j` to the start) |
 | `+` `-` | Volume up/down |
+| `\` | Mute or restore the previous volume. A volume change also unmutes the player. |
+| `Alt+T` | Cycle the clock between elapsed and total, elapsed and remaining, or remaining and total. |
+| `Alt+L` | Toggle remaining playlist time and gapless status. |
+| `Z` | Set the sleep timer. Each press selects 15, 30, 45, 60, 90 minutes, then off. |
 | `]` `[` | Change speed by 0.25x |
 | `m` | Toggle mono |
 | `Ctrl+J` | Jump to time |
@@ -54,6 +58,8 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `Ctrl+O` | Reverse the playlist order, for example to play the newest added tracks first. The playing track keeps playing. A loaded local playlist saves the new order. Tracks from its directory source keep their scan order. Turn off shuffle first, and wait until a provider playlist has finished loading. |
 | `h` `l` | Adjust the focused setting (EQ: select band) |
 | `Enter` | Play selected track |
+| `Alt+N` | Move the playlist cursor to the track that plays. Playback continues. |
+| `Alt+R` | Restore the last list and track for the active source in this session. |
 | `/` | Filter the playlist (navigate results with `↑` `↓` / `Ctrl+N` `Ctrl+P`; `Ctrl+U` clears the query; `Tab` toggles the queue for the selected result) |
 | `Ctrl+X` | Expand/collapse playlist |
 | `Ctrl+Z` | Undo the last removal from the playlist or the last play-next queue edit. In the playlist manager, undo the last manager edit. |
@@ -65,6 +71,13 @@ Source (`SRC`); `Shift+Tab` starts at Speed when it is visible. Source is skippe
 when only one provider is available. Closing Settings skips EQ and Speed. A
 short sidebar can omit Shuffle and Repeat together, removing both Tab stops.
 Metadata is read-only and never a separate Tab stop.
+
+The provider pane remembers the selected playlist for each provider. When you leave an album or artist, the browser restores the parent selection and filter.
+The heavy segment of a long list's header shows the cursor position. Filter results underline matched characters.
+
+Use `Alt+R` in the player or provider pane to return to a source you played earlier.
+If the playlist has tracks, press `Enter` to replace it or `Esc` to cancel.
+Seekable tracks resume at the saved position when possible. A provider's own resume position takes priority. Live radio reconnects to the live stream.
 
 In the minimal (`40x10`) and simplified layouts, `Tab` and `Shift+Tab` keep
 playback focus on the playlist, even though simplified mode hides the list.
@@ -134,6 +147,9 @@ list.
 | `Ctrl+G` | Toggle the key-binding hint bar (remembered in `hide_help_bar`) |
 | `Ctrl+B` | Open/close the settings pane (remembered in `hide_settings_pane`) |
 
+The EQ graph shows all ten bands from 70 Hz to 16 kHz when the settings pane has room.
+With EQ in focus, the selected band shows its exact frequency and gain, even if the graph does not fit.
+
 Theme and visualizer pickers support `/` filtering. While you browse, arrow
 keys preview the selected option. `Enter` keeps it. `Esc` or `q` restores the option
 active when the picker opened. While you type a filter, `Enter` completes it
@@ -181,6 +197,10 @@ preference remains saved for a wider layout. See
 [Metadata](configuration.md#metadata) for fields and layout behavior.
 
 ## Playlist and Queue
+
+The `▸` marker follows the cursor. The `▶` marker stays on the track that plays.
+When you pause, `⏸` replaces `▶`. A track can show both the cursor and the playback marker.
+`Q1`, `Q2` and the other queue positions show the play order in the playlist and its filter results.
 
 | Key | Action |
 |---|---|
@@ -368,7 +388,7 @@ Navidrome, Podcasts, or Local Playlists:
 
 Playlist rows show `Name · N tracks · 1h 23m` when the provider returns track
 counts and total duration. The header shows `Provider / Playlists`. The loaded
-playlist has a `▶` prefix. Spotify groups playlists under section headers (`── library ──`, `── your playlists ──`, `── followed playlists ──`). For configured accounts, Mixcloud shows Your Mixcloud first: Stream, then Favorites. It then
+playlist has a `●` marker. Spotify groups playlists under section headers (`── library ──`, `── your playlists ──`, `── followed playlists ──`). For configured accounts, Mixcloud shows Your Mixcloud first: Stream, then Favorites. It then
 shows Browse shortcuts, public collections, Discover charts, and a
 Latest/Popular pair for each locally favorited genre under Music Styles. Leaving
 a provider-pane Browse shortcut returns to the provider pane.

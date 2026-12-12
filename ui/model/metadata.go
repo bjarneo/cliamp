@@ -121,8 +121,8 @@ func (m Model) renderMetadataPane(rows int) []string {
 		count-- // keep a route to the complete, scrollable inspector
 	}
 	for _, field := range fields[:min(len(fields), max(0, count))] {
-		label := labelStyle.Render(field.label + " ")
-		lines = append(lines, label+trackStyle.Render(truncate(field.value, max(1, w-lipgloss.Width(label)))))
+		label := dimStyle.Render(field.label + repeatSpaces(max(1, 8-len(field.label))))
+		lines = append(lines, label+playlistItemStyle.Render(truncate(field.value, max(1, w-lipgloss.Width(label)))))
 	}
 	if len(fields) > count {
 		lines = append(lines, dimStyle.Render("i: more details"))

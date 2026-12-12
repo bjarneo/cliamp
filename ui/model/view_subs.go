@@ -41,7 +41,7 @@ func (m Model) renderSubsBody() string {
 	if len(visible) == 0 {
 		body = bodyMessage("(no shows match)", budget)
 	} else {
-		body = windowListFunc(len(visible), m.subs.cursor, m.subs.scroll, budget, func(i int) string {
+		body = m.windowListFunc(len(visible), m.subs.cursor, m.subs.scroll, budget, func(i int) string {
 			show := m.subs.shows[visible[i]]
 			label := show.Name
 			if show.Author != "" {

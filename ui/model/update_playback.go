@@ -13,9 +13,23 @@ import (
 	"github.com/bjarneo/cliamp/provider"
 )
 
+func (m *Model) reconnectLabel() string {
+	limit := streamRestarts
+	if m.reconnect.ytdlLiveDrain {
+		limit = ytdlLiveDrainRestarts
+	}
+	left := max(0, time.Until(m.reconnect.at))
+	return fmt.Sprintf("Retry %d/%d in %ds", m.reconnect.attempts, limit, (left+time.Second-1)/time.Second)
+}
+
 func (m *Model) scheduleReconnect(now time.Time) {
-	if !m.reconnect.at.IsZero() || m.reconnect.attempts >= 5 {
+	if !m.reconnect.at.IsZero() || m.reconnect.attempts >= streamRestarts {
 		return
+	}
+	if m.reconnect.attempts == 0 && m.player.Seekable() {
+		if t, _ := m.currentPlaybackTrack(); !m.currentPlaybackIsLive(t) {
+			m.reconnect.position = max(0, int(m.player.Position().Seconds()))
+		}
 	}
 	delay := time.Second << m.reconnect.attempts
 	m.reconnect.at = now.Add(delay)
@@ -130,6 +144,15 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		m.reconnect.attempts = 0
 		return m.nextTrack()
 	}
+	if msg.err != nil && m.reconnect.attempts > 0 && !errors.Is(msg.err, playlist.ErrNeedsAuth) {
+		m.player.Stop()
+		if m.reconnect.attempts < streamRestarts {
+			m.scheduleReconnect(time.Now())
+			return nil
+		}
+		m.err = fmt.Errorf("Stream lost. Press Space to retry: %w", msg.err)
+		return nil
+	}
 	var resumeCmd, backfillCmd tea.Cmd
 	if errors.Is(msg.err, playlist.ErrNeedsAuth) {
 		// The provider session went stale, for example after Spotify
@@ -158,8 +181,7 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		}
 	} else {
 		m.err = nil
-		m.reconnect.attempts = 0
-		m.reconnect.at = time.Time{}
+		m.reconnect = reconnectState{}
 		resumeCmd = m.applyResume()
 		m.nowPlaying(track)
 		// A local ffmpeg format starts here too, and its decoded

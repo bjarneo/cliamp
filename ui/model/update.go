@@ -46,6 +46,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
 		if !nm.headless {
+			if nm.listening.showDetails && nm.listening.lengths == nil && !nm.quitting && !nm.tracksPaging {
+				cmd = tea.Batch(cmd, nm.probeLengths())
+			}
 			nm.recomputeLayout()
 			nm.maybeRequestVisualizerRefresh(msg, wasScreen, wasVisualizerVisible, wasMode, wasPlaying, wasPaused)
 		}
@@ -73,6 +76,21 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}()
 
 	switch msg := msg.(type) {
+	case lengthsMsg:
+		if msg.gen == m.listening.probeGen && m.listening.showDetails {
+			m.listening.lengths = msg.lengths
+			if m.listening.probeCancel != nil {
+				m.listening.probeCancel()
+			}
+			m.listening.probeCancel = nil
+			if m.previewCache != nil {
+				m.previewCache.list = nil
+			}
+			if m.playlistCache != nil {
+				m.playlistCache.valid = false
+			}
+		}
+		return m, nil
 	case providerPickLoadedMsg:
 		m.handleChatPickerLoaded(msg)
 		return m, nil

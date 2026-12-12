@@ -120,9 +120,9 @@ func (m Model) renderPlaylistPickerBody() string {
 		default:
 			head = fmt.Sprintf("%d tracks selected", n)
 		}
-		head = dimStyle.Render("  " + truncate(terminalText(head), max(1, m.layout.panelWidth-2)))
+		head = playlistItemStyle.Render("  " + truncate(terminalText(head), max(1, m.layout.panelWidth-2)))
 		count := len(m.plPicker.playlists) + 1
-		list := windowListFunc(count, m.plPicker.cursor, m.plPicker.scroll, max(0, bodyBudget-1), func(i int) string {
+		list := m.windowListFunc(count, m.plPicker.cursor, m.plPicker.scroll, max(0, bodyBudget-1), func(i int) string {
 			if i < len(m.plPicker.playlists) {
 				return playlistLabel("", m.plPicker.playlists[i])
 			}

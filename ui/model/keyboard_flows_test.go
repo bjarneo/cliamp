@@ -38,7 +38,7 @@ func TestQuestionHelpReturnsToOrigin(t *testing.T) {
 			for _, key := range []string{"home", "up", "down", "pgdown", "pgup", "end"} {
 				pressKeys(t, &m, key)
 				entry, ok := m.selectedKeymapEntry()
-				if !ok || entry.divider || !strings.Contains(ansi.Strip(m.renderKeymapList()), "> ") {
+				if !ok || entry.divider || !strings.Contains(ansi.Strip(m.renderKeymapList()), cursorMarker+" ") {
 					t.Fatalf("no visible command after %s: %+v", key, entry)
 				}
 			}

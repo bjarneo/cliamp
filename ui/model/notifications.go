@@ -273,6 +273,7 @@ func (m *Model) stopByUser() {
 // nowPlaying fires a now-playing notification for the given track if configured.
 func (m *Model) nowPlaying(track playlist.Track) {
 	m.playingTrackStarted = true
+	m.listening.decodedRate = m.player.DecodedSampleRate()
 	if m.onTrackStart != nil && m.onTrackStart(track) {
 		m.onTrackStart = nil
 	}
@@ -391,6 +392,7 @@ func (m *Model) leaveTrack(elapsed, dur time.Duration) {
 		return
 	}
 	m.playingTrackLeft = true
+	m.rememberSource(elapsed, dur)
 	m.maybeScrobble(m.playingTrack, elapsed, dur)
 }
 

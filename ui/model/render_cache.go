@@ -1,6 +1,10 @@
 package model
 
 import (
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -45,7 +49,9 @@ type playlistCacheKey struct {
 	plPtr            *playlist.Playlist
 	playlistRev      uint64
 	currentIdx       int
+	durationSecs     int
 	isPlaying        bool
+	paused           bool
 	playbackDetached bool
 	plCursor         int
 	plScroll         int
@@ -72,32 +78,33 @@ type playlistRenderCache struct {
 
 // settingsCacheKey holds every input that affects the cached settings column.
 type settingsCacheKey struct {
-	rows          int
-	width         int
-	focus         focusArea
-	volume        float64
-	volumeMin     float64
-	mono          bool
-	speed         float64
-	eqBands       [eqBandCount]float64
-	eqPreset      string
-	eqCursor      int
-	shuffle       bool
-	repeat        playlist.RepeatMode
-	provPillIdx   int
-	providerCount int
-	providerName  string
-	networkText   string
-	showMetadata  bool
-	plPtr         *playlist.Playlist
-	plCursor      int
-	playlistRev   uint64
-	playingActive bool
-	playingPath   string
-	isPlaying     bool
-	streamTitle   string
-	themeIdx      int
-	styleGen      uint64
+	muted, detached, queueOpen, details bool
+	rows                                int
+	width                               int
+	focus                               focusArea
+	volume                              float64
+	volumeMin                           float64
+	mono                                bool
+	speed                               float64
+	eqBands                             [eqBandCount]float64
+	eqPreset                            string
+	eqCursor                            int
+	shuffle                             bool
+	repeat                              playlist.RepeatMode
+	provPillIdx                         int
+	providerCount                       int
+	providerName                        string
+	networkText                         string
+	showMetadata                        bool
+	plPtr                               *playlist.Playlist
+	plCursor                            int
+	playlistRev                         uint64
+	playingActive                       bool
+	playingPath                         string
+	isPlaying                           bool
+	streamTitle                         string
+	themeIdx                            int
+	styleGen                            uint64
 }
 
 type settingsRenderCache struct {
@@ -142,11 +149,48 @@ type bodyRenderCache struct {
 // renderCaches groups the pointer-backed render caches so New allocates them
 // together.
 type renderCaches struct {
+	spectrum spectrumFrame
 	help     helpRenderCache
 	playlist playlistRenderCache
 	settings settingsRenderCache
 	title    titleRenderCache
 	body     bodyRenderCache
+}
+
+// Keep the last visible frame separate from the audio analysis. On pause
+// the player still lets the live bands decay for IPC and plugin consumers.
+type spectrumFrame struct {
+	mode          ui.VisMode
+	cols, rows    int
+	styleGen      uint64
+	track         string
+	frame, paused string
+}
+
+// Render from the original frame after every resize, even after the audio
+// analysis has settled. Keep the bottom of a spectrum visible on short screens.
+func (s *spectrumFrame) dimmed(cols, rows int) string {
+	gen := styleGen.Load()
+	if s.paused != "" && s.cols == cols && s.rows == rows && s.styleGen == gen {
+		return s.paused
+	}
+	s.cols, s.rows, s.styleGen = cols, rows, gen
+	lines := strings.Split(ansi.Strip(s.frame), "\n")
+	lines = lines[max(0, len(lines)-rows):]
+	var b strings.Builder
+	b.WriteString(strings.Repeat(repeatSpaces(cols)+"\n", rows-len(lines)))
+	for i, line := range lines {
+		if i != 0 {
+			b.WriteByte('\n')
+		}
+		line = ansi.Truncate(line, cols, "")
+		pad := cols - singleLineWidth(line)
+		b.WriteString(repeatSpaces(pad / 2))
+		b.WriteString(line)
+		b.WriteString(repeatSpaces(pad - pad/2))
+	}
+	s.paused = dimStyle.Render(b.String())
+	return s.paused
 }
 
 type visAnalysisEntry struct {

@@ -18,7 +18,7 @@ func (m Model) renderVisPickerList() string {
 	if count == 0 {
 		return bodyMessage("No matches.", budget)
 	}
-	return windowListFunc(count, m.visPicker.cursor, m.visPicker.scroll, budget, func(i int) string {
+	return m.windowListFunc(count, m.visPicker.cursor, m.visPicker.scroll, budget, func(i int) string {
 		raw, ok := m.visPicker.rawIndex(i, total)
 		if !ok {
 			return ""
@@ -101,14 +101,14 @@ func (m Model) renderPlMgrListBody() string {
 	// Empty state: no playlists at all.
 	if len(m.plManager.playlists) == 0 {
 		if budget < 5 {
-			return bodyLines([]string{cursorLine("+ New Playlist...", true), dimStyle.Render("  Press Enter to create one."), dimStyle.Render("  Press w to save loaded tracks.")}, budget)
+			return bodyLines([]string{m.cursorLine("+ New Playlist...", true), dimStyle.Render("  Press Enter to create one."), dimStyle.Render("  Press w to save loaded tracks.")}, budget)
 		}
 		return bodyLines([]string{
 			dimStyle.Render("  No playlists yet."),
 			dimStyle.Render("  Press Enter or a to create one."),
 			dimStyle.Render("  Press w to save the loaded tracks to a new playlist."),
 			"",
-			playlistSelectedStyle.Render("> + New Playlist..."),
+			m.cursorLine("+ New Playlist...", true),
 		}, budget)
 	}
 
@@ -117,7 +117,7 @@ func (m Model) renderPlMgrListBody() string {
 		newLabel := "+ New Playlist \"" + m.plManager.filter + "\"..."
 		return bodyLines([]string{
 			dimStyle.Render(fmt.Sprintf("  No playlists match %q", m.plManager.filter)),
-			cursorLine(newLabel, m.plManager.cursor == 0),
+			m.cursorLine(newLabel, m.plManager.cursor == 0),
 		}, budget)
 	}
 
@@ -146,15 +146,11 @@ func (m Model) renderPlMgrListBody() string {
 			}
 			foundUser = true
 		}
-		if i == m.plManager.cursor {
-			if m.plManager.confirmDel {
-				lines = append(lines, playlistSelectedStyle.Render("> Delete \""+p.Name+"\"? [y/n]"))
-			} else {
-				lines = append(lines, playlistSelectedStyle.Render("> "+playlistLabel("", p)))
-			}
-		} else {
-			lines = append(lines, dimStyle.Render("  "+playlistLabel("", p)))
+		label := playlistLabel("", p)
+		if i == m.plManager.cursor && m.plManager.confirmDel {
+			label = "Delete \"" + terminalText(p.Name) + "\"? [y/n]"
 		}
+		lines = append(lines, m.cursorLine(label, i == m.plManager.cursor))
 	}
 
 	if len(lines) < budget {
@@ -166,11 +162,7 @@ func (m Model) renderPlMgrListBody() string {
 			if m.plManager.filter != "" {
 				newLabel = "+ New Playlist \"" + m.plManager.filter + "\"..."
 			}
-			if visibleN == m.plManager.cursor {
-				lines = append(lines, playlistSelectedStyle.Render("> "+newLabel))
-			} else {
-				lines = append(lines, dimStyle.Render("  "+newLabel))
-			}
+			lines = append(lines, m.cursorLine(newLabel, visibleN == m.plManager.cursor))
 		}
 	}
 	return bodyLines(lines, budget)
@@ -205,8 +197,7 @@ func (m Model) renderPlMgrTracksBody() string {
 		lines := make([]string, 0, budget)
 		for i := scroll; i < visibleN && len(lines) < budget; i++ {
 			realIdx := m.plMgrTrackRealIndex(i)
-			label := m.plMgrTrackLabel(realIdx)
-			lines = append(lines, cursorLine(label, i == m.plManager.cursor))
+			lines = append(lines, m.plMgrTrackLine(realIdx, i == m.plManager.cursor))
 		}
 		return bodyLines(lines, budget)
 	}
@@ -220,7 +211,7 @@ func (m Model) renderPlMgrTracksBody() string {
 			lines = append(lines, m.albumSeparator(row.Album, row.Year))
 			continue
 		}
-		lines = append(lines, cursorLine(m.plMgrTrackLabel(row.Index), row.Index == m.plManager.cursor))
+		lines = append(lines, m.plMgrTrackLine(row.Index, row.Index == m.plManager.cursor))
 	}
 	return bodyLines(lines, budget)
 }
@@ -247,25 +238,28 @@ func (m Model) renderPlMgrDirsBody() string {
 			mode = "flat"
 		}
 		if m.plManager.confirmDel && i == m.plManager.cursor {
-			lines = append(lines, playlistSelectedStyle.Render("> Remove "+src.Path+"? [y/n]"))
+			lines = append(lines, m.cursorLine("Remove "+terminalText(src.Path)+"? [y/n]", true))
 			continue
 		}
-		lines = append(lines, cursorLine(src.Path+" · "+mode, i == m.plManager.cursor))
+		lines = append(lines, m.cursorLine(terminalText(src.Path)+" · "+mode, i == m.plManager.cursor))
 	}
 	return bodyLines(lines, budget)
 }
 
-func (m Model) plMgrTrackLabel(realIdx int) string {
+func (m *Model) plMgrTrackLine(realIdx int, selected bool) string {
 	t := m.plManager.tracks[realIdx]
-	mark := "  "
+	mark := " "
 	if m.plManager.marked[realIdx] {
-		mark = "✓ "
+		mark = activeToggle.Render("✓")
 	}
-	missing := ""
+	missing := " "
 	if realIdx < len(m.plManager.missingLocal) && m.plManager.missingLocal[realIdx] {
-		missing = "! "
+		missing = errorStyle.Render("!")
 	}
-	return mark + missing + formatTrackRow(realIdx+1, trackViewName(t)+trackAlbumSuffix(t, m.plManager.showAlbumHeaders), t.DurationSecs, m.layout.panelWidth)
+	return m.trackLine(t, trackRow{
+		markers: mark + missing, number: realIdx + 1, digits: len(fmt.Sprint(len(m.plManager.tracks))),
+		selected: selected, albumHeader: m.plManager.showAlbumHeaders && m.plManager.filter == "", query: m.plManager.filter,
+	})
 }
 
 // renderSearchList renders the playlist-search results for the playlist region
@@ -286,7 +280,8 @@ func (m Model) renderSearchList() string {
 	}
 
 	currentIdx := m.playlist.Index()
-	isPlaying := m.player.IsPlaying()
+	isPlaying := m.isPlaying() && !m.playbackDetached
+	cols := m.markerColumns()
 	scroll := m.search.scroll
 	// Pad numbers to the widest one, as the playlist does, so the names line
 	// up whatever the results are.
@@ -299,28 +294,11 @@ func (m Model) renderSearchList() string {
 		if !ok {
 			continue
 		}
-		prefix := "  "
-		style := dimStyle
-		if i == currentIdx && isPlaying {
-			prefix = "▶ "
-			style = playlistActiveStyle
-		}
-
-		name := trackViewName(track)
-		queueSuffix := ""
-		if qp := m.playlist.QueuePosition(i); qp > 0 {
-			queueSuffix = fmt.Sprintf(" [Q%d]", qp)
-		}
-		// The cursor and row prefixes take two cells each, ". " two more.
-		name = truncate(name, m.layout.panelWidth-6-numWidth-len([]rune(queueSuffix)))
-
-		line := fmt.Sprintf("%s%*d. %s", prefix, numWidth, i+1, name)
-		item := style.Render(line)
-		if queueSuffix != "" {
-			item += activeToggle.Render(queueSuffix)
-		}
-		// cursorLine adds the "> "/"  " prefix and selected styling.
-		lines = append(lines, cursorLine(item, j == m.search.cursor))
+		selected, playing := j == m.search.cursor, i == currentIdx && isPlaying
+		lines = append(lines, m.trackLine(track, trackRow{
+			markers: m.trackMarkers(i, track, cols, playing), number: i + 1, digits: numWidth, selected: selected, playing: playing,
+			query: m.search.query, artistColumn: m.hasArtists,
+		}))
 	}
 	return strings.Join(padLines(lines, budget, len(lines)), "\n")
 }

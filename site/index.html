@@ -527,6 +527,8 @@ footer a{color:var(--fg-2)}
       </div>
       <div class="feat">
         <div class="feat-k">VISUALIZERS</div>
+        <p>The settings pane shows a ten-band EQ graph and previews up to three upcoming tracks when space permits. Track details show the format, bitrate and decoder rate when available.</p>
+        <p>Bars shows a static baseline when playback stops. Pause to keep a dim copy of the last frame in the main built-in visualizer.</p>
         <p>34 built-in modes rendered in the terminal from live FFT data: spectrum bars, scope, wave, matrix, flame, and a true-stereo LED peak meter. ClassicPeak uses smooth bars and floating peak caps, with sampling aligned to audible playback and adaptive redraws for smooth motion. ClassicLED updates its LED physics at 30 Hz during playback. Neighboring bands are averaged into each bar. YinYang koi chase each other across a wide strip, leaving on the right and coming back on the left; taller panels have them circle a lily pad whose lotus follows recent bass levels, including after silence or time in the strip. Ethereal brings Omarchy's cosmic wallpaper to life with Flame-style Braille pixels and an untouched background: bass swells drifting clouds, mids lift bright highlights, and treble brightens twinkling stars. Its colors follow the terminal palette by default and the selected cliamp theme, with no Omarchy installation required. <kbd>v</kbd> cycles, <kbd>V</kbd> goes full screen.</p>
       </div>
       <div class="feat">
@@ -535,6 +537,8 @@ footer a{color:var(--fg-2)}
       </div>
       <div class="feat">
         <div class="feat-k">PLAYLISTS &amp; QUEUE</div>
+        <p>Single-artist albums share a heading. Mixed playlists align artists and titles in separate columns. Filters underline matched characters. Press <kbd>Alt+R</kbd> to return to a source’s last list during this session.</p>
+        <p><b>▸</b> marks the selection. <b>▶</b> marks the track that plays. <b>Q1</b> and <b>Q2</b> show what plays next. Artist names use the normal text color. Themes with a background color also highlight the selected row.</p>
         <p>Save playlists with live <b>[[dir]]</b> folder sources, import and export M3U and PLS files, and mark favorites across playlists. Press <kbd>a</kbd> to queue a track and <kbd>A</kbd> to see what plays next. Use <kbd>Shift+↑</kbd> and <kbd>Shift+↓</kbd> to move tracks. Press <kbd>Ctrl+Z</kbd> to undo a queue edit.</p>
         <p>Folder scans skip files and subdirectories whose names start with <code>.</code>, including macOS AppleDouble sidecars. Explicit file arguments still work.</p>
         <p><code>welcome_track</code> plays one song on the normal start view the first time cliamp opens with nothing else to play, so a distribution can greet a new user (<a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#welcome-track">welcome track docs</a>).</p>
@@ -787,7 +791,8 @@ var KEYS=[
   ["e / Alt+E","next / previous EQ preset"],["v / V","visualizer / full screen"],["t","theme, or hide the title in full screen"],["y","lyrics"],
   ["/","filter playlist"],["Ctrl+F","search provider or YouTube"],["z / r","shuffle / repeat"],["a","queue next"],["f","favorite ♥"],["Ctrl+O","reverse playlist"],["* then 0–5","rate Navidrome track"],
   ["o","file browser"],["u","load URL"],["R / O","radio / podcasts"],
-  ["Tab","cycle controls"],["A","queue manager"],["Shift+↑ / ↓","move track"],["Ctrl+Z","undo edit"],["Esc","cancel or go back"],["? / Ctrl+K","find and run commands"]
+  ["Tab","cycle controls"],["A","queue manager"],["Shift+↑ / ↓","move track"],["Ctrl+Z","undo edit"],["Esc","cancel or go back"],["? / Ctrl+K","find and run commands"],
+  ["Alt+N","jump to current track"],["Alt+R","restore source"],["Alt+T","cycle time display"],["Alt+L","playlist time and gapless status"],["\\","mute or restore volume"],["Z","sleep timer"]
 ];
 
 var COMMUNITY=[

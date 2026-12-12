@@ -40,6 +40,8 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		settingsCache:    &rc.settings,
 		titleCache:       &rc.title,
 		bodyCache:        &rc.body,
+		spectrumCache:    &rc.spectrum,
+		previewCache:     &previewCache{},
 		visTick:          &visTickScratch{},
 		player:           p,
 		playlist:         pl,
@@ -64,6 +66,10 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		navCancel:        &cancelSlot{},
 	}
 	m.refreshFavSet()
+	if pl != nil && pl.Len() > 0 {
+		_, tracks := pl.OrderWindowShallow(0, pl.Len())
+		m.setHeaderStateFromTracks(tracks)
+	}
 	if luaMgr != nil {
 		m.pluginEmit = &pluginEmitState{}
 		if luaMgr.PluginCount() > 0 {

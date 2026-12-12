@@ -1,9 +1,12 @@
 package model
 
 import (
+	"image/color"
+	"strings"
 	"sync/atomic"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -11,6 +14,8 @@ import (
 // styleGen increments on every theme rebuild so render caches invalidate when
 // styles change outside SetTheme.
 var styleGen atomic.Uint64
+
+const cursorMarker = "▸"
 
 // Model-specific lipgloss styles. They have no initializers: rebuildModelStyles
 // builds them from init for the default palette and again on every theme
@@ -31,6 +36,7 @@ var (
 	playlistItemStyle        lipgloss.Style
 	playlistSelectedStyle    lipgloss.Style
 	playlistUnavailableStyle lipgloss.Style
+	selectionBackground      string
 	helpStyle                lipgloss.Style
 	helpKeyStyle             lipgloss.Style
 	errorStyle               lipgloss.Style
@@ -69,8 +75,18 @@ func rebuildModelStyles() {
 	playlistItemStyle = lipgloss.NewStyle().Foreground(ui.ColorText)
 	playlistSelectedStyle = lipgloss.NewStyle().Foreground(ui.ColorAccent).Bold(true)
 	playlistUnavailableStyle = lipgloss.NewStyle().Foreground(ui.ColorDim)
-	helpStyle = lipgloss.NewStyle().Foreground(ui.ColorDim)
-	helpKeyStyle = lipgloss.NewStyle().Foreground(ui.ColorKeyFG).Background(ui.ColorKeyBG).Bold(true)
+	selectionBackground = ""
+	if ui.ColorBackground != nil {
+		// The terminal supplies the default background. Only mix a tint when
+		// the theme supplies both colors, including on light themes.
+		br, bg, bb, _ := ui.ColorBackground.RGBA()
+		ar, ag, ab, _ := ui.ColorAccent.RGBA()
+		mix := func(base, accent uint32) uint8 { return uint8((base*9 + accent) / 10 >> 8) }
+		tint := color.RGBA{R: mix(br, ar), G: mix(bg, ag), B: mix(bb, ab), A: 255}
+		selectionBackground = ansi.Style{}.BackgroundColor(tint).String()
+	}
+	helpStyle = dimStyle
+	helpKeyStyle = lipgloss.NewStyle().Foreground(ui.ColorText).Bold(true)
 	errorStyle = lipgloss.NewStyle().Foreground(ui.ColorError)
 
 	seekFillStyle = lipgloss.NewStyle().Foreground(ui.ColorSeekBar)
@@ -80,4 +96,14 @@ func rebuildModelStyles() {
 	favMarkerStyle = lipgloss.NewStyle().Foreground(ui.ColorError)
 	favRemovedStyle = lipgloss.NewStyle().Foreground(ui.ColorDim)
 	styleGen.Add(1)
+}
+
+// selectedRow preserves colored markers and duration text across style resets.
+func selectedRow(line string, width int) string {
+	if selectionBackground == "" || width <= 0 {
+		return line
+	}
+	line = truncate(line, width)
+	pad := repeatSpaces(max(0, width-singleLineWidth(line)))
+	return selectionBackground + strings.ReplaceAll(line, ansi.ResetStyle, ansi.ResetStyle+selectionBackground) + pad + ansi.ResetStyle
 }

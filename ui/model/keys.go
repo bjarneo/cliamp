@@ -15,6 +15,7 @@ import (
 
 // quit shuts down the player and signals the TUI to exit.
 func (m *Model) quit() tea.Cmd {
+	m.resetLengthProbe()
 	// Only save resume for seekable tracks:
 	// - local files (not stream)
 	// - HTTP streams with known duration (podcast MP3s)
@@ -49,6 +50,8 @@ func (m *Model) quit() tea.Cmd {
 
 func (m *Model) handleSpeedKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
+	case "\\", "Z", "alt+t", "alt+l":
+		return m.listeningControl(msg.String())
 	case "q":
 		return m.quit()
 	case "]", "right", "l", "up", "k":
@@ -212,6 +215,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if cmd, ok := m.handleGlobalKey(msg); ok {
 		return cmd
 	}
+	if m.listening.restoreName != "" && !m.keymap.visible {
+		return m.finishSourceResume(msg.String() == "enter")
+	}
 	// The top overlay owns the keys.
 	if spec, ok := m.topOverlay(); ok {
 		return spec.key(m, msg)
@@ -343,6 +349,10 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 	switch msg.String() {
+	case "\\", "Z", "alt+t", "alt+l":
+		return m.listeningControl(msg.String())
+	case "alt+r":
+		return m.requestSourceResume()
 	case "u":
 		m.urlInput = urlInputState{active: true}
 	case "q":
@@ -448,6 +458,8 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 // focus.
 func (m *Model) handleProvPillKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
+	case "\\", "Z", "alt+t", "alt+l":
+		return m.listeningControl(msg.String())
 	case "q":
 		return m.quit()
 	case "left", "h":
@@ -543,6 +555,12 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 	switch key {
+	case "\\", "Z", "alt+t", "alt+l":
+		return m.listeningControl(key)
+	case "alt+n":
+		m.jumpToPlaying()
+	case "alt+r":
+		return m.requestSourceResume()
 	case "q":
 		return m.quit()
 	case "ctrl+r":
@@ -914,6 +932,8 @@ func (m *Model) exitFullVisualizer() {
 
 func (m *Model) handleFullVisualizerKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
+	case "\\", "Z", "alt+t", "alt+l":
+		return m.listeningControl(msg.String())
 	case "esc", "backspace", "b", "V", "q":
 		m.exitFullVisualizer()
 	case "space":

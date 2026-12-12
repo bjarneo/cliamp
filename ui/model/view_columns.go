@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -78,13 +79,11 @@ func (m Model) renderPlaylistColumn() string {
 // separator running to its own column edge so the blank gutter between them
 // stays open from the header down.
 func (m Model) renderColumnHeaders() string {
-	// Both headers are fitted to their own column below, so neither needs
-	// the panel width narrowed first: the headers that reach this layout render
-	// against their own column width, and the settings separator is re-fitted
-	// either way. The queue's header arrives here when it is toggled on.
-	return fillSeparator(m.renderPlaylistHeader(), m.layout.playlistWidth) +
+	m.layout.panelWidth = m.layout.playlistWidth
+	settingsFocus := m.focus != focusPlaylist && m.activeScreen() == screenMain
+	return m.renderPlaylistHeader() +
 		columnGutter +
-		fillSeparator(sepHeader("Settings", m.layout.settingsWidth), m.layout.settingsWidth)
+		sectionHeader("Settings", "", m.layout.settingsWidth, settingsFocus)
 }
 
 // settingsPaneMaxRows is the pane's full height: source, volume, EQ preset,
@@ -160,6 +159,12 @@ func (m Model) renderSettingsBuiltin(rows int) string {
 			provName = m.providers[m.provPillIdx].Name
 		}
 		key := settingsCacheKey{
+			muted:         m.player.Muted(),
+			detached:      m.playbackDetached,
+			queueOpen:     m.queue.visible,
+			details:       m.listening.showDetails,
+			plPtr:         m.playlist,
+			playlistRev:   m.playlist.Revision(),
 			rows:          rows,
 			width:         m.layout.settingsWidth,
 			focus:         m.focus,
@@ -181,9 +186,7 @@ func (m Model) renderSettingsBuiltin(rows int) string {
 			styleGen:      styleGen.Load(),
 		}
 		if m.showMetadata {
-			key.plPtr = m.playlist
 			key.plCursor = m.plCursor
-			key.playlistRev = m.playlist.Revision()
 			key.playingActive = m.playingTrackActive
 			if m.playingTrackActive {
 				key.playingPath = m.playingTrack.Path
@@ -211,6 +214,22 @@ func (m Model) renderSettingsBuiltinUncached(rows int) string {
 		lines = append(lines, r.line)
 	}
 	lines = append(lines, m.renderMetadataPane(metadataRows)...)
+	if room := rows - len(lines); room >= 2 && !m.queue.visible && !m.showMetadata {
+		next, _ := m.preview()
+		if len(next) > 0 {
+			if room >= 5 {
+				lines = append(lines, "")
+			}
+			lines = append(lines, sectionHeader("Up next", "", m.layout.settingsWidth, false))
+			for i, track := range next[:min(len(next), rows-len(lines))] {
+				name := trackViewName(track)
+				if track.Title != "" && (track.Artist == m.headerArtist || lipgloss.Width(name) > m.layout.settingsWidth-4) {
+					name = terminalText(track.Title)
+				}
+				lines = append(lines, dimStyle.Render(fmt.Sprintf("%02d  ", i+1))+playlistItemStyle.Render(truncate(name, m.layout.settingsWidth-4)))
+			}
+		}
+	}
 	return bodyLines(lines, rows)
 }
 
@@ -294,79 +313,82 @@ func (m Model) settingsNetwork(w int) string {
 	if stats == "" {
 		return ""
 	}
-	label := labelStyle.Render("NET ")
+	label := settingLabel("NET", false)
 	return label + dimStyle.Render(truncate(stats, max(1, w-lipgloss.Width(label))))
 }
 
-// settingsEQPreset renders the "EQ [Preset]" row.
+// Reserve the cursor cell so that Tab never moves a value.
+func settingLabel(label string, focused bool) string {
+	label += repeatSpaces(max(0, 4-len(label)))
+	if focused {
+		return activeToggle.Render(label + cursorMarker + " ")
+	}
+	return dimStyle.Render(label + "  ")
+}
+
 func (m Model) settingsEQPreset() string {
-	label := labelStyle.Render("EQ  ")
+	label := settingLabel("EQ", m.focus == focusEQ)
 	if m.focus == focusEQ {
-		label = activeToggle.Render("EQ ▸ ")
 		// The band rows may be shed for space; editing must still show which
 		// band changes and its gain before the lower-priority preset name.
 		bands := m.player.EQBands()
-		label += eqActiveStyle.Render(fmt.Sprintf("%s %+.0fdB ", eqBandLabels[m.eqCursor], bands[m.eqCursor]))
+		label += eqActiveStyle.Render(fmt.Sprintf("%s %+.0f dB ", eqBandLabels[m.eqCursor], bands[m.eqCursor]))
 	}
-	return label + dimStyle.Render("[") + activeToggle.Render(m.EQPresetName()) + dimStyle.Render("]")
+	preset := m.EQPresetName()
+	if w := m.layout.settingsWidth; w > 0 {
+		preset = truncate(preset, w-lipgloss.Width(label))
+	}
+	return label + playlistItemStyle.Render(preset)
 }
 
-// The band rows are indented so their cells line up just under the preset
-// bracket on the row above: each cell is right-aligned in eqBandCellWidth, so
-// a two-character gain sits under the "[" and a three-character one starts a
-// column to its left.
+// Keep the band values under the preset. Tight columns use a shorter indent.
 const (
-	eqBandIndent    = "   "
-	eqBandCellWidth = 3
-	eqBandRows      = 2
+	eqBandIndent = "      "
+	eqBandRows   = 2
 )
 
-// settingsEQBands renders the ten bands as two rows of five, each cell padded
-// to a fixed width so the second row lines up under the first. The full-width
-// layout fits all ten on one row; the column does not.
+// Show all ten gains around the midpoint at 0 dB. The preset line reports
+// the exact frequency and gain of the focused band.
 func (m Model) settingsEQBands() []string {
-	perRow := len(eqBandLabels) / eqBandRows
+	const scale = "70  320 1k  6k  16k"
+	indent := eqBandIndent[:min(len(eqBandIndent), max(0, m.layout.settingsWidth-len(scale)))]
 	bands := m.player.EQBands()
-	rows := make([]string, 0, eqBandRows)
-	for start := 0; start < len(eqBandLabels); start += perRow {
-		cells := make([]string, 0, perRow)
-		for i := start; i < start+perRow; i++ {
-			label := eqBandLabels[i]
-			style := eqInactiveStyle
-			if bands[i] != 0 {
-				label = fmt.Sprintf("%+.0f", bands[i])
-			}
-			if m.focus == focusEQ && i == m.eqCursor {
-				style = eqActiveStyle
-			}
-			cells = append(cells, style.Render(fmt.Sprintf("%*s", eqBandCellWidth, label)))
+	var cells [eqBandCount]string
+	for i, gain := range bands {
+		level := max(0, min(7, int(math.Round((gain+12)*7/24))))
+		style := eqInactiveStyle
+		if gain != 0 {
+			style = trackStyle
 		}
-		rows = append(rows, eqBandIndent+strings.Join(cells, " "))
+		if m.focus == focusEQ && i == m.eqCursor {
+			style = eqActiveStyle.Reverse(true)
+		}
+		cells[i] = style.Render(string(rune('▁') + rune(level)))
 	}
-	return rows
+	return []string{indent + strings.Join(cells[:], " "), indent + dimStyle.Render(scale)}
 }
 
 // settingsVolume renders the volume bar sized to the column width.
 func (m Model) settingsVolume(w int) string {
+	if m.player.Muted() {
+		return settingLabel("VOL", m.focus == focusVolume) + feedbackWarningStyle.Render("Muted")
+	}
 	vol := m.player.Volume()
 	volMin := m.player.VolumeMin()
 	frac := max(0, min(1, (vol-volMin)/(6-volMin)))
 
-	dbStr := fmt.Sprintf(" %+.0fdB", vol)
+	dbStr := fmt.Sprintf(" %+.0f dB", vol)
 	mono := ""
 	if m.player.Mono() {
-		mono = " " + activeToggle.Render("[M]")
+		mono = " " + activeToggle.Render("M")
 	}
 
-	label := labelStyle.Render("VOL ")
-	if m.focus == focusVolume {
-		label = activeToggle.Render("VOL ▸ ")
-	}
-	barW := max(6, w-lipgloss.Width(label)-lipgloss.Width(dbStr)-lipgloss.Width(mono))
+	label := settingLabel("VOL", m.focus == focusVolume)
+	barW := max(0, w-lipgloss.Width(label)-len(dbStr)-lipgloss.Width(mono))
 	filled := int(frac * float64(barW))
 
 	return label + volBarStyle.Render(strings.Repeat("█", filled)) +
-		dimStyle.Render(strings.Repeat("░", barW-filled)) + dimStyle.Render(dbStr) + mono
+		dimStyle.Render(strings.Repeat("░", barW-filled)) + playlistItemStyle.Render(dbStr) + mono
 }
 
 // settingsSource renders the active provider, or "" when there is only one
@@ -375,15 +397,15 @@ func (m Model) settingsSource(w int) string {
 	if len(m.providers) <= 1 {
 		return ""
 	}
-	label := labelStyle.Render("SRC ")
-	nameStyle := trackStyle
+	label := settingLabel("SRC", m.focus == focusProvPill)
+	nameStyle := playlistItemStyle
 	if m.focus == focusProvPill {
-		label = activeToggle.Render("SRC ▸ ")
 		nameStyle = activeToggle
 	}
-	count := fmt.Sprintf(" %d/%d", m.provPillIdx+1, len(m.providers))
-	name := truncate(m.providers[m.provPillIdx].Name, max(1, w-lipgloss.Width(label)-2-lipgloss.Width(count)))
-	return label + dimStyle.Render("[") + nameStyle.Render(name) + dimStyle.Render("]") + dimStyle.Render(count)
+	count := fmt.Sprintf("%d/%d", m.provPillIdx+1, len(m.providers))
+	room := w - lipgloss.Width(label) - len(count)
+	name := truncate(terminalText(m.providers[m.provPillIdx].Name), room-1)
+	return label + nameStyle.Render(name) + repeatSpaces(max(1, room-lipgloss.Width(name))) + dimStyle.Render(count)
 }
 
 // settingsSpeed renders the playback-speed row.
@@ -392,17 +414,8 @@ func (m Model) settingsSpeed() string {
 	if speed == 0 {
 		speed = 1.0
 	}
-	val := fmt.Sprintf("%.2gx", speed)
-
-	label := labelStyle.Render("SPD ")
-	value := dimStyle.Render("[") + trackStyle.Render(val) + dimStyle.Render("]")
-	if m.focus == focusSpeed {
-		label = activeToggle.Render("SPD ▸ ")
-		value = activeToggle.Render("[" + val + "]")
-	} else if speed != 1.0 {
-		value = activeToggle.Render("[" + val + "]")
-	}
-	return label + value
+	val := strings.TrimSuffix(fmt.Sprintf("%.2f", speed), "0") + "x"
+	return settingsRow("SPD", val, speed != 1, m.focus == focusSpeed)
 }
 
 // settingsShuffle and settingsRepeat render the playlist modes. They live in
@@ -414,24 +427,20 @@ func (m Model) settingsShuffle() string {
 	if m.playlist.Shuffled() {
 		value = "On"
 	}
-	return settingsRow("SHF ", value, m.playlist.Shuffled(), m.focus == focusShuffle)
+	return settingsRow("SHF", value, m.playlist.Shuffled(), m.focus == focusShuffle)
 }
 
 func (m Model) settingsRepeat() string {
 	mode := m.playlist.Repeat()
-	return settingsRow("RPT ", mode.String(), mode != 0, m.focus == focusRepeat)
+	return settingsRow("RPT", mode.String(), mode != 0, m.focus == focusRepeat)
 }
 
-// settingsRow renders one "LBL [value]" pane row, highlighting the value when
-// it is away from its default and marking the focused control.
 func settingsRow(label, value string, active, focused bool) string {
-	if focused {
-		return activeToggle.Render(label+"▸ ") + activeToggle.Render("["+value+"]")
+	style := dimStyle
+	if active || focused {
+		style = activeToggle
 	}
-	if active {
-		return labelStyle.Render(label) + activeToggle.Render("["+value+"]")
-	}
-	return labelStyle.Render(label) + dimStyle.Render("[") + trackStyle.Render(value) + dimStyle.Render("]")
+	return settingLabel(label, focused) + style.Render(value)
 }
 
 // columnLines clips each line of a rendered block to w cells and pads it back

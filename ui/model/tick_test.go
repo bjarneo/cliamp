@@ -554,8 +554,7 @@ func TestAdvanceTickUnitsClearsElapsedWhenCounterCompletes(t *testing.T) {
 }
 
 // TestTickReconnect checks when the scheduled reconnect restarts the track
-// and ends the tick early, and that only a yt-dlp live drain keeps its
-// attempt count across the restart.
+// and ends the tick early. Each restart keeps its attempt count until success.
 func TestTickReconnect(t *testing.T) {
 	now := time.Now()
 	station := playlist.Track{Title: "Station", Path: "https://example.com/one", Stream: true, Realtime: true}
@@ -570,7 +569,7 @@ func TestTickReconnect(t *testing.T) {
 	}{
 		{name: "nothing scheduled", tracks: []playlist.Track{station}},
 		{name: "scheduled later", at: now.Add(time.Second), tracks: []playlist.Track{station}},
-		{name: "due with a track", at: now.Add(-time.Millisecond), tracks: []playlist.Track{station}, wantRestarted: true, wantStopped: true},
+		{name: "due with a track", at: now.Add(-time.Millisecond), tracks: []playlist.Track{station}, wantRestarted: true, wantStopped: true, wantAttempts: 2},
 		{name: "due with a yt-dlp live drain", at: now.Add(-time.Millisecond), tracks: []playlist.Track{station}, ytdlLiveDrain: true, wantRestarted: true, wantStopped: true, wantAttempts: 2},
 		{name: "due with no track", at: now.Add(-time.Millisecond), wantStopped: true},
 	}

@@ -226,7 +226,7 @@ func TestSettingsFocusVisibleInEveryLayout(t *testing.T) {
 						label = "Repeat"
 					}
 				}
-				if frame := ansi.Strip(m.View().Content); !strings.Contains(frame, label+" \u25b8") {
+				if frame := ansi.Strip(m.View().Content); !strings.Contains(strings.Join(strings.Fields(frame), " "), label+" \u25b8") {
 					t.Fatalf("no focus marker for %s:\n%s", focus.label(), frame)
 				}
 			}

@@ -548,16 +548,7 @@ func (p *Playlist) nextLocked(mode RepeatMode) (Track, bool) {
 	if idx, remaining, ok := p.nextPlayableQueued(); ok {
 		p.queue = remaining
 		p.rebuildQueuePositions()
-		p.queuedIdx = idx
-		// The play order resumes after the queue. Without this, it plays the
-		// queued track again when that track was next in the order. With
-		// queuedIdx set, advanceFromOrder does not reshuffle.
-		if mode != RepeatOne {
-			if orderPos, next, ok := p.advanceFromOrder(); ok && next == idx {
-				p.pos = orderPos
-				p.queuedIdx = -1
-			}
-		}
+		p.activateQueued(idx, mode)
 		p.revision++
 		return cloneTrack(p.tracks[idx]), true
 	}
@@ -604,6 +595,79 @@ func (p *Playlist) nextLocked(mode RepeatMode) (Track, bool) {
 		p.revision++
 	}
 	return cloneTrack(p.tracks[idx]), true
+}
+
+// Resume the order after a queued track if it was already next. Setting
+// queuedIdx first prevents a reshuffle at the end of the list.
+func (p *Playlist) activateQueued(idx int, mode RepeatMode) {
+	p.queuedIdx = idx
+	if mode != RepeatOne {
+		if pos, next, ok := p.advanceFromOrder(); ok && next == idx {
+			p.pos, p.queuedIdx = pos, -1
+		}
+	}
+}
+
+// Preview returns the next playable tracks. With a non-nil map of additional
+// lengths it also totals the duration to the end, excluding the current track. A
+// detached player starts the new list on its selected track. A negative
+// duration means an unknown length, repeat, or no duration request.
+func (p *Playlist) Preview(limit int, detached bool, lengths map[string]int) ([]Track, int) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	// Walk a private cursor over the same immutable rows. Never roll the
+	// shuffle order here: only the actual transition can decide that order.
+	c := Playlist{tracks: p.tracks, order: p.order, pos: p.pos, queue: p.queue, queuedIdx: p.queuedIdx, repeat: p.repeat, shuffle: p.shuffle}
+	seconds := -1
+	if lengths != nil && c.repeat == RepeatOff {
+		seconds = 0
+	}
+	var next []Track
+	for len(next) < limit || seconds >= 0 {
+		var idx int
+		var ok bool
+		switch {
+		case detached:
+			c.pos, idx, ok = c.resolveSelectedPlayablePos()
+			c.queuedIdx, detached = -1, false
+		case len(c.queue) > 0:
+			idx, c.queue, ok = c.nextPlayableQueued()
+			if !ok {
+				continue
+			}
+			c.activateQueued(idx, c.repeat)
+		case c.repeat == RepeatOne:
+			idx = c.currentOrderTrackIndex()
+			if c.isPlayable(idx) {
+				next = append(next, cloneTrack(c.tracks[idx]))
+			}
+			return next, -1
+		case c.atShuffleWrap():
+			return next, -1
+		default:
+			c.pos, idx, ok = c.advanceFromOrder()
+			c.queuedIdx = -1
+		}
+		if !ok {
+			break
+		}
+		track := c.tracks[idx]
+		if len(next) < limit {
+			next = append(next, cloneTrack(track))
+		}
+		if seconds >= 0 {
+			length := track.DurationSecs
+			if length <= 0 {
+				length = lengths[track.Path]
+			}
+			if length <= 0 || track.IsLive() {
+				seconds = -1
+			} else {
+				seconds += length
+			}
+		}
+	}
+	return next, seconds
 }
 
 func (p *Playlist) hasNextLocked() bool {

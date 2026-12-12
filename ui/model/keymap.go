@@ -411,10 +411,11 @@ func (m Model) renderKeymapList() string {
 		key := terminalText(entry.key)
 		gap := max(1, keyWidth-ansi.StringWidth(key)+1)
 		line := truncate(key+repeatSpaces(gap)+terminalText(entry.action), m.helpWidth()-2)
+		line = markMatches(line, m.keymap.filter)
 		if m.keymap.filtering {
 			lines = append(lines, dimStyle.Render("  "+line))
 		} else {
-			lines = append(lines, cursorLine(line, i == m.keymap.cursor))
+			lines = append(lines, m.cursorLine(line, i == m.keymap.cursor))
 		}
 	}
 	return strings.Join(padLines(lines, budget, len(lines)), "\n")

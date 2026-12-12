@@ -100,8 +100,9 @@ type Player struct {
 	suspended       bool           // true when speaker.Suspend() has been called
 	dropQueued      bool           // the suspended speaker holds samples of a stopped track; resumeSpeaker drops them
 	ctrl            *beep.Ctrl
-	volMin          atomic.Uint64     // dB floor stored as Float64bits, range [-90, 0]
-	volume          atomic.Uint64     // dB stored as Float64bits, range [volMin, +6]
+	volMin          atomic.Uint64 // dB floor stored as Float64bits, range [-90, 0]
+	volume          atomic.Uint64 // dB stored as Float64bits, range [volMin, +6]
+	muted           atomic.Bool
 	speed           atomic.Uint64     // playback speed ratio as Float64bits; 1.0 = normal
 	eqBands         [10]atomic.Uint64 // dB stored as math.Float64bits
 	eqActive        atomic.Uint32     // bitmask of active EQ bands
@@ -358,7 +359,7 @@ func (p *Player) playExternalForGeneration(ext ExternalPlayer, path string, know
 	}
 	p.closeAsync(oldCurrent, oldNext)
 
-	ext.SetVolume(p.Volume(), p.VolumeMin())
+	p.syncExternalVolume(ext)
 	err := ext.Play(ctx, path, knownDuration, offset)
 
 	p.lifecycleMu.Lock()
@@ -478,7 +479,7 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		t := newTap(s, p.tapBufferFrames, int(p.sr), p.speakerBufferFrames)
 		t.SetEnabled(!p.tapDisabled.Load())
 		p.tap.Store(t)
-		s = &volumeStreamer{s: t, vol: &p.volume, mono: &p.mono, cachedDB: math.NaN()}
+		s = &volumeStreamer{s: t, vol: &p.volume, mono: &p.mono, muted: &p.muted, cachedDB: math.NaN()}
 		ctrl := &beep.Ctrl{Streamer: s}
 		p.ctrl = ctrl
 		p.started = true
@@ -1051,7 +1052,7 @@ func (p *Player) SetVolumeMin(db float64) {
 		}
 	}
 	if ext := p.activeExternal(); ext != nil {
-		ext.SetVolume(p.Volume(), newMin)
+		p.syncExternalVolume(ext)
 	}
 }
 
@@ -1070,13 +1071,41 @@ func (p *Player) SetVolume(db float64) {
 	clamped := max(min(db, 6), minDB)
 	p.volume.Store(math.Float64bits(clamped))
 	if ext := p.activeExternal(); ext != nil {
-		ext.SetVolume(clamped, minDB)
+		p.syncExternalVolume(ext)
 	}
 }
 
 // Volume returns the current volume in dB.
 func (p *Player) Volume() float64 {
 	return math.Float64frombits(p.volume.Load())
+}
+
+// Mute silences the output without changing the configured gain.
+func (p *Player) SetMuted(muted bool) {
+	p.muted.Store(muted)
+	if ext := p.activeExternal(); ext != nil {
+		p.syncExternalVolume(ext)
+	}
+}
+
+func (p *Player) Muted() bool { return p.muted.Load() }
+
+func (p *Player) syncExternalVolume(ext ExternalPlayer) {
+	db, floor := p.Volume(), p.VolumeMin()
+	if p.Muted() {
+		db = floor
+	}
+	ext.SetVolume(db, floor)
+}
+
+// DecodedSampleRate is the decoder rate before the output resampler.
+func (p *Player) DecodedSampleRate() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.current == nil {
+		return 0
+	}
+	return int(p.current.format.SampleRate)
 }
 
 // SetSpeed sets the playback speed ratio, clamped to [0.25, 2.0].

@@ -190,18 +190,20 @@ func TestPlaylistLabel(t *testing.T) {
 }
 
 func TestFormatTrackRow(t *testing.T) {
+	m := newLayoutTestModel(80, 24)
+	options := trackRow{number: 3}
 	// No duration: returns just "N. title".
-	row := formatTrackRow(3, "Song", 0, 80)
+	row := strings.TrimSpace(ansi.Strip(m.trackLine(playlist.Track{Title: "Song"}, options)))
 	if row != "3. Song" {
 		t.Errorf("no-duration row = %q, want %q", row, "3. Song")
 	}
 
 	// With duration: ends with the time string.
-	row = formatTrackRow(3, "Song", 222, 80)
-	if !strings.HasSuffix(row, "3:42") {
+	row = ansi.Strip(m.trackLine(playlist.Track{Title: "Song", DurationSecs: 222}, options))
+	if !strings.HasSuffix(row, "3:42") || ansi.StringWidth(row) != m.layout.panelWidth {
 		t.Errorf("with-duration row %q does not end with %q", row, "3:42")
 	}
-	if !strings.HasPrefix(row, "3. Song") {
+	if !strings.HasPrefix(strings.TrimSpace(row), "3. Song") {
 		t.Errorf("with-duration row %q does not start with %q", row, "3. Song")
 	}
 }

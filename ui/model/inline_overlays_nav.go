@@ -178,7 +178,7 @@ func (m Model) renderNavBody() string {
 		for i := range menu {
 			items[i] = menu[i].label
 		}
-		return windowList(items, m.navBrowser.cursor, m.navBrowser.scroll, budget)
+		return m.windowList(items, m.navBrowser.cursor, m.navBrowser.scroll, budget)
 	}
 }
 
@@ -194,11 +194,15 @@ func (m Model) renderNavTrackBody(budget int) string {
 	}
 
 	if m.navBrowser.search != "" {
-		items := m.navScrollItems(len(m.navBrowser.tracks), func(i int) string {
-			t := m.navBrowser.tracks[i]
-			return formatTrackRow(i+1, trackViewName(t)+trackAlbumSuffix(t, m.navBrowser.showAlbumHeaders), t.DurationSecs, m.layout.panelWidth)
-		})
-		return strings.Join(items, "\n")
+		lines := make([]string, 0, budget)
+		digits := len(fmt.Sprint(len(m.navBrowser.tracks)))
+		for j := m.navBrowser.scroll; j < len(m.navBrowser.searchIdx) && len(lines) < budget; j++ {
+			i := m.navBrowser.searchIdx[j]
+			if i >= 0 && i < len(m.navBrowser.tracks) {
+				lines = append(lines, m.trackLine(m.navBrowser.tracks[i], trackRow{number: i + 1, digits: digits, selected: j == m.navBrowser.cursor, query: m.navBrowser.search}))
+			}
+		}
+		return bodyLines(lines, budget)
 	}
 
 	return m.renderTrackRowsBody(m.navBrowser.tracks, m.navBrowser.cursor, m.navBrowser.scroll, budget, m.navBrowser.showAlbumHeaders)
@@ -260,13 +264,14 @@ func (m Model) renderFileBrowserBody() string {
 		if e.isAudio {
 			suffix = " ♫"
 		}
-		label := truncate(check+e.name+suffix, max(1, m.layout.panelWidth-2))
+		label := truncate(check+terminalText(e.name)+suffix, max(1, m.layout.panelWidth-2))
+		label = markMatches(label, m.fileBrowser.filter)
 
 		switch {
 		case m.fileBrowser.filtering:
 			lines = append(lines, dimStyle.Render("  "+label))
 		case i == m.fileBrowser.cursor:
-			lines = append(lines, playlistSelectedStyle.Render("> "+label))
+			lines = append(lines, m.cursorLine(label, true))
 		case e.isDir:
 			lines = append(lines, trackStyle.Render("  "+label))
 		case e.isAudio:

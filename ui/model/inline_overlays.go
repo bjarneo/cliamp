@@ -31,15 +31,51 @@ import (
 // sepHeader renders a labeled separator width cells wide. The label is
 // embedded before the "─" fill, so separatorLine truncates it: it never wraps.
 func sepHeader(label string, width int) string {
-	return dimStyle.Render(labeledSeparator("", label, width))
+	return sectionHeader(label, "", width, true)
 }
 
-// sepHeaderN appends an "n/total" position counter to a separator label.
+// sepHeaderN keeps the position visible even on a long breadcrumb.
 func sepHeaderN(label string, pos, total, width int) string {
 	if total <= 0 {
 		return sepHeader(label, width)
 	}
-	return sepHeader(fmt.Sprintf("%s  %d/%d", label, pos, total), width)
+	count := fmt.Sprintf("%d/%d", pos, total)
+	return positionRule(sectionHeader(label, count, width, true), pos, total)
+}
+
+// The heavy segment tracks the cursor without taking a column from the list.
+func positionRule(header string, pos, total int) string {
+	if total <= 10 || pos < 1 || pos > total {
+		return header
+	}
+	start := strings.LastIndex(header, "────────")
+	if start < 0 {
+		return header
+	}
+	end := start + len("────────")
+	for start >= len("─") && header[start-len("─"):start] == "─" {
+		start -= len("─")
+	}
+	length := (end - start) / len("─")
+	thumb := min(4, max(2, length/total))
+	offset := start + (length-thumb)*(pos-1)/(total-1)*len("─")
+	return header[:offset] + strings.Repeat("━", thumb) + header[offset+thumb*len("─"):]
+}
+
+func sectionHeader(label, count string, width int, focused bool) string {
+	style := labelStyle
+	if focused {
+		style = activeToggle
+	}
+	if width < len(count)+10 {
+		return dimStyle.Render(labeledSeparator("", label, width))
+	}
+	label = truncate(terminalText(label), width-len(count)-6)
+	left := dimStyle.Render("── ") + style.Render(label) + " "
+	if count == "" {
+		return fillSeparator(left, width)
+	}
+	return fillSeparator(left, width-len(count)-1) + dimStyle.Render(" "+count)
 }
 
 // promptHeader renders an editable input with the shared editor cursor at its
@@ -84,14 +120,14 @@ func (m Model) filterHeader(label, field, query, count string) string {
 
 // windowList renders items[scroll:] into at most budget rows, applying the
 // cursor highlight via cursorLine.
-func windowList(items []string, cursor, scroll, budget int) string {
-	return windowListFunc(len(items), cursor, scroll, budget, func(i int) string {
+func (m Model) windowList(items []string, cursor, scroll, budget int) string {
+	return m.windowListFunc(len(items), cursor, scroll, budget, func(i int) string {
 		return items[i]
 	})
 }
 
 // windowListFunc formats and renders only the visible rows starting at scroll.
-func windowListFunc(count, cursor, scroll, budget int, label func(int) string) string {
+func (m Model) windowListFunc(count, cursor, scroll, budget int, label func(int) string) string {
 	if budget <= 0 {
 		return ""
 	}
@@ -100,7 +136,7 @@ func windowListFunc(count, cursor, scroll, budget int, label func(int) string) s
 	}
 	lines := make([]string, 0, budget)
 	for i := scroll; i < count && len(lines) < budget; i++ {
-		lines = append(lines, cursorLine(label(i), i == cursor))
+		lines = append(lines, m.cursorLine(label(i), i == cursor))
 	}
 	return strings.Join(padLines(lines, budget, len(lines)), "\n")
 }
@@ -134,8 +170,7 @@ func (m Model) renderSearchOverlayResults(budget int) string {
 			lines = append(lines, dimStyle.Render(labeledSeparator("", row.Section, m.layout.panelWidth)))
 			continue
 		}
-		label := truncate(trackViewName(row.Track), m.layout.panelWidth-8)
-		lines = append(lines, cursorLine(label, row.Index == m.searchOverlay.cursor))
+		lines = append(lines, m.trackLine(row.Track, trackRow{selected: row.Index == m.searchOverlay.cursor}))
 	}
 	return strings.Join(padLines(lines, budget, len(lines)), "\n")
 }
@@ -144,6 +179,7 @@ func (m Model) renderSearchOverlayResults(budget int) string {
 // the playlist region budget and highlights the row at cursor.
 func (m Model) renderTrackRowsBody(tracks []playlist.Track, cursor, scroll, budget int, showHeaders bool) string {
 	lines := make([]string, 0, budget)
+	digits := len(fmt.Sprint(len(tracks)))
 	for row := range m.playlistRows(tracks, scroll, showHeaders) {
 		if len(lines) >= budget {
 			break
@@ -152,9 +188,9 @@ func (m Model) renderTrackRowsBody(tracks []playlist.Track, cursor, scroll, budg
 			lines = append(lines, m.albumSeparator(row.Album, row.Year))
 			continue
 		}
-		i, t := row.Index, row.Track
-		label := formatTrackRow(i+1, trackViewName(t)+trackAlbumSuffix(t, showHeaders), t.DurationSecs, m.layout.panelWidth)
-		lines = append(lines, cursorLine(label, i == cursor))
+		lines = append(lines, m.trackLine(row.Track, trackRow{
+			number: row.Index + 1, digits: digits, selected: row.Index == cursor, albumHeader: showHeaders,
+		}))
 	}
 	return bodyLines(lines, budget)
 }
@@ -186,6 +222,17 @@ func (m Model) activeOverlay() (overlayView, bool) {
 // renderMainBody returns the active overlay's body, or the playlist when no
 // overlay is open.
 func (m Model) renderMainBody() string {
+	if name := m.listening.restoreName; name != "" && !m.keymap.visible {
+		b := m.listening.bookmarks[name]
+		lines := []string{labelStyle.Render("  Restore " + terminalText(name) + "?"), dimStyle.Render("  This replaces the playlist.")}
+		if b.index >= 0 && b.index < len(b.tracks) {
+			lines = append(lines, "  "+truncate(trackViewName(b.tracks[b.index]), m.layout.panelWidth-2))
+		}
+		if m.hideHelpBar {
+			lines = append(lines, m.renderHelp())
+		}
+		return bodyLines(lines, m.effectivePlaylistVisible())
+	}
 	if ov, ok := m.activeOverlay(); ok {
 		return ov.body(&m)
 	}
@@ -216,7 +263,7 @@ func (m Model) renderThemeBody() string {
 	if count == 0 {
 		return bodyMessage("No matches.", budget)
 	}
-	return windowListFunc(count, m.themePicker.cursor, m.themePicker.scroll, budget, func(i int) string {
+	return m.windowListFunc(count, m.themePicker.cursor, m.themePicker.scroll, budget, func(i int) string {
 		raw, ok := m.themePicker.rawIndex(i, total)
 		if !ok || raw == 0 {
 			return theme.DefaultName
@@ -242,7 +289,7 @@ func (m Model) renderDeviceBody() string {
 	if len(m.devicePicker.devices) == 0 {
 		return bodyMessage("No audio output devices found.", budget)
 	}
-	return windowListFunc(len(m.devicePicker.devices), m.devicePicker.cursor, m.devicePicker.scroll, budget, func(i int) string {
+	return m.windowListFunc(len(m.devicePicker.devices), m.devicePicker.cursor, m.devicePicker.scroll, budget, func(i int) string {
 		d := m.devicePicker.devices[i]
 		label := d.Description
 		if label == "" {
@@ -318,22 +365,7 @@ func (m Model) renderQueueBody() string {
 // queueRow renders one queued track: cursor, played marker, position, title,
 // and a right-aligned duration.
 func (m Model) queueRow(t playlist.Track, idx, numWidth int, reporters []provider.PlaybackStateReporter) string {
-	style := playlistItemStyle
 	selected := idx == m.queue.cursor
-	if selected {
-		style = playlistSelectedStyle
-	}
-	if t.Unplayable {
-		style = playlistUnavailableStyle
-		if selected {
-			style = dimStyle
-		}
-	}
-
-	cursorMarker := " "
-	if selected {
-		cursorMarker = ">"
-	}
 	stateMarker, stateStyle := " ", playlistActiveStyle
 	if t.Unplayable {
 		stateMarker, stateStyle = "!", playlistUnavailableStyle
@@ -345,23 +377,9 @@ func (m Model) queueRow(t playlist.Track, idx, numWidth int, reporters []provide
 			stateMarker, stateStyle = partialMarker, dimStyle
 		}
 	}
-	markers := cursorMarker + stateMarker + " "
-	styled := dimStyle.Render(cursorMarker) + stateStyle.Render(stateMarker) + " "
-
-	duration := formatTrackTime(t.DurationSecs)
-	durationGap := 0
-	if duration != "" {
-		durationGap = lipgloss.Width(duration) + 1
-	}
-	prefixWidth := lipgloss.Width(markers) + numWidth + 2 // 2 for ". "
-	name := truncate(trackViewName(t), m.layout.panelWidth-prefixWidth-durationGap)
-
-	line := styled + style.Render(fmt.Sprintf("%*d. ", numWidth, idx+1)) + style.Render(name)
-	if duration != "" {
-		padding := max(1, m.layout.panelWidth-lipgloss.Width(line)-lipgloss.Width(duration))
-		line += strings.Repeat(" ", padding) + dimStyle.Render(duration)
-	}
-	return line
+	return m.trackLine(t, trackRow{
+		markers: stateStyle.Render(stateMarker), number: idx + 1, digits: numWidth, selected: selected, albumHeader: m.showAlbumHeaders,
+	})
 }
 
 // clampedScroll keeps the cursor inside the visible window without mutating
@@ -577,9 +595,7 @@ func (m Model) renderNetSearchBody() string {
 	if len(m.netSearch.results) == 0 {
 		return bodyMessage("No results", budget)
 	}
-	return windowListFunc(len(m.netSearch.results), m.netSearch.cursor, m.netSearch.scroll, budget, func(i int) string {
-		return truncate(trackViewName(m.netSearch.results[i]), m.layout.panelWidth-8)
-	})
+	return m.renderTrackRowsBody(m.netSearch.results, m.netSearch.cursor, m.netSearch.scroll, budget, false)
 }
 
 // — provider (Spotify) search —
@@ -629,9 +645,9 @@ func (m Model) renderSearchOverlayBody() string {
 			break
 		}
 		track := m.searchOverlay.selTrack
-		head := dimStyle.Render("  " + truncate(terminalText(fmt.Sprintf("%s - %s", track.Artist, track.Title)), m.layout.panelWidth-2))
+		head := playlistItemStyle.Render("  " + truncate(trackViewName(track), m.layout.panelWidth-2))
 		count := len(m.searchOverlay.playlists) + 1
-		list := windowListFunc(count, m.searchOverlay.cursor, m.searchOverlay.scroll, max(0, bodyBudget-1), func(i int) string {
+		list := m.windowListFunc(count, m.searchOverlay.cursor, m.searchOverlay.scroll, max(0, bodyBudget-1), func(i int) string {
 			if i < len(m.searchOverlay.playlists) {
 				return terminalText(m.searchOverlay.playlists[i].Name)
 			}

@@ -135,7 +135,10 @@ func (m *Model) handleNavMenuKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "enter", "l", "right":
 		if m.navBrowser.cursor >= 0 && m.navBrowser.cursor < menuLen {
-			return m.openNavBrowserAt(m.navBrowser.prov, menuItems[m.navBrowser.cursor].mode)
+			place := navPlace{cursor: m.navBrowser.cursor, scroll: m.navBrowser.scroll}
+			cmd := m.openNavBrowserAt(m.navBrowser.prov, menuItems[m.navBrowser.cursor].mode)
+			m.navBrowser.menuPlace = place
+			return cmd
 		}
 	case "esc", "N", "backspace", "b", "h", "left":
 		m.cancelNavRequests()
@@ -207,6 +210,7 @@ func (m *Model) handleNavGenreListKey(msg tea.KeyPressMsg) tea.Cmd {
 		if browser == nil {
 			return nil
 		}
+		m.saveNavPlace()
 		m.navBrowser.selGenre = genre
 		m.navBrowser.genreSorts = browser.GenreSortTypes()
 		m.navBrowser.screen = navBrowseScreenAlbums
@@ -263,14 +267,14 @@ func (m *Model) handleNavGenreSortKey(msg tea.KeyPressMsg) tea.Cmd {
 		if browser == nil {
 			return nil
 		}
+		m.saveNavPlace()
 		m.navBrowser.selGenreSort = m.navBrowser.genreSorts[rawIdx]
 		m.navBrowser.loading = true
 		m.navClearSearchKeepingCursor(rawIdx)
 		return fetchNavGenreTracksCmd(browser, m.navBrowser.selGenre.ID, m.navBrowser.selGenreSort.ID, m.nextNavRequest())
 	case "esc", "b", "h", "left", "backspace":
 		m.cancelNavRequests()
-		m.navClearSearch()
-		m.navBrowser.screen = navBrowseScreenList
+		m.restoreNavPlace(navBrowseScreenList)
 	}
 	return nil
 }
@@ -323,6 +327,7 @@ func (m *Model) handleNavArtistListKey(msg tea.KeyPressMsg) tea.Cmd {
 			rawIdx = m.navBrowser.searchIdx[m.navBrowser.cursor]
 		}
 		artist := m.navBrowser.artists[rawIdx]
+		m.saveNavPlace()
 		m.navBrowser.selArtist = artist
 		m.navBrowser.loading = true
 		if m.navBrowser.mode == navBrowseModeByArtistAlbum {
@@ -379,6 +384,7 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 		if !ok {
 			return nil
 		}
+		m.saveNavPlace()
 		m.navBrowser.selAlbum = album
 		m.navBrowser.loading = true
 		m.navClearSearchKeepingCursor(rawIdx)
@@ -422,7 +428,7 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 				return nil
 			}
 			// Back to artist list.
-			m.navBrowser.screen = navBrowseScreenList
+			m.restoreNavPlace(navBrowseScreenList)
 		} else {
 			m.navBackFromRoot()
 		}
@@ -527,22 +533,28 @@ func (m *Model) handleNavTrackListKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.favoriteTrackKey(m.navBrowser.tracks[idx])
 		}
 	case "esc", "b", "h", "left", "backspace":
-		// Navigate back one level depending on the mode and how we got here.
-		m.navClearSearch()
-		m.navBrowser.cursor = 0
-		m.navBrowser.scroll = 0
 		switch m.navBrowser.mode {
-		case navBrowseModeByAlbum:
-			m.navBrowser.screen = navBrowseScreenList
-		case navBrowseModeByArtist:
-			m.navBrowser.screen = navBrowseScreenList
-		case navBrowseModeByArtistAlbum:
-			m.navBrowser.screen = navBrowseScreenAlbums
-		case navBrowseModeByGenre:
-			m.navBrowser.screen = navBrowseScreenAlbums
+		case navBrowseModeByAlbum, navBrowseModeByArtist:
+			m.restoreNavPlace(navBrowseScreenList)
+		case navBrowseModeByArtistAlbum, navBrowseModeByGenre:
+			m.restoreNavPlace(navBrowseScreenAlbums)
 		}
 	}
 	return nil
+}
+
+func (m *Model) saveNavPlace() {
+	n := &m.navBrowser
+	n.parents[n.screen] = navPlace{cursor: n.cursor, scroll: n.scroll, query: n.search}
+}
+
+func (m *Model) restoreNavPlace(screen navBrowseScreenType) {
+	n := &m.navBrowser
+	place := n.parents[screen]
+	n.screen, n.cursor, n.scroll = screen, place.cursor, place.scroll
+	n.search, n.searching = place.query, false
+	m.navUpdateSearch()
+	m.navMaybeAdjustScroll()
 }
 
 func (m *Model) navDisplayedTracks() []playlist.Track {

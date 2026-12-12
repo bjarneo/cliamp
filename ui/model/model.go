@@ -319,6 +319,8 @@ type Model struct {
 	settingsCache      *settingsRenderCache
 	titleCache         *titleRenderCache
 	bodyCache          *bodyRenderCache
+	spectrumCache      *spectrumFrame
+	previewCache       *previewCache
 	visTick            *visTickScratch
 	downloadsDirectory string
 	// audioDevice names the output device that the last device switch or
@@ -326,6 +328,7 @@ type Model struct {
 	audioDevice string
 	// Core playback
 	player        player.Engine
+	listening     listeningState
 	playlist      *playlist.Playlist
 	configSaver   ConfigSaver
 	vis           *ui.Visualizer
@@ -590,6 +593,8 @@ type Model struct {
 	// Running counters for the cohesion heuristic so Add can update header
 	// visibility in O(k) instead of walking the whole playlist on each call.
 	headerLastAlbum string
+	headerArtist    string
+	hasArtists      bool
 	headerSegments  int
 	headerTracks    int
 
@@ -643,7 +648,7 @@ func (m Model) usesContentFirstLayout() bool {
 // usesSimplifiedLayout applies the sparse playback chrome only to the main
 // playlist view. Provider browsing and overlays retain their normal space.
 func (m Model) usesSimplifiedLayout() bool {
-	return m.simplified && m.activeScreen() == screenMain && m.focus != focusProvider
+	return m.simplified && m.activeScreen() == screenMain && m.focus != focusProvider && m.listening.restoreName == ""
 }
 
 func (m Model) visualizerDisabled() bool {

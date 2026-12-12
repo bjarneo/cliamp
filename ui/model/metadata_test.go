@@ -440,7 +440,7 @@ func TestMetadataKeepsEQEditingVisible(t *testing.T) {
 		m.focus = focusEQ
 		for _, key := range []tea.KeyPressMsg{{Code: tea.KeyRight}, {Code: tea.KeyUp}} {
 			m.handleKey(key)
-			want := fmt.Sprintf("%s %+.0fdB", eqBandLabels[m.eqCursor], m.player.EQBands()[m.eqCursor])
+			want := fmt.Sprintf("%s %+.0f dB", eqBandLabels[m.eqCursor], m.player.EQBands()[m.eqCursor])
 			pane := ansi.Strip(m.renderSettingsPane(m.effectivePlaylistVisible()))
 			if !strings.Contains(pane, want) {
 				t.Fatalf("%dx%d: focused EQ lost selected band/gain %q:\n%s", size[0], size[1], want, pane)

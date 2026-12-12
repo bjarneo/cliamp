@@ -114,10 +114,10 @@ func TestPickerListsWindowTheShownRows(t *testing.T) {
 		scroll    int
 		want      []string
 	}{
-		{name: "all rows", cursor: 1, want: []string{"  None", "> Bars"}},
-		{name: "scrolled", cursor: 3, scroll: 2, want: []string{"  Bricks", "> Scope"}},
-		{name: "empty filter field", filtering: true, cursor: 1, want: []string{"  None", "> Bars"}},
-		{name: "filtered", filter: "b", cursor: 1, want: []string{"  Bars", "> Bricks"}},
+		{name: "all rows", cursor: 1, want: []string{"  None", "▸ Bars"}},
+		{name: "scrolled", cursor: 3, scroll: 2, want: []string{"  Bricks", "▸ Scope"}},
+		{name: "empty filter field", filtering: true, cursor: 1, want: []string{"  None", "▸ Bars"}},
+		{name: "filtered", filter: "b", cursor: 1, want: []string{"  Bars", "▸ Bricks"}},
 		{name: "no match", filter: "zzz", want: []string{"  No matches.", ""}},
 	}
 	names := []string{"None", "Bars", "Bricks", "Scope"}
@@ -176,7 +176,7 @@ func TestVisPickerKeepsCursorRowAcrossVisNone(t *testing.T) {
 				if strings.TrimSpace(row) == "" {
 					t.Errorf("row %d is blank, rows = %q", i, rows)
 				}
-				cursorRow = cursorRow || strings.HasPrefix(row, "> ")
+				cursorRow = cursorRow || strings.HasPrefix(row, cursorMarker+" ")
 			}
 			if !cursorRow {
 				t.Errorf("no cursor row in %q", rows)

@@ -119,6 +119,8 @@ type seekState struct {
 // providerPane holds the playlist list of the active provider on the left
 // of the main screen.
 type providerPane struct {
+	places         map[string]string
+	returnID       string
 	lists          []playlist.PlaylistInfo
 	listErr        error
 	hasSections    bool
@@ -345,8 +347,15 @@ type fileBrowserState struct {
 	confirmReplace bool
 }
 
+type navPlace struct {
+	cursor, scroll int
+	query          string
+}
+
 // navBrowserState holds state for the provider browser overlay.
 type navBrowserState struct {
+	parents          [2]navPlace
+	menuPlace        navPlace
 	prov             playlist.Provider
 	genreBrowser     provider.GenreBrowser
 	visible          bool
@@ -461,10 +470,12 @@ type ytdlBatchState struct {
 // ytdlLiveDrainRestarts bounds the backed-off restarts (1s, 2s, 4s) of a
 // drained yt-dlp live stream before playback advances.
 const ytdlLiveDrainRestarts = 3
+const streamRestarts = 5
 
 type reconnectState struct {
 	attempts int
 	at       time.Time
+	position int
 	// ytdlLiveDrain marks restarts scheduled because a yt-dlp live stream
 	// drained. Once ytdlLiveDrainRestarts of them have failed the stream is
 	// taken to be over or unreachable, and playback advances instead of

@@ -55,8 +55,16 @@ func (m *Model) switchProvider(idx int) tea.Cmd {
 	if idx < 0 || idx >= len(m.providers) {
 		return nil
 	}
+	pane := &m.provPane
+	if !pane.picking && !m.providerCatalogSearching() && pane.cursor >= 0 && pane.cursor < len(pane.lists) {
+		if pane.places == nil {
+			pane.places = make(map[string]string)
+		}
+		pane.places[providerName(m.provider)] = pane.lists[pane.cursor].ID
+	}
 	m.provPillIdx = idx
 	m.provider = m.providers[idx].Provider
+	pane.returnID = pane.places[providerName(m.provider)]
 	m.provPane.setLists(nil)
 	m.provPane.signIn = false
 	m.provPane.authURL = ""
@@ -154,6 +162,10 @@ func (m *Model) replaceProviderLists(lists []playlist.PlaylistInfo) {
 		selectedID = m.provPane.lists[m.provPane.cursor].ID
 	}
 	m.provPane.setLists(providerListsWithBrowse(m.provider, lists))
+	if m.provPane.returnID != "" && len(m.provPane.lists) > 0 {
+		selectedID = m.provPane.returnID
+		m.provPane.returnID = ""
+	}
 	m.provPane.cursor = max(0, min(m.provPane.cursor, len(m.provPane.lists)-1))
 	if selectedID != "" {
 		for i, item := range m.provPane.lists {
@@ -282,6 +294,7 @@ func (m *Model) replacePlayerPlaylist(tracks []playlist.Track) {
 		m.clearPreload()
 	}
 	m.replacePlaylist(tracks)
+	m.listening.queueSource = providerName(m.provider)
 	m.setHeaderStateFromTracks(tracks)
 	m.clearLoadedPlaylist()
 	m.plCursor = 0
@@ -778,6 +791,8 @@ func (m Model) canOpenProviderBrowser() bool {
 // openNavBrowserWith resets and opens the hierarchy for prov at its root menu.
 func (m *Model) openNavBrowserWith(prov playlist.Provider) {
 	m.cancelNavRequests()
+	m.navBrowser.parents = [2]navPlace{}
+	m.navBrowser.menuPlace = navPlace{}
 	m.navBrowser.prov = prov
 	m.navBrowser.genreBrowser, _ = prov.(provider.GenreBrowser)
 	m.navBrowser.visible = true
@@ -823,8 +838,9 @@ func (m *Model) navBackFromRoot() {
 	}
 	m.navBrowser.mode = navBrowseModeMenu
 	m.navBrowser.screen = navBrowseScreenList
-	m.navBrowser.cursor = 0
-	m.navBrowser.scroll = 0
+	m.navBrowser.cursor = m.navBrowser.menuPlace.cursor
+	m.navBrowser.scroll = m.navBrowser.menuPlace.scroll
+	m.navMaybeAdjustScroll()
 }
 
 // openNavBrowserAt opens a provider's hierarchy at a concrete route instead

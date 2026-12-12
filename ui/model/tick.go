@@ -99,6 +99,10 @@ func (m *Model) visualizerTickContext(now time.Time) ui.VisTickContext {
 			}
 			n := m.player.StereoSamplesInto(dst)
 			gain := 1.0
+			if m.visVolumeLinked && m.player.Muted() {
+				clear(dst[:n])
+				return n
+			}
 			if m.visVolumeLinked {
 				gain = math.Pow(10, m.player.Volume()/20)
 			}
@@ -124,7 +128,7 @@ func (m *Model) visualizerTickContext(now time.Time) ui.VisTickContext {
 			if bands, ok := scratch.get(spec); ok {
 				return bands
 			}
-			if m.player.IsPaused() {
+			if m.player.IsPaused() || (m.visVolumeLinked && m.player.Muted()) {
 				// Paused playback yields no new samples; feed silence so
 				// spectrum content eases down to rest instead of freezing on
 				// the last played frame held in the audio tap.
@@ -360,6 +364,9 @@ func (m Model) maybeRequestVisualizerRefresh(msg tea.Msg, wasScreen topLevelScre
 func (m *Model) handleTick(msg tickMsg) tea.Cmd {
 	now := time.Time(msg)
 	dt := m.tickDelta(now)
+	if m.expireSleep(now) {
+		return tickCmdAt(m.tickInterval())
+	}
 
 	m.tickSampleClock()
 	if !m.headless {
@@ -533,12 +540,12 @@ func (m *Model) tickExpire(now time.Time, dt time.Duration) {
 // error that can persist for a few ticks.
 func (m *Model) tickStreamHealth(now time.Time) {
 	err := m.playerStreamErr()
-	if err == nil || m.seek.active || m.seek.grace != 0 {
+	if err == nil || m.seek.active || m.seek.grace != 0 || m.buffering || !m.reconnect.at.IsZero() {
 		return
 	}
 	track, idx := m.currentPlaybackTrack()
 	isStream := idx >= 0 && (track.Stream || playlist.IsYouTubeURL(track.Path) || playlist.IsYTDL(track.Path))
-	if isStream && m.reconnect.attempts < 5 {
+	if isStream && m.reconnect.attempts < streamRestarts {
 		m.scheduleReconnect(now)
 	} else {
 		m.err = err
@@ -627,12 +634,14 @@ func (m *Model) tickReconnect(now time.Time) (tea.Cmd, bool) {
 	if idx < 0 {
 		return nil, false
 	}
-	// playTrack resets reconnect state for every new start, so carry
-	// the live-drain marker and its attempt count across this restart.
-	ytdlLiveDrain, attempts := m.reconnect.ytdlLiveDrain, m.reconnect.attempts
+	// A failed restart must continue the backoff instead of starting at one.
+	retry := m.reconnect
+	if retry.position > 0 {
+		m.SetResume(track.Path, retry.position)
+	}
 	playCmd := m.playTrack(track)
-	if ytdlLiveDrain {
-		m.reconnect.ytdlLiveDrain, m.reconnect.attempts = true, attempts
+	if m.buffering {
+		m.reconnect = retry
 	}
 	return playCmd, true
 }

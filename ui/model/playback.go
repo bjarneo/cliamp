@@ -31,7 +31,9 @@ func (m *Model) replacePlaylist(tracks []playlist.Track) {
 // replacePlaylistAt is replacePlaylist with the queue positioned on track
 // start.
 func (m *Model) replacePlaylistAt(tracks []playlist.Track, start int) {
+	m.resetLengthProbe()
 	nextRequest(&m.requests.queue)
+	m.listening.queueSource = ""
 	// The new queue no longer holds the provider playlist loaded before it.
 	// A provider load sets its own after replacing.
 	m.activeProviderPlaylistID = ""
@@ -464,9 +466,6 @@ func (m *Model) playTrack(track playlist.Track) tea.Cmd {
 	// The track that plays now is left, so it can scrobble before the
 	// engine moves on.
 	m.leaveTrack(m.player.PositionAndDuration())
-	if m.provider != nil {
-		m.playingProvider = m.provider.Name()
-	}
 	track, fetchCmd := m.beginPlaybackTrack(track)
 
 	dur := time.Duration(track.DurationSecs) * time.Second
@@ -681,6 +680,8 @@ func (m *Model) closeLyrics() {
 // new active track. It is used both by explicit playback and by gapless
 // transitions, which advance audio without calling playTrack.
 func (m *Model) beginPlaybackTrack(track playlist.Track) (playlist.Track, tea.Cmd) {
+	m.playingProvider = m.trackSource(track)
+	m.listening.decodedRate = 0
 	m.resetTitleScroll()
 	m.clearArtworkCache()
 	nextRequest(&m.requests.stream)
@@ -718,9 +719,7 @@ func (m *Model) beginPlaybackTrack(track playlist.Track) (playlist.Track, tea.Cm
 	}
 	m.persistPlaybackContext(track, positionSec, time.Now())
 	cmd := tea.Batch(m.recordListenedTrack(track), m.ytdlArtistCmd(track), metaCmd)
-	m.reconnect.attempts = 0
-	m.reconnect.at = time.Time{}
-	m.reconnect.ytdlLiveDrain = false
+	m.reconnect = reconnectState{}
 	m.streamTitle = ""
 	m.pluginStreamTitle = ""
 	m.lyrics.lines = nil

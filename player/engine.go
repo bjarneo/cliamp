@@ -42,6 +42,8 @@ type Engine interface {
 	VolumeMin() float64
 	SetVolume(db float64)
 	Volume() float64
+	SetMuted(bool)
+	Muted() bool
 
 	// Speed
 	SetSpeed(ratio float64)
@@ -66,6 +68,7 @@ type Engine interface {
 	WaveformSamplesInto(dst []float64) int
 	StereoSamplesInto(dst [][2]float64) int
 	SampleRate() int
+	DecodedSampleRate() int
 }
 
 // Compile-time check that *Player satisfies Engine.

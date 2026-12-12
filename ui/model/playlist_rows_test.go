@@ -167,7 +167,7 @@ func TestPlaylistCursorActionsFollowShuffleOrder(t *testing.T) {
 					if !strings.Contains(lines[row], before[idx].Title) {
 						t.Fatalf("row %d = %q, want %q", row, lines[row], before[idx].Title)
 					}
-					if selected := strings.HasPrefix(lines[row], ">"); selected != (row == 2) {
+					if selected := strings.HasPrefix(lines[row], cursorMarker); selected != (row == 2) {
 						t.Fatalf("row %d = %q, cursor marker %t, want %t", row, lines[row], selected, row == 2)
 					}
 				}
@@ -251,7 +251,7 @@ func wantCursorInView(t *testing.T, m Model, lines []string, visible int) {
 	}
 	cursor, _ := m.playlist.Track(m.plCursor)
 	for _, line := range lines {
-		if strings.HasPrefix(line, ">") {
+		if strings.HasPrefix(line, cursorMarker) {
 			if !strings.Contains(line, cursor.Title) {
 				t.Fatalf("cursor line = %q, want %q", line, cursor.Title)
 			}

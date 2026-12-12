@@ -1614,7 +1614,7 @@ func TestProviderPaneNonSectionedListWithSectionHeadersScrolls(t *testing.T) {
 	for cursor := range lists {
 		m.provPane.cursor = cursor
 		out := ansi.Strip(m.renderProviderList())
-		wantRow := "> " + lists[cursor].Name
+		wantRow := cursorMarker + " " + lists[cursor].Name
 		if !strings.Contains(out, wantRow) {
 			t.Fatalf("cursor %d (%s) scrolled out of view:\n%s", cursor, wantRow, out)
 		}
@@ -1776,11 +1776,12 @@ func TestWindowListFuncParityAndBoundedCalls(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			calls := 0
-			got := windowListFunc(len(items), tt.cursor, tt.scroll, tt.budget, func(i int) string {
+			m := Model{}
+			got := m.windowListFunc(len(items), tt.cursor, tt.scroll, tt.budget, func(i int) string {
 				calls++
 				return items[i]
 			})
-			want := windowList(items, tt.cursor, tt.scroll, tt.budget)
+			want := m.windowList(items, tt.cursor, tt.scroll, tt.budget)
 			if got != want {
 				t.Fatalf("windowListFunc mismatch:\ngot:  %q\nwant: %q", got, want)
 			}

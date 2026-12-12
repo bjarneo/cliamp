@@ -22,6 +22,9 @@ func (m *Model) handlePlaylistManagerKey(msg tea.KeyPressMsg) tea.Cmd {
 	// the manager isn't currently capturing text input (filter, new-name) or
 	// waiting for a y/n answer, where Y confirms and other keys cancel.
 	if m.plManager.screen != plMgrScreenNewName && m.plManager.screen != plMgrScreenRename && !m.plManager.filtering && !m.plManager.confirmDel {
+		if msg.String() == "alt+r" && m.localManagerInline() {
+			return m.requestSourceResume()
+		}
 		if cmd, ok := m.quickSwitchProvider(msg.String()); ok {
 			return cmd
 		}

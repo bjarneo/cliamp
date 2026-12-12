@@ -55,6 +55,8 @@ const (
 
 const commandModeAny = ^commandMode(0)
 
+const listeningModes = commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed | commandModeFullVis
+
 // commandSpec is the single source of metadata for in-app commands. Dispatch
 // remains in the focused handlers, while keymap, plugin reservations, and help
 // all consume this description.
@@ -122,6 +124,13 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeMain | commandModeProvider, Keys: []string{"o"}, KeyLabel: "o", Label: "Open file browser", Hint: "Files", Keymap: true, ContextHelp: true},
 	{Mode: commandModeMain | commandModeProvider, Keys: []string{"u"}, KeyLabel: "u", Label: "Load URL (stream/playlist)", Hint: "URL", Keymap: true, ContextHelp: true},
 	{Mode: commandModeMain, Keys: []string{"s"}, KeyLabel: "s", Label: "Stop", Keymap: true},
+	{Mode: commandModeMain, Keys: []string{"alt+n"}, KeyLabel: "Alt+N", Label: "Jump to the playing track", Keymap: true},
+	{Mode: listeningModes, Keys: []string{"\\"}, KeyLabel: "\\", Label: "Mute or restore audio", Keymap: true},
+	{Mode: listeningModes, Keys: []string{"alt+t"}, KeyLabel: "Alt+T", Label: "Cycle elapsed, remaining and total time", Keymap: true},
+	{Mode: listeningModes, Keys: []string{"alt+l"}, KeyLabel: "Alt+L", Label: "Toggle playlist time and gapless status", Keymap: true},
+	{Mode: listeningModes, Keys: []string{"Z"}, KeyLabel: "Z", Label: "Sleep timer: 15, 30, 45, 60, 90 min or off", Keymap: true},
+	{Mode: commandModeMain | commandModeProvider, Keys: []string{"alt+r"}, KeyLabel: "Alt+R", Label: "Restore this source's last playback", Keymap: true},
+	{Mode: commandModePlaylistManager, Keys: []string{"alt+r"}, KeyLabel: "Alt+R", Label: "Restore this source's last playback", Keymap: true, Enabled: (*Model).localManagerInline},
 	{Mode: commandModeMain, Keys: []string{">", "."}, KeyLabel: "> .", RunKey: ">", Label: "Next track", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"<", ","}, KeyLabel: "< ,", RunKey: "<", Label: "Previous track", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"left", "right"}, KeyLabel: "Left Right", Label: "Seek +/-5s", Keymap: true},
@@ -492,6 +501,8 @@ func (m Model) promptCommands() []commandSpec {
 	screen := m.activeScreen()
 	cancel := commandSpec{Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Cancel"}
 	switch {
+	case m.listening.restoreName != "" && screen != screenKeymap:
+		return []commandSpec{cancel, {Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Restore"}}
 	case screen == screenMain && m.focus == focusProvider && m.provPane.askLoc:
 		return []commandSpec{{Keys: []string{"n"}, KeyLabel: "n", Label: "No"}, {Keys: []string{"y"}, KeyLabel: "y", Label: "Yes"}}
 	case screen == screenQueue && m.queue.confirmClear:
@@ -681,11 +692,14 @@ func renderCommandHelp(commands []commandSpec, width int, m *Model) string {
 		key := command.KeyLabel
 		if key == "Space" && label == "Play / Pause" {
 			label = "Play"
-			if m.isPlaying() && !m.isPaused() {
+			if m.isPlaying() && m.isPaused() {
+				label = "Resume"
+			} else if m.isPlaying() {
 				label = "Pause"
+			} else if command.Mode&commandModeMain != 0 {
+				label = "Start"
 			}
 		}
-		var hint string
 		if narrow {
 			switch key {
 			case "Tab/Shift+Tab":
@@ -708,17 +722,15 @@ func renderCommandHelp(commands []commandSpec, width int, m *Model) string {
 				label, _, _ = strings.Cut(label, " ")
 			}
 		}
-		if width <= 80 {
-			hint = helpKeyStyle.Render(key) + helpStyle.Render(" "+label)
-		} else {
-			hint = helpKey(key, label)
-		}
+		hint := helpKeyStyle.Render(key) + helpStyle.Render(" "+label)
 		if b.Len() > 0 {
-			gap := " "
-			if width <= 80 && width >= 40 {
-				gap = "  "
+			gap := 2
+			if width < 40 {
+				gap = 1
+			} else if width >= 96 {
+				gap = 3
 			}
-			hint = gap + hint
+			hint = repeatSpaces(gap) + hint
 		}
 		hintWidth := lipgloss.Width(hint)
 		if curWidth+hintWidth > width {

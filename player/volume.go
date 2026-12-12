@@ -14,6 +14,7 @@ type volumeStreamer struct {
 	s          beep.Streamer
 	vol        *atomic.Uint64 // dB stored as Float64bits
 	mono       *atomic.Bool
+	muted      *atomic.Bool
 	cachedDB   float64 // last dB value used to compute cachedGain, starts NaN
 	cachedGain float64 // precomputed linear gain equal to 10^(dB/20)
 }
@@ -22,6 +23,10 @@ func (v *volumeStreamer) Stream(samples [][2]float64) (int, bool) {
 	n, ok := v.s.Stream(samples)
 	if n == 0 {
 		return 0, ok
+	}
+	if v.muted != nil && v.muted.Load() {
+		clear(samples[:n])
+		return n, ok
 	}
 	db := math.Float64frombits(v.vol.Load())
 	mono := v.mono.Load()

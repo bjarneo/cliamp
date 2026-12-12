@@ -186,7 +186,7 @@ func (m *setupModel) View() tea.View {
 			lines = append(lines, m.styles.dim.Render("Home / End   Start or end"), m.styles.dim.Render("Ctrl+W       Delete word"), m.styles.dim.Render("Ctrl+U       Clear to start"))
 		}
 		body = m.card(strings.Join(clipLines(lines, m.cardWidth()-6, m.cardRows()), "\n"))
-		footer = m.styles.keyPill.Render(" Esc ") + m.styles.dim.Render(" back  ") + m.styles.keyPill.Render(" Ctrl+K ") + m.styles.dim.Render(" close help")
+		footer = m.styles.textBold.Render("Esc") + m.styles.dim.Render(" Back  ") + m.styles.textBold.Render("Ctrl+K") + m.styles.dim.Render(" Close help")
 	}
 	// Always reserve the footer, including when a provider returns long text.
 	rows := clipLines(strings.Split(body, "\n"), fw, m.bodyBudget())
@@ -1733,13 +1733,14 @@ func (m *setupModel) viewResult() string {
 func (m *setupModel) setupHints(width int) []string {
 	s := m.styles
 	pill := func(key, label string) string {
-		if width < 68 {
-			if key != "/" {
-				key = strings.ReplaceAll(key, "/", "")
-			}
-			return s.keyPill.Render(key) + s.dim.Render(" "+label)
+		if width < 68 && key != "/" {
+			key = strings.ReplaceAll(key, "/", "")
 		}
-		return s.keyPill.Render(" "+key+" ") + s.dim.Render(" "+label)
+		if label != "" {
+			r, size := utf8.DecodeRuneInString(label)
+			label = strings.ToUpper(string(r)) + label[size:]
+		}
+		return s.textBold.Render(key) + s.dim.Render(" "+label)
 	}
 
 	var items []string
@@ -1859,7 +1860,7 @@ func (m *setupModel) viewFooter(items []string, width int) string {
 		}
 	}
 	line += last
-	help := "  " + m.styles.keyPill.Render(" Ctrl+K ") + m.styles.dim.Render(" help")
+	help := "  " + m.styles.textBold.Render("Ctrl+K") + m.styles.dim.Render(" Help")
 	if ansi.StringWidth(line)+ansi.StringWidth(help) <= width {
 		line += help
 	}
