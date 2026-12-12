@@ -40,8 +40,9 @@ shows the code for the main items.
   session of the user for that host.
 - [ ] Add table-driven tests that run against `httptest` servers.
 - [ ] `provider/types.go`: add a `ProviderMeta` key constant for the ID of a
-  track, such as `MetaQobuzID = "qobuz.id"`. A key can hold only letters,
-  digits, `.`, `_` and `-`. `playlist.WriteTrackTOML` does not save other keys.
+  track, such as `MetaNavidromeID = "navidrome.id"`. A key can hold only
+  letters, digits, `.`, `_` and `-`. `playlist.WriteTrackTOML` does not save
+  other keys.
 
 ### Configuration
 
