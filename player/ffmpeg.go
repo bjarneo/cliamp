@@ -51,19 +51,6 @@ func decodePCMFloat32(bits uint32) float64 {
 	return float64(math.Float32frombits(bits))
 }
 
-// decodePCMFrame decodes one stereo sample frame from buf into a [2]float64.
-func decodePCMFrame(buf []byte, f32 bool) [2]float64 {
-	if f32 {
-		return [2]float64{
-			decodePCMFloat32(binary.LittleEndian.Uint32(buf[0:4])),
-			decodePCMFloat32(binary.LittleEndian.Uint32(buf[4:8])),
-		}
-	}
-	left := int16(binary.LittleEndian.Uint16(buf[0:2]))
-	right := int16(binary.LittleEndian.Uint16(buf[2:4]))
-	return [2]float64{float64(left) / 32768, float64(right) / 32768}
-}
-
 // streamFromReader is the shared Stream implementation for pipe PCM streamers.
 // It reads one block into reusable storage, decodes every complete frame, and
 // records the first non-EOF error.
@@ -573,15 +560,11 @@ func (f *ffmpegPipe) waitForAudioBytesContext(ctx context.Context, n int, timeou
 	})
 }
 
-// peekWithTimeout waits until reader holds n bytes. When timeout passes
+// peekWithTimeoutContext waits until reader holds n bytes. When timeout passes
 // first, it calls stop, which must unblock the read, and returns a timeout
 // error. When the pipe closes first, it returns closed for the read error,
-// so the caller can report why its process ended.
-func peekWithTimeout(reader *bufio.Reader, n int, timeout time.Duration, stop func(), closed func(error) error) error {
-	return peekWithTimeoutContext(context.Background(), reader, n, timeout, stop, closed)
-}
-
-// peekWithTimeoutContext works like peekWithTimeout and stops when ctx cancels.
+// so the caller can report why its process ended. It also stops when ctx
+// cancels.
 func peekWithTimeoutContext(ctx context.Context, reader *bufio.Reader, n int, timeout time.Duration, stop func(), closed func(error) error) error {
 	peekErr := make(chan error, 1)
 	go func() {
@@ -633,15 +616,6 @@ func decodeFFmpegPipeStream(src io.ReadCloser, sr beep.SampleRate, bitDepth int,
 	}
 	s.live = live
 	return s, format, nil
-}
-
-// DecodeFFmpegPipeStream decodes src through ffmpeg for the codecs without a
-// native decoder (AAC, Opus, M4A, ...). It is the exported counterpart of the
-// URL pipeline for external custom streamers (provider.CustomStreamer): src
-// yields audio bytes on Read and is closed when the stream stops. Seeking is
-// not supported: Seek is a no-op, like the URL path.
-func DecodeFFmpegPipeStream(src io.ReadCloser) (beep.StreamSeekCloser, beep.Format, error) {
-	return decodeFFmpegPipeStream(src, beep.SampleRate(44100), 16, false)
 }
 
 // decodeFFmpegLocal starts ffmpeg as a streaming pipe for local files, giving

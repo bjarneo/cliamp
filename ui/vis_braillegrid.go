@@ -176,7 +176,7 @@ func spectrumTierStyle(tier int) styleANSI {
 
 // packBraille packs a dot mask of rows*4 by cols*2 dots, dotCols wide, into
 // rows lines of Braille glyphs. rowLevel picks the spectrum colour of each
-// whole line, as specWrap does.
+// whole line.
 func packBraille(dots []bool, dotCols, rows, cols int, rowLevel func(row, rows int) float64) string {
 	if rows <= 0 {
 		return ""

@@ -1,8 +1,6 @@
 package model
 
 import (
-	"charm.land/lipgloss/v2"
-
 	"github.com/bjarneo/cliamp/ui"
 )
 
@@ -129,11 +127,6 @@ func fullChromeRows() int { return fullBaseRows + ui.DefaultVisRows }
 
 func (l frameLayout) tooSmall() bool {
 	return l.tier == layoutTooSmall
-}
-
-// frameStyle pads the frame and gives it the terminal width.
-func (l frameLayout) frameStyle() lipgloss.Style {
-	return lipgloss.NewStyle().Padding(l.paddingV, l.paddingH).Width(l.frameWidth)
 }
 
 // builtinVisualizerWidth returns the column width of the built-in visualizer

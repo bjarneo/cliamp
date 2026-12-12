@@ -1216,11 +1216,6 @@ func (p *Player) StreamTitleICY() bool {
 	return p.current != nil && p.current.meta != nil && p.current.meta.icy.Load()
 }
 
-// setStreamTitle updates the published stream title directly.
-func (p *Player) setStreamTitle(title string) {
-	p.streamTitle.Store(title)
-}
-
 // setStreamTitleFor publishes title only when meta belongs to the active pipeline.
 func (p *Player) setStreamTitleFor(meta *pipelineMeta, title string) {
 	p.mu.Lock()

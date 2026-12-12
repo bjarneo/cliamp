@@ -215,10 +215,6 @@ func (d *classicPeakDriver) levels(v *Visualizer) []float64 {
 // Average all contributing bands when shrinking the spectrum. Point sampling
 // can skip narrow peaks entirely; fractional overlap keeps boundary bands from
 // jumping between columns as the panel is resized. Expansion still interpolates.
-func classicPeakBands(bands []float64, cols int) []float64 {
-	return classicPeakBandsInto(nil, bands, cols)
-}
-
 func classicPeakBandsInto(dst, bands []float64, cols int) []float64 {
 	if cols <= 0 || cols >= len(bands) {
 		return resampleBandsLinearInto(dst, bands, cols)
@@ -325,10 +321,6 @@ func (d *classicPeakDriver) reset(levels []float64, now time.Time) {
 	d.lastTick = now
 }
 
-func (d *classicPeakDriver) sync(v *Visualizer) {
-	d.syncLevels(d.levels(v))
-}
-
 func (d *classicPeakDriver) syncLevels(levels []float64) {
 	if len(levels) != len(d.barPos) || len(levels) != len(d.peakPos) {
 		d.reset(levels, time.Time{})
@@ -342,10 +334,6 @@ func (d *classicPeakDriver) syncLevels(levels []float64) {
 			d.peakHold[i] = 0
 		}
 	}
-}
-
-func (d *classicPeakDriver) advance(v *Visualizer, now time.Time) {
-	d.advanceLevels(d.levels(v), now)
 }
 
 func (d *classicPeakDriver) advanceLevels(levels []float64, now time.Time) {

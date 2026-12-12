@@ -90,13 +90,9 @@ func parseYTDLPlaylistFeed(r io.Reader) ([]playlist.PlaylistInfo, error) {
 	return playlists, nil
 }
 
-// FetchUserPlaylists invokes yt-dlp to scrape user playlists from
+// FetchUserPlaylistsContext invokes yt-dlp to scrape user playlists from
 // https://www.youtube.com/feed/playlists using the specified browser session.
 // If browser is empty, the cookie source configured for YouTube is used.
-func FetchUserPlaylists(browser string) ([]playlist.PlaylistInfo, error) {
-	return FetchUserPlaylistsContext(context.Background(), browser)
-}
-
 func FetchUserPlaylistsContext(parent context.Context, browser string) ([]playlist.PlaylistInfo, error) {
 	if _, err := ytdlbin.LookPath(); err != nil {
 		return nil, ytdlbin.NotFoundErrorWithAdvice(err, "see https://github.com/yt-dlp/yt-dlp#installation")

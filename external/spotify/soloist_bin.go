@@ -49,9 +49,6 @@ const (
 	// SoloistDashboardURL links to the Spotify Soloist API Key page.
 	SoloistDashboardURL = "https://developer.spotify.com/dashboard/soloist"
 
-	// SoloistDownloadsDocURL links to the official Spotify Soloist downloads page.
-	SoloistDownloadsDocURL = "https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates"
-
 	soloistDefaultBaseURL  = "https://soloist-builds.spotifycdn.com"
 	soloistMaxArchiveBytes = 256 << 20 // 256 MiB cap on downloaded archives
 	soloistMaxBinaryBytes  = 256 << 20 // 256 MiB cap on extracted binary

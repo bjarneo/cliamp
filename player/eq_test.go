@@ -461,3 +461,38 @@ func BenchmarkEQActive(b *testing.B) {
 		}
 	})
 }
+
+// biquad wraps one biquadBand as a standalone beep.Streamer.
+type biquad struct {
+	biquadBand
+	s    beep.Streamer
+	gain *atomic.Uint64
+}
+
+func newBiquad(s beep.Streamer, freq, q float64, gain *atomic.Uint64, sr float64) *biquad {
+	return &biquad{
+		biquadBand: initBiquadBand(freq, q, sr),
+		s:          s,
+		gain:       gain,
+	}
+}
+
+func (b *biquad) Stream(samples [][2]float64) (int, bool) {
+	n, ok := b.s.Stream(samples)
+	dB := math.Float64frombits(b.gain.Load())
+
+	if b.bypassed(dB) {
+		b.resetState()
+		b.wasActive = false
+		return n, ok
+	}
+
+	b.calcCoeffs(dB)
+	b.wasActive = true
+	if n > 0 {
+		b.processBlock(samples[:n])
+	}
+	return n, ok
+}
+
+func (b *biquad) Err() error { return b.s.Err() }

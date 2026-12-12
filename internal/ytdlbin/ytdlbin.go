@@ -66,12 +66,6 @@ func LookPath() (string, error) {
 	return exec.LookPath(Name())
 }
 
-// Available reports whether yt-dlp can be executed.
-func Available() bool {
-	_, err := LookPath()
-	return err == nil
-}
-
 // notFoundError explains an unusable yt-dlp in cliamp's terms while still
 // unwrapping to the os/exec lookup failure, so callers keep errors.Is and
 // errors.As against exec.ErrNotFound or fs.ErrPermission. Wrapping with %w in

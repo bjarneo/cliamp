@@ -49,11 +49,6 @@ const ytdlPipelineMaxAttempts = 3
 // so "best" is the last resort; ffmpeg outputs PCM audio and drops the video.
 const ytdlAudioFormat = "bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio[protocol!=m3u8_native][protocol!=m3u8]/bestaudio/best"
 
-// YTDLPAvailable reports whether the configured yt-dlp binary is executable.
-func YTDLPAvailable() bool {
-	return ytdlbin.Available()
-}
-
 func appendYTDLCookieArgs(args []string, pageURL string) ([]string, func(), error) {
 	cookieArgs, cleanup, err := ytdlcookies.Args(pageURL)
 	return append(args, cookieArgs...), cleanup, err
@@ -556,10 +551,6 @@ func (p *Player) buildYTDLPipeSource(pageURL string, knownDuration time.Duration
 	}
 	tp.knownDuration = knownDuration
 	return tp, nil
-}
-
-func prefillYTDLPipe(decoder *ytdlPipeStreamer) error {
-	return prefillYTDLPipeContext(context.Background(), decoder)
 }
 
 func prefillYTDLPipeContext(ctx context.Context, decoder *ytdlPipeStreamer) error {

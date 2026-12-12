@@ -260,3 +260,11 @@ Line 99: %q (index %d)
 Line 119: %q (index %d)`, line9, ninthLineTrackIndex, line99, ninetyNinthLineTrackIndex, line119, oneHundredNineteenthLineTrackIndex)
 	}
 }
+
+func (m Model) mainFrameFixedLines(includeTransient bool) int {
+	fixed := 2*m.layout.paddingV + m.layout.fixedRows
+	if includeTransient {
+		fixed += m.layout.footerRows
+	}
+	return fixed
+}

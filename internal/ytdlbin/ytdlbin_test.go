@@ -69,9 +69,6 @@ func TestLookPathUsesConfiguredBinary(t *testing.T) {
 	if got != bin {
 		t.Fatalf("LookPath() = %q, want %q", got, bin)
 	}
-	if !Available() {
-		t.Fatal("Available() = false, want true for an executable path")
-	}
 }
 
 func TestLookPathMissingConfiguredBinary(t *testing.T) {
@@ -81,9 +78,6 @@ func TestLookPathMissingConfiguredBinary(t *testing.T) {
 
 	if _, err := LookPath(); err == nil {
 		t.Fatal("LookPath() error = nil, want error for a missing binary")
-	}
-	if Available() {
-		t.Fatal("Available() = true, want false for a missing binary")
 	}
 }
 

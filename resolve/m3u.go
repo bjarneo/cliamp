@@ -114,11 +114,7 @@ func parseEXTINF(info string) (int, string) {
 	return dur, strings.TrimSpace(info[split+1:])
 }
 
-// m3uEntryToTrack converts a parsed M3U entry to a playlist.Track.
-func m3uEntryToTrack(e m3uEntry) playlist.Track {
-	return m3uEntryToTrackWithOptions(e, true)
-}
-
+// m3uEntryToTrackWithOptions converts a parsed M3U entry to a playlist.Track.
 func m3uEntryToTrackWithOptions(e m3uEntry, allowLocalFS bool) playlist.Track {
 	isURL := playlist.IsURL(e.Path)
 	if !isURL {

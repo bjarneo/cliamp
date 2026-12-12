@@ -452,3 +452,12 @@ func TestServerRejectsInvalidDispatcherJSONResult(t *testing.T) {
 		t.Fatalf("response = %#v, want internal error", response)
 	}
 }
+
+// WithJobTTL sets how long terminal jobs remain available.
+func WithJobTTL(ttl time.Duration) JobStoreOption {
+	return func(config *jobStoreConfig) {
+		if ttl > 0 {
+			config.ttl = ttl
+		}
+	}
+}

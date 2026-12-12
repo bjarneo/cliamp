@@ -171,3 +171,14 @@ func TestApplyThemeColors(t *testing.T) {
 		})
 	}
 }
+
+// specWrap wraps body in the cached ANSI sequences for the spectrum color at
+// the given row-bottom (0-1). One string concatenation instead of the several
+// allocations a per-call lipgloss.Style.Render would perform.
+func specWrap(rowBottom float64, body string) string {
+	style := specANSI[specTag(rowBottom)]
+	if style.prefix == "" {
+		return body
+	}
+	return style.prefix + body + style.suffix
+}

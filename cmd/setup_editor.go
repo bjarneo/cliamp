@@ -249,16 +249,6 @@ func isUntouchedSecret(field fieldSpec, cur string, prefilled map[string]string)
 	return ok && before != "" && cur == before
 }
 
-// typed appends text to cur, except in a secret field that still holds the
-// value it was prefilled with: the first keystroke replaces the secret
-// instead of appending to it.
-func typed(field fieldSpec, cur, text string, prefilled map[string]string) string {
-	if isUntouchedSecret(field, cur, prefilled) {
-		return text
-	}
-	return cur + text
-}
-
 func clampRuneBoundary(s string, pos int) int {
 	if pos < 0 {
 		return 0

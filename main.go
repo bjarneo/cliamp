@@ -562,18 +562,12 @@ func v2Operations(headless, plugins bool) *ipc.OperationRegistry {
 // spectrum.get.
 var v2ReplyTimeout = 3 * time.Second
 
-// newV2Dispatcher answers the V2 requests of the TUI and of headless mode.
-// send delivers a request to the Model. It must return at once and keep the
-// order of the requests, as the queue of newOrderedSender does, so a job is
-// acknowledged before the Model reads it and jobs run in the order they came
-// in. The plugin jobs run against plugins.
-func newV2Dispatcher(send func(tea.Msg), jobs *ipc.JobStore, plugins *plugin.Manager) ipc.V2Dispatcher {
-	return newV2DispatcherWithSend(func(msg tea.Msg) bool {
-		send(msg)
-		return true
-	}, jobs, plugins)
-}
-
+// newV2DispatcherWithSend answers the V2 requests of the TUI and of headless
+// mode. trySend delivers a request to the Model and reports false when the
+// Model cannot take it. It must return at once and keep the order of the
+// requests, as the queue of newOrderedSender does, so a job is acknowledged
+// before the Model reads it and jobs run in the order they came in. The
+// plugin jobs run against plugins.
 func newV2DispatcherWithSend(trySend func(tea.Msg) bool, jobs *ipc.JobStore, plugins *plugin.Manager) ipc.V2Dispatcher {
 	return ipc.V2DispatcherFunc(func(ctx context.Context, request ipc.V2Request) (ipc.V2Result, *ipc.V2Error) {
 		switch request.Method {

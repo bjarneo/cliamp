@@ -6,7 +6,7 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
-// filterRemoteEntries drops tracks from a network-fetched playlist whose path
+// The remote filters drop entries of a network-fetched playlist whose path
 // names a transport other than http or https.
 //
 // The entry strings in a remote M3U or PLS are chosen by whoever serves it,
@@ -21,6 +21,7 @@ import (
 // transport, and quietly dropping them would change what users see in their
 // playlists. A single-letter prefix is treated as a Windows drive rather than
 // a scheme, so "C:\music\a.mp3" survives.
+//
 // isAllowedRemoteEntry reports whether a remote playlist entry path uses no
 // scheme or an http or https scheme.
 func isAllowedRemoteEntry(path string) bool {
@@ -30,16 +31,6 @@ func isAllowedRemoteEntry(path string) bool {
 	default:
 		return false
 	}
-}
-
-func filterRemoteEntries(tracks []playlist.Track) []playlist.Track {
-	filtered := make([]playlist.Track, 0, len(tracks))
-	for _, t := range tracks {
-		if isAllowedRemoteEntry(t.Path) {
-			filtered = append(filtered, t)
-		}
-	}
-	return filtered
 }
 
 // filterRemoteM3UEntries removes disallowed URI schemes before track conversion.

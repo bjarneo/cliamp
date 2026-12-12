@@ -140,12 +140,6 @@ func (s *Server) JobStore() *JobStore {
 	return s.jobs
 }
 
-// Broker returns the server event broker. Callers may publish runtime events
-// but must not close a broker they do not own.
-func (s *Server) Broker() *Broker {
-	return s.broker
-}
-
 // Done closes when the server begins shutdown.
 func (s *Server) Done() <-chan struct{} {
 	return s.done

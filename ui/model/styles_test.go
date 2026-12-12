@@ -31,11 +31,11 @@ func renderedFG(t *testing.T, rendered string) string {
 	return fmt.Sprintf("#%02x%02x%02x", rgb[0], rgb[1], rgb[2])
 }
 
-// TestFavoriteMarksFollowThemeChange covers the favorite markers shown in the
-// status bar after a toggle. Switching themes goes through SetTheme, which is
-// where the IPC `theme` op and the theme picker both land, so the markers have
-// to come out in the new theme's colors without a restart.
-func TestFavoriteMarksFollowThemeChange(t *testing.T) {
+// TestFavoriteMarkFollowsThemeChange covers the favorite marker of a playlist
+// row. Switching themes goes through SetTheme, which is where the IPC `theme`
+// op and the theme picker both land, so the marker has to come out in the new
+// theme's colors without a restart.
+func TestFavoriteMarkFollowsThemeChange(t *testing.T) {
 	before := theme.Theme{
 		Name:     "marker-before",
 		Accent:   "#88aacc",
@@ -61,8 +61,7 @@ func TestFavoriteMarksFollowThemeChange(t *testing.T) {
 		wantBefore string
 		wantAfter  string
 	}{
-		{name: "favorited", mark: favAddedMark, wantBefore: before.Red, wantAfter: after.Red},
-		{name: "unfavorited", mark: favRemovedMark, wantBefore: before.FG, wantAfter: after.FG},
+		{name: "favorited", mark: func() string { return favMarkerStyle.Render(favHeart) }, wantBefore: before.Red, wantAfter: after.Red},
 	}
 
 	for _, tc := range tests {

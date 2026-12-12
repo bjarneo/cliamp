@@ -299,13 +299,9 @@ func resolveRemoteCmd(urls []string, autoPlay bool) tea.Cmd {
 	}
 }
 
-// resolveURLCmd resolves a single URL typed by the user. It classifies the
+// resolveURLCmdGen resolves a single URL typed by the user. It classifies the
 // input the same way command-line arguments are classified, so raw stream and
 // audio-file addresses load as tracks instead of being parsed as feeds.
-func resolveURLCmd(rawURL string, autoPlay bool) tea.Cmd {
-	return resolveURLCmdGen(rawURL, autoPlay, 0)
-}
-
 func resolveURLCmdGen(rawURL string, autoPlay bool, gen uint64) tea.Cmd {
 	return func() tea.Msg {
 		tracks, err := resolve.URL(rawURL)

@@ -444,22 +444,6 @@ func (ss *speedStreamer) fineScore(off int, norm float64) float64 {
 	return corr * corr / norm
 }
 
-func (ss *speedStreamer) offsetScore(off, stride int) float64 {
-	inWin := (*[tsOvlp][2]float64)(ss.in[off : off+tsOvlp])
-	tail := &ss.tail
-	var corr, norm float64
-	for i := 0; i < tsOvlp; i += stride {
-		s := inWin[i]
-		t := tail[i]
-		corr += t[0]*s[0] + t[1]*s[1]
-		norm += s[0]*s[0] + s[1]*s[1]
-	}
-	if norm < 1e-9 || corr <= 0 {
-		return 0
-	}
-	return corr * corr / norm
-}
-
 // Err forwards the underlying streamer error.
 func (ss *speedStreamer) Err() error {
 	return ss.s.Err()
