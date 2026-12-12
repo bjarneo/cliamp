@@ -39,7 +39,7 @@ func TestFreshSDKProject(t *testing.T) {
 
 func TestLocalPluginLifecycle(t *testing.T) {
 	home := withTempHome(t)
-	silenceOutput(t)
+	out := silenceOutput(t)
 	path := filepath.Join(home, "localtest.wasm")
 	md := wasm.Manifest{ID: "localtest", Version: "1", Commands: []string{"ping"}, Permissions: []string{"credentials"}, Fields: []wasm.Field{{Key: "url", Label: "Server"}, {Key: "password", Secret: true}}}
 	write := func() {
@@ -49,11 +49,22 @@ func TestLocalPluginLifecycle(t *testing.T) {
 		}
 	}
 	write()
+	previous := input
+	defer func() { input = previous }()
+	input = strings.NewReader("n\n")
+	if err := Install(path, false); err == nil {
+		t.Fatal("installation accepted after a decline")
+	}
+	if warning, prompt := strings.Index(out.String(), "at your own risk"), strings.Index(out.String(), "[y/N]"); warning < 0 || warning >= prompt {
+		t.Fatalf("notice must precede approval: %s", out)
+	}
+	out.Reset()
 	if err := Install(path, true); err != nil {
 		t.Fatal(err)
 	}
-	previous := input
-	defer func() { input = previous }()
+	if !strings.Contains(out.String(), "at your own risk") || !strings.Contains(out.String(), "cliamp setup plugins.localtest") {
+		t.Fatalf("install guidance: %s", out)
+	}
 	input = strings.NewReader("https://example.org\nprivate-value\n")
 	if err := Setup(t.Context(), md.ID); err != nil {
 		t.Fatal(err)

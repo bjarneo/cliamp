@@ -78,7 +78,14 @@ func Module(t testing.TB, m wasm.Manifest) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := wasm.Pack(data, manifest)
+	guide, err := json.Marshal(m.Setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(guide) == "{}" {
+		guide = nil
+	}
+	out, err := wasm.PackWithSetup(data, manifest, guide)
 	if err != nil {
 		t.Fatal(err)
 	}

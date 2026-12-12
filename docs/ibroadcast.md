@@ -4,7 +4,7 @@ Install the [iBroadcast Wasm provider](https://github.com/cliamp/provider-ibroad
 
 ```sh
 cliamp plugins install cliamp/provider-ibroadcast
-cliamp plugins setup ibroadcast
+cliamp setup ibroadcast
 cliamp --provider ibroadcast
 ```
 
@@ -12,5 +12,7 @@ cliamp --provider ibroadcast
 
 Create a device-code application in your iBroadcast developer settings. Supply `client_id` and, if needed, `client_secret`. Use `128`, `192`, `256`, `320` or `original` for `bitrate`. Select the provider and press Enter to sign in.
 
-Use `[plugins.ibroadcast]` for ordinary settings. Enter secrets with `cliamp plugins setup ibroadcast`.
+You can also select this provider under **Provider Plugins** in `cliamp setup`. Press `Ctrl+S` to save. Press `p` to open the provider.
+
+Use `[plugins.ibroadcast]` for ordinary settings. Enter secrets with `cliamp setup ibroadcast`.
 Restart the player after setup. See the [repository](https://github.com/cliamp/provider-ibroadcast#configuration) for the settings and [provider migration](providers.md#migration) for older installs.

@@ -2,11 +2,12 @@
 
 cliamp includes local music, streams and links, radio, podcasts, Spotify, Navidrome, Jellyfin, Emby and Plex. Run `cliamp setup` to configure a native service.
 
-The following providers ship as independent WebAssembly files. Each repository includes source, tests, a manifest and an installable file. For example:
+The following providers ship as independent WebAssembly files. Each repository includes source, tests, setup instructions and an installable file.
+You install plugins at your own risk. Review the source and permissions before you approve a plugin.
 
 ```sh
 cliamp plugins install cliamp/provider-lyrion
-cliamp plugins setup lyrion
+cliamp setup lyrion
 cliamp --provider lyrion
 ```
 
@@ -25,13 +26,15 @@ cliamp --provider lyrion
 | [Yandex Music](yandex.md) | `yandex` | [cliamp/provider-yandex](https://github.com/cliamp/provider-yandex) |
 | [YouTube Music](youtube-music.md) | `ytmusic` | [cliamp/provider-ytmusic](https://github.com/cliamp/provider-ytmusic) |
 
+Find installed services under **Provider Plugins** in `cliamp setup`. Press `/` to filter by name. Press `Ctrl+S` to save.
+Press `p` to open the provider or `d` to make it the default. **Startup & Folders** lists individual views.
 The YouTube Music module supplies three views: `yt`, `youtube` and `ytmusic`. `abs` selects the Audiobookshelf module.
 Direct links and public `yt-dlp` search work without a provider plugin.
 
 ## Migration
 
 1. Install the provider with `cliamp plugins install cliamp/provider-lyrion`. Replace `lyrion` with the ID in the table.
-2. Run `cliamp plugins setup lyrion`. The plugin reads `[plugins.lyrion]` and its own credential store.
+2. Run `cliamp setup lyrion`. The plugin reads `[plugins.lyrion]` and its own credential store.
 3. For a private server, add its exact IP and port to `allowed_private_addresses` under `[plugins]`.
 4. Restart cliamp. Select the provider to sign in if necessary.
 

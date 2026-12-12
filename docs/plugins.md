@@ -3,6 +3,29 @@
 Install one `.wasm` file to add a provider, visualizer, command or playback hook. One module can combine these features.
 The player embeds wazero. Only plugin authors need a compiler.
 
+## Configure an installed plugin
+
+You install plugins at your own risk. Review the source and permissions before you approve a plugin.
+
+```sh
+cliamp plugins install cliamp/provider-lyrion
+cliamp setup
+```
+
+1. Select **Lyrion** under **Provider Plugins**. For a hook or visualizer, use **Installed Plugins**.
+2. Press `Enter` to open the form. Press `/` in the menu to find a plugin by name or ID.
+3. Use `Tab` to move between fields. Use `Left` and `Right` to cycle choices.
+4. Press `Ctrl+S` to save. A required field has an asterisk. A blank saved secret keeps its current value.
+5. For a provider, press `p` to open it or `d` to make it the startup source.
+
+Run `cliamp setup plugins` to jump to the first plugin. Run `cliamp setup lyrion` to open its form directly.
+If another setup target has the same name, use `cliamp setup plugins.lyrion`.
+Use `x` in the menu to disable or enable a plugin. An entry in `[plugins] disabled` takes precedence over the local switch.
+
+**Startup & Folders** lists configured providers and their separate views. **Appearance & Theme** lists enabled visualizers. Plugin previews run in the player.
+The wizard reads the approved file without executing plugin code. For an unapproved file, it shows the installed ID and the trust command.
+An older plugin without setup hints still gets a form for its declared fields. If there are no fields, the wizard shows how to use it.
+
 ## Quick start
 
 Create a Go plugin with Go 1.26:
@@ -54,7 +77,8 @@ cliamp plugins remove hello
 Install one source per ID. A repository supplies `<id>.wasm` in its root. The repository name can start with `cliamp-plugin-`.
 The installer records the source for updates. A manual copy needs `trust` and manual updates.
 
-Use `cliamp plugins setup subsonic` to fill in declared fields. Empty input keeps an existing value. A secret field requires `credentials` and uses the credential store.
+In a terminal, `cliamp plugins setup subsonic` opens the same wizard. With piped input it reads one line per field in manifest order. Blank lines keep saved values.
+A secret field requires `credentials` and uses the credential store. The wizard never loads a stored secret into the editor. `Ctrl+T` reveals only new input.
 `cliamp plugins test hello/hello.wasm` starts an isolated diagnostic host. It exercises lifecycle hooks, `ping`, `test` and a visualizer frame when available.
 `cliamp plugins dev hello` watches source changes and repeats the build and diagnostic test. It does not approve code.
 After an update or fresh approval, use `cliamp plugins reload hello` to replace the code in the running player. Omit the ID to reload all active plugins.
@@ -93,6 +117,8 @@ The terminal draws the field with ANSI palette colors. cliamp owns the layout. T
 
 ## Manifest and configuration
 
+For a complete starter project, use the [cliamp-make-plugin skill](../.agents/skills/cliamp-make-plugin/SKILL.md). It includes a Go provider, a Go event hook and a Rust visualizer.
+
 `cliamp plugins build` compiles the project and attaches `plugin.json` as a custom section named `cliamp`.
 For another compiler, run `cliamp plugins package module.wasm plugin.json`.
 The host validates the manifest, exports and imports without executing the guest.
@@ -122,6 +148,36 @@ url = "https://example.org/hook"
 ```
 
 The global disabled list takes precedence. Only an exact IP and port allows a private HTTP or WebSocket destination.
+
+### Guide users through setup
+
+Declare fields in `plugin.json` in the order in which people should fill them in. Each field has a `key`, `label` and optional `secret` flag.
+Put optional `setup.json` next to `plugin.json`. For the webhook URL above, use:
+
+```json
+{
+  "intro": "Choose where to send the current track.",
+  "needs": ["An endpoint that accepts JSON"],
+  "next": "Play a track and check the receiver.",
+  "fields": {
+    "url": {"required": true, "help": "Use the full HTTPS address."}
+  }
+}
+```
+
+`cliamp plugins build` and `cliamp plugins package` embed this file in the optional `cliamp.setup` section. Distribute only the resulting `.wasm` file.
+`cliamp plugins check hello/hello.wasm` shows the embedded setup guide. An edit to setup metadata changes the file hash and requires a new approval.
+
+| Option | Meaning |
+|---|---|
+| `intro`, `needs`, `next` | Short form introduction, list of prerequisites and a next step after save |
+| `shortcut` | One uppercase letter for the setup menu. Existing shortcuts take precedence. |
+| `fields.<key>.help` | Help for the focused input. The key must exist in `plugin.json`. |
+| `required`, `required_unless` | Require a value, or require it only when the named alternative field is empty. |
+| `choices`, `default` | String choices and a default value. Secrets support neither. |
+| `min`, `max` | Inclusive integer limits. A field with a limit accepts only whole numbers. |
+
+Read plain values with `config`. Read a secret with `credentials.get` and its field key. Apply defaults in the plugin too, because a user can skip setup.
 
 ## Events and commands
 

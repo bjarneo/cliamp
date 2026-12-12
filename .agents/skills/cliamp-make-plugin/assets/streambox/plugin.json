@@ -1,0 +1,14 @@
+{
+  "abi": 1,
+  "id": "streambox",
+  "name": "Streambox",
+  "version": "1.0.0",
+  "description": "Play a saved radio stream and find it by name.",
+  "permissions": ["provider"],
+  "provider": {"features": ["search"]},
+  "commands": ["test"],
+  "fields": [
+    {"key": "url", "label": "Audio URL"},
+    {"key": "name", "label": "Station name"}
+  ]
+}

@@ -4,11 +4,13 @@ Install the [SoundCloud Wasm provider](https://github.com/cliamp/provider-soundc
 
 ```sh
 cliamp plugins install cliamp/provider-soundcloud
-cliamp plugins setup soundcloud
+cliamp setup soundcloud
 cliamp --provider soundcloud
 ```
 
 Install `yt-dlp` on the player host. Leave `user` empty for search-backed genre lists, or enter a public profile name for tracks, likes and reposts. The player performs searches and media resolution.
 
-Use `[plugins.soundcloud]` for ordinary settings. Enter secrets with `cliamp plugins setup soundcloud`.
+You can also select this provider under **Provider Plugins** in `cliamp setup`. Press `Ctrl+S` to save. Press `p` to open the provider.
+
+Use `[plugins.soundcloud]` for ordinary settings. Enter secrets with `cliamp setup soundcloud`.
 Restart the player after setup. See the [repository](https://github.com/cliamp/provider-soundcloud#configuration) for the settings and [provider migration](providers.md#migration) for older installs.

@@ -1,0 +1,10 @@
+{
+  "abi": 1,
+  "id": "track-note",
+  "name": "Track Note",
+  "version": "1.0.0",
+  "description": "Show a short status message when a track starts.",
+  "events": ["track.change"],
+  "commands": ["test", "last"],
+  "fields": [{"key": "prefix", "label": "Message prefix"}]
+}

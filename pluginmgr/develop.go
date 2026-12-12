@@ -12,11 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/pluginservice"
 	"github.com/bjarneo/cliamp/internal/plugintrust"
@@ -37,26 +35,15 @@ func Setup(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	data, err := pluginservice.ReadRegular(filepath.Join(dir, id+".wasm"), wasm.MaxFile)
+	m, err := setupPlugin(dir, id, trust)
 	if err != nil {
 		return err
-	}
-	if err = plugintrust.VerifyBytes(trust, id, data); err != nil {
-		return err
-	}
-	m, err := wasm.Inspect(data, id)
-	if err != nil {
-		return err
-	}
-	if m.ID != id || !slices.Equal(trust.Permissions[id], m.Permissions) {
-		return errors.New("plugin approval does not match")
 	}
 	if len(m.Fields) == 0 {
 		return errors.New("plugin declares no setup fields")
 	}
 	reader := bufio.NewReader(input)
-	var kv []config.KeyValue
-	secrets := map[string]string{}
+	values := map[string]string{}
 	for _, field := range m.Fields {
 		fmt.Fprintf(output, "%s [%s]: ", printable(field.Label), field.Key)
 		var value string
@@ -77,26 +64,12 @@ func Setup(ctx context.Context, id string) error {
 		if value == "" {
 			continue
 		}
-		if field.Secret {
-			secrets[field.Key] = value
-		} else {
-			kv = append(kv, config.KeyValue{Key: field.Key, Value: strconv.Quote(value)})
-		}
+		values[field.Key] = value
 	}
-	if len(secrets) > 0 {
-		svc := pluginservice.New(id, nil, nil)
-		defer svc.Close()
-		for key, value := range secrets {
-			params, _ := json.Marshal(map[string]string{"key": key, "value": value})
-			if _, err := svc.Call(ctx, "credentials.set", params); err != nil {
-				return err
-			}
-		}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	if len(kv) > 0 {
-		return config.SaveSection("plugins."+id, kv, nil)
-	}
-	return nil
+	return m.Save(values)
 }
 
 // Test instantiates the guest with a diagnostic host and no access to user data.

@@ -96,18 +96,18 @@ func TestProviderEmptyStateHints(t *testing.T) {
 	tests := []struct {
 		provider, want string
 	}{
-		{"Qobuz", "cliamp plugins setup qobuz"},
-		{"Tidal", "cliamp plugins setup tidal"},
+		{"Qobuz", "cliamp setup qobuz"},
+		{"Tidal", "cliamp setup tidal"},
 		{"Mixcloud", "[plugins.mixcloud] username"},
 		{"lyrion", "Press N to browse."},
-		{"Yandex Music", "cliamp plugins setup yandex"},
+		{"Yandex Music", "cliamp setup yandex"},
 		{"Radio", "reload the station directory"},
 		{"Podcasts", "reload the top shows"},
 		{"cliamp radio", "pick another provider"},
 		{"YouTube", "yt-dlp"},
 		{"YouTube (All)", "yt-dlp"},
-		{"YouTube Music", "cliamp plugins setup ytmusic"},
-		{"NetEase", "cliamp plugins setup netease"},
+		{"YouTube Music", "cliamp setup ytmusic"},
+		{"NetEase", "cliamp setup netease"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.provider, func(t *testing.T) {
@@ -131,8 +131,8 @@ func TestYouTubeHintsNameTheSetupPath(t *testing.T) {
 		{"shortcut yt", unconfiguredProviderHint("yt"), []string{"provider-ytmusic", "yt-dlp"}},
 		{"shortcut youtube", unconfiguredProviderHint("youtube"), []string{"provider-ytmusic", "yt-dlp"}},
 		{"shortcut ytmusic", unconfiguredProviderHint("ytmusic"), []string{"provider-ytmusic", "yt-dlp"}},
-		{"empty YouTube Music", providerEmptyStateHint["youtube music"], []string{"cliamp plugins setup ytmusic"}},
-		{"empty ytmusic", providerEmptyStateHint["ytmusic"], []string{"cliamp plugins setup ytmusic"}},
+		{"empty YouTube Music", providerEmptyStateHint["youtube music"], []string{"cliamp setup ytmusic"}},
+		{"empty ytmusic", providerEmptyStateHint["ytmusic"], []string{"cliamp setup ytmusic"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

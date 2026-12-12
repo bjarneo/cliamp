@@ -1,0 +1,10 @@
+{
+  "intro": "Connect to a Navidrome or Subsonic server.",
+  "needs": ["Server URL", "Account username and password"],
+  "next": "For private servers, add the IP and port to [plugins] allowed_private_addresses.",
+  "fields": {
+    "url": {"required": true, "help": "Include the scheme and port, for example https://music.example.org."},
+    "username": {"required": true, "help": "Enter your server username."},
+    "password": {"required": true, "help": "Use the password for this server account."}
+  }
+}

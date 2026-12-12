@@ -100,7 +100,10 @@ func Manage(command, id string) error {
 	}
 	enc := json.NewEncoder(output)
 	enc.SetIndent("", "  ")
-	return enc.Encode(m)
+	return enc.Encode(struct {
+		wasm.Manifest
+		Guide wasm.Setup `json:"setup,omitzero"`
+	}{m, m.Setup})
 }
 
 func Scaffold(id, lang string) error {
@@ -174,7 +177,11 @@ func Package(module, manifest string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	packed, err := wasm.Pack(b, meta)
+	setup, err := pluginservice.ReadRegular(filepath.Join(filepath.Dir(manifest), "setup.json"), 64<<10)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("read setup.json: %w", err)
+	}
+	packed, err := wasm.PackWithSetup(b, meta, setup)
 	if err != nil {
 		return "", err
 	}

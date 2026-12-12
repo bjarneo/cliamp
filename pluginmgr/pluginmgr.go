@@ -29,6 +29,13 @@ var httpClient = httpclient.NewAPI(30 * time.Second)
 
 const maxPluginSize = wasm.MaxFile
 
+const InstallNotice = "You install plugins at your own risk. Review the source and permissions before you approve a plugin."
+
+func showApproval(hash string, permissions []string) {
+	fmt.Fprintf(output, "SHA-256: %s\nDeclared permissions: %s\nImplicit access: playback state, plugin config, storage and IPC events\n", hash, displayPermissions(permissions))
+	fmt.Fprintln(output, InstallNotice)
+}
+
 var (
 	input  io.Reader = os.Stdin
 	output io.Writer = os.Stdout
@@ -219,8 +226,7 @@ func install(source, updateID string, yes bool) error {
 	if finalURL != "" && finalURL != requestedURL {
 		fmt.Fprintf(output, "Resolved URL: %s\n", printable(finalURL))
 	}
-	fmt.Fprintf(output, "SHA-256: %s\nDeclared permissions: %s\nImplicit access: playback state, plugin config, storage and IPC events\n",
-		hash, displayPermissions(md.Permissions))
+	showApproval(hash, md.Permissions)
 
 	if !yes {
 		fmt.Fprint(output, "Trust and install this plugin? [y/N] ")
@@ -257,6 +263,7 @@ func install(source, updateID string, yes bool) error {
 		return err
 	}
 	fmt.Fprintf(output, "Installed %s → %s\n", printable(name), printable(dest))
+	fmt.Fprintf(output, "Open setup: cliamp setup plugins.%s\n", name)
 	return nil
 }
 
@@ -295,8 +302,8 @@ func Trust(name string, assumeYes bool) error {
 		return fmt.Errorf("manifest ID %q does not match %q", md.ID, name)
 	}
 	hash := plugintrust.Hash(data)
-	fmt.Fprintf(output, "Plugin: %s\nSHA-256: %s\nDeclared permissions: %s\nImplicit access: playback state, plugin config, storage and IPC events\n",
-		printable(name), hash, displayPermissions(md.Permissions))
+	fmt.Fprintf(output, "Plugin: %s\n", printable(name))
+	showApproval(hash, md.Permissions)
 	if !assumeYes {
 		fmt.Fprint(output, "Trust this plugin content? [y/N] ")
 		answer, readErr := bufio.NewReader(input).ReadString('\n')

@@ -49,6 +49,35 @@ func newCredentialStore(id string) *pluginStore {
 	return s
 }
 
+// CredentialFields reports which settings already have values. The setup
+// form never needs the stored strings or the plugin's account data.
+func CredentialFields(id string) (map[string]bool, error) {
+	s := newCredentialStore(id)
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	fields := make(map[string]bool, len(s.data))
+	for key, v := range s.data {
+		fields[key] = len(v) > 0 && string(v) != `""` && string(v) != "null"
+	}
+	return fields, nil
+}
+
+// SetCredentialFields replaces all edited fields in one atomic write.
+func SetCredentialFields(id string, fields map[string]string) error {
+	if len(fields) == 0 {
+		return nil
+	}
+	s := newCredentialStore(id)
+	if err := s.load(); err != nil {
+		return err
+	}
+	for key, v := range fields {
+		s.data[key], _ = json.Marshal(v)
+	}
+	return s.save(s.data)
+}
+
 func (s *pluginStore) load() error {
 	if s.data != nil {
 		return nil

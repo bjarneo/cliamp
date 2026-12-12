@@ -1,0 +1,5 @@
+{
+  "intro":"Send the track title and artist to an HTTP endpoint when a song starts.",
+  "fields":{"url":{"required":true,"help":"Enter the HTTPS endpoint that accepts your JSON payload."}},
+  "next":"Play a track and check the webhook receiver."
+}

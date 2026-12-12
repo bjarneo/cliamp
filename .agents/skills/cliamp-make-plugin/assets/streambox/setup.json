@@ -1,0 +1,9 @@
+{
+  "intro": "Add one live audio stream to your provider list.",
+  "needs": ["The direct audio URL of a station"],
+  "next": "Open Stations and press Enter on the station.",
+  "fields": {
+    "url": {"required": true, "help": "Use a direct HTTP or HTTPS stream, not a web page."},
+    "name": {"default": "My station", "help": "Use a name you can find with Ctrl+F."}
+  }
+}

@@ -329,7 +329,15 @@ func pluginsCommand() *cli.Command {
 			}},
 			{Name: "dev", Usage: "rebuild and test a project on source changes", ArgsUsage: "[directory]", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Develop(ctx, c.Args().First()) }},
 			{Name: "test", Usage: "test a module with isolated host calls", ArgsUsage: "<file.wasm>", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Test(ctx, c.Args().First()) }},
-			{Name: "setup", Usage: "configure a plugin from its manifest", ArgsUsage: "<id>", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Setup(ctx, c.Args().First()) }},
+			{Name: "setup", Usage: "configure an installed plugin", ArgsUsage: "<id>", Action: func(ctx context.Context, c *cli.Command) error {
+				if c.Args().Len() != 1 {
+					return fmt.Errorf("usage: cliamp plugins setup <id>")
+				}
+				if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
+					return launchSetup(c, "plugins."+c.Args().First())
+				}
+				return pluginmgr.Setup(ctx, c.Args().First())
+			}},
 			{Name: "update", Usage: "update a plugin from its install source", Flags: []cli.Flag{&cli.BoolFlag{Name: "all"}, &cli.BoolFlag{Name: "yes", Aliases: []string{"y"}}}, Action: func(ctx context.Context, c *cli.Command) error {
 				if c.Bool("all") && c.Args().Len() != 0 || !c.Bool("all") && c.Args().Len() != 1 {
 					return fmt.Errorf("specify an ID or --all")
@@ -359,9 +367,10 @@ func pluginsCommand() *cli.Command {
 				},
 			},
 			{
-				Name:      "install",
-				Usage:     "install a plugin",
-				ArgsUsage: "<source>",
+				Name:        "install",
+				Usage:       "install a plugin",
+				Description: pluginmgr.InstallNotice,
+				ArgsUsage:   "<source>",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "approve plugin trust without prompting"},
 				},
@@ -512,23 +521,27 @@ func radioCommand() *cli.Command {
 func setupCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "setup",
-		Usage:     "configure appearance, folders, tools and providers",
+		Usage:     "configure appearance, folders, tools, providers and plugins",
 		ArgsUsage: "[target]",
 		Description: "Choose a theme, visualizer, startup provider and folders. Check ffmpeg and yt-dlp.\n" +
-			"Configure Navidrome, Plex, Jellyfin, Emby or Spotify. Setup saves changes to\n" +
-			"~/.config/cliamp/config.toml. To open a screen directly, pass a provider name,\n" +
-			"appearance, startup or tools. For installed plugins, use cliamp plugins setup <id>.\n",
+			"Configure native services and installed plugins. Run cliamp setup plugins to find\n" +
+			"installed plugins, or cliamp setup <id> to open a form. The alias cliamp plugins setup <id>\n" +
+			"also accepts input from a pipe. Other targets include appearance, startup and tools.\n",
 
 		Action: func(ctx context.Context, c *cli.Command) error {
-			return cmd.SetupWithPlayer(c.Args().First(), c.Root().String("start-theme"), func(source string) error {
-				var overrides config.Overrides
-				if source != "" {
-					overrides.Provider = &source
-				}
-				return run(overrides, nil, false)
-			})
+			return launchSetup(c, c.Args().First())
 		},
 	}
+}
+
+func launchSetup(c *cli.Command, target string) error {
+	return cmd.SetupWithPlayer(target, c.Root().String("start-theme"), func(source string) error {
+		var overrides config.Overrides
+		if source != "" {
+			overrides.Provider = &source
+		}
+		return run(overrides, nil, false)
+	})
 }
 
 func spotifyCommand() *cli.Command {

@@ -4,7 +4,7 @@ Install the [Audiobookshelf Wasm provider](https://github.com/cliamp/provider-au
 
 ```sh
 cliamp plugins install cliamp/provider-audiobookshelf
-cliamp plugins setup audiobookshelf
+cliamp setup audiobookshelf
 cliamp --provider audiobookshelf
 ```
 
@@ -17,5 +17,7 @@ For a local server, add its literal IP and port to `[plugins] allowed_private_ad
 allowed_private_addresses = ["127.0.0.1:13378"]
 ```
 
-Use `[plugins.audiobookshelf]` for ordinary settings. Enter secrets with `cliamp plugins setup audiobookshelf`.
+You can also select this provider under **Provider Plugins** in `cliamp setup`. Press `Ctrl+S` to save. Press `p` to open the provider.
+
+Use `[plugins.audiobookshelf]` for ordinary settings. Enter secrets with `cliamp setup audiobookshelf`.
 Restart the player after setup. See the [repository](https://github.com/cliamp/provider-audiobookshelf#configuration) for the settings and [provider migration](providers.md#migration) for older installs.

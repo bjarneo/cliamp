@@ -1,0 +1,187 @@
+package cmd
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/pluginmgr"
+)
+
+// Keep the native menu order. A module with multiple views has one account
+// form, but each of its views can be a startup source.
+func setupProviders() ([]providerSpec, error) {
+	specs := providers()
+	installed, err := pluginmgr.SetupPlugins()
+	if err != nil {
+		return specs, err
+	}
+	shortcuts := map[string]bool{"G": true}
+	for _, spec := range specs {
+		shortcuts[spec.shortcut] = true
+	}
+	for _, isProvider := range []bool{true, false} {
+		for _, p := range installed {
+			if (p.Provider != nil) != isProvider {
+				continue
+			}
+			spec := pluginSpec(p)
+			if shortcuts[spec.shortcut] {
+				spec.shortcut = ""
+			}
+			shortcuts[spec.shortcut] = true
+			specs = append(specs, spec)
+		}
+	}
+	return specs, nil
+}
+
+func pluginSpec(p *pluginmgr.SetupPlugin) providerSpec {
+	spec := providerSpec{key: p.ID, section: "plugins." + p.ID, name: p.Name, category: catPlugins, plugin: p, configured: p.Ready, canDisable: p.Issue == nil, shortcut: p.Setup.Shortcut, summaryLine: p.Description, needs: p.Setup.Needs, nextStep: p.Setup.Next}
+	if p.Issue != nil {
+		spec.summaryLine = p.Issue.Error()
+		return spec
+	}
+	if p.Provider != nil {
+		spec.category = catProviderPlugins
+		for _, view := range p.Provider.Views {
+			spec.aliases = append(spec.aliases, view.ID)
+		}
+		if p.ID == "audiobookshelf" {
+			spec.aliases = append(spec.aliases, "abs")
+		}
+		if spec.nextStep == "" {
+			spec.nextStep = "Open this source with cliamp --provider " + p.ID + "."
+		}
+	} else if spec.nextStep == "" {
+		switch {
+		case p.Visualizer:
+			spec.nextStep = "Select " + p.Name + " in Appearance & Theme. Press v in the player to cycle visualizers."
+		case len(p.Commands) > 0:
+			spec.nextStep = "With cliamp running, try cliamp plugins call " + p.ID + " " + p.Commands[0] + "."
+		default:
+			spec.nextStep = "Start cliamp to use the plugin."
+		}
+	}
+	if spec.summaryLine == "" {
+		spec.summaryLine = "Installed plugin: " + p.ID
+	}
+	if p.Setup.Intro != "" {
+		spec.intro = []string{p.Setup.Intro}
+	} else {
+		spec.intro = []string{spec.summaryLine}
+	}
+	for _, f := range p.Fields {
+		h := p.Setup.Fields[f.Key]
+		spec.fields = append(spec.fields, fieldSpec{key: f.Key, label: f.Label, secret: f.Secret, required: h.Required, help: h.Help, defaultV: h.Default, choices: h.Choices})
+	}
+	spec.statusDetails = func(config.Config, map[string]string) []string {
+		return nonEmptyLines(kvLine("Plugin", p.ID), kvLine("Version", p.Version), kvLine("Commands", strings.Join(p.Commands, ", ")))
+	}
+	return spec
+}
+
+func (s providerSpec) isProvider() bool { return s.plugin == nil || s.plugin.Provider != nil }
+func (s providerSpec) isDefault(key string) bool {
+	return s.isProvider() && (strings.EqualFold(key, s.key) || s.plugin != nil && slices.Contains(s.aliases, key))
+}
+func (s providerSpec) canStart(cfg config.Config) bool {
+	return s.isProvider() && s.configured != nil && s.configured(cfg)
+}
+func (s providerSpec) toggleAction(cfg config.Config) string {
+	if !s.canDisable {
+		return ""
+	}
+	if p := s.plugin; p != nil {
+		if p.GloballyDisabled(cfg) {
+			return ""
+		}
+		if !p.Enabled(cfg) {
+			return "enable"
+		}
+		return "disable"
+	}
+	if s.canStart(cfg) {
+		return "disable"
+	}
+	return ""
+}
+
+func (s providerSpec) status(cfg config.Config) string {
+	if p := s.plugin; p != nil {
+		switch {
+		case p.Issue != nil:
+			return "Unavailable"
+		case !p.Enabled(cfg):
+			return "Disabled"
+		case !p.Ready(cfg):
+			return "Needs setup"
+		case p.Provider == nil:
+			return "Enabled"
+		default:
+			return "Ready"
+		}
+	}
+	if s.canStart(cfg) {
+		return "Configured"
+	}
+	return "Not set"
+}
+
+// Load ordinary values without expanding environment references. Saved secrets
+// are represented by presence alone, including on the reveal shortcut.
+func (m *setupModel) startPlugin(spec providerSpec) bool {
+	p := spec.plugin
+	if p.Issue != nil {
+		m.resultErr = p.Issue
+		m.stage = stageResult
+		return true
+	}
+	if p.GloballyDisabled(m.cfg) {
+		m.resultErr = fmt.Errorf("remove %s from disabled in [plugins] to enable this plugin", p.ID)
+		m.stage = stageResult
+		return true
+	}
+	if !p.Enabled(m.cfg) {
+		m.stage = stageDisableConfirm
+		return true
+	}
+	if len(spec.fields) == 0 {
+		m.resultText = "No settings required."
+		m.stage = stageResult
+		return true
+	}
+	raw := m.rawCache[spec.section]
+	for i := range spec.fields {
+		f := &spec.fields[i]
+		if f.secret {
+			f.savedSecret = p.Saved[f.key] || m.cfg.Plugins[p.ID][f.key] != ""
+			continue
+		}
+		m.values[f.key] = raw[f.key]
+		m.prefilled[f.key] = raw[f.key]
+	}
+	return false
+}
+
+func (m *setupModel) checkPluginFields(spec providerSpec, values map[string]string) bool {
+	saved := map[string]bool{}
+	for _, f := range spec.fields {
+		saved[f.key] = f.savedSecret
+	}
+	key, err := spec.plugin.Check(envResolved(values), saved)
+	if err == nil {
+		return true
+	}
+	for i, idx := range m.visible {
+		if spec.fields[idx].key == key {
+			m.fcursor = i
+			break
+		}
+	}
+	m.formErr = err
+	m.formErrKey = key
+	m.stage = stageForm
+	return false
+}

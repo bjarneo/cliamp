@@ -46,7 +46,7 @@ const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
 <section id="sources" class="section">
   <div class="lead">
     <h2>One queue for every source</h2>
-    <p>Mix local tracks, streams and podcasts in the same playlist. Install a Wasm provider with <code>cliamp plugins install cliamp/provider-lyrion</code>. Select a source for setup instructions.</p>
+    <p>Mix local tracks, streams and podcasts in the same playlist. Select a source for its guide. After you install a Wasm provider, open <code>cliamp setup</code> and select <strong>Provider Plugins</strong>.</p>
   </div>
   <div class="filters" role="group" aria-label="Filter sources" hidden>
     {['All', ...Object.keys(sources)].map(filter => <button aria-pressed={filter === 'All' ? 'true' : 'false'}>{filter}</button>)}

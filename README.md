@@ -120,7 +120,7 @@ For other services, see [Wasm providers](docs/providers.md). For example:
 
 ```sh
 cliamp plugins install cliamp/provider-lyrion
-cliamp plugins setup lyrion
+cliamp setup lyrion
 cliamp --provider lyrion
 ```
 
@@ -131,6 +131,8 @@ See the [Podcasts guide](docs/podcasts.md).
 
 ## WebAssembly plugins
 
+You install plugins at your own risk. Review the source and permissions before you approve a plugin.
+
 Install a music provider, visualizer or integration from a `.wasm` file:
 
 ```sh
@@ -139,7 +141,9 @@ cliamp plugins install ./example.wasm
 cliamp plugins list
 ```
 
-Restart cliamp to load a new plugin. The [plugin guide](docs/plugins.md) covers Go and Rust projects, Music visualizers and migration from Lua.
+Open `cliamp setup` to configure installed plugins and providers. Run `cliamp setup plugins` to jump to the first plugin.
+The [plugin guide](docs/plugins.md) covers Go and Rust projects, Music visualizers and migration from Lua.
+The [cliamp-make-plugin skill](.agents/skills/cliamp-make-plugin/SKILL.md) includes three working examples.
 The [Subsonic example](plugins/navidrome) adds a Navidrome server as a provider without a new cliamp build.
 
 ## Remote Control

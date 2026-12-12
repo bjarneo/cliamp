@@ -15,7 +15,6 @@ import (
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
-	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -145,6 +144,13 @@ type appearanceState struct {
 func (m *setupModel) openAppearance() {
 	allThemes := append([]theme.Theme{theme.Default()}, theme.LoadAll()...)
 	visModes := ui.VisModeNames()
+	for _, s := range m.provs {
+		if p := s.plugin; p != nil && p.Visualizer && p.Ready(m.cfg) {
+			if _, builtin := ui.StringToVisModeExact(p.Name); !builtin {
+				visModes = append(visModes, p.Name)
+			}
+		}
+	}
 
 	themeIdx := 0
 	if !theme.IsDefaultName(m.cfg.Theme) {
@@ -415,6 +421,15 @@ var startupFieldSpecs = []fieldSpec{
 }
 
 func (m *setupModel) openStartup() {
+	// A plugin can be installed or removed while setup is open.
+	if specs, err := setupProviders(); err == nil {
+		m.provs = specs
+		m.menuEntries = buildMenuEntries(specs)
+		m.reloadSnapshot()
+	} else {
+		m.menuError = err
+		return
+	}
 	opts := m.startupProviderOptions()
 	curKey := m.cfg.Provider
 	if curKey == "" {
@@ -451,14 +466,14 @@ func (m *setupModel) startupProviderOptions() []startupOption {
 		{key: "podcast", label: "Podcasts (built-in)"},
 	}
 	for _, p := range m.provs {
-		if p.configured != nil && p.configured(m.cfg) {
+		if p.canStart(m.cfg) {
 			opts = append(opts, startupOption{key: p.key, label: p.name})
+			if p.plugin != nil {
+				for _, v := range p.plugin.Provider.Views {
+					opts = append(opts, startupOption{key: v.ID, label: v.Name})
+				}
+			}
 		}
-	}
-	// Keep the saved Wasm provider only while the plugin is installed.
-	key := m.cfg.Provider
-	if key != "" && !slices.ContainsFunc(opts, func(o startupOption) bool { return o.key == key }) && plugin.InstalledProvider(key) {
-		opts = append(opts, startupOption{key: key, label: key})
 	}
 	return opts
 }

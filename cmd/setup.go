@@ -183,14 +183,15 @@ func newSetupModel() *setupModel {
 
 func newSetupModelWithTheme(themeName string) *setupModel {
 	cfgPath, _ := config.Path()
-	provs := providers()
+	provs, err := setupProviders()
 	m := &setupModel{
-		provs:    provs,
-		stage:    stageMenu,
-		pidx:     -1,
-		values:   map[string]string{},
-		rawCache: map[string]map[string]string{},
-		cfgPath:  cfgPath,
+		provs:     provs,
+		stage:     stageMenu,
+		pidx:      -1,
+		values:    map[string]string{},
+		rawCache:  map[string]map[string]string{},
+		cfgPath:   cfgPath,
+		menuError: err,
 	}
 	m.menuEntries = buildMenuEntries(provs)
 	m.reloadSnapshot()
@@ -258,7 +259,7 @@ func (m *setupModel) reloadSnapshot() {
 func (m *setupModel) configuredProviderCount() int {
 	n := 0
 	for _, p := range m.provs {
-		if p.configured != nil && p.configured(m.cfg) {
+		if p.canStart(m.cfg) {
 			n++
 		}
 	}
@@ -269,6 +270,15 @@ func (m *setupModel) configuredProviderCount() int {
 func (m *setupModel) openTarget(target string) error {
 	key := strings.ToLower(strings.TrimSpace(target))
 	switch key {
+	case "plugins":
+		for i, entry := range m.menuEntries {
+			if entry.category == catProviderPlugins || entry.category == catPlugins {
+				m.menuCursor = i
+				return nil
+			}
+		}
+		m.menuNotice = "No plugins installed. Use cliamp plugins install <source>."
+		return nil
 	case "appearance", "theme", "visualizer", "vis":
 		m.menuCursor = 0
 		m.openAppearance()
@@ -282,16 +292,18 @@ func (m *setupModel) openTarget(target string) error {
 		m.openTools()
 		return nil
 	}
-	for i, p := range m.provs {
-		if key == p.key || key == p.section || slices.Contains(p.aliases, key) {
-			for mi, e := range m.menuEntries {
-				if e.kind == menuProvider && e.provIdx == i {
-					m.menuCursor = mi
-					break
-				}
+	// Prefer an exact ID over an alias. plugins.<id> always selects the plugin.
+	for _, aliases := range []bool{false, true} {
+		for mi, e := range m.menuEntries {
+			if e.kind != menuProvider {
+				continue
 			}
-			m.startProvider(i)
-			return nil
+			p := m.provs[e.provIdx]
+			if key == p.key || key == p.section || aliases && slices.Contains(p.aliases, key) {
+				m.menuCursor = mi
+				m.startProvider(e.provIdx)
+				return nil
+			}
 		}
 	}
 	var names []string
@@ -604,7 +616,7 @@ func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "d":
 		if entry, ok := m.selectedMenuEntry(); ok && entry.kind == menuProvider {
 			spec := m.provs[entry.provIdx]
-			if spec.configured != nil && spec.configured(m.cfg) {
+			if spec.canStart(m.cfg) {
 				if err := config.SaveString("provider", spec.key); err != nil {
 					m.menuError = fmt.Errorf("set startup: %w", err)
 				} else {
@@ -616,7 +628,7 @@ func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "x":
 		if entry, ok := m.selectedMenuEntry(); ok && entry.kind == menuProvider {
 			spec := m.provs[entry.provIdx]
-			if spec.canDisable && spec.configured != nil && spec.configured(m.cfg) {
+			if spec.toggleAction(m.cfg) != "" {
 				m.pidx = entry.provIdx
 				m.stage = stageDisableConfirm
 			}
@@ -690,6 +702,9 @@ func (m *setupModel) startProvider(idx int) {
 	m.saveFailed = nil
 	m.resetPlex()
 	m.resetSoloist()
+	if spec.plugin != nil && m.startPlugin(spec) {
+		return
+	}
 
 	if spec.picker != nil {
 		m.pickerOpts = m.pickerOpts[:0]
@@ -767,6 +782,20 @@ func (m *setupModel) formKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	field := m.provs[m.pidx].fields[m.visible[m.fcursor]]
 	cur := m.values[field.key]
+	if len(field.choices) > 0 && (msg.Code == tea.KeyLeft || msg.Code == tea.KeyRight || msg.Code == tea.KeySpace) {
+		if cur == "" {
+			cur = field.defaultV
+		}
+		idx := slices.Index(field.choices, cur)
+		step := 1
+		if msg.Code == tea.KeyLeft {
+			step = -1
+		}
+		m.values[field.key] = field.choices[(idx+step+len(field.choices))%len(field.choices)]
+		m.clearFormErr()
+		m.editor.reset()
+		return m, nil
+	}
 
 	if msg.String() == "ctrl+t" {
 		m.revealSecrets = field.secret && !m.revealSecrets
@@ -869,10 +898,27 @@ func (m *setupModel) disableConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 	switch strings.ToLower(msg.String()) {
 	case "y", "enter":
 		spec := m.provs[m.pidx]
-		if err := config.SaveSection(spec.section, []config.KeyValue{rawKV("enabled", "false")}, nil); err != nil {
-			m.menuError = fmt.Errorf("disable %s: %w", spec.name, err)
+		action := spec.toggleAction(m.cfg)
+		if action == "" {
+			m.stage = stageMenu
+			return m, nil
+		}
+		if spec.plugin != nil {
+			if err := spec.plugin.Verify(); err != nil {
+				m.menuError = err
+				m.stage = stageMenu
+				return m, nil
+			}
+		}
+		if err := config.SaveSection(spec.section, []config.KeyValue{rawKV("enabled", fmt.Sprint(action == "enable"))}, nil); err != nil {
+			m.menuError = fmt.Errorf("%s %s: %w", action, spec.name, err)
 		} else {
 			m.reloadSnapshot()
+			if action == "enable" {
+				m.menuNotice = "Enabled " + spec.name
+				m.startProvider(m.pidx)
+				return m, nil
+			}
 			m.menuNotice = "Disabled " + spec.name
 		}
 		m.stage = stageMenu
@@ -896,9 +942,9 @@ func (m *setupModel) submitForm() (tea.Model, tea.Cmd) {
 		}
 		v := values[f.key]
 		var err error
-		if f.required && strings.TrimSpace(v) == "" {
+		if f.required && !f.savedSecret && strings.TrimSpace(v) == "" {
 			err = fmt.Errorf("%s is required", f.label)
-		} else if name, ok := config.EnvRef(v); ok && os.Getenv(name) == "" {
+		} else if name, ok := config.EnvRef(v); ok && (spec.plugin == nil || !f.secret) && os.Getenv(name) == "" {
 			err = fmt.Errorf("%s names an unset or empty environment variable. cliamp reads a $NAME or ${NAME} value from the environment", f.label)
 		}
 		if err != nil {
@@ -910,6 +956,9 @@ func (m *setupModel) submitForm() (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if spec.plugin != nil && !m.checkPluginFields(spec, values) {
+		return m, nil
+	}
 	if spec.extraValidate != nil {
 		if err := spec.extraValidate(values); err != nil {
 			m.formErr = err
@@ -950,7 +999,7 @@ func (m *setupModel) submitForm() (tea.Model, tea.Cmd) {
 			m.stage = stageForm
 			return m, nil
 		}
-		if !isRef {
+		if !isRef && spec.plugin == nil {
 			m.values["url"] = clean
 		}
 	}
@@ -992,8 +1041,13 @@ func (m *setupModel) onValidateDone(err error) (tea.Model, tea.Cmd) {
 // indicates the user opted to save despite a failed probe.
 func (m *setupModel) persistAndDone(warn bool) tea.Cmd {
 	spec := m.provs[m.pidx]
-	body := spec.body(m.values)
-	if err := config.SaveSection(spec.section, body, spec.owned); err != nil {
+	var err error
+	if spec.plugin != nil {
+		err = spec.plugin.Save(m.values)
+	} else {
+		err = config.SaveSection(spec.section, spec.body(m.values), spec.owned)
+	}
+	if err != nil {
 		m.saveFailed = err
 		m.stage = stageResult
 		m.awaitingSave = false
@@ -1006,12 +1060,17 @@ func (m *setupModel) persistAndDone(warn bool) tea.Cmd {
 	m.resultWarning = warn
 	m.resultDefaultSet = false
 	m.resultText = fmt.Sprintf("Saved [%s] section.", spec.section)
+	if spec.plugin != nil {
+		m.resultText = "Saved settings for " + spec.name + "."
+		clear(m.values)
+		clear(m.prefilled)
+	}
 	return nil
 }
 
 func (m *setupModel) canOpenProvider() bool {
 	return m.canLaunch && !m.resultDisabled && !m.awaitingSave && !m.resultWarning && m.resultNote == "" && m.resultErr == nil && m.saveFailed == nil &&
-		m.pidx >= 0 && m.provs[m.pidx].configured != nil && m.provs[m.pidx].configured(m.cfg)
+		m.pidx >= 0 && m.provs[m.pidx].canStart(m.cfg)
 }
 
 func (m *setupModel) resultKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -1053,7 +1112,7 @@ func (m *setupModel) resultKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if strings.ToLower(msg.String()) == "d" &&
 		!m.resultDisabled && !m.resultDefaultSet && m.resultErr == nil && m.saveFailed == nil && m.pidx >= 0 {
 		spec := m.provs[m.pidx]
-		if !strings.EqualFold(m.cfg.Provider, spec.key) {
+		if spec.isProvider() && !spec.isDefault(m.cfg.Provider) {
 			if err := config.SaveString("provider", spec.key); err != nil {
 				m.saveFailed = err
 			} else {
@@ -1094,5 +1153,5 @@ func looksLikeHTTPURL(s string) bool {
 	if err != nil {
 		return false
 	}
-	return u.Scheme == "http" || u.Scheme == "https"
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
 }

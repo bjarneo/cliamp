@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	ABI         = 1
-	MaxFile     = 64 << 20
-	MaxMessage  = 8 << 20
-	maxManifest = 64 << 10
-	section     = "cliamp"
+	ABI          = 1
+	MaxFile      = 64 << 20
+	MaxMessage   = 8 << 20
+	maxManifest  = 64 << 10
+	section      = "cliamp"
+	setupSection = "cliamp.setup"
 )
 
 // ID is also a file stem, a config key and one IPC topic segment.
@@ -44,6 +45,7 @@ type Manifest struct {
 	Fields      []Field           `json:"fields,omitempty"`
 	Extensions  []string          `json:"extensions,omitempty"`
 	Music       bool              `json:"-"`
+	Setup       Setup             `json:"-"`
 }
 
 type Provider struct {
@@ -66,6 +68,63 @@ type Field struct {
 	Key    string `json:"key"`
 	Label  string `json:"label"`
 	Secret bool   `json:"secret,omitempty"`
+}
+
+// Setup is a separate optional section so ABI 1 players can still read the
+// original manifest. Only the manifest can declare fields or permissions.
+type Setup struct {
+	Intro    string               `json:"intro,omitempty"`
+	Needs    []string             `json:"needs,omitempty"`
+	Next     string               `json:"next,omitempty"`
+	Shortcut string               `json:"shortcut,omitempty"`
+	Fields   map[string]FieldHint `json:"fields,omitempty"`
+}
+
+type FieldHint struct {
+	Min            *int     `json:"min,omitempty"`
+	Max            *int     `json:"max,omitempty"`
+	Help           string   `json:"help,omitempty"`
+	Required       bool     `json:"required,omitempty"`
+	RequiredUnless string   `json:"required_unless,omitempty"`
+	Default        string   `json:"default,omitempty"`
+	Choices        []string `json:"choices,omitempty"`
+}
+
+func (s Setup) validate(fields []Field) error {
+	if k := s.Shortcut; k != "" && (len(k) != 1 || k[0] < 'A' || k[0] > 'Z') {
+		return errors.New("setup shortcut must be one uppercase letter")
+	}
+	known := make(map[string]Field, len(fields))
+	for _, f := range fields {
+		known[f.Key] = f
+	}
+	text := append([]string{s.Intro, s.Next}, s.Needs...)
+	for key, h := range s.Fields {
+		f, ok := known[key]
+		if !ok {
+			return fmt.Errorf("setup refers to unknown field %q", key)
+		}
+		if k := h.RequiredUnless; k != "" && (known[k].Key == "" || k == key || h.Required) {
+			return fmt.Errorf("invalid required_unless for %q", key)
+		}
+		if f.Secret && (h.Default != "" || len(h.Choices) > 0) {
+			return fmt.Errorf("secret field %q cannot supply a default or choices", key)
+		}
+		if h.Min != nil && h.Max != nil && *h.Min > *h.Max {
+			return fmt.Errorf("invalid range for %q", key)
+		}
+		if len(h.Choices) > 0 && (slices.Contains(h.Choices, "") || h.Default != "" && !slices.Contains(h.Choices, h.Default)) {
+			return fmt.Errorf("invalid choices for %q", key)
+		}
+		text = append(text, h.Help, h.Default)
+		text = append(text, h.Choices...)
+	}
+	for _, v := range text {
+		if len(v) > 512 || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+			return errors.New("setup text must be a single line of at most 512 bytes")
+		}
+	}
+	return nil
 }
 
 const permissions = "control keymap ui layout image http websocket fs exec notify credentials library provider browser catalog telegram"
@@ -135,6 +194,9 @@ func (m *Manifest) validate() error {
 	if err := validateList("field", keys, ""); err != nil {
 		return err
 	}
+	if err := m.Setup.validate(m.Fields); err != nil {
+		return err
+	}
 	if p := m.Provider; p != nil {
 		if len(p.Views) > 8 {
 			return errors.New("too many provider views")
@@ -176,24 +238,42 @@ func (m *Manifest) validate() error {
 
 // Pack adds a manifest without executing the input module.
 func Pack(module, manifest []byte) ([]byte, error) {
-	if len(manifest) > maxManifest || len(module) > MaxFile {
+	return PackWithSetup(module, manifest, nil)
+}
+
+func PackWithSetup(module, manifest, setup []byte) ([]byte, error) {
+	if len(manifest) > maxManifest || len(setup) > maxManifest || len(module) > MaxFile {
 		return nil, errors.New("module or manifest too large")
 	}
-	content := append(binary.AppendUvarint(nil, uint64(len(section))), section...)
-	content = append(content, manifest...)
-	out := append(bytes.Clone(module), 0)
-	out = append(binary.AppendUvarint(out, uint64(len(content))), content...)
+	out := appendSection(bytes.Clone(module), section, manifest)
+	if setup != nil {
+		out = appendSection(out, setupSection, setup)
+	}
 	_, err := Inspect(out, "")
 	return out, err
+}
+
+func appendSection(out []byte, name string, data []byte) []byte {
+	content := append(binary.AppendUvarint(nil, uint64(len(name))), name...)
+	out = binary.AppendUvarint(append(out, 0), uint64(len(content)+len(data)))
+	return append(append(out, content...), data...)
 }
 
 // ProviderManifest reads the section of a previously validated and approved
 // file without compiling the module. Compile validates the ABI again on use.
 func ProviderManifest(data []byte) (Manifest, bool) {
+	m, ok := ApprovedManifest(data)
+	return m, ok && m.Provider != nil && !m.Visualizer
+}
+
+// ApprovedManifest extracts setup metadata from a file whose digest the
+// caller has already checked. Music modules have no cliamp section.
+func ApprovedManifest(data []byte) (Manifest, bool) {
 	if len(data) < 8 || string(data[:8]) != "\x00asm\x01\x00\x00\x00" {
 		return Manifest{}, false
 	}
 	var manifest Manifest
+	var found, haveSetup bool
 	for rest := data[8:]; len(rest) > 0; {
 		kind := rest[0]
 		size, n := binary.Uvarint(rest[1:])
@@ -209,18 +289,27 @@ func ProviderManifest(data []byte) (Manifest, bool) {
 		if start <= 0 || length > uint64(len(body)-start) {
 			return Manifest{}, false
 		}
-		if string(body[start:][:length]) != section {
-			continue
-		}
 		raw := body[start:][length:]
-		if manifest.ID != "" || len(raw) > maxManifest || decodeManifest(raw, &manifest) != nil {
-			return Manifest{}, false
+		switch string(body[start:][:length]) {
+		case section:
+			if found || len(raw) > maxManifest || decodeManifest(raw, &manifest) != nil {
+				return Manifest{}, false
+			}
+			found = true
+		case setupSection:
+			if haveSetup || len(raw) > maxManifest || decodeManifest(raw, &manifest.Setup) != nil {
+				return Manifest{}, false
+			}
+			haveSetup = true
 		}
 	}
-	return manifest, manifest.Provider != nil && !manifest.Visualizer && manifest.validate() == nil
+	if !found || manifest.validate() != nil {
+		return Manifest{}, false
+	}
+	return manifest, true
 }
 
-func decodeManifest(data []byte, m *Manifest) error {
+func decodeManifest(data []byte, m any) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(m); err != nil {
@@ -234,8 +323,18 @@ func decodeManifest(data []byte, m *Manifest) error {
 
 func readManifest(compiled wazero.CompiledModule, id string) (Manifest, error) {
 	var m Manifest
-	found := false
+	var found, haveSetup bool
 	for _, s := range compiled.CustomSections() {
+		if s.Name() == setupSection {
+			if haveSetup || len(s.Data()) > maxManifest {
+				return m, errors.New("duplicate or oversized cliamp.setup section")
+			}
+			haveSetup = true
+			if err := decodeManifest(s.Data(), &m.Setup); err != nil {
+				return m, fmt.Errorf("setup: %w", err)
+			}
+			continue
+		}
 		if s.Name() != section {
 			continue
 		}

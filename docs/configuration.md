@@ -8,7 +8,7 @@ cliamp setup
 
 The wizard writes provider keys into their section and prefills saved values on later runs while preserving `$ENV_VAR` references. It keeps your other keys and comments, and it leaves the rest of your config unchanged. The wizard drops the comment at the end of a key line that it rewrites.
 
-The wizard checks connections for Navidrome, Plex, Jellyfin and Emby. Spotify signs in inside the player. See [setup](cli.md#setup-wizard) and [Wasm providers](providers.md).
+The wizard checks connections for Navidrome, Plex, Jellyfin and Emby. Spotify signs in inside the player. Installed providers and other plugins appear in the same wizard. See [plugin setup](plugins.md#configure-an-installed-plugin).
 
 ## Config directory
 
@@ -614,4 +614,6 @@ HTTPS_PROXY=http://proxy.example:3128 http_proxy=http://proxy.example:3128 cliam
 
 See the [provider list and migration guide](providers.md). The plugin manager requests approval before it installs a module.
 
-Set `provider` to the ID of an installed Wasm provider. Use `[plugins.<id>]` for its settings. See [WebAssembly plugins](plugins.md).
+Run `cliamp setup plugins` to find installed providers and other plugins. A provider can supply more than one source in **Startup & Folders**.
+The wizard writes ordinary settings to `[plugins.<id>]`. It stores passwords and tokens separately. A blank saved secret keeps its value.
+For a provider with a local server, list its IP and port under `[plugins] allowed_private_addresses`. See [WebAssembly plugins](plugins.md).

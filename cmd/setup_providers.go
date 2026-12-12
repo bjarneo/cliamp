@@ -11,6 +11,7 @@ import (
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/navidrome"
 	"github.com/bjarneo/cliamp/external/plex"
+	"github.com/bjarneo/cliamp/pluginmgr"
 )
 
 type setupCategory int
@@ -19,6 +20,8 @@ const (
 	catEssentials setupCategory = iota
 	catSelfHosted
 	catStreaming
+	catProviderPlugins
+	catPlugins
 )
 
 func (c setupCategory) label() string {
@@ -29,18 +32,24 @@ func (c setupCategory) label() string {
 		return "Self-Hosted Servers"
 	case catStreaming:
 		return "Streaming Services"
+	case catProviderPlugins:
+		return "Provider Plugins"
+	case catPlugins:
+		return "Installed Plugins"
 	default:
 		return ""
 	}
 }
 
 type fieldSpec struct {
-	key      string
-	label    string
-	help     string // shown faintly under the field
-	required bool
-	secret   bool
-	defaultV string
+	choices     []string
+	savedSecret bool
+	key         string
+	label       string
+	help        string // shown faintly under the field
+	required    bool
+	secret      bool
+	defaultV    string
 	// onlyIf, when non-nil, hides the field unless the predicate returns true
 	// against the current values map.
 	onlyIf func(map[string]string) bool
@@ -65,6 +74,7 @@ type pickerOption struct {
 }
 
 type providerSpec struct {
+	plugin      *pluginmgr.SetupPlugin
 	key         string
 	aliases     []string // accepted by `cliamp setup <target>`
 	name        string

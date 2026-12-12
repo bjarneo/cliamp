@@ -188,7 +188,7 @@ Press `Ctrl+K` to see the shortcuts for the current setup screen. Outside text f
 The setup menu and appearance filters support paste and the same [text input keys](keybindings.md#text-input) as the player.
 Use `PageUp` and `PageDown` to move through lists. `Ctrl+U` and `Ctrl+D` also work outside text fields in these lists.
 
-The wizard configures Navidrome, Plex, Jellyfin, Emby and Spotify. It validates the server connection for Navidrome, Plex, Jellyfin and Emby. Spotify signs in from the player. See [Plex sign-out](plex.md#sign-out). For external providers, use [plugin setup](providers.md).
+The wizard configures Navidrome, Plex, Jellyfin, Emby, Spotify and [installed plugins](plugins.md#configure-an-installed-plugin). It validates the server connection for Navidrome, Plex, Jellyfin and Emby. Spotify signs in from the player. See [Plex sign-out](plex.md#sign-out).
 
 ```sh
 cliamp setup              # open the onboarding hub
@@ -196,6 +196,9 @@ cliamp setup navidrome    # jump directly to a provider
 cliamp setup appearance   # jump directly to theme and visualizer
 cliamp setup startup      # jump directly to startup provider and folders
 cliamp setup tools        # jump directly to ffmpeg and yt-dlp readiness
+cliamp setup plugins      # jump to the installed plugins
+cliamp setup lyrion       # configure an installed provider
+cliamp setup plugins.demo # open an installed plugin by its exact ID
 ```
 
 Use the arrow keys to move through lists. Press `/` to filter the menu by setting or provider name.
@@ -270,7 +273,7 @@ cliamp spotify soloist status                 # inspect Soloist binary, pairing,
 
 Use `spotify reset` for stale authentication errors, such as `401 Unauthorized` or a repeated sign-in prompt. Then restart cliamp and select Spotify to sign in again. It does not fix `rate-limited on /v1/me` warnings: those are `429` responses to an accepted token, so the app is out of quota rather than unauthorized. Use `cliamp spotify soloist` to install, update, pair, or inspect the official [Spotify Soloist](spotify.md#spotify-soloist-backend) backend. Pass `--yes` to `install`, `update`, or `pair` to download the official binary without prompting. See [spotify.md](spotify.md) for the setup guide.
 
-Use `cliamp plugins setup <id>` to configure a Wasm provider. See [standalone providers](providers.md).
+Use `cliamp setup <id>` to configure a Wasm provider. See [standalone providers](providers.md).
 
 ## cliamp:// Links
 

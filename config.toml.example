@@ -68,7 +68,7 @@ eq_preset = "Flat"
 eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 # Default provider on startup: "cliamp", "radio", "podcast", "navidrome", "plex", "jellyfin", "emby", "spotify", or an installed Wasm provider ID.
-# To configure an installed provider plugin, run `cliamp plugins setup <id>`.
+# To configure an installed provider plugin, run `cliamp setup <id>`.
 # Plugin settings use [plugins.<id>]. Old provider sections do not supply plugin credentials.
 # provider = "cliamp"
 

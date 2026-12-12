@@ -299,6 +299,9 @@ func (m *setupModel) breadcrumb() string {
 		}
 	case stageDisableConfirm:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
+			if m.provs[m.pidx].toggleAction(m.cfg) == "enable" {
+				return m.provs[m.pidx].name + " › Enable"
+			}
 			return m.provs[m.pidx].name + " › Disable"
 		}
 	case stageValidating:
@@ -531,7 +534,7 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 
 	spec := m.provs[entry.provIdx]
 	isConf := spec.configured != nil && spec.configured(m.cfg)
-	isDefault := strings.EqualFold(m.cfg.Provider, spec.key)
+	isDefault := spec.isDefault(m.cfg.Provider)
 
 	dot := s.dim.Render("○ ")
 	if isConf {
@@ -546,6 +549,16 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 	}
 
 	var rightParts []string
+	if spec.plugin != nil && !isConf {
+		switch spec.status(m.cfg) {
+		case "Unavailable":
+			rightParts = append(rightParts, s.warn.Render("Check"))
+		case "Disabled":
+			rightParts = append(rightParts, s.dim.Render("Off"))
+		default:
+			rightParts = append(rightParts, s.warn.Render("Set up"))
+		}
+	}
 	if isDefault {
 		rightParts = append(rightParts, s.accentBold.Render("★"))
 	}
@@ -709,13 +722,13 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) string {
 	s := m.styles
 	isConf := spec.configured != nil && spec.configured(m.cfg)
-	isDefault := strings.EqualFold(m.cfg.Provider, spec.key)
+	isDefault := spec.isDefault(m.cfg.Provider)
 
 	var badges []string
 	if isConf {
-		badges = append(badges, s.badgeOK.Render("● Configured"))
+		badges = append(badges, s.badgeOK.Render("● "+spec.status(m.cfg)))
 	} else {
-		badges = append(badges, s.badgeDim.Render("○ Not set"))
+		badges = append(badges, s.badgeDim.Render("○ "+spec.status(m.cfg)))
 	}
 	if isDefault {
 		badges = append(badges, s.badgeAccent.Render("★ Startup"))
@@ -730,10 +743,14 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 	lines = append(lines, wrapPlain(s.text, spec.summaryLine, width)...)
 
 	// Current saved config summary when configured.
-	if isConf && spec.statusDetails != nil {
+	if (isConf || spec.plugin != nil) && spec.statusDetails != nil {
 		raw := m.rawCache[spec.section]
 		if details := spec.statusDetails(m.cfg, raw); len(details) > 0 {
-			lines = append(lines, "", s.dim.Render("CURRENT CONFIGURATION"))
+			label := "CURRENT CONFIGURATION"
+			if spec.plugin != nil {
+				label = "PLUGIN DETAILS"
+			}
+			lines = append(lines, "", s.dim.Render(label))
 			for _, d := range details {
 				lines = append(lines, "  "+s.text.Render(ansi.Truncate(d, max(8, width-2), "…")))
 			}
@@ -770,16 +787,22 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 
 	// Pin action hint to bottom line of the detail card.
 	var actions []string
-	if isConf {
-		actions = append(actions, s.accentBold.Render("Enter")+s.dim.Render(" edit"))
-		if !isDefault {
-			actions = append(actions, s.accentBold.Render("d")+s.dim.Render(" set startup"))
-		}
-		if spec.canDisable {
-			actions = append(actions, s.accentBold.Render("x")+s.dim.Render(" disable"))
-		}
-	} else {
-		actions = append(actions, s.accentBold.Render("Enter")+s.dim.Render(" configure"))
+	toggle := spec.toggleAction(m.cfg)
+	verb := "configure"
+	switch {
+	case toggle == "enable":
+		verb = "enable"
+	case spec.plugin != nil && (len(spec.fields) == 0 || !spec.plugin.Enabled(m.cfg)):
+		verb = "details"
+	case isConf:
+		verb = "edit"
+	}
+	actions = append(actions, s.accentBold.Render("Enter")+s.dim.Render(" "+verb))
+	if spec.canStart(m.cfg) && !isDefault {
+		actions = append(actions, s.accentBold.Render("d")+s.dim.Render(" set startup"))
+	}
+	if toggle == "disable" {
+		actions = append(actions, s.accentBold.Render("x")+s.dim.Render(" disable"))
 	}
 
 	if len(lines) > height-2 {
@@ -813,9 +836,9 @@ func (m *setupModel) renderCompactDetailStrip(width int) string {
 		}
 	} else {
 		spec := m.provs[entry.provIdx]
-		status := s.dim.Render("not configured")
+		status := s.dim.Render(strings.ToLower(spec.status(m.cfg)))
 		if spec.configured != nil && spec.configured(m.cfg) {
-			status = s.ok.Render("configured")
+			status = s.ok.Render(strings.ToLower(spec.status(m.cfg)))
 		}
 		line1 = s.accentBold.Render(spec.name) + s.dim.Render(" · ") + status
 		line2 = s.dim.Render(spec.summaryLine)
@@ -1332,6 +1355,9 @@ func (m *setupModel) renderFormField(f fieldSpec, focused bool, innerW int) []st
 	if f.required {
 		label += s.accentBold.Render(" *")
 	}
+	if f.savedSecret && val == "" {
+		label += "  " + s.dim.Render("Saved · type to replace")
+	}
 	if f.secret && val != "" {
 		switch {
 		case focused && m.revealSecrets:
@@ -1345,13 +1371,29 @@ func (m *setupModel) renderFormField(f fieldSpec, focused bool, innerW int) []st
 
 	masked := f.secret && !(focused && m.revealSecrets)
 	var valueLine string
-	if focused {
+	if len(f.choices) > 0 {
+		choice := firstSet(val, f.defaultV)
+		if choice == "" {
+			choice = "Select"
+		}
+		if focused {
+			valueLine = s.accentBold.Render("← " + choice + " →")
+		} else {
+			valueLine = s.text.Render(choice)
+		}
+	} else if focused {
 		valueLine = m.editor.renderInput(f.key, val, masked, true, innerW-4, s)
+		if f.savedSecret && val == "" {
+			valueLine += s.dim.Render(" Leave blank to keep")
+		}
 		if val == "" && f.defaultV != "" {
 			valueLine += s.dim.Render(" Default: " + f.defaultV)
 		}
 	} else if val == "" {
 		placeholder := "(empty)"
+		if f.savedSecret {
+			placeholder = "••••••••"
+		}
 		if f.defaultV != "" {
 			placeholder = fmt.Sprintf("(default: %s)", f.defaultV)
 		}
@@ -1404,6 +1446,14 @@ func (m *setupModel) viewConfirm() string {
 func (m *setupModel) viewDisableConfirm() string {
 	s := m.styles
 	spec := m.provs[m.pidx]
+	if spec.plugin != nil {
+		action := spec.toggleAction(m.cfg)
+		verb := "Disable"
+		if action == "enable" {
+			verb = "Enable"
+		}
+		return m.card(s.accentBold.Render(verb+" "+spec.name+"?") + "\n\n" + s.text.Render("Your saved settings and credentials stay available.") + "\n\n" + s.keyPill.Render(" y ") + s.dim.Render(" "+action+"   ") + s.keyPill.Render(" n ") + s.dim.Render(" cancel"))
+	}
 	var b strings.Builder
 	b.WriteString(s.accentBold.Render("Disable " + spec.name))
 	b.WriteString("\n\n")
@@ -1504,7 +1554,7 @@ func (m *setupModel) viewResult() string {
 	}
 
 	lines = append(lines, "")
-	if !m.resultDisabled && !m.resultDefaultSet && !strings.EqualFold(m.cfg.Provider, spec.key) {
+	if !m.resultDisabled && !m.resultDefaultSet && spec.isProvider() && !spec.isDefault(m.cfg.Provider) {
 		lines = append(lines, wrapPlain(s.dim, "Press d to make this your startup provider, Enter to continue, or q to quit.", innerW)...)
 	} else {
 		lines = append(lines, wrapPlain(s.dim, "Press Enter or Esc to configure another item, or q to quit.", innerW)...)
@@ -1543,13 +1593,11 @@ func (m *setupModel) setupHints(width int) []string {
 			items = append(items, pill("↑/↓", "move"))
 			if entry, ok := m.selectedMenuEntry(); ok && entry.kind == menuProvider {
 				spec := m.provs[entry.provIdx]
-				if spec.configured != nil && spec.configured(m.cfg) {
-					if !strings.EqualFold(m.cfg.Provider, spec.key) {
-						items = append(items, pill("d", "startup"))
-					}
-					if spec.canDisable {
-						items = append(items, pill("x", "disable"))
-					}
+				if spec.canStart(m.cfg) && !spec.isDefault(m.cfg.Provider) {
+					items = append(items, pill("d", "startup"))
+				}
+				if action := spec.toggleAction(m.cfg); action != "" {
+					items = append(items, pill("x", action))
 				}
 			}
 			items = append(items, pill("q", "quit"))
@@ -1583,6 +1631,9 @@ func (m *setupModel) setupHints(width int) []string {
 			enter = "save"
 		}
 		items = []string{pill("Ctrl+S", "save"), pill("↑/↓", "field"), pill("Enter", enter)}
+		if len(m.visible) > 0 && len(m.provs[m.pidx].fields[m.visible[m.fcursor]].choices) > 0 {
+			items = append([]string{pill("←/→", "choose")}, items...)
+		}
 		if len(m.visible) > 0 && m.provs[m.pidx].fields[m.visible[m.fcursor]].secret {
 			action := "reveal"
 			if m.revealSecrets {
@@ -1594,7 +1645,7 @@ func (m *setupModel) setupHints(width int) []string {
 	case stageConfirm:
 		items = []string{pill("y", "save"), pill("n", "discard"), pill("Esc", "keep editing")}
 	case stageDisableConfirm:
-		items = []string{pill("y", "disable"), pill("n", "cancel")}
+		items = []string{pill("y", m.provs[m.pidx].toggleAction(m.cfg)), pill("n", "cancel")}
 	case stageValidating:
 		items = []string{pill("Esc", "cancel"), pill("Ctrl+C", "quit")}
 		if m.plex.busy {
@@ -1613,7 +1664,7 @@ func (m *setupModel) setupHints(width int) []string {
 			if m.canOpenProvider() {
 				items = append(items, pill("p", "open "+m.provs[m.pidx].name))
 			}
-			if !m.resultDisabled && !m.resultDefaultSet && m.pidx >= 0 && !strings.EqualFold(m.cfg.Provider, m.provs[m.pidx].key) && m.resultErr == nil && m.saveFailed == nil {
+			if !m.resultDisabled && !m.resultDefaultSet && m.pidx >= 0 && m.provs[m.pidx].isProvider() && !m.provs[m.pidx].isDefault(m.cfg.Provider) && m.resultErr == nil && m.saveFailed == nil {
 				items = append(items, pill("d", "set startup"))
 			}
 			items = append(items, pill("Enter", "menu"), pill("q", "quit"))

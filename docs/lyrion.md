@@ -4,7 +4,7 @@ Install the [Lyrion Wasm provider](https://github.com/cliamp/provider-lyrion) wi
 
 ```sh
 cliamp plugins install cliamp/provider-lyrion
-cliamp plugins setup lyrion
+cliamp setup lyrion
 cliamp --provider lyrion
 ```
 
@@ -17,5 +17,7 @@ For a local server, add its literal IP and port to `[plugins] allowed_private_ad
 allowed_private_addresses = ["127.0.0.1:9000"]
 ```
 
-Use `[plugins.lyrion]` for ordinary settings. Enter secrets with `cliamp plugins setup lyrion`.
+You can also select this provider under **Provider Plugins** in `cliamp setup`. Press `Ctrl+S` to save. Press `p` to open the provider.
+
+Use `[plugins.lyrion]` for ordinary settings. Enter secrets with `cliamp setup lyrion`.
 Restart the player after setup. See the [repository](https://github.com/cliamp/provider-lyrion#configuration) for the settings and [provider migration](providers.md#migration) for older installs.
