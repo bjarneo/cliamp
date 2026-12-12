@@ -332,14 +332,15 @@ func searchArgs(positional []string) ([]string, error) {
 	if len(positional) == 0 || (positional[0] != "search" && positional[0] != "search-sc") {
 		return positional, nil
 	}
-	if len(positional) == 1 {
-		return nil, fmt.Errorf("search requires a query string (e.g. cliamp search \"never gonna give you up\")")
+	query := strings.TrimSpace(strings.Join(positional[1:], " "))
+	if query == "" {
+		return nil, fmt.Errorf("%[1]s requires a query string. Try cliamp %[1]s \"night drive\"", positional[0])
 	}
 	prefix := "ytsearch1:"
 	if positional[0] == "search-sc" {
 		prefix = "scsearch1:"
 	}
-	return []string{prefix + strings.Join(positional[1:], " ")}, nil
+	return []string{prefix + query}, nil
 }
 
 // newPlayer opens the audio output that cfg selects. closePlayer releases

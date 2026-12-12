@@ -49,7 +49,8 @@ func TestFrameLayoutTiers(t *testing.T) {
 	}{
 		{name: "too small", width: 39, height: 9, wantTier: layoutTooSmall},
 		{name: "minimal", width: 40, height: 10, wantTier: layoutMinimal},
-		{name: "compact", width: 56, height: 16, wantTier: layoutCompact, wantVisRows: compactVisRows},
+		{name: "short compact", width: 56, height: 16, wantTier: layoutCompact, wantVisRows: 3},
+		{name: "compact", width: 56, height: 20, wantTier: layoutCompact, wantVisRows: compactVisRows},
 		{name: "full", width: 80, height: 24, wantTier: layoutFull, wantVisRows: ui.DefaultVisRows},
 	}
 
@@ -108,6 +109,9 @@ func TestResponsiveViewsFitTerminal(t *testing.T) {
 				m.recomputeLayout()
 				m.status.text = "a status message\nthat must not create another row"
 				out := m.View().Content
+				if !m.layout.tooSmall() && !strings.Contains(out, "a status message") {
+					t.Fatalf("status row missing:\n%s", out)
+				}
 				if got := lipgloss.Height(out); got > size.height {
 					t.Fatalf("view height = %d, want <= %d\n%s", got, size.height, out)
 				}
@@ -298,8 +302,8 @@ func TestResizeHidesMinimalVisualizerAndRestoresCanvas(t *testing.T) {
 	if !m.visualizerVisible() {
 		t.Fatal("visualizerVisible() = false after compact resize, want true")
 	}
-	if m.vis.Rows != compactVisRows {
-		t.Fatalf("restored visualizer rows = %d, want %d", m.vis.Rows, compactVisRows)
+	if m.vis.Rows != 3 {
+		t.Fatalf("restored visualizer rows = %d, want 3", m.vis.Rows)
 	}
 	m.tickVisualizer(t0.Add(2 * time.Second))
 	if got := m.vis.Frame(); got != before+1 {
@@ -677,7 +681,7 @@ func TestConfiguredVisualizerRows(t *testing.T) {
 		{name: "taller than the default", width: 120, height: 50, visRows: 20, want: 20},
 		{name: "shorter than the default", width: 120, height: 50, visRows: 2, want: 2},
 		{name: "capped by a short terminal", width: 120, height: 24, visRows: 40, want: 9},
-		{name: "compact tier is unaffected", width: 60, height: 16, visRows: 20, want: compactVisRows},
+		{name: "compact tier reserves space for tracks", width: 60, height: 16, visRows: 20, want: 3},
 	}
 
 	for _, tt := range tests {

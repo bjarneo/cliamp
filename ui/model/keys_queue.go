@@ -2,6 +2,24 @@ package model
 
 import tea "charm.land/bubbletea/v2"
 
+// toggleQueuedTrack serves both the playlist and its filtered results.
+func (m *Model) toggleQueuedTrack(index int) tea.Cmd {
+	if index < 0 || index >= m.playlist.Len() {
+		m.status.Warning("Select a track first.", statusTTLShort)
+		return nil
+	}
+	before := m.playlist.QueueSnapshot()
+	if m.playlist.Dequeue(index) {
+		m.status.Show("Dequeued. Ctrl+Z to undo.", statusTTLShort)
+	} else {
+		m.playlist.Queue(index)
+		m.status.Showf(statusTTLShort, "Queued at %d. Ctrl+Z to undo.", m.playlist.QueueLen())
+	}
+	m.recordPlaylistUndo(playlistUndo{snapshot: before})
+	m.normalizeQueueOverlay()
+	return m.rearmStalePreload()
+}
+
 // normalizeQueueOverlay keeps the selected queue row and scroll window valid
 // after queue mutations, including mutations made while the overlay is hidden.
 func (m *Model) normalizeQueueOverlay() {
@@ -11,6 +29,9 @@ func (m *Model) normalizeQueueOverlay() {
 		return
 	}
 	count := m.playlist.QueueLen()
+	if count < 2 {
+		m.queue.confirmClear = false
+	}
 	if count == 0 {
 		m.queue.cursor = 0
 		m.queue.scroll = 0
@@ -31,50 +52,34 @@ func (m *Model) normalizeQueueOverlay() {
 // handleQueueKey processes key presses while the queue manager overlay is open.
 func (m *Model) handleQueueKey(msg tea.KeyPressMsg) tea.Cmd {
 	qLen := m.playlist.QueueLen()
+	if m.queue.confirmClear && msg.String() != "c" {
+		m.queue.confirmClear = false
+		switch msg.String() {
+		case "A", "q":
+			m.queue.visible = false
+		}
+		return nil
+	}
 
+	if stepListCursor(msg.String(), &m.queue.cursor, qLen, m.effectivePlaylistVisible()) {
+		m.normalizeQueueOverlay()
+		return nil
+	}
 	switch msg.String() {
-	case "?":
-		m.openKeymap()
 	case "ctrl+x":
 		m.toggleExpandedView()
 		m.normalizeQueueOverlay()
-	case "up", "k":
-		if m.queue.cursor > 0 {
-			m.queue.cursor--
-		} else if qLen > 0 {
-			m.queue.cursor = qLen - 1
+	case "shift+up", "shift+down":
+		to := m.queue.cursor + 1
+		if msg.String() == "shift+up" {
+			to = m.queue.cursor - 1
 		}
-		m.normalizeQueueOverlay()
-
-	case "down", "j":
-		if m.queue.cursor < qLen-1 {
-			m.queue.cursor++
-		} else if qLen > 0 {
-			m.queue.cursor = 0
-		}
-		m.normalizeQueueOverlay()
-	case "shift+up":
-		moved := false
-		if m.queue.cursor > 0 {
-			if m.playlist.MoveQueue(m.queue.cursor, m.queue.cursor-1) {
-				m.queue.cursor--
-				moved = true
-			}
-		}
-		m.normalizeQueueOverlay()
-		if moved {
-			return m.rearmStalePreload()
-		}
-	case "shift+down":
-		moved := false
-		if m.queue.cursor < qLen-1 {
-			if m.playlist.MoveQueue(m.queue.cursor, m.queue.cursor+1) {
-				m.queue.cursor++
-				moved = true
-			}
-		}
-		m.normalizeQueueOverlay()
-		if moved {
+		before := m.playlist.QueueSnapshot()
+		if m.playlist.MoveQueue(m.queue.cursor, to) {
+			m.recordPlaylistUndo(playlistUndo{snapshot: before})
+			m.queue.cursor = to
+			m.normalizeQueueOverlay()
+			m.status.Show("Queue reordered. Ctrl+Z to undo.", statusTTLShort)
 			return m.rearmStalePreload()
 		}
 	case "d":
@@ -82,11 +87,11 @@ func (m *Model) handleQueueKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "x":
 		removed := false
 		if qLen > 0 {
-			snapshot := m.playlist.Snapshot()
+			snapshot := m.playlist.QueueSnapshot()
 			m.playlist.RemoveQueueAt(m.queue.cursor)
 			m.recordPlaylistUndo(playlistUndo{snapshot: snapshot})
 			removed = true
-			m.status.Show("Removed queued track (Ctrl+Z to undo)", statusTTLDefault)
+			m.status.Show("Dequeued. Ctrl+Z to undo.", statusTTLDefault)
 		} else {
 			m.status.Warning("The queue is empty.", statusTTLDefault)
 		}
@@ -101,16 +106,16 @@ func (m *Model) handleQueueKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if qLen == 1 || m.queue.confirmClear {
-			snapshot := m.playlist.Snapshot()
+			snapshot := m.playlist.QueueSnapshot()
 			m.playlist.ClearQueue()
 			m.recordPlaylistUndo(playlistUndo{snapshot: snapshot})
 			m.queue.confirmClear = false
 			m.normalizeQueueOverlay()
-			m.status.Show("Cleared queue (Ctrl+Z to undo)", statusTTLDefault)
+			m.status.Show("Queue cleared. Ctrl+Z to undo.", statusTTLDefault)
 			return m.rearmStalePreload()
 		}
 		m.queue.confirmClear = true
-		m.status.Showf(statusTTLDefault, "Clear %d queued tracks? Press c again to confirm, Esc to cancel.", qLen)
+		m.status.Clear()
 	case "esc", "A", "q":
 		m.queue.confirmClear = false
 		m.queue.visible = false

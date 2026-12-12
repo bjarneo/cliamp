@@ -15,6 +15,12 @@ func (m *Model) handleThemeKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.themePicker.filtering {
 		return m.handleThemeFilterKey(msg)
 	}
+	if msg.String() == "esc" && m.themePicker.filter != "" {
+		m.themePicker.cancelFilter()
+		m.themePickerApply()
+		m.themePickerMaybeAdjustScroll(m.effectivePlaylistVisible())
+		return nil
+	}
 
 	visible := m.effectivePlaylistVisible()
 	if stepListCursor(msg.String(), &m.themePicker.cursor, m.themePickerViewCount(), visible) {
@@ -54,6 +60,12 @@ func (m *Model) handleVisPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.visPicker.filtering {
 		return m.handleVisPickerFilterKey(msg)
 	}
+	if msg.String() == "esc" && m.visPicker.filter != "" {
+		m.visPicker.cancelFilter()
+		m.visPickerApply()
+		m.visPickerMaybeAdjustScroll(m.effectivePlaylistVisible())
+		return nil
+	}
 
 	// The apply can cross VisNone and resize the rows, so fit the scroll after it.
 	if stepListCursor(msg.String(), &m.visPicker.cursor, m.visPickerViewCount(), m.effectivePlaylistVisible()) {
@@ -86,23 +98,14 @@ func (m *Model) deviceMaybeAdjustScroll(visible int) {
 
 // handleDeviceKey processes key presses while the audio device picker is open.
 func (m *Model) handleDeviceKey(msg tea.KeyPressMsg) tea.Cmd {
+	visible := m.effectivePlaylistVisible()
+	if stepListCursor(msg.String(), &m.devicePicker.cursor, len(m.devicePicker.devices), visible) {
+		m.deviceMaybeAdjustScroll(visible)
+		return nil
+	}
 	switch msg.String() {
 	case "ctrl+x":
 		m.toggleExpandedView()
-		m.deviceMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "up", "k":
-		if m.devicePicker.cursor > 0 {
-			m.devicePicker.cursor--
-		} else if len(m.devicePicker.devices) > 0 {
-			m.devicePicker.cursor = len(m.devicePicker.devices) - 1
-		}
-		m.deviceMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "down", "j":
-		if m.devicePicker.cursor < len(m.devicePicker.devices)-1 {
-			m.devicePicker.cursor++
-		} else if len(m.devicePicker.devices) > 0 {
-			m.devicePicker.cursor = 0
-		}
 		m.deviceMaybeAdjustScroll(m.effectivePlaylistVisible())
 	case "enter":
 		if len(m.devicePicker.devices) > 0 && m.devicePicker.cursor < len(m.devicePicker.devices) {

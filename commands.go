@@ -42,14 +42,15 @@ import (
 
 func buildApp() *cli.Command {
 	rootFlags := []cli.Flag{
-		&cli.Float64Flag{Name: "vol", Usage: "startup volume in dB [volume_min, +6]"},
-		&cli.BoolWithInverseFlag{Name: "shuffle", Usage: "shuffle playback"},
+		&cli.BoolWithInverseFlag{Name: "auto-play", Usage: "start playback immediately", HideDefault: true},
+		&cli.StringFlag{Name: "playlist", Usage: "load a local playlist. Add --auto-play to play it"},
+		&cli.Float64Flag{Name: "vol", Usage: "startup volume in dB [volume_min, +6]", HideDefault: true},
+		&cli.BoolWithInverseFlag{Name: "shuffle", Usage: "shuffle playback", HideDefault: true},
 		&cli.StringFlag{Name: "repeat", Usage: "repeat mode: off, all, one"},
-		&cli.BoolWithInverseFlag{Name: "mono", Usage: "mono output"},
-		&cli.BoolWithInverseFlag{Name: "auto-play", Usage: "start playback immediately"},
-		&cli.BoolWithInverseFlag{Name: "simplified", Usage: "simplified playback view (no visualizer or playlist)"},
-		&cli.BoolWithInverseFlag{Name: "help-bar", Usage: "show the key-binding hint bar (? still opens the full keymap)", Value: true},
-		&cli.BoolWithInverseFlag{Name: "expanded", Usage: "start with the playlist expanded (the Ctrl+X state)"},
+		&cli.BoolWithInverseFlag{Name: "mono", Usage: "use mono output", HideDefault: true},
+		&cli.BoolWithInverseFlag{Name: "simplified", Usage: "show only the track, time and progress", HideDefault: true},
+		&cli.BoolWithInverseFlag{Name: "help-bar", Usage: "show key hints. Press ? for the full keymap", Value: true, HideDefault: true},
+		&cli.BoolWithInverseFlag{Name: "expanded", Usage: "expand the playlist at startup", HideDefault: true},
 		&cli.StringFlag{Name: "provider", Usage: providerFlagUsage()},
 		&cli.StringFlag{Name: "start-theme", Usage: "UI theme name"},
 		&cli.StringFlag{Name: "visualizer", Usage: "visualizer mode"},
@@ -62,16 +63,25 @@ func buildApp() *cli.Command {
 		&cli.IntFlag{Name: "resample-quality", Usage: "resample quality factor (1-4)", HideDefault: true},
 		&cli.IntFlag{Name: "bit-depth", Usage: "PCM bit depth: 16 or 32", HideDefault: true},
 		&cli.StringFlag{Name: "audio-device", Usage: "audio output device (use 'list' to show)"},
-		&cli.StringFlag{Name: "playlist", Usage: "load a local TOML playlist by name and start playing"},
 		&cli.StringFlag{Name: "log-level", Usage: "log level: debug, info, warn, error"},
-		&cli.BoolWithInverseFlag{Name: "expand-playlist", Usage: "expand YouTube and YouTube Music list= URLs to the full playlist", Value: true},
-		&cli.BoolWithInverseFlag{Name: "low-power", Usage: "low-power mode: reduce CPU by lowering UI cadence and disabling visualization"},
-		&cli.BoolFlag{Name: "daemon", Aliases: []string{"d"}, Usage: "run headless (no TUI), serving IPC for scripts/Waybar"},
+		&cli.BoolWithInverseFlag{Name: "expand-playlist", Usage: "load the full playlist for YouTube list= URLs", Value: true, HideDefault: true},
+		&cli.BoolWithInverseFlag{Name: "low-power", Usage: "reduce redraws and disable the visualizer", HideDefault: true},
+		&cli.BoolFlag{Name: "daemon", Aliases: []string{"d"}, Usage: "start the player without the terminal UI", HideDefault: true},
 	}
 
-	return &cli.Command{
-		Name:                  "cliamp",
-		Usage:                 "retro terminal music player",
+	app := &cli.Command{
+		Name:  "cliamp",
+		Usage: "retro terminal music player",
+		UsageText: "cliamp [options] [file | folder | URL ...]\n" +
+			"cliamp <command> [options] [arguments]",
+		Description: "Run cliamp to browse music. Press o for files, ? for help or q to quit.\n" +
+			"Use cliamp setup to choose a source, theme or music folder.\n\n" +
+			"cliamp --auto-play ~/Music         Play a folder\n" +
+			"cliamp --shuffle mix.m3u           Shuffle a playlist\n" +
+			"cliamp search \"night drive\"        Search YouTube with yt-dlp\n" +
+			"cliamp search-sc \"night drive\"     Search SoundCloud with yt-dlp\n" +
+			"cliamp status                      Check playback from another terminal\n\n" +
+			"For command help, run cliamp <command> --help.",
 		Version:               buildVersion(),
 		EnableShellCompletion: true,
 		Flags:                 rootFlags,
@@ -122,6 +132,52 @@ func buildApp() *cli.Command {
 			openCommand(),
 			protocolCommand(),
 		},
+	}
+	for _, c := range app.Commands {
+		switch c.Name {
+		case "playlist", "history", "setup", "plugins", "upgrade":
+			c.Category = "Library and setup"
+		case "spotify", "qobuz", "tidal", "ibroadcast", "bandcamp", "ytmusic":
+			c.Category = "Providers"
+		case "open", "protocol", "remote", "visstream":
+			c.Category = "Integration"
+		default:
+			c.Category = "Player controls"
+		}
+	}
+	configureHelp(app)
+	return app
+}
+
+// Keep command help focused on the options that the command uses. The root
+// help lists all startup options, most of which do not apply to IPC calls.
+const commandHelp = `{{template "helpNameTemplate" .}}
+
+USAGE:
+   {{template "usageTemplate" .}}{{if .Description}}
+
+{{template "descriptionTemplate" .}}{{end}}{{if .VisibleCommands}}
+
+COMMANDS:{{template "visibleCommandTemplate" .}}{{end}}{{if .VisibleFlags}}
+
+OPTIONS:{{template "visibleFlagTemplate" .}}{{end}}
+`
+
+func configureHelp(c *cli.Command) {
+	c.OnUsageError = func(_ context.Context, cmd *cli.Command, err error, _ bool) error {
+		if name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -"); ok && len(name) > 1 {
+			err = fmt.Errorf("unknown option --%s", name)
+			// The library returns a nearest flag even for unrelated input.
+			guess := cli.SuggestFlag(cmd.VisibleFlags(), name, false)
+			if strings.HasPrefix(guess, "--"+name[:2]) && len(guess) <= len(name)+4 && len(guess) >= len(name) {
+				err = fmt.Errorf("%w. Did you mean %s?", err, guess)
+			}
+		}
+		return fmt.Errorf("%s: %w\nRun %s --help for usage.", cmd.FullName(), err, cmd.FullName())
+	}
+	for _, sub := range c.Commands {
+		sub.CustomHelpTemplate = commandHelp
+		configureHelp(sub)
 	}
 }
 
@@ -423,7 +479,7 @@ func radioCommand() *cli.Command {
 func setupCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "setup",
-		Usage:     "interactive onboarding wizard for appearance, tools, and providers",
+		Usage:     "configure appearance, folders, tools and providers",
 		ArgsUsage: "[target]",
 		Description: "Configure appearance (live theme and visualizer preview), startup provider\n" +
 			"and folders, ffmpeg and yt-dlp readiness, and remote providers: Navidrome,\n" +
@@ -1105,10 +1161,10 @@ func queueCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "queue",
 		Usage:     "queue a track for playback",
-		ArgsUsage: "</path/to/file.mp3>",
+		ArgsUsage: "<file | URL>",
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp queue /path/to/file.mp3")
+				return fmt.Errorf("usage: cliamp queue <file | URL>")
 			}
 			path, err := queuePath(c.Args().First())
 			if err != nil {

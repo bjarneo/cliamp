@@ -59,20 +59,19 @@ func (m *Model) handleNavBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 
+		if key == "esc" && m.navBrowser.search != "" {
+			m.navClearSearch()
+			return nil
+		}
 		if key == "/" {
-			// Toggle: if already filtered, clear; otherwise open.
-			if m.navBrowser.search != "" {
-				m.navClearSearch()
-			} else {
-				m.navBrowser.searching = true
-				if m.navBrowser.mode == navBrowseModeByAlbum &&
-					m.navBrowser.screen == navBrowseScreenList && !m.navBrowser.albumDone {
-					if ab, ok := m.navBrowser.prov.(provider.AlbumBrowser); ok {
-						m.navBrowser.albumLoading = true
-						gen := m.nextNavRequest()
-						ctx, cancel := m.newNavContext()
-						return fetchNavRemainingAlbumsCmd(ctx, cancel, ab, m.navBrowser.sortType, len(m.navBrowser.albums), gen)
-					}
+			m.navBrowser.searching = true
+			if m.navBrowser.mode == navBrowseModeByAlbum &&
+				m.navBrowser.screen == navBrowseScreenList && !m.navBrowser.albumDone {
+				if ab, ok := m.navBrowser.prov.(provider.AlbumBrowser); ok {
+					m.navBrowser.albumLoading = true
+					gen := m.nextNavRequest()
+					ctx, cancel := m.newNavContext()
+					return fetchNavRemainingAlbumsCmd(ctx, cancel, ab, m.navBrowser.sortType, len(m.navBrowser.albums), gen)
 				}
 			}
 			return nil
@@ -127,27 +126,18 @@ func (m Model) navMenuItems() []navMenuItem {
 func (m *Model) handleNavMenuKey(msg tea.KeyPressMsg) tea.Cmd {
 	menuItems := m.navMenuItems()
 	menuLen := len(menuItems)
+	if m.stepNavCursor(msg.String(), menuLen) {
+		return nil
+	}
 	switch msg.String() {
 	case "ctrl+x":
 		m.toggleExpandedView()
 		return nil
-	case "up", "k":
-		if m.navBrowser.cursor > 0 {
-			m.navBrowser.cursor--
-		} else if menuLen > 0 {
-			m.navBrowser.cursor = menuLen - 1
-		}
-	case "down", "j":
-		if m.navBrowser.cursor < menuLen-1 {
-			m.navBrowser.cursor++
-		} else {
-			m.navBrowser.cursor = 0
-		}
 	case "enter", "l", "right":
 		if m.navBrowser.cursor >= 0 && m.navBrowser.cursor < menuLen {
 			return m.openNavBrowserAt(m.navBrowser.prov, menuItems[m.navBrowser.cursor].mode)
 		}
-	case "esc", "N", "backspace", "b":
+	case "esc", "N", "backspace", "b", "h", "left":
 		m.cancelNavRequests()
 		m.navBrowser.visible = false
 	}
@@ -204,21 +194,10 @@ func (m *Model) handleNavGenreListKey(msg tea.KeyPressMsg) tea.Cmd {
 		listLen = len(m.navBrowser.searchIdx)
 	}
 
+	if m.stepNavCursor(msg.String(), listLen) {
+		return nil
+	}
 	switch msg.String() {
-	case "up", "k":
-		if m.navBrowser.cursor > 0 {
-			m.navBrowser.cursor--
-		} else if listLen > 0 {
-			m.navBrowser.cursor = listLen - 1
-		}
-		m.navMaybeAdjustScroll()
-	case "down", "j":
-		if m.navBrowser.cursor < listLen-1 {
-			m.navBrowser.cursor++
-		} else if listLen > 0 {
-			m.navBrowser.cursor = 0
-		}
-		m.navMaybeAdjustScroll()
 	case "enter", "l", "right":
 		genre, ok := m.selectedNavGenre()
 		if m.navBrowser.loading || !ok {
@@ -257,7 +236,7 @@ func (m *Model) handleNavGenreListKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.provider != nil && m.provider == m.navBrowser.prov {
 			return m.fetchProviderPlaylists()
 		}
-	case "esc", "h", "left", "backspace":
+	case "esc", "b", "h", "left", "backspace":
 		m.navBackFromRoot()
 	}
 	return nil
@@ -268,21 +247,10 @@ func (m *Model) handleNavGenreSortKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.navBrowser.search != "" {
 		listLen = len(m.navBrowser.searchIdx)
 	}
+	if m.stepNavCursor(msg.String(), listLen) {
+		return nil
+	}
 	switch msg.String() {
-	case "up", "k":
-		if m.navBrowser.cursor > 0 {
-			m.navBrowser.cursor--
-		} else if listLen > 0 {
-			m.navBrowser.cursor = listLen - 1
-		}
-		m.navMaybeAdjustScroll()
-	case "down", "j":
-		if m.navBrowser.cursor < listLen-1 {
-			m.navBrowser.cursor++
-		} else if listLen > 0 {
-			m.navBrowser.cursor = 0
-		}
-		m.navMaybeAdjustScroll()
 	case "enter", "l", "right":
 		if listLen == 0 {
 			return nil
@@ -299,7 +267,7 @@ func (m *Model) handleNavGenreSortKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.navBrowser.loading = true
 		m.navClearSearchKeepingCursor(rawIdx)
 		return fetchNavGenreTracksCmd(browser, m.navBrowser.selGenre.ID, m.navBrowser.selGenreSort.ID, m.nextNavRequest())
-	case "esc", "h", "left", "backspace":
+	case "esc", "b", "h", "left", "backspace":
 		m.cancelNavRequests()
 		m.navClearSearch()
 		m.navBrowser.screen = navBrowseScreenList
@@ -337,21 +305,10 @@ func (m *Model) handleNavArtistListKey(msg tea.KeyPressMsg) tea.Cmd {
 		listLen = len(m.navBrowser.searchIdx)
 	}
 
+	if m.stepNavCursor(msg.String(), listLen) {
+		return nil
+	}
 	switch msg.String() {
-	case "up", "k":
-		if m.navBrowser.cursor > 0 {
-			m.navBrowser.cursor--
-		} else if listLen > 0 {
-			m.navBrowser.cursor = listLen - 1
-		}
-		m.navMaybeAdjustScroll()
-	case "down", "j":
-		if m.navBrowser.cursor < listLen-1 {
-			m.navBrowser.cursor++
-		} else if listLen > 0 {
-			m.navBrowser.cursor = 0
-		}
-		m.navMaybeAdjustScroll()
 	case "enter", "l", "right":
 		if m.navBrowser.loading || listLen == 0 {
 			return nil
@@ -380,7 +337,7 @@ func (m *Model) handleNavArtistListKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		m.navClearSearchKeepingCursor(rawIdx)
 		return m.fetchNavArtistAllTracksCmd(ab, artist.ID)
-	case "esc", "h", "left", "backspace":
+	case "esc", "b", "h", "left", "backspace":
 		m.navBackFromRoot()
 	}
 	return nil
@@ -395,29 +352,19 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 		listLen = len(m.navBrowser.searchIdx)
 	}
 
-	switch msg.String() {
-	case "up", "k":
-		if m.navBrowser.cursor > 0 {
-			m.navBrowser.cursor--
-		} else if listLen > 0 {
-			m.navBrowser.cursor = listLen - 1
-		}
-		m.navMaybeAdjustScroll()
-	case "down", "j":
-		if m.navBrowser.cursor < listLen-1 {
-			m.navBrowser.cursor++
-			m.navMaybeAdjustScroll()
-			// Lazy-load next page: only trigger on the raw (unfiltered) list.
-			if !artistAlbums && m.navBrowser.search == "" && !m.navBrowser.albumLoading && !m.navBrowser.albumDone && m.navBrowser.cursor >= len(m.navBrowser.albums)-10 {
-				if ab, ok := m.navBrowser.prov.(provider.AlbumBrowser); ok {
-					m.navBrowser.albumLoading = true
-					return fetchNavAlbumListCmd(ab, m.navBrowser.sortType, len(m.navBrowser.albums), m.nextNavRequest())
-				}
+	before := m.navBrowser.cursor
+	if m.stepNavCursor(msg.String(), listLen) {
+		// Page jumps near the end fetch more albums just as Down does.
+		if m.navBrowser.cursor > before && m.navBrowser.cursor >= listLen-10 && !artistAlbums &&
+			m.navBrowser.search == "" && !m.navBrowser.albumLoading && !m.navBrowser.albumDone {
+			if ab, ok := m.navBrowser.prov.(provider.AlbumBrowser); ok {
+				m.navBrowser.albumLoading = true
+				return fetchNavAlbumListCmd(ab, m.navBrowser.sortType, listLen, m.nextNavRequest())
 			}
-		} else if listLen > 0 {
-			m.navBrowser.cursor = 0
-			m.navMaybeAdjustScroll()
 		}
+		return nil
+	}
+	switch msg.String() {
 	case "enter", "l", "right":
 		if (m.navBrowser.loading && !artistAlbums) || listLen == 0 {
 			return nil
@@ -465,7 +412,7 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 			}
 		}
 		return fetchNavAlbumListCmd(ab, m.navBrowser.sortType, 0, m.nextNavRequest())
-	case "esc", "h", "left", "backspace":
+	case "esc", "b", "h", "left", "backspace":
 		if artistAlbums {
 			m.cancelNavRequests()
 			m.navClearSearch()
@@ -506,26 +453,15 @@ func (m *Model) handleNavTrackListKey(msg tea.KeyPressMsg) tea.Cmd {
 		listLen = len(m.navBrowser.searchIdx)
 	}
 
+	if m.stepNavCursor(msg.String(), listLen) {
+		return nil
+	}
 	switch msg.String() {
 	case "ctrl+h":
 		m.navBrowser.showAlbumHeaders = !m.navBrowser.showAlbumHeaders
 		m.navMaybeAdjustScroll()
 		return nil
-	case "up", "k":
-		if m.navBrowser.cursor > 0 {
-			m.navBrowser.cursor--
-		} else if listLen > 0 {
-			m.navBrowser.cursor = listLen - 1
-		}
-		m.navMaybeAdjustScroll()
-	case "down", "j":
-		if m.navBrowser.cursor < listLen-1 {
-			m.navBrowser.cursor++
-		} else if listLen > 0 {
-			m.navBrowser.cursor = 0
-		}
-		m.navMaybeAdjustScroll()
-	case "enter":
+	case "enter", "l", "right":
 		// Play the highlighted track immediately, then enqueue everything from
 		// that position to the end of the list (capped at 500 total tracks).
 		if listLen == 0 {
@@ -590,7 +526,7 @@ func (m *Model) handleNavTrackListKey(msg tea.KeyPressMsg) tea.Cmd {
 		if idx := m.selectedNavRawIndex(len(m.navBrowser.tracks)); idx >= 0 {
 			return m.favoriteTrackKey(m.navBrowser.tracks[idx])
 		}
-	case "esc", "h", "left", "backspace":
+	case "esc", "b", "h", "left", "backspace":
 		// Navigate back one level depending on the mode and how we got here.
 		m.navClearSearch()
 		m.navBrowser.cursor = 0
@@ -649,7 +585,11 @@ func (m *Model) replacePlaylistFromNav() tea.Cmd {
 func (m *Model) handleNavSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.Code {
 	case tea.KeyEscape:
+		m.navClearSearch()
+		return nil
+	case tea.KeyDown:
 		m.navBrowser.searching = false
+		m.navMaybeAdjustScroll()
 		return nil
 	case tea.KeyEnter:
 		m.navBrowser.searching = false
@@ -693,6 +633,14 @@ func navNextSort(s string, types []provider.SortType) string {
 		return types[0].ID
 	}
 	return s
+}
+
+func (m *Model) stepNavCursor(key string, count int) bool {
+	if !stepListCursor(key, &m.navBrowser.cursor, count, m.effectivePlaylistVisible()) {
+		return false
+	}
+	m.navMaybeAdjustScroll()
+	return true
 }
 
 // navMaybeAdjustScroll keeps navCursor visible within the rendered list window.

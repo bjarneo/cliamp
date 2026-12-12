@@ -105,15 +105,6 @@ func (m Model) selectedSubscription() (provider.SubscriptionInfo, bool) {
 	return m.subs.shows[visible[m.subs.cursor]], true
 }
 
-func (m *Model) subsMoveCursor(delta int) {
-	count := len(m.subsVisibleShows())
-	if count == 0 {
-		return
-	}
-	m.subs.cursor = (m.subs.cursor + delta + count) % count
-	m.subsMaybeAdjustScroll()
-}
-
 func (m *Model) subsMaybeAdjustScroll() {
 	clampScroll(&m.subs.cursor, &m.subs.scroll, len(m.subsVisibleShows()), m.effectivePlaylistVisible())
 }
@@ -124,19 +115,16 @@ func (m *Model) handleSubsKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.handleSubsFilterKey(msg)
 	}
 
+	if stepListCursor(msg.String(), &m.subs.cursor, len(m.subsVisibleShows()), m.effectivePlaylistVisible()) {
+		m.subsMaybeAdjustScroll()
+		return nil
+	}
 	switch msg.String() {
-	case "?":
-		m.openKeymap()
 	case "ctrl+x":
 		m.toggleExpandedView()
 		m.subsMaybeAdjustScroll()
-	case "up", "k":
-		m.subsMoveCursor(-1)
-	case "down", "j":
-		m.subsMoveCursor(1)
 	case "/":
 		m.subs.filtering = true
-		m.subs.filter = ""
 		m.updateSubsFilter()
 	case "enter":
 		return m.loadSubscription(subsLoadPlay)
@@ -149,6 +137,11 @@ func (m *Model) handleSubsKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "L":
 		return m.loadLatestFromAllSubscriptions()
 	case "esc", "F":
+		if msg.String() == "esc" && m.subs.filter != "" {
+			m.subs.filter = ""
+			m.updateSubsFilter()
+			return nil
+		}
 		m.subs.visible = false
 	}
 	return nil
@@ -161,7 +154,7 @@ func (m *Model) handleSubsFilterKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.subs.filtering = false
 		m.subs.filter = ""
 		m.updateSubsFilter()
-	case tea.KeyEnter:
+	case tea.KeyEnter, tea.KeyDown:
 		m.subs.filtering = false
 	default:
 		if msg.Code == tea.KeySpace && msg.Text == "" {

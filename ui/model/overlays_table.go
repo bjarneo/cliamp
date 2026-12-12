@@ -123,6 +123,7 @@ func init() {
 			paste: func(m *Model, s string) {
 				if m.netSearch.screen == netSearchInput {
 					m.insertText("net-search", &m.netSearch.query, s)
+					m.onNetSearchQueryEdited()
 				}
 			},
 			context: fixedContext(commandModeNetSearch, "Online Search"),
@@ -199,6 +200,9 @@ func init() {
 				}
 			},
 			context: func(m *Model) (commandMode, string) {
+				if m.plManager.filtering {
+					return commandModePlaylistManagerInput, "Playlist Filter"
+				}
 				switch m.plManager.screen {
 				case plMgrScreenNewName, plMgrScreenRename:
 					return commandModePlaylistManagerInput, "Playlist Name"

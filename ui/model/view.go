@@ -100,6 +100,16 @@ func (m Model) renderProviderEmptyState(budget int) string {
 		lines := []string{dimStyle.Render(found), "", m.pressKeyHint(commandModeProvider, "esc", "to clear the search.")}
 		return strings.Join(fitLines(lines, budget), "\n")
 	}
+	if err := m.provPane.listErr; err != nil {
+		lines := []string{
+			errorStyle.Render(truncate("  Cannot load "+name+".", m.helpWidth())),
+			"  " + helpKey("Ctrl+R", "Retry") + " " + helpKey("o", "Files"),
+			"  " + helpKey("L", "Local") + " " + helpKey("u", "URL"),
+			"",
+		}
+		lines = append(lines, dimWrapped(terminalText(err.Error()), m.helpWidth())...)
+		return bodyLines(lines, budget)
+	}
 	lines := []string{
 		dimStyle.Render(fmt.Sprintf("  No playlists in %s.", name)),
 		"",
@@ -212,7 +222,11 @@ func playlistLabel(prefix string, p playlist.PlaylistInfo) string {
 	out := prefix + terminalText(p.Name)
 	var parts []string
 	if p.TrackCount > 0 || p.ID == favorites.PlaylistName {
-		parts = append(parts, fmt.Sprintf("%d tracks", p.TrackCount))
+		count := fmt.Sprintf("%d tracks", p.TrackCount)
+		if p.TrackCount == 1 {
+			count = "1 track"
+		}
+		parts = append(parts, count)
 	}
 	if p.DirSourceCount == 0 {
 		if d := formatPlaylistDuration(p.DurationSecs); d != "" {
@@ -321,6 +335,9 @@ func renderedRows(sections []string) int {
 // layout tier, ending with the status line and, unless it is hidden, the hint
 // bar above it.
 func (m Model) mainSections(playlist string, includeTransient, contentFirst bool) []string {
+	if m.focus == focusProvider && m.provPane.askLoc && m.activeScreen() == screenMain && m.layout.bodyRows < 7 {
+		return []string{m.renderPlaylistHeader(), m.renderLocationPrompt(m.height - 2*m.layout.paddingV - 1)}
+	}
 	if m.usesSimplifiedLayout() {
 		sections := []string{
 			m.renderSimplifiedTrackInfo(),
@@ -383,10 +400,9 @@ func (m Model) mainSections(playlist string, includeTransient, contentFirst bool
 				m.renderTitle(),
 				m.renderTrackInfo(),
 				m.renderTimeStatus(),
-				"",
 			}
 			if !m.visualizerDisabled() {
-				sections = append(sections, m.renderSpectrum())
+				sections = append(sections, "", m.renderSpectrum())
 			}
 			sections = append(sections, m.renderSeekBar())
 			switch {
@@ -414,10 +430,7 @@ func (m Model) mainSections(playlist string, includeTransient, contentFirst bool
 	if playlist != "" {
 		sections = append(sections, playlist)
 	}
-	if !m.layout.twoColumn && m.layout.tier != layoutCompact {
-		// The two-column body needs no spacer above the hint bar: the settings
-		// pane's own blank tail already separates the footer from the columns.
-		// Compact chrome also omits it so the speed row stays on-screen.
+	if !contentFirst && !m.layout.twoColumn && m.layout.tier == layoutFull {
 		sections = append(sections, "")
 	}
 	if !m.hideHelpBar {
@@ -554,7 +567,10 @@ func (m Model) renderTransient() string {
 		return ui.FitRect(style.Render(text), m.layout.panelWidth, 1)
 	}
 	if m.err != nil {
-		return ui.FitRect(errorStyle.Render(terminalText(fmt.Sprintf("ERR: %s", m.err))), m.layout.panelWidth, 1)
+		return ui.FitRect(errorStyle.Render(truncate(terminalText(fmt.Sprintf("ERR: %s", m.err)), m.layout.panelWidth)), m.layout.panelWidth, 1)
+	}
+	if m.focus == focusProvider && m.provPane.listErr != nil && len(m.provPane.lists) > 0 && !m.provPane.loading {
+		return errorStyle.Render(truncate("Ctrl+R to retry: "+terminalText(m.provPane.listErr.Error()), m.layout.panelWidth))
 	}
 	if n := len(m.logLines); n > 0 {
 		return ui.FitRect(dimStyle.Render(terminalText(m.logLines[n-1].text)), m.layout.panelWidth, 1)
@@ -800,17 +816,12 @@ func (m Model) renderFullVisualizer() string {
 		m.renderSeekBar(),
 	}
 	if !m.hideHelpBar {
-		sections = append(
-			sections,
-			"",
-			helpKey("V", "Exit ")+
-				helpKey("v", "Mode:"+m.vis.ModeName()+" ")+
-				helpKey("Spc", "▶❚❚ ")+
-				helpKey("<>", "Trk ")+
-				helpKey("+-", "Vol ")+
-				helpKey("t", "Title ")+
-				helpKey("?", "Keys"),
-		)
+		hints := m.commandHelp(commandModeFullVis)
+		mode := dimStyle.Render(m.vis.ModeName())
+		if gap := m.layout.panelWidth - lipgloss.Width(mode) - lipgloss.Width(hints); gap >= 2 {
+			hints += repeatSpaces(gap) + mode
+		}
+		sections = append(sections, "", hints)
 	}
 
 	return strings.Join(sections, "\n")
@@ -1010,6 +1021,12 @@ func (m Model) renderProviderPill() string {
 
 func (m Model) renderPlaylistHeader() string {
 	if ov, ok := m.activeOverlay(); ok {
+		if query := m.appliedFilter(); query != "" {
+			prefix := activeToggle.Render("  [Filter] ")
+			tail := "  " + helpKey("Esc", "Clear")
+			room := m.helpWidth() - lipgloss.Width(prefix) - lipgloss.Width(tail)
+			return prefix + trackStyle.Render(truncate(terminalText(query), room)) + tail
+		}
 		return ov.header(&m)
 	}
 	if m.focus == focusProvider {
@@ -1026,6 +1043,35 @@ func (m Model) renderPlaylistHeader() string {
 		return dimStyle.Render(labeledSeparator("", label, m.layout.panelWidth))
 	}
 	return m.renderPlaybackHeader()
+}
+
+// An applied filter owns Esc, but the list now owns printable keys. Do not
+// draw a text cursor after the user leaves the field.
+func (m Model) appliedFilter() string {
+	mode, _ := m.commandContext()
+	switch mode {
+	case commandModeKeymap:
+		return m.keymap.filter
+	case commandModeThemePicker:
+		return m.themePicker.filter
+	case commandModeVisPicker:
+		return m.visPicker.filter
+	case commandModeFileBrowser:
+		if !m.fileBrowser.confirmReplace {
+			return m.fileBrowser.filter
+		}
+	case commandModeNavBrowser:
+		if !m.navBrowser.confirmReplace {
+			return m.navBrowser.search
+		}
+	case commandModePlaylistManager:
+		if !m.plManager.confirmDel {
+			return m.plManager.filter
+		}
+	case commandModeSubs:
+		return m.subs.filter
+	}
+	return ""
 }
 
 const (
@@ -1068,7 +1114,7 @@ func (m Model) renderPlaybackHeader() string {
 
 	// The two-column body carries shuffle and repeat in its settings pane, so
 	// the header only shows them when there is no pane to hold them.
-	if !m.layout.twoColumn {
+	if !m.layout.twoColumn && m.layout.tier != layoutMinimal {
 		if m.focus == focusShuffle {
 			value := "Off"
 			if m.playlist.Shuffled() {
@@ -1091,6 +1137,14 @@ func (m Model) renderPlaybackHeader() string {
 		}
 	}
 
+	if m.layout.tier == layoutMinimal {
+		if m.playlist.Shuffled() {
+			badges = append(badges, activeToggle.Render("[Shuffle]"))
+		}
+		if mode := m.playlist.Repeat(); mode != 0 {
+			badges = append(badges, activeToggle.Render("[Repeat: "+mode.String()+"]"))
+		}
+	}
 	if qLen := m.playlist.QueueLen(); qLen > 0 {
 		badges = append(badges, activeToggle.Render(fmt.Sprintf("[Queue: %d]", qLen)))
 	}
@@ -1314,11 +1368,13 @@ func (m Model) renderLocationPrompt(budget int) string {
 		}
 	}
 
-	lines := []string{""}
-	for _, line := range wrapText(question, m.layout.panelWidth-6) {
+	var lines []string
+	for _, line := range wrapText(question, m.layout.panelWidth-2) {
 		lines = append(lines, "  "+line)
 	}
-	lines = append(lines, "", playlistSelectedStyle.Render("  y  Yes"), dimStyle.Render("  n  No, don't"))
+	if m.hideHelpBar || m.layout.bodyRows < 7 {
+		lines = append(lines, "", "  "+m.renderHelp())
+	}
 	return strings.Join(fitLines(lines, budget), "\n")
 }
 
@@ -1349,6 +1405,12 @@ func (m Model) renderPlaylist() string {
 		var lines []string
 		if m.feedLoading || (m.provPane.loading && m.activeProviderPlaylistID != "") {
 			lines = append(lines, loadingLine("Loading feed…"))
+		} else if budget < 7 {
+			lines = []string{
+				dimStyle.Render("  No tracks loaded."),
+				"  " + helpKey("o", "Files") + " " + helpKey("u", "URL"),
+				"  " + helpKey("Esc", "Source") + " " + helpKey("Ctrl+F", "Search"),
+			}
 		} else {
 			lines = append(lines, dimStyle.Render("  No tracks loaded."), dimStyle.Render("  To add music, press one of these keys:"), "")
 			for _, key := range []string{"esc", "o", "u", "ctrl+f"} {
@@ -1431,7 +1493,7 @@ func (m Model) renderPlaylist() string {
 	for row := range m.playlistRows(tracks, localScroll, showHeaders) {
 		if row.Index < 0 {
 			if len(lines)+1 >= budget {
-				break
+				continue
 			}
 			lines = append(lines, m.albumSeparator(row.Album, row.Year))
 			continue
@@ -1571,6 +1633,9 @@ func (m Model) renderPlaylist() string {
 
 // renderHelp renders the key hints of what owns the keys.
 func (m Model) renderHelp() string {
+	if prompt := m.promptCommands(); prompt != nil {
+		return renderCommandHelp(prompt, m.helpWidth(), &m)
+	}
 	mode, _ := m.commandContext()
 	return m.commandHelp(mode)
 }

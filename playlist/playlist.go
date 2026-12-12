@@ -57,7 +57,7 @@ type PlaylistMeta struct {
 	CurrentPath string
 }
 
-// Snapshot preserves the complete mutable playback state for later restoration.
+// Snapshot preserves the playback state or just the play-next queue.
 // Its fields are intentionally private so callers can only return it to Restore.
 type Snapshot struct {
 	tracks    []Track
@@ -67,6 +67,7 @@ type Snapshot struct {
 	repeat    RepeatMode
 	queue     []int
 	queuedIdx int
+	queueOnly bool
 }
 
 // QueueEntry identifies one play-next entry and the live playlist track it
@@ -824,6 +825,14 @@ func (p *Playlist) ClearQueue() {
 	p.revision++
 }
 
+// QueueSnapshot saves only play-next indices. Use it for queue edits while
+// the track list stays the same, so a toggle never copies the library.
+func (p *Playlist) QueueSnapshot() Snapshot {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return Snapshot{queue: slices.Clone(p.queue), queueOnly: true}
+}
+
 // Snapshot returns an independent copy of the playlist's mutable state.
 func (p *Playlist) Snapshot() Snapshot {
 	p.mu.RLock()
@@ -853,10 +862,19 @@ func (p *Playlist) matches(snapshot Snapshot) bool {
 		p.queuedIdx == snapshot.queuedIdx
 }
 
-// Restore replaces the playlist's mutable state with a prior Snapshot.
+// Restore replaces the state captured by Snapshot or QueueSnapshot.
 func (p *Playlist) Restore(snapshot Snapshot) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if snapshot.queueOnly {
+		if equalIndices(p.queue, snapshot.queue) || slices.ContainsFunc(snapshot.queue, func(i int) bool { return i < 0 || i >= len(p.tracks) }) {
+			return
+		}
+		p.queue = slices.Clone(snapshot.queue)
+		p.rebuildQueuePositions()
+		p.revision++
+		return
+	}
 	if p.matches(snapshot) {
 		return
 	}

@@ -233,6 +233,11 @@ func (m *Model) handleFileBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	key := msg.String()
+	if key == "esc" && m.fileBrowser.filter != "" {
+		m.fileBrowser.cancelFilter()
+		m.fbMaybeAdjustScroll(m.fbVisible())
+		return nil
+	}
 	if (key == "up" || key == "k") && m.fileBrowser.filter != "" && m.fileBrowser.cursor == 0 {
 		m.fileBrowser.filtering = true
 		return nil

@@ -297,13 +297,19 @@ func (m *Model) handleGlobalKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 	}
 	switch msg.String() {
 	case "ctrl+z":
+		if m.promptCommands() != nil {
+			return nil, true
+		}
+		if mode, _ := m.commandContext(); mode == commandModePlaylistManager {
+			return m.plMgrUndoLast(), true
+		}
 		m.keepPlCursorRow(func() { cmd = m.undoPlaylistMutation() })
 		return cmd, true
-	case "ctrl+k":
+	case "?", "ctrl+k":
+		if msg.String() == "?" && !m.questionHelpAvailable() {
+			return nil, false
+		}
 		if !m.keymap.visible {
-			if m.fullVis {
-				m.exitFullVisualizer()
-			}
 			m.openKeymap()
 			return nil, true
 		}
@@ -337,6 +343,8 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 	switch msg.String() {
+	case "u":
+		m.urlInput = urlInputState{active: true}
 	case "q":
 		return m.quit()
 	case "F":
@@ -708,11 +716,7 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	case "a":
 		if m.focus == focusPlaylist {
-			if !m.playlist.Dequeue(m.plCursor) {
-				m.playlist.Queue(m.plCursor)
-			}
-			m.normalizeQueueOverlay()
-			return m.rearmStalePreload()
+			return m.toggleQueuedTrack(m.plCursor)
 		}
 
 	case "w":
@@ -843,9 +847,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "[":
 		m.changeSpeed(-0.25)
 
-	case "?":
-		m.openKeymap()
-
 	default:
 		if m.luaMgr != nil {
 			m.luaMgr.EmitKey(msg.String())
@@ -942,10 +943,6 @@ func (m *Model) handleFullVisualizerKey(msg tea.KeyPressMsg) tea.Cmd {
 		// Hide the episode name so the full-screen visualizer can be put on a
 		// shared screen without naming what is playing.
 		m.hideTrackInfo = !m.hideTrackInfo
-	case "?":
-		m.exitFullVisualizer()
-		m.openKeymap()
-
 	default:
 		// Plugin bindings are global: a pomodoro or sleep-timer key is about
 		// the session, not about which screen happens to be open. Without
@@ -1037,7 +1034,8 @@ func (m *Model) toggleExpandedView() {
 // handleKey sends keys. With no overlay open, the provider filter takes it
 // while the provider pane has the focus.
 func (m *Model) handlePaste(content string) tea.Cmd {
-	if content == "" {
+	content = terminalText(content)
+	if content == "" || (m.width > 0 && m.layout.tooSmall()) {
 		return nil
 	}
 	if spec, ok := m.topOverlay(); ok {
@@ -1064,16 +1062,15 @@ func (m *Model) handleURLInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	case tea.KeyEscape:
 		m.urlInput.active = false
 	case tea.KeyEnter:
-		m.urlInput.active = false
 		input := strings.TrimSpace(m.urlInput.input)
 		if input != "" {
+			m.urlInput.active = false
 			m.feedLoading = true
 			m.feedRequest = nextRequest(&m.requests.queue)
 			m.status.Activity("Loading URL...", statusTTLLong)
 			return resolveURLCmdGen(input, true, m.feedRequest)
 		}
-		m.urlInput.active = true
-		m.urlInput.err = "Enter a stream, track, or playlist URL."
+		m.urlInput.err = "Enter a URL."
 	default:
 		if m.editText("url", &m.urlInput.input, msg) {
 			m.urlInput.err = ""

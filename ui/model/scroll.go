@@ -32,13 +32,13 @@ func clampScroll(cursor, scroll *int, count, visible int) {
 // ends. count is the row count. It returns false for any other key.
 func stepListCursor(key string, cursor *int, count, page int) bool {
 	switch key {
-	case "up", "k":
+	case "up", "k", "ctrl+p":
 		if *cursor > 0 {
 			*cursor--
 		} else if count > 0 {
 			*cursor = count - 1
 		}
-	case "down", "j":
+	case "down", "j", "ctrl+n":
 		if *cursor < count-1 {
 			*cursor++
 		} else if count > 0 {
@@ -186,6 +186,8 @@ func (m *Model) clampActiveScrollState() {
 		}
 	case screenQueue:
 		m.normalizeQueueOverlay()
+	case screenSubs:
+		m.subsMaybeAdjustScroll()
 	case screenInfo:
 		m.infoMaybeAdjustScroll()
 	case screenSearch:

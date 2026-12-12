@@ -120,6 +120,7 @@ type seekState struct {
 // of the main screen.
 type providerPane struct {
 	lists          []playlist.PlaylistInfo
+	listErr        error
 	hasSections    bool
 	sectionsCached bool
 	sectionsLen    int
@@ -142,6 +143,7 @@ type providerPane struct {
 }
 
 func (p *providerPane) setLists(lists []playlist.PlaylistInfo) {
+	p.listErr = nil
 	p.lists = lists
 	p.hasSections = slices.ContainsFunc(lists, func(item playlist.PlaylistInfo) bool {
 		return item.Section != ""
@@ -230,6 +232,7 @@ type lyricsState struct {
 // keymapOverlay holds state for the keybindings overlay. The raw rows are the
 // entries.
 type keymapOverlay struct {
+	returnFullVis bool
 	filterList
 	visible bool
 	entries []keymapEntry // core keys + plugin keys, rebuilt on openKeymap

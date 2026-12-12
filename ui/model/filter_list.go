@@ -71,12 +71,17 @@ func (l *filterList) recompute(n int, match func(raw int) bool) {
 	}
 }
 
-// beginFilter saves the place in the list and gives the keys to an empty
-// filter field. The caller then recomputes the view.
+// A second slash reopens the query without losing the original position.
 func (l *filterList) beginFilter() {
-	l.savedCursor, l.savedScroll = l.cursor, l.scroll
+	if l.filter == "" {
+		l.savedCursor, l.savedScroll = l.cursor, l.scroll
+	}
 	l.filtering = true
-	l.filter = ""
+}
+
+func (l *filterList) cancelFilter() {
+	l.clearFilter()
+	l.restorePlace()
 }
 
 // clearFilter drops the query and shows every row again.
@@ -98,8 +103,7 @@ func (l *filterList) restorePlace() {
 func (m *Model) filterKey(l *filterList, field string, msg tea.KeyPressMsg, n int, recompute func()) bool {
 	switch msg.String() {
 	case "esc":
-		l.clearFilter()
-		l.restorePlace()
+		l.cancelFilter()
 		return false
 	case "enter":
 		l.filtering = false

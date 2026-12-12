@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/playlist"
@@ -44,7 +45,8 @@ func sepHeaderN(label string, pos, total, width int) string {
 // promptHeader renders an editable input with the shared editor cursor at its
 // actual insertion point, then clips it to the panel width.
 func (m Model) promptHeader(field, label, value string) string {
-	return playlistSelectedStyle.Render(truncate("  "+label+": "+m.textWithCursor(field, value), m.layout.panelWidth))
+	prefix := "  " + truncate(terminalText(label), m.helpWidth()-12) + ": "
+	return playlistSelectedStyle.Render(prefix + m.textWithCursor(field, value, max(1, m.layout.panelWidth-lipgloss.Width(prefix))))
 }
 
 // filterHeader renders the line of an open search or filter input. Every
@@ -56,18 +58,17 @@ func (m Model) promptHeader(field, label, value string) string {
 func (m Model) filterHeader(label, field, query, count string) string {
 	const minInput, minLabel = 8, 12
 	label = terminalText(label)
-	input := m.textWithCursor(field, query)
 	exit := "  " + helpKey("Esc", "Exit")
 	tail := exit
 	if count != "" {
 		tail = dimStyle.Render("  "+count) + exit
 	}
 	if m.layout.panelWidth <= 0 {
-		return activeToggle.Render("  ["+label+"]") + " " + playlistSelectedStyle.Render(input) + tail
+		return activeToggle.Render("  ["+label+"]") + " " + playlistSelectedStyle.Render(m.textWithCursor(field, query, 0)) + tail
 	}
 	// The badge adds five columns: two spaces, two brackets, and one space.
 	labelRoom := func() int {
-		return m.layout.panelWidth - lipgloss.Width(tail) - 5 - min(lipgloss.Width(input), minInput)
+		return m.layout.panelWidth - lipgloss.Width(tail) - 5 - min(lipgloss.Width(query)+1, minInput)
 	}
 	for _, shorter := range []string{exit, ""} {
 		if labelRoom() >= min(lipgloss.Width(label), minLabel) {
@@ -77,7 +78,8 @@ func (m Model) filterHeader(label, field, query, count string) string {
 	}
 	label = truncate(label, max(1, labelRoom()))
 	inputRoom := m.layout.panelWidth - lipgloss.Width(tail) - 5 - lipgloss.Width(label)
-	return activeToggle.Render("  ["+label+"]") + " " + playlistSelectedStyle.Render(truncate(input, max(1, inputRoom))) + tail
+	input := m.textWithCursor(field, query, max(1, inputRoom))
+	return activeToggle.Render("  ["+label+"]") + " " + playlistSelectedStyle.Render(input) + tail
 }
 
 // windowList renders items[scroll:] into at most budget rows, applying the
@@ -266,13 +268,20 @@ func (m Model) renderQueueBody() string {
 	}
 	total := m.playlist.QueueLen()
 	if total == 0 {
+		if m.helpWidth() < 48 {
+			return bodyLines([]string{dimStyle.Render("  The queue is empty."), "  " + helpKey("Esc", "Playlist") + " " + helpKey("a", "Queue track")}, budget)
+		}
 		return bodyLines([]string{
 			dimStyle.Render("  The queue is empty."),
 			m.pressKeyHint(commandModeMain, "a", "on a playlist track to play it next."),
 		}, budget)
 	}
 	if m.queue.confirmClear {
-		return bodyMessage(fmt.Sprintf("%d tracks will be removed from the queue. c confirms; Esc cancels.", total), budget)
+		lines := []string{dimStyle.Render(fmt.Sprintf("  Remove all %d tracks?", total))}
+		if m.hideHelpBar {
+			lines = append(lines, "  "+m.renderHelp())
+		}
+		return bodyLines(lines, budget)
 	}
 
 	stateReporters := m.playbackStateReporters()
@@ -383,11 +392,22 @@ func (m Model) renderInfoBody() string {
 
 func (m Model) infoLines() []string {
 	var lines []string
+	add := func(label, value string) {
+		prefix := "  " + label + ": "
+		width := m.layout.panelWidth - lipgloss.Width(prefix)
+		if width > 0 {
+			value = ansi.Hardwrap(value, width, true)
+		}
+		for part := range strings.SplitSeq(value, "\n") {
+			lines = append(lines, dimStyle.Render(prefix)+trackStyle.Render(part))
+			prefix = repeatSpaces(lipgloss.Width(prefix))
+		}
+	}
 	for _, field := range m.metadataFields() {
-		lines = append(lines, dimStyle.Render("  "+field.label+": ")+trackStyle.Render(field.value))
+		add(field.label, field.value)
 	}
 	if path := metadataText(m.selectedMetadataTrack().Path); path != "" {
-		lines = append(lines, dimStyle.Render("  Path: ")+trackStyle.Render(path))
+		add("Path", path)
 	}
 	if len(lines) == 0 {
 		lines = append(lines, dimStyle.Render("  No track metadata available."))
@@ -403,9 +423,9 @@ func (m *Model) infoMaybeAdjustScroll() {
 
 func (m Model) renderURLBody() string {
 	budget := m.effectivePlaylistVisible()
-	lines := []string{dimStyle.Render("  Paste a stream, track, or playlist URL above.")}
+	lines := []string{dimStyle.Render("  Paste a track or playlist URL.")}
 	if m.urlInput.err != "" {
-		lines = append(lines, errorStyle.Render("  "+m.urlInput.err))
+		lines = []string{errorStyle.Render("  " + m.urlInput.err)}
 	}
 	return bodyLines(lines, budget)
 }
@@ -431,11 +451,10 @@ func (m Model) renderJumpBody() string {
 	pos, dur := m.cachedClock()
 	inputLine := dimStyle.Render("  " + formatJumpPlaceholder(dur))
 	if m.jump.input != "" {
-		inputLine = playlistSelectedStyle.Render("  " + m.textWithCursor("jump", m.jump.input))
+		inputLine = playlistSelectedStyle.Render("  " + m.textWithCursor("jump", m.jump.input, m.layout.panelWidth-2))
 	}
 	lines := []string{
 		dimStyle.Render(fmt.Sprintf("  %s / %s", formatJumpClock(pos), formatJumpClock(dur))),
-		"",
 		inputLine,
 	}
 	if m.jump.err != "" {
@@ -541,16 +560,16 @@ func (m Model) renderNetSearchBody() string {
 	budget := m.effectivePlaylistVisible()
 	if m.netSearch.screen == netSearchInput {
 		var lines []string
-		if m.netSearch.from != "" {
-			lines = append(lines, dimStyle.Render(fmt.Sprintf("  %s has no Ctrl+F search. This searches %s.", m.netSearch.from, m.netSearchSource())))
+		if m.netSearch.err != "" {
+			lines = append(lines, errorStyle.Render("  "+terminalText(m.netSearch.err)))
+		} else if m.netSearch.from != "" {
+			hint := fmt.Sprintf("%s has no Ctrl+F search. This searches %s.", m.netSearch.from, m.netSearchSource())
+			lines = append(lines, dimWrapped(hint, m.helpWidth())...)
 		}
 		if m.netSearch.loading {
 			lines = append(lines, loadingLine("Searching "+m.netSearchSource()+"..."))
 		} else {
-			lines = append(lines, dimStyle.Render("  Type a query and press Enter to search "+m.netSearchSource()+"."))
-		}
-		if m.netSearch.err != "" {
-			lines = append(lines, "", errorStyle.Render("  "+terminalText(m.netSearch.err)))
+			lines = append(lines, dimStyle.Render("  Press Enter to search."))
 		}
 		return bodyLines(lines, budget)
 	}
@@ -593,7 +612,7 @@ func (m Model) renderSearchOverlayBody() string {
 	case searchOverlayResults:
 		switch {
 		case m.searchOverlay.confirmReplace:
-			body = bodyMessage("The selected result will replace the current queue. Enter confirms; Esc cancels.", bodyBudget)
+			body = m.replacePrompt("the selected result", bodyBudget)
 		case m.searchOverlay.albumLoading:
 			body = bodyLines([]string{loadingLine("Loading album…")}, bodyBudget)
 		case len(m.searchOverlay.results) == 0:

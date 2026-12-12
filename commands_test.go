@@ -168,6 +168,33 @@ func TestProviderFlag(t *testing.T) {
 	})
 }
 
+func TestCommandHelpAndUsageErrors(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+		bad  bool
+	}{
+		{[]string{"--help"}, "cliamp --auto-play ~/Music", false},
+		{[]string{"playlist", "show", "--help"}, "--json", false},
+		{[]string{"--shufle"}, "--shuffle", true},
+		{[]string{"playlist", "show", "--jsn"}, "cliamp playlist show --help", true},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			app := buildApp()
+			var out strings.Builder
+			app.Writer, app.ErrWriter = &out, &out
+			err := app.Run(t.Context(), append([]string{"cliamp"}, tc.args...))
+			if tc.bad {
+				if err == nil || !strings.Contains(err.Error(), tc.want) || out.Len() != 0 {
+					t.Fatalf("expected one scoped error, got %v and %q", err, out.String())
+				}
+			} else if err != nil || !strings.Contains(out.String(), tc.want) || len(tc.args) > 1 && strings.Contains(out.String(), "--visualizer") {
+				t.Fatalf("help: %v\n%s", err, out.String())
+			}
+		})
+	}
+}
+
 func TestRadioCommandFlags(t *testing.T) {
 	app := buildApp()
 	radioCmd := app.Command("radio")

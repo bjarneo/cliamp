@@ -412,6 +412,10 @@ func (m *setupModel) plexServerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.plex.serverCursor < len(m.plex.servers)-1 {
 			m.plex.serverCursor++
 		}
+	case "pgup", "ctrl+u":
+		m.plex.serverCursor = clampIndex(m.plex.serverCursor-m.cardRows()+4, len(m.plex.servers))
+	case "pgdown", "ctrl+d":
+		m.plex.serverCursor = clampIndex(m.plex.serverCursor+m.cardRows()-4, len(m.plex.servers))
 	case "home", "g":
 		m.plex.serverCursor = 0
 	case "end", "G":
@@ -608,7 +612,7 @@ func (m *setupModel) viewPlexServers() string {
 	// The real width inside the card border and padding, with no lower
 	// bound: a wider line would wrap and break the two-line rows.
 	innerW := max(1, m.cardWidth()-6)
-	innerH := max(6, m.bodyBudget()-4)
+	innerH := m.cardRows()
 	lines := []string{s.accentBold.Render("Select a Plex Media Server"), ""}
 	// The title and the two scroll marks take four lines of the card.
 	first, last := plexServerWindow(len(m.plex.servers), m.plex.serverCursor, innerH-4)

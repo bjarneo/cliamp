@@ -535,7 +535,7 @@ footer a{color:var(--fg-2)}
       </div>
       <div class="feat">
         <div class="feat-k">PLAYLISTS &amp; QUEUE</div>
-        <p>TOML playlists with live <b>[[dir]]</b> folder sources, M3U/M3U8/PLS import and export, cross-playlist favorites, a play-next queue that reads like the playlist and toggles in place with <kbd>A</kbd>, a shuffle view that lists tracks in the order they play, saved playlists you can append to what is playing or put the current track at the front of, and undo.</p>
+        <p>Save playlists with live <b>[[dir]]</b> folder sources, import and export M3U and PLS files, and mark favorites across playlists. Press <kbd>a</kbd> to queue a track and <kbd>A</kbd> to see what plays next. Use <kbd>Shift+↑</kbd> and <kbd>Shift+↓</kbd> to move tracks. Press <kbd>Ctrl+Z</kbd> to undo a queue edit.</p>
         <p>Folder scans skip files and subdirectories whose names start with <code>.</code>, including macOS AppleDouble sidecars. Explicit file arguments still work.</p>
         <p><code>welcome_track</code> plays one song on the normal start view the first time cliamp opens with nothing else to play, so a distribution can greet a new user (<a href="https://github.com/bjarneo/cliamp/blob/main/docs/configuration.md#welcome-track">welcome track docs</a>).</p>
       </div>
@@ -610,7 +610,7 @@ footer a{color:var(--fg-2)}
   <section id="keys" class="keys">
     <div>
       <h2>Keyboard first</h2>
-      <p class="sub">Everything is one keystroke away — no mouse, no menus. Vim-style <code>j</code>/<code>k</code> movement, <kbd>Tab</kbd> cycles the controls, and <kbd>?</kbd> or <kbd>Ctrl+K</kbd> shows the full keymap for the screen you are on. Select a command and press <kbd>Enter</kbd> to run it. In terminals with the full Kitty keyboard protocol, keys also work by position from Cyrillic, Greek, Arabic and other non-Latin layouts. Other terminals send keys as before. <a href="https://docs.cliamp.stream/docs/cliamp/keybindings">All keybindings ↗</a></p>
+      <p class="sub">Run <code>cliamp --help</code> for examples and commands by task. The player and <code>cliamp setup</code> fit a 40×10 terminal. Use <kbd>j</kbd> and <kbd>k</kbd> to move through lists. Press <kbd>?</kbd> for the current screen’s commands or <kbd>Ctrl+K</kbd> inside a text field. Press <kbd>/</kbd> to filter the list and <kbd>Esc</kbd> to clear the filter. Select a command and press <kbd>Enter</kbd> to run it. Terminals with the full Kitty keyboard protocol support key positions on non-Latin layouts. <a href="https://docs.cliamp.stream/docs/cliamp/keybindings">All keybindings ↗</a></p>
     </div>
     <div id="keys-grid" class="keys-grid"></div>
   </section>
@@ -786,7 +786,8 @@ var KEYS=[
   ["Space","play / pause"],["> / <","next / prev"],["+ / -","volume"],["← / →","seek 5s"],
   ["e / Alt+E","next / previous EQ preset"],["v / V","visualizer / full screen"],["t","theme, or hide the title in full screen"],["y","lyrics"],
   ["/","filter playlist"],["Ctrl+F","search provider or YouTube"],["z / r","shuffle / repeat"],["a","queue next"],["f","favorite ♥"],["Ctrl+O","reverse playlist"],["* then 0–5","rate Navidrome track"],
-  ["o","file browser"],["R / O","radio / podcasts"],["? / Ctrl+K","find and run commands"]
+  ["o","file browser"],["u","load URL"],["R / O","radio / podcasts"],
+  ["Tab","cycle controls"],["A","queue manager"],["Shift+↑ / ↓","move track"],["Ctrl+Z","undo edit"],["Esc","cancel or go back"],["? / Ctrl+K","find and run commands"]
 ];
 
 var COMMUNITY=[

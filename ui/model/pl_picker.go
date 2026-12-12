@@ -150,45 +150,15 @@ func (m *Model) handlePlaylistPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	count := m.plPickerCount()
+	if stepListCursor(msg.String(), &m.plPicker.cursor, count, m.plPickerVisible()) {
+		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
+		return nil
+	}
 	switch msg.String() {
 	case "esc", "backspace", "q":
 		m.closePlaylistPicker()
 	case "ctrl+x":
 		m.toggleExpandedView()
-		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
-	case "up", "k":
-		if m.plPicker.cursor > 0 {
-			m.plPicker.cursor--
-		} else if count > 0 {
-			m.plPicker.cursor = count - 1
-		}
-		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
-	case "down", "j":
-		if m.plPicker.cursor < count-1 {
-			m.plPicker.cursor++
-		} else if count > 0 {
-			m.plPicker.cursor = 0
-		}
-		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
-	case "pgup", "ctrl+u":
-		if m.plPicker.cursor > 0 {
-			visible := m.plPickerVisible()
-			m.plPicker.cursor -= min(m.plPicker.cursor, visible)
-			m.plPickerMaybeAdjustScroll(visible)
-		}
-	case "pgdown", "ctrl+d":
-		if m.plPicker.cursor < count-1 {
-			visible := m.plPickerVisible()
-			m.plPicker.cursor = min(count-1, m.plPicker.cursor+visible)
-			m.plPickerMaybeAdjustScroll(visible)
-		}
-	case "home", "g":
-		m.plPicker.cursor = 0
-		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
-	case "end", "G":
-		if count > 0 {
-			m.plPicker.cursor = count - 1
-		}
 		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
 	case "p":
 		if m.plPicker.cursor < len(m.plPicker.playlists) {

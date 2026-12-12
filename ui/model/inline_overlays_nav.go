@@ -80,12 +80,20 @@ func (m Model) navHeaderLine() string {
 	}
 }
 
+func (m Model) replacePrompt(source string, budget int) string {
+	lines := dimWrapped("Replace the queue with "+source+"?", m.helpWidth())
+	if m.hideHelpBar {
+		lines = append(lines, "  "+m.renderHelp())
+	}
+	return bodyLines(lines, budget)
+}
+
 // renderNavBody renders the list for the active provider-browser route.
 func (m Model) renderNavBody() string {
 	labels := m.navLabels()
 	budget := m.effectivePlaylistVisible()
 	if m.navBrowser.confirmReplace {
-		return bodyMessage("Displayed tracks will replace the current queue. Enter confirms; Esc cancels.", budget)
+		return m.replacePrompt("the visible tracks", budget)
 	}
 	switch m.navView() {
 	case navViewArtists:
@@ -170,7 +178,7 @@ func (m Model) renderNavBody() string {
 		for i := range menu {
 			items[i] = menu[i].label
 		}
-		return windowList(items, m.navBrowser.cursor, 0, budget)
+		return windowList(items, m.navBrowser.cursor, m.navBrowser.scroll, budget)
 	}
 }
 
@@ -205,11 +213,13 @@ func (m Model) fbHeaderLine() string {
 	if m.fileBrowser.filtering {
 		return m.filterHeader("Filter: Files", "file-browser-search", m.fileBrowser.filter, "")
 	}
-	label := "Files: " + m.fileBrowser.dir
+	selection := ""
 	if n := len(m.fileBrowser.selected); n > 0 {
-		label += fmt.Sprintf("  [%d selected]", n)
+		selection = fmt.Sprintf("  [%d selected]", n)
 	}
-	return sepHeader(label, m.layout.panelWidth)
+	room := m.layout.panelWidth - len("   Files: ") - len(selection)
+	dir := truncateLeft(terminalText(m.fileBrowser.dir), room)
+	return sepHeader("Files: "+dir+selection, m.layout.panelWidth)
 }
 
 func (m Model) renderFileBrowserBody() string {
@@ -218,7 +228,7 @@ func (m Model) renderFileBrowserBody() string {
 		return ""
 	}
 	if m.fileBrowser.confirmReplace {
-		return bodyMessage("Selected files will replace the current queue. Enter confirms; Esc cancels.", budget)
+		return m.replacePrompt("the selected files", budget)
 	}
 
 	var lines []string

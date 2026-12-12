@@ -12,13 +12,12 @@ import (
 	"github.com/bjarneo/cliamp/provider"
 )
 
-// withRetryHint appends the retry remediation to a load error so sticky
-// m.err names the next step instead of showing a raw failure alone.
+// Put the retry key first so it survives truncation on narrow terminals.
 func withRetryHint(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("%v — Ctrl+R to retry", err)
+	return fmt.Errorf("Ctrl+R to retry: %w", err)
 }
 
 // handlePlaylistsLoaded shows the lists of the active provider, or asks for
@@ -28,6 +27,7 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 		return nil
 	}
 	m.provPane.loading = m.provSearch.loading
+	m.provPane.listErr = nil
 	if msg.err != nil {
 		if errors.Is(msg.err, playlist.ErrNeedsAuth) {
 			m.provPane.signIn = true
@@ -35,7 +35,9 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 			return nil
 		}
 		if len(msg.playlists) == 0 {
-			m.err = withRetryHint(msg.err)
+			// Init also fetches lists during local playback. Keep errors in
+			// the pane that owns the request until the next successful fetch.
+			m.provPane.listErr = msg.err
 			return nil
 		}
 		m.err = nil

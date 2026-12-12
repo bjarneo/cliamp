@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // textEditor shares a cursor between mutually exclusive inline text inputs.
@@ -26,9 +27,10 @@ func (e *textEditor) begin(field, value string) {
 	}
 }
 
-// editText applies a text-editing key to value. It returns true when it owns
-// the key, leaving Enter, Escape, and overlay-specific shortcuts to callers.
+// editText returns true only when the text changes. Cursor movement must not
+// reset a selection, discard an error or cancel a search request.
 func (m *Model) editText(field string, value *string, msg tea.KeyPressMsg) bool {
+	original := *value
 	m.textInput.begin(field, *value)
 	editor := &m.textInput
 
@@ -80,7 +82,7 @@ func (m *Model) editText(field string, value *string, msg tea.KeyPressMsg) bool 
 		*value = (*value)[:editor.cursor] + text + (*value)[editor.cursor:]
 		editor.cursor += len(text)
 	}
-	return true
+	return *value != original
 }
 
 func (m *Model) insertText(field string, value *string, text string) {
@@ -89,15 +91,37 @@ func (m *Model) insertText(field string, value *string, text string) {
 	m.textInput.cursor += len(text)
 }
 
-// textWithCursor renders the shared editor cursor at its current rune boundary.
-// Callers use this in their prompt instead of assuming text always appends.
-func (m Model) textWithCursor(field, value string) string {
-	cursor := len(value)
-	if m.textInput.field == field {
-		cursor = min(m.textInput.cursor, len(value))
-		for cursor > 0 && cursor < len(value) && !utf8.RuneStart(value[cursor]) {
-			cursor--
-		}
+// textWithCursor keeps the insertion point visible, including inside a long
+// pasted URL. Reserve space on both sides when the cursor is in the middle.
+func (m Model) textWithCursor(field, value string, width int) string {
+	m.textInput.begin(field, value)
+	before, after := value[:m.textInput.cursor], value[m.textInput.cursor:]
+	if width <= 0 {
+		return before + "_" + after
 	}
-	return value[:cursor] + "_" + value[cursor:]
+	room := width - 1
+	right := ansi.StringWidth(after)
+	if ansi.StringWidth(before)+right > room {
+		keep := room - min(room/3, right)
+		before = truncateLeft(before, keep)
+		after = truncate(after, room-ansi.StringWidth(before))
+	}
+	return before + "_" + after
+}
+
+func truncateLeft(s string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if n := ansi.StringWidth(s); n > width {
+		// A boundary inside a wide glyph must drop the whole glyph. Keeping
+		// even one extra cell would push the cursor off the right edge.
+		for n >= width && len(s) > 0 {
+			cluster, cells := ansi.FirstGraphemeCluster(s, ansi.GraphemeWidth)
+			s = s[len(cluster):]
+			n -= cells
+		}
+		return "…" + s
+	}
+	return s
 }

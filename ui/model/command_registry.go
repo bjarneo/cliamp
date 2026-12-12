@@ -63,6 +63,7 @@ type commandSpec struct {
 	Keys        []string // Bubbletea KeyPressMsg.String values.
 	KeyLabel    string   // Human-readable key label.
 	Label       string
+	Hint        string // Short label for the single-row hint bar.
 	LabelFor    func(*Model) string
 	Enabled     func(*Model) bool
 	Destructive bool
@@ -95,6 +96,9 @@ func (c commandSpec) runKey() string {
 }
 
 func (c commandSpec) label(m *Model) string {
+	if c.Cancel && m.appliedFilter() != "" {
+		return "Clear filter"
+	}
 	if c.LabelFor != nil {
 		return c.LabelFor(m)
 	}
@@ -106,6 +110,17 @@ func (c commandSpec) label(m *Model) string {
 // table so the keymap cannot drift from plugin key reservations.
 var commandRegistry = []commandSpec{
 	{Mode: commandModeMain | commandModeEQ | commandModeSpeed, Keys: []string{"space"}, KeyLabel: "Space", Label: "Play / Pause", Keymap: true, ContextHelp: true, Primary: true},
+	{Mode: commandModeProvider | commandModeProviderPill, Keys: []string{"space"}, KeyLabel: "Space", Label: "Play / Pause", Keymap: true},
+	{Mode: commandModeMain, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Play selected track", Hint: "Play", Keymap: true, ContextHelp: true, Prominent: true},
+	{Mode: commandModeMain, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter/search list", Hint: "Filter", Keymap: true, ContextHelp: true, Prominent: true},
+	{Mode: commandModeProvider, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", LabelFor: func(m *Model) string {
+		if _, ok := m.provider.(provider.CatalogSearcher); ok {
+			return "Search"
+		}
+		return "Filter"
+	}, ContextHelp: true, Prominent: true},
+	{Mode: commandModeMain | commandModeProvider, Keys: []string{"o"}, KeyLabel: "o", Label: "Open file browser", Hint: "Files", Keymap: true, ContextHelp: true},
+	{Mode: commandModeMain | commandModeProvider, Keys: []string{"u"}, KeyLabel: "u", Label: "Load URL (stream/playlist)", Hint: "URL", Keymap: true, ContextHelp: true},
 	{Mode: commandModeMain, Keys: []string{"s"}, KeyLabel: "s", Label: "Stop", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{">", "."}, KeyLabel: "> .", RunKey: ">", Label: "Next track", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"<", ","}, KeyLabel: "< ,", RunKey: "<", Label: "Previous track", Keymap: true},
@@ -118,7 +133,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeMain | commandModeVolume | commandModeShuffle | commandModeRepeat, Keys: []string{"z"}, KeyLabel: "z", Label: "Toggle shuffle", Keymap: true},
 	{Mode: commandModeMain | commandModeVolume | commandModeShuffle | commandModeRepeat, Keys: []string{"r"}, KeyLabel: "r", Label: "Cycle repeat", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"m"}, KeyLabel: "m", Label: "Toggle mono", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"e"}, KeyLabel: "e", Label: "Cycle EQ preset", Enabled: func(m *Model) bool { return !m.simplified }, Keymap: true},
+	{Mode: commandModeMain | commandModeEQ, Keys: []string{"e"}, KeyLabel: "e", Label: "Cycle EQ preset", Enabled: func(m *Model) bool { return !m.simplified && m.layout.tier != layoutMinimal }, Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"alt+e"}, KeyLabel: "Alt+E", Label: "Previous EQ preset", Enabled: func(m *Model) bool { return !m.simplified && m.layout.tier != layoutMinimal }, Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"t"}, KeyLabel: "t", Label: "Choose theme", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"v"}, KeyLabel: "v", Label: "Cycle visualizer", Enabled: func(m *Model) bool { return !m.simplified }, Keymap: true},
@@ -129,15 +144,14 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeMain, Keys: []string{"home", "end", "g", "G"}, KeyLabel: "Home End / g G", Label: "Go to top/end of playlist/browser", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"shift+up", "shift+down"}, KeyLabel: "Shift+Up Down", Label: "Move track up/down", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"ctrl+o"}, KeyLabel: "Ctrl+O", Label: "Reverse playlist order", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"h", "l"}, KeyLabel: "h l", Label: "EQ cursor left/right", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Play selected track", Keymap: true, ContextHelp: true, Primary: true},
+	{Mode: commandModeEQ, Keys: []string{"left", "right", "h", "l"}, KeyLabel: "Left Right", Label: "Select band", ContextHelp: true},
 	{Mode: commandModeMain, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite track / station", LabelFor: func(m *Model) string {
 		if m.selectedPlaylistStarAction() == starRadioFavorite {
 			return "Favorite station"
 		}
 		return "Favorite track"
 	}, Enabled: func(m *Model) bool { return m.selectedPlaylistStarAction() != starUnavailable }, Keymap: true, ContextHelp: true, Prominent: true},
-	{Mode: commandModeMain, Keys: []string{"a"}, KeyLabel: "a", Label: "Toggle queue (play next)", Keymap: true, ContextHelp: true},
+	{Mode: commandModeMain, Keys: []string{"a"}, KeyLabel: "a", Label: "Toggle queue (play next)", Hint: "Queue", Keymap: true, ContextHelp: true},
 	{Mode: commandModeMain, Keys: []string{"A"}, KeyLabel: "A", Label: "Queue manager", Keymap: true},
 	{Mode: commandModeMain | commandModeProvider, Keys: []string{"F"}, KeyLabel: "F", Label: "Subscribed shows", Enabled: func(m *Model) bool { return m.hasSubscriptions() }, Keymap: true},
 
@@ -148,12 +162,11 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeSubs, Keys: []string{"q"}, KeyLabel: "q", Label: "Append and queue episodes", Keymap: true},
 	{Mode: commandModeSubs, Keys: []string{"l"}, KeyLabel: "l", Label: "Latest episode, added to the queue", Keymap: true, ContextHelp: true},
 	{Mode: commandModeSubs, Keys: []string{"L"}, KeyLabel: "L", Label: "Latest from every show", Keymap: true, ContextHelp: true},
-	{Mode: commandModeSubs, Keys: []string{"esc", "F"}, KeyLabel: "Esc", RunKey: "esc", Label: "Close", Keymap: true},
-	{Mode: commandModeSubsFilter, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Apply filter", Keymap: true, Primary: true},
-	{Mode: commandModeSubsFilter, Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Clear filter", Keymap: true},
+	{Mode: commandModeSubs, Keys: []string{"esc", "F"}, KeyLabel: "Esc", RunKey: "esc", Label: "Close", ContextHelp: true, Cancel: true},
+	{Mode: commandModeSubsFilter, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Apply filter", ContextHelp: true, Primary: true},
+	{Mode: commandModeSubsFilter, Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Clear filter", ContextHelp: true, Cancel: true},
 	{Mode: commandModeMain, Keys: []string{"x"}, KeyLabel: "x", Label: "Remove selected track from playlist", Destructive: true, Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"w"}, KeyLabel: "w", Label: "Write selected track/selection to playlist", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"o"}, KeyLabel: "o", Label: "Open file browser", Keymap: true},
 	{Mode: commandModeMain | commandModeProvider, Keys: []string{"N"}, KeyLabel: "N", Label: "Browse provider", LabelFor: func(m *Model) string {
 		if _, ok := m.selectedTrackArtistBrowserTarget(); ok {
 			return "Browse creator"
@@ -177,7 +190,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeMain, Keys: []string{"I"}, KeyLabel: "I", Label: "Open iBroadcast provider", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"K"}, KeyLabel: "K", Label: "Open Bandcamp provider", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"U"}, KeyLabel: "U", Label: "Open Telegram provider", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"ctrl+j"}, KeyLabel: "Ctrl+J", Label: "Jump to time", Keymap: true},
+	{Mode: commandModeMain | commandModeProvider, Keys: []string{"ctrl+j"}, KeyLabel: "Ctrl+J", Label: "Jump to time", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"p"}, KeyLabel: "p", Label: "Playlist", Keymap: true},
 	{Mode: commandModeProvider, Keys: []string{"p"}, KeyLabel: "p", Label: "Playlist", Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.localProvider != nil
@@ -198,32 +211,44 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeMain, Keys: []string{"ctrl+x"}, KeyLabel: "Ctrl+X", Label: "Expand", Enabled: func(m *Model) bool {
 		return !m.simplified && !m.heightExpanded && m.layout.bodyRows > m.plVisible
 	}},
-	{Mode: commandModeMain, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter/search list", Keymap: true, ContextHelp: true},
-	{Mode: commandModeMain, Keys: []string{"ctrl+f"}, KeyLabel: "Ctrl+F", Label: "Search active provider or YouTube", Keymap: true, ContextHelp: true},
-	{Mode: commandModeMain, Keys: []string{"u"}, KeyLabel: "u", Label: "Load URL (stream/playlist)", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"d"}, KeyLabel: "d", Label: "Audio device picker", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"y"}, KeyLabel: "y", Label: "Show lyrics", Keymap: true},
 	{Mode: commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed, Keys: []string{"tab", "shift+tab"}, KeyLabel: "Tab/Shift+Tab", Label: "Focus", Keymap: true, ContextHelp: true},
-	{Mode: commandModeMain, Keys: []string{"esc", "backspace", "b"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back to provider", Keymap: true, ContextHelp: true, Cancel: true},
-	{Mode: commandModeAny, Keys: []string{"ctrl+k"}, KeyLabel: "Ctrl+K", Label: "Help", Keymap: true, ContextHelp: true, Help: true},
-	{Mode: commandModeMain, Keys: []string{"?"}, KeyLabel: "?", Label: "Help", Keymap: true},
+	{Mode: commandModeMain, Keys: []string{"esc", "backspace", "b"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back to provider", Hint: "Source", Keymap: true, ContextHelp: true, Cancel: true},
+	{Mode: commandModeAny, Keys: []string{"ctrl+k"}, KeyLabel: "Ctrl+K", Label: "Help", LabelFor: func(m *Model) string {
+		if m.keymap.visible {
+			return "Close"
+		}
+		return "Help"
+	}, Keymap: true, ContextHelp: true, Help: true},
+	{Mode: commandModeAny, Keys: []string{"?"}, KeyLabel: "?", Label: "Help", Keymap: true, Enabled: (*Model).questionHelpAvailable},
 	{Mode: commandModeAny, Keys: []string{"ctrl+c"}, KeyLabel: "Ctrl+C", Label: "Quit", Keymap: true},
 	// q quits only from the player and its focused controls. Overlays use it
 	// to close or to queue, so the keymap must not run it as quit there.
 	{Mode: commandModeMain | commandModeProvider | commandModeProviderPill | commandModeEQ | commandModeVolume | commandModeShuffle | commandModeRepeat | commandModeSpeed, Keys: []string{"q"}, KeyLabel: "q", Label: "Quit", Keymap: true, Enabled: func(m *Model) bool { return !m.subs.visible }},
-	{Mode: commandModeAny, Keys: []string{"ctrl+z"}, KeyLabel: "Ctrl+Z", Label: "Undo latest playlist or queue mutation"},
-	{Mode: commandModeProvider, Keys: []string{"ctrl+r"}, KeyLabel: "Ctrl+R", Label: "Refresh provider", Keymap: true, ContextHelp: true},
+	{Mode: commandModeAny, Keys: []string{"ctrl+z"}, KeyLabel: "Ctrl+Z", Label: "Undo playlist or queue edit", Keymap: true},
+	{Mode: commandModeProvider, Keys: []string{"ctrl+r"}, KeyLabel: "Ctrl+R", Label: "Refresh provider", Hint: "Retry", ContextHelp: true, Primary: true, Enabled: func(m *Model) bool {
+		return m.provPane.listErr != nil && !m.provPane.loading && len(m.provPane.lists) == 0
+	}},
+	{Mode: commandModeProvider, Keys: []string{"ctrl+r"}, KeyLabel: "Ctrl+R", Label: "Refresh provider", Hint: "Refresh", Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
+		return !m.provPane.loading && (m.provPane.listErr == nil || len(m.provPane.lists) > 0)
+	}},
 
 	// Shared text editing is reserved even though these are intentionally absent
 	// from the global keymap, where they would be misleading outside a field.
 	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch | commandModePlaylistManagerInput | commandModePlaylistPickerInput | commandModeSearch | commandModeNetSearch | commandModeSearchOverlay | commandModeJump | commandModeURL | commandModeAuthCode | commandModeThemePickerFilter | commandModeVisPickerFilter | commandModeProviderSearch, Keys: []string{"left", "right", "home", "end", "ctrl+a", "ctrl+e", "backspace", "delete", "ctrl+w", "ctrl+u"}, KeyLabel: "Text editor", Label: "Move cursor and delete text"},
 
 	{Mode: commandModeProvider, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Load", LabelFor: func(m *Model) string {
+		if m.provPane.signIn {
+			return "Sign in"
+		}
 		if m.selectedProviderListIsBrowseEntry() {
 			return "Open"
 		}
 		return "Load"
-	}, ContextHelp: true, Primary: true},
+	}, ContextHelp: true, Primary: true, Enabled: func(m *Model) bool {
+		return m.provPane.signIn || (!m.provPane.loading && (m.provPane.listErr == nil || len(m.provPane.lists) > 0))
+	}},
 	{Mode: commandModeProvider, Keys: []string{"esc", "backspace", "b"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back", LabelFor: func(m *Model) string {
 		if m.providerCatalogSearching() {
 			return "Clear search"
@@ -248,6 +273,8 @@ var commandRegistry = []commandSpec{
 		}
 		return true
 	}},
+	{Mode: commandModeNetSearch | commandModeSearchOverlay, Keys: []string{"a"}, KeyLabel: "a", Label: "Append", ContextHelp: true, Prominent: true, Enabled: hasSearchSelection},
+	{Mode: commandModeNetSearch | commandModeSearchOverlay, Keys: []string{"q"}, KeyLabel: "q", Label: "Play next", ContextHelp: true, Prominent: true, Enabled: hasSearchSelection},
 	{Mode: commandModeSearchOverlay, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite album", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
 		_, ok := m.searchOverlay.prov.(provider.FavoriteToggler)
 		return ok && m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
@@ -277,17 +304,53 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeRepeat, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Cycle repeat", ContextHelp: true, Primary: true},
 	{Mode: commandModeRepeat, Keys: []string{"left", "right", "up", "down", "h", "l", "k", "j"}, KeyLabel: "Arrows", Label: "Repeat next/previous", ContextHelp: true},
 	{Mode: commandModeProviderPill, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Open", ContextHelp: true, Primary: true},
+	{Mode: commandModeProviderPill, Keys: []string{"left", "right", "h", "l"}, KeyLabel: "Left Right", Label: "Choose source", ContextHelp: true, Prominent: true},
 	{Mode: commandModeProviderPill, Keys: []string{"esc", "backspace"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back", ContextHelp: true, Cancel: true},
-	{Mode: commandModeNavBrowser, Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Back", ContextHelp: true, Cancel: true},
-	{Mode: commandModeDevicePicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", Label: "Back", ContextHelp: true, Cancel: true},
-	{Mode: commandModePlaylistManager | commandModeQueue, Keys: []string{"esc", "q"}, KeyLabel: "Esc", Label: "Back", ContextHelp: true, Cancel: true},
-	{Mode: commandModeKeymap | commandModeFileBrowser | commandModePlaylistPicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", Label: "Back", ContextHelp: true, Cancel: true},
+	{Mode: commandModeNavBrowser, Keys: []string{"esc", "b", "h", "left", "backspace"}, KeyLabel: "Esc", Label: "Back", RunKey: "esc", ContextHelp: true, Cancel: true},
+	{Mode: commandModeMain | commandModeProvider | commandModeNavBrowser, Keys: []string{"ctrl+f"}, KeyLabel: "Ctrl+F", Label: "Search active provider or YouTube", Hint: "Search", Keymap: true, ContextHelp: true},
+	{Mode: commandModeKeymap | commandModeFileBrowser | commandModePlaylistPicker | commandModePlaylistManager | commandModeQueue | commandModeDevicePicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back", ContextHelp: true, Cancel: true},
 	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch | commandModePlaylistManagerInput | commandModePlaylistPickerInput | commandModeSearch | commandModeNetSearch | commandModeSearchOverlay | commandModeJump | commandModeURL | commandModeAuthCode | commandModeProviderSearch, Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Cancel", ContextHelp: true, Cancel: true},
-	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch | commandModePlaylistManagerInput | commandModePlaylistPickerInput | commandModeSearch | commandModeNetSearch | commandModeSearchOverlay | commandModeJump | commandModeURL | commandModeAuthCode | commandModeProviderSearch, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Confirm", ContextHelp: true, Primary: true},
+	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Apply filter", ContextHelp: true, Primary: true},
+	{Mode: commandModePlaylistManagerInput | commandModePlaylistPickerInput | commandModeAuthCode, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Confirm", ContextHelp: true, Primary: true},
+	{Mode: commandModeSearch, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Play", ContextHelp: true, Primary: true},
+	{Mode: commandModeURL, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Load", ContextHelp: true, Primary: true},
+	{Mode: commandModeJump, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Jump", ContextHelp: true, Primary: true},
+	{Mode: commandModeProviderSearch, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Select", LabelFor: func(m *Model) string {
+		if _, ok := m.provider.(provider.CatalogSearcher); ok {
+			return "Search"
+		}
+		return "Select"
+	}, ContextHelp: true, Primary: true},
+	{Mode: commandModeNetSearch | commandModeSearchOverlay, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Search", LabelFor: func(m *Model) string {
+		switch {
+		case m.searchOverlay.confirmReplace:
+			return "Replace"
+		case m.searchOverlay.screen == searchOverlayNewName || m.searchOverlay.screen == searchOverlayPlaylist:
+			return "Save"
+		case m.searchOverlay.screen == searchOverlayResults || m.netSearch.screen == netSearchResults:
+			return "Play"
+		}
+		return "Search"
+	}, ContextHelp: true, Primary: true},
 	{Mode: commandModeNavBrowser | commandModePlaylistManager | commandModePlaylistPicker | commandModeQueue | commandModeDevicePicker, Keys: []string{"up", "down", "k", "j"}, KeyLabel: "Up Down", Label: "Navigate", ContextHelp: true},
 	// k and j type into the provider filter.
 	{Mode: commandModeProviderSearch, Keys: []string{"up", "down"}, KeyLabel: "Up Down", Label: "Navigate", ContextHelp: true},
-	{Mode: commandModeFileBrowser | commandModeNavBrowser | commandModePlaylistManager | commandModePlaylistPicker | commandModeDevicePicker, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Select", ContextHelp: true, Primary: true},
+	{Mode: commandModeNavBrowser, Keys: []string{"enter", "l", "right"}, KeyLabel: "Enter", RunKey: "enter", Label: "Open", LabelFor: func(m *Model) string {
+		if m.navView() == navViewTracks {
+			return "Play"
+		}
+		return "Open"
+	}, ContextHelp: true, Primary: true},
+	{Mode: commandModeNavBrowser, Keys: []string{"a"}, KeyLabel: "a", Label: "Append all", ContextHelp: true, Prominent: true, Enabled: navTrackSelected},
+	{Mode: commandModeNavBrowser, Keys: []string{"q"}, KeyLabel: "q", Label: "Play next", ContextHelp: true, Prominent: true, Enabled: navTrackSelected},
+	{Mode: commandModeFileBrowser, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Open", LabelFor: func(m *Model) string {
+		if len(m.fileBrowser.selected) > 0 {
+			return "Add marked"
+		}
+		return "Open"
+	}, ContextHelp: true, Primary: true},
+	{Mode: commandModePlaylistManager, Keys: []string{"enter", "right", "l"}, KeyLabel: "Enter", RunKey: "enter", Label: "Select", ContextHelp: true, Primary: true},
+	{Mode: commandModePlaylistPicker | commandModeDevicePicker, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Select", ContextHelp: true, Primary: true},
 	{Mode: commandModePlaylistPicker, Keys: []string{"p"}, KeyLabel: "p", Label: "Add to the start instead", Keymap: true, ContextHelp: true},
 	{Mode: commandModePlaylistManager, Keys: []string{"A"}, KeyLabel: "A", Label: "Add to the current playlist", Keymap: true, ContextHelp: true},
 	{Mode: commandModeNavBrowser, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Enabled: func(m *Model) bool { return m.navBrowser.mode != navBrowseModeMenu }},
@@ -317,13 +380,19 @@ var commandRegistry = []commandSpec{
 		_, canFavorite := m.navGenreBrowser().(provider.GenreFavoriteToggler)
 		return canFavorite && m.navBrowser.mode == navBrowseModeByGenre && m.navBrowser.screen == navBrowseScreenList && !m.navBrowser.loading
 	}},
-	{Mode: commandModeKeymap, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Run", ContextHelp: true, Primary: true},
+	{Mode: commandModeKeymap, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Run", LabelFor: func(m *Model) string {
+		if entry, ok := m.selectedKeymapEntry(); ok && entry.run == "" {
+			return "Explain"
+		}
+		return "Run"
+	}, ContextHelp: true, Primary: true},
 	{Mode: commandModeKeymap, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true},
-	{Mode: commandModeThemePicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", Label: "Cancel preview", ContextHelp: true, Cancel: true},
+	{Mode: commandModeInfo, Keys: []string{"up", "down", "j", "k"}, KeyLabel: "Up Down", Label: "Scroll", ContextHelp: true, Prominent: true},
+	{Mode: commandModeThemePicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Cancel preview", ContextHelp: true, Cancel: true},
 	{Mode: commandModeThemePicker, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Apply theme", ContextHelp: true, Primary: true},
 	{Mode: commandModeThemePicker, Keys: []string{"up", "down", "k", "j"}, KeyLabel: "Up Down", Label: "Preview", ContextHelp: true},
 	{Mode: commandModeThemePicker, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true},
-	{Mode: commandModeVisPicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", Label: "Cancel preview", ContextHelp: true, Cancel: true},
+	{Mode: commandModeVisPicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Cancel preview", ContextHelp: true, Cancel: true},
 	{Mode: commandModeVisPicker, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Save", ContextHelp: true, Primary: true},
 	{Mode: commandModeVisPicker, Keys: []string{"up", "down", "k", "j"}, KeyLabel: "Up Down", Label: "Preview", ContextHelp: true},
 	{Mode: commandModeVisPicker, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true},
@@ -331,14 +400,14 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeThemePickerFilter | commandModeVisPickerFilter, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Finish filter", ContextHelp: true, Primary: true},
 	{Mode: commandModeQueue, Keys: []string{"d"}, KeyLabel: "d", Label: "Audio device picker", Keymap: true, ContextHelp: true},
 	{Mode: commandModeQueue, Keys: []string{"x"}, KeyLabel: "x", Label: "Remove", Destructive: true, ContextHelp: true, Primary: true, Enabled: func(m *Model) bool { return m.playlist != nil && m.playlist.QueueLen() > 0 }},
-	{Mode: commandModeQueue, Keys: []string{"c"}, KeyLabel: "c", Label: "Clear", Destructive: true, ContextHelp: true},
-	{Mode: commandModeFileBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace queue", Destructive: true, ContextHelp: true},
-	{Mode: commandModeNavBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace queue", Destructive: true, ContextHelp: true, Enabled: func(m *Model) bool { return m.navView() == navViewTracks }},
+	{Mode: commandModeQueue, Keys: []string{"c"}, KeyLabel: "c", Label: "Clear", Destructive: true, ContextHelp: true, Enabled: func(m *Model) bool { return m.playlist != nil && m.playlist.QueueLen() > 0 }},
+	{Mode: commandModeFileBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace queue", Destructive: true, ContextHelp: true, Enabled: filesMarked},
+	{Mode: commandModeNavBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace queue", Destructive: true, ContextHelp: true, Enabled: navTrackSelected},
 	{Mode: commandModeLyrics, Keys: []string{"r"}, KeyLabel: "r", Label: "Retry", ContextHelp: true, Primary: true, Enabled: func(m *Model) bool { return !m.lyrics.loading && (m.lyrics.err != nil || len(m.lyrics.lines) == 0) }},
 	{Mode: commandModeLyrics, Keys: []string{"[", "]"}, KeyLabel: "[ ]", Label: "Sync offset (−/+250 ms)", ContextHelp: true, Keymap: true, Enabled: func(m *Model) bool { return m.lyricsSyncable() && m.lyricsHaveTimestamps() }},
-	{Mode: commandModeLyrics, Keys: []string{"esc", "q"}, KeyLabel: "Esc", Label: "Close", ContextHelp: true, Cancel: true},
-	{Mode: commandModeInfo, Keys: []string{"esc", "q"}, KeyLabel: "Esc", Label: "Close", ContextHelp: true, Cancel: true},
-	{Mode: commandModePlaylistManager, Keys: []string{"a"}, KeyLabel: "a", Label: "New playlist", ContextHelp: true, Primary: true, Enabled: func(m *Model) bool {
+	{Mode: commandModeLyrics | commandModeInfo, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Close", ContextHelp: true, Cancel: true},
+	{Mode: commandModePlaylistManager, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Prominent: true},
+	{Mode: commandModePlaylistManager, Keys: []string{"a"}, KeyLabel: "a", Label: "New playlist", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && m.plManager.screen == plMgrScreenList
 	}},
 	{Mode: commandModePlaylistManager, Keys: []string{"D"}, KeyLabel: "D", Label: "Add dir sources", ContextHelp: true, Enabled: func(m *Model) bool {
@@ -358,10 +427,10 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModePlaylistManager, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite track", ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks && m.favStore != nil
 	}},
-	{Mode: commandModePlaylistManager, Keys: []string{"[", "]"}, KeyLabel: "[ ]", Label: "Reorder", ContextHelp: true, Enabled: func(m *Model) bool {
+	{Mode: commandModePlaylistManager, Keys: []string{"shift+up", "shift+down", "[", "]"}, KeyLabel: "Shift+Up Down", Label: "Reorder", ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
 	}},
-	{Mode: commandModePlaylistManagerDirs, Keys: []string{"esc", "backspace", "h", "left", "q"}, KeyLabel: "Esc", Label: "Back to tracks", ContextHelp: true, Cancel: true},
+	{Mode: commandModePlaylistManagerDirs, Keys: []string{"esc", "backspace", "h", "left", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back to tracks", ContextHelp: true, Cancel: true},
 	{Mode: commandModePlaylistManagerDirs, Keys: []string{"a"}, KeyLabel: "a", Label: "Add dir", ContextHelp: true, Primary: true},
 	{Mode: commandModePlaylistManagerDirs, Keys: []string{"d"}, KeyLabel: "d", Label: "Audio device picker", Keymap: true, ContextHelp: true},
 	{Mode: commandModePlaylistManagerDirs, Keys: []string{"x"}, KeyLabel: "x", Label: "Remove", Destructive: true, ContextHelp: true},
@@ -370,12 +439,13 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeFileBrowser, Keys: []string{"D"}, KeyLabel: "D", Label: "Add as dir source", ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.fileBrowser.visible && m.fileBrowser.targetPlaylist != ""
 	}},
-	{Mode: commandModeQueue, Keys: []string{"shift+up", "shift+down"}, KeyLabel: "Shift+Up Down", Label: "Reorder", Keymap: true, ContextHelp: true},
-	{Mode: commandModeQueue, Keys: []string{"?"}, KeyLabel: "?", Label: "Help", Keymap: true},
-	{Mode: commandModeFileBrowser, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", Keymap: true, ContextHelp: true},
-	{Mode: commandModeFileBrowser, Keys: []string{"space"}, KeyLabel: "Space", Label: "Select", Keymap: true, ContextHelp: true},
+	{Mode: commandModeQueue, Keys: []string{"shift+up", "shift+down"}, KeyLabel: "Shift+Up Down", Label: "Reorder", Keymap: true, ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool { return m.playlist != nil && m.playlist.QueueLen() > 1 }},
+	{Mode: commandModeFileBrowser, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", Keymap: true, ContextHelp: true, Prominent: true},
+	{Mode: commandModeFileBrowser, Keys: []string{"space"}, KeyLabel: "Space", Label: "Mark", Keymap: true, ContextHelp: true, Prominent: true},
 	{Mode: commandModeFileBrowser, Keys: []string{"a"}, KeyLabel: "a", Label: "Select/unselect all audio", Keymap: true},
-	{Mode: commandModeFileBrowser, Keys: []string{"w"}, KeyLabel: "w", Label: "Save to playlist", Keymap: true, ContextHelp: true},
+	{Mode: commandModeFileBrowser, Keys: []string{"w"}, KeyLabel: "w", Label: "Save to playlist", Keymap: true, ContextHelp: true, Enabled: filesMarked},
+	{Mode: commandModePlaylistManager, Keys: []string{"r"}, KeyLabel: "r", Label: "Rename", ContextHelp: true, Enabled: userPlaylistSelected},
+	{Mode: commandModePlaylistManager, Keys: []string{"x"}, KeyLabel: "x", Label: "Delete playlist", ContextHelp: true, Enabled: userPlaylistSelected, Destructive: true},
 	{Mode: commandModePlaylistManager, Keys: []string{"space"}, KeyLabel: "Space", Label: "Mark", ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
 	}},
@@ -385,9 +455,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModePlaylistManager, Keys: []string{"s"}, KeyLabel: "s", Label: "Sort", Keymap: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
 	}},
-	{Mode: commandModePlaylistManager, Keys: []string{"w"}, KeyLabel: "w", Label: "Save to playlist", Keymap: true, Enabled: func(m *Model) bool {
-		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
-	}},
+	{Mode: commandModePlaylistManager, Keys: []string{"w"}, KeyLabel: "w", Label: "Save to playlist", Keymap: true},
 	{Mode: commandModePlaylistManager, Keys: []string{"o"}, KeyLabel: "o", Label: "Add files", Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
 	}},
@@ -396,29 +464,70 @@ var commandRegistry = []commandSpec{
 		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
 	}},
 	{Mode: commandModePlaylistManager, Keys: []string{"u"}, KeyLabel: "u", Label: "Undo", Keymap: true, Enabled: func(m *Model) bool {
-		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
+		return m.plManager.visible && (m.plManager.screen == plMgrScreenTracks || m.plManager.screen == plMgrScreenList)
 	}},
 	{Mode: commandModePlaylistManager, Keys: []string{"p"}, KeyLabel: "p", Label: "Play all from top", Keymap: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
 	}},
 	{Mode: commandModeSearch, Keys: []string{"tab"}, KeyLabel: "Tab", Label: "Toggle queue for result", Keymap: true, ContextHelp: true},
-	{Mode: commandModeFullVis, Keys: []string{"esc", "backspace", "b", "V", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Exit visualizer", Keymap: true, ContextHelp: true, Cancel: true},
+	{Mode: commandModeFullVis, Keys: []string{"esc", "backspace", "b", "V", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Exit visualizer", Hint: "Exit", Keymap: true, ContextHelp: true, Cancel: true},
 	{Mode: commandModeFullVis, Keys: []string{"space"}, KeyLabel: "Space", Label: "Play / Pause", Keymap: true, ContextHelp: true, Primary: true},
 	{Mode: commandModeFullVis, Keys: []string{">", "."}, KeyLabel: "> .", RunKey: ">", Label: "Next track", Keymap: true},
 	{Mode: commandModeFullVis, Keys: []string{"<", ","}, KeyLabel: "< ,", RunKey: "<", Label: "Previous track", Keymap: true},
 	{Mode: commandModeFullVis, Keys: []string{"left", "right"}, KeyLabel: "Left Right", Label: "Seek +/-5s", Keymap: true},
 	{Mode: commandModeFullVis, Keys: []string{"shift+left", "shift+right"}, KeyLabel: "Shift+Left Right", Label: "Seek +/-large step", Keymap: true},
 	{Mode: commandModeFullVis, Keys: []string{"+", "=", "-"}, KeyLabel: "+ -", Label: "Volume up/down", Keymap: true},
-	{Mode: commandModeFullVis, Keys: []string{"v"}, KeyLabel: "v", Label: "Cycle visualizer", Keymap: true},
-	{Mode: commandModeFullVis, Keys: []string{"t"}, KeyLabel: "t", Label: "Hide track info", Keymap: true, ContextHelp: true},
-	{Mode: commandModeFullVis, Keys: []string{"f"}, KeyLabel: "f", Label: "Pure fullscreen (visualizer only)", Keymap: true},
-	{Mode: commandModeFullVis, Keys: []string{"?"}, KeyLabel: "?", Label: "Help", Keymap: true},
+	{Mode: commandModeFullVis, Keys: []string{"v"}, KeyLabel: "v", Label: "Cycle visualizer", Hint: "Mode", Keymap: true, ContextHelp: true},
+	{Mode: commandModeFullVis, Keys: []string{"t"}, KeyLabel: "t", Label: "Toggle track info", Hint: "Title", Keymap: true, ContextHelp: true},
+	{Mode: commandModeFullVis, Keys: []string{"f"}, KeyLabel: "f", Label: "Toggle visualizer only", Hint: "Full", Keymap: true, ContextHelp: true},
 }
 
 var (
 	contextHelpByMode map[commandMode][]commandSpec
 	commandsByMode    map[commandMode][]commandSpec
 )
+
+// A prompt replaces the list commands in both the hint bar and the keymap.
+func (m Model) promptCommands() []commandSpec {
+	screen := m.activeScreen()
+	cancel := commandSpec{Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Cancel"}
+	switch {
+	case screen == screenMain && m.focus == focusProvider && m.provPane.askLoc:
+		return []commandSpec{{Keys: []string{"n"}, KeyLabel: "n", Label: "No"}, {Keys: []string{"y"}, KeyLabel: "y", Label: "Yes"}}
+	case screen == screenQueue && m.queue.confirmClear:
+		return []commandSpec{cancel, {Keys: []string{"c"}, KeyLabel: "c", Label: "Clear"}}
+	case screen == screenPlaylistManager && m.plManager.confirmDel:
+		return []commandSpec{cancel, {Keys: []string{"y"}, KeyLabel: "y", Label: "Confirm"}}
+	case screen == screenFileBrowser && m.fileBrowser.confirmReplace,
+		screen == screenNavBrowser && m.navBrowser.confirmReplace,
+		screen == screenSearchOverlay && m.searchOverlay.confirmReplace:
+		return []commandSpec{cancel, {Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Replace"}}
+	}
+	return nil
+}
+
+func filesMarked(m *Model) bool {
+	return len(m.fileBrowser.selected) > 0 && m.fileBrowser.targetPlaylist == ""
+}
+
+func navTrackSelected(m *Model) bool {
+	return m.navView() == navViewTracks && !m.navBrowser.confirmReplace && m.selectedNavRawIndex(len(m.navBrowser.tracks)) >= 0
+}
+
+func userPlaylistSelected(m *Model) bool {
+	if m.plManager.screen != plMgrScreenList {
+		return false
+	}
+	idx := m.plMgrPlaylistRealIndex(m.plManager.cursor)
+	return idx >= 0 && plMgrVirtualPlaylistName(m.plManager.playlists[idx].Name) == ""
+}
+
+func hasSearchSelection(m *Model) bool {
+	if m.searchOverlay.visible {
+		return m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace && len(m.searchOverlay.results) > 0
+	}
+	return m.netSearch.active && m.netSearch.screen == netSearchResults && !m.netSearch.loading && len(m.netSearch.results) > 0
+}
 
 func init() {
 	contextHelpByMode = make(map[commandMode][]commandSpec)
@@ -561,47 +670,62 @@ func renderCommandHelp(commands []commandSpec, width int, m *Model) string {
 	if width <= 0 {
 		return ""
 	}
-	narrow := width < 48
+	narrow := width < 60
 	var b strings.Builder
 	curWidth := 0
-	dropped := 0
 	for _, command := range commands {
 		label := command.label(m)
+		if command.Hint != "" {
+			label = command.Hint
+		}
+		key := command.KeyLabel
+		if key == "Space" && label == "Play / Pause" {
+			label = "Play"
+			if m.isPlaying() && !m.isPaused() {
+				label = "Pause"
+			}
+		}
 		var hint string
-		if narrow && !command.Cancel && !command.Primary && !command.Help {
-			// Key pill only (no "Favorite track" text): at ~40 cols even
-			// one full label would eat the whole row, so fill the rest
-			// with keys and let Ctrl+K explain them.
-			hint = helpKeyStyle.Render(" " + command.KeyLabel + " ")
-		} else {
-			if narrow {
-				switch {
-				case command.Cancel:
+		if narrow {
+			switch key {
+			case "Tab/Shift+Tab":
+				key = "Tab"
+			case "Enter / Arrows":
+				key = "Enter"
+			case "Up Down":
+				key = "↑↓"
+			case "Left Right":
+				key = "←→"
+			}
+			if command.Cancel && lipgloss.Width(label) > 5 {
+				if strings.HasPrefix(label, "Clear") {
+					label = "Clear"
+				} else {
 					label = "Back"
-				case command.Primary:
-					label = "Go"
-				case command.Help:
-					label = "Help"
 				}
 			}
-			hint = helpKey(command.KeyLabel, label)
+			if command.Primary && lipgloss.Width(label) > 6 {
+				label, _, _ = strings.Cut(label, " ")
+			}
+		}
+		if width <= 80 {
+			hint = helpKeyStyle.Render(key) + helpStyle.Render(" "+label)
+		} else {
+			hint = helpKey(key, label)
 		}
 		if b.Len() > 0 {
-			hint = " " + hint
+			gap := " "
+			if width <= 80 && width >= 40 {
+				gap = "  "
+			}
+			hint = gap + hint
 		}
 		hintWidth := lipgloss.Width(hint)
 		if curWidth+hintWidth > width {
-			dropped++
 			continue
 		}
 		b.WriteString(hint)
 		curWidth += hintWidth
-	}
-	if narrow && dropped > 0 {
-		more := helpStyle.Render(" +…")
-		if curWidth+lipgloss.Width(more) <= width {
-			b.WriteString(more)
-		}
 	}
 	return b.String()
 }

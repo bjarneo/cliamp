@@ -60,11 +60,7 @@ func (m Model) plMgrHeaderLine() string {
 	case plMgrScreenRename:
 		return m.promptHeader("playlist-manager-rename", "Rename "+m.plManager.renameOldName, m.plManager.renameName)
 	default:
-		total := len(m.plManager.playlists)
-		if m.plManager.filter != "" {
-			total = len(m.plManager.filtered)
-		}
-		return sepHeaderN("Playlist", m.plManager.cursor+1, total, m.layout.panelWidth)
+		return sepHeaderN("Playlist", m.plManager.cursor+1, m.plMgrListViewCount(), m.layout.panelWidth)
 	}
 }
 
@@ -104,6 +100,9 @@ func (m Model) renderPlMgrListBody() string {
 
 	// Empty state: no playlists at all.
 	if len(m.plManager.playlists) == 0 {
+		if budget < 5 {
+			return bodyLines([]string{cursorLine("+ New Playlist...", true), dimStyle.Render("  Press Enter to create one."), dimStyle.Render("  Press w to save loaded tracks.")}, budget)
+		}
 		return bodyLines([]string{
 			dimStyle.Render("  No playlists yet."),
 			dimStyle.Render("  Press Enter or a to create one."),
@@ -188,10 +187,8 @@ func (m Model) renderPlMgrTracksBody() string {
 		case history.PlaylistName:
 			hint = "Tracks show here after you play them."
 		}
-		return bodyLines([]string{
-			dimStyle.Render("  This playlist is empty."),
-			dimStyle.Render("  " + hint),
-		}, budget)
+		lines := []string{dimStyle.Render("  This playlist is empty.")}
+		return bodyLines(append(lines, dimWrapped(hint, m.helpWidth())...), budget)
 	}
 
 	visibleN := len(m.plManager.tracks)

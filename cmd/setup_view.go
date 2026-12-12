@@ -84,18 +84,24 @@ func setupStylesFromTheme(t theme.Theme) setupStyles {
 }
 
 func (m *setupModel) viewWidth() int {
-	if m.w <= 4 {
+	if m.w <= 0 {
 		return setupDefaultWidth
 	}
 	return m.w
 }
 
 func (m *setupModel) viewHeight() int {
-	if m.h <= 6 {
+	if m.h <= 0 {
 		return setupDefaultHeight
 	}
 	return m.h
 }
+
+func (m *setupModel) tooSmall() bool {
+	return m.viewWidth() < 40 || m.viewHeight() < 10
+}
+
+func (m *setupModel) shortView() bool { return m.viewHeight() < 18 }
 
 func (m *setupModel) frameWidth() int {
 	w := m.viewWidth() - 4
@@ -112,14 +118,34 @@ func (m *setupModel) cardWidth() int {
 // bodyBudget returns the vertical line budget available for the main content
 // region between the top header bar and the bottom footer bar.
 func (m *setupModel) bodyBudget() int {
-	// Top padding (1) + header (2) + gap (1) + gap (1) + footer (1) + bottom pad (1) = 7
-	return max(10, m.viewHeight()-7)
+	if m.shortView() {
+		return m.viewHeight() - 2 // One header and one footer.
+	}
+	return m.viewHeight() - 5 // Two header rows, footer and outer margins.
+}
+
+func (m *setupModel) cardRows() int {
+	if m.shortView() {
+		return m.bodyBudget()
+	}
+	return m.bodyBudget() - 4
 }
 
 // View renders the active onboarding screen inside a responsive alt-screen frame.
 func (m *setupModel) View() tea.View {
+	if m.tooSmall() {
+		msg := ansi.Wrap("Resize to 40x10. Ctrl+C quits.", m.viewWidth(), "")
+		v := tea.NewView(ui.FitRect(msg, m.viewWidth(), m.viewHeight()))
+		v.AltScreen = true
+		return v
+	}
 	fw := m.frameWidth()
 	header := m.renderHeader(fw)
+	if m.shortView() {
+		header, _, _ = strings.Cut(header, "\n")
+	} else {
+		header = "\n" + header
+	}
 
 	var body string
 	switch m.stage {
@@ -151,7 +177,20 @@ func (m *setupModel) View() tea.View {
 		body = m.viewResult()
 	}
 
-	footer := m.viewFooter(fw)
+	hints := m.setupHints(fw)
+	footer := m.viewFooter(hints, fw)
+	if m.showHelp {
+		lines := []string{m.styles.accentBold.Render("Keyboard shortcuts"), ""}
+		lines = append(lines, hints...)
+		if m.editingText() {
+			lines = append(lines, m.styles.dim.Render("Home / End   Start or end"), m.styles.dim.Render("Ctrl+W       Delete word"), m.styles.dim.Render("Ctrl+U       Clear to start"))
+		}
+		body = m.card(strings.Join(clipLines(lines, m.cardWidth()-6, m.cardRows()), "\n"))
+		footer = m.styles.keyPill.Render(" Esc ") + m.styles.dim.Render(" back  ") + m.styles.keyPill.Render(" Ctrl+K ") + m.styles.dim.Render(" close help")
+	}
+	// Always reserve the footer, including when a provider returns long text.
+	rows := clipLines(strings.Split(body, "\n"), fw, m.bodyBudget())
+	body = strings.Join(fitToHeight(rows, m.bodyBudget()), "\n")
 	content := header + "\n" + body + "\n" + footer
 
 	// Center horizontally when the terminal has spare columns.
@@ -164,8 +203,6 @@ func (m *setupModel) View() tea.View {
 		}
 		content = strings.Join(lines, "\n")
 	}
-	content = "\n" + content
-
 	view := tea.NewView(content)
 	view.AltScreen = true
 	if bg := m.styles.palette.Background; bg != nil {
@@ -178,7 +215,7 @@ func (m *setupModel) View() tea.View {
 func (m *setupModel) renderHeader(width int) string {
 	s := m.styles
 	left := s.title.Render("CLIAMP SETUP")
-	sub := "onboarding & providers"
+	sub := "Music and providers"
 	if m.stage != stageMenu {
 		sub = m.breadcrumb()
 	}
@@ -273,7 +310,11 @@ func (m *setupModel) breadcrumb() string {
 // card wraps body in a centered rounded card sized to cardWidth.
 func (m *setupModel) card(body string) string {
 	cw := m.cardWidth()
-	rendered := m.styles.card.Width(cw).Render(body)
+	style := m.styles.card
+	if m.shortView() {
+		style = lipgloss.NewStyle().Padding(0, 1)
+	}
+	rendered := style.Width(cw).Render(body)
 	fw := m.frameWidth()
 	if fw > cw {
 		pad := strings.Repeat(" ", (fw-cw)/2)
@@ -309,6 +350,9 @@ func (m *setupModel) buildMenuRows(entries []menuEntry) []menuDisplayRow {
 
 func (m *setupModel) viewMenu(fw int) string {
 	budget := m.bodyBudget()
+	if m.shortView() {
+		return m.renderMenuList(fw, budget)
+	}
 	if fw >= setupSplitMinWidth {
 		return m.viewMenuSplit(fw, budget)
 	}
@@ -359,11 +403,8 @@ func (m *setupModel) renderMenuList(width, height int) string {
 
 	// Optional notice or filter bar at the top of the list.
 	if m.menuFiltering || m.menuFilter != "" {
-		prompt := s.accentBold.Render("/") + " " + s.text.Render(m.menuFilter)
-		if m.menuFiltering {
-			prompt += s.accent.Render("▎")
-		}
 		count := s.dim.Render(fmt.Sprintf("%d/%d", len(entries), len(m.menuEntries)))
+		prompt := m.filterPrompt(m.menuFilter, m.menuFiltering, width-ansi.StringWidth(count)-1)
 		lines = append(lines, spread(prompt, count, width))
 	} else if m.menuNotice != "" {
 		lines = append(lines, s.ok.Render(ansi.Truncate("✓ "+m.menuNotice, width, "…")))
@@ -374,7 +415,7 @@ func (m *setupModel) renderMenuList(width, height int) string {
 
 	if len(entries) == 0 {
 		lines = append(lines, "")
-		lines = append(lines, s.dim.Render("No matches for \""+m.menuFilter+"\"."))
+		lines = append(lines, s.dim.Render("No matches."))
 		lines = append(lines, s.dim.Render("Press Esc to clear the filter."))
 		return strings.Join(fitToHeight(lines, height), "\n")
 	}
@@ -802,7 +843,7 @@ func (m *setupModel) viewAppearance(fw int) string {
 	s := m.styles
 	a := &m.appearance
 
-	if fw >= setupSplitMinWidth {
+	if fw >= setupSplitMinWidth && !m.shortView() {
 		const gap = 2
 		leftOuterW := min(34, max(28, fw*32/100))
 		midOuterW := min(28, max(22, fw*26/100))
@@ -829,7 +870,7 @@ func (m *setupModel) viewAppearance(fw int) string {
 
 	// Compact single-card layout with active tab + mini swatch preview.
 	innerW := max(24, m.cardWidth()-6)
-	innerH := max(8, budget-4)
+	innerH := m.cardRows()
 	var lines []string
 
 	tTab := s.dim.Render("  Theme  ")
@@ -839,7 +880,11 @@ func (m *setupModel) viewAppearance(fw int) string {
 	} else {
 		vTab = s.keyPill.Render(" Visualizer ")
 	}
-	lines = append(lines, spread(tTab+"  "+vTab, s.dim.Render("Tab switch"), innerW))
+	tabs := tTab + "  " + vTab
+	if ansi.StringWidth(tabs)+12 <= innerW {
+		tabs = spread(tabs, s.dim.Render("Tab switch"), innerW)
+	}
+	lines = append(lines, tabs)
 	lines = append(lines, "")
 
 	errExtra := 0
@@ -852,11 +897,19 @@ func (m *setupModel) viewAppearance(fw int) string {
 	} else {
 		lines = append(lines, strings.Split(m.renderAppearanceVisList(innerW, listH), "\n")...)
 	}
-	lines = append(lines, "", ansi.Truncate(m.renderSwatchRow(), innerW, ""))
+	swatches := m.renderSwatchRow()
+	if ansi.StringWidth(swatches) > innerW {
+		swatches = strings.ReplaceAll(swatches, "  ", " ")
+	}
+	lines = append(lines, "", swatches)
 	if a.err != nil {
 		lines = append(lines, s.err.Render(ansi.Truncate("✗ "+a.err.Error(), innerW, "…")))
 	}
 	return m.card(strings.Join(fitToHeight(lines, innerH), "\n"))
+}
+
+func (m *setupModel) filterPrompt(query string, active bool, width int) string {
+	return m.styles.accentBold.Render("/ ") + m.editor.renderInput(setupFilter.key, query, false, active, width-2, m.styles)
 }
 
 func (m *setupModel) renderAppearanceThemeList(width, height int) string {
@@ -871,16 +924,12 @@ func (m *setupModel) renderAppearanceThemeList(width, height int) string {
 	}
 	lines = append(lines, spread(title, s.dim.Render(fmt.Sprintf("%d", len(vis))), width))
 	if a.focus == 0 && (a.filtering || a.filter != "") {
-		q := s.accentBold.Render("/") + " " + s.text.Render(a.filter)
-		if a.filtering {
-			q += s.accent.Render("▎")
-		}
-		lines = append(lines, ansi.Truncate(q, width, "…"))
+		lines = append(lines, m.filterPrompt(a.filter, a.filtering, width))
 	} else {
 		lines = append(lines, "")
 	}
 
-	listH := max(3, height-len(lines))
+	listH := max(1, height-len(lines))
 	if len(vis) == 0 {
 		lines = append(lines, s.dim.Render("No matching themes."))
 		return strings.Join(fitToHeight(lines, height), "\n")
@@ -938,16 +987,12 @@ func (m *setupModel) renderAppearanceVisList(width, height int) string {
 	}
 	lines = append(lines, spread(title, s.dim.Render(fmt.Sprintf("%d", len(vis))), width))
 	if a.focus == 1 && (a.filtering || a.filter != "") {
-		q := s.accentBold.Render("/") + " " + s.text.Render(a.filter)
-		if a.filtering {
-			q += s.accent.Render("▎")
-		}
-		lines = append(lines, ansi.Truncate(q, width, "…"))
+		lines = append(lines, m.filterPrompt(a.filter, a.filtering, width))
 	} else {
 		lines = append(lines, "")
 	}
 
-	listH := max(3, height-len(lines))
+	listH := max(1, height-len(lines))
 	if len(vis) == 0 {
 		lines = append(lines, s.dim.Render("No matching modes."))
 		return strings.Join(fitToHeight(lines, height), "\n")
@@ -1089,23 +1134,13 @@ func (m *setupModel) viewStartup() string {
 	s := m.styles
 	st := &m.startup
 	innerW := max(24, m.cardWidth()-6)
-	innerH := max(8, m.bodyBudget()-4)
+	innerH := m.cardRows()
 
 	head := []string{
 		s.accentBold.Render("Startup & Folders"),
 		ansi.Truncate(s.dim.Render("Choose the default startup provider and local paths."), innerW, "…"),
 	}
-	if st.err != nil {
-		head = append(head, "")
-		for i, line := range wrapTextWidth(st.err.Error(), max(12, innerW-2)) {
-			prefix := "  "
-			if i == 0 {
-				prefix = "✗ "
-			}
-			head = append(head, s.err.Render(prefix+line))
-		}
-	}
-	head = append(head, "")
+	head = m.formHeader(head, st.err, innerW, innerH)
 
 	blocks := make([][]string, len(startupFieldSpecs))
 
@@ -1162,7 +1197,7 @@ func (m *setupModel) viewStartup() string {
 		}
 	}
 
-	fieldBudget := max(4, innerH-len(head)-1)
+	fieldBudget := innerH - len(head) - 1
 	start := 0
 	for start < st.cursor {
 		used := 0
@@ -1203,7 +1238,7 @@ func (m *setupModel) viewStartup() string {
 func (m *setupModel) viewTools() string {
 	s := m.styles
 	innerW := max(24, m.cardWidth()-6)
-	innerH := max(8, m.bodyBudget()-4)
+	innerH := m.cardRows()
 
 	var lines []string
 	lines = append(lines, spread(s.accentBold.Render("System & Tools"), m.toolsBadge(), innerW), "")
@@ -1222,6 +1257,16 @@ func (m *setupModel) viewTools() string {
 		lines = append(lines, "    "+s.dim.Render("Install: "+m.tools.hint("yt-dlp")))
 	}
 
+	if len(lines)+5 > innerH {
+		// Keep the path field and the result of the last check on screen.
+		lines = []string{spread(s.accentBold.Render("System & Tools"), m.toolsBadge(), innerW)}
+		if !m.tools.ffmpegFound {
+			lines = append(lines, s.warn.Render("ffmpeg missing: "+m.tools.ffmpegHint))
+		}
+		if !m.tools.ytdlpFound {
+			lines = append(lines, s.warn.Render("yt-dlp missing: "+m.tools.hint("yt-dlp")))
+		}
+	}
 	lines = append(lines, "")
 	if m.toolsView.err != nil {
 		lines = append(lines, s.err.Render(ansi.Truncate("✗ "+m.toolsView.err.Error(), innerW, "…")), "")
@@ -1247,7 +1292,7 @@ func (m *setupModel) viewPicker() string {
 	spec := m.provs[m.pidx]
 	p := spec.picker
 	innerW := max(24, m.cardWidth()-6)
-	innerH := max(8, m.bodyBudget()-4)
+	innerH := m.cardRows()
 
 	var headerLines []string
 	stepBadge := s.dim.Render("Step 1")
@@ -1263,7 +1308,10 @@ func (m *setupModel) viewPicker() string {
 	}
 	headerLines = append(headerLines, "", s.textBold.Render(p.label), "")
 
-	optBudget := max(3, innerH-len(headerLines)-1)
+	if len(headerLines)+4 > innerH {
+		headerLines = []string{s.textBold.Render(p.label), ""}
+	}
+	optBudget := innerH - len(headerLines) - 1
 	if m.pickerCursor < m.pickerScroll {
 		m.pickerScroll = m.pickerCursor
 	}
@@ -1299,11 +1347,29 @@ func (m *setupModel) viewPicker() string {
 
 // ----- Provider Form View ------------------------------------------------
 
+// Leave space for the active label, value, help and position. The breadcrumb
+// already names the form, so drop the introduction before a validation error.
+func (m *setupModel) formHeader(head []string, err error, width, rows int) []string {
+	var message []string
+	if err != nil {
+		prefix := "✗ "
+		for _, line := range wrapTextWidth(err.Error(), width-2) {
+			message = append(message, m.styles.err.Render(prefix+line))
+			prefix = "  "
+		}
+		message = append(message, "")
+	}
+	if len(head)+1+len(message) > rows-5 {
+		return message[:min(len(message), rows-5)]
+	}
+	return append(append(head, ""), message...)
+}
+
 func (m *setupModel) viewForm() string {
 	s := m.styles
 	spec := m.provs[m.pidx]
 	innerW := max(24, m.cardWidth()-6)
-	innerH := max(8, m.bodyBudget()-4)
+	innerH := m.cardRows()
 
 	var head []string
 	stepBadge := s.dim.Render("Configure")
@@ -1317,17 +1383,7 @@ func (m *setupModel) viewForm() string {
 	if warn := m.missingRequiredToolWarning(spec); warn != "" {
 		head = append(head, "", s.warn.Render("⚠ "+ansi.Truncate(warn, max(12, innerW-2), "…")))
 	}
-	if m.formErr != nil {
-		head = append(head, "")
-		for i, line := range wrapTextWidth(m.formErr.Error(), max(12, innerW-2)) {
-			prefix := "  "
-			if i == 0 {
-				prefix = "✗ "
-			}
-			head = append(head, s.err.Render(prefix+line))
-		}
-	}
-	head = append(head, "")
+	head = m.formHeader(head, m.formErr, innerW, innerH)
 
 	// Render each visible field as a discrete block so we can scroll cleanly by field.
 	blocks := make([][]string, len(m.visible))
@@ -1336,7 +1392,7 @@ func (m *setupModel) viewForm() string {
 		blocks[i] = m.renderFormField(f, i == m.fcursor, innerW)
 	}
 
-	fieldBudget := max(4, innerH-len(head)-1)
+	fieldBudget := innerH - len(head) - 1
 	if m.fcursor < m.formScroll {
 		m.formScroll = m.fcursor
 	}
@@ -1589,7 +1645,7 @@ func (m *setupModel) viewResult() string {
 	s := m.styles
 	spec := m.provs[m.pidx]
 	innerW := max(24, m.cardWidth()-6)
-	innerH := max(6, m.bodyBudget()-4)
+	innerH := m.cardRows()
 
 	lines := []string{s.accentBold.Render(spec.name), ""}
 
@@ -1674,9 +1730,15 @@ func (m *setupModel) viewResult() string {
 
 // ----- Footer ------------------------------------------------------------
 
-func (m *setupModel) viewFooter(width int) string {
+func (m *setupModel) setupHints(width int) []string {
 	s := m.styles
 	pill := func(key, label string) string {
+		if width < 68 {
+			if key != "/" {
+				key = strings.ReplaceAll(key, "/", "")
+			}
+			return s.keyPill.Render(key) + s.dim.Render(" "+label)
+		}
 		return s.keyPill.Render(" "+key+" ") + s.dim.Render(" "+label)
 	}
 
@@ -1684,9 +1746,9 @@ func (m *setupModel) viewFooter(width int) string {
 	switch m.stage {
 	case stageMenu:
 		if m.menuFiltering {
-			items = []string{pill("Type", "filter"), pill("↑/↓", "move"), pill("Enter", "open"), pill("Esc", "clear")}
+			items = []string{pill("Enter", "open"), pill("↑/↓", "move"), pill("Esc", "clear")}
 		} else {
-			items = []string{pill("↑/↓", "navigate"), pill("Enter", "select"), pill("/", "filter")}
+			items = []string{pill("Enter", "open"), pill("/", "filter"), pill("↑/↓", "move")}
 			if entry, ok := m.selectedMenuEntry(); ok && entry.kind == menuProvider {
 				spec := m.provs[entry.provIdx]
 				if spec.configured != nil && spec.configured(m.cfg) {
@@ -1698,17 +1760,25 @@ func (m *setupModel) viewFooter(width int) string {
 					}
 				}
 			}
-			items = append(items, pill("q", "quit"))
+			if m.menuFilter != "" {
+				items = append(items, pill("Esc", "clear"))
+			} else {
+				items = append(items, pill("q", "quit"))
+			}
 		}
 	case stageAppearance:
 		if m.appearance.filtering {
-			items = []string{pill("Type", "filter"), pill("↑/↓", "preview"), pill("Enter", "done"), pill("Esc", "clear")}
+			items = []string{pill("Enter", "apply"), pill("↑/↓", "preview"), pill("Esc", "clear")}
 		} else {
-			items = []string{pill("↑/↓", "preview"), pill("Tab", "theme/vis"), pill("/", "filter"), pill("Enter", "save"), pill("Esc", "cancel")}
+			back := "cancel"
+			if m.appearance.filter != "" {
+				back = "clear"
+			}
+			items = []string{pill("Enter", "save"), pill("Tab", "switch"), pill("/", "filter"), pill("↑/↓", "preview"), pill("Esc", back)}
 		}
 	case stageStartup:
 		if m.startup.cursor == 0 {
-			items = []string{pill("←/→", "provider"), pill("↑/↓", "field"), pill("Ctrl+S", "save"), pill("Esc", "back")}
+			items = []string{pill("Ctrl+S", "save"), pill("←/→", "source"), pill("↑/↓", "field"), pill("Esc", "back")}
 		} else {
 			items = []string{pill("↑/↓", "field"), pill("Ctrl+S", "save"), pill("Esc", "back")}
 		}
@@ -1717,7 +1787,11 @@ func (m *setupModel) viewFooter(width int) string {
 	case stagePicker:
 		items = []string{pill("↑/↓", "choose"), pill("Enter", "continue"), pill("Esc", "back")}
 	case stageForm:
-		items = []string{pill("↑/↓", "field"), pill("Enter", "next/submit"), pill("Ctrl+S", "save")}
+		enter := "next"
+		if m.fcursor == len(m.visible)-1 {
+			enter = "save"
+		}
+		items = []string{pill("Ctrl+S", "save"), pill("↑/↓", "field"), pill("Enter", enter)}
 		if spec := m.provs[m.pidx]; len(m.visible) > 0 {
 			f := spec.fields[m.visible[m.fcursor]]
 			if f.key == keyPickChats {
@@ -1769,8 +1843,27 @@ func (m *setupModel) viewFooter(width int) string {
 		}
 	}
 
-	line := strings.Join(items, "  ")
-	return ansi.Truncate(line, width, "")
+	return items
+}
+
+func (m *setupModel) viewFooter(items []string, width int) string {
+	// Keep the exit action and drop whole hints instead of cutting off a key.
+	if len(items) == 0 {
+		return ""
+	}
+	last := items[len(items)-1]
+	line := ""
+	for _, item := range items[:len(items)-1] {
+		if ansi.StringWidth(line)+ansi.StringWidth(item)+2+ansi.StringWidth(last) <= width {
+			line += item + "  "
+		}
+	}
+	line += last
+	help := "  " + m.styles.keyPill.Render(" Ctrl+K ") + m.styles.dim.Render(" help")
+	if ansi.StringWidth(line)+ansi.StringWidth(help) <= width {
+		line += help
+	}
+	return line
 }
 
 // ----- Layout Helpers ----------------------------------------------------

@@ -31,7 +31,7 @@ func (m *Model) handleSearchOverlayInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	case tea.KeyEscape:
 		m.closeSearchOverlay()
 	case tea.KeyEnter:
-		if m.searchOverlay.query == "" {
+		if strings.TrimSpace(m.searchOverlay.query) == "" {
 			m.setSearchOverlayError("Enter a search query.")
 			return nil
 		}
@@ -81,24 +81,14 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.handleSearchOverlayReplacePromptKey(msg)
 	}
 	count := len(m.searchOverlay.results)
-
+	visible := m.searchOverlayResultsVisible()
+	if stepListCursor(msg.String(), &m.searchOverlay.cursor, count, max(1, visible)) {
+		m.searchOverlayResultsMaybeAdjustScroll(visible)
+		return nil
+	}
 	switch msg.String() {
 	case "ctrl+x":
 		m.toggleExpandedView()
-		m.searchOverlayResultsMaybeAdjustScroll(m.searchOverlayResultsVisible())
-	case "up", "k", "ctrl+p":
-		if m.searchOverlay.cursor > 0 {
-			m.searchOverlay.cursor--
-		} else if count > 0 {
-			m.searchOverlay.cursor = count - 1
-		}
-		m.searchOverlayResultsMaybeAdjustScroll(m.searchOverlayResultsVisible())
-	case "down", "j", "ctrl+n":
-		if m.searchOverlay.cursor < count-1 {
-			m.searchOverlay.cursor++
-		} else if count > 0 {
-			m.searchOverlay.cursor = 0
-		}
 		m.searchOverlayResultsMaybeAdjustScroll(m.searchOverlayResultsVisible())
 	case "enter":
 		if count > 0 && !m.searchOverlayBusy() {
@@ -172,27 +162,6 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.searchOverlay.loading = false
 		m.searchOverlay.screen = searchOverlayInput
 		m.searchOverlay.err = ""
-	case "ctrl+u":
-		step := m.searchOverlayResultsVisible()
-		if step < 1 {
-			step = 1
-		}
-		if m.searchOverlay.cursor >= step {
-			m.searchOverlay.cursor -= step
-		} else {
-			m.searchOverlay.cursor = 0
-		}
-		m.searchOverlayResultsMaybeAdjustScroll(m.searchOverlayResultsVisible())
-	case "ctrl+d":
-		step := m.searchOverlayResultsVisible()
-		if step < 1 {
-			step = 1
-		}
-		m.searchOverlay.cursor += step
-		if m.searchOverlay.cursor >= count {
-			m.searchOverlay.cursor = max(0, count-1)
-		}
-		m.searchOverlayResultsMaybeAdjustScroll(m.searchOverlayResultsVisible())
 	}
 	return nil
 }
@@ -270,24 +239,14 @@ func (m *Model) searchOverlayPlaylistMaybeAdjustScroll(visible int) {
 // handleSearchOverlayPlaylistKey handles picking a playlist to add to.
 func (m *Model) handleSearchOverlayPlaylistKey(msg tea.KeyPressMsg) tea.Cmd {
 	count := len(m.searchOverlay.playlists) + 1 // +1 for "+ New Playlist..."
-
+	visible := m.effectivePlaylistVisible()
+	if stepListCursor(msg.String(), &m.searchOverlay.cursor, count, max(1, visible-1)) {
+		m.searchOverlayPlaylistMaybeAdjustScroll(visible)
+		return nil
+	}
 	switch msg.String() {
 	case "ctrl+x":
 		m.toggleExpandedView()
-		m.searchOverlayPlaylistMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "up", "k":
-		if m.searchOverlay.cursor > 0 {
-			m.searchOverlay.cursor--
-		} else if count > 0 {
-			m.searchOverlay.cursor = count - 1
-		}
-		m.searchOverlayPlaylistMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "down", "j":
-		if m.searchOverlay.cursor < count-1 {
-			m.searchOverlay.cursor++
-		} else if count > 0 {
-			m.searchOverlay.cursor = 0
-		}
 		m.searchOverlayPlaylistMaybeAdjustScroll(m.effectivePlaylistVisible())
 	case "enter":
 		if m.searchOverlay.loading {

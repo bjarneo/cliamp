@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // keymapEntry is a row in the Ctrl+K overlay. Rows with `divider = true` are
@@ -83,6 +84,13 @@ func ReservedKeys() map[string]bool {
 // then lists global player and library commands. The result is cached on open
 // so navigation (which calls keymapCount many times per frame) is allocation-free.
 func (m Model) buildKeymapEntries() []keymapEntry {
+	if prompt := m.promptCommands(); prompt != nil {
+		var entries []keymapEntry
+		for _, command := range prompt {
+			entries = append(entries, keymapEntry{key: command.KeyLabel, action: command.Label, run: command.runKey()})
+		}
+		return entries
+	}
 	out := make([]keymapEntry, 0, len(commandRegistry)+6)
 	seen := make(map[string]bool)
 	mode, screen := m.keymapContext()
@@ -115,7 +123,7 @@ func (m Model) buildKeymapEntries() []keymapEntry {
 		out = append(out, keymapEntry{action: "— player & library —", divider: true})
 	}
 	for _, command := range commandRegistry {
-		if command.Keymap && command.enabled(&m) {
+		if command.Keymap && command.Mode&commandModeMain != 0 && command.enabled(&m) {
 			add(command)
 		}
 	}
@@ -140,8 +148,35 @@ func (m Model) buildKeymapEntries() []keymapEntry {
 // keymapContext returns the command context that the keymap lists: the one
 // under the keymap itself.
 func (m Model) keymapContext() (commandMode, string) {
+	if m.keymap.returnFullVis {
+		m.fullVis = true
+	}
 	m.keymap.visible = false
 	return m.commandContext()
+}
+
+// The printable help key belongs to the active text field or confirmation.
+// Ctrl+K is available even there.
+func (m Model) questionHelpAvailable() bool {
+	if m.promptCommands() != nil {
+		return false
+	}
+	mode, _ := m.commandContext()
+	switch mode {
+	case commandModeProvider:
+		return !m.provPane.picking
+	case commandModeNetSearch:
+		return m.netSearch.screen == netSearchResults
+	case commandModeSearchOverlay:
+		return m.searchOverlay.screen == searchOverlayResults || m.searchOverlay.screen == searchOverlayPlaylist
+	case commandModeFileBrowser, commandModeNavBrowser, commandModePlaylistManager, commandModePlaylistManagerDirs, commandModeQueue:
+		return true
+	case commandModeMain, commandModeEQ, commandModeVolume, commandModeShuffle, commandModeRepeat, commandModeSpeed,
+		commandModeProviderPill, commandModePlaylistPicker, commandModeLyrics, commandModeThemePicker, commandModeVisPicker,
+		commandModeDevicePicker, commandModeInfo, commandModeSubs, commandModeFullVis:
+		return true
+	}
+	return false
 }
 
 // commandContext returns the command mode and the screen name of what owns
@@ -191,14 +226,29 @@ func (m Model) keymapHeaderLine() string {
 
 // keymapMaybeAdjustScroll keeps the cursor visible in the current keymap window.
 func (m *Model) keymapMaybeAdjustScroll(visible int) {
+	m.skipKeymapDividers(1)
 	clampScroll(&m.keymap.cursor, &m.keymap.scroll, m.keymapCount(), visible)
+}
+
+// Section titles take up space but cannot receive focus or run a command.
+func (m *Model) skipKeymapDividers(step int) {
+	n := m.keymapCount()
+	for range n {
+		entry, ok := m.selectedKeymapEntry()
+		if !ok || !entry.divider {
+			return
+		}
+		m.keymap.cursor = (m.keymap.cursor + step + n) % n
+	}
 }
 
 // openKeymap resets the keymap state and shows it. Snapshots plugin bindings
 // once so the render/navigation code doesn't re-query the plugin manager.
 func (m *Model) openKeymap() {
 	m.keymap.filterList = filterList{}
+	m.keymap.returnFullVis = m.fullVis
 	m.keymap.entries = m.buildKeymapEntries()
+	m.fullVis = false
 	m.keymap.visible = true
 	// The keymap now renders in the playlist region; recompute chrome so its
 	// header/help are reflected in the visible-row budget, then fit the cursor.
@@ -211,6 +261,8 @@ func (m *Model) openKeymap() {
 // sizing after the inline header and help line are dismissed.
 func (m *Model) closeKeymap() {
 	m.keymap.visible = false
+	m.fullVis = m.keymap.returnFullVis
+	m.keymap.returnFullVis = false
 	m.keymap.clearFilter()
 	m.refreshChrome()
 	m.applyHeightMode()
@@ -218,30 +270,41 @@ func (m *Model) closeKeymap() {
 }
 
 func (m *Model) handleKeymapSearchKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.filterKey(&m.keymap.filterList, "keymap", msg, len(m.keymap.entries), m.updateKeymapFilter) {
-		m.keymapMaybeAdjustScroll(m.effectivePlaylistVisible())
-	}
+	m.filterKey(&m.keymap.filterList, "keymap", msg, len(m.keymap.entries), m.updateKeymapFilter)
+	m.keymapMaybeAdjustScroll(m.effectivePlaylistVisible())
 	return nil
 }
 
 // handleKeymapKey processes key presses while the keymap overlay is open.
 func (m *Model) handleKeymapKey(msg tea.KeyPressMsg) tea.Cmd {
+	if msg.String() == "ctrl+k" {
+		m.closeKeymap()
+		return nil
+	}
 	if m.keymap.filtering {
 		return m.handleKeymapSearchKey(msg)
 	}
 
 	key := msg.String()
+	if key == "esc" && m.keymap.filter != "" {
+		m.keymap.cancelFilter()
+		m.keymapMaybeAdjustScroll(m.effectivePlaylistVisible())
+		return nil
+	}
 	if (key == "up" || key == "k") && m.keymap.filter != "" && m.keymap.cursor == 0 {
 		m.keymap.filtering = true
 		return nil
 	}
 	visible := m.effectivePlaylistVisible()
 	if stepListCursor(key, &m.keymap.cursor, m.keymapCount(), visible) {
+		if key == "up" || key == "k" || key == "ctrl+p" || ((key == "pgup" || key == "ctrl+u") && m.keymap.cursor > 0) {
+			m.skipKeymapDividers(-1)
+		}
 		m.keymapMaybeAdjustScroll(visible)
 		return nil
 	}
 	switch key {
-	case "esc", "ctrl+k", "?", "q":
+	case "esc", "?", "q":
 		m.closeKeymap()
 
 	case "/":
@@ -255,8 +318,8 @@ func (m *Model) handleKeymapKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	case "backspace", "h":
 		if m.keymap.filter != "" {
-			m.keymap.filter = ""
-			m.updateKeymapFilter()
+			m.keymap.cancelFilter()
+			m.keymapMaybeAdjustScroll(visible)
 		} else {
 			m.closeKeymap()
 		}
@@ -343,7 +406,11 @@ func (m Model) renderKeymapList() string {
 			lines = append(lines, dimStyle.Render("  "+entry.action))
 			continue
 		}
-		line := fmt.Sprintf("%-10s %s", entry.key, entry.action)
+		// Align actions by terminal cells, also for plugin keys.
+		keyWidth := min(20, max(10, m.helpWidth()/3))
+		key := terminalText(entry.key)
+		gap := max(1, keyWidth-ansi.StringWidth(key)+1)
+		line := truncate(key+repeatSpaces(gap)+terminalText(entry.action), m.helpWidth()-2)
 		if m.keymap.filtering {
 			lines = append(lines, dimStyle.Render("  "+line))
 		} else {

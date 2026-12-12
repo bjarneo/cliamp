@@ -8,6 +8,7 @@ import (
 // helpCacheKey holds every input that affects the cached command help line.
 type helpCacheKey struct {
 	mode           commandMode
+	filtered       bool
 	width          int
 	themeIdx       int
 	styleGen       uint64
@@ -196,6 +197,7 @@ func (s *visTickScratch) put(spec ui.VisAnalysisSpec, bands []float64) {
 func helpModeCacheable(mode commandMode) bool {
 	switch mode {
 	case commandModeProvider,
+		commandModeKeymap,
 		commandModeSearchOverlay,
 		commandModeNetSearch,
 		commandModeNavBrowser,
@@ -215,6 +217,7 @@ func (m Model) helpCacheKey(mode commandMode, width int) helpCacheKey {
 	}
 	return helpCacheKey{
 		mode:           mode,
+		filtered:       m.appliedFilter() != "",
 		width:          width,
 		themeIdx:       m.themeIdx,
 		styleGen:       styleGen.Load(),

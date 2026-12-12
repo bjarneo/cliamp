@@ -164,7 +164,7 @@ cliamp adapts its playback screen to the terminal size:
 | Terminal size | Layout |
 | --- | --- |
 | At least `80x24` | Two columns below the seek bar, seven visualizer rows (see `vis_rows`), and detailed source controls |
-| At least `56x16` | Compact controls and five visualizer rows |
+| At least `56x16` | Compact controls and three to five visualizer rows |
 | At least `40x10` | Minimal playback, list, seek bar, and help layout |
 | Smaller than `40x10` | Resize message only |
 
@@ -172,8 +172,8 @@ The tiers use the full terminal size. `padding_horizontal` and
 `padding_vertical` set the empty space between the terminal edge and the UI,
 in columns and rows. The defaults are 3 and 1. cliamp clamps
 `padding_horizontal` to 0-10 and `padding_vertical` to 0-5. On a small
-terminal, cliamp reduces the padding so that the UI keeps at least one column
-and one row.
+terminal, cliamp reduces the vertical padding to keep the selection and status
+messages visible. At `40x10` and `56x16`, the list has three rows with the default settings.
 
 At the full tier the playback screen splits below the seek bar: the playlist
 fills the left column and a `Settings` pane fills the right one. The pane reads

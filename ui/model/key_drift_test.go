@@ -355,7 +355,7 @@ var subKeyHandlers = map[string]commandMode{
 
 // listKeys move the cursor or change the view size the same way in every
 // list. The keymap shows them once, in its player and library section.
-var listKeys = []string{"up", "down", "k", "j", "pgup", "pgdown", "ctrl+u", "ctrl+d", "home", "end", "g", "G", "ctrl+x"}
+var listKeys = []string{"up", "down", "k", "j", "ctrl+p", "ctrl+n", "pgup", "pgdown", "ctrl+u", "ctrl+d", "home", "end", "g", "G", "ctrl+x"}
 
 // unlistedKeys holds the keys that a handler takes but that commandRegistry
 // does not list for the mode of the handler. The keymap and the help line do
@@ -364,36 +364,26 @@ var listKeys = []string{"up", "down", "k", "j", "pgup", "pgdown", "ctrl+u", "ctr
 // The others are actions with no row yet. When a key gets a registry row,
 // delete it here.
 var unlistedKeys = map[string][]string{
-	"handleDeviceKey":               {"d"},
-	"handleFileBrowserKey":          {"o", "right", "l", "backspace", "left", "h", "~", "."},
-	"handleInfoKey":                 {"i"},
-	"handleKeymapKey":               {"?", "backspace", "h", "l"},
-	"handleLyricsKey":               {"y"},
-	"handleNavAlbumListKey":         {"l", "right", "h", "left", "backspace"},
-	"handleNavArtistListKey":        {"l", "right", "h", "left", "backspace"},
-	"handleChatPickerKey":           {" ", "n", "space"},
-	"handleNavBrowserKey":           {"N", "ctrl+f", "S", "P", "J", "E", "B", "Y", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "O"},
-	"handleNavGenreListKey":         {"l", "right", "h", "left", "backspace"},
-	"handleNavGenreSortKey":         {"l", "right", "h", "left", "backspace"},
-	"handleNavMenuKey":              {"l", "right", "N", "backspace", "b"},
-	"handleNavTrackListKey":         {"ctrl+h", "a", "q", "h", "left", "backspace"},
-	"handleNetSearchResultsKey":     {"ctrl+p", "ctrl+n", "a", "q"},
-	"handlePlMgrDirsKey":            {"y", "Y"},
-	"handlePlMgrFilterKey":          {"backspace"},
-	"handlePlMgrListKey":            {"y", "Y", "/", "l", "right", "r"},
-	"handlePlMgrTracksKey":          {"ctrl+h", "/", "backspace", "h", "left"},
-	"handlePlaylistManagerKey":      {"S", "N", "P", "J", "E", "B", "Y", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "R", "O"},
-	"handlePlaylistPickerKey":       {"backspace"},
-	"handleProvPillKey":             {"left", "h", "right", "l", "space"},
-	"handleProvSearchKey":           {"ctrl+n", "ctrl+p"},
-	"handleProviderPaneKey":         {"y", "Y", "n", "space", "/", "o", "ctrl+j", "ctrl+f", "S", "P", "J", "E", "B", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "R", "O"},
-	"handleQueueKey":                {"A"},
-	"handleSearchKey":               {"ctrl+n", "ctrl+p"},
-	"handleSpeedKey":                {"l", "h", "esc", "backspace"},
-	"handleSearchOverlayResultsKey": {"ctrl+p", "ctrl+n", "a", "q"},
-	"handleSubsKey":                 {"?"},
-	"handleThemeKey":                {"t"},
-	"handleVisPickerKey":            {"ctrl+v"},
+	"handleDeviceKey":          {"d"},
+	"handleFileBrowserKey":     {"o", "right", "l", "backspace", "left", "h", "~", "."},
+	"handleInfoKey":            {"i"},
+	"handleKeymapKey":          {"backspace", "h", "l"},
+	"handleLyricsKey":          {"y"},
+	"handleChatPickerKey":      {" ", "n"},
+	"handleNavBrowserKey":      {"N", "S", "P", "J", "E", "B", "Y", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "O"},
+	"handleNavMenuKey":         {"N"},
+	"handleNavTrackListKey":    {"ctrl+h"},
+	"handlePlMgrDirsKey":       {"y", "Y"},
+	"handlePlMgrFilterKey":     {"backspace"},
+	"handlePlMgrListKey":       {"y", "Y"},
+	"handlePlMgrTracksKey":     {"ctrl+h", "backspace", "h", "left"},
+	"handlePlaylistManagerKey": {"S", "N", "P", "J", "E", "B", "Y", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "R", "O"},
+	"handlePlaylistPickerKey":  {"backspace"},
+	"handleProviderPaneKey":    {"y", "Y", "n", "S", "P", "J", "E", "B", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "R", "O"},
+	"handleQueueKey":           {"A"},
+	"handleSpeedKey":           {"l", "h", "esc", "backspace"},
+	"handleThemeKey":           {"t"},
+	"handleVisPickerKey":       {"ctrl+v"},
 }
 
 // keyHandlerModes returns the command mode of each handler that an overlay
@@ -458,6 +448,9 @@ func TestKeyHandlersMatchCommandRegistry(t *testing.T) {
 		fd := lookupFunc(t, funcs, name)
 		keys := handlerKeys(t, fd)
 		calls := methodCalls(fd)
+		if slices.Contains(calls, "stepNavCursor") {
+			keys = append(keys, handlerKeys(t, lookupFunc(t, funcs, "stepListCursor"))...)
+		}
 		for _, helper := range helperCalls(fd) {
 			hd := lookupFunc(t, funcs, helper)
 			for _, key := range handlerKeys(t, hd) {

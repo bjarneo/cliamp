@@ -8,6 +8,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+var setupFilter = fieldSpec{key: "setup-filter"}
+
 // fieldEditor manages cursor editing inside single-line setup form fields.
 // Cursor is a byte offset kept on a valid UTF-8 rune boundary.
 type fieldEditor struct {
@@ -98,10 +100,13 @@ func (e *fieldEditor) applyKey(field fieldSpec, value *string, prefilled map[str
 		if *value == "" {
 			return true, false
 		}
-		if isUntouchedSecret(field, *value, prefilled) || e.cursor == 0 {
+		if isUntouchedSecret(field, *value, prefilled) {
 			*value = ""
 			e.cursor = 0
 			return true, true
+		}
+		if e.cursor == 0 {
+			return true, false
 		}
 		*value = (*value)[e.cursor:]
 		e.cursor = 0
@@ -295,13 +300,4 @@ func sanitizePaste(s string) string {
 		}
 	}
 	return b.String()
-}
-
-// removeLastRune trims the final UTF-8 rune from s.
-func removeLastRune(s string) string {
-	if len(s) > 0 {
-		_, size := utf8.DecodeLastRuneInString(s)
-		return s[:len(s)-size]
-	}
-	return s
 }

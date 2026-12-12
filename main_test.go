@@ -30,6 +30,7 @@ func TestSearchArgs(t *testing.T) {
 		{name: "youtube", args: []string{"search", "never", "gonna"}, want: []string{"ytsearch1:never gonna"}},
 		{name: "soundcloud", args: []string{"search-sc", "lofi beats"}, want: []string{"scsearch1:lofi beats"}},
 		{name: "no query", args: []string{"search"}, wantErr: "search requires a query string"},
+		{name: "blank query", args: []string{"search-sc", "   "}, wantErr: `cliamp search-sc "night drive"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := searchArgs(tt.args)

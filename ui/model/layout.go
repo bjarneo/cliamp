@@ -110,8 +110,10 @@ const (
 	// compactBaseRows is the same count for the compact tier, which drops the
 	// blank spacers and uses one-line controls.
 	compactBaseRows = 9
-	// compactVisRows is the compact tier's fixed visualizer height.
+	// compactVisRows is the compact tier's maximum visualizer height.
 	compactVisRows = 5
+	// Leave room for a selection and its neighbors, even at 40x10.
+	minListRows = 3
 )
 
 // The frame padding of a Model that SetPadding did not configure. These
@@ -232,11 +234,11 @@ func (m *Model) recomputeLayout() {
 		layout.fixedRows = fullBaseRows + rows
 	case width >= 56 && height >= 16:
 		layout.tier = layoutCompact
-		layout.visualizerRows = compactVisRows
-		layout.fixedRows = compactBaseRows + compactVisRows
+		layout.visualizerRows = min(compactVisRows, height-compactBaseRows-layout.footerRows-minListRows)
+		layout.fixedRows = compactBaseRows + layout.visualizerRows
 	default:
 		layout.tier = layoutMinimal
-		layout.fixedRows = 7
+		layout.fixedRows = 6
 	}
 	layout.baseVisualizerRows = layout.visualizerRows
 	if contentFirst {
@@ -292,13 +294,19 @@ func (m *Model) recomputeLayout() {
 		layout.visualizerRows -= freed
 		layout.fixedRows -= freed
 	}
+	// Reduce the margins before a short terminal clips the selection or a
+	// status message. The full visualizer has its own row budget.
+	if !m.fullVis && !simplified && !layout.tooSmall() {
+		room := height - layout.fixedRows - layout.footerRows - minListRows
+		layout.paddingV = min(paddingV, max(0, room/2))
+	}
 
 	layout.fullVisualizerRows = max(1, height-6-2*paddingV)
 	if m.fullVis && m.pureVis {
 		layout.fullVisualizerRows = max(1, height)
 	}
 	if !layout.tooSmall() {
-		layout.bodyRows = max(1, height-2*paddingV-layout.fixedRows-layout.footerRows)
+		layout.bodyRows = max(1, height-2*layout.paddingV-layout.fixedRows-layout.footerRows)
 		if simplified {
 			m.plVisible = 0
 		} else {

@@ -951,7 +951,7 @@ func TestQueueClearNeedsConfirm(t *testing.T) {
 		}
 	})
 
-	t.Run("esc cancels and closes", func(t *testing.T) {
+	t.Run("esc cancels before it closes", func(t *testing.T) {
 		p, m := newQueueModel(playlist.Track{Title: "One"}, playlist.Track{Title: "Two"})
 		m.handleQueueKey(tea.KeyPressMsg{Text: "c"})
 		m.handleQueueKey(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -961,6 +961,10 @@ func TestQueueClearNeedsConfirm(t *testing.T) {
 		if m.queue.confirmClear {
 			t.Fatal("confirmClear still armed after esc")
 		}
+		if !m.queue.visible {
+			t.Fatal("Esc closed the queue instead of returning to its tracks")
+		}
+		m.handleQueueKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 		if m.queue.visible {
 			t.Fatal("queue overlay still open after esc; want it closed")
 		}

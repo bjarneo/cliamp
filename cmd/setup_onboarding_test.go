@@ -465,6 +465,8 @@ func TestSetupViewsFitViewport(t *testing.T) {
 		name string
 		w, h int
 	}{
+		{"minimal", 40, 10},
+		{"short", 56, 16},
 		{"small", 64, 18},
 		{"standard", 80, 24},
 		{"split", 104, 30},
@@ -543,5 +545,43 @@ func TestSetupViewsFitViewport(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestSetupSmallTerminalKeepsFocusAndActions(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	m := newSetupModel()
+	m.w, m.h = 40, 10
+	m.handleKey(tea.KeyPressMsg{Code: '?', Text: "?"})
+	if !strings.Contains(ansi.Strip(m.View().Content), "Keyboard shortcuts") {
+		t.Fatal("? did not show the setup shortcuts")
+	}
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.handleKey(tea.KeyPressMsg{Code: '/', Text: "/"})
+	m.handlePaste("navdrome")
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyHome})
+	for range 3 {
+		m.handleKey(tea.KeyPressMsg{Code: tea.KeyRight})
+	}
+	m.handleKey(tea.KeyPressMsg{Code: 'i', Text: "i"})
+	m.handleKey(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	m.handlePaste("ignored")
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.menuFilter != "navidrome" || !m.menuFiltering {
+		t.Fatal("help changed the active filter")
+	}
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.stage != stageForm {
+		t.Fatalf("edited filter did not open the form: %s", m.View().Content)
+	}
+	m.handleKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	for _, field := range []string{"Server URL", "Username", "Password"} {
+		view := ansi.Strip(m.View().Content)
+		for _, want := range []string{"┃ " + field, "▎", "Ctrl+S", "Esc"} {
+			if !strings.Contains(view, want) {
+				t.Fatalf("missing %q:\n%s", want, view)
+			}
+		}
+		m.handleKey(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 }

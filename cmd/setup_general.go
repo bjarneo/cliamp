@@ -264,6 +264,13 @@ func (a *appearanceState) selectedVis() string {
 	return a.visModes[vis[idx]]
 }
 
+func (m *setupModel) refreshAppearanceFilter() {
+	m.appearance.rebuildFilters()
+	if m.appearance.focus == 0 {
+		m.applyTheme(m.appearance.selectedTheme())
+	}
+}
+
 func (m *setupModel) appearanceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	a := &m.appearance
 	a.err = nil
@@ -273,21 +280,11 @@ func (m *setupModel) appearanceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case tea.KeyEscape:
 			a.filtering = false
 			a.filter = ""
-			a.rebuildFilters()
-			if a.focus == 0 {
-				m.applyTheme(a.selectedTheme())
-			}
+			m.refreshAppearanceFilter()
 			return m, nil
 		case tea.KeyEnter:
-			a.filtering = false
-			return m, nil
-		case tea.KeyBackspace:
-			if a.filter != "" {
-				a.filter = removeLastRune(a.filter)
-				a.rebuildFilters()
-				if a.focus == 0 {
-					m.applyTheme(a.selectedTheme())
-				}
+			if len(a.visibleThemes()) > 0 && len(a.visibleVis()) > 0 {
+				a.filtering = false
 			}
 			return m, nil
 		case tea.KeyUp:
@@ -297,18 +294,19 @@ func (m *setupModel) appearanceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.appearanceMove(1)
 			return m, nil
 		}
-		if len(msg.Text) > 0 && msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
-			a.filter += msg.Text
-			a.rebuildFilters()
-			if a.focus == 0 {
-				m.applyTheme(a.selectedTheme())
-			}
+		if _, changed := m.editor.applyKey(setupFilter, &a.filter, nil, msg); changed {
+			m.refreshAppearanceFilter()
 		}
 		return m, nil
 	}
 
 	switch msg.String() {
 	case "esc", "q":
+		if msg.String() == "esc" && a.filter != "" {
+			a.filter = ""
+			m.refreshAppearanceFilter()
+			return m, nil
+		}
 		m.applyTheme(a.originalTheme)
 		m.stage = stageMenu
 		return m, nil
@@ -335,16 +333,16 @@ func (m *setupModel) appearanceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "/":
 		a.filtering = true
-		a.filter = ""
+		m.editor.reset()
 		a.rebuildFilters()
 		return m, nil
 	case "up", "k":
 		m.appearanceMove(-1)
 	case "down", "j":
 		m.appearanceMove(1)
-	case "pgup":
+	case "pgup", "ctrl+u":
 		m.appearanceMove(-8)
-	case "pgdown":
+	case "pgdown", "ctrl+d":
 		m.appearanceMove(8)
 	case "home", "g":
 		m.appearanceMove(-1000)

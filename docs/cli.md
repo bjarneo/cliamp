@@ -1,5 +1,19 @@
 # CLI Flags
 
+To see examples and commands by task, run `cliamp --help`.
+For the options of one command, run `cliamp playlist show --help`.
+If a flag is invalid, cliamp names the command and shows how to get its help.
+
+```sh
+cliamp                         # Browse sources
+cliamp --auto-play ~/Music     # Play a folder
+cliamp --playlist "Mix"        # Load a saved playlist
+cliamp setup                   # Choose a source and music folder
+```
+
+In the player, press `o` for files or `u` for a URL. Press `?` for the keymap.
+Press `Ctrl+K` for help inside a text field.
+
 Override a config option for one session without editing `~/.config/cliamp/config.toml`. Put flags before or after file and URL arguments.
 
 ## Playback
@@ -160,6 +174,11 @@ cliamp track.mp3 --repeat all --mono ~/Music
 CLI flags override config file values for the current session only. Persisted boolean options accept matching `--no-*` flags, such as `--no-shuffle` and `--no-low-power`. cliamp does not save them.
 
 ## Setup wizard
+
+Setup needs at least `40x10` terminal cells. Short terminals show the active field and the key hints in place of the outer frame.
+Press `Ctrl+K` to see the shortcuts for the current setup screen. Outside text fields, `?` also works. Press `Esc` to return.
+The setup menu and appearance filters support paste and the same [text input keys](keybindings.md#text-input) as the player.
+Use `PageUp` and `PageDown` to move through lists. `Ctrl+U` and `Ctrl+D` also work outside text fields in these lists.
 
 Configure appearance, startup preferences, runtime tools, and remote providers through the interactive onboarding TUI. Supported providers are Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal, iBroadcast, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and Telegram. The wizard shows configured providers, checks `ffmpeg` and `yt-dlp` availability, previews themes live, and lets you set the default startup provider and local folders. It writes provider keys into the `[provider]` section of `~/.config/cliamp/config.toml` and leaves the rest of the file unchanged. For YouTube Music, it edits an existing `[youtube]` or `[yt]` section. Plex supports browser sign-in, automatic server discovery, and server selection as well as manual URL-and-token setup. With a saved login it changes the music libraries without a new sign-in, and it offers sign-out, which asks Plex to revoke a browser sign-in token, checks that the token no longer works, and removes the saved credentials. If the revoke cannot be confirmed, setup says so; see [plex.md](plex.md#sign-out). It checks the server connection during setup for Navidrome, Lyrion, Plex, Jellyfin, Emby, and Audiobookshelf, the Subsonic credentials for Bandcamp, the OAuth token for Yandex Music, and the browser session or cookies file for NetEase. OAuth providers Spotify, Qobuz, Tidal, and iBroadcast authenticate later in the player. Setup does not check SoundCloud or Mixcloud credentials. Telegram asks for the login code in the pane when the session is missing, or right after saving in setup.
 

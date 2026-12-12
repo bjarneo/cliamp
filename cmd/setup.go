@@ -115,7 +115,8 @@ type setupModel struct {
 	savedTheme  theme.Theme
 	styles      setupStyles
 
-	stage stage
+	stage    stage
+	showHelp bool
 
 	// menu state
 	menuEntries   []menuEntry
@@ -419,9 +420,15 @@ func (m *setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		if m.tooSmall() && msg.String() != "ctrl+c" {
+			return m, nil
+		}
 		return m.handleKey(msg)
 
 	case tea.PasteMsg:
+		if m.tooSmall() {
+			return m, nil
+		}
 		return m.handlePaste(msg.Content)
 
 	case spinTickMsg:
@@ -468,10 +475,18 @@ func (m *setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // handlePaste inserts bracketed-paste content into the active text field.
 func (m *setupModel) handlePaste(content string) (tea.Model, tea.Cmd) {
-	if content == "" {
+	if content == "" || m.showHelp {
 		return m, nil
 	}
 	switch m.stage {
+	case stageMenu:
+		if m.menuFiltering && m.editor.insertPaste(setupFilter, &m.menuFilter, nil, content) {
+			m.rebuildMenuFilter()
+		}
+	case stageAppearance:
+		if m.appearance.filtering && m.editor.insertPaste(setupFilter, &m.appearance.filter, nil, content) {
+			m.refreshAppearanceFilter()
+		}
 	case stageStartup:
 		m.startupPaste(content)
 		return m, nil
@@ -496,6 +511,20 @@ func (m *setupModel) handlePaste(content string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *setupModel) editingText() bool {
+	switch m.stage {
+	case stageMenu:
+		return m.menuFiltering
+	case stageAppearance:
+		return m.appearance.filtering
+	case stageStartup:
+		return m.startup.cursor != 0
+	case stageForm, stageTools:
+		return true
+	}
+	return false
+}
+
 func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		m.stopSoloistWork()
@@ -503,6 +532,17 @@ func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return model, cmd
 		}
 		return m, tea.Quit
+	}
+	if m.showHelp {
+		switch msg.String() {
+		case "?", "ctrl+k", "esc", "q":
+			m.showHelp = false
+		}
+		return m, nil
+	}
+	if msg.String() == "ctrl+k" || (msg.String() == "?" && !m.editingText()) {
+		m.showHelp = true
+		return m, nil
 	}
 
 	switch m.stage {
@@ -600,15 +640,9 @@ func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.rebuildMenuFilter()
 			return m, nil
 		case tea.KeyEnter:
-			m.menuFiltering = false
 			if entry, ok := m.selectedMenuEntry(); ok {
+				m.menuFiltering = false
 				m.activateMenuEntry(entry)
-			}
-			return m, nil
-		case tea.KeyBackspace:
-			if m.menuFilter != "" {
-				m.menuFilter = removeLastRune(m.menuFilter)
-				m.rebuildMenuFilter()
 			}
 			return m, nil
 		case tea.KeyUp:
@@ -618,8 +652,7 @@ func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.moveMenuCursor(1)
 			return m, nil
 		}
-		if len(msg.Text) > 0 && msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
-			m.menuFilter += msg.Text
+		if _, changed := m.editor.applyKey(setupFilter, &m.menuFilter, nil, msg); changed {
 			m.rebuildMenuFilter()
 		}
 		return m, nil
@@ -638,7 +671,7 @@ func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.menuNotice = ""
 		m.menuFiltering = true
-		m.menuFilter = ""
+		m.editor.reset()
 		m.rebuildMenuFilter()
 		return m, nil
 	case "up", "k":
@@ -647,10 +680,10 @@ func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.menuNotice = ""
 		m.moveMenuCursor(1)
-	case "pgup":
+	case "pgup", "ctrl+u":
 		m.menuNotice = ""
 		m.moveMenuCursor(-6)
-	case "pgdown":
+	case "pgdown", "ctrl+d":
 		m.menuNotice = ""
 		m.moveMenuCursor(6)
 	case "home", "g":
@@ -791,6 +824,10 @@ func (m *setupModel) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.pickerCursor < len(m.pickerOpts)-1 {
 			m.pickerCursor++
 		}
+	case "pgup", "ctrl+u":
+		m.pickerCursor = clampIndex(m.pickerCursor-6, len(m.pickerOpts))
+	case "pgdown", "ctrl+d":
+		m.pickerCursor = clampIndex(m.pickerCursor+6, len(m.pickerOpts))
 	case "home", "g":
 		m.pickerCursor = 0
 	case "end", "G":
@@ -916,15 +953,15 @@ func (m *setupModel) chatsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.chatCursor < len(m.chatItems)-1 {
 			m.chatCursor++
 		}
-	case "pgup":
+	case "pgup", "ctrl+u":
 		m.chatCursor = max(0, m.chatCursor-chatPageSize)
-	case "pgdown":
+	case "pgdown", "ctrl+d":
 		if n := len(m.chatItems); n > 0 {
 			m.chatCursor = min(n-1, m.chatCursor+chatPageSize)
 		}
-	case "home":
+	case "home", "g":
 		m.chatCursor = 0
-	case "end":
+	case "end", "G":
 		if n := len(m.chatItems); n > 0 {
 			m.chatCursor = n - 1
 		}

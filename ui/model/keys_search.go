@@ -250,10 +250,10 @@ func (m *Model) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.closeSearchLayout()
 
 	case tea.KeyEnter:
-		var cmd tea.Cmd
-		if len(m.search.results) > 0 {
-			cmd = m.playIndex(m.search.results[m.search.cursor])
+		if m.search.cursor < 0 || m.search.cursor >= len(m.search.results) {
+			return nil
 		}
+		cmd := m.playIndex(m.search.results[m.search.cursor])
 		m.search.active = false
 		m.focus = focusPlaylist
 		m.closeSearchLayout()
@@ -262,12 +262,7 @@ func (m *Model) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	case tea.KeyTab:
 		// Toggle queue for selected search result.
 		if len(m.search.results) > 0 && m.search.cursor < len(m.search.results) {
-			idx := m.search.results[m.search.cursor]
-			if !m.playlist.Dequeue(idx) {
-				m.playlist.Queue(idx)
-			}
-			m.normalizeQueueOverlay()
-			return m.rearmStalePreload()
+			return m.toggleQueuedTrack(m.search.results[m.search.cursor])
 		}
 
 	case tea.KeyUp:
@@ -331,10 +326,19 @@ func (m *Model) handleNetSearchInputKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	default:
 		if m.editText("net-search", &m.netSearch.query, msg) {
-			m.netSearch.err = ""
+			m.onNetSearchQueryEdited()
 		}
 	}
 	return nil
+}
+
+func (m *Model) onNetSearchQueryEdited() {
+	m.netSearch.err = ""
+	if m.netSearch.loading {
+		nextRequest(&m.requests.netSearch)
+		m.netSearch.loading = false
+		m.netSearch.request = ""
+	}
 }
 
 func (m *Model) netSearchResultsMaybeAdjustScroll(visible int) {
@@ -344,24 +348,14 @@ func (m *Model) netSearchResultsMaybeAdjustScroll(visible int) {
 // handleNetSearchResultsKey handles navigation through net search results.
 func (m *Model) handleNetSearchResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 	count := len(m.netSearch.results)
-
+	visible := m.effectivePlaylistVisible()
+	if stepListCursor(msg.String(), &m.netSearch.cursor, count, max(1, visible)) {
+		m.netSearchResultsMaybeAdjustScroll(visible)
+		return nil
+	}
 	switch msg.String() {
 	case "ctrl+x":
 		m.toggleExpandedView()
-		m.netSearchResultsMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "up", "k", "ctrl+p":
-		if m.netSearch.cursor > 0 {
-			m.netSearch.cursor--
-		} else if count > 0 {
-			m.netSearch.cursor = count - 1
-		}
-		m.netSearchResultsMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "down", "j", "ctrl+n":
-		if m.netSearch.cursor < count-1 {
-			m.netSearch.cursor++
-		} else if count > 0 {
-			m.netSearch.cursor = 0
-		}
 		m.netSearchResultsMaybeAdjustScroll(m.effectivePlaylistVisible())
 	case "enter":
 		if count > 0 && !m.netSearch.loading {
@@ -395,27 +389,6 @@ func (m *Model) handleNetSearchResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.netSearch.cursor = 0
 		m.netSearch.scroll = 0
 		m.netSearch.err = ""
-	case "ctrl+u":
-		step := m.effectivePlaylistVisible()
-		if step < 1 {
-			step = 1
-		}
-		if m.netSearch.cursor >= step {
-			m.netSearch.cursor -= step
-		} else {
-			m.netSearch.cursor = 0
-		}
-		m.netSearchResultsMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "ctrl+d":
-		step := m.effectivePlaylistVisible()
-		if step < 1 {
-			step = 1
-		}
-		m.netSearch.cursor += step
-		if m.netSearch.cursor >= count {
-			m.netSearch.cursor = max(0, count-1)
-		}
-		m.netSearchResultsMaybeAdjustScroll(m.effectivePlaylistVisible())
 	}
 	return nil
 }

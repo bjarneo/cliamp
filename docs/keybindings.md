@@ -1,8 +1,9 @@
 # Keybindings
 
-Press `Ctrl+K` in any mode, or `?` in the player, to view keybindings. The
-keymap first shows commands for the active screen. It then shows player and
-library commands.
+Press `?` in the player, a list or the full-screen visualizer to open the keymap.
+Use `Ctrl+K` inside a text field or a confirmation prompt. A text field accepts `?` as text.
+The keymap shows the active screen's commands first. At a confirmation prompt, it shows only the available answers.
+Press `Ctrl+K` again to return to the same screen.
 
 To run a command, select it and press `Enter`. The command acts as if you
 pressed its key on the screen that opened the keymap. Press `/` to filter the
@@ -47,15 +48,15 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `Tab` | Cycle visible controls: Playlist / Source / Volume / EQ / Shuffle / Repeat / Speed / Playlist |
 | `Shift+Tab` | Cycle the same controls in reverse |
 | `j` `k` / `Up` `Down` | Move playlist cursor (wraps); see focused settings below for control actions |
-| `PageUp` `PageDown` / `Ctrl+U` `Ctrl+D` | Scroll playlist/file browser by page (outside text input) |
-| `Home` `End` / `g` `G` | Go to top/end of playlist/file browser |
+| `PageUp` `PageDown` / `Ctrl+U` `Ctrl+D` | Move one page in the playlist, queue, file browser, provider lists, pickers or search results |
+| `Home` `End` / `g` `G` | Go to the first or last item in a list |
 | `Shift+Up` `Shift+Down` | Move track up/down in playlist/queue. Turn off shuffle to move a playlist track. |
 | `Ctrl+O` | Reverse the playlist order, for example to play the newest added tracks first. The playing track keeps playing. A loaded local playlist saves the new order. Tracks from its directory source keep their scan order. Turn off shuffle first, and wait until a provider playlist has finished loading. |
 | `h` `l` | Adjust the focused setting (EQ: select band) |
 | `Enter` | Play selected track |
 | `/` | Filter the playlist (navigate results with `↑` `↓` / `Ctrl+N` `Ctrl+P`; `Ctrl+U` clears the query; `Tab` toggles the queue for the selected result) |
 | `Ctrl+X` | Expand/collapse playlist |
-| `Ctrl+Z` | Undo the last playlist or queue change |
+| `Ctrl+Z` | Undo the last removal from the playlist or the last play-next queue edit. In the playlist manager, undo the last manager edit. |
 | `o` | Open file browser |
 | `b` `Esc` | Back to provider |
 
@@ -89,7 +90,8 @@ fields support these editor keys:
 
 | Key | Action |
 |---|---|
-| `Left` `Right` / `Home` `End` | Move cursor |
+| `Left` `Right` | Move the cursor one character |
+| `Home` `End` / `Ctrl+A` `Ctrl+E` | Move to the start or end of the field |
 | `Backspace` `Delete` | Delete before/at cursor |
 | `Ctrl+W` | Delete previous word |
 | `Ctrl+U` | Clear text before cursor |
@@ -101,6 +103,10 @@ The Metadata shortcut is inactive while a text input is active.
 `/` filters the list on the screen. `Ctrl+F` searches the active provider. In
 Radio and Podcasts, `/` sends the query to the provider when you press
 `Enter`.
+
+In the keymap, file browser, provider browser, playlist manager and pickers, `Enter` applies the filter.
+Press `/` to edit it again. Press `Esc` to clear it before you leave the list.
+In the playback playlist, `Enter` plays the selected match. If no track matches, the field stays open.
 
 While a search or filter input is open, its line starts with a badge that
 names the mode and the source, such as `[Filter: Playlist]`, `[Filter: Files]`,
@@ -180,7 +186,7 @@ preference remains saved for a wider layout. See
 |---|---|
 | `a` | Toggle the queue (play next) |
 | `A` | Queue manager |
-| `c` | In the queue manager: clear the queue (press again to confirm when more than one track) |
+| `c` | Clear the queue. For two or more tracks, press `c` again to confirm. `Esc` cancels and returns to the queue. |
 | `d` | In the queue manager: open the audio device picker |
 | `x` | In the queue manager: remove the highlighted track |
 | `F` | Subscribed shows overlay (any provider that keeps subscriptions) |
@@ -240,7 +246,7 @@ reordered, so `p` leaves them alone and reports them as skipped.
 | `p` | Tracks screen: play all from the top |
 | `w` | List: save the current queue with the playlist picker. Tracks: copy marked or selected tracks to another playlist. |
 | `Space` | Tracks: mark/unmark highlighted track (advances on mark, stays on unmark) |
-| `[` `]` | Tracks: move highlighted track and save the playlist |
+| `Shift+Up` `Shift+Down` / `[` `]` | Tracks: move the highlighted track and save the playlist |
 | `f` | Tracks: toggle the favorite ♥ on the highlighted track. In "Favorites", an unfavorite removes the row. |
 | `s` | Tracks: sort and save, cycling `track`, `title`, `artist`, `album`, `artist+album`, `path` |
 | `o` | Tracks: open file browser to add files to this playlist |
@@ -250,7 +256,7 @@ reordered, so `p` leaves them alone and reports them as skipped.
 | `d` | Open the audio device picker |
 | `x` | List: delete playlist (confirms; `Recently Played` cannot be deleted). Tracks: remove marked tracks, or highlighted track when none are marked |
 | `A` | List: append the selected playlist to the current one, keeping what is loaded. Tracks: append the marked tracks, or the highlighted one. |
-| `u` | Undo the last manager edit |
+| `Ctrl+Z` / `u` | Undo the last manager edit |
 | `←` `Backspace` `h` `q` | Tracks screen: go back to the list |
 | `Esc` `q` | Close the playlist or go back |
 
@@ -347,6 +353,8 @@ Navidrome, Podcasts, or Local Playlists:
 | `↑` `↓` / `j` `k` | Move cursor (wraps) |
 | `Ctrl+U` `Ctrl+D` | Scroll by page |
 | `Enter` | Load the selected playlist tracks into the queue |
+| `o` | Open the file browser |
+| `u` | Load a URL |
 | `/` | Filter the playlist list. In Podcasts, type a show name or publisher RSS URL, then `Enter` to search; typing alone sends no search requests. |
 | `f` | In Podcasts, subscribe or unsubscribe from the selected show |
 | `Ctrl+F` | Run the provider online or server search (Spotify, Navidrome, NetEase, and others). |
@@ -378,7 +386,7 @@ search and the results list is open:
 | Key | Action |
 |---|---|
 | `↑` `↓` / `j` `k` / `Ctrl+N` `Ctrl+P` | Move cursor (single item) |
-| `Ctrl+U` `Ctrl+D` | Scroll results by page |
+| `PageUp` `PageDown` / `Ctrl+U` `Ctrl+D` | Scroll results by page |
 | `Enter` | Play the selected track now |
 | `a` | Append the selected track to the playlist (the results close unless `keep_search_open = true`) |
 | `q` | Queue the selected track to play next (the results close unless `keep_search_open = true`) |

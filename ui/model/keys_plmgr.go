@@ -91,7 +91,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 					if err := d.DeletePlaylist(name); err != nil {
 						m.status.Errorf(statusTTLDefault, "Delete failed: %s", err)
 					} else {
-						m.status.Showf(statusTTLDefault, "Deleted %q (u to undo)", name)
+						m.status.Showf(statusTTLDefault, "Ctrl+Z to undo. Deleted %q", name)
 					}
 				}
 				m.plMgrRefreshList()
@@ -109,52 +109,15 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	count := m.plMgrListViewCount()
+	if stepListCursor(msg.String(), &m.plManager.cursor, count, m.effectivePlaylistVisible()) {
+		m.plMgrListMaybeAdjustScroll(m.effectivePlaylistVisible())
+		return nil
+	}
 	switch msg.String() {
 	case "/":
-		m.plManager.filtering = true
-		m.plManager.savedCursor = m.plManager.cursor
-		m.plManager.savedScroll = m.plManager.scroll
-		m.plManager.filter = ""
-		m.plManager.filtered = nil
-		m.plManager.cursor = 0
-		m.plManager.scroll = 0
-		return nil
-	case "up", "k":
-		if m.plManager.cursor > 0 {
-			m.plManager.cursor--
-		} else if count > 0 {
-			m.plManager.cursor = count - 1
-		}
-		m.plMgrListMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "down", "j":
-		if m.plManager.cursor < count-1 {
-			m.plManager.cursor++
-		} else if count > 0 {
-			m.plManager.cursor = 0
-		}
-		m.plMgrListMaybeAdjustScroll(m.effectivePlaylistVisible())
+		m.plMgrBeginFilter()
 	case "ctrl+x":
 		m.toggleExpandedView()
-		m.plMgrListMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "pgup", "ctrl+u":
-		if m.plManager.cursor > 0 {
-			visible := m.effectivePlaylistVisible()
-			m.plManager.cursor -= min(m.plManager.cursor, visible)
-			m.plMgrListMaybeAdjustScroll(visible)
-		}
-	case "pgdown", "ctrl+d":
-		if m.plManager.cursor < count-1 {
-			visible := m.effectivePlaylistVisible()
-			m.plManager.cursor = min(count-1, m.plManager.cursor+visible)
-			m.plMgrListMaybeAdjustScroll(visible)
-		}
-	case "home", "g":
-		m.plManager.cursor = 0
-		m.plMgrListMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "end", "G":
-		if count > 0 {
-			m.plManager.cursor = count - 1
-		}
 		m.plMgrListMaybeAdjustScroll(m.effectivePlaylistVisible())
 	case "enter", "l", "right":
 		realIdx := m.plMgrPlaylistRealIndex(m.plManager.cursor)
@@ -225,8 +188,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.plMgrUndoLast()
 	case "esc", "p", "q":
 		if m.plManager.filter != "" {
-			// First Esc clears an active filter rather than closing.
-			m.plMgrResetFilter()
+			m.plMgrCancelFilter()
 			return nil
 		}
 		if m.localManagerInline() {
@@ -238,22 +200,31 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (m *Model) plMgrBeginFilter() {
+	if m.plManager.filter == "" {
+		m.plManager.savedCursor, m.plManager.savedScroll = m.plManager.cursor, m.plManager.scroll
+		m.plManager.cursor, m.plManager.scroll = 0, 0
+	}
+	m.plManager.filtering = true
+}
+
+func (m *Model) plMgrCancelFilter() {
+	cursor, scroll := m.plManager.savedCursor, m.plManager.savedScroll
+	m.plMgrResetFilter()
+	m.plManager.cursor, m.plManager.scroll = cursor, scroll
+	if m.plManager.screen == plMgrScreenTracks {
+		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
+	} else {
+		m.plMgrListMaybeAdjustScroll(m.effectivePlaylistVisible())
+	}
+}
+
 // handlePlMgrFilterKey handles keys while typing into the `/` filter on either
 // the list or tracks screen.
 func (m *Model) handlePlMgrFilterKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc":
-		// Cancel filter, restore cursor.
-		m.plMgrResetFilter()
-		m.plManager.cursor = m.plManager.savedCursor
-		m.plManager.scroll = m.plManager.savedScroll
-		clampCount := m.plMgrListViewCount()
-		if m.plManager.screen == plMgrScreenTracks {
-			clampCount = m.plMgrTracksViewCount()
-		}
-		if clampCount > 0 && m.plManager.cursor >= clampCount {
-			m.plManager.cursor = clampCount - 1
-		}
+		m.plMgrCancelFilter()
 		return nil
 	case "enter":
 		// Commit filter; leave query in place but stop intercepting keys.
@@ -312,68 +283,27 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	count := m.plMgrTracksViewCount()
+	if stepListCursor(msg.String(), &m.plManager.cursor, count, m.effectivePlaylistVisible()) {
+		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
+		return nil
+	}
 	switch msg.String() {
 	case "ctrl+h":
 		m.plManager.showAlbumHeaders = !m.plManager.showAlbumHeaders
 		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
 		return nil
 	case "/":
-		m.plManager.filtering = true
-		m.plManager.savedCursor = m.plManager.cursor
-		m.plManager.savedScroll = m.plManager.scroll
-		m.plManager.filter = ""
-		m.plManager.filtered = nil
-		m.plManager.cursor = 0
-		m.plManager.scroll = 0
-		return nil
-	case "up", "k":
-		if m.plManager.cursor > 0 {
-			m.plManager.cursor--
-		} else if count > 0 {
-			m.plManager.cursor = count - 1
-		}
-		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "down", "j":
-		if m.plManager.cursor < count-1 {
-			m.plManager.cursor++
-		} else if count > 0 {
-			m.plManager.cursor = 0
-		}
-		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "[":
+		m.plMgrBeginFilter()
+	case "[", "shift+up":
 		m.plMgrMoveTrack(-1)
-	case "]":
+	case "]", "shift+down":
 		m.plMgrMoveTrack(1)
 	case "ctrl+x":
 		m.toggleExpandedView()
 		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "pgup", "ctrl+u":
-		if m.plManager.cursor > 0 {
-			visible := m.effectivePlaylistVisible()
-			m.plManager.cursor -= min(m.plManager.cursor, visible)
-			m.plMgrTracksMaybeAdjustScroll(visible)
-		}
-	case "pgdown", "ctrl+d":
-		if m.plManager.cursor < count-1 {
-			visible := m.effectivePlaylistVisible()
-			m.plManager.cursor = min(count-1, m.plManager.cursor+visible)
-			m.plMgrTracksMaybeAdjustScroll(visible)
-		}
-	case "home", "g":
-		m.plManager.cursor = 0
-		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "end", "G":
-		if count > 0 {
-			m.plManager.cursor = count - 1
-		}
-		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "enter":
+	case "enter", "right", "l":
 		// Play the highlighted track; the rest of the playlist follows.
-		if len(m.plManager.tracks) > 0 {
-			startIdx := m.plMgrTrackRealIndex(m.plManager.cursor)
-			if startIdx < 0 {
-				startIdx = 0
-			}
+		if startIdx := m.plMgrTrackRealIndex(m.plManager.cursor); startIdx >= 0 {
 			return m.plMgrLoadAndPlay(startIdx)
 		}
 	case "p":
@@ -444,7 +374,7 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.plMgrUndoLast()
 	case "esc", "backspace", "h", "left", "q":
 		if m.plManager.filter != "" {
-			m.plMgrResetFilter()
+			m.plMgrCancelFilter()
 			return nil
 		}
 		// Go back to playlist list.
@@ -521,41 +451,11 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 
+	if stepListCursor(msg.String(), &m.plManager.cursor, count, m.effectivePlaylistVisible()) {
+		m.plMgrDirsMaybeAdjustScroll(m.effectivePlaylistVisible())
+		return nil
+	}
 	switch msg.String() {
-	case "up", "k":
-		if m.plManager.cursor > 0 {
-			m.plManager.cursor--
-		} else if count > 0 {
-			m.plManager.cursor = count - 1
-		}
-		m.plMgrDirsMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "down", "j":
-		if m.plManager.cursor < count-1 {
-			m.plManager.cursor++
-		} else if count > 0 {
-			m.plManager.cursor = 0
-		}
-		m.plMgrDirsMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "pgup", "ctrl+u":
-		if m.plManager.cursor > 0 {
-			visible := m.effectivePlaylistVisible()
-			m.plManager.cursor -= min(m.plManager.cursor, visible)
-			m.plMgrDirsMaybeAdjustScroll(visible)
-		}
-	case "pgdown", "ctrl+d":
-		if m.plManager.cursor < count-1 {
-			visible := m.effectivePlaylistVisible()
-			m.plManager.cursor = min(count-1, m.plManager.cursor+visible)
-			m.plMgrDirsMaybeAdjustScroll(visible)
-		}
-	case "home", "g":
-		m.plManager.cursor = 0
-		m.plMgrDirsMaybeAdjustScroll(m.effectivePlaylistVisible())
-	case "end", "G":
-		if count > 0 {
-			m.plManager.cursor = count - 1
-		}
-		m.plMgrDirsMaybeAdjustScroll(m.effectivePlaylistVisible())
 	case "a":
 		// Open the file browser to pick a directory; the browser's D action
 		// adds the picked directory as a [[dir]] source to this playlist.
