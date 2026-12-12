@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -35,6 +36,45 @@ var (
 
 func init() { ApplyThemeColors(theme.Default()) }
 
+// terminalFG and terminalBG hold the default colors that the terminal
+// reports. They are nil until the terminal answers. The default theme derives
+// its muted color from them.
+var terminalFG, terminalBG color.Color
+
+// TerminalColorsResetDelay is the wait before a program reads the terminal
+// colors again, after a theme with a background gave way to the default
+// theme. The renderer writes a queued query before its next frame, and that
+// frame hands the default colors back to the terminal. The delay is therefore
+// longer than the slowest renderer frame: 200 ms at lowPowerUIFPS in main.go.
+const TerminalColorsResetDelay = 500 * time.Millisecond
+
+// SetTerminalForeground records the default foreground color of the terminal.
+// Nil clears it. It reports whether the muted color of the default theme
+// changed. After a change, call ApplyThemeColors and rebuild each Palette
+// that the caller keeps.
+func SetTerminalForeground(c color.Color) bool { return setTerminalColor(&terminalFG, c) }
+
+// SetTerminalBackground records the default background color of the terminal.
+// It works like SetTerminalForeground.
+func SetTerminalBackground(c color.Color) bool { return setTerminalColor(&terminalBG, c) }
+
+func setTerminalColor(dst *color.Color, c color.Color) bool {
+	before := defaultDim()
+	*dst = c
+	return defaultDim() != before
+}
+
+// defaultDim returns the muted color of the default theme: a blend of the
+// terminal colors when the terminal has reported both, and ANSI color 8 as
+// the fallback. Most terminal palettes give color 8 a contrast below 3:1 on
+// the background.
+func defaultDim() color.Color {
+	if terminalFG == nil || terminalBG == nil {
+		return lipgloss.ANSIColor(8)
+	}
+	return mutedBetween(terminalFG, terminalBG)
+}
+
 // Palette holds the colors that a theme gives the UI. A nil Background keeps
 // the terminal background.
 type Palette struct {
@@ -57,12 +97,13 @@ type Palette struct {
 
 // PaletteFor returns the colors of t and changes no UI state. The default
 // theme, with empty hex values, maps to the standard ANSI terminal colors.
+// Its muted color is the exception. See defaultDim.
 func PaletteFor(t theme.Theme) Palette {
 	if t.IsDefault() {
 		return Palette{
 			Title:        lipgloss.ANSIColor(2),
 			Text:         lipgloss.NoColor{},
-			Dim:          lipgloss.ANSIColor(8),
+			Dim:          defaultDim(),
 			Accent:       lipgloss.ANSIColor(11),
 			Playing:      lipgloss.ANSIColor(2),
 			SeekBar:      lipgloss.ANSIColor(11),
@@ -124,19 +165,65 @@ func ApplyThemeColors(t theme.Theme) {
 	refreshEtherealANSI()
 }
 
-func contrastingTextColor(hex string) string {
-	value, err := strconv.ParseUint(strings.TrimPrefix(hex, "#"), 16, 24)
-	if err != nil {
-		return "#ffffff"
+const (
+	// mutedMinContrast is the WCAG AA contrast for text. The built-in themes
+	// keep their muted color at this contrast or more.
+	mutedMinContrast = 4.5
+	// mutedMaxBlend is the largest share of the background in the muted
+	// color, in percent.
+	mutedMaxBlend = 45
+)
+
+// mutedBetween returns a color for secondary text on bg. It blends fg toward
+// bg as far as mutedMaxBlend, and stops while the contrast on bg is still
+// mutedMinContrast. When fg itself has less contrast, it returns fg.
+func mutedBetween(fg, bg color.Color) color.Color {
+	fgR, fgG, fgB := rgb8(fg)
+	bgR, bgG, bgB := rgb8(bg)
+	bgLuminance := relativeLuminance(bgR, bgG, bgB)
+	muted := color.RGBA{R: fgR, G: fgG, B: fgB, A: 0xff}
+	for share := 1; share <= mutedMaxBlend; share++ {
+		mix := func(f, b uint8) uint8 {
+			return uint8((int(f)*(100-share) + int(b)*share + 50) / 100)
+		}
+		c := color.RGBA{R: mix(fgR, bgR), G: mix(fgG, bgG), B: mix(fgB, bgB), A: 0xff}
+		if contrastRatio(relativeLuminance(c.R, c.G, c.B), bgLuminance) < mutedMinContrast {
+			break
+		}
+		muted = c
 	}
-	linear := func(channel uint64) float64 {
+	return muted
+}
+
+// rgb8 returns the 8-bit channels of c.
+func rgb8(c color.Color) (r, g, b uint8) {
+	r16, g16, b16, _ := c.RGBA()
+	return uint8(r16 >> 8), uint8(g16 >> 8), uint8(b16 >> 8)
+}
+
+// relativeLuminance returns the WCAG relative luminance of an sRGB color.
+func relativeLuminance(r, g, b uint8) float64 {
+	linear := func(channel uint8) float64 {
 		component := float64(channel) / 255
 		if component <= 0.04045 {
 			return component / 12.92
 		}
 		return math.Pow((component+0.055)/1.055, 2.4)
 	}
-	luminance := 0.2126*linear(value>>16) + 0.7152*linear((value>>8)&0xff) + 0.0722*linear(value&0xff)
+	return 0.2126*linear(r) + 0.7152*linear(g) + 0.0722*linear(b)
+}
+
+// contrastRatio returns the WCAG contrast of two relative luminances.
+func contrastRatio(a, b float64) float64 {
+	return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+}
+
+func contrastingTextColor(hex string) string {
+	value, err := strconv.ParseUint(strings.TrimPrefix(hex, "#"), 16, 24)
+	if err != nil {
+		return "#ffffff"
+	}
+	luminance := relativeLuminance(uint8(value>>16), uint8(value>>8), uint8(value))
 	// This is the crossover where black provides more contrast than white.
 	if luminance > 0.179 {
 		return "#000000"

@@ -28,6 +28,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	wasScreen := m.activeScreen()
+	wasTerminalColors := m.usesTerminalColors()
 	wasVisualizerVisible := m.visualizerVisible()
 	wasMode := ui.VisNone
 	if m.vis != nil {
@@ -52,6 +53,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if nm.listening.showDetails && nm.listening.lengths == nil && !nm.quitting && !nm.tracksPaging {
 				cmd = tea.Batch(cmd, nm.probeLengths())
+			}
+			if !wasTerminalColors && nm.usesTerminalColors() {
+				// The renderer first resets the colors that the last theme set.
+				cmd = tea.Batch(cmd, terminalColorsLaterCmd(ui.TerminalColorsResetDelay))
 			}
 			nm.recomputeLayout()
 			nm.maybeRequestVisualizerRefresh(msg, wasScreen, wasVisualizerVisible, wasMode, wasPlaying, wasPaused)
@@ -110,6 +115,25 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		cmd := m.handlePaste(msg.Content)
 		return m, cmd
+
+	case tea.ForegroundColorMsg:
+		m.terminalColorReported(msg.Color, ui.SetTerminalForeground)
+		return m, nil
+
+	case tea.BackgroundColorMsg:
+		m.terminalColorReported(msg.Color, ui.SetTerminalBackground)
+		return m, nil
+
+	case tea.FocusMsg:
+		// The terminal can change its color scheme while another window has
+		// the focus.
+		if !m.usesTerminalColors() {
+			return m, nil
+		}
+		return m, tea.Batch(m.askTerminalColors(), terminalColorsLaterCmd(terminalColorsFocusDelay))
+
+	case terminalColorsDueMsg:
+		return m, m.askTerminalColors()
 
 	case tea.KeyboardEnhancementsMsg:
 		m.handleKeyboardEnhancements(msg)

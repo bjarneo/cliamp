@@ -182,3 +182,78 @@ func specWrap(rowBottom float64, body string) string {
 	}
 	return style.prefix + body + style.suffix
 }
+
+func TestMutedBetween(t *testing.T) {
+	contrast := func(a, b color.Color) float64 {
+		ar, ag, ab := rgb8(a)
+		br, bg, bb := rgb8(b)
+		return contrastRatio(relativeLuminance(ar, ag, ab), relativeLuminance(br, bg, bb))
+	}
+	tests := []struct {
+		name string
+		fg   string
+		bg   string
+		want color.RGBA
+	}{
+		// The contrast limit stops the blend before the largest share.
+		{name: "Tokyo Night", fg: "#a9b1d6", bg: "#1a1b26", want: color.RGBA{R: 0x7d, G: 0x83, B: 0x9f, A: 0xff}},
+		{name: "Catppuccin Latte", fg: "#4c4f69", bg: "#eff1f5", want: color.RGBA{R: 0x69, G: 0x6c, B: 0x82, A: 0xff}},
+		// The largest share stops the blend before the contrast limit.
+		{name: "white on black", fg: "#ffffff", bg: "#000000", want: color.RGBA{R: 0x8c, G: 0x8c, B: 0x8c, A: 0xff}},
+		{name: "black on white", fg: "#000000", bg: "#ffffff", want: color.RGBA{R: 0x73, G: 0x73, B: 0x73, A: 0xff}},
+		// A foreground below the contrast limit stays as it is.
+		{name: "low contrast pair", fg: "#777777", bg: "#333333", want: color.RGBA{R: 0x77, G: 0x77, B: 0x77, A: 0xff}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fg, bg := lipgloss.Color(tt.fg), lipgloss.Color(tt.bg)
+			got := mutedBetween(fg, bg)
+			if got != tt.want {
+				t.Fatalf("mutedBetween(%s, %s) = %v, want %v", tt.fg, tt.bg, got, tt.want)
+			}
+			if contrast(fg, bg) >= mutedMinContrast && contrast(got, bg) < mutedMinContrast {
+				t.Errorf("contrast of %v on %s = %.2f, want %.1f or more", got, tt.bg, contrast(got, bg), mutedMinContrast)
+			}
+		})
+	}
+}
+
+func TestDefaultPaletteDerivesDimFromTerminalColors(t *testing.T) {
+	t.Cleanup(func() {
+		SetTerminalForeground(nil)
+		SetTerminalBackground(nil)
+	})
+	ansi8 := color.Color(lipgloss.ANSIColor(8))
+	if got := PaletteFor(theme.Default()).Dim; got != ansi8 {
+		t.Fatalf("Dim with no terminal colors = %v, want ANSI color 8", got)
+	}
+
+	// One color alone does not change the muted color.
+	if SetTerminalForeground(lipgloss.Color("#a9b1d6")) {
+		t.Fatal("SetTerminalForeground reported a change with no background")
+	}
+	if got := PaletteFor(theme.Default()).Dim; got != ansi8 {
+		t.Fatalf("Dim with only a foreground = %v, want ANSI color 8", got)
+	}
+
+	if !SetTerminalBackground(lipgloss.Color("#1a1b26")) {
+		t.Fatal("SetTerminalBackground reported no change for the second color")
+	}
+	want := color.Color(color.RGBA{R: 0x7d, G: 0x83, B: 0x9f, A: 0xff})
+	if got := PaletteFor(theme.Default()).Dim; got != want {
+		t.Fatalf("Dim with terminal colors = %v, want %v", got, want)
+	}
+	if SetTerminalBackground(lipgloss.Color("#1a1b26")) {
+		t.Error("SetTerminalBackground reported a change for the same color")
+	}
+	if got, want := PaletteFor(testTheme).Dim, lipgloss.Color(testTheme.FG); got != want {
+		t.Errorf("Dim of a named theme = %v, want its fg %v", got, want)
+	}
+
+	if !SetTerminalBackground(nil) {
+		t.Fatal("SetTerminalBackground reported no change when it cleared the color")
+	}
+	if got := PaletteFor(theme.Default()).Dim; got != ansi8 {
+		t.Errorf("Dim after the background was cleared = %v, want ANSI color 8", got)
+	}
+}

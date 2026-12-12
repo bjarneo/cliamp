@@ -346,6 +346,7 @@ func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{tickCmd()}
 	if !m.headless {
 		cmds = append(cmds, func() tea.Msg { return tea.RequestWindowSize() })
+		cmds = append(cmds, m.askTerminalColors())
 		if m.provider != nil {
 			// Init has a value receiver, so it must not advance a request generation
 			// on its private model copy. The initial zero generation is current until

@@ -135,3 +135,12 @@ func TestRawSampleTickFitsRendererFrame(t *testing.T) {
 		t.Fatalf("2*TickRawSample = %v, want at most the renderer frame %v", 2*ui.TickRawSample, frame)
 	}
 }
+
+// The renderer writes a queued query before its next frame, and that frame
+// resets the terminal colors of the last theme. The second read of the
+// terminal colors must come after that frame at the slowest frame rate.
+func TestTerminalColorsResetDelayOutlastsRendererFrame(t *testing.T) {
+	if frame := time.Second / lowPowerUIFPS; ui.TerminalColorsResetDelay < 2*frame {
+		t.Fatalf("TerminalColorsResetDelay = %v, want at least 2 renderer frames of %v", ui.TerminalColorsResetDelay, frame)
+	}
+}

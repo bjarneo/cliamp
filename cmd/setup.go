@@ -11,6 +11,7 @@ package cmd
 
 import (
 	"fmt"
+	"image/color"
 	"maps"
 	"net/url"
 	"os"
@@ -233,6 +234,16 @@ func (m *setupModel) applyTheme(t theme.Theme) {
 	}
 }
 
+// terminalColorReported records a default color that the terminal reported
+// and rebuilds the styles of the default theme. It drops an answer that
+// arrives under another theme, because a theme with a background sets the
+// default colors of the terminal.
+func (m *setupModel) terminalColorReported(c color.Color, record func(color.Color) bool) {
+	if c != nil && m.activeTheme.IsDefault() && record(c) {
+		m.applyTheme(m.activeTheme)
+	}
+}
+
 func (m *setupModel) reloadSnapshot() {
 	if cfg, err := config.Load(); err == nil {
 		m.cfg = cfg
@@ -303,11 +314,17 @@ func (m *setupModel) openTarget(target string) error {
 }
 
 func (m *setupModel) Init() tea.Cmd {
-	size := func() tea.Msg { return tea.RequestWindowSize() }
-	if m.stage == stageAppearance {
-		return tea.Batch(size, m.appearance.tick())
+	cmds := []tea.Cmd{func() tea.Msg { return tea.RequestWindowSize() }}
+	if m.activeTheme.IsDefault() {
+		// The default theme derives its muted color from the terminal colors.
+		// A wizard that starts under another theme does not ask, so its
+		// preview of the default theme keeps ANSI color 8.
+		cmds = append(cmds, tea.RequestForegroundColor, tea.RequestBackgroundColor)
 	}
-	return size
+	if m.stage == stageAppearance {
+		cmds = append(cmds, m.appearance.tick())
+	}
+	return tea.Batch(cmds...)
 }
 
 // ----- Messages ----------------------------------------------------------
@@ -347,6 +364,14 @@ func (m *setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return model, tea.Batch(command, m.appearance.tick())
 		}
 		return model, command
+
+	case tea.ForegroundColorMsg:
+		m.terminalColorReported(msg.Color, ui.SetTerminalForeground)
+		return m, nil
+
+	case tea.BackgroundColorMsg:
+		m.terminalColorReported(msg.Color, ui.SetTerminalBackground)
+		return m, nil
 
 	case previewTickMsg:
 		if m.stage == stageAppearance && msg.vis == m.appearance.preview {

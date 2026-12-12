@@ -70,16 +70,23 @@ func newHeadlessModel(t *testing.T, engine player.Engine, providers []provider.E
 // The tick fires at once.
 func initMessages(t *testing.T, m Model) []tea.Msg {
 	t.Helper()
+	fireTicksAtOnce(t)
+	return runCmd(m.Init())
+}
+
+// fireTicksAtOnce makes each teaTick command fire with no wait, for the rest
+// of the test.
+func fireTicksAtOnce(t *testing.T) {
+	t.Helper()
 	prev := teaTick
 	t.Cleanup(func() { teaTick = prev })
 	teaTick = func(_ time.Duration, fn func(time.Time) tea.Msg) tea.Cmd {
 		return func() tea.Msg { return fn(time.Now()) }
 	}
-	return runCmd(m.Init())
 }
 
-// A headless Model has no screen, so Init neither asks for the window size
-// nor loads the rows of the provider pane.
+// A headless Model has no screen, so Init does not ask for the window size
+// or the terminal colors, and it does not load the rows of the provider pane.
 func TestHeadlessInitSkipsScreenCommands(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -87,7 +94,8 @@ func TestHeadlessInitSkipsScreenCommands(t *testing.T) {
 		wantMessages  int
 		wantPlaylists int32
 	}{
-		{name: "TUI", wantMessages: 3, wantPlaylists: 1},
+		// The tick, the window size, the 2 terminal colors and the playlists.
+		{name: "TUI", wantMessages: 5, wantPlaylists: 1},
 		{name: "headless", headless: true, wantMessages: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
