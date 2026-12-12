@@ -318,6 +318,9 @@ func TestSoloistRejectsUnreadableProfiles(t *testing.T) {
 	if err := WriteSoloistAudioPrefs(dir, "lossless"); err == nil {
 		t.Fatal("accepted global quality without access to the profile overrides")
 	}
+	if _, err := os.Stat(filepath.Join(settings, "prefs")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected no global prefs after the profile error, got %v", err)
+	}
 }
 
 func TestWriteSoloistAudioPrefsPreservesEngineKeys(t *testing.T) {

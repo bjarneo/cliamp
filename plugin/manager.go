@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/appdir"
+	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/internal/kittyimg"
 	"github.com/bjarneo/cliamp/internal/pluginservice"
 	"github.com/bjarneo/cliamp/internal/plugintrust"
@@ -74,15 +75,7 @@ type guest struct {
 type PluginFile struct{ Name, Path string }
 
 func Discover(dir string) ([]PluginFile, error) {
-	// On Windows, ReadDir can report an empty directory for a regular file.
-	info, err := os.Stat(dir)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("plugin: %s is not a directory", dir)
-	}
-	entries, err := os.ReadDir(dir)
+	entries, err := fileutil.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
