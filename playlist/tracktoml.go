@@ -22,7 +22,7 @@ const legacyRestrictedMetaKey = "mixcloud.exclusive"
 // caller writes the section header and its own keys, such as a timestamp.
 // Empty optional fields are left out, and ProviderMeta keys come in sorted
 // order, so one track always gives the same bytes. A ProviderMeta key that
-// validMetaKey rejects is left out, because the key is written raw.
+// ValidMetaKey rejects is left out, because the key is written raw.
 // TrackFromTOML reads the lines back.
 func WriteTrackTOML(w io.Writer, t Track) {
 	fmt.Fprintf(w, "path = %q\n", t.Path)
@@ -66,17 +66,17 @@ func WriteTrackTOML(w io.Writer, t Track) {
 		fmt.Fprintf(w, "album_art_url = %q\n", t.AlbumArtURL)
 	}
 	for _, k := range slices.Sorted(maps.Keys(t.ProviderMeta)) {
-		if !validMetaKey(k) {
+		if !ValidMetaKey(k) {
 			continue
 		}
 		fmt.Fprintf(w, "%s%s = %q\n", tomlMetaPrefix, k, t.ProviderMeta[k])
 	}
 }
 
-// validMetaKey reports whether k is not empty and holds only the bytes
+// ValidMetaKey reports whether k is not empty and holds only the bytes
 // A-Z, a-z, 0-9, '.', '_' and '-'. Other bytes, such as a newline, '=' or
 // '[', can end the key line or start a new section.
-func validMetaKey(k string) bool {
+func ValidMetaKey(k string) bool {
 	if k == "" {
 		return false
 	}

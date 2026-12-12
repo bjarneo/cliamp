@@ -467,7 +467,12 @@ func PlaylistDoctor(name string, fix bool) error {
 		if plName != favorites.PlaylistName && plName != history.PlaylistName {
 			dirs, err := prov.DirSources(plName)
 			if err != nil {
-				return fmt.Errorf("check playlist %q: %w", plName, err)
+				if name != "" {
+					return fmt.Errorf("check playlist %q: %w", plName, err)
+				}
+				fmt.Printf("  [%s] %v\n", plName, err)
+				totalMissing++
+				continue
 			}
 			for _, dir := range dirs {
 				if info, err := os.Stat(local.ExpandPath(dir.Path)); err != nil || !info.IsDir() {

@@ -23,6 +23,29 @@ import (
 // through playlistUpdater. A changed method set would make them skip the save.
 var _ playlistUpdater = (*local.Provider)(nil)
 
+func TestV2ReplaceCopiesDirectoryTracks(t *testing.T) {
+	m, lp, _ := queueOpModel(t, false, "", 0)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "song.mp3")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := lp.CreateDirPlaylist("Source", []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	source := runV2(t, &m, "provider.tracks", ipc.Request{Provider: "local", Playlist: "Source"})
+	if !source.OK || len(source.Tracks) != 1 || !source.Tracks[0].DirSourced {
+		t.Fatalf("provider.tracks = %+v", source)
+	}
+	if r := runV2(t, &m, "playlist.replace", ipc.Request{Provider: "local", Playlist: "Mix", Tracks: source.Tracks}); !r.OK {
+		t.Fatal(r.Error)
+	}
+	got, err := lp.Tracks("Mix")
+	if err != nil || len(got) != 1 || got[0].Path != path || got[0].DirSourced {
+		t.Fatalf("saved rows: %+v, %v", got, err)
+	}
+}
+
 // remoteListProvider serves the same tracks for every playlist and album, as
 // a Navidrome server does for one list.
 type remoteListProvider struct {

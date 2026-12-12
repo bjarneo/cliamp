@@ -100,7 +100,7 @@ Create and manage playlists as `.toml` files in `~/.config/cliamp/playlists/`. T
 
 ### File Format
 
-Each playlist has one `.toml` file. cliamp automatically reads every file in the `playlists/` folder with a `.toml` extension, case-insensitively. The CLI or a user can create these files. cliamp skips files that it cannot parse. The file name without its extension is the playlist name:
+Each playlist has one `.toml` file. cliamp reads the `.toml` extension without regard to case. The file name without its extension is the playlist name:
 
 ```text
 ~/.config/cliamp/playlists/
@@ -110,6 +110,8 @@ Each playlist has one `.toml` file. cliamp automatically reads every file in the
 ```
 
 Use one file for each collection. You can use files that you create and files that the CLI creates. cliamp keeps empty playlists on disk so they remain visible in the TUI and CLI.
+
+cliamp can read tracks from an incomplete file. It refuses to rewrite a file with malformed sections, unsupported fields or missing paths. To find the problem, run `cliamp playlist doctor`. Use one line per field. A save rewrites the file in the format below and removes comments.
 
 ```toml
 # ~/.config/cliamp/playlists/radio-stations.toml
@@ -142,6 +144,7 @@ Each `[[track]]` section supports these keys:
 | `year` | No | Release year |
 | `track_number` | No | Track number |
 | `duration_secs` | No | Duration in seconds |
+| `user_rating` | No | Numeric rating from the provider |
 | `stream` | No | Treat a provider URI, such as `qobuz://track/42`, as a network stream. cliamp writes it for provider tracks. HTTP and HTTPS paths are always streams. |
 | `realtime` | No | Treat an HTTP URL as live radio. Reconnect after pause or disconnect. |
 | `restricted` | No | Mark a track that its provider may refuse to play, such as an exclusive Mixcloud show. cliamp shows an `[E]` suffix and still tries to play it. |

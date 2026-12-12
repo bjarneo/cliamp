@@ -111,6 +111,8 @@ without losing provider identity. When cliamp saves such a track to a local
 playlist, Favorites or Recently Played, it keeps only the `provider_meta` keys
 that hold letters, digits, `.`, `_` and `-`.
 
+`playlist.replace` keeps the directory sources of the destination playlist. A track from another directory becomes an explicit entry unless the destination already supplies it.
+
 The `bookmark` field of `track` keeps its name for existing scripts. It reports
 the favorite ♥ state of the track, the same state as the playlist row marker.
 `cliamp status --json` shows it for the current track. cliamp ignores the field

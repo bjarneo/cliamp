@@ -1,6 +1,40 @@
 package tomlutil
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
+
+// CheckFields checks each line before a store rewrites a document. The
+// permissive reader can still show the valid sections of a damaged file.
+// A header calls check with an empty key and value. Values keep their quotes.
+func CheckFields(data []byte, check func(section, key, value string) bool) error {
+	var section string
+	seen := make(map[string]bool)
+	n := 0
+	for raw := range strings.SplitSeq(trimUTF8BOM(data), "\n") {
+		n++
+		line := stripComment(strings.TrimSpace(raw))
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			section = headerKey(line)
+			if !check(section, "", "") {
+				return fmt.Errorf("line %d: invalid section or incomplete previous section", n)
+			}
+			clear(seen)
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+		if !ok || key == "" || seen[key] || !check(section, key, strings.TrimSpace(val)) {
+			return fmt.Errorf("line %d: invalid, duplicate or unsupported field %q", n, key)
+		}
+		seen[key] = true
+	}
+	return nil
+}
 
 // ParseSections parses a minimal TOML document made up of repeated
 // [[<section>]] blocks of `key = "value"` lines. For each section header it

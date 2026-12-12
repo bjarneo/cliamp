@@ -316,7 +316,7 @@ func (p *Provider) AddTracks(playlistName string, tracks []playlist.Track) (adde
 		return 0, 0, err
 	}
 
-	doc, err := p.loadDoc(path)
+	doc, err := editableDoc(path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return 0, 0, err
@@ -386,7 +386,7 @@ func (p *Provider) PrependTracks(playlistName string, tracks []playlist.Track) (
 		return 0, 0, 0, fmt.Errorf("resolving playlist path: %w", err)
 	}
 
-	doc, err := p.loadDoc(path)
+	doc, err := editableDoc(path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return 0, 0, 0, fmt.Errorf("loading playlist %q: %w", playlistName, err)
@@ -400,22 +400,30 @@ func (p *Provider) PrependTracks(playlistName string, tracks []playlist.Track) (
 	// A track already in the playlist keeps its stored value when it moves:
 	// the incoming copy may carry less, and a move must not shed a bookmark
 	// or the podcast identity the file already holds.
-	explicit := make(map[string]playlist.Track, len(doc.tracks))
-	for _, t := range doc.tracks {
-		explicit[t.Path] = t
+	explicit := make(map[string][]int, len(doc.tracks))
+	for i, t := range doc.tracks {
+		explicit[t.Path] = append(explicit[t.Path], i)
 	}
 
 	front := make([]playlist.Track, 0, len(tracks))
-	relocated := make(map[string]struct{}, len(tracks))
+	relocated := make(map[string]int, len(tracks))
 	for _, t := range tracks {
 		if _, ok := relocated[t.Path]; ok {
 			// The same track twice in one batch keeps its first position.
 			skipped++
 			continue
 		}
-		if stored, ok := explicit[t.Path]; ok {
+		index := -1
+		if positions := explicit[t.Path]; len(positions) > 0 {
+			index = positions[0]
+			for _, i := range positions {
+				if doc.tracks[i].Title == t.Title && doc.tracks[i].Artist == t.Artist {
+					index = i
+					break
+				}
+			}
 			moved++
-			t = stored
+			t = doc.tracks[index]
 		} else if doc.suppliesFile(t.Path) {
 			skipped++
 			continue
@@ -426,7 +434,7 @@ func (p *Provider) PrependTracks(playlistName string, tracks []playlist.Track) (
 			// this document has no owning [[dir]] section for it.
 			t.DirSourced = false
 		}
-		relocated[t.Path] = struct{}{}
+		relocated[t.Path] = index
 		front = append(front, t)
 	}
 
@@ -458,7 +466,7 @@ func (p *Provider) PrependTracks(playlistName string, tracks []playlist.Track) (
 		}
 		t := doc.tracks[ti]
 		ti++
-		if _, ok := relocated[t.Path]; ok {
+		if index, ok := relocated[t.Path]; ok && index == ti-1 {
 			// Already placed at the front; drop the old position.
 			continue
 		}
@@ -577,7 +585,7 @@ func (p *Provider) AddDirSources(name string, dirs []string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolving playlist path: %w", err)
 	}
-	doc, err := p.loadDoc(path)
+	doc, err := editableDoc(path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
@@ -625,7 +633,7 @@ func (p *Provider) DirSources(name string) ([]playlist.DirSource, error) {
 	if err := writable(name); err != nil {
 		return nil, err
 	}
-	doc, err := p.loadDocByName(name)
+	doc, err := p.editableDocByName(name)
 	if err != nil {
 		return nil, err
 	}
@@ -663,7 +671,7 @@ func (p *Provider) RemoveDirSource(name, dir string) error {
 	if err != nil {
 		return fmt.Errorf("resolving playlist path: %w", err)
 	}
-	doc, err := p.loadDoc(path)
+	doc, err := editableDoc(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -708,7 +716,7 @@ func (p *Provider) SetDirRecursive(name, dir string, recursive bool) error {
 	if err != nil {
 		return fmt.Errorf("resolving playlist path: %w", err)
 	}
-	doc, err := p.loadDoc(path)
+	doc, err := editableDoc(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -789,8 +797,8 @@ func (p *Provider) Exists(name string) bool {
 
 // savePlaylist overwrites the named playlist with the given tracks, preserving
 // [[dir]] sections and their interleaving with explicit [[track]] sections.
-// Tracks marked DirSourced are not persisted; they are re-derived from the
-// directory sources on the next load.
+// A directory track from a different playlist becomes an explicit entry
+// unless this playlist also supplies it.
 func (p *Provider) savePlaylist(name string, tracks []playlist.Track) error {
 	if err := os.MkdirAll(p.dir, 0o700); err != nil {
 		return fmt.Errorf("creating playlist dir: %w", err)
@@ -809,7 +817,7 @@ func (p *Provider) savePlaylist(name string, tracks []playlist.Track) error {
 	} else if err != nil {
 		return fmt.Errorf("stat playlist %q: %w", name, err)
 	} else {
-		existing, err = p.existingDoc(path)
+		existing, err = editableDoc(path)
 		if err != nil {
 			return err
 		}
@@ -825,27 +833,22 @@ func (p *Provider) savePlaylistWithDoc(name string, existing *playlistDoc, track
 	}
 	var explicit []playlist.Track
 	for _, t := range tracks {
-		if t.DirSourced {
+		if t.DirSourced && existing.suppliesFile(t.Path) {
 			continue
 		}
+		t.DirSourced = false
 		explicit = append(explicit, t)
 	}
 	rebuiltTracks, dirs, order := rebuildDoc(existing, explicit)
 	return p.saveDoc(name, &playlistDoc{tracks: rebuiltTracks, dirs: dirs, order: order})
 }
 
-// existingDoc parses path into a document, returning an empty document only
-// when the file does not exist. Read failures are wrapped and propagated so a
-// broken playlist is never silently rewritten without its [[dir]] sections.
-func (p *Provider) existingDoc(path string) (*playlistDoc, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return &playlistDoc{}, nil
-	}
+func (p *Provider) editableDocByName(name string) (*playlistDoc, error) {
+	path, err := p.safePath(name)
 	if err != nil {
-		return nil, fmt.Errorf("read playlist %q: %w", path, err)
+		return nil, err
 	}
-	return parsePlaylistDoc(data), nil
+	return editableDoc(path)
 }
 
 // errReservedHistoryName is returned when a caller tries to write to or
@@ -909,7 +912,7 @@ func (p *Provider) UpdatePlaylist(name string, fn func([]playlist.Track) ([]play
 		return err
 	}
 	defer unlock()
-	doc, err := p.loadDocByName(name)
+	doc, err := p.editableDocByName(name)
 	if err != nil {
 		return err
 	}
@@ -1182,7 +1185,7 @@ func (p *Provider) RemoveTrack(name string, index int) error {
 		return err
 	}
 	defer unlock()
-	doc, err := p.loadDocByName(name)
+	doc, err := p.editableDocByName(name)
 	if err != nil {
 		return err
 	}

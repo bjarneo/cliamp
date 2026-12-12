@@ -152,8 +152,6 @@ func TestUpdatePlaylist(t *testing.T) {
 	}
 }
 
-// fn gets only the explicit tracks, so no directory is scanned while the
-// lock is held, and the save keeps the [[dir]] section.
 func TestUpdatePlaylistRemovalKeepsDirectoryPosition(t *testing.T) {
 	p := newTestProvider(t)
 	if err := p.RestorePlaylistDocument("mix", []byte("[[track]]\npath = \"a\"\n[[dir]]\npath = \"~/Music\"\n[[track]]\npath = \"b\"\n")); err != nil {
@@ -167,6 +165,51 @@ func TestUpdatePlaylistRemovalKeepsDirectoryPosition(t *testing.T) {
 	doc, err := p.loadDocByName("mix")
 	if err != nil || !slices.Equal(doc.order, []uint8{itemDir, itemTrack}) || doc.tracks[0].Path != "b" {
 		t.Fatalf("saved document: %+v, %v", doc, err)
+	}
+}
+
+func TestPlaylistEditsRefusePartialDocuments(t *testing.T) {
+	for _, tail := range []string{
+		"[[track]\npath = 'lost.mp3'", "[[track]]\ntitle = 'no path'", "[[dir]]", "[[other]]", "genre = 'unfinished",
+		"title = 'duplicate'", "custom = 'keep'", "duration_secs = unknown", "feed = maybe", "invalid line",
+	} {
+		t.Run(tail, func(t *testing.T) {
+			p := newTestProvider(t)
+			raw := "# notes\n[[track]]\npath = '/a.mp3'\ntitle = 'A'\n" + tail + "\n"
+			if err := p.RestorePlaylistDocument("mix", []byte(raw)); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.UpdatePlaylist("mix", func(ts []playlist.Track) ([]playlist.Track, error) {
+				ts[0].DurationSecs = 180
+				return ts, nil
+			}); err == nil {
+				t.Fatal("duration update accepted a partial document")
+			}
+			if err := p.AddTrack("mix", playlist.Track{Path: "/new.mp3"}); err == nil {
+				t.Fatal("append accepted a partial document")
+			}
+			if err := p.SavePlaylist("mix", nil); err == nil {
+				t.Fatal("replacement accepted a partial document")
+			}
+			if got, err := p.PlaylistDocument("mix"); err != nil || string(got) != raw {
+				t.Fatalf("document changed: %s, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestPrependMovesOnlyOneOccurrence(t *testing.T) {
+	p := newTestProvider(t)
+	tracks := []playlist.Track{{Path: "/a.mp3", Title: "First"}, {Path: "/b.mp3", Title: "Middle"}, {Path: "/a.mp3", Title: "Last"}}
+	if err := p.SavePlaylist("mix", tracks); err != nil {
+		t.Fatal(err)
+	}
+	if _, moved, _, err := p.PrependTracks("mix", tracks[2:]); err != nil || moved != 1 {
+		t.Fatalf("moved %d: %v", moved, err)
+	}
+	got, err := p.Tracks("mix")
+	if err != nil || len(got) != 3 || got[0].Title != "Last" || got[1].Title != "First" || got[2].Title != "Middle" {
+		t.Fatalf("after prepend: %+v, %v", got, err)
 	}
 }
 
