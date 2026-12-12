@@ -490,7 +490,13 @@ func setupCommand() *cli.Command {
 			"or tools) to open that screen directly.\n",
 
 		Action: func(ctx context.Context, c *cli.Command) error {
-			return cmd.SetupTarget(c.Args().First(), c.Root().String("start-theme"))
+			return cmd.SetupWithPlayer(c.Args().First(), c.Root().String("start-theme"), func(source string) error {
+				var overrides config.Overrides
+				if source != "" {
+					overrides.Provider = &source
+				}
+				return run(overrides, nil, false)
+			})
 		},
 	}
 }

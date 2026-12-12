@@ -175,6 +175,14 @@ CLI flags override config file values for the current session only. Persisted bo
 
 ## Setup wizard
 
+Press `p` in the setup menu to open the player with your startup source. Local files, radio, and podcasts need no account.
+To configure a service, press the uppercase letter beside its name. For example, press `S` for Spotify.
+When the result screen offers `p`, press it to open that provider once. Press `d` to make it the startup source.
+
+In **Appearance**, press `Tab` to switch between themes and visualizers. The preview runs the selected visualizer with a silent sample signal.
+Press `/` to filter either list. Press `Enter` to apply a match or `Esc` to restore the previous selection.
+Press `Ctrl+S` to save both choices. In **System & Tools**, press `Ctrl+R` to check the edited `yt-dlp` path before you save it.
+
 Setup needs at least `40x10` terminal cells. Short terminals show the active field and the key hints in place of the outer frame.
 Press `Ctrl+K` to see the shortcuts for the current setup screen. Outside text fields, `?` also works. Press `Esc` to return.
 The setup menu and appearance filters support paste and the same [text input keys](keybindings.md#text-input) as the player.
@@ -190,7 +198,12 @@ cliamp setup startup      # jump directly to startup provider and folders
 cliamp setup tools        # jump directly to ffmpeg and yt-dlp readiness
 ```
 
-Use `↑/↓` to navigate and `/` to filter the list. Use `Enter` to open or confirm, `Ctrl+S` to save a form from any field, `Ctrl+T` to reveal masked secrets, and `Esc` to go back. In the menu, press `d` on a configured provider to set it as the startup provider, press `x` to disable an opt-in provider, or press `q` to quit. Running setup again prefills saved settings without expanding `$ENV_VAR` references. It keeps other keys and comments in the section, such as `browse_sort`, drops end-of-line comments on rewritten keys, and removes managed keys that the new choice does not use, such as `token` after switching to password login.
+Use the arrow keys to move through lists. Press `/` to filter the menu by setting or provider name.
+Press `Enter` to open a match. When you return, the full menu keeps that selection.
+Press `Ctrl+S` to save a form from any field. Press `Ctrl+T` to reveal the active secret. The secret hides again when you leave the field.
+Press `Esc` to go back. In the menu, press `x` to disable an opt-in provider or `q` to quit.
+
+Setup prefills saved settings without expanding `$ENV_VAR` references. It keeps other keys and comments in the section, such as `browse_sort`, drops end-of-line comments on rewritten keys, and removes managed keys that the new choice does not use, such as `token` after switching to password login.
 
 ## Playlist Management
 

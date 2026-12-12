@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -146,6 +147,9 @@ func pathIsDir(p string) bool {
 // ----- Appearance (Theme & Visualizer) -----------------------------------
 
 type appearanceState struct {
+	preview       *ui.Visualizer
+	now           time.Time
+	beforeFilter  int
 	focus         int // 0 = theme list, 1 = visualizer list
 	themes        []theme.Theme
 	themeCursor   int
@@ -185,6 +189,8 @@ func (m *setupModel) openAppearance() {
 	}
 
 	m.appearance = appearanceState{
+		preview:       ui.NewVisualizer(44100),
+		now:           time.Now(),
 		focus:         0,
 		themes:        allThemes,
 		themeCursor:   themeIdx,
@@ -193,8 +199,8 @@ func (m *setupModel) openAppearance() {
 		originalTheme: m.activeTheme,
 	}
 	m.appearance.rebuildFilters()
-	m.applyTheme(m.appearance.selectedTheme())
 	m.stage = stageAppearance
+	m.applyTheme(m.appearance.selectedTheme())
 }
 
 func (a *appearanceState) rebuildFilters() {
@@ -265,10 +271,33 @@ func (a *appearanceState) selectedVis() string {
 }
 
 func (m *setupModel) refreshAppearanceFilter() {
+	if m.appearance.focus == 0 {
+		m.appearance.themeCursor = 0
+	} else {
+		m.appearance.visCursor = 0
+	}
 	m.appearance.rebuildFilters()
 	if m.appearance.focus == 0 {
 		m.applyTheme(m.appearance.selectedTheme())
 	}
+}
+
+// The cursor in a filtered list is relative to the matches. Convert it to the
+// full list index before a pane switch, or restore the original on cancel.
+func (m *setupModel) finishAppearanceFilter(cancel bool) {
+	a := &m.appearance
+	indices, cursor := a.visibleThemes(), &a.themeCursor
+	if a.focus == 1 {
+		indices, cursor = a.visibleVis(), &a.visCursor
+	}
+	if cancel || len(indices) == 0 {
+		*cursor = a.beforeFilter
+	} else {
+		*cursor = indices[*cursor]
+	}
+	a.filtering, a.filter = false, ""
+	a.rebuildFilters()
+	m.applyTheme(a.selectedTheme())
 }
 
 func (m *setupModel) appearanceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -276,21 +305,25 @@ func (m *setupModel) appearanceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	a.err = nil
 
 	if a.filtering {
-		switch msg.Code {
-		case tea.KeyEscape:
-			a.filtering = false
-			a.filter = ""
-			m.refreshAppearanceFilter()
+		switch msg.String() {
+		case "esc":
+			m.finishAppearanceFilter(true)
 			return m, nil
-		case tea.KeyEnter:
+		case "enter", "tab", "shift+tab", "ctrl+s":
 			if len(a.visibleThemes()) > 0 && len(a.visibleVis()) > 0 {
-				a.filtering = false
+				m.finishAppearanceFilter(false)
+				switch msg.String() {
+				case "tab", "shift+tab":
+					a.focus = 1 - a.focus
+				case "ctrl+s":
+					return m.saveAppearance()
+				}
 			}
 			return m, nil
-		case tea.KeyUp:
+		case "up", "ctrl+p":
 			m.appearanceMove(-1)
 			return m, nil
-		case tea.KeyDown:
+		case "down", "ctrl+n":
 			m.appearanceMove(1)
 			return m, nil
 		}
@@ -302,43 +335,28 @@ func (m *setupModel) appearanceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch msg.String() {
 	case "esc", "q":
-		if msg.String() == "esc" && a.filter != "" {
-			a.filter = ""
-			m.refreshAppearanceFilter()
-			return m, nil
-		}
 		m.applyTheme(a.originalTheme)
 		m.stage = stageMenu
 		return m, nil
-	case "tab", "shift+tab", "left", "right", "h", "l":
-		// Keep current selection when switching pane and clear any pane filter.
-		curTheme := a.selectedTheme()
-		curVis := a.selectedVis()
-		a.filter = ""
-		a.filtering = false
+	case "tab", "shift+tab":
 		a.focus = 1 - a.focus
-		for i, t := range a.themes {
-			if t.Name == curTheme.Name {
-				a.themeCursor = i
-				break
-			}
-		}
-		for i, v := range a.visModes {
-			if v == curVis {
-				a.visCursor = i
-				break
-			}
-		}
-		a.rebuildFilters()
+	case "left", "h":
+		a.focus = 0
+	case "right", "l":
+		a.focus = 1
 		return m, nil
 	case "/":
+		a.beforeFilter = a.themeCursor
+		if a.focus == 1 {
+			a.beforeFilter = a.visCursor
+		}
 		a.filtering = true
 		m.editor.reset()
 		a.rebuildFilters()
 		return m, nil
-	case "up", "k":
+	case "up", "k", "ctrl+p":
 		m.appearanceMove(-1)
-	case "down", "j":
+	case "down", "j", "ctrl+n":
 		m.appearanceMove(1)
 	case "pgup", "ctrl+u":
 		m.appearanceMove(-8)
@@ -390,7 +408,7 @@ func (m *setupModel) saveAppearance() (tea.Model, tea.Cmd) {
 	m.applyTheme(t)
 	m.savedTheme = t
 	m.reloadSnapshot()
-	m.menuNotice = fmt.Sprintf("Saved appearance: %s · %s", t.Name, visVal)
+	m.menuNotice = "Appearance saved"
 	m.stage = stageMenu
 	return m, nil
 }
@@ -583,7 +601,7 @@ func (m *setupModel) saveStartup() (tea.Model, tea.Cmd) {
 	}
 
 	m.reloadSnapshot()
-	m.menuNotice = fmt.Sprintf("Saved startup and folders (startup: %s)", selectedProv)
+	m.menuNotice = "Startup and folders saved"
 	m.stage = stageMenu
 	return m, nil
 }
@@ -619,6 +637,7 @@ func (m *setupModel) toolsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch msg.Code {
 	case tea.KeyEscape:
+		m.tools = detectTools(m.cfg)
 		m.stage = stageMenu
 		return m, nil
 	case tea.KeyEnter:
@@ -629,8 +648,23 @@ func (m *setupModel) toolsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+s", "ctrl+d":
 		return m.saveTools()
 	case "ctrl+r":
-		m.tools = detectTools(m.cfg)
-		t.note = "Re-checked ffmpeg and yt-dlp."
+		cfg := m.cfg
+		cfg.YtdlpPath = strings.TrimSpace(t.ytdlpPath)
+		if name, ok := config.EnvRef(cfg.YtdlpPath); ok {
+			cfg.YtdlpPath = strings.TrimSpace(os.Getenv(name))
+			if cfg.YtdlpPath == "" {
+				t.err = fmt.Errorf("set %s or enter a path", name)
+				return m, nil
+			}
+		}
+		m.tools = detectTools(cfg)
+		if !m.tools.ytdlpFound {
+			t.err = fmt.Errorf("check the yt-dlp path")
+		} else if m.tools.ytdlpSource == ytdlbin.EnvVar {
+			t.note = "CLIAMP_YTDLP overrides this path."
+		} else {
+			t.note = "Found yt-dlp. Enter saves the path."
+		}
 		return m, nil
 	}
 
@@ -639,7 +673,9 @@ func (m *setupModel) toolsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *setupModel) toolsPaste(content string) {
-	m.editor.insertPaste(ytdlpPathField, &m.toolsView.ytdlpPath, nil, content)
+	if m.editor.insertPaste(ytdlpPathField, &m.toolsView.ytdlpPath, nil, content) {
+		m.toolsView.err, m.toolsView.note = nil, ""
+	}
 }
 
 func (m *setupModel) saveTools() (tea.Model, tea.Cmd) {

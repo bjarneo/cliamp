@@ -297,36 +297,27 @@ func (m *setupModel) viewSoloistPrompt() string {
 	switch m.soloist.prompt {
 	case soloistPromptInstall, soloistPromptUpdate:
 		title := "Install Spotify Soloist?"
-		action := "Download and install the official Spotify Soloist binary now?"
 		if m.soloist.prompt == soloistPromptUpdate {
 			title = "Update Spotify Soloist?"
-			action = "Your Soloist build expired (90-day limit). Download the latest official build now?"
 		}
-		lines = append(lines, s.accentBold.Render(title), "")
-		lines = append(lines, wrapPlain(s.text, action, innerW)...)
-		if m.soloist.installURL != "" {
+		lines = append(lines, s.accentBold.Render(title))
+		lines = append(lines, wrapPlain(s.text, "The official build lasts 90 days. If you install it, you accept the Spotify Terms of Use.", innerW)...)
+		lines = append(lines, wrapPlain(s.text, spotify.SoloistTermsURL, innerW)...)
+		if m.soloist.installURL != "" && len(lines)+3 <= m.cardRows() {
 			lines = append(lines, "", s.dim.Render("SOURCE"), "  "+s.dim.Render(truncateWidth(m.soloist.installURL, max(12, innerW-2))))
 		}
-		if m.soloist.destPath != "" {
+		if m.soloist.destPath != "" && len(lines)+2 <= m.cardRows() {
 			lines = append(lines, s.dim.Render("DESTINATION"), "  "+s.dim.Render(truncateWidth(shortenHome(m.soloist.destPath), max(12, innerW-2))))
 		}
-		lines = append(lines, "")
-		lines = append(lines, wrapPlain(s.dim, "By installing Soloist you accept the Spotify Terms of Use ("+spotify.SoloistTermsURL+"). Builds expire after 90 days.", innerW)...)
-		lines = append(lines, "",
-			s.keyPill.Render(" y ")+s.dim.Render(" install now   ")+
-				s.keyPill.Render(" n ")+s.dim.Render(" skip for now"))
 
 	case soloistPromptPair:
 		lines = append(lines, s.accentBold.Render("Pair Spotify Soloist?"), "")
 		lines = append(lines, wrapPlain(s.text, fmt.Sprintf("Pair device %q through Spotify Connect now?", m.soloist.device), innerW)...)
 		lines = append(lines, "")
-		lines = append(lines, wrapPlain(s.dim, "You will open the Spotify app on your phone or computer on this network and pick this device in the device menu.", innerW)...)
-		lines = append(lines, "",
-			s.keyPill.Render(" y ")+s.dim.Render(" pair now   ")+
-				s.keyPill.Render(" n ")+s.dim.Render(" skip for now"))
+		lines = append(lines, wrapPlain(s.text, "Open Spotify on this network. Select the device in Spotify Connect.", innerW)...)
 	}
 
-	return m.card(strings.Join(lines, "\n"))
+	return m.card(strings.Join(clipLines(lines, innerW, m.cardRows()), "\n"))
 }
 
 func (m *setupModel) viewSoloistRunning() string {

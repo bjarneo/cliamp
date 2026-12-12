@@ -12,6 +12,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/theme"
+	"github.com/bjarneo/cliamp/ui"
 )
 
 func TestFieldEditorEditing(t *testing.T) {
@@ -351,6 +353,7 @@ func TestToolsSaveYtdlpPath(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(dir, "config"))
+	t.Setenv("CLIAMP_YTDLP", "")
 	bin := filepath.Join(dir, "custom-yt-dlp")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 		t.Fatal(err)
@@ -361,12 +364,20 @@ func TestToolsSaveYtdlpPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.toolsView.ytdlpPath = filepath.Join(dir, "missing-bin")
+	m.handleKey(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	if m.tools.ytdlpFound || m.toolsView.err == nil {
+		t.Fatal("the tool check ignored the edited path")
+	}
 	m.handleKey(keyPress(tea.KeyEnter, ""))
 	if m.stage != stageTools || m.toolsView.err == nil {
 		t.Fatalf("missing binary should keep user on stageTools with error; stage=%v err=%v", m.stage, m.toolsView.err)
 	}
 
 	m.toolsView.ytdlpPath = bin
+	m.handleKey(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	if !m.tools.ytdlpFound || m.tools.ytdlpPath != bin || m.cfg.YtdlpPath != "" {
+		t.Fatal("the tool check must test the draft without a save")
+	}
 	m.handleKey(keyPress(tea.KeyEnter, ""))
 	if m.stage != stageMenu {
 		t.Fatalf("stage = %v, err = %v", m.stage, m.toolsView.err)
@@ -377,6 +388,101 @@ func TestToolsSaveYtdlpPath(t *testing.T) {
 	}
 	if cfg.YtdlpPath != bin {
 		t.Fatalf("YtdlpPath = %q, want %q", cfg.YtdlpPath, bin)
+	}
+}
+
+func TestSetupSearchReturnsToSelectedItem(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	for _, target := range []string{"appearance", "startup", "tools", "spotify"} {
+		m := newSetupModel()
+		m.canLaunch = true
+		m.handleKey(keyPress(tea.KeyEnd, ""))
+		m.handleKey(keyPress('/', "/"))
+		m.handlePaste(target)
+		m.handleKey(keyPress(tea.KeyEnter, ""))
+		if m.stage == stageMenu || m.launch {
+			t.Fatalf("filter %q did not open a setting", target)
+		}
+		m.handleKey(keyPress(tea.KeyEscape, ""))
+		if e, ok := m.selectedMenuEntry(); !ok || e.id != target || m.menuFilter != "" || m.stage != stageMenu {
+			t.Fatalf("return from %s lost the full list or the selection", target)
+		}
+		m.handleKey(keyPress('/', "/"))
+		m.handleKey(keyPress('p', "p"))
+		m.handleKey(keyPress(tea.KeyEscape, ""))
+		if e, _ := m.selectedMenuEntry(); e.id != target || m.launch {
+			t.Fatalf("cancel lost %s or opened the player", target)
+		}
+	}
+}
+
+func TestSetupProviderLaunchAndFailedValidation(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	m := newSetupModel()
+	m.canLaunch = true
+	m.handleKey(keyPress('S', "S"))
+	if m.stage != stagePicker || m.provs[m.pidx].key != "spotify" {
+		t.Fatal("S did not open Spotify")
+	}
+	m.handleKey(keyPress(tea.KeyEnd, ""))
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	m.submitForm()
+	if m.formErr == nil || m.formDirty() {
+		t.Fatal("a missing API key created unsaved changes")
+	}
+	m.handlePaste("example")
+	m.handleKey(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+	m.handleKey(keyPress(tea.KeyTab, ""))
+	if m.revealSecrets || strings.Contains(m.viewForm(), "example") {
+		t.Fatal("the key must hide again when focus changes")
+	}
+	m.handleKey(keyPress(tea.KeyEscape, ""))
+	m.handleKey(keyPress('n', "n"))
+	m.handleKey(keyPress('S', "S"))
+	m.handleKey(keyPress(tea.KeyDown, ""))
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	m.submitForm()
+	if m.stage != stageResult || !m.canOpenProvider() {
+		t.Fatal("saved provider has no direct path to playback")
+	}
+	m.handleKey(keyPress('p', "p"))
+	if !m.launch || m.cfg.Provider == "spotify" {
+		t.Fatal("open the provider once without changing the startup source")
+	}
+}
+
+func TestAppearancePreviewAndFilter(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	t.Cleanup(func() { ui.ApplyThemeColors(theme.Default()) })
+	m := newSetupModel()
+	m.w, m.h = 80, 24
+	m.openAppearance()
+	m.handleKey(keyPress('/', "/"))
+	m.handlePaste("dracula")
+	m.handleKey(keyPress(tea.KeyTab, ""))
+	m.handleKey(keyPress('/', "/"))
+	m.handlePaste("mirror")
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	m.handleKey(keyPress('/', "/"))
+	m.handlePaste("no matches")
+	m.handleKey(keyPress(tea.KeyEscape, ""))
+	a := &m.appearance
+	if a.selectedVis() != "Mirror" || a.selectedTheme().Name != "dracula" {
+		t.Fatal("switch or cancel changed the selected theme or visualizer")
+	}
+	first := ansi.Strip(m.View().Content)
+	if !strings.ContainsFunc(first, func(r rune) bool { return r > 0x2800 && r <= 0x28ff }) || strings.Count(first, "▸") != 1 {
+		t.Fatalf("expected a visible Mirror preview and one cursor:\n%s", first)
+	}
+	for _, dims := range [][2]int{{40, 10}, {72, 17}, {80, 24}, {104, 30}} {
+		m.w, m.h = dims[0], dims[1]
+		for i, mode := range a.visModes {
+			a.visCursor = i
+			view := m.View().Content
+			if strings.Count(view, "\n") >= m.h || !strings.Contains(ansi.Strip(view), "▸ "+mode) {
+				t.Fatalf("lost %s at %dx%d:\n%s", mode, m.w, m.h, ansi.Strip(view))
+			}
+		}
 	}
 }
 

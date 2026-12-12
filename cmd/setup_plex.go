@@ -404,11 +404,11 @@ func (m *setupModel) plexServerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.discardPlexSignIn(nil)
-	case "up", "k":
+	case "up", "k", "ctrl+p":
 		if m.plex.serverCursor > 0 {
 			m.plex.serverCursor--
 		}
-	case "down", "j":
+	case "down", "j", "ctrl+n":
 		if m.plex.serverCursor < len(m.plex.servers)-1 {
 			m.plex.serverCursor++
 		}

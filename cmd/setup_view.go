@@ -17,7 +17,7 @@ import (
 const (
 	setupMaxFrameWidth = 112
 	setupMaxCardWidth  = 84
-	setupSplitMinWidth = 92
+	setupSplitMinWidth = 76
 	setupDefaultWidth  = 96
 	setupDefaultHeight = 28
 )
@@ -180,10 +180,22 @@ func (m *setupModel) View() tea.View {
 	hints := m.setupHints(fw)
 	footer := m.viewFooter(hints, fw)
 	if m.showHelp {
-		lines := []string{m.styles.accentBold.Render("Keyboard shortcuts"), ""}
-		lines = append(lines, hints...)
+		lines := []string{m.styles.accentBold.Render("Keyboard shortcuts")}
+		if m.cardRows() >= 12 {
+			lines = append(lines, "")
+		}
+		for i := 0; i < len(hints); i++ {
+			line := hints[i]
+			if m.cardRows() < 12 && i+1 < len(hints) && ansi.StringWidth(line+hints[i+1])+4 <= m.cardWidth()-6 {
+				i++
+				line += "    " + hints[i]
+			}
+			lines = append(lines, line)
+		}
 		if m.editingText() {
-			lines = append(lines, m.styles.dim.Render("Home / End   Start or end"), m.styles.dim.Render("Ctrl+W       Delete word"), m.styles.dim.Render("Ctrl+U       Clear to start"))
+			lines = append(lines, m.styles.text.Render("Home / End   Start or end"), m.styles.text.Render("Ctrl+W       Delete word"), m.styles.text.Render("Ctrl+U       Clear to start"))
+		} else if m.stage == stageMenu {
+			lines = append(lines, m.styles.text.Render("Shift+letter  Open provider"), m.styles.text.Render("Home / End    First or last"), m.styles.text.Render("PgUp / PgDn   Move by page"))
 		}
 		body = m.card(strings.Join(clipLines(lines, m.cardWidth()-6, m.cardRows()), "\n"))
 		footer = m.styles.textBold.Render("Esc") + m.styles.dim.Render(" Back  ") + m.styles.textBold.Render("Ctrl+K") + m.styles.dim.Render(" Close help")
@@ -223,8 +235,15 @@ func (m *setupModel) renderHeader(width int) string {
 		left += s.dim.Render("  " + sub)
 	}
 
+	rule := s.dim.Render(strings.Repeat("─", width))
+	if m.stage != stageMenu {
+		if !m.showHelp && ansi.StringWidth(left)+13 <= width {
+			left = spread(left, s.dim.Render("Ctrl+K Help"), width)
+		}
+		return ansi.Truncate(left, width, "…") + "\n" + rule
+	}
 	configured := m.configuredProviderCount()
-	confPill := s.dim.Render("○ 0 configured")
+	confPill := s.ok.Render("● Ready to play")
 	if configured > 0 {
 		confPill = s.ok.Render(fmt.Sprintf("● %d configured", configured))
 	}
@@ -253,7 +272,6 @@ func (m *setupModel) renderHeader(width int) string {
 	if right != "" {
 		topLine = spread(left, right, width)
 	}
-	rule := s.dim.Render(strings.Repeat("─", width))
 	return topLine + "\n" + rule
 }
 
@@ -267,7 +285,7 @@ func (m *setupModel) breadcrumb() string {
 		return "System & Tools"
 	case stagePicker:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
-			return m.provs[m.pidx].name + " › Step 1"
+			return m.provs[m.pidx].name
 		}
 	case stageForm:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
@@ -402,10 +420,12 @@ func (m *setupModel) renderMenuList(width, height int) string {
 	var lines []string
 
 	// Optional notice or filter bar at the top of the list.
-	if m.menuFiltering || m.menuFilter != "" {
+	if m.menuFiltering {
 		count := s.dim.Render(fmt.Sprintf("%d/%d", len(entries), len(m.menuEntries)))
 		prompt := m.filterPrompt(m.menuFilter, m.menuFiltering, width-ansi.StringWidth(count)-1)
 		lines = append(lines, spread(prompt, count, width))
+	} else if m.menuError != nil {
+		lines = append(lines, s.err.Render(ansi.Truncate("✗ "+m.menuError.Error(), width, "…")))
 	} else if m.menuNotice != "" {
 		lines = append(lines, s.ok.Render(ansi.Truncate("✓ "+m.menuNotice, width, "…")))
 	}
@@ -415,8 +435,8 @@ func (m *setupModel) renderMenuList(width, height int) string {
 
 	if len(entries) == 0 {
 		lines = append(lines, "")
-		lines = append(lines, s.dim.Render("No matches."))
-		lines = append(lines, s.dim.Render("Press Esc to clear the filter."))
+		lines = append(lines, s.textBold.Render("No matches"))
+		lines = append(lines, s.text.Render("Ctrl+U clears the search."))
 		return strings.Join(fitToHeight(lines, height), "\n")
 	}
 
@@ -494,6 +514,9 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 
 	if entry.kind == menuGeneral {
 		name := entry.title
+		if width < 32 && entry.id == "appearance" {
+			name = "Appearance"
+		}
 		tag := m.generalSummaryBadge(entry.id)
 		var nameRendered string
 		if selected {
@@ -505,10 +528,8 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 		if entry.id == "tools" && m.tools.readyCount() < 2 {
 			tagStyle = s.warn
 		}
-		right := tagStyle.Render(tag)
 		left := marker + nameRendered
-		availLeft := max(8, width-ansi.StringWidth(right)-1)
-		left = ansi.Truncate(left, availLeft, "…")
+		right := tagStyle.Render(ansi.Truncate(tag, max(0, width-ansi.StringWidth(left)-1), "…"))
 		return spread(left, right, width)
 	}
 
@@ -524,10 +545,8 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 	var nameRendered string
 	if selected {
 		nameRendered = s.accentBold.Render(spec.name)
-	} else if isConf {
-		nameRendered = s.text.Render(spec.name)
 	} else {
-		nameRendered = s.dim.Render(spec.name)
+		nameRendered = s.text.Render(spec.name)
 	}
 
 	var rightParts []string
@@ -575,9 +594,9 @@ func (m *setupModel) renderMenuDetail(width, height int) string {
 	entry, ok := m.selectedMenuEntry()
 	if !ok {
 		lines := []string{
-			s.accentBold.Render("Welcome to cliamp"),
+			s.accentBold.Render("Find a setting or provider"),
 			"",
-			s.text.Render("Select an item on the left to configure it."),
+			s.text.Render("Try theme, folders, or Spotify."),
 		}
 		return strings.Join(fitToHeight(lines, height), "\n")
 	}
@@ -595,27 +614,24 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 	switch id {
 	case "appearance":
 		themeName := m.activeTheme.Name
+		if m.activeTheme.IsDefault() {
+			themeName = "Terminal colors"
+		}
 		visName := m.cfg.Visualizer
 		if visName == "" {
 			visName = "Bars"
 		}
+		lines = append(lines, s.accentBold.Render("Appearance & Theme"), "")
 		lines = append(lines,
-			spread(s.accentBold.Render("Appearance & Theme"), s.badgeDim.Render("Live preview"), width),
+			s.dim.Render("Theme       ")+s.textBold.Render(themeName),
+			s.dim.Render("Visualizer  ")+s.textBold.Render(visName),
 			"",
+			m.renderSwatchRow(),
 		)
-		lines = append(lines, wrapPlain(s.text, "Choose the color theme and default visualizer for cliamp.", width)...)
-		lines = append(lines,
-			"",
-			s.dim.Render("CURRENT"),
-			"  "+s.dim.Render("Theme:      ")+s.textBold.Render(themeName),
-			"  "+s.dim.Render("Visualizer: ")+s.textBold.Render(visName),
-			"",
-			s.dim.Render("ACTIVE PALETTE"),
-			"  "+m.renderSwatchRow(),
-			"",
-			s.dim.Render("READY OUT OF THE BOX"),
-		)
-		lines = append(lines, wrapPlain(s.dim, "cliamp radio, Internet Radio, Podcasts, and Local files work immediately with no account setup.", width)...)
+		if height >= 12 {
+			lines = append(lines, "", s.textBold.Render("No account needed"))
+			lines = append(lines, wrapPlain(s.text, "Start with cliamp radio, podcasts, or local files. Add a service at any time.", width)...)
+		}
 
 	case "startup":
 		startProv := m.cfg.Provider
@@ -649,7 +665,7 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 			"",
 			s.dim.Render("READY OUT OF THE BOX"),
 		)
-		lines = append(lines, wrapPlain(s.dim, "Local files (`cliamp ~/Music`), cliamp radio, Internet Radio (`R`), and Podcasts (`O`) require no setup.", width)...)
+		lines = append(lines, wrapPlain(s.text, "In the player, press R for radio, O for podcasts, or o for local files.", width)...)
 
 	case "tools":
 		lines = append(lines,
@@ -686,7 +702,10 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 	for len(lines) < height-1 {
 		lines = append(lines, "")
 	}
-	action := s.accentBold.Render("Enter") + s.dim.Render(" open settings")
+	action := s.accentBold.Render("Enter") + s.text.Render(" Open settings")
+	if id == "appearance" {
+		action = s.accentBold.Render("Enter") + s.text.Render(" Preview appearance")
+	}
 	lines = append(lines[:min(len(lines), height-1)], action)
 	return strings.Join(clipLines(fitToHeight(lines, height), width, height), "\n")
 }
@@ -794,7 +813,7 @@ func (m *setupModel) renderCompactDetailStrip(width int) string {
 		switch entry.id {
 		case "appearance":
 			line1 = s.accentBold.Render("Appearance") + s.dim.Render(" · Theme and visualizer with live preview")
-			line2 = s.dim.Render("Built-in cliamp radio, Radio, Podcasts, and Local files work immediately.")
+			line2 = s.text.Render("Radio and local files need no account.")
 		case "startup":
 			line1 = s.accentBold.Render("Startup & Folders") + s.dim.Render(" · Default source, music and download paths")
 			line2 = s.dim.Render("Set which provider opens when cliamp starts.")
@@ -843,7 +862,7 @@ func (m *setupModel) viewAppearance(fw int) string {
 	s := m.styles
 	a := &m.appearance
 
-	if fw >= setupSplitMinWidth && !m.shortView() {
+	if fw >= 92 && !m.shortView() {
 		const gap = 2
 		leftOuterW := min(34, max(28, fw*32/100))
 		midOuterW := min(28, max(22, fw*26/100))
@@ -868,40 +887,44 @@ func (m *setupModel) viewAppearance(fw int) string {
 		return joinSideBySide(joinSideBySide(c1, c2, gap), c3, gap)
 	}
 
-	// Compact single-card layout with active tab + mini swatch preview.
+	if fw >= setupSplitMinWidth && !m.shortView() {
+		left := fw * 45 / 100
+		rows := m.cardRows()
+		var list string
+		if a.focus == 1 {
+			list = m.renderAppearanceVisList(left-6, rows)
+		} else {
+			list = m.renderAppearanceThemeList(left-6, rows)
+		}
+		preview := m.renderThemePreviewPane(fw-left-8, rows)
+		return joinSideBySide(s.cardFocused.Width(left).Render(list), s.card.Width(fw-left-2).Render(preview), 2)
+	}
+
+	// Keep the active list and the preview together on narrow terminals.
 	innerW := max(24, m.cardWidth()-6)
 	innerH := m.cardRows()
 	var lines []string
-
-	tTab := s.dim.Render("  Theme  ")
-	vTab := s.dim.Render("  Visualizer  ")
-	if a.focus == 0 {
-		tTab = s.keyPill.Render(" Theme ")
-	} else {
-		vTab = s.keyPill.Render(" Visualizer ")
-	}
-	tabs := tTab + "  " + vTab
-	if ansi.StringWidth(tabs)+12 <= innerW {
-		tabs = spread(tabs, s.dim.Render("Tab switch"), innerW)
-	}
-	lines = append(lines, tabs)
-	lines = append(lines, "")
 
 	errExtra := 0
 	if a.err != nil {
 		errExtra = 1
 	}
-	listH := max(3, innerH-4-errExtra)
+	previewRows := min(6, max(3, innerH-7-errExtra))
+	if a.selectedVis() == "None" {
+		previewRows = 1
+	}
+	listH := innerH - 1 - previewRows - errExtra
 	if a.focus == 0 {
 		lines = append(lines, strings.Split(m.renderAppearanceThemeList(innerW, listH), "\n")...)
 	} else {
 		lines = append(lines, strings.Split(m.renderAppearanceVisList(innerW, listH), "\n")...)
 	}
-	swatches := m.renderSwatchRow()
-	if ansi.StringWidth(swatches) > innerW {
-		swatches = strings.ReplaceAll(swatches, "  ", " ")
+	lines = append(lines, "")
+	if previewRows >= 3 {
+		lines = append(lines, a.spectrum(innerW, previewRows)...)
+	} else {
+		lines = append(lines, s.dim.Render("Visualizer off"))
 	}
-	lines = append(lines, "", swatches)
 	if a.err != nil {
 		lines = append(lines, s.err.Render(ansi.Truncate("✗ "+a.err.Error(), innerW, "…")))
 	}
@@ -922,7 +945,7 @@ func (m *setupModel) renderAppearanceThemeList(width, height int) string {
 	if a.focus != 0 {
 		title = s.dim.Render("Theme")
 	}
-	lines = append(lines, spread(title, s.dim.Render(fmt.Sprintf("%d", len(vis))), width))
+	lines = append(lines, spread(title, s.dim.Render(fmt.Sprintf("%d/%d", min(a.themeCursor+1, len(vis)), len(vis))), width))
 	if a.focus == 0 && (a.filtering || a.filter != "") {
 		lines = append(lines, m.filterPrompt(a.filter, a.filtering, width))
 	} else {
@@ -956,7 +979,7 @@ func (m *setupModel) renderAppearanceThemeList(width, height int) string {
 		}
 		saved := (t.IsDefault() && theme.IsDefaultName(m.cfg.Theme)) || (!t.IsDefault() && strings.EqualFold(t.Name, m.cfg.Theme))
 		marker := "  "
-		if i == cur {
+		if i == cur && a.focus == 0 {
 			marker = s.accentBold.Render("▸ ")
 		}
 		suffix := ""
@@ -985,7 +1008,7 @@ func (m *setupModel) renderAppearanceVisList(width, height int) string {
 	if a.focus != 1 {
 		title = s.dim.Render("Visualizer")
 	}
-	lines = append(lines, spread(title, s.dim.Render(fmt.Sprintf("%d", len(vis))), width))
+	lines = append(lines, spread(title, s.dim.Render(fmt.Sprintf("%d/%d", min(a.visCursor+1, len(vis)), len(vis))), width))
 	if a.focus == 1 && (a.filtering || a.filter != "") {
 		lines = append(lines, m.filterPrompt(a.filter, a.filtering, width))
 	} else {
@@ -1019,7 +1042,7 @@ func (m *setupModel) renderAppearanceVisList(width, height int) string {
 	for i := a.visScroll; i < end; i++ {
 		name := a.visModes[vis[i]]
 		marker := "  "
-		if i == cur {
+		if i == cur && a.focus == 1 {
 			marker = s.accentBold.Render("▸ ")
 		}
 		suffix := ""
@@ -1038,83 +1061,6 @@ func (m *setupModel) renderAppearanceVisList(width, height int) string {
 	return strings.Join(clipLines(fitToHeight(lines, height), width, height), "\n")
 }
 
-func (m *setupModel) renderThemePreviewPane(width, height int) string {
-	s := m.styles
-	p := s.palette
-	selTheme := m.appearance.selectedTheme()
-	selVis := m.appearance.selectedVis()
-
-	lowStyle := lipgloss.NewStyle().Foreground(p.SpectrumLow)
-	midStyle := lipgloss.NewStyle().Foreground(p.SpectrumMid)
-	highStyle := lipgloss.NewStyle().Foreground(p.SpectrumHigh)
-	seekFill := lipgloss.NewStyle().Foreground(p.SeekBar)
-
-	// Mini spectrum equalizer (4 rows tall) rendered in the theme's spectrum palette.
-	bars := []int{3, 6, 8, 5, 7, 4, 8, 7, 5, 6, 4, 7, 5, 3, 2, 4}
-	numBars := min(len(bars), max(6, width/2))
-	specRows := make([]string, 4)
-	for row := 3; row >= 0; row-- {
-		var rb strings.Builder
-		for i := range numBars {
-			h := bars[i]
-			cell := "  "
-			if h >= (row+1)*2 {
-				cell = "██"
-			} else if h == row*2+1 {
-				cell = "▄▄"
-			}
-			switch {
-			case row >= 3:
-				rb.WriteString(highStyle.Render(cell))
-			case row >= 2:
-				rb.WriteString(midStyle.Render(cell))
-			default:
-				rb.WriteString(lowStyle.Render(cell))
-			}
-		}
-		specRows[3-row] = rb.String()
-	}
-
-	barW := max(8, width-12)
-	fillW := barW * 45 / 100
-	seekLine := s.text.Render("01:42 ") +
-		seekFill.Render(strings.Repeat("━", fillW)+"●") +
-		s.dim.Render(strings.Repeat("─", max(0, barW-fillW-1))) +
-		s.dim.Render(" 04:03")
-
-	themeTitle := selTheme.Name
-	if selTheme.IsDefault() {
-		themeTitle = "Default"
-	}
-	var lines []string
-	lines = append(lines,
-		spread(s.title.Render("LIVE PREVIEW"), s.accentBold.Render(ansi.Truncate(themeTitle, max(8, width-14), "…")), width),
-		"",
-		s.ok.Render("▶ ")+s.accentBold.Render("Midnight City")+s.dim.Render(" · M83"),
-		"",
-	)
-	lines = append(lines, specRows...)
-	lines = append(lines,
-		"",
-		ansi.Truncate(seekLine, width, ""),
-		"",
-		s.dim.Render("VISUALIZER"),
-		s.textBold.Render(selVis),
-	)
-	if blurb := visualizerBlurb(selVis); blurb != "" {
-		lines = append(lines, wrapPlain(s.dim, blurb, width)...)
-	}
-	lines = append(lines,
-		"",
-		s.dim.Render("PALETTE"),
-		m.renderSwatchRow(),
-	)
-	if m.appearance.err != nil {
-		lines = append(lines, "", s.err.Render("✗ "+m.appearance.err.Error()))
-	}
-	return strings.Join(clipLines(fitToHeight(lines, height), width, height), "\n")
-}
-
 func (m *setupModel) renderSwatchRow() string {
 	p := m.styles.palette
 	sw := func(c color.Color, label string) string {
@@ -1125,7 +1071,7 @@ func (m *setupModel) renderSwatchRow() string {
 		sw(p.Playing, "ok"),
 		sw(p.Warning, "warn"),
 		sw(p.Error, "err"),
-	}, "  ")
+	}, " ")
 }
 
 // ----- Startup & Folders View --------------------------------------------
@@ -1136,10 +1082,7 @@ func (m *setupModel) viewStartup() string {
 	innerW := max(24, m.cardWidth()-6)
 	innerH := m.cardRows()
 
-	head := []string{
-		s.accentBold.Render("Startup & Folders"),
-		ansi.Truncate(s.dim.Render("Choose the default startup provider and local paths."), innerW, "…"),
-	}
+	head := []string{s.textBold.Render("Choose a source and folders")}
 	head = m.formHeader(head, st.err, innerW, innerH)
 
 	blocks := make([][]string, len(startupFieldSpecs))
@@ -1197,40 +1140,7 @@ func (m *setupModel) viewStartup() string {
 		}
 	}
 
-	fieldBudget := innerH - len(head) - 1
-	start := 0
-	for start < st.cursor {
-		used := 0
-		for j := start; j <= st.cursor; j++ {
-			used += len(blocks[j]) + 1
-		}
-		if used <= fieldBudget {
-			break
-		}
-		start++
-	}
-	var fieldLines []string
-	lastShown := start - 1
-	for i := start; i < len(blocks); i++ {
-		need := len(blocks[i])
-		if len(fieldLines) > 0 {
-			need++
-		}
-		if len(fieldLines) > 0 && len(fieldLines)+need > fieldBudget {
-			break
-		}
-		if len(fieldLines) > 0 {
-			fieldLines = append(fieldLines, "")
-		}
-		fieldLines = append(fieldLines, blocks[i]...)
-		lastShown = i
-	}
-	if start > 0 || lastShown < len(blocks)-1 {
-		fieldLines = append(fieldLines, s.dim.Render(fmt.Sprintf("field %d of %d", st.cursor+1, len(blocks))))
-	}
-
-	all := append(head, fieldLines...)
-	return m.card(strings.Join(clipLines(all, innerW, innerH), "\n"))
+	return m.fieldWindow(head, blocks, st.cursor)
 }
 
 // ----- System & Tools View -----------------------------------------------
@@ -1308,10 +1218,13 @@ func (m *setupModel) viewPicker() string {
 	}
 	headerLines = append(headerLines, "", s.textBold.Render(p.label), "")
 
-	if len(headerLines)+4 > innerH {
+	if len(headerLines)+len(m.pickerOpts) > innerH {
 		headerLines = []string{s.textBold.Render(p.label), ""}
 	}
-	optBudget := innerH - len(headerLines) - 1
+	optBudget := innerH - len(headerLines)
+	if optBudget < len(m.pickerOpts) {
+		optBudget-- // position indicator
+	}
 	if m.pickerCursor < m.pickerScroll {
 		m.pickerScroll = m.pickerCursor
 	}
@@ -1327,13 +1240,23 @@ func (m *setupModel) viewPicker() string {
 	end := min(len(opts), m.pickerScroll+optBudget)
 	for i := m.pickerScroll; i < end; i++ {
 		opt := opts[i]
-		marker := "  ○ "
+		marker := "  "
 		text := s.text.Render(opt.label)
 		if i == m.pickerCursor {
-			marker = s.accentBold.Render("▸ ● ")
+			marker = s.accentBold.Render("▸ ")
 			text = s.accentBold.Render(opt.label)
 		} else {
 			marker = s.dim.Render(marker)
+		}
+		if ansi.StringWidth(marker+text) > innerW && i == m.pickerCursor {
+			wrapped := wrapTextWidth(opt.label, innerW-2)
+			if len(wrapped)-1 <= optBudget-(end-m.pickerScroll) {
+				optLines = append(optLines, marker+s.accentBold.Render(wrapped[0]))
+				for _, rest := range wrapped[1:] {
+					optLines = append(optLines, "  "+s.accentBold.Render(rest))
+				}
+				continue
+			}
 		}
 		optLines = append(optLines, ansi.Truncate(marker+text, innerW, "…"))
 	}
@@ -1372,13 +1295,12 @@ func (m *setupModel) viewForm() string {
 	innerH := m.cardRows()
 
 	var head []string
-	stepBadge := s.dim.Render("Configure")
-	if spec.picker != nil {
-		stepBadge = s.dim.Render("Step 2 of 2")
-	}
-	head = append(head, spread(s.accentBold.Render(spec.name), stepBadge, innerW), "")
-	for _, line := range spec.intro {
-		head = append(head, wrapPlain(s.dim, line, innerW)...)
+	if spec.picker != nil && m.pickerCursor < len(m.pickerOpts) {
+		head = append(head, s.textBold.Render(ansi.Truncate(m.pickerOpts[m.pickerCursor].label, innerW, "…")))
+	} else {
+		for _, line := range spec.intro {
+			head = append(head, wrapPlain(s.dim, line, innerW)...)
+		}
 	}
 	if warn := m.missingRequiredToolWarning(spec); warn != "" {
 		head = append(head, "", s.warn.Render("⚠ "+ansi.Truncate(warn, max(12, innerW-2), "…")))
@@ -1392,44 +1314,44 @@ func (m *setupModel) viewForm() string {
 		blocks[i] = m.renderFormField(f, i == m.fcursor, innerW)
 	}
 
-	fieldBudget := innerH - len(head) - 1
-	if m.fcursor < m.formScroll {
-		m.formScroll = m.fcursor
-	}
-	// Ensure active field fits inside fieldBudget.
-	for m.formScroll < m.fcursor {
-		used := 0
-		for j := m.formScroll; j <= m.fcursor; j++ {
-			used += len(blocks[j]) + 1
-		}
-		if used <= fieldBudget {
-			break
-		}
-		m.formScroll++
-	}
+	return m.fieldWindow(head, blocks, m.fcursor)
+}
 
-	var fieldLines []string
-	lastShown := m.formScroll - 1
-	for i := m.formScroll; i < len(blocks); i++ {
-		need := len(blocks[i])
-		if len(fieldLines) > 0 {
-			need++ // blank separator line between fields
-		}
-		if len(fieldLines) > 0 && len(fieldLines)+need > fieldBudget {
-			break
-		}
-		if len(fieldLines) > 0 {
-			fieldLines = append(fieldLines, "")
-		}
-		fieldLines = append(fieldLines, blocks[i]...)
-		lastShown = i
+// Keep whole fields around the active input. Drop blank rows before fields.
+func (m *setupModel) fieldWindow(head []string, blocks [][]string, cursor int) string {
+	rows := m.cardRows() - len(head)
+	if len(blocks) == 0 {
+		return m.card(strings.Join(head, "\n"))
 	}
-	if m.formScroll > 0 || lastShown < len(blocks)-1 {
-		fieldLines = append(fieldLines, s.dim.Render(fmt.Sprintf("field %d of %d", m.fcursor+1, len(blocks))))
+	total := 0
+	for _, block := range blocks {
+		total += len(block)
 	}
-
-	all := append(head, fieldLines...)
-	return m.card(strings.Join(clipLines(all, innerW, innerH), "\n"))
+	gap := total+len(blocks)-1 <= rows
+	start, end := 0, len(blocks)
+	if total > rows {
+		rows-- // reserve the position below the fields
+		start, end = cursor, cursor+1
+		left := rows - len(blocks[cursor])
+		for end < len(blocks) && len(blocks[end]) <= left {
+			left -= len(blocks[end])
+			end++
+		}
+		for start > 0 && len(blocks[start-1]) <= left {
+			start--
+			left -= len(blocks[start])
+		}
+	}
+	for i, block := range blocks[start:end] {
+		if gap && i > 0 {
+			head = append(head, "")
+		}
+		head = append(head, block[:min(rows, len(block))]...)
+	}
+	if start > 0 || end < len(blocks) {
+		head = append(head, m.styles.dim.Render(fmt.Sprintf("Field %d of %d", cursor+1, len(blocks))))
+	}
+	return m.card(strings.Join(clipLines(head, m.cardWidth()-6, m.cardRows()), "\n"))
 }
 
 func (m *setupModel) renderFormField(f fieldSpec, focused bool, innerW int) []string {
@@ -1463,19 +1385,22 @@ func (m *setupModel) renderFormField(f fieldSpec, focused bool, innerW int) []st
 	}
 	if f.secret && val != "" {
 		switch {
+		case focused && m.revealSecrets:
+			label += "  " + s.warn.Render("Visible")
 		case isUntouchedSecret(f, val, m.prefilled):
-			label += "  " + s.dim.Render("(saved - type to replace)")
-		case m.revealSecrets:
-			label += "  " + s.warn.Render("(visible)")
+			label += "  " + s.dim.Render("Saved · type to replace")
 		default:
-			label += "  " + s.dim.Render("(ctrl+t reveal)")
+			label += "  " + s.dim.Render("Ctrl+T to reveal")
 		}
 	}
 
-	masked := f.secret && !m.revealSecrets
+	masked := f.secret && !(focused && m.revealSecrets)
 	var valueLine string
 	if focused {
 		valueLine = m.editor.renderInput(f.key, val, masked, true, innerW-4, s)
+		if val == "" && f.defaultV != "" {
+			valueLine += s.dim.Render(" Default: " + f.defaultV)
+		}
 	} else if val == "" {
 		placeholder := "(empty)"
 		if f.defaultV != "" {
@@ -1546,10 +1471,10 @@ func (m *setupModel) viewChats() string {
 	s := m.styles
 	innerW := max(24, m.cardWidth()-6)
 	var b strings.Builder
-	b.WriteString(s.accentBold.Render("Telegram Chats"))
-	b.WriteString("\n\n")
-	b.WriteString(s.dim.Render("Space marks a chat. Enter saves the selection."))
-	b.WriteString("\n\n")
+	b.WriteString(s.accentBold.Render("Telegram Chats") + "\n")
+	if m.cardRows() >= 13 {
+		b.WriteString(s.text.Render("Space marks a chat. Enter saves.") + "\n\n")
+	}
 
 	if m.chatLoading {
 		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
@@ -1571,12 +1496,10 @@ func (m *setupModel) viewChats() string {
 	}
 
 	if m.chatNote != "" {
-		b.WriteString(s.warn.Render("⚠ " + m.chatNote))
-		b.WriteString("\n\n")
+		b.WriteString(ansi.Truncate(s.warn.Render("⚠ "+m.chatNote), innerW, "…") + "\n")
 	}
 	if m.chatWarn != nil {
-		b.WriteString(s.warn.Render("⚠ " + m.chatWarn.Error()))
-		b.WriteString("\n\n")
+		b.WriteString(ansi.Truncate(s.warn.Render("⚠ "+m.chatWarn.Error()), innerW, "…") + "\n")
 	}
 
 	if len(m.chatItems) == 0 {
@@ -1586,7 +1509,8 @@ func (m *setupModel) viewChats() string {
 		return m.card(b.String())
 	}
 
-	pageSize := min(chatPageSize, max(5, m.bodyBudget()-12))
+	free := m.cardRows() - strings.Count(b.String(), "\n")
+	pageSize := min(chatPageSize, max(1, free-2))
 	start := 0
 	if m.chatCursor >= pageSize {
 		start = m.chatCursor - pageSize + 1
@@ -1616,12 +1540,14 @@ func (m *setupModel) viewChats() string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
-	b.WriteString(s.dim.Render(fmt.Sprintf("%d of %d selected", checked, len(m.chatItems))))
+	b.WriteString(s.text.Render(fmt.Sprintf("%d/%d selected", checked, len(m.chatItems))))
 	if start > 0 || end < len(m.chatItems) {
-		b.WriteString(s.dim.Render(fmt.Sprintf("   showing %d-%d", start+1, end)))
+		b.WriteString(s.dim.Render(fmt.Sprintf("   %d-%d", start+1, end)))
 	}
-	b.WriteString("\n\n")
-	b.WriteString(s.dim.Render("Selecting every chat means no filter: future chats appear too."))
+	if free-(end-start) >= 5 {
+		b.WriteString("\n\n")
+		b.WriteString(s.dim.Render("Select all to include future chats."))
+	}
 	return m.card(b.String())
 }
 
@@ -1704,8 +1630,11 @@ func (m *setupModel) viewResult() string {
 		lines = append(lines, "", s.accentBold.Render("★ Set as default startup provider."))
 	}
 
-	if spec.nextStep != "" && !m.resultDisabled {
+	if spec.nextStep != "" && !m.resultDisabled && !m.resultWarning && m.resultNote == "" {
 		lines = append(lines, "", s.dim.Render("NEXT STEP"))
+		if m.canOpenProvider() {
+			lines = append(lines, s.accentBold.Render("p")+s.text.Render(" Open "+spec.name+" in the player"))
+		}
 		lines = append(lines, wrapPlain(s.text, spec.nextStep, innerW)...)
 	}
 
@@ -1747,9 +1676,16 @@ func (m *setupModel) setupHints(width int) []string {
 	switch m.stage {
 	case stageMenu:
 		if m.menuFiltering {
-			items = []string{pill("Enter", "open"), pill("↑/↓", "move"), pill("Esc", "clear")}
+			items = []string{pill("Enter", "open"), pill("↑/↓", "move"), pill("Esc", "cancel")}
+			if len(m.menuFiltered) == 0 {
+				items = []string{pill("Ctrl+U", "clear"), pill("Esc", "cancel")}
+			}
 		} else {
-			items = []string{pill("Enter", "open"), pill("/", "filter"), pill("↑/↓", "move")}
+			items = []string{pill("Enter", "open"), pill("/", "filter")}
+			if m.canLaunch {
+				items = append(items, pill("p", "player"))
+			}
+			items = append(items, pill("↑/↓", "move"))
 			if entry, ok := m.selectedMenuEntry(); ok && entry.kind == menuProvider {
 				spec := m.provs[entry.provIdx]
 				if spec.configured != nil && spec.configured(m.cfg) {
@@ -1761,21 +1697,20 @@ func (m *setupModel) setupHints(width int) []string {
 					}
 				}
 			}
-			if m.menuFilter != "" {
-				items = append(items, pill("Esc", "clear"))
-			} else {
-				items = append(items, pill("q", "quit"))
-			}
+			items = append(items, pill("q", "quit"))
 		}
 	case stageAppearance:
 		if m.appearance.filtering {
-			items = []string{pill("Enter", "apply"), pill("↑/↓", "preview"), pill("Esc", "clear")}
+			items = []string{pill("Enter", "apply"), pill("↑/↓", "preview"), pill("Ctrl+S", "save"), pill("Esc", "cancel")}
 		} else {
-			back := "cancel"
-			if m.appearance.filter != "" {
-				back = "clear"
+			switchTo := "visualizer"
+			if m.appearance.focus == 1 {
+				switchTo = "theme"
 			}
-			items = []string{pill("Enter", "save"), pill("Tab", "switch"), pill("/", "filter"), pill("↑/↓", "preview"), pill("Esc", back)}
+			items = []string{pill("Enter", "save"), pill("Tab", switchTo), pill("/", "filter"), pill("↑/↓", "preview"), pill("Esc", "cancel")}
+			if width < 48 {
+				items = []string{pill("Enter", "save"), pill("Tab", "swap"), pill("/", "find"), pill("Esc", "back")}
+			}
 		}
 	case stageStartup:
 		if m.startup.cursor == 0 {
@@ -1802,7 +1737,11 @@ func (m *setupModel) setupHints(width int) []string {
 					items = append(items, pill("Ctrl+P", "pick chats"))
 				}
 				if f.secret {
-					items = append(items, pill("Ctrl+T", "reveal"))
+					action := "reveal"
+					if m.revealSecrets {
+						action = "hide"
+					}
+					items = append(items, pill("Ctrl+T", action))
 				}
 				items = append(items, pill("Esc", "back"))
 			}
@@ -1829,7 +1768,7 @@ func (m *setupModel) setupHints(width int) []string {
 	case stagePlexServer:
 		items = []string{pill("↑/↓", "choose"), pill("Enter", "select"), pill("Esc", "cancel")}
 	case stageSoloistPrompt:
-		items = []string{pill("y", "yes"), pill("n", "skip"), pill("Ctrl+C", "quit")}
+		items = []string{pill("Enter", "yes"), pill("Esc", "skip"), pill("Ctrl+C", "quit")}
 	case stageResult:
 		switch {
 		case m.awaitingSave:
@@ -1837,6 +1776,9 @@ func (m *setupModel) setupHints(width int) []string {
 		case m.signInAction != nil:
 			items = []string{pill("s", m.signInLabel), pill("Enter", "menu"), pill("q", "quit")}
 		default:
+			if m.canOpenProvider() {
+				items = append(items, pill("p", "open "+m.provs[m.pidx].name))
+			}
 			if !m.resultDisabled && !m.resultDefaultSet && m.pidx >= 0 && !strings.EqualFold(m.cfg.Provider, m.provs[m.pidx].key) && m.resultErr == nil && m.saveFailed == nil {
 				items = append(items, pill("d", "set startup"))
 			}
@@ -1861,7 +1803,7 @@ func (m *setupModel) viewFooter(items []string, width int) string {
 	}
 	line += last
 	help := "  " + m.styles.textBold.Render("Ctrl+K") + m.styles.dim.Render(" Help")
-	if ansi.StringWidth(line)+ansi.StringWidth(help) <= width {
+	if m.stage == stageMenu && ansi.StringWidth(line)+ansi.StringWidth(help) <= width {
 		line += help
 	}
 	return line
@@ -1937,25 +1879,7 @@ func wrapTextWidth(s string, maxW int) []string {
 	if maxW <= 0 {
 		return nil
 	}
-	var out []string
-	for _, para := range strings.Split(s, "\n") {
-		words := strings.Fields(para)
-		if len(words) == 0 {
-			out = append(out, "")
-			continue
-		}
-		line := words[0]
-		for _, w := range words[1:] {
-			if ansi.StringWidth(line)+1+ansi.StringWidth(w) <= maxW {
-				line += " " + w
-			} else {
-				out = append(out, ansi.Truncate(line, maxW, "…"))
-				line = w
-			}
-		}
-		out = append(out, ansi.Truncate(line, maxW, "…"))
-	}
-	return out
+	return strings.Split(ansi.Wrap(s, maxW, ""), "\n")
 }
 
 func shortenHome(path string) string {

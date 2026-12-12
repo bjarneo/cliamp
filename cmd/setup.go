@@ -25,6 +25,7 @@ import (
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/theme"
+	"github.com/bjarneo/cliamp/ui"
 )
 
 // Setup launches the interactive onboarding wizard. Returns nil on clean exit.
@@ -36,7 +37,14 @@ func Setup() error {
 // directly to a provider or essentials screen (such as "navidrome", "spotify",
 // "appearance", "startup", or "tools") and applying themeName if non-empty.
 func SetupTarget(target, themeName string) error {
+	return SetupWithPlayer(target, themeName, nil)
+}
+
+// SetupWithPlayer lets the CLI start the player after setup releases the terminal.
+// An empty provider selects the saved startup source.
+func SetupWithPlayer(target, themeName string, start func(string) error) error {
 	m := newSetupModelWithTheme(themeName)
+	m.canLaunch = start != nil
 	ytdlbin.Configure(m.cfg.YtdlpPath)
 	if strings.TrimSpace(target) != "" {
 		if err := m.openTarget(target); err != nil {
@@ -50,6 +58,13 @@ func SetupTarget(target, themeName string) error {
 	// The sign-in prompts on the terminal, so it runs after the wizard exits
 	// and gives the terminal back.
 	sm, ok := final.(*setupModel)
+	if ok && sm.launch && start != nil {
+		source := ""
+		if sm.stage == stageResult {
+			source = sm.provs[sm.pidx].key
+		}
+		return start(source)
+	}
 	if !ok || !sm.signInRequested || sm.signInAction == nil {
 		return nil
 	}
@@ -115,17 +130,21 @@ type setupModel struct {
 	savedTheme  theme.Theme
 	styles      setupStyles
 
-	stage    stage
-	showHelp bool
+	stage     stage
+	showHelp  bool
+	canLaunch bool
+	launch    bool
 
 	// menu state
-	menuEntries   []menuEntry
-	menuFiltered  []int
-	menuCursor    int
-	menuScroll    int
-	menuFiltering bool
-	menuFilter    string
-	menuNotice    string
+	menuEntries      []menuEntry
+	menuFiltered     []int
+	menuCursor       int
+	menuScroll       int
+	menuFiltering    bool
+	menuFilter       string
+	menuNotice       string
+	menuError        error
+	menuBeforeFilter int
 
 	// general onboarding screens
 	appearance appearanceState
@@ -145,7 +164,6 @@ type setupModel struct {
 	prefilled     map[string]string // values a second run started from
 	visible       []int             // indices into provs[pidx].fields that are currently visible
 	fcursor       int
-	formScroll    int
 	editor        fieldEditor
 	revealSecrets bool
 	formErr       error
@@ -221,6 +239,9 @@ func buildMenuEntries(provs []providerSpec) []menuEntry {
 		menuEntry{kind: menuGeneral, category: catEssentials, id: "startup", title: "Startup & Folders", keywords: "default provider music directory downloads podcast region", provIdx: -1},
 		menuEntry{kind: menuGeneral, category: catEssentials, id: "tools", title: "System & Tools", keywords: "ffmpeg yt-dlp ytdlp_path codecs binary", provIdx: -1},
 	)
+	for i := range entries {
+		entries[i].keywords += " " + strings.ToLower(entries[i].title)
+	}
 	for i, p := range provs {
 		kw := strings.ToLower(p.key + " " + p.section + " " + p.name + " " + p.category.label() + " " + strings.Join(p.aliases, " ") + " " + p.summaryLine)
 		entries = append(entries, menuEntry{
@@ -249,6 +270,9 @@ func setupResolveTheme(override, configured string) theme.Theme {
 func (m *setupModel) applyTheme(t theme.Theme) {
 	m.activeTheme = t
 	m.styles = setupStylesFromTheme(t)
+	if m.stage == stageAppearance {
+		ui.ApplyThemeColors(t)
+	}
 }
 
 func (m *setupModel) reloadSnapshot() {
@@ -310,7 +334,11 @@ func (m *setupModel) openTarget(target string) error {
 }
 
 func (m *setupModel) Init() tea.Cmd {
-	return func() tea.Msg { return tea.RequestWindowSize() }
+	size := func() tea.Msg { return tea.RequestWindowSize() }
+	if m.stage == stageAppearance {
+		return tea.Batch(size, m.appearance.tick())
+	}
+	return size
 }
 
 // ----- Messages ----------------------------------------------------------
@@ -423,7 +451,19 @@ func (m *setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tooSmall() && msg.String() != "ctrl+c" {
 			return m, nil
 		}
-		return m.handleKey(msg)
+		previous := m.stage
+		model, command := m.handleKey(msg)
+		if previous != stageAppearance && m.stage == stageAppearance {
+			return model, tea.Batch(command, m.appearance.tick())
+		}
+		return model, command
+
+	case previewTickMsg:
+		if m.stage == stageAppearance && msg.vis == m.appearance.preview {
+			m.appearance.now = msg.at
+			return m, m.appearance.tick()
+		}
+		return m, nil
 
 	case tea.PasteMsg:
 		if m.tooSmall() {
@@ -541,6 +581,7 @@ func (m *setupModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if msg.String() == "ctrl+k" || (msg.String() == "?" && !m.editingText()) {
+		m.revealSecrets = false
 		m.showHelp = true
 		return m, nil
 	}
@@ -632,23 +673,31 @@ func (m *setupModel) selectedMenuEntry() (menuEntry, bool) {
 }
 
 func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	m.menuError = nil
+	m.menuNotice = ""
 	if m.menuFiltering {
-		switch msg.Code {
-		case tea.KeyEscape:
+		switch msg.String() {
+		case "esc":
 			m.menuFiltering = false
 			m.menuFilter = ""
+			m.menuCursor = m.menuBeforeFilter
 			m.rebuildMenuFilter()
 			return m, nil
-		case tea.KeyEnter:
+		case "enter":
 			if entry, ok := m.selectedMenuEntry(); ok {
 				m.menuFiltering = false
+				if m.menuFilter != "" {
+					m.menuCursor = m.menuFiltered[m.menuCursor]
+					m.menuFilter = ""
+					m.menuScroll = 0
+				}
 				m.activateMenuEntry(entry)
 			}
 			return m, nil
-		case tea.KeyUp:
+		case "up", "ctrl+p":
 			m.moveMenuCursor(-1)
 			return m, nil
-		case tea.KeyDown:
+		case "down", "ctrl+n":
 			m.moveMenuCursor(1)
 			return m, nil
 		}
@@ -659,39 +708,31 @@ func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg.String() {
-	case "q":
-		return m, tea.Quit
-	case "esc":
-		if m.menuFilter != "" {
-			m.menuFilter = ""
-			m.rebuildMenuFilter()
-			return m, nil
+	case "p":
+		if m.canLaunch {
+			m.launch = true
+			return m, tea.Quit
 		}
+	case "q", "esc":
 		return m, tea.Quit
 	case "/":
-		m.menuNotice = ""
+		m.menuBeforeFilter = m.menuCursor
 		m.menuFiltering = true
 		m.editor.reset()
 		m.rebuildMenuFilter()
 		return m, nil
-	case "up", "k":
-		m.menuNotice = ""
+	case "up", "k", "ctrl+p":
 		m.moveMenuCursor(-1)
-	case "down", "j":
-		m.menuNotice = ""
+	case "down", "j", "ctrl+n":
 		m.moveMenuCursor(1)
 	case "pgup", "ctrl+u":
-		m.menuNotice = ""
 		m.moveMenuCursor(-6)
 	case "pgdown", "ctrl+d":
-		m.menuNotice = ""
 		m.moveMenuCursor(6)
 	case "home", "g":
-		m.menuNotice = ""
 		m.menuCursor = 0
 		m.menuScroll = 0
 	case "end", "G":
-		m.menuNotice = ""
 		if n := len(m.visibleMenuEntries()); n > 0 {
 			m.menuCursor = n - 1
 		}
@@ -700,10 +741,10 @@ func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			spec := m.provs[entry.provIdx]
 			if spec.configured != nil && spec.configured(m.cfg) {
 				if err := config.SaveString("provider", spec.key); err != nil {
-					m.menuNotice = "Failed to set startup provider: " + err.Error()
+					m.menuError = fmt.Errorf("set startup: %w", err)
 				} else {
 					m.reloadSnapshot()
-					m.menuNotice = "Startup provider set to " + spec.name
+					m.menuNotice = "Startup: " + spec.name
 				}
 			}
 		}
@@ -712,14 +753,21 @@ func (m *setupModel) menuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			spec := m.provs[entry.provIdx]
 			if spec.canDisable && spec.configured != nil && spec.configured(m.cfg) {
 				m.pidx = entry.provIdx
-				m.menuNotice = ""
 				m.stage = stageDisableConfirm
 			}
 		}
 	case "enter":
-		m.menuNotice = ""
 		if entry, ok := m.selectedMenuEntry(); ok {
 			m.activateMenuEntry(entry)
+		}
+	default:
+		// The letters beside provider names also open those sources in the player.
+		for i, entry := range m.menuEntries {
+			if entry.kind == menuProvider && msg.Text != "" && m.provs[entry.provIdx].shortcut == msg.Text {
+				m.menuCursor = i
+				m.activateMenuEntry(entry)
+				break
+			}
 		}
 	}
 	return m, nil
@@ -760,7 +808,6 @@ func (m *setupModel) startProvider(idx int) {
 	}
 	m.prefilled = maps.Clone(m.values)
 	m.fcursor = 0
-	m.formScroll = 0
 	m.pickerCursor = 0
 	m.pickerScroll = 0
 	m.editor.reset()
@@ -816,11 +863,11 @@ func (m *setupModel) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.stage = stageMenu
 		return m, nil
-	case "up", "k":
+	case "up", "k", "ctrl+p":
 		if m.pickerCursor > 0 {
 			m.pickerCursor--
 		}
-	case "down", "j":
+	case "down", "j", "ctrl+n":
 		if m.pickerCursor < len(m.pickerOpts)-1 {
 			m.pickerCursor++
 		}
@@ -839,7 +886,7 @@ func (m *setupModel) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.values[p.key] = m.pickerOpts[m.pickerCursor].value
 		m.clearFormErr()
 		m.editor.reset()
-		m.formScroll = 0
+		m.fcursor = 0
 		m.refreshVisibleFields()
 		if len(m.visible) == 0 {
 			return m.submitForm()
@@ -875,8 +922,11 @@ func (m *setupModel) formKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if msg.String() == "ctrl+t" {
-		m.revealSecrets = !m.revealSecrets
+		m.revealSecrets = field.secret && !m.revealSecrets
 		return m, nil
+	}
+	if msg.Code == tea.KeyUp || msg.Code == tea.KeyDown || msg.Code == tea.KeyTab || msg.Code == tea.KeyEscape || msg.Code == tea.KeyEnter {
+		m.revealSecrets = false
 	}
 
 	switch msg.Code {
@@ -945,11 +995,11 @@ func (m *setupModel) chatsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "q":
 		m.stage = stageForm
-	case "up", "k":
+	case "up", "k", "ctrl+p":
 		if m.chatCursor > 0 {
 			m.chatCursor--
 		}
-	case "down", "j":
+	case "down", "j", "ctrl+n":
 		if m.chatCursor < len(m.chatItems)-1 {
 			m.chatCursor++
 		}
@@ -1133,7 +1183,7 @@ func (m *setupModel) disableConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 	case "y", "enter":
 		spec := m.provs[m.pidx]
 		if err := config.SaveSection(spec.section, []config.KeyValue{rawKV("enabled", "false")}, nil); err != nil {
-			m.menuNotice = "Failed to disable " + spec.name + ": " + err.Error()
+			m.menuError = fmt.Errorf("disable %s: %w", spec.name, err)
 		} else {
 			m.reloadSnapshot()
 			m.menuNotice = "Disabled " + spec.name
@@ -1147,20 +1197,17 @@ func (m *setupModel) disableConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 
 func (m *setupModel) submitForm() (tea.Model, tea.Cmd) {
 	spec := m.provs[m.pidx]
+	m.revealSecrets = false
 	m.clearFormErr()
 
-	// Apply defaults for blank visible fields.
-	for _, idx := range m.visible {
-		f := spec.fields[idx]
-		if m.values[f.key] == "" && f.defaultV != "" {
-			m.values[f.key] = f.defaultV
-		}
-	}
-
-	// Client-side field checks keep the user inside the form so edits are never lost.
+	// A failed field check must not make a clean form dirty.
+	values := maps.Clone(m.values)
 	for i, idx := range m.visible {
 		f := spec.fields[idx]
-		v := m.values[f.key]
+		if values[f.key] == "" && f.defaultV != "" {
+			values[f.key] = f.defaultV
+		}
+		v := values[f.key]
 		var err error
 		if f.required && strings.TrimSpace(v) == "" {
 			err = fmt.Errorf("%s is required", f.label)
@@ -1177,7 +1224,7 @@ func (m *setupModel) submitForm() (tea.Model, tea.Cmd) {
 	}
 
 	if spec.extraValidate != nil {
-		if err := spec.extraValidate(m.values); err != nil {
+		if err := spec.extraValidate(values); err != nil {
 			m.formErr = err
 			m.formErrKey = ""
 			m.stage = stageForm
@@ -1185,6 +1232,7 @@ func (m *setupModel) submitForm() (tea.Model, tea.Cmd) {
 		}
 	}
 
+	m.values = values
 	if spec.section == "plex" {
 		if model, cmd, done := m.submitPlex(); done {
 			return model, cmd
@@ -1219,8 +1267,6 @@ func (m *setupModel) submitForm() (tea.Model, tea.Cmd) {
 			m.values["url"] = clean
 		}
 	}
-
-	m.revealSecrets = false
 
 	if spec.validate == nil {
 		return m, m.persistAndDone(false)
@@ -1305,7 +1351,16 @@ func isDisabledBody(body []config.KeyValue) bool {
 	return false
 }
 
+func (m *setupModel) canOpenProvider() bool {
+	return m.canLaunch && !m.resultDisabled && !m.awaitingSave && !m.resultWarning && m.resultNote == "" && m.resultErr == nil && m.saveFailed == nil &&
+		m.signInAction == nil && m.pidx >= 0 && m.provs[m.pidx].configured != nil && m.provs[m.pidx].configured(m.cfg)
+}
+
 func (m *setupModel) resultKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if msg.String() == "p" && m.canOpenProvider() {
+		m.launch = true
+		return m, tea.Quit
+	}
 	if m.awaitingSave {
 		switch strings.ToLower(msg.String()) {
 		case "q":
