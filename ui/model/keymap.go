@@ -68,7 +68,7 @@ func keyPressFor(key string) (tea.KeyPressMsg, bool) {
 }
 
 // ReservedKeys returns a fresh copy of every key described by commandRegistry.
-// It is handed to the Lua plugin manager at startup so plugins cannot shadow
+// It is handed to the Wasm plugin manager at startup so plugins cannot shadow
 // a core action or an active text field.
 func ReservedKeys() map[string]bool {
 	out := make(map[string]bool)
@@ -127,10 +127,10 @@ func (m Model) buildKeymapEntries() []keymapEntry {
 			add(command)
 		}
 	}
-	if mode != commandModeMain || m.luaMgr == nil {
+	if mode != commandModeMain || m.pluginMgr == nil {
 		return out
 	}
-	binds := m.luaMgr.KeyBindings()
+	binds := m.pluginMgr.KeyBindings()
 	if len(binds) == 0 {
 		return out
 	}

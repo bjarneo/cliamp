@@ -588,11 +588,11 @@ func TestTerrainTickSkipsAnalyzeUnderOverlay(t *testing.T) {
 	}
 }
 
-// The stateful spectrum drivers and the Lua driver take their analysis spec
-// and cadence from spectrumDriverBase. The Lua driver reads the audible tap.
+// The stateful spectrum drivers and the Plugin driver take their analysis spec
+// and cadence from spectrumDriverBase. The Plugin driver reads the audible tap.
 func TestSpectrumDriverBaseDefaults(t *testing.T) {
 	v := NewVisualizer(44100)
-	v.RegisterLuaVisualizers([]string{"plugin"}, nil)
+	v.RegisterPluginVisualizers([]string{"plugin"}, nil)
 	contexts := []VisTickContext{
 		{Playing: true},
 		{},

@@ -1,0 +1,10 @@
+{
+  "abi": 1,
+  "id": "meter",
+  "name": "Meter",
+  "version": "1.0.0",
+  "description": "Draw a 64-band spectrum in terminal cells.",
+  "visualizer": true,
+  "bands": 64,
+  "commands": ["test"]
+}

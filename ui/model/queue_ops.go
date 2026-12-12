@@ -10,7 +10,7 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
-// The queue edits in this file follow one rule, whether a key, IPC or a Lua
+// The queue edits in this file follow one rule, whether a key, IPC or a Plugin
 // plugin starts them:
 //   - A move is refused while shuffle is on, because the rows then list the
 //     play order and not the track order.

@@ -34,7 +34,7 @@ type queueOpState struct {
 	preload bool
 }
 
-// A queue edit follows one rule, whether a key, IPC or a Lua plugin starts
+// A queue edit follows one rule, whether a key, IPC or a Wasm plugin starts
 // it. Each row runs one edit through a key press, runV2 and PluginQueueMsg
 // and expects the same end state. Only the x key records an undo. A remote
 // or plugin removal records none.
@@ -353,7 +353,7 @@ func TestPlaylistUndoRestoresOnlyTheLastEdit(t *testing.T) {
 			},
 		},
 		{
-			name: "after a Lua append",
+			name: "after a Plugin append",
 			between: func(t *testing.T, m *Model, _ *local.Provider) {
 				next, _ := m.Update(PluginQueueMsg{Op: "add_track", Track: d})
 				*m = next.(Model)

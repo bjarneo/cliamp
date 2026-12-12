@@ -2,7 +2,6 @@ package model
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,10 +9,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/bjarneo/cliamp/internal/playback"
-	"github.com/bjarneo/cliamp/internal/plugintrust"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/ipc"
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 // stopSpyPublisher records what plugins publish through p:publish.
@@ -33,25 +33,14 @@ func TestExplicitStopEmitsPlaybackStop(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
 	pluginDir := filepath.Join(dir, "plugins")
-	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	src := `local p = plugin.register({name = "stopspy", type = "hook"})
-p:on("playback.stop", function() p:publish("stopped", {}) end)`
-	path := filepath.Join(pluginDir, "stopspy.lua")
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plugintrust.Approve(pluginDir, "stopspy", path); err != nil {
-		t.Fatal(err)
-	}
+	wasmtest.Install(t, pluginDir, wasm.Manifest{ID: "stopspy", Events: []string{"playback.stop"}})
 	pub := &stopSpyPublisher{published: make(chan string, 4)}
-	mgr, err := luaplugin.New(nil, pub, nil)
+	mgr, err := plugin.New(nil, pub, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(mgr.Close)
-	if !mgr.HasHook(luaplugin.EventPlaybackStop) {
+	if !mgr.HasHook(plugin.EventPlaybackStop) {
 		t.Fatal("spy plugin did not register a playback.stop hook")
 	}
 
@@ -60,7 +49,7 @@ p:on("playback.stop", function() p:publish("stopped", {}) end)`
 		pl := playlist.New()
 		pl.Add(playlist.Track{Path: "/music/first.flac"}, last)
 		pl.SetIndex(1)
-		m := Model{player: &playbackFakeEngine{playing: true}, playlist: pl, luaMgr: mgr}
+		m := Model{player: &playbackFakeEngine{playing: true}, playlist: pl, pluginMgr: mgr}
 		m.setPlaybackTrack(last)
 		return m
 	}

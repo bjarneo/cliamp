@@ -1,0 +1,6 @@
+{
+  "fields": {
+    "path": {"default":"/tmp/cliamp-now-playing", "help":"Use a path in a permitted directory that your status bar can read."}
+  },
+  "next":"Start playback. The file contains the current artist and title."
+}

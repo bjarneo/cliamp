@@ -9,8 +9,8 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/playback"
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -40,7 +40,7 @@ func (m *Model) attachNotifier(notifier playback.Notifier) {
 // whole seconds, so a playing track sends one state per second. Plugins and
 // the MPRIS Position property use that as a heartbeat.
 func (m *Model) notifyPlaybackChange() {
-	hook := m.luaMgr != nil && m.luaMgr.HasHook(luaplugin.EventPlaybackState)
+	hook := m.pluginMgr != nil && m.pluginMgr.HasHook(plugin.EventPlaybackState)
 	if m.player == nil || m.playlist == nil || (m.notifier == nil && !hook) {
 		return
 	}
@@ -68,7 +68,7 @@ func (m *Model) notifyPlaybackChange() {
 		data["artist"] = state.Track.Artist
 		data["stream_title"] = streamTitle
 		data["position"] = state.Position.Seconds()
-		m.emitPlugin(luaplugin.EventPlaybackState, data)
+		m.emitPlugin(plugin.EventPlaybackState, data)
 	}
 }
 
@@ -132,6 +132,7 @@ func (m *Model) clearArtworkCache() {
 // provider keep playing while m.provider points at the new one. Ask the
 // provider that owns the track, and fall back to the active one.
 func (m *Model) artworkURL(track playlist.Track) string {
+	track = m.pluginMgr.Enriched(track)
 	key := artworkCacheKey{
 		path:            track.Path,
 		albumArtURL:     track.AlbumArtURL,
@@ -151,7 +152,7 @@ func (m *Model) artworkURL(track playlist.Track) string {
 		}
 	}
 	resolved := track.AlbumArtURL
-	if artwork, ok := prov.(provider.ArtworkProvider); ok {
+	if artwork, ok := provider.As[provider.ArtworkProvider](prov); ok {
 		if url, found := artwork.ArtworkFor(track); found {
 			resolved = url
 		}
@@ -168,7 +169,7 @@ func (m *Model) artworkURL(track playlist.Track) string {
 	return resolved
 }
 
-// playerStatus returns the player state that Lua plugins see: "playing",
+// playerStatus returns the player state that Wasm plugins see: "playing",
 // "paused" or "stopped".
 func (m *Model) playerStatus() string {
 	switch {
@@ -183,7 +184,7 @@ func (m *Model) playerStatus() string {
 // resolveTrackDisplay returns the display artist and title, applying ICY
 // stream title override for radio streams.
 func (m *Model) resolveTrackDisplay(track playlist.Track) (artist, title string) {
-	return streamDisplay(track, m.effectiveStreamTitle())
+	return streamDisplay(m.pluginMgr.Enriched(track), m.effectiveStreamTitle())
 }
 
 // effectiveStreamTitle returns the stream title to display: a plugin override
@@ -229,9 +230,9 @@ func splitStreamTitle(s string) (artist, title string, ok bool) {
 	return artist, title, true
 }
 
-// trackToMap builds a metadata map from a track for Lua plugin events.
+// trackToMap builds a metadata map from a track for Wasm plugin events.
 func trackToMap(track playlist.Track) map[string]any {
-	return luaplugin.TrackData(pluginTrack(track))
+	return plugin.TrackData(pluginTrack(track))
 }
 
 // trackEventData returns the track table of a plugin event. A track with no
@@ -245,10 +246,10 @@ func trackEventData(track playlist.Track, dur time.Duration) map[string]any {
 	return data
 }
 
-// pluginTrack returns track as Lua plugins see it. It leaves Live unset,
+// pluginTrack returns track as Wasm plugins see it. It leaves Live unset,
 // because that depends on the engine.
-func pluginTrack(track playlist.Track) luaplugin.Track {
-	return luaplugin.Track{
+func pluginTrack(track playlist.Track) plugin.Track {
+	return plugin.Track{
 		Title:    track.Title,
 		Artist:   track.Artist,
 		Album:    track.Album,
@@ -267,21 +268,24 @@ func pluginTrack(track playlist.Track) luaplugin.Track {
 // A queue running out never comes through here.
 func (m *Model) stopByUser() {
 	m.stopPlayback()
-	m.emitPlugin(luaplugin.EventPlaybackStop, nil)
+	m.emitPlugin(plugin.EventPlaybackStop, nil)
 }
 
 // nowPlaying fires a now-playing notification for the given track if configured.
 func (m *Model) nowPlaying(track playlist.Track) {
+	if m.pluginMgr != nil {
+		m.pluginMgr.Enrich(track)
+	}
 	m.playingTrackStarted = true
 	m.listening.decodedRate = m.player.DecodedSampleRate()
 	if m.onTrackStart != nil && m.onTrackStart(track) {
 		m.onTrackStart = nil
 	}
-	if m.luaMgr != nil && m.luaMgr.HasHook(luaplugin.EventTrackChange) {
+	if m.pluginMgr != nil && m.pluginMgr.HasHook(plugin.EventTrackChange) {
 		data := trackEventData(track, m.player.Duration())
 		// The cover is resolved on demand, so the playlist row may not carry it.
 		data["album_art_url"] = m.artworkURL(track)
-		m.emitPlugin(luaplugin.EventTrackChange, data)
+		m.emitPlugin(plugin.EventTrackChange, data)
 	}
 
 	reporter := m.findPlaybackReporter(track)
@@ -362,11 +366,11 @@ func (m *Model) maybeScrobble(track playlist.Track, elapsed, duration time.Durat
 		return // unknown duration, or less than 50% played
 	}
 
-	// Emit scrobble event to Lua plugins for all tracks (not just Navidrome).
-	if m.luaMgr != nil && m.luaMgr.HasHook(luaplugin.EventTrackScrobble) {
+	// Emit scrobble event to Wasm plugins for all tracks (not just Navidrome).
+	if m.pluginMgr != nil && m.pluginMgr.HasHook(plugin.EventTrackScrobble) {
 		data := trackEventData(track, duration)
 		data["played_secs"] = elapsed.Seconds()
-		m.emitPlugin(luaplugin.EventTrackScrobble, data)
+		m.emitPlugin(plugin.EventTrackScrobble, data)
 	}
 
 	reporter := m.findPlaybackReporter(track)
@@ -428,7 +432,7 @@ func (m *Model) tickProgressReport(now time.Time) {
 	if idx < 0 {
 		return
 	}
-	reporter, ok := m.findPlaybackReporter(track).(provider.ProgressReporter)
+	reporter, ok := provider.As[provider.ProgressReporter](m.findPlaybackReporter(track))
 	if !ok {
 		return
 	}

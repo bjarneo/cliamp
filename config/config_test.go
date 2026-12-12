@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -534,183 +535,6 @@ func TestLoadSpotifyBitrate(t *testing.T) {
 	}
 }
 
-func TestQobuzIsSet(t *testing.T) {
-	tests := []struct {
-		name string
-		cfg  QobuzConfig
-		want bool
-	}{
-		{"section present", QobuzConfig{Enabled: true}, true},
-		{"explicitly disabled", QobuzConfig{Enabled: true, Disabled: true}, false},
-		{"absent", QobuzConfig{}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.cfg.IsSet(); got != tt.want {
-				t.Errorf("IsSet() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestLoadQobuz(t *testing.T) {
-	tests := []struct {
-		name        string
-		body        string
-		wantIsSet   bool
-		wantQuality int
-	}{
-		{"section enables, default quality", "[qobuz]\n", true, 6},
-		{"explicit quality", "[qobuz]\nquality = 27\n", true, 27},
-		{"disabled", "[qobuz]\nenabled = false\n", false, 6},
-		{"absent", "", false, 6},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
-			path := filepath.Join(os.Getenv("HOME"), ".config", "cliamp", "config.toml")
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatalf("MkdirAll: %v", err)
-			}
-			if err := os.WriteFile(path, []byte(tt.body), 0o644); err != nil {
-				t.Fatalf("WriteFile: %v", err)
-			}
-			cfg, err := Load()
-			if err != nil {
-				t.Fatalf("Load() error = %v", err)
-			}
-			if got := cfg.Qobuz.IsSet(); got != tt.wantIsSet {
-				t.Errorf("Qobuz.IsSet() = %v, want %v", got, tt.wantIsSet)
-			}
-			if cfg.Qobuz.Quality != tt.wantQuality {
-				t.Errorf("Qobuz.Quality = %d, want %d", cfg.Qobuz.Quality, tt.wantQuality)
-			}
-		})
-	}
-}
-
-func TestLoadTidal(t *testing.T) {
-	tests := []struct {
-		name      string
-		body      string
-		wantIsSet bool
-		wantCfg   TidalConfig
-	}{
-		{"section enables", "[tidal]\n", true, TidalConfig{Enabled: true}},
-		{
-			"full config",
-			"[tidal]\nquality = \"hires\"\nclient_id = \"id\"\nclient_secret = \"sec\"\n",
-			true,
-			TidalConfig{Enabled: true, Quality: "hires", ClientID: "id", ClientSecret: "sec"},
-		},
-		{"disabled", "[tidal]\nenabled = false\n", false, TidalConfig{Enabled: true, Disabled: true}},
-		{"absent", "", false, TidalConfig{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
-			path := filepath.Join(os.Getenv("HOME"), ".config", "cliamp", "config.toml")
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatalf("MkdirAll: %v", err)
-			}
-			if err := os.WriteFile(path, []byte(tt.body), 0o644); err != nil {
-				t.Fatalf("WriteFile: %v", err)
-			}
-			cfg, err := Load()
-			if err != nil {
-				t.Fatalf("Load() error = %v", err)
-			}
-			if got := cfg.Tidal.IsSet(); got != tt.wantIsSet {
-				t.Errorf("Tidal.IsSet() = %v, want %v", got, tt.wantIsSet)
-			}
-			if cfg.Tidal != tt.wantCfg {
-				t.Errorf("Tidal = %+v, want %+v", cfg.Tidal, tt.wantCfg)
-			}
-		})
-	}
-}
-
-func TestLoadBandcamp(t *testing.T) {
-	tests := []struct {
-		name      string
-		body      string
-		wantIsSet bool
-		wantCfg   BandcampConfig
-	}{
-		{
-			"full config",
-			"[bandcamp]\nuser = \"fan\"\npassword = \"secret\"\nurl = \"https://example.test/api/subsonic\"\nbrowse_sort = \"newest\"\n",
-			true,
-			BandcampConfig{URL: "https://example.test/api/subsonic", User: "fan", Password: "secret", BrowseSort: "newest"},
-		},
-		{
-			"minimal config",
-			"[bandcamp]\nuser = \"fan\"\npassword = \"secret\"\n",
-			true,
-			BandcampConfig{User: "fan", Password: "secret"},
-		},
-		{
-			// Fan Settings copies credentials with a stray leading space.
-			"whitespace trimmed",
-			"[bandcamp]\nuser = \" fan\"\npassword = \"secret \"\n",
-			true,
-			BandcampConfig{User: "fan", Password: "secret"},
-		},
-		{"missing password", "[bandcamp]\nuser = \"fan\"\n", false, BandcampConfig{User: "fan"}},
-		{"section only", "[bandcamp]\n", false, BandcampConfig{}},
-		{"absent", "", false, BandcampConfig{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
-			path := filepath.Join(os.Getenv("HOME"), ".config", "cliamp", "config.toml")
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatalf("MkdirAll: %v", err)
-			}
-			if err := os.WriteFile(path, []byte(tt.body), 0o644); err != nil {
-				t.Fatalf("WriteFile: %v", err)
-			}
-			cfg, err := Load()
-			if err != nil {
-				t.Fatalf("Load() error = %v", err)
-			}
-			if got := cfg.Bandcamp.IsSet(); got != tt.wantIsSet {
-				t.Errorf("Bandcamp.IsSet() = %v, want %v", got, tt.wantIsSet)
-			}
-			if cfg.Bandcamp != tt.wantCfg {
-				t.Errorf("Bandcamp = %+v, want %+v", cfg.Bandcamp, tt.wantCfg)
-			}
-		})
-	}
-}
-
-func TestSaveBandcampSort(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	path := filepath.Join(os.Getenv("HOME"), ".config", "cliamp", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	body := "[bandcamp]\nuser = \"fan\"\npassword = \"secret\"\n\n[navidrome]\nbrowse_sort = \"recent\"\n"
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-
-	if err := SaveBandcampSort("newest"); err != nil {
-		t.Fatalf("SaveBandcampSort() error: %v", err)
-	}
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if cfg.Bandcamp.BrowseSort != "newest" {
-		t.Errorf("Bandcamp.BrowseSort = %q, want newest", cfg.Bandcamp.BrowseSort)
-	}
-	// The [navidrome] section must be untouched.
-	if cfg.Navidrome.BrowseSort != "recent" {
-		t.Errorf("Navidrome.BrowseSort = %q, want recent (clobbered by bandcamp save)", cfg.Navidrome.BrowseSort)
-	}
-}
-
 func TestPlexIsSet(t *testing.T) {
 	tests := []struct {
 		name string
@@ -763,51 +587,101 @@ func TestJellyfinIsSet(t *testing.T) {
 	}
 }
 
-func TestYouTubeMusicIsSet(t *testing.T) {
-	tests := []struct {
+func TestExpandPlaylist(t *testing.T) {
+	on, off := true, false
+	for _, tt := range []struct {
 		name string
-		cfg  YouTubeMusicConfig
+		body string
+		flag *bool
 		want bool
 	}{
-		{"enabled section", YouTubeMusicConfig{Enabled: true}, true},
-		{"cookies_from set", YouTubeMusicConfig{CookiesFrom: "chrome"}, true},
-		{"cookies_from whitespace only", YouTubeMusicConfig{CookiesFrom: "   \t\n"}, false},
-		{"cookies_from with disabled", YouTubeMusicConfig{Disabled: true, CookiesFrom: "chrome"}, false},
-		{"disabled", YouTubeMusicConfig{Disabled: true}, false},
-		{"credentials without section", YouTubeMusicConfig{ClientID: "id", ClientSecret: "secret"}, false},
-		{"not configured", YouTubeMusicConfig{}, false},
-	}
-	for _, tt := range tests {
+		{"top level", "expand_playlist = false\n", nil, false},
+		{"old music section", "[ytmusic]\nexpand_playlist = true\n", nil, true},
+		{"old video section", "[YouTube] # links\nexpand_playlist = False # one video\n", nil, false},
+		{"old short name", "[yt]\nexpand_playlist = 0\n", nil, false},
+		{"last valid legacy value", "[yt]\nexpand_playlist = true\n[youtube]\nexpand_playlist = false\nexpand_playlist = bad\n", nil, false},
+		{"top level overrides legacy", "expand_playlist = false\n[ytmusic]\nexpand_playlist = true\n", nil, false},
+		{"invalid top level keeps legacy", "expand_playlist = bad\n[yt]\nexpand_playlist = true\n", nil, true},
+		{"flag overrides legacy", "[ytmusic]\nexpand_playlist = false\n", &on, true},
+		{"inverse flag overrides top level", "expand_playlist = true\n", &off, false},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.cfg.IsSet(); got != tt.want {
-				t.Errorf("IsSet() = %v, want %v", got, tt.want)
+			cfg := loadConfigText(t, tt.body)
+			Overrides{ExpandPlaylist: tt.flag}.Apply(&cfg)
+			if cfg.ExpandPlaylist == nil {
+				t.Fatalf("ExpandPlaylist is nil, want %t", tt.want)
+			}
+			if *cfg.ExpandPlaylist != tt.want {
+				t.Errorf("ExpandPlaylist = %t, want %t", *cfg.ExpandPlaylist, tt.want)
 			}
 		})
 	}
 }
 
-func TestLoadYouTubeMusicWhitespaceCookiesFrom(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+func TestRetiredProviderSections(t *testing.T) {
+	example := readExampleConfig(t)
+	for _, id := range []string{
+		"audiobookshelf", "bandcamp", "ibroadcast", "lyrion", "mixcloud", "netease",
+		"qobuz", "soundcloud", "telegram", "tidal", "yandex", "ytmusic", "youtube", "yt",
+	} {
+		t.Run(id, func(t *testing.T) {
+			if strings.Contains(example, "["+id+"]") {
+				t.Errorf("config.toml.example still lists [%s]", id)
+			}
+			legacy := `provider = "radio"
+ytdlp_path = "custom"
+[` + id + `] # old account
+enabled = true
+client_secret = "old-secret"
+token = "old-token"
+password = "old-password"
+cookies_from = "browser"
+provider = "other"
+ytdlp_path = "other"
+volume = -12
+`
+			cfg := loadConfigText(t, legacy)
+			if cfg.Provider != "radio" || cfg.YtdlpPath != "custom" || cfg.Volume != 0 || cfg.ExpandPlaylist != nil {
+				t.Fatal("the old section changed top-level settings")
+			}
+			if len(cfg.Plugins) != 0 {
+				t.Fatal("the old section created plugin settings")
+			}
 
-	path := filepath.Join(os.Getenv("HOME"), ".config", "cliamp", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
+			cfg = loadConfigText(t, legacy+"[plugins."+id+"]\nenabled = False\nquality = high\n[radio]\ncountry = NO\n")
+			want := map[string]map[string]string{id: {"enabled": "false", "quality": "high"}}
+			if !reflect.DeepEqual(cfg.Plugins, want) {
+				t.Fatalf("only [plugins.%s] should supply the plugin settings", id)
+			}
+			if cfg.Radio.Country != "NO" {
+				t.Fatal("the next native section did not load")
+			}
+		})
 	}
+}
 
-	data := []byte(`
-[ytmusic]
-cookies_from = "   "
+func TestYouTubePluginSectionsAreIndependent(t *testing.T) {
+	cfg := loadConfigText(t, `
+[plugins.yt]
+mode = "all"
+[youtube]
+client_secret = "old-secret"
+[plugins.youtube]
+mode = "video"
+[plugins.ytmusic]
+mode = "music"
+expand_playlist = false
 `)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
+	if cfg.ExpandPlaylist != nil {
+		t.Fatal("a plugin changed the direct URL option")
 	}
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
+	want := map[string]map[string]string{
+		"yt":      {"mode": "all"},
+		"youtube": {"mode": "video"},
+		"ytmusic": {"mode": "music", "expand_playlist": "false"},
 	}
-	if cfg.YouTubeMusic.CookiesFrom != "" {
-		t.Errorf("YouTubeMusic.CookiesFrom = %q, want empty string", cfg.YouTubeMusic.CookiesFrom)
+	if !reflect.DeepEqual(cfg.Plugins, want) {
+		t.Fatal("each YouTube plugin must receive only its own settings")
 	}
 }
 
@@ -1305,8 +1179,7 @@ func TestLoadRawSectionPreservesEnvRefs(t *testing.T) {
 		`libraries = ["Music", "Jazz"] # subset`,
 		``,
 		`[youtube]`,
-		`cookies_from = "firefox"`,
-		`enabled = true # active`,
+		`expand_playlist = true # load the list`,
 	}, "\n") + "\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -1341,12 +1214,12 @@ func TestLoadRawSectionPreservesEnvRefs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadRawSection(ytmusic) error = %v", err)
 	}
-	if yt["cookies_from"] != "firefox" || yt["enabled"] != "true" {
+	if yt["expand_playlist"] != "true" {
 		t.Fatalf("yt = %v", yt)
 	}
 
 	// Missing section returns empty map without error.
-	absent, err := LoadRawSection("tidal")
+	absent, err := LoadRawSection("emby")
 	if err != nil || len(absent) != 0 {
 		t.Fatalf("absent = %v, err = %v", absent, err)
 	}

@@ -13,7 +13,7 @@ import (
 
 // paneRefreshInterval is how often a plugin pane re-renders. Plugin render runs
 // on the UI goroutine, so it stays under the frame budget: since the image work
-// moved off the render path, one Lua call per pane per frame is cheap.
+// moved off the render path, one Plugin call per pane per frame is cheap.
 const paneRefreshInterval = 50 * time.Millisecond
 
 type paneCacheEntry struct {
@@ -198,7 +198,7 @@ func (m Model) renderPaneVis(region ui.Region, pane, vis string, rows, cols int)
 
 // renderPluginPane asks a plugin visualizer for a frame sized to its box.
 func (m Model) renderPluginPane(name string, rows, cols int) string {
-	if m.luaMgr == nil || rows <= 0 || cols <= 0 {
+	if m.pluginMgr == nil || rows <= 0 || cols <= 0 {
 		return ""
 	}
 	if m.paneCache != nil {
@@ -209,7 +209,7 @@ func (m Model) renderPluginPane(name string, rows, cols int) string {
 	bands := m.vis.SmoothedBands()
 	var values [10]float64
 	copy(values[:], bands)
-	text := m.luaMgr.RenderVis(name, values, rows, cols, m.vis.Frame())
+	text := m.pluginMgr.RenderVis(name, values, rows, cols, m.vis.Frame())
 	// A block with image placeholders must reach the renderer every frame: the
 	// API alternates an invisible reset so the line counts as changed, and the
 	// cache would swallow that and leave the image stale.

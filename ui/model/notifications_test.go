@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 // positionCountingEngine counts the reads of the engine position.
@@ -34,8 +34,8 @@ func TestNotifyPlaybackChangeBuildsOnlyWhenNeeded(t *testing.T) {
 		notifier  bool
 		wantReads bool
 	}{
-		{name: "a playback.state hook", event: luaplugin.EventPlaybackState, wantReads: true},
-		{name: "a track.change hook", event: luaplugin.EventTrackChange},
+		{name: "a playback.state hook", event: plugin.EventPlaybackState, wantReads: true},
+		{name: "a track.change hook", event: plugin.EventTrackChange},
 		{name: "media controls", notifier: true, wantReads: true},
 		{name: "nothing listens"},
 	}
@@ -44,7 +44,7 @@ func TestNotifyPlaybackChangeBuildsOnlyWhenNeeded(t *testing.T) {
 			engine := &positionCountingEngine{}
 			m := Model{player: engine, playlist: playlist.New()}
 			if tt.event != "" {
-				m.luaMgr, _, _ = newEventTestPlugin(t, tt.event)
+				m.pluginMgr, _, _ = newEventTestPlugin(t, tt.event)
 			}
 			if tt.notifier {
 				m.notifier = &fakeNotifier{}
@@ -71,25 +71,25 @@ func TestPluginEventDuration(t *testing.T) {
 		emit   func(m *Model, track playlist.Track)
 		want   string
 	}{
-		{name: "track.change of a local file", event: luaplugin.EventTrackChange, track: local, engine: 20 * time.Second,
+		{name: "track.change of a local file", event: plugin.EventTrackChange, track: local, engine: 20 * time.Second,
 			emit: func(m *Model, track playlist.Track) { m.nowPlaying(track) }, want: "20"},
-		{name: "track.change keeps the metadata", event: luaplugin.EventTrackChange, track: tagged, engine: 181 * time.Second,
+		{name: "track.change keeps the metadata", event: plugin.EventTrackChange, track: tagged, engine: 181 * time.Second,
 			emit: func(m *Model, track playlist.Track) { m.nowPlaying(track) }, want: "180"},
-		{name: "track.change with no known duration", event: luaplugin.EventTrackChange, track: local,
+		{name: "track.change with no known duration", event: plugin.EventTrackChange, track: local,
 			emit: func(m *Model, track playlist.Track) { m.nowPlaying(track) }, want: "0"},
-		{name: "playback.state of a local file", event: luaplugin.EventPlaybackState, track: local, engine: 20 * time.Second,
+		{name: "playback.state of a local file", event: plugin.EventPlaybackState, track: local, engine: 20 * time.Second,
 			emit: func(m *Model, _ playlist.Track) { m.notifyPlaybackChange() }, want: "20"},
-		{name: "track.scrobble of a local file", event: luaplugin.EventTrackScrobble, track: local, engine: 20 * time.Second,
+		{name: "track.scrobble of a local file", event: plugin.EventTrackScrobble, track: local, engine: 20 * time.Second,
 			emit: func(m *Model, track playlist.Track) { m.maybeScrobble(track, 15*time.Second, 20*time.Second) }, want: "20"},
-		{name: "queue.end of a local file", event: luaplugin.EventQueueEnd, track: local, engine: 20 * time.Second,
+		{name: "queue.end of a local file", event: plugin.EventQueueEnd, track: local, engine: 20 * time.Second,
 			emit: func(m *Model, _ playlist.Track) { m.playingTrackStarted = true; m.endQueue() }, want: "20"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mgr, reports, _ := newReportTestPlugin(t, tt.event, `tostring(ev.duration)`)
+			mgr, reports, _ := newReportTestPlugin(t, tt.event, "duration")
 			engine := &playbackFakeEngine{playing: true, duration: tt.engine}
 			m := newPluginStateModel(engine, tt.track)
-			m.luaMgr = mgr
+			m.pluginMgr = mgr
 			m.setPlaybackTrack(tt.track)
 
 			tt.emit(&m, tt.track)

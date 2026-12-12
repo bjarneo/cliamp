@@ -129,13 +129,13 @@ Run `cliamp remote capabilities` to get the current machine-readable list.
 | Sources | `load`, `url.load`, `save`, `lyrics`, `history`, `history.clear` |
 | Providers | `provider.list`, `provider.playlists`, `provider.tracks`, `provider.load`, `provider.search`, `provider.artists`, `provider.artist_albums`, `provider.albums`, `provider.album_tracks`, `provider.load_album`, `provider.favorite`, `provider.catalog` |
 | Saved playlists | `playlist.create`, `playlist.rename`, `playlist.delete`, `playlist.add`, `playlist.add_many`, `playlist.replace`, `playlist.remove`, `playlist.bookmark` |
-| Plugins | `plugin.call`, `plugin.commands` |
+| Plugins | `plugin.call`, `plugin.commands`, `plugin.reload` with optional `name` |
 
 `queue.*` applies to the live playlist. `playnext.*` applies only to the
 play-next list. They use separate zero-based indexes.
 
 `queue`, `queue.move`, and `queue.remove` follow the rules of the
-`Shift+Up`, `Shift+Down`, and `x` keys. The Lua `cliamp.queue` functions
+`Shift+Up`, `Shift+Down`, and `x` keys. The Wasm `queue` functions
 follow the same rules:
 
 - `queue.move` swaps the tracks at `index` and `to`. While shuffle is on,
@@ -155,12 +155,12 @@ follow the same rules:
 - When an edit changes the next track, cliamp re-arms the gapless preload.
 
 `vis` with the name `list` returns every mode in the order of the `v` key
-cycle: the built-in modes, then the visualizers of Lua plugins. `cliamp vis
+cycle: the built-in modes, then the visualizers of Wasm plugins. `cliamp vis
 list` prints the same list when cliamp runs.
 
 The `list` result also names the active mode in `visualizer` and gives its
 zero-based position in `items` as `index`. The result leaves out `index` when
-it is 0. A Lua visualizer can have the name of a built-in mode, so use `index`
+it is 0. A Wasm visualizer can have the name of a built-in mode, so use `index`
 to find the active mode. `cliamp vis list` marks only that row.
 
 ```sh
@@ -256,7 +256,7 @@ cliamp --daemon --auto-play --playlist Lofi
 
 Headless mode runs the same player as the TUI with no screen. It exposes the
 same playback, queue, provider, saved-playlist, plugin, job, snapshot, and event
-APIs. It loads Lua plugins, reports plays to the providers, and records Recently
+APIs. It loads Wasm plugins, reports plays to the providers, and records Recently
 Played when a track starts. It has no theme or visualizer selection, so `theme`
 and `vis` are not in `capabilities`. Use `capabilities` instead of assuming that
 each interactive-only operation is available.

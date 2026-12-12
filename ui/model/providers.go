@@ -211,7 +211,7 @@ func (m *Model) fetchProviderTracks(playlistID string) tea.Cmd {
 		return nil
 	}
 	gen := nextRequest(&m.requests.tracks)
-	pager, paged := m.provider.(provider.TrackPager)
+	pager, paged := provider.As[provider.TrackPager](m.provider)
 	m.tracksPaging = paged
 	if paged {
 		return fetchTracksPageCmd(pager, m.provider.Name(), playlistID, 0, gen)
@@ -240,7 +240,7 @@ func (m *Model) refreshActiveProvider(tracksOnly bool) tea.Cmd {
 	if tracksOnly && !inPlace {
 		return nil
 	}
-	if r, ok := m.provider.(playlist.Refresher); ok {
+	if r, ok := provider.As[playlist.Refresher](m.provider); ok {
 		r.Refresh()
 	}
 	m.clearArtworkCache()
@@ -492,7 +492,9 @@ func (m Model) hasProvider(key string) bool {
 func unconfiguredProviderHint(key string) string {
 	switch key {
 	case "yt", "youtube", "ytmusic":
-		return "YouTube not configured. Run `cliamp setup` and install yt-dlp."
+		return "YouTube not configured. Install yt-dlp. Run cliamp plugins install cliamp/provider-ytmusic"
+	case "audiobookshelf", "lyrion", "soundcloud", "mixcloud", "netease", "yandex", "bandcamp", "qobuz", "tidal", "ibroadcast", "telegram":
+		return "Provider not configured. Run `cliamp plugins install cliamp/provider-" + key + "`."
 	case "spotify":
 		return "Spotify not configured — run `cliamp setup` to sign in"
 	case "local":
@@ -757,13 +759,13 @@ func providerSupportsBrowse(prov playlist.Provider) bool {
 	if prov == nil {
 		return false
 	}
-	if _, ok := prov.(provider.ArtistBrowser); ok {
+	if _, ok := provider.As[provider.ArtistBrowser](prov); ok {
 		return true
 	}
-	if _, ok := prov.(provider.AlbumBrowser); ok {
+	if _, ok := provider.As[provider.AlbumBrowser](prov); ok {
 		return true
 	}
-	_, ok := prov.(provider.GenreBrowser)
+	_, ok := provider.As[provider.GenreBrowser](prov)
 	return ok
 }
 
@@ -774,7 +776,7 @@ func (m Model) navGenreBrowser() provider.GenreBrowser {
 	if m.navBrowser.genreBrowser != nil {
 		return m.navBrowser.genreBrowser
 	}
-	browser, _ := m.navBrowser.prov.(provider.GenreBrowser)
+	browser, _ := provider.As[provider.GenreBrowser](m.navBrowser.prov)
 	return browser
 }
 
@@ -794,7 +796,7 @@ func (m *Model) openNavBrowserWith(prov playlist.Provider) {
 	m.navBrowser.parents = [2]navPlace{}
 	m.navBrowser.menuPlace = navPlace{}
 	m.navBrowser.prov = prov
-	m.navBrowser.genreBrowser, _ = prov.(provider.GenreBrowser)
+	m.navBrowser.genreBrowser, _ = provider.As[provider.GenreBrowser](prov)
 	m.navBrowser.visible = true
 	m.navBrowser.mode = navBrowseModeMenu
 	m.navBrowser.screen = navBrowseScreenList
@@ -821,7 +823,7 @@ func (m *Model) openNavBrowserWith(prov playlist.Provider) {
 	m.navBrowser.selGenre = provider.GenreInfo{}
 	m.navBrowser.selGenreSort = provider.SortType{}
 	m.navBrowser.genreQuery = ""
-	if ab, ok := prov.(provider.AlbumBrowser); ok {
+	if ab, ok := provider.As[provider.AlbumBrowser](prov); ok {
 		m.navBrowser.sortType = ab.DefaultAlbumSort()
 	} else {
 		m.navBrowser.sortType = ""
@@ -871,7 +873,7 @@ func (m *Model) openNavBrowserRoute(prov playlist.Provider, mode provider.Browse
 	m.navBrowser.openInPlaylist = openInPlaylist
 	switch mode {
 	case provider.BrowseAlbums:
-		browser, ok := prov.(provider.AlbumBrowser)
+		browser, ok := provider.As[provider.AlbumBrowser](prov)
 		if !ok {
 			m.navBrowser.visible = false
 			return nil
@@ -880,7 +882,7 @@ func (m *Model) openNavBrowserRoute(prov playlist.Provider, mode provider.Browse
 		m.navBrowser.albumLoading = true
 		return fetchNavAlbumListCmd(browser, m.navBrowser.sortType, 0, m.nextNavRequest())
 	case provider.BrowseArtists, provider.BrowseArtistAlbums:
-		browser, ok := prov.(provider.ArtistBrowser)
+		browser, ok := provider.As[provider.ArtistBrowser](prov)
 		if !ok {
 			m.navBrowser.visible = false
 			return nil
@@ -943,7 +945,7 @@ func (m Model) selectedTrackArtistBrowserTarget() (selectedTrackArtistTarget, bo
 		if !ok {
 			continue
 		}
-		browser, ok := candidate.(provider.ArtistBrowser)
+		browser, ok := provider.As[provider.ArtistBrowser](candidate)
 		if ok {
 			return selectedTrackArtistTarget{prov: candidate, browser: browser, artist: artist}, true
 		}
@@ -1069,7 +1071,7 @@ func (m *Model) navClearSearchKeepingCursor(cursor int) {
 func (m *Model) fetchNavArtistAllTracksCmd(ab provider.ArtistBrowser, artistID string) tea.Cmd {
 	gen := m.nextNavRequest()
 	ctx, cancel := m.newNavContext()
-	loader, _ := m.navBrowser.prov.(provider.AlbumTrackLoader)
+	loader, _ := provider.As[provider.AlbumTrackLoader](m.navBrowser.prov)
 	return func() tea.Msg {
 		defer cancel()
 		if err := ctx.Err(); err != nil {

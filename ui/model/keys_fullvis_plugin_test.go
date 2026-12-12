@@ -1,38 +1,26 @@
 package model
 
 import (
-	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/bjarneo/cliamp/internal/plugintrust"
-	"github.com/bjarneo/cliamp/luaplugin"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 // newKeyTestPlugin loads a plugin that reports the key it was given. The
 // manager reserves the core keys, as main.go does.
-func newKeyTestPlugin(t *testing.T, key string) (*luaplugin.Manager, <-chan string) {
+func newKeyTestPlugin(t *testing.T, key string) (*plugin.Manager, <-chan string) {
 	t.Helper()
 	configDir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", configDir)
 	pluginDir := filepath.Join(configDir, "plugins")
-	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
-		t.Fatalf("creating the plugin directory: %v", err)
-	}
-	pluginPath := filepath.Join(pluginDir, "key-spy.lua")
-	script := `
-local p = plugin.register({name = "key-spy", type = "hook", permissions = {"keymap"}})
-p:bind("` + key + `", "spy", function() cliamp.message("pressed") end)
-`
-	if err := os.WriteFile(pluginPath, []byte(script), 0o644); err != nil {
-		t.Fatalf("writing the test plugin: %v", err)
-	}
-	if _, err := plugintrust.Approve(pluginDir, "key-spy", pluginPath); err != nil {
-		t.Fatalf("approving the test plugin: %v", err)
-	}
-	mgr, err := luaplugin.New(nil, nil, ReservedKeys())
+	wasmtest.Install(t, pluginDir, wasm.Manifest{ID: "key-spy", Permissions: []string{"keymap"}, Keys: map[string]string{strings.ToLower(key): "spy"}})
+	mgr, err := plugin.New(nil, nil, ReservedKeys())
 	if err != nil {
 		t.Fatalf("loading plugins: %v", err)
 	}
@@ -40,7 +28,7 @@ p:bind("` + key + `", "spy", function() cliamp.message("pressed") end)
 
 	pressed := make(chan string, 4)
 	ctx := t.Context()
-	mgr.SetUIProvider(luaplugin.UIProvider{
+	mgr.SetUIProvider(plugin.UIProvider{
 		ShowMessage: func(text string, _ time.Duration) {
 			select {
 			case pressed <- text:
@@ -57,7 +45,7 @@ func TestFullVisualizerForwardsUnhandledKeysToPlugins(t *testing.T) {
 	// Bare letters are not plugin keys: lowercase belongs to the core and
 	// uppercase to providers (#547). Use a key a plugin can own.
 	mgr, pressed := newKeyTestPlugin(t, "alt+h")
-	m := Model{luaMgr: mgr}
+	m := Model{pluginMgr: mgr}
 
 	m.handleFullVisualizerKey(tea.KeyPressMsg{Code: 'h', Mod: tea.ModAlt})
 

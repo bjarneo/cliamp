@@ -108,7 +108,7 @@ func (m *Model) openVisPicker() {
 	m.visPicker.visible = true
 	m.visPicker.savedMode = int(m.vis.Mode)
 	m.visPicker.filterList = filterList{cursor: int(m.vis.Mode)}
-	// Capture the mode list once; it is stable while the picker is open (Lua
+	// Capture the mode list once; it is stable while the picker is open (Plugin
 	// visualizers are registered at startup), so callers avoid re-allocating it.
 	m.visPicker.modes = m.vis.AllModeNames()
 	// Recompute chrome/height for the picker layout (its header + help differ

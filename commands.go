@@ -24,12 +24,7 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/cmd"
 	"github.com/bjarneo/cliamp/config"
-	"github.com/bjarneo/cliamp/external/bandcamp"
-	"github.com/bjarneo/cliamp/external/ibroadcast"
-	"github.com/bjarneo/cliamp/external/qobuz"
 	"github.com/bjarneo/cliamp/external/spotify"
-	"github.com/bjarneo/cliamp/external/tidal"
-	"github.com/bjarneo/cliamp/external/ytmusic"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -51,7 +46,7 @@ func buildApp() *cli.Command {
 		&cli.BoolWithInverseFlag{Name: "simplified", Usage: "show only the track, time and progress", HideDefault: true},
 		&cli.BoolWithInverseFlag{Name: "help-bar", Usage: "show key hints. Press ? for the full keymap", Value: true, HideDefault: true},
 		&cli.BoolWithInverseFlag{Name: "expanded", Usage: "expand the playlist at startup", HideDefault: true},
-		&cli.StringFlag{Name: "provider", Usage: providerFlagUsage()},
+		&cli.StringFlag{Name: "provider", Usage: "default provider: " + providerFlagValues()},
 		&cli.StringFlag{Name: "start-theme", Usage: "UI theme name"},
 		&cli.StringFlag{Name: "visualizer", Usage: "visualizer mode"},
 		// Retired: cliamp ignores this flag, so that old scripts still start.
@@ -103,11 +98,6 @@ func buildApp() *cli.Command {
 			radioCommand(),
 			setupCommand(),
 			spotifyCommand(),
-			qobuzCommand(),
-			tidalCommand(),
-			ibroadcastCommand(),
-			bandcampCommand(),
-			ytmusicCommand(),
 			ipcSimpleCommand("play", "resume playback"),
 			ipcSimpleCommand("pause", "pause playback"),
 			ipcSimpleCommand("toggle", "play/pause toggle"),
@@ -137,7 +127,7 @@ func buildApp() *cli.Command {
 		switch c.Name {
 		case "playlist", "history", "setup", "plugins", "upgrade":
 			c.Category = "Library and setup"
-		case "spotify", "qobuz", "tidal", "ibroadcast", "bandcamp", "ytmusic":
+		case "spotify":
 			c.Category = "Providers"
 		case "open", "protocol", "remote", "visstream":
 			c.Category = "Integration"
@@ -173,7 +163,7 @@ func configureHelp(c *cli.Command) {
 				err = fmt.Errorf("%w. Did you mean %s?", err, guess)
 			}
 		}
-		return fmt.Errorf("%s: %w\nRun %s --help for usage.", cmd.FullName(), err, cmd.FullName())
+		return fmt.Errorf("%s: %w\nRun %s --help for usage", cmd.FullName(), err, cmd.FullName())
 	}
 	for _, sub := range c.Commands {
 		sub.CustomHelpTemplate = commandHelp
@@ -313,11 +303,62 @@ func upgradeCommand() *cli.Command {
 	}
 }
 
+func pluginTool(name, usage string) *cli.Command {
+	return &cli.Command{Name: name, Usage: usage, ArgsUsage: "<id>", Action: func(ctx context.Context, c *cli.Command) error {
+		if c.Args().Len() != 1 {
+			return fmt.Errorf("usage: cliamp plugins %s <id-or-file>", name)
+		}
+		return pluginmgr.Manage(name, c.Args().First())
+	}}
+}
+
 func pluginsCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "plugins",
-		Usage: "manage Lua plugins",
+		Usage: "manage Wasm plugins",
 		Commands: []*cli.Command{
+			pluginTool("check", "validate a Wasm file without execution"),
+			pluginTool("info", "show the embedded manifest"),
+			pluginTool("permissions", "list declared permissions"),
+			pluginTool("enable", "enable a plugin at the next start"),
+			pluginTool("disable", "disable a plugin at the next start"),
+			pluginTool("logs", "show recent plugin log lines"),
+			{Name: "reload", Usage: "reload approved code for active plugins", ArgsUsage: "[id]", Action: func(ctx context.Context, c *cli.Command) error {
+				_, err := ipcSend("plugin.reload", ipc.Request{Name: c.Args().First()})
+				return err
+			}},
+			{Name: "dev", Usage: "rebuild and test a project on source changes", ArgsUsage: "[directory]", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Develop(ctx, c.Args().First()) }},
+			{Name: "test", Usage: "test a module with isolated host calls", ArgsUsage: "<file.wasm>", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Test(ctx, c.Args().First()) }},
+			{Name: "setup", Usage: "configure an installed plugin", ArgsUsage: "<id>", Action: func(ctx context.Context, c *cli.Command) error {
+				if c.Args().Len() != 1 {
+					return fmt.Errorf("usage: cliamp plugins setup <id>")
+				}
+				if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
+					return launchSetup(c, "plugins."+c.Args().First())
+				}
+				return pluginmgr.Setup(ctx, c.Args().First())
+			}},
+			{Name: "update", Usage: "update a plugin from its install source", Flags: []cli.Flag{&cli.BoolFlag{Name: "all"}, &cli.BoolFlag{Name: "yes", Aliases: []string{"y"}}}, Action: func(ctx context.Context, c *cli.Command) error {
+				if c.Bool("all") && c.Args().Len() != 0 || !c.Bool("all") && c.Args().Len() != 1 {
+					return fmt.Errorf("specify an ID or --all")
+				}
+				return pluginmgr.Update(c.Args().First(), c.Bool("all"), c.Bool("yes"))
+			}},
+			{Name: "new", Usage: "create a Rust or Go plugin project", Flags: []cli.Flag{&cli.StringFlag{Name: "lang", Value: "rust"}}, Action: func(ctx context.Context, c *cli.Command) error {
+				return pluginmgr.Scaffold(c.Args().First(), c.String("lang"))
+			}},
+			{Name: "build", Usage: "build and package a plugin directory", Action: func(ctx context.Context, c *cli.Command) error {
+				_, err := pluginmgr.Build(ctx, c.Args().First())
+				return err
+			}},
+			{Name: "package", Usage: "attach plugin.json to an existing module", ArgsUsage: "<module> [manifest]", Action: func(ctx context.Context, c *cli.Command) error {
+				manifest := c.Args().Get(1)
+				if manifest == "" {
+					manifest = "plugin.json"
+				}
+				_, err := pluginmgr.Package(c.Args().First(), manifest)
+				return err
+			}},
 			{
 				Name:  "list",
 				Usage: "list installed plugins",
@@ -326,9 +367,10 @@ func pluginsCommand() *cli.Command {
 				},
 			},
 			{
-				Name:      "install",
-				Usage:     "install a plugin",
-				ArgsUsage: "<source>",
+				Name:        "install",
+				Usage:       "install a plugin",
+				Description: pluginmgr.InstallNotice,
+				ArgsUsage:   "<source>",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "approve plugin trust without prompting"},
 				},
@@ -479,32 +521,58 @@ func radioCommand() *cli.Command {
 func setupCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "setup",
-		Usage:     "configure appearance, folders, tools and providers",
+		Usage:     "configure appearance, folders, tools, providers and plugins",
 		ArgsUsage: "[target]",
-		Description: "Configure appearance (live theme and visualizer preview), startup provider\n" +
-			"and folders, ffmpeg and yt-dlp readiness, and remote providers: Navidrome,\n" +
-			"Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal,\n" +
-			"iBroadcast, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and\n" +
-			"Telegram. Validates supported connections and writes ~/.config/cliamp/config.toml.\n" +
-			"Pass an optional target (such as navidrome, spotify, appearance, startup,\n" +
-			"or tools) to open that screen directly.\n",
+		Description: "Choose a theme, visualizer, startup provider and folders. Check ffmpeg and yt-dlp.\n" +
+			"Configure native services and installed plugins. Run cliamp setup plugins to find\n" +
+			"installed plugins, or cliamp setup <id> to open a form. The alias cliamp plugins setup <id>\n" +
+			"also accepts input from a pipe. Other targets include appearance, startup and tools.\n",
 
 		Action: func(ctx context.Context, c *cli.Command) error {
-			return cmd.SetupWithPlayer(c.Args().First(), c.Root().String("start-theme"), func(source string) error {
-				var overrides config.Overrides
-				if source != "" {
-					overrides.Provider = &source
-				}
-				return run(overrides, nil, false)
-			})
+			return launchSetup(c, c.Args().First())
 		},
 	}
 }
 
+func launchSetup(c *cli.Command, target string) error {
+	return cmd.SetupWithPlayer(target, c.Root().String("start-theme"), func(source string) error {
+		var overrides config.Overrides
+		if source != "" {
+			overrides.Provider = &source
+		}
+		return run(overrides, nil, false)
+	})
+}
+
 func spotifyCommand() *cli.Command {
-	c := providerCredsCommand("spotify", "Spotify", spotify.CredsPath, spotify.DeleteCreds)
-	c.Commands = append(c.Commands, spotifySoloistCommand())
-	return c
+	return &cli.Command{
+		Name:  "spotify",
+		Usage: "manage Spotify integration",
+		Commands: []*cli.Command{
+			{
+				Name:  "reset",
+				Usage: "clear stored Spotify credentials and force re-authentication",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					path, err := spotify.CredsPath()
+					if err != nil {
+						return fmt.Errorf("locate credentials: %w", err)
+					}
+					removed, err := spotify.DeleteCreds()
+					if err != nil {
+						return fmt.Errorf("remove credentials: %w", err)
+					}
+					if !removed {
+						fmt.Println("No stored Spotify credentials to remove.")
+						return nil
+					}
+					fmt.Printf("Removed %s\n", path)
+					fmt.Println("Restart cliamp and select Spotify to sign in again.")
+					return nil
+				},
+			},
+			spotifySoloistCommand(),
+		},
+	}
 }
 
 func spotifySoloistCommand() *cli.Command {
@@ -699,95 +767,6 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 		fmt.Println("Audio:    direct OS output")
 	}
 	return nil
-}
-
-func qobuzCommand() *cli.Command {
-	return providerCredsCommand("qobuz", "Qobuz", qobuz.CredsPath, qobuz.DeleteCreds)
-}
-
-func ibroadcastCommand() *cli.Command {
-	return providerCredsCommand("ibroadcast", "iBroadcast", ibroadcast.CredsPath, ibroadcast.DeleteCreds)
-}
-
-func tidalCommand() *cli.Command {
-	cmd := providerCredsCommand("tidal", "Tidal", tidal.CredsPath, tidal.DeleteCreds)
-	cmd.Commands = append(cmd.Commands, &cli.Command{
-		Name:      "probe",
-		Usage:     "print sanitized playback diagnostics for each quality tier (no tokens or signed URLs)",
-		ArgsUsage: "[search query]",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			query := strings.Join(c.Args().Slice(), " ")
-			if query == "" {
-				query = "Random Access Memories Get Lucky"
-			}
-			cfg, err := config.Load()
-			if err != nil {
-				return fmt.Errorf("config: %w", err)
-			}
-			probeCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-			defer cancel()
-			return tidal.Probe(probeCtx, os.Stdout, query, cfg.Tidal.ClientID, cfg.Tidal.ClientSecret)
-		},
-	})
-	return cmd
-}
-
-func bandcampCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "bandcamp",
-		Usage: "manage Bandcamp integration",
-		Commands: []*cli.Command{
-			{
-				Name:  "probe",
-				Usage: "print sanitized Subsonic API diagnostics (no tokens or signed URLs)",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					cfg, err := config.Load()
-					if err != nil {
-						return fmt.Errorf("config: %w", err)
-					}
-					probeCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-					defer cancel()
-					return bandcamp.Probe(probeCtx, os.Stdout, cfg.Bandcamp)
-				},
-			},
-		},
-	}
-}
-
-func ytmusicCommand() *cli.Command {
-	return providerCredsCommand("ytmusic", "YouTube Music", ytmusic.CredsPath, ytmusic.DeleteCreds)
-}
-
-// providerCredsCommand builds the `cliamp <provider> reset` subcommand shared
-// by providers that cache OAuth credentials on disk.
-func providerCredsCommand(key, display string, credsPath func() (string, error), deleteCreds func() (bool, error)) *cli.Command {
-	return &cli.Command{
-		Name:  key,
-		Usage: "manage " + display + " integration",
-		Commands: []*cli.Command{
-			{
-				Name:  "reset",
-				Usage: "clear stored " + display + " credentials and force re-authentication",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					path, err := credsPath()
-					if err != nil {
-						return fmt.Errorf("locate credentials: %w", err)
-					}
-					removed, err := deleteCreds()
-					if err != nil {
-						return fmt.Errorf("remove credentials: %w", err)
-					}
-					if !removed {
-						fmt.Printf("No stored %s credentials to remove.\n", display)
-						return nil
-					}
-					fmt.Printf("Removed %s\n", path)
-					fmt.Printf("Restart cliamp and select %s to sign in again.\n", display)
-					return nil
-				},
-			},
-		},
-	}
 }
 
 func playlistCommand() *cli.Command {
@@ -1254,8 +1233,8 @@ func visStreamCommand() *cli.Command {
 }
 
 // visModes returns the modes that cliamp vis list prints and the row of the
-// active mode, or -1. A running cliamp lists its Lua visualizers too and
-// gives the active row, because a Lua mode can have the name of a built-in
+// active mode, or -1. A running cliamp lists its Plugin visualizers too and
+// gives the active row, because a Plugin mode can have the name of a built-in
 // mode. A cliamp that gives no row marks the first row with the active
 // name. With no running cliamp, or in headless mode, it lists the built-in
 // modes.

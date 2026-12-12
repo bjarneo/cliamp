@@ -30,7 +30,7 @@ func (r RepeatMode) String() string {
 
 // Playlist manages an ordered list of tracks with shuffle and repeat support.
 // All exported methods are safe for concurrent use: the Bubbletea UI loop
-// mutates the playlist while Lua plugin goroutines read state through it.
+// mutates the playlist while Wasm plugin goroutines read state through it.
 type Playlist struct {
 	mu             sync.RWMutex
 	revision       uint64

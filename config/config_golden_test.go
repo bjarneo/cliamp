@@ -57,18 +57,6 @@ browse_sort = alphabeticalByArtist
 format = "raw"
 scrobble = false
 
-[lyrion]
-url = "http://nas.local:9000"
-user = 'bob'
-password = "lyr#ion"
-show_unplayable = true
-
-[bandcamp]
-url = "https://example.test/api/subsonic"
-user = " fan"
-password = "band#camp "
-browse_sort = " alphabeticalByArtist "
-
 [spotify]
 client_id = "spotify-client"
 bitrate = 160
@@ -78,25 +66,6 @@ soloist_path = "/usr/local/bin/soloist"
 soloist_device = "Studio"
 soloist_quality = "very_high"
 soloist_capture = false
-
-[qobuz]
-quality = 27
-
-[tidal]
-client_id = "tidal-id"
-client_secret = "tidal-secret"
-quality = "hires"
-
-[ibroadcast]
-client_id = "ib-id"
-client_secret = "ib#secret"
-bitrate = "orig"
-
-[youtube]
-cookies_from = " firefox "
-client_id = "yt-id"
-client_secret = "${CLIAMP_GOLDEN_YT_SECRET}"
-expand_playlist = false
 
 [plex]
 url = "http://plex.local:32400"
@@ -117,41 +86,11 @@ user = "emby"
 password = "emby#pass"
 user_id = "emby-uid"
 
-[audiobookshelf]
-url = "https://abs.example.com"
-token = "abs-token"
-user = "listener"
-password = "abs-pass"
-libraries = Audiobooks, Podcasts
-
 [radio]
 country = " NO "
 
 [podcast]
 country = "no"
-
-[soundcloud]
-enabled = true
-user = "sc-user"
-cookies_from = "chrome"
-
-[mixcloud]
-enabled = true
-username = "mc-user"
-access_token = mc#token
-cookies_from = "brave"
-styles = ["ambient", "deep-house"]
-max_items = 50
-
-[netease]
-enabled = true
-cookies_from = "chrome:Profile 1"
-cookies_file = "/home/user/cookies.txt"
-user_id = "42"
-
-[yandex]
-enabled = true
-token = "y0_token"
 
 [plugins]
 disabled = webhook, discord-rpc
@@ -191,6 +130,7 @@ keep_search_open = true
 show_metadata = true
 expanded = true
 audio_device = "USB DAC #2"
+expand_playlist = false
 initial_directory = ~/Music#Mixes
 welcome_track = "https://example.com/welcome.mp3"
 padding_horizontal = 5
@@ -200,8 +140,7 @@ low_power = false
 `
 
 // goldenListComments puts a # comment after each list key. A # inside a
-// quoted item stays in the item. A comment after an unquoted last item stays
-// part of that item, as for any unquoted string.
+// quoted item stays in the item.
 const goldenListComments = `
 eq = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]   # bass up
 
@@ -209,22 +148,11 @@ eq = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]   # bass up
 url = "http://plex.local:32400"
 token = "plex-token"
 libraries = ["Music", "Jazz # Blues"] # two libraries
-
-[mixcloud]
-enabled = true
-styles = ['ambient', "deep-house"]	# tab before the comment
-
-[audiobookshelf]
-url = "https://abs.example.com"
-token = "abs-token"
-libraries = Audiobooks, Podcasts # unquoted
 `
 
 // TestLoadGolden loads whole config files and compares every Config field,
 // so a parser change cannot move a value without a test failure.
 func TestLoadGolden(t *testing.T) {
-	t.Setenv("CLIAMP_GOLDEN_YT_SECRET", "yt-secret")
-	t.Setenv("MIXCLOUD_ACCESS_TOKEN", "mc-env-token")
 	t.Setenv("SOLOIST_API_KEY", "soloist-env-key")
 	example := readExampleConfig(t)
 	f, tr := false, true
@@ -241,13 +169,6 @@ func TestLoadGolden(t *testing.T) {
 		BrowseSort:       "alphabeticalByArtist",
 		ScrobbleDisabled: true,
 	}
-	sectionsWant.Lyrion = LyrionConfig{URL: "http://nas.local:9000", User: "bob", Password: "lyr#ion", ShowUnplayable: true}
-	sectionsWant.Bandcamp = BandcampConfig{
-		URL:        "https://example.test/api/subsonic",
-		User:       "fan",
-		Password:   "band#camp",
-		BrowseSort: "alphabeticalByArtist",
-	}
 	sectionsWant.Spotify = SpotifyConfig{
 		Enabled:        true,
 		ClientID:       "spotify-client",
@@ -258,16 +179,6 @@ func TestLoadGolden(t *testing.T) {
 		SoloistDevice:  "Studio",
 		SoloistQuality: "very_high",
 		SoloistCapture: &f,
-	}
-	sectionsWant.Qobuz = QobuzConfig{Enabled: true, Quality: 27}
-	sectionsWant.Tidal = TidalConfig{Enabled: true, ClientID: "tidal-id", ClientSecret: "tidal-secret", Quality: "hires"}
-	sectionsWant.IBroadcast = IBroadcastConfig{ClientID: "ib-id", ClientSecret: "ib#secret", Bitrate: "orig"}
-	sectionsWant.YouTubeMusic = YouTubeMusicConfig{
-		Enabled:        true,
-		ClientID:       "yt-id",
-		ClientSecret:   "yt-secret",
-		CookiesFrom:    "firefox",
-		ExpandPlaylist: &f,
 	}
 	sectionsWant.Plex = PlexConfig{URL: "http://plex.local:32400", Token: "plex#token", Libraries: []string{"Music", "Jazz"}}
 	sectionsWant.Jellyfin = JellyfinConfig{
@@ -284,27 +195,8 @@ func TestLoadGolden(t *testing.T) {
 		Password: "emby#pass",
 		UserID:   "emby-uid",
 	}
-	sectionsWant.Audiobookshelf = AudiobookshelfConfig{
-		URL:       "https://abs.example.com",
-		Token:     "abs-token",
-		User:      "listener",
-		Password:  "abs-pass",
-		Libraries: []string{"Audiobooks", "Podcasts"},
-	}
 	sectionsWant.Radio = RadioConfig{Country: "NO"}
 	sectionsWant.Podcast = PodcastConfig{Country: "no"}
-	sectionsWant.SoundCloud = SoundCloudConfig{Enabled: true, User: "sc-user", CookiesFrom: "chrome"}
-	sectionsWant.Mixcloud = MixcloudConfig{
-		Enabled:     true,
-		Username:    "mc-user",
-		AccessToken: "mc#token",
-		CookiesFrom: "brave",
-		Styles:      []string{"ambient", "deep-house"},
-		StylesSet:   true,
-		MaxItems:    50,
-	}
-	sectionsWant.NetEase = NetEaseConfig{Enabled: true, CookiesFrom: "chrome:Profile 1", CookiesFile: "/home/user/cookies.txt", UserID: "42"}
-	sectionsWant.Yandex = YandexConfig{Enabled: true, Token: "y0_token"}
 	sectionsWant.Plugins = map[string]map[string]string{
 		"": {"disabled": "webhook, discord-rpc"},
 		"lastfm": {
@@ -342,20 +234,21 @@ func TestLoadGolden(t *testing.T) {
 	topWant.ShowMetadata = true
 	topWant.Expanded = true
 	topWant.AudioDevice = "USB DAC #2"
+	topWant.ExpandPlaylist = &f
 	topWant.InitialDirectory = "~/Music#Mixes"
 	topWant.WelcomeTrack = "https://example.com/welcome.mp3"
 	topWant.PaddingH = 5
 	topWant.PaddingV = 2
 	topWant.LogLevel = "debug"
 
-	// Every setting of the example turned on. The example puts # comments
-	// after sample_rate, the other audio numbers and 3 cookies_from strings.
+	// Every setting of the example turned on.
 	allWant := exampleWant
 	allWant.VisRows = 7
 	allWant.InitialDirectory = "~/Music"
 	allWant.WelcomeTrack = "~/Music/welcome.mp3"
 	allWant.AudioDevice = "alsa_output.usb-FiiO_K5_Pro-00.analog-stereo"
 	allWant.YtdlpPath = "~/.local/bin/yt-dlp"
+	allWant.ExpandPlaylist = &tr
 	allWant.Provider = "cliamp"
 	allWant.Simplified = true
 	allWant.HideHelpBar = true
@@ -375,9 +268,6 @@ func TestLoadGolden(t *testing.T) {
 		SoloistQuality: "lossless",
 		SoloistCapture: &tr,
 	}
-	allWant.Qobuz = QobuzConfig{Enabled: true, Quality: 6}
-	allWant.Tidal = TidalConfig{Enabled: true, Quality: "lossless"}
-	allWant.IBroadcast = IBroadcastConfig{ClientID: "your-ibroadcast-app-client-id", Bitrate: "128"}
 	allWant.Navidrome = NavidromeConfig{
 		URL:        "https://music.example.com",
 		User:       "alice",
@@ -385,37 +275,6 @@ func TestLoadGolden(t *testing.T) {
 		Format:     "raw",
 		BrowseSort: "alphabeticalByName",
 	}
-	allWant.Telegram = TelegramConfig{
-		AppID:       123456,
-		AppHash:     "0123456789abcdef0123456789abcdef",
-		Phone:       "+5491100000000",
-		BufferMB:    1,
-		SessionFile: "~/.local/share/cliamp/telegram.session",
-	}
-	allWant.Lyrion = LyrionConfig{URL: "http://nas.local:9000", User: "alice", Password: "secret", ShowUnplayable: true}
-	allWant.Bandcamp = BandcampConfig{
-		URL:        "https://bandcamp.com/api/subsonic",
-		User:       "your-subsonic-username",
-		Password:   "your-subsonic-password",
-		BrowseSort: "newest",
-	}
-	allWant.SoundCloud = SoundCloudConfig{Enabled: true, User: "yourname", CookiesFrom: "firefox"}
-	allWant.Mixcloud = MixcloudConfig{
-		Enabled:     true,
-		Username:    "yourname",
-		AccessToken: "mc-env-token",
-		CookiesFrom: "firefox",
-		Styles:      []string{"ambient", "deep-house", "house", "jazz", "techno"},
-		StylesSet:   true,
-		MaxItems:    100,
-	}
-	allWant.NetEase = NetEaseConfig{
-		Enabled:     true,
-		CookiesFrom: "chrome",
-		CookiesFile: "/path/to/cookies.txt",
-		UserID:      "optional-account-user-id",
-	}
-	allWant.Yandex = YandexConfig{Enabled: true, Token: "y0_YourPersonalOAuthToken"}
 	allWant.Plex = PlexConfig{
 		URL:       "http://192.168.1.10:32400",
 		Token:     "xxxxxxxxxxxxxxxxxxxx",
@@ -430,13 +289,6 @@ func TestLoadGolden(t *testing.T) {
 		Password: "secret",
 		UserID:   "optional-user-id",
 	}
-	allWant.YouTubeMusic = YouTubeMusicConfig{
-		Enabled:        true,
-		ClientID:       "your-google-oauth-client-id",
-		ClientSecret:   "your-google-oauth-client-secret",
-		CookiesFrom:    "chrome",
-		ExpandPlaylist: &tr,
-	}
 	allWant.Emby = EmbyConfig{
 		URL:      "https://emby.example.com",
 		Token:    "optional-api-key",
@@ -444,23 +296,10 @@ func TestLoadGolden(t *testing.T) {
 		Password: "secret",
 		UserID:   "optional-user-id",
 	}
-	allWant.Audiobookshelf = AudiobookshelfConfig{
-		URL:       "https://abs.example.com",
-		Token:     "your-api-key",
-		User:      "listener",
-		Password:  "secret",
-		Libraries: []string{"Audiobooks", "Podcasts"},
-	}
 
 	listsWant := defaultConfig()
 	listsWant.EQ = [10]float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 	listsWant.Plex = PlexConfig{URL: "http://plex.local:32400", Token: "plex-token", Libraries: []string{"Music", "Jazz # Blues"}}
-	listsWant.Mixcloud = MixcloudConfig{Enabled: true, Styles: []string{"ambient", "deep-house"}, StylesSet: true}
-	listsWant.Audiobookshelf = AudiobookshelfConfig{
-		URL:       "https://abs.example.com",
-		Token:     "abs-token",
-		Libraries: []string{"Audiobooks", "Podcasts # unquoted"},
-	}
 
 	tests := []struct {
 		name string

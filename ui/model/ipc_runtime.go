@@ -26,7 +26,7 @@ const (
 
 // ipcRuntimeState is deliberately owned by the Bubble Tea update loop. Its
 // pointer survives Model's value-receiver copies and keeps event revisions
-// monotonic regardless of whether a change originated from IPC, MPRIS, Lua, or
+// monotonic regardless of whether a change originated from IPC, MPRIS, Plugin, or
 // a keypress.
 type ipcRuntimeState struct {
 	broker      *ipc.Broker
@@ -378,7 +378,7 @@ func (m *Model) handleV2Visualizer(jobs *ipc.JobStore, jobID string, request ipc
 	if strings.EqualFold(request.Name, "list") {
 		resp := ipc.Response{OK: true, Items: ui.VisModeNames()}
 		if m.vis != nil {
-			// A Lua mode can have the name of a built-in mode, so the
+			// A Plugin mode can have the name of a built-in mode, so the
 			// index names the active row.
 			resp.Items = m.vis.AllModeNames()
 			resp.Visualizer = m.vis.ModeName()

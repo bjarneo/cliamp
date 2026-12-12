@@ -117,6 +117,10 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 	sniffed := sniffFeedURLs(ctx, args)
 
 	for i, arg := range args {
+		if playlist.IsPluginURI(arg) {
+			files = append(files, arg)
+			continue
+		}
 		if playlist.IsURL(arg) {
 			if classifyRemote(arg) != kindStream || sniffed[i] {
 				r.Pending = append(r.Pending, arg)

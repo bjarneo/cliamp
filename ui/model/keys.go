@@ -204,11 +204,18 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	defer func() { m.layoutText = "" }()
 	msg = normalizeShiftedLetter(msg)
 
-	if m.luaSelect != nil {
+	if m.pluginScreen != nil {
 		if msg.String() == "ctrl+c" {
 			return m.quit()
 		}
-		m.handleLuaSelectKey(msg)
+		m.pluginScreenKey(msg)
+		return nil
+	}
+	if m.pluginSelect != nil {
+		if msg.String() == "ctrl+c" {
+			return m.quit()
+		}
+		m.handlePluginSelectKey(msg)
 		return nil
 	}
 
@@ -251,7 +258,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 // openAuthCodeInput shows the code input. Enter there runs the handshake.
 func (m *Model) openAuthCodeInput() tea.Cmd {
 	m.authCode = authCodeState{active: true, name: m.provider.Name()}
-	if ca, ok := m.provider.(provider.CodeAuthenticator); ok {
+	if ca, ok := provider.As[provider.CodeAuthenticator](m.provider); ok {
 		m.authCode.hint = ca.Prompt()
 	}
 	return nil
@@ -264,7 +271,7 @@ func (m *Model) handleAuthCodeKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.authCode.active = false
 	case tea.KeyEnter:
 		code := strings.TrimSpace(m.authCode.input)
-		ca, ok := m.provider.(provider.CodeAuthenticator)
+		ca, ok := provider.As[provider.CodeAuthenticator](m.provider)
 		if !ok {
 			m.authCode.active = false
 			return nil
@@ -377,12 +384,12 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.maybeLoadCatalogBatch()
 	case "enter":
 		if m.provPane.signIn {
-			if _, ok := m.provider.(provider.CodeAuthenticator); ok {
+			if _, ok := provider.As[provider.CodeAuthenticator](m.provider); ok {
 				// A typed code needs the input first; the handshake waits
 				// for it on the live connection.
 				return m.openAuthCodeInput()
 			}
-			if auth, ok := m.provider.(playlist.Authenticator); ok {
+			if auth, ok := provider.As[playlist.Authenticator](m.provider); ok {
 				m.provPane.signIn = false
 				m.provPane.loading = true
 				m.err = nil
@@ -447,7 +454,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+f":
 		m.openProviderSearch()
 	case "ctrl+p":
-		if _, ok := m.provider.(provider.ChatFilter); ok {
+		if _, ok := provider.As[provider.ChatFilter](m.provider); ok {
 			return m.startChatPicker()
 		}
 	}
@@ -866,8 +873,8 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.changeSpeed(-0.25)
 
 	default:
-		if m.luaMgr != nil {
-			m.luaMgr.EmitKey(msg.String())
+		if m.pluginMgr != nil {
+			m.pluginMgr.EmitKey(msg.String())
 		}
 	}
 
@@ -968,8 +975,8 @@ func (m *Model) handleFullVisualizerKey(msg tea.KeyPressMsg) tea.Cmd {
 		// the session, not about which screen happens to be open. Without
 		// this, every plugin key is dead in the full-screen visualizer —
 		// which is exactly where a plugin visualizer is being watched.
-		if m.luaMgr != nil {
-			m.luaMgr.EmitKey(msg.String())
+		if m.pluginMgr != nil {
+			m.pluginMgr.EmitKey(msg.String())
 		}
 	}
 	return nil
@@ -1055,6 +1062,15 @@ func (m *Model) toggleExpandedView() {
 // while the provider pane has the focus.
 func (m *Model) handlePaste(content string) tea.Cmd {
 	content = terminalText(content)
+	if s := m.pluginScreen; s != nil {
+		if f := s.input(); f != nil && len(f.Value)+len(content) <= 8192 {
+			m.insertText("plugin:"+f.Key, &f.Value, content)
+		}
+		return nil
+	}
+	if m.pluginSelect != nil {
+		return nil
+	}
 	if content == "" || (m.width > 0 && m.layout.tooSmall()) {
 		return nil
 	}

@@ -61,21 +61,31 @@ type navBuffer struct {
 // Returns (buffer, contentLength, error). contentLength is -1 when the server
 // does not send a Content-Length header (e.g. chunked transfer encoding).
 func newNavBuffer(rawURL string) (*navBuffer, int64, error) {
+	return openNavBuffer(func(ctx context.Context) (io.ReadCloser, int64, error) {
+		resp, err := navBufferGet(ctx, rawURL)
+		if err != nil {
+			return nil, 0, err
+		}
+		return resp.Body, resp.ContentLength, nil
+	})
+}
+
+func openNavBuffer(open func(context.Context) (io.ReadCloser, int64, error)) (*navBuffer, int64, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	resp, err := navBufferGet(ctx, rawURL)
+	body, size, err := open(ctx)
 	if err != nil {
 		cancel()
 		return nil, 0, err
 	}
 
-	b, err := newNavBufferFor(resp, cancel)
+	b, err := newNavBufferFor(body, size, cancel)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	go b.download(resp.Body)
+	go b.download(body)
 
-	return b, resp.ContentLength, nil
+	return b, size, nil
 }
 
 // newNavBufferSegments is like newNavBuffer for an ordered list of segment
@@ -93,11 +103,10 @@ func newNavBufferSegments(urls []string) (*navBuffer, int64, error) {
 		return nil, 0, err
 	}
 
-	b, err := newNavBufferFor(resp, cancel)
+	b, err := newNavBufferFor(resp.Body, -1, cancel)
 	if err != nil {
 		return nil, 0, err
 	}
-	b.total = -1
 
 	go b.downloadSegments(ctx, resp.Body, urls[1:])
 
@@ -125,16 +134,16 @@ func navBufferGet(ctx context.Context, rawURL string) (*http.Response, error) {
 
 // newNavBufferFor builds the file-backed buffer for an opened response.
 // On error the response body is closed and cancel invoked.
-func newNavBufferFor(resp *http.Response, cancel context.CancelFunc) (*navBuffer, error) {
+func newNavBufferFor(body io.ReadCloser, size int64, cancel context.CancelFunc) (*navBuffer, error) {
 	file, err := os.CreateTemp("", "cliamp-nav-*")
 	if err != nil {
-		resp.Body.Close()
+		body.Close()
 		cancel()
 		return nil, fmt.Errorf("nav buffer tempfile: %w", err)
 	}
 
 	return &navBuffer{
-		total:        resp.ContentLength, // -1 if unknown
+		total:        size, // -1 if unknown
 		cancel:       cancel,
 		wait:         make(chan struct{}),
 		downloadDone: make(chan struct{}),

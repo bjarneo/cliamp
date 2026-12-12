@@ -96,18 +96,18 @@ func TestProviderEmptyStateHints(t *testing.T) {
 	tests := []struct {
 		provider, want string
 	}{
-		{"Qobuz", "cliamp qobuz reset"},
-		{"Tidal", "cliamp tidal reset"},
-		{"Mixcloud", "[mixcloud] username"},
+		{"Qobuz", "cliamp setup qobuz"},
+		{"Tidal", "cliamp setup tidal"},
+		{"Mixcloud", "[plugins.mixcloud] username"},
 		{"lyrion", "Press N to browse."},
-		{"Yandex Music", "[yandex] token"},
+		{"Yandex Music", "cliamp setup yandex"},
 		{"Radio", "reload the station directory"},
 		{"Podcasts", "reload the top shows"},
 		{"cliamp radio", "pick another provider"},
 		{"YouTube", "yt-dlp"},
 		{"YouTube (All)", "yt-dlp"},
-		{"YouTube Music", "cliamp setup"},
-		{"NetEase", "cliamp setup"},
+		{"YouTube Music", "cliamp setup ytmusic"},
+		{"NetEase", "cliamp setup netease"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.provider, func(t *testing.T) {
@@ -119,7 +119,7 @@ func TestProviderEmptyStateHints(t *testing.T) {
 	}
 }
 
-// cliamp has no ytmusic-login command. The YouTube hints name cliamp setup.
+// The YouTube hints distinguish installation from plugin setup.
 // The hint for a YouTube that did not register also names yt-dlp, which the
 // YouTube providers need. See issue #428.
 func TestYouTubeHintsNameTheSetupPath(t *testing.T) {
@@ -128,11 +128,11 @@ func TestYouTubeHintsNameTheSetupPath(t *testing.T) {
 		hint string
 		want []string
 	}{
-		{"shortcut yt", unconfiguredProviderHint("yt"), []string{"cliamp setup", "yt-dlp"}},
-		{"shortcut youtube", unconfiguredProviderHint("youtube"), []string{"cliamp setup", "yt-dlp"}},
-		{"shortcut ytmusic", unconfiguredProviderHint("ytmusic"), []string{"cliamp setup", "yt-dlp"}},
-		{"empty YouTube Music", providerEmptyStateHint["youtube music"], []string{"cliamp setup"}},
-		{"empty ytmusic", providerEmptyStateHint["ytmusic"], []string{"cliamp setup"}},
+		{"shortcut yt", unconfiguredProviderHint("yt"), []string{"provider-ytmusic", "yt-dlp"}},
+		{"shortcut youtube", unconfiguredProviderHint("youtube"), []string{"provider-ytmusic", "yt-dlp"}},
+		{"shortcut ytmusic", unconfiguredProviderHint("ytmusic"), []string{"provider-ytmusic", "yt-dlp"}},
+		{"empty YouTube Music", providerEmptyStateHint["youtube music"], []string{"cliamp setup ytmusic"}},
+		{"empty ytmusic", providerEmptyStateHint["ytmusic"], []string{"cliamp setup ytmusic"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

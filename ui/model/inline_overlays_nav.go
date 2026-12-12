@@ -147,7 +147,7 @@ func (m Model) renderNavBody() string {
 		if len(m.navBrowser.genres) == 0 {
 			return bodyMessage("No "+genres+" found.", budget)
 		}
-		_, canFavorite := m.navGenreBrowser().(provider.GenreFavoriteToggler)
+		_, canFavorite := provider.As[provider.GenreFavoriteToggler](m.navGenreBrowser())
 		items := m.navScrollItems(len(m.navBrowser.genres), func(i int) string {
 			genre := m.navBrowser.genres[i]
 			mark := ""

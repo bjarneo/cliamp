@@ -269,14 +269,6 @@ func TestTracks(t *testing.T) {
 	}
 }
 
-func TestBandcampTracksDoNotUseNavidromeCoverEndpoint(t *testing.T) {
-	c := NewBandcampClient(Config{BaseURL: "https://bandcamp.example", User: "u", Password: "p"})
-	track := c.songToTrack(subsonicSong{ID: "song-1", CoverArt: "cover-1"})
-	if track.AlbumArtURL != "" {
-		t.Errorf("Bandcamp AlbumArtURL = %q, want empty until its cover endpoint is confirmed", track.AlbumArtURL)
-	}
-}
-
 func TestTracks_Cached(t *testing.T) {
 	callCount := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -777,9 +769,6 @@ func TestAlbumSortTypesRandom(t *testing.T) {
 	cfg := Config{BaseURL: "http://localhost", User: "u", Password: "p"}
 	if !has(NewNavidromeClient(cfg)) {
 		t.Error("navidrome sort list is missing Random")
-	}
-	if has(NewBandcampClient(cfg)) {
-		t.Error("bandcamp sort list must not offer Random")
 	}
 }
 

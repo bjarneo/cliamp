@@ -3,15 +3,15 @@ package model
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/bjarneo/cliamp/internal/plugintrust"
-	"github.com/bjarneo/cliamp/luaplugin"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -24,35 +24,20 @@ type nowPlayingProv struct {
 
 // newEventTestPlugin loads a plugin that reports the track carried by event
 // through cliamp.message as "path\nartist\ntitle".
-func newEventTestPlugin(t *testing.T, event string) (*luaplugin.Manager, <-chan string, func()) {
+func newEventTestPlugin(t *testing.T, event string) (*plugin.Manager, <-chan string, func()) {
 	t.Helper()
-	return newReportTestPlugin(t, event, `ev.path .. "\n" .. ev.artist .. "\n" .. ev.title`)
+	return newReportTestPlugin(t, event, "track")
 }
 
-// newReportTestPlugin loads a plugin whose hook for event sends report, a Lua
-// expression over the event data ev, through cliamp.message.
-func newReportTestPlugin(t *testing.T, event, report string) (*luaplugin.Manager, <-chan string, func()) {
+// newReportTestPlugin loads a plugin whose hook for event sends report, a test
+// result from the event data, through cliamp.message.
+func newReportTestPlugin(t *testing.T, event, report string) (*plugin.Manager, <-chan string, func()) {
 	t.Helper()
 	configDir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", configDir)
 	pluginDir := filepath.Join(configDir, "plugins")
-	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	pluginPath := filepath.Join(pluginDir, "event-spy.lua")
-	script := fmt.Sprintf(`
-local p = plugin.register({name = "event-spy", type = "hook"})
-p:on(%q, function(ev)
-    cliamp.message(%s)
-end)
-`, event, report)
-	if err := os.WriteFile(pluginPath, []byte(script), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plugintrust.Approve(pluginDir, "event-spy", pluginPath); err != nil {
-		t.Fatal(err)
-	}
-	mgr, err := luaplugin.New(nil, nil, nil)
+	wasmtest.Install(t, pluginDir, wasm.Manifest{ID: "event-spy", Events: []string{event}})
+	mgr, err := plugin.New(map[string]map[string]string{"event-spy": {"report": report}}, nil, nil)
 	closePlugins := sync.OnceFunc(mgr.Close)
 	t.Cleanup(closePlugins)
 	if err != nil {
@@ -63,7 +48,7 @@ end)
 	}
 	messages := make(chan string, 4)
 	ctx := t.Context()
-	mgr.SetUIProvider(luaplugin.UIProvider{
+	mgr.SetUIProvider(plugin.UIProvider{
 		ShowMessage: func(text string, _ time.Duration) {
 			select {
 			case messages <- text:
@@ -88,7 +73,7 @@ func TestPlayTrackEmitsPluginTrackChange(t *testing.T) {
 			}
 			for _, reporter := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/reporter=%t", path, outcome, reporter), func(t *testing.T) {
-					mgr, messages, closePlugins := newEventTestPlugin(t, luaplugin.EventTrackChange)
+					mgr, messages, closePlugins := newEventTestPlugin(t, plugin.EventTrackChange)
 					track := playlist.Track{Path: path, Title: "Title", Artist: "Artist", Stream: playlist.IsURL(path)}
 					pl := playlist.New()
 					pl.Add(track)
@@ -96,7 +81,7 @@ func TestPlayTrackEmitsPluginTrackChange(t *testing.T) {
 					if outcome == "failed" {
 						engine.playErr = errors.New("playback startup failed")
 					}
-					m := Model{player: engine, playlist: pl, luaMgr: mgr}
+					m := Model{player: engine, playlist: pl, pluginMgr: mgr}
 					if reporter {
 						prov := &nowPlayingProv{reports: make(chan playlist.Track, 1)}
 						m.providers = []provider.Entry{{Key: "p", Name: "P", Provider: prov}}
@@ -117,7 +102,7 @@ func TestPlayTrackEmitsPluginTrackChange(t *testing.T) {
 					if outcome == "failed" && !errors.Is(m.err, engine.playErr) {
 						t.Fatalf("playback error = %v, want %v", m.err, engine.playErr)
 					}
-					// Close waits for every asynchronous Lua callback before assertions.
+					// Close waits for every asynchronous Plugin callback before assertions.
 					closePlugins()
 					if outcome == "started" {
 						select {

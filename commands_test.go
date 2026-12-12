@@ -19,7 +19,10 @@ import (
 	cli "github.com/urfave/cli/v3"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/ipc"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/resolve"
 	"github.com/bjarneo/cliamp/theme"
 )
@@ -99,11 +102,9 @@ func TestInverseBoolFlagDefaults(t *testing.T) {
 	}
 }
 
-// Every key and alias in providerKeys parses through --provider in any case,
-// and the flag help names each one. An unknown value fails with a message
-// that names every key. A key missing from the table would make
-// --provider and the provider config key fail for a provider that works.
+// The flag accepts each native key in any case. Help and errors list the keys.
 func TestProviderFlag(t *testing.T) {
+	isolateProviderEnv(t)
 	parse := func(t *testing.T, value string) (config.Overrides, error) {
 		t.Helper()
 		app := buildApp()
@@ -123,9 +124,6 @@ func TestProviderFlag(t *testing.T) {
 	var cases []flagCase
 	for _, pk := range providerKeys {
 		cases = append(cases, flagCase{pk.key, pk.key}, flagCase{strings.ToUpper(pk.key), pk.key})
-		if pk.alias != "" {
-			cases = append(cases, flagCase{pk.alias, pk.key})
-		}
 	}
 	for _, tc := range cases {
 		t.Run(tc.value, func(t *testing.T) {
@@ -158,14 +156,91 @@ func TestProviderFlag(t *testing.T) {
 				usage = sf.Usage
 			}
 		}
+		values := strings.Split(strings.TrimPrefix(usage, "default provider: "), ", ")
 		for _, pk := range providerKeys {
-			for _, value := range []string{pk.key, pk.alias} {
-				if value != "" && !slices.Contains(strings.Split(strings.TrimPrefix(usage, "default provider: "), ", "), value) {
-					t.Errorf("--provider help %q does not name %s", usage, value)
-				}
+			if !slices.Contains(values, pk.key) {
+				t.Errorf("--provider help %q does not name %s", usage, pk.key)
 			}
 		}
 	})
+}
+
+func TestWasmProviderFlags(t *testing.T) {
+	isolateProviderEnv(t)
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	for _, id := range []string{"abs", "audiobookshelf", "yt", "youtube", "ytmusic"} {
+		if _, err := parseProviderKey(id); err == nil {
+			t.Errorf("--provider %s accepted without a plugin", id)
+		}
+	}
+	providers := []struct{ id, name string }{
+		{"audiobookshelf", "Audiobookshelf"},
+		{"yt", "YouTube (All)"},
+		{"youtube", "YouTube"},
+		{"ytmusic", "YouTube Music"},
+	}
+	for _, p := range providers {
+		wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{
+			ID: p.id, Name: p.name, Permissions: []string{"provider"}, Provider: &wasm.Provider{},
+		})
+		if got, err := parseProviderKey(strings.ToUpper(p.id)); err != nil || got != p.id {
+			t.Errorf("--provider %s = %q, %v", p.id, got, err)
+		}
+	}
+	if got, err := parseProviderKey("ABS"); err != nil || got != "audiobookshelf" {
+		t.Errorf("--provider ABS = %q, %v", got, err)
+	}
+	mgr, err := plugin.New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	var set providerSet
+	set.addPlugins(mgr)
+	var keys []string
+	for _, entry := range set.entries {
+		keys = append(keys, entry.Key)
+	}
+	slices.Sort(keys)
+	if !slices.Equal(keys, []string{"audiobookshelf", "youtube", "yt", "ytmusic"}) {
+		t.Errorf("registered plugin IDs = %v", keys)
+	}
+}
+
+func TestIsCharDevice(t *testing.T) {
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	file, err := os.CreateTemp(t.TempDir(), "stdin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	pipe, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pipe.Close()
+	w.Close()
+
+	for _, tc := range []struct {
+		name string
+		f    *os.File
+		want bool
+	}{
+		{name: "null device", f: null, want: true},
+		{name: "regular file", f: file},
+		{name: "pipe", f: pipe},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isCharDevice(tc.f); got != tc.want {
+				t.Fatalf("isCharDevice() = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestCommandHelpAndUsageErrors(t *testing.T) {
@@ -175,6 +250,7 @@ func TestCommandHelpAndUsageErrors(t *testing.T) {
 		bad  bool
 	}{
 		{[]string{"--help"}, "cliamp --auto-play ~/Music", false},
+		{[]string{"setup", "--help"}, "cliamp plugins setup <id>", false},
 		{[]string{"playlist", "show", "--help"}, "--json", false},
 		{[]string{"--shufle"}, "--shuffle", true},
 		{[]string{"playlist", "show", "--jsn"}, "cliamp playlist show --help", true},

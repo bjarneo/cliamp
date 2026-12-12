@@ -102,7 +102,7 @@ func (o Overrides) Apply(cfg *Config) {
 		}
 	}
 	if o.ExpandPlaylist != nil {
-		cfg.YouTubeMusic.ExpandPlaylist = o.ExpandPlaylist
+		cfg.ExpandPlaylist = o.ExpandPlaylist
 	}
 	if o.NoWelcome {
 		cfg.WelcomeTrack = ""

@@ -32,20 +32,20 @@ type deviceSwitchedMsg struct {
 	err  error
 }
 
-// SetEQPresetMsg is sent by Lua plugins to change the EQ preset by name.
+// SetEQPresetMsg is sent by Wasm plugins to change the EQ preset by name.
 // If Bands is non-nil, the bands are applied and the name becomes a custom label.
 type SetEQPresetMsg struct {
 	Name  string
 	Bands *[10]float64 // nil = use built-in preset bands or keep current for a custom label
 }
 
-// SetEQBandMsg is sent by Lua plugins to adjust one band of the Custom curve.
+// SetEQBandMsg is sent by Wasm plugins to adjust one band of the Custom curve.
 type SetEQBandMsg struct {
 	Band int
 	Gain float64
 }
 
-// ShowStatusMsg is sent by Lua plugins to display a message in the status bar.
+// ShowStatusMsg is sent by Wasm plugins to display a message in the status bar.
 // Duration <= 0 falls back to the default status TTL.
 type ShowStatusMsg struct {
 	Text     string
@@ -375,7 +375,7 @@ func fetchTracksCmd(prov playlist.Provider, playlistID string, gen uint64) tea.C
 		// player receives a direct audio stream instead of a playlist file.
 		tracks, expanded := resolveWrapperURLs(tracks)
 		msg := tracksLoadedMsg{tracks: tracks, playlistID: playlistID, providerName: prov.Name(), playlistExact: !expanded, gen: gen}
-		if rt, ok := prov.(provider.ResumeTarget); ok {
+		if rt, ok := provider.As[provider.ResumeTarget](prov); ok {
 			if idx, offset := rt.ResumeTarget(playlistID, tracks); offset > 0 && idx >= 0 && idx < len(tracks) {
 				msg.resumeIdx, msg.resumeOffset = idx, offset
 			}

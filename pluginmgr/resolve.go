@@ -18,7 +18,7 @@ import (
 //	gitlab:user/repo@v1.0 -> GitLab (tag)
 //	codeberg:user/repo    -> Codeberg (main)
 //	codeberg:user/repo@v1 -> Codeberg (tag)
-//	https://example.com/plugin.lua -> raw URL
+//	https://example.com/plugin.wasm -> raw URL
 func resolveSource(source string) (urls []string, name string, err error) {
 	// Raw URL.
 	if strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://") {
@@ -33,9 +33,9 @@ func resolveSource(source string) (urls []string, name string, err error) {
 			return nil, "", fmt.Errorf("invalid URL %q: missing host", printable(source))
 		}
 		base := path.Base(u.Path)
-		name = strings.TrimSuffix(base, ".lua")
+		name = strings.TrimSuffix(base, ".wasm")
 		if name == "" || name == "." || name == ".." || name == "/" {
-			return nil, "", fmt.Errorf("cannot derive a plugin name from URL %q; it should end in <name>.lua", printable(source))
+			return nil, "", fmt.Errorf("cannot derive a plugin name from URL %q; it should end in <name>.wasm", printable(source))
 		}
 		return []string{source}, name, nil
 	}
@@ -81,8 +81,11 @@ func resolveSource(source string) (urls []string, name string, err error) {
 		}
 	}
 
-	// Convention: repos are named cliamp-plugin-<name> with entry point <name>.lua.
+	// Convention: repos are named cliamp-plugin-<name> with entry point <name>.wasm.
 	short := strings.TrimPrefix(repoName, "cliamp-plugin-")
+	if strings.EqualFold(owner, "cliamp") && forge == "github" {
+		short = strings.TrimPrefix(short, "provider-")
+	}
 	if err := validateForgeSegment("entrypoint", short); err != nil {
 		return nil, "", err
 	}
@@ -135,5 +138,5 @@ func buildForgeURL(forge, owner, repo, ref, entrypoint string) (string, error) {
 		return "", fmt.Errorf("unsupported forge %q", forge)
 	}
 
-	return base + "/" + escapedEntry + ".lua", nil
+	return base + "/" + escapedEntry + ".wasm", nil
 }

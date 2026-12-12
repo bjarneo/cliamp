@@ -1,0 +1,1 @@
+{"abi":1,"id":"now-playing","version":"1.1.0","description":"Show desktop notifications and write the current song to a status file.","permissions":["fs","notify"],"events":["track.change","playback.state","app.quit"],"fields":[{"key":"path","label":"Status file"}]}

@@ -5,36 +5,56 @@ import PluginAPI from './PluginAPI.astro';
 import Copy from './Copy.astro';
 import Icon from './Icon.astro';
 
-const example = `local p = plugin.register({
-    name = "now-playing",
-    type = "hook",
-})
-
-p:on("track.change", function(track)
-    cliamp.fs.write("/tmp/cliamp-now-playing",
-        track.artist .. " - " .. track.title)
-end)`;
+const example = `cliamp plugins new --lang go hello
+cliamp plugins build hello
+cliamp plugins check hello/hello.wasm
+cliamp plugins install hello/hello.wasm
+cliamp setup hello`;
 ---
 <section id="plugins" class="section">
   <div class="split">
     <div class="lead">
-      <h2>Extend cliamp with Lua</h2>
-      <p>Add a shortcut, draw a visualizer or send the current track to your status bar. Each plugin runs in its own Lua 5.1 sandbox.</p>
-      <p>Save this example as <code>~/.config/cliamp/plugins/now-playing.lua</code>.</p>
+      <h2>Extend cliamp with WebAssembly</h2>
+      <p>Add a music provider, draw a visualizer or send the current track to your status bar. Each plugin runs in its own Wasm instance.</p>
+      <p>Run <code>cliamp setup plugins</code> to find installed plugins. Build your own with Go or Rust and share one <code>.wasm</code> file across Linux, macOS and Windows.</p>
       <a class="link" href="https://github.com/bjarneo/cliamp/blob/main/docs/plugins.md">Plugin guide <Icon name="external" size={16} /></a>
     </div>
     <div class="code">
-      <div><span>now-playing.lua</span><Copy text={example} label="Copy Lua example" /></div>
-      <Code code={example} lang="lua" theme="tokyo-night" />
+      <div><span>Go plugin</span><Copy text={example} label="Copy plugin commands" /></div>
+      <Code code={example} lang="bash" theme="tokyo-night" />
     </div>
   </div>
+  <details>
+    <summary>Install and configure a provider</summary>
+    <dl>
+      <dt>Install</dt>
+      <dd>You install plugins at your own risk. Review the source and permissions before you approve a plugin. For Lyrion, run <code>cliamp plugins install cliamp/provider-lyrion</code>.</dd>
+      <dt>Configure</dt>
+      <dd>Run <code>cliamp setup lyrion</code> or select Lyrion under <strong>Provider Plugins</strong> in <code>cliamp setup</code>. Required fields have an asterisk. Use the arrow keys for choices. Leave a saved password blank to keep it.</dd>
+      <dt>Save and play</dt>
+      <dd>Press <kbd>Ctrl+S</kbd> to save, then <kbd>p</kbd> to open the provider or <kbd>d</kbd> to set the startup source. Use <strong>Startup &amp; Folders</strong> to choose a specific view.</dd>
+      <dt>Manage plugins</dt>
+      <dd>Find hooks and visualizers under <strong>Installed Plugins</strong>. Press <kbd>x</kbd> to disable or enable a plugin. Choose your visualizer in <strong>Appearance &amp; Theme</strong>.</dd>
+    </dl>
+  </details>
+  <details>
+    <summary>Try the Skull visualizer</summary>
+    <dl>
+      <dt>Install</dt>
+      <dd>Run <code>cliamp plugins install cliamp/cliamp-plugin-skull</code>. <a href="https://github.com/cliamp/cliamp-plugin-skull">Skull</a> adapts Music’s visualizer for the terminal. Bass opens the jaw and reveals the spectrum.</dd>
+      <dt>Play</dt>
+      <dd>Start <code>cliamp --visualizer Skull</code> and play a track. Press <kbd>V</kbd> for full screen. Press <kbd>f</kbd> to hide the controls.</dd>
+      <dt>Customize</dt>
+      <dd>Run <code>cliamp setup skull</code> to select a color or turn off the code rain.</dd>
+    </dl>
+  </details>
   <details>
     <summary>Plugin API</summary>
     <PluginAPI />
   </details>
   <details>
     <summary>Community plugins</summary>
-    <p>To install a plugin, run <code>cliamp plugins install user/cliamp-plugin-name</code>.</p>
+    <p>Check the project for a Wasm release. Older Lua plugins need a port before cliamp can load them.</p>
     <ul>
       {community.map(plugin => (
         <li>

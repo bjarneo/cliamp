@@ -1,0 +1,1 @@
+{"abi":1,"id":"status-messages","version":"1.0.0","events":["app.start","track.change","playback.state","track.scrobble"]}

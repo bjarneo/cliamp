@@ -48,17 +48,17 @@ func TestSaveSection(t *testing.T) {
 		},
 		{
 			name:    "youtube alias is edited in place",
-			initial: "[youtube]\ncookies_from = \"chrome\"\n",
+			initial: "[youtube]\nexpand_playlist = true\n",
 			section: "ytmusic",
-			kv:      []KeyValue{{"enabled", "true"}, {"cookies_from", `"firefox"`}},
-			want:    "[youtube]\ncookies_from = \"firefox\"\nenabled = true\n",
+			kv:      []KeyValue{{"expand_playlist", "false"}},
+			want:    "[youtube]\nexpand_playlist = false\n",
 		},
 		{
 			name:    "yt alias in upper case",
-			initial: "[YT]\nenabled = false\n",
+			initial: "[YT]\nexpand_playlist = false\n",
 			section: "ytmusic",
-			kv:      []KeyValue{{"enabled", "true"}},
-			want:    "[YT]\nenabled = true\n",
+			kv:      []KeyValue{{"expand_playlist", "true"}},
+			want:    "[YT]\nexpand_playlist = true\n",
 		},
 		{
 			name:    "header letter case and trailing comment",
@@ -100,11 +100,11 @@ func TestSaveSection(t *testing.T) {
 		},
 		{
 			name:    "every block of the section is updated",
-			initial: "[ytmusic]\ncookies_from = \"a\"\n\n[youtube]\ncookies_from = \"b\"\nclient_id = \"c\"\n",
-			section: "ytmusic",
-			kv:      []KeyValue{{"cookies_from", `"z"`}},
-			owned:   []string{"cookies_from", "client_id"},
-			want:    "[ytmusic]\ncookies_from = \"z\"\n\n[youtube]\ncookies_from = \"z\"\n",
+			initial: "[plex]\nurl = \"a\"\n\n[Plex]\nurl = \"b\"\nserver_id = \"c\"\n",
+			section: "plex",
+			kv:      []KeyValue{{"url", `"z"`}},
+			owned:   []string{"url", "server_id"},
+			want:    "[plex]\nurl = \"z\"\n\n[Plex]\nurl = \"z\"\n",
 		},
 		{
 			name:    "key alignment is kept",
@@ -200,7 +200,7 @@ func TestSaveSectionSecuresConfigFile(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", configDir)
 	save := func() {
 		t.Helper()
-		if err := SaveSection("mixcloud", []KeyValue{{"access_token", `"secret"`}}, nil); err != nil {
+		if err := SaveSection("plex", []KeyValue{{"token", `"secret"`}}, nil); err != nil {
 			t.Fatalf("SaveSection: %v", err)
 		}
 	}

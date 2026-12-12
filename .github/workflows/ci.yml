@@ -55,6 +55,11 @@ jobs:
           sudo install -m 755 "shellcheck-${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck
           shellcheck --version
       - run: make tools
+      - name: Check the Rust guest SDK and visualizer
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --release --target wasm32-unknown-unknown --manifest-path plugins/spectrum/Cargo.toml
+          CLIAMP_TEST_RUST=1 go test ./pluginmgr -run '^TestFreshSDKProject$/^rust$'
       - name: make ci
         # shell: bash sets pipefail, so a failure of make ci fails the step.
         shell: bash

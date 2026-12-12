@@ -10,9 +10,9 @@ import (
 	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
@@ -32,7 +32,7 @@ func applyThemeAll(t theme.Theme) {
 // localProv is an optional direct reference to the local provider for write ops.
 // favs and hist are the favorites and history stores that the local provider
 // also reads. Each can be nil.
-func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, defaultProvider string, localProv playlist.Provider, favs *favorites.Store, hist *history.Store, themes []theme.Theme, luaMgr *luaplugin.Manager, cs ConfigSaver) Model {
+func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, defaultProvider string, localProv playlist.Provider, favs *favorites.Store, hist *history.Store, themes []theme.Theme, pluginMgr *plugin.Manager, cs ConfigSaver) Model {
 	rc := &renderCaches{}
 	m := Model{
 		helpCache:        &rc.help,
@@ -56,7 +56,7 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		localProvider:    localProv,
 		providers:        providers,
 		navBrowser:       navBrowserState{},
-		luaMgr:           luaMgr,
+		pluginMgr:        pluginMgr,
 		historyStore:     hist,
 		favStore:         favs,
 		showAlbumHeaders: false,
@@ -70,9 +70,9 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		_, tracks := pl.OrderWindowShallow(0, pl.Len())
 		m.setHeaderStateFromTracks(tracks)
 	}
-	if luaMgr != nil {
+	if pluginMgr != nil {
 		m.pluginEmit = &pluginEmitState{}
-		if luaMgr.PluginCount() > 0 {
+		if pluginMgr.PluginCount() > 0 {
 			m.pluginState = new(atomic.Pointer[PluginState])
 			m.publishPluginState()
 		}
@@ -145,11 +145,11 @@ func (m *Model) findProviderWith(check func(playlist.Provider) bool) playlist.Pr
 // with the name to show for it. Like findProviderWith, it prefers the active
 // provider. With no match, it returns the zero T.
 func findCapable[T any](m *Model, ok func(T) bool) (T, string) {
-	if c, is := m.provider.(T); is && ok(c) {
+	if c, is := provider.As[T](m.provider); is && ok(c) {
 		return c, m.provider.Name()
 	}
 	for _, pe := range m.providers {
-		if c, is := pe.Provider.(T); is && ok(c) {
+		if c, is := provider.As[T](pe.Provider); is && ok(c) {
 			return c, pe.Name
 		}
 	}
@@ -292,9 +292,9 @@ func (m *Model) VisualizerName() string {
 	return m.vis.ModeName()
 }
 
-// RegisterLuaVisualizers adds Lua visualizer plugins to the visualizer cycle.
-func (m *Model) RegisterLuaVisualizers(names []string, host ui.LuaVisHost) {
-	m.vis.RegisterLuaVisualizers(names, host)
+// RegisterPluginVisualizers adds Plugin visualizer plugins to the visualizer cycle.
+func (m *Model) RegisterPluginVisualizers(names []string, host ui.PluginVisHost) {
+	m.vis.RegisterPluginVisualizers(names, host)
 }
 
 // SetResume registers a path+position to seek to when that track first plays.
@@ -358,7 +358,7 @@ func (m Model) ThemeName() string {
 // main.go configures the Model after New, so app.start publishes the plugin
 // state again before its hooks run.
 func (m Model) Init() tea.Cmd {
-	m.emitPlugin(luaplugin.EventAppStart, nil)
+	m.emitPlugin(plugin.EventAppStart, nil)
 	cmds := []tea.Cmd{tickCmd()}
 	if !m.headless {
 		cmds = append(cmds, func() tea.Msg { return tea.RequestWindowSize() })

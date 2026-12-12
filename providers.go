@@ -1,49 +1,31 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/config"
-	"github.com/bjarneo/cliamp/external/audiobookshelf"
-	"github.com/bjarneo/cliamp/external/bandcamp"
 	"github.com/bjarneo/cliamp/external/emby"
-	"github.com/bjarneo/cliamp/external/ibroadcast"
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/local"
-	"github.com/bjarneo/cliamp/external/lyrion"
-	"github.com/bjarneo/cliamp/external/mixcloud"
 	"github.com/bjarneo/cliamp/external/navidrome"
-	"github.com/bjarneo/cliamp/external/netease"
 	"github.com/bjarneo/cliamp/external/plex"
 	"github.com/bjarneo/cliamp/external/podcast"
-	"github.com/bjarneo/cliamp/external/qobuz"
 	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/external/radiometa"
-	"github.com/bjarneo/cliamp/external/soundcloud"
 	"github.com/bjarneo/cliamp/external/spotify"
-	"github.com/bjarneo/cliamp/external/telegram"
-	"github.com/bjarneo/cliamp/external/tidal"
-	"github.com/bjarneo/cliamp/external/yandex"
-	"github.com/bjarneo/cliamp/external/ytmusic"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/internal/resume"
-	"github.com/bjarneo/cliamp/internal/ytdlbin"
-	"github.com/bjarneo/cliamp/internal/ytdlp"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
-	"github.com/bjarneo/cliamp/resolve"
 	"github.com/bjarneo/cliamp/ui/model"
 )
 
@@ -64,15 +46,14 @@ type providerSet struct {
 // providerKey is one provider that --provider and the provider config key
 // accept.
 type providerKey struct {
-	key   string // the value of --provider and of the provider config key
-	alias string // a short form of key that --provider also accepts
-	name  string // the display name in the provider list
+	key  string // the value of --provider and of the provider config key
+	name string // the display name in the provider list
 	// optional marks a provider that registers only when it is configured.
 	// The log names each optional provider that is not configured.
 	optional bool
 }
 
-// providerKeys lists the providers that --provider accepts, in help order.
+// providerKeys lists the native providers that --provider accepts, in help order.
 // The flag help, the flag check, the provider names and the log of skipped
 // providers all come from this table. The local provider is not a
 // --provider value.
@@ -81,24 +62,10 @@ var providerKeys = []providerKey{
 	{key: "radio", name: "Radio"},
 	{key: "podcast", name: "Podcasts"},
 	{key: "navidrome", name: "Navidrome", optional: true},
-	{key: "telegram", name: "Telegram", optional: true},
-	{key: "lyrion", name: "Lyrion", optional: true},
 	{key: "plex", name: "Plex", optional: true},
 	{key: "jellyfin", name: "Jellyfin", optional: true},
 	{key: "emby", name: "Emby", optional: true},
 	{key: "spotify", name: "Spotify", optional: true},
-	{key: "qobuz", name: "Qobuz", optional: true},
-	{key: "tidal", name: "Tidal", optional: true},
-	{key: "ibroadcast", name: "iBroadcast", optional: true},
-	{key: "bandcamp", name: "Bandcamp", optional: true},
-	{key: "soundcloud", name: "SoundCloud", optional: true},
-	{key: "mixcloud", name: "Mixcloud", optional: true},
-	{key: "netease", name: "NetEase", optional: true},
-	{key: "yandex", name: "Yandex Music", optional: true},
-	{key: "audiobookshelf", alias: "abs", name: "Audiobookshelf", optional: true},
-	{key: "yt", name: "YouTube (All)"},
-	{key: "youtube", name: "YouTube"},
-	{key: "ytmusic", name: "YouTube Music"},
 }
 
 // providerName returns the display name of the provider key.
@@ -111,37 +78,54 @@ func providerName(key string) string {
 	return key
 }
 
-// providerFlagUsage returns the help text of --provider.
-func providerFlagUsage() string {
+// providerFlagValues lists the choices for --provider in help and errors.
+func providerFlagValues() string {
 	var values []string
 	for _, pk := range providerKeys {
 		values = append(values, pk.key)
-		if pk.alias != "" {
-			values = append(values, pk.alias)
-		}
 	}
-	return "default provider: " + strings.Join(values, ", ")
+	return strings.Join(values, ", ") + ", or an installed Wasm provider ID"
 }
 
 // parseProviderKey returns the provider key that the --provider value v
 // names. It accepts a key or an alias in any case.
 func parseProviderKey(v string) (string, error) {
 	v = strings.ToLower(v)
-	keys := make([]string, len(providerKeys))
-	for i, pk := range providerKeys {
-		if v == pk.key || (pk.alias != "" && v == pk.alias) {
+	for _, pk := range providerKeys {
+		if v == pk.key {
 			return pk.key, nil
 		}
-		keys[i] = pk.key
 	}
-	last := len(keys) - 1
-	return "", fmt.Errorf("--provider must be %s, or %s (got %q)", strings.Join(keys[:last], ", "), keys[last], v)
+	id := v
+	if id == "abs" {
+		id = "audiobookshelf"
+	}
+	if plugin.InstalledProvider(id) {
+		return id, nil
+	}
+	return "", fmt.Errorf("--provider must be %s (got %q)", providerFlagValues(), v)
 }
 
-// buildProviders creates the providers that cfg enables. The public
-// providers are always available. The account providers register when they
-// are configured. interactive allows the yt-dlp install prompt.
-func buildProviders(cfg config.Config, interactive bool) *providerSet {
+func (s *providerSet) addPlugins(m *plugin.Manager) {
+	reserved := map[string]bool{"local": true, "abs": true}
+	for _, pk := range providerKeys {
+		reserved[pk.key] = true
+		reserved[strings.ToLower(pk.name)] = true
+	}
+	for _, e := range m.Providers() {
+		name := strings.ToLower(e.Name)
+		if reserved[e.Key] || reserved[name] {
+			logProviderSkipped(e.Name, e.Key, "duplicate provider ID or name")
+			continue
+		}
+		reserved[e.Key], reserved[name] = true, true
+		s.entries = append(s.entries, e)
+		logProviderRegistered(e.Name, e.Key)
+	}
+}
+
+// buildProviders creates the public providers and the configured native accounts.
+func buildProviders(cfg config.Config) *providerSet {
 	s := &providerSet{radioFavorites: radio.LoadFavorites()}
 	radioProv := radio.New(radio.Options{
 		Favorites:   s.radioFavorites,
@@ -183,20 +167,6 @@ func buildProviders(cfg config.Config, interactive bool) *providerSet {
 		nav.SaveSort = config.SaveNavidromeSort
 		add("navidrome", nav)
 	}
-	if bc := bandcamp.NewFromConfig(cfg.Bandcamp); bc != nil {
-		bc.SaveSort = config.SaveBandcampSort
-		add("bandcamp", bc)
-	}
-	if p := telegram.NewFromConfig(cfg.Telegram); p != nil {
-		add("telegram", p)
-	}
-	lyr := lyrion.NewFromConfig(cfg.Lyrion)
-	if lyr == nil {
-		lyr = lyrion.NewFromEnv(cfg.Lyrion)
-	}
-	if lyr != nil {
-		add("lyrion", lyr)
-	}
 	if p := plex.NewFromConfig(cfg.Plex); p != nil {
 		add("plex", p)
 	}
@@ -205,9 +175,6 @@ func buildProviders(cfg config.Config, interactive bool) *providerSet {
 	}
 	if p := emby.NewFromConfig(cfg.Emby); p != nil {
 		add("emby", p)
-	}
-	if p := audiobookshelf.NewFromConfig(cfg.Audiobookshelf); p != nil {
-		add("audiobookshelf", p)
 	}
 	if cfg.Spotify.IsSet() {
 		clientID := cfg.Spotify.ResolveClientID(spotify.DefaultClientID)
@@ -225,125 +192,12 @@ func buildProviders(cfg config.Config, interactive bool) *providerSet {
 			},
 		}))
 	}
-	if cfg.Qobuz.IsSet() {
-		add("qobuz", qobuz.New(cfg.Qobuz.Quality))
-	}
-	if cfg.Tidal.IsSet() {
-		add("tidal", tidal.New(cfg.Tidal.Quality, cfg.Tidal.ClientID, cfg.Tidal.ClientSecret))
-	}
-	if p := ibroadcast.NewFromConfig(cfg.IBroadcast); p != nil {
-		add("ibroadcast", p)
-	}
-	if p := soundcloud.NewFromConfig(soundcloud.Config{
-		Enabled:     cfg.SoundCloud.Enabled,
-		User:        cfg.SoundCloud.User,
-		CookiesFrom: cfg.SoundCloud.CookiesFrom,
-	}); p != nil {
-		add("soundcloud", p)
-	}
-	if p := mixcloud.NewFromConfig(mixcloud.Config{
-		Enabled:     cfg.Mixcloud.Enabled,
-		Username:    cfg.Mixcloud.Username,
-		AccessToken: cfg.Mixcloud.AccessToken,
-		CookiesFrom: cfg.Mixcloud.CookiesFrom,
-		Styles:      cfg.Mixcloud.Styles,
-		StylesSet:   cfg.Mixcloud.StylesSet,
-		MaxItems:    cfg.Mixcloud.MaxItems,
-		SaveStyles:  config.SaveMixcloudStyles,
-	}); p != nil {
-		add("mixcloud", p)
-	}
-	if p := netease.NewFromConfig(netease.Config{
-		Enabled:     cfg.NetEase.Enabled,
-		CookiesFrom: cfg.NetEase.CookiesFrom,
-		CookiesFile: cfg.NetEase.CookiesFile,
-		UserID:      cfg.NetEase.UserID,
-	}); p != nil {
-		add("netease", p)
-	}
-	if p := yandex.NewFromConfig(yandex.Config{
-		Enabled: cfg.Yandex.Enabled,
-		Token:   cfg.Yandex.Token,
-	}); p != nil {
-		add("yandex", p)
-	}
-	s.entries = append(s.entries, youTubeEntries(cfg, interactive)...)
 
 	logProviderWiring(s.entries)
 	return s
 }
 
-// youTubeEntries returns the YouTube (All), YouTube and YouTube Music
-// entries, which share one sign-in. It returns none when YouTube is not
-// wanted, has no credentials or has no yt-dlp.
-func youTubeEntries(cfg config.Config, interactive bool) []provider.Entry {
-	wanted := cfg.YouTubeMusic.IsSet()
-	if !wanted {
-		switch cfg.Provider {
-		case "yt", "youtube", "ytmusic":
-			wanted = true
-		}
-	}
-	if !wanted {
-		logYouTubeSkipped("not configured")
-		return nil
-	}
-	clientID := strings.TrimSpace(cfg.YouTubeMusic.ClientID)
-	clientSecret := strings.TrimSpace(cfg.YouTubeMusic.ClientSecret)
-	hasOAuth := clientID != "" && clientSecret != ""
-	hasCookies := strings.TrimSpace(cfg.YouTubeMusic.CookiesFrom) != ""
-	if hasCookies {
-		for _, host := range []string{"youtube.com", "youtu.be", "music.youtube.com"} {
-			resolve.SetYTDLCookiesForHost(host, cfg.YouTubeMusic.CookiesFrom)
-		}
-	}
-	if !hasOAuth && !hasCookies {
-		fmt.Fprintf(os.Stderr, "YouTube: no credentials available (configure client_id/client_secret or cookies_from in config.toml)\n")
-		logYouTubeSkipped("no credentials available")
-		return nil
-	}
-
-	if !player.YTDLPAvailable() {
-		if notice := pinnedYtdlpMissingNotice(ytdlbin.Name()); notice != "" {
-			// Installing yt-dlp on PATH would not be used: the pinned
-			// binary keeps precedence. Ask for it to be fixed instead.
-			fmt.Fprintf(os.Stderr, "\n%s\n\n", notice)
-		} else {
-			fmt.Fprintf(os.Stderr, "\nYouTube requires yt-dlp for audio playback.\n")
-			fmt.Fprintf(os.Stderr, "Install command: %s\n\n", ytdlp.InstallHint())
-			if offerYTDLPInstall(interactive, os.Stdin, os.Stderr) {
-				fmt.Fprintf(os.Stderr, "Installing yt-dlp...\n")
-				if err := installYTDLP(); err != nil {
-					fmt.Fprintf(os.Stderr, "Installation failed: %v\n", err)
-					fmt.Fprintf(os.Stderr, "YouTube providers disabled. Install manually and restart.\n\n")
-				} else {
-					fmt.Fprintf(os.Stderr, "yt-dlp installed successfully!\n\n")
-				}
-			}
-		}
-	}
-	if !player.YTDLPAvailable() {
-		logYouTubeSkipped("yt-dlp not available")
-		return nil
-	}
-
-	var all, video, music playlist.Provider
-	if hasOAuth {
-		p := ytmusic.New(nil, clientID, clientSecret, hasCookies)
-		all, video, music = p.All, p.Video, p.Music
-	} else {
-		p := ytmusic.NewCookieProviders(cfg.YouTubeMusic.CookiesFrom)
-		all, video, music = p.All, p.Video, p.Music
-	}
-	return []provider.Entry{
-		{Key: "yt", Name: providerName("yt"), Provider: all},
-		{Key: "youtube", Name: providerName("youtube"), Provider: video},
-		{Key: "ytmusic", Name: providerName("ytmusic"), Provider: music},
-	}
-}
-
-// Close releases the providers that implement provider.Closer. The three
-// YouTube providers share one base, and its close is safe to repeat.
+// Close releases the providers that implement provider.Closer.
 func (s *providerSet) Close() {
 	for _, e := range s.entries {
 		if c, ok := e.Provider.(provider.Closer); ok {
@@ -403,6 +257,8 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 			}
 		}
 		switch prov := e.Provider.(type) {
+		case *plugin.Source:
+			prov.Register(p)
 		case *plex.Provider:
 			// Plex tracks carry token-free plex:track: URIs; the provider
 			// adds the token in memory when playback starts.
@@ -412,45 +268,6 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 					return player.ResolvedSource{}, fmt.Errorf("resolve Plex source: %w", err)
 				}
 				return player.ResolvedSource{URL: u, Buffered: true}, nil
-			})
-		case *yandex.Provider:
-			// Yandex tracks carry yandex:track: URIs; the provider resolves them
-			// to a fresh signed stream URL when playback starts.
-			p.RegisterSourceResolver(yandex.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
-				u, err := prov.ResolveSource(uri)
-				if err != nil {
-					return player.ResolvedSource{}, fmt.Errorf("resolve Yandex source: %w", err)
-				}
-				return player.ResolvedSource{URL: u}, nil
-			})
-		case *qobuz.QobuzProvider:
-			// Qobuz tracks carry qobuz:// URIs. The provider resolves them to a
-			// fresh signed URL when playback starts. The URL is a finite file
-			// that buffers for seeking.
-			p.RegisterSourceResolver(qobuz.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
-				u, err := prov.ResolveSource(uri)
-				return player.ResolvedSource{URL: u, Buffered: true}, err
-			})
-		case *tidal.TidalProvider:
-			// Tidal tracks carry tidal:// URIs; the provider resolves them to a
-			// fresh signed URL or DASH segment list when playback starts. The
-			// URL is a finite file that buffers for seeking.
-			p.RegisterSourceResolver(tidal.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
-				u, segments, err := prov.ResolveSource(uri)
-				return player.ResolvedSource{URL: u, Segments: segments, Buffered: true}, err
-			})
-		case *ibroadcast.Provider:
-			// iBroadcast tracks carry ibroadcast:// URIs. The stream URL is
-			// signed with the access token, so it is built when playback
-			// starts. It is a finite file that buffers for seeking.
-			p.RegisterSourceResolver(ibroadcast.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
-				u, err := prov.ResolveSource(uri)
-				return player.ResolvedSource{URL: u, Buffered: true}, err
-			})
-		case *lyrion.Client:
-			p.RegisterSourceResolver(lyrion.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
-				u, segments, err := prov.ResolveSource(uri)
-				return player.ResolvedSource{URL: u, Segments: segments}, err
 			})
 		case *jellyfin.Provider:
 			servers = append(servers, prov.Provider)
@@ -491,50 +308,20 @@ func isBufferedProviderURL(u string) bool {
 	return navidrome.IsSubsonicStreamURL(u) ||
 		jellyfin.IsStreamURL(u) ||
 		emby.IsStreamURL(u) ||
-		plex.IsStreamURL(u) ||
-		audiobookshelf.IsStreamURL(u) ||
-		lyrion.IsStreamURL(u) ||
-		yandex.IsStreamURL(u)
+		plex.IsStreamURL(u)
 }
 
-// observeAuthURLs sends the sign-in URL of a provider to the Model, so the
-// provider pane can show it when no browser opens. restore removes the
-// observers.
+// observeAuthURLs sends the Spotify sign-in URL to the provider pane.
 func (s *providerSet) observeAuthURLs(send func(tea.Msg)) (restore func()) {
-	var restores []func()
-	observe := func(set func(func(string)), names ...string) {
-		set(func(u string) {
-			for _, name := range names {
-				send(model.ProvAuthURLMsg{ProviderName: name, URL: u})
-			}
-		})
-		restores = append(restores, func() { set(nil) })
-	}
-	// The three YouTube providers share one sign-in. The model shows the URL
-	// only for the provider that is active.
-	var youTube []string
 	for _, e := range s.entries {
-		switch p := e.Provider.(type) {
-		case *spotify.SpotifyProvider:
-			observe(spotify.SetAuthURLObserver, p.Name())
-		case *qobuz.QobuzProvider:
-			observe(qobuz.SetAuthURLObserver, p.Name())
-		case *tidal.TidalProvider:
-			observe(tidal.SetAuthURLObserver, p.Name())
-		case *ibroadcast.Provider:
-			observe(ibroadcast.SetAuthURLObserver, p.Name())
-		case *ytmusic.YouTubeAllProvider, *ytmusic.YouTubeProvider, *ytmusic.YouTubeMusicProvider:
-			youTube = append(youTube, p.Name())
+		if p, ok := e.Provider.(*spotify.SpotifyProvider); ok {
+			spotify.SetAuthURLObserver(func(u string) {
+				send(model.ProvAuthURLMsg{ProviderName: p.Name(), URL: u})
+			})
+			return func() { spotify.SetAuthURLObserver(nil) }
 		}
 	}
-	if len(youTube) > 0 {
-		observe(ytmusic.SetAuthURLObserver, youTube...)
-	}
-	return func() {
-		for _, restore := range restores {
-			restore()
-		}
-	}
+	return func() {}
 }
 
 // serverResumeSaver saves the play context of each track that server owns,
@@ -600,107 +387,14 @@ func logProviderSkipped(name, key, reason string) {
 	applog.Info("provider skipped: name=%s key=%s reason=%s", name, key, reason)
 }
 
-// logYouTubeSkipped records the skip reason for all three YouTube providers
-// (All, video, music), since they register or skip as one group.
-func logYouTubeSkipped(reason string) {
-	for _, key := range []string{"yt", "youtube", "ytmusic"} {
-		logProviderSkipped(providerName(key), key, reason)
-	}
-}
-
-// pinnedYtdlpMissingNotice explains that an explicitly selected yt-dlp binary
-// cannot be executed. It returns "" when the default PATH lookup is in effect,
-// where the normal install flow applies.
-func pinnedYtdlpMissingNotice(selected string) string {
-	if selected == ytdlbin.DefaultName {
-		return ""
-	}
-	return fmt.Sprintf(
-		"YouTube requires yt-dlp, but the selected binary is missing or not executable: %s\n"+
-			"Fix ytdlp_path in config.toml (or %s), or remove it to use yt-dlp from PATH.",
-		selected, ytdlbin.EnvVar,
-	)
-}
-
-// offerYTDLPInstall asks on in whether to install yt-dlp now. It asks only
-// when interactive is true. A bare Enter, y or yes in any case confirms. Any
-// other answer, EOF or a read error skips the install. So a start with stdin
-// at /dev/null, as under systemd, never installs a package.
-func offerYTDLPInstall(interactive bool, in io.Reader, out io.Writer) bool {
-	if !interactive {
-		return false
-	}
-	fmt.Fprint(out, "Press Enter to install it now, or type n and press Enter to skip... ")
-	answer, err := bufio.NewReader(in).ReadString('\n')
-	if err == nil {
-		switch strings.ToLower(strings.TrimSpace(answer)) {
-		case "", "y", "yes":
-			return true
-		}
-	} else {
-		// EOF leaves the cursor on the prompt line.
-		fmt.Fprintln(out)
-	}
-	fmt.Fprint(out, "Skipped. YouTube providers are disabled.\n\n")
-	return false
-}
-
-// installYTDLP attempts to install yt-dlp using the system package manager.
-// Returns nil on success. The caller should re-check player.YTDLPAvailable()
-// after.
-func installYTDLP() error {
-	switch runtime.GOOS {
-	case "darwin":
-		if _, err := exec.LookPath("brew"); err == nil {
-			cmd := exec.Command("brew", "install", "yt-dlp")
-			cmd.Stdout = os.Stderr
-			cmd.Stderr = os.Stderr
-			return cmd.Run()
-		}
-		// Fall through to pip
-	case "linux":
-		if _, err := exec.LookPath("apt-get"); err == nil {
-			cmd := exec.Command("sudo", "apt-get", "install", "-y", "yt-dlp")
-			cmd.Stdout = os.Stderr
-			cmd.Stderr = os.Stderr
-			return cmd.Run()
-		}
-		if _, err := exec.LookPath("pacman"); err == nil {
-			cmd := exec.Command("sudo", "pacman", "-S", "--noconfirm", "yt-dlp")
-			cmd.Stdout = os.Stderr
-			cmd.Stderr = os.Stderr
-			return cmd.Run()
-		}
-	}
-	// Fallback: pip/pipx
-	if path, err := exec.LookPath("pipx"); err == nil {
-		cmd := exec.Command(path, "install", "yt-dlp")
-		cmd.Stdout = os.Stderr
-		cmd.Stderr = os.Stderr
-		return cmd.Run()
-	}
-	if path, err := exec.LookPath("pip3"); err == nil {
-		cmd := exec.Command(path, "install", "yt-dlp")
-		cmd.Stdout = os.Stderr
-		cmd.Stderr = os.Stderr
-		return cmd.Run()
-	}
-	return fmt.Errorf("no supported package manager found — install manually: https://github.com/yt-dlp/yt-dlp#installation")
-}
-
 // isCharDevice reports whether f is a character device, such as a terminal.
-// A pipe or a regular file is not. The null device is also a character
-// device, so a start with stdin at /dev/null shows the install prompt. The
-// EOF that follows skips the install.
+// The null device is a character device. A pipe or a regular file is not.
 func isCharDevice(f *os.File) bool {
 	info, err := f.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-// logProviderWiring logs the final provider registry: one line per
-// registered provider, plus a skip line for each optional provider absent
-// from it. YouTube and Local are not optional: they log their own specific
-// skip reasons. See issue #406.
+// logProviderWiring logs each native provider and each absent optional provider.
 func logProviderWiring(providers []provider.Entry) {
 	registered := make(map[string]bool, len(providers))
 	for _, p := range providers {

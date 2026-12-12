@@ -67,10 +67,16 @@ func TotalDurationSecs(tracks []Track) int {
 // For local files, embedded tags (ID3v2, Vorbis, MP4) are tried first,
 // falling back to "Artist - Title" filename parsing.
 func TrackFromPath(path string) Track {
-	if IsURL(path) {
+	if IsURL(path) || IsPluginURI(path) {
 		return trackFromURL(path)
 	}
 	return readTags(path)
+}
+
+// IsPluginURI identifies stable, namespaced provider URIs. The player resolves
+// them at play time instead of sending them through HTTP feed detection.
+func IsPluginURI(path string) bool {
+	return strings.HasPrefix(path, "plugin://") || strings.HasPrefix(path, "plugin+") && strings.Contains(path, "://")
 }
 
 // trackFromURL creates a Track from an HTTP/HTTPS URL, extracting a clean

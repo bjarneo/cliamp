@@ -3,17 +3,19 @@ package model
 import (
 	"sync"
 
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
+	"github.com/bjarneo/cliamp/theme"
 )
 
-// PluginState is the playback state that Lua plugins read. The Model
+// PluginState is the playback state that Wasm plugins read. The Model
 // publishes a new PluginState before it sends a plugin event and at the end
 // of each Update, so an event hook sees the change that its event reports.
 // Track is the track that plays, as the plugin events and the media controls
 // report it. The engine position is not in it, because it moves between
 // Updates.
 type PluginState struct {
+	Theme   theme.Theme
 	Status  string // "playing", "paused" or "stopped"
 	Volume  float64
 	Speed   float64
@@ -21,7 +23,7 @@ type PluginState struct {
 	Repeat  string
 	Shuffle bool
 	EQBands [10]float64
-	Track   luaplugin.Track
+	Track   plugin.Track
 	Count   int
 	Index   int
 	HasNext bool
@@ -33,7 +35,7 @@ type PluginState struct {
 	// does not copy a long playlist that no plugin reads. The states share
 	// the rows until the playlist changes, so a caller must not change
 	// them. A state from PluginStateLoader always has a Queue.
-	Queue func() []luaplugin.QueueEntry
+	Queue func() []plugin.QueueEntry
 
 	revision uint64 // the playlist revision at publish
 }
@@ -50,18 +52,18 @@ func (m *Model) PluginStateLoader() func() PluginState {
 				return *state
 			}
 		}
-		return PluginState{Status: "stopped", Speed: 1, Queue: func() []luaplugin.QueueEntry { return nil }}
+		return PluginState{Status: "stopped", Speed: 1, Queue: func() []plugin.QueueEntry { return nil }}
 	}
 }
 
-// publishPluginState stores the state that Lua plugins read. It makes a new
+// publishPluginState stores the state that Wasm plugins read. It makes a new
 // Queue only when the playlist revision changed.
 func (m *Model) publishPluginState() {
 	if m.pluginState == nil || m.player == nil || m.playlist == nil {
 		return
 	}
 	track, _ := m.currentPlaybackTrack()
-	pTrack := pluginTrack(track)
+	pTrack := pluginTrack(m.pluginMgr.Enriched(track))
 	pTrack.Artist, pTrack.Title = m.resolveTrackDisplay(track)
 	// Providers resolve the cover on demand, so the playlist row may not have it.
 	pTrack.ArtURL = m.artworkURL(track)
@@ -80,9 +82,14 @@ func (m *Model) publishPluginState() {
 	hasNext := meta.HasNext
 	streamTitle := m.streamTitle
 	revision := meta.Revision
+	colors := theme.Default()
+	if m.themeIdx >= 0 && m.themeIdx < len(m.themes) {
+		colors = m.themes[m.themeIdx]
+	}
 
 	prev := m.pluginState.Load()
 	if prev != nil &&
+		prev.Theme == colors &&
 		prev.Status == status &&
 		prev.Volume == volume &&
 		prev.Speed == speed &&
@@ -100,6 +107,7 @@ func (m *Model) publishPluginState() {
 	}
 
 	state := &PluginState{
+		Theme:       colors,
 		Status:      status,
 		Volume:      volume,
 		Speed:       speed,
@@ -118,21 +126,21 @@ func (m *Model) publishPluginState() {
 		state.Queue = prev.Queue
 	} else {
 		pl := m.playlist
-		state.Queue = sync.OnceValue(func() []luaplugin.QueueEntry { return pluginQueue(pl) })
+		state.Queue = sync.OnceValue(func() []plugin.QueueEntry { return pluginQueue(pl) })
 	}
 	m.pluginState.Store(state)
 }
 
 // pluginQueue returns pl as cliamp.queue.list reports it.
-func pluginQueue(pl *playlist.Playlist) []luaplugin.QueueEntry {
+func pluginQueue(pl *playlist.Playlist) []plugin.QueueEntry {
 	tracks, playNext := pl.TracksAndQueue()
 	queued := make(map[int]bool, len(playNext))
 	for _, index := range playNext {
 		queued[index] = true
 	}
-	queue := make([]luaplugin.QueueEntry, len(tracks))
+	queue := make([]plugin.QueueEntry, len(tracks))
 	for i, track := range tracks {
-		queue[i] = luaplugin.QueueEntry{Track: pluginTrack(track), Index: i, Queued: queued[i]}
+		queue[i] = plugin.QueueEntry{Track: pluginTrack(track), Index: i, Queued: queued[i]}
 	}
 	return queue
 }

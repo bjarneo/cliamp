@@ -5,7 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/luaplugin"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/ui"
 )
 
@@ -126,7 +126,7 @@ func (m *Model) finishSeek() {
 	if m.notifier != nil {
 		m.notifier.Seeked(m.player.Position())
 	}
-	m.emitPlugin(luaplugin.EventPlayerSeek, map[string]any{
+	m.emitPlugin(plugin.EventPlayerSeek, map[string]any{
 		"position": m.player.Position().Seconds(),
 		"duration": m.player.Duration().Seconds(),
 	})

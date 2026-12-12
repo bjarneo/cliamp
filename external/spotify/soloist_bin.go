@@ -556,7 +556,7 @@ func WriteSoloistAudioPrefs(dataDir, quality string) error {
 
 	usersDir := filepath.Join(settingsDir, "Users")
 	// A profile can override the global quality. Only an absent directory is safe to skip.
-	entries, err := os.ReadDir(usersDir)
+	entries, err := fileutil.ReadDir(usersDir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("spotify: list Soloist profiles: %w", err)
 	}

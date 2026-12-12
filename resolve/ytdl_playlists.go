@@ -94,11 +94,15 @@ func parseYTDLPlaylistFeed(r io.Reader) ([]playlist.PlaylistInfo, error) {
 // https://www.youtube.com/feed/playlists using the specified browser session.
 // If browser is empty, the cookie source configured for YouTube is used.
 func FetchUserPlaylists(browser string) ([]playlist.PlaylistInfo, error) {
+	return FetchUserPlaylistsContext(context.Background(), browser)
+}
+
+func FetchUserPlaylistsContext(parent context.Context, browser string) ([]playlist.PlaylistInfo, error) {
 	if _, err := ytdlbin.LookPath(); err != nil {
 		return nil, ytdlbin.NotFoundErrorWithAdvice(err, "see https://github.com/yt-dlp/yt-dlp#installation")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 
 	args := []string{"--flat-playlist", "-j", "--socket-timeout", "15"}

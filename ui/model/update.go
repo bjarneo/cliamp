@@ -2,6 +2,7 @@ package model
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/bjarneo/cliamp/plugin"
 
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/ui"
@@ -125,7 +126,24 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case LuaSelectMsg:
+	case plugin.Screen:
+		if m.pluginScreen != nil {
+			m.closePluginScreen(false)
+		}
+		if prev := m.pluginSelect; prev != nil {
+			m.pluginSelect = nil
+			if prev.onCancel != nil {
+				prev.onCancel()
+			} else if prev.onDone != nil {
+				prev.onDone(-1)
+			}
+		}
+		m.pluginScreen = newPluginScreen(msg)
+		return m, nil
+	case PluginSelectMsg:
+		if m.pluginScreen != nil {
+			m.closePluginScreen(false)
+		}
 		if len(msg.Options) == 0 {
 			if msg.OnCancel != nil {
 				msg.OnCancel()
@@ -134,7 +152,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if prev := m.luaSelect; prev != nil {
+		if prev := m.pluginSelect; prev != nil {
 			// A second request replaces the first: cancel it so its plugin gets
 			// a result instead of losing both callbacks.
 			if prev.onCancel != nil {
@@ -147,7 +165,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cursor < 0 || cursor >= len(msg.Options) {
 			cursor = 0
 		}
-		m.luaSelect = newLuaSelectState(msg, cursor)
+		m.pluginSelect = newPluginSelectState(msg, cursor)
 		return m, nil
 
 	case tea.WindowSizeMsg:

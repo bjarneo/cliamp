@@ -121,21 +121,21 @@ func TestVisualizerListDoesNotPersist(t *testing.T) {
 	}
 }
 
-// The list names every mode that a client can select by name, the Lua
+// The list names every mode that a client can select by name, the Plugin
 // visualizers too. It also names the active mode and gives its row, because
-// a Lua visualizer can have the name of a built-in mode.
-func TestVisualizerListIncludesLuaModes(t *testing.T) {
+// a Plugin visualizer can have the name of a built-in mode.
+func TestVisualizerListIncludesPluginModes(t *testing.T) {
 	tests := []struct {
 		name string
 		mode ui.VisMode
 	}{
 		{"built-in Bars", ui.VisBars},
-		{"Lua Bars", ui.VisCount},
+		{"Plugin Bars", ui.VisCount},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := visTestModel(&recordingSaver{})
-			m.RegisterLuaVisualizers([]string{"Bars"}, nil)
+			m.RegisterPluginVisualizers([]string{"Bars"}, nil)
 			m.vis.SetMode(tt.mode)
 			jobs, id := newVisJob(t)
 

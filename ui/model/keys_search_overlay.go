@@ -36,7 +36,7 @@ func (m *Model) handleSearchOverlayInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if !m.searchOverlay.loading {
-			s, ok := m.searchOverlay.prov.(provider.Searcher)
+			s, ok := provider.As[provider.Searcher](m.searchOverlay.prov)
 			if !ok {
 				return nil
 			}
@@ -216,7 +216,7 @@ func (m *Model) setSearchOverlayError(message string) {
 // overlay stays open while it runs: closing it would bump the request
 // generation and drop the response.
 func (m *Model) expandSearchOverlayAlbum(album playlist.Track, action searchOverlayAlbumAction) tea.Cmd {
-	loader, ok := m.searchOverlay.prov.(provider.AlbumTrackLoader)
+	loader, ok := provider.As[provider.AlbumTrackLoader](m.searchOverlay.prov)
 	if !ok {
 		m.setSearchOverlayError("This provider cannot open albums.")
 		return nil
@@ -252,7 +252,7 @@ func (m *Model) handleSearchOverlayPlaylistKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.searchOverlay.loading {
 			return nil
 		}
-		w, ok := m.searchOverlay.prov.(provider.PlaylistWriter)
+		w, ok := provider.As[provider.PlaylistWriter](m.searchOverlay.prov)
 		if !ok {
 			return nil
 		}
@@ -297,8 +297,8 @@ func (m *Model) handleSearchOverlayNewNameKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if !m.searchOverlay.loading {
-			c, cOk := m.searchOverlay.prov.(provider.PlaylistCreator)
-			w, wOk := m.searchOverlay.prov.(provider.PlaylistWriter)
+			c, cOk := provider.As[provider.PlaylistCreator](m.searchOverlay.prov)
+			w, wOk := provider.As[provider.PlaylistWriter](m.searchOverlay.prov)
 			if !cOk || !wOk {
 				return nil
 			}

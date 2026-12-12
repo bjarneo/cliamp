@@ -1,0 +1,233 @@
+package cmd
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/pluginservice"
+	"github.com/bjarneo/cliamp/internal/plugintrust"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
+)
+
+func setupGuest(t *testing.T, md wasm.Manifest) (*setupModel, string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", home)
+	wasmtest.Install(t, filepath.Join(home, "plugins"), md)
+	m := newSetupModel()
+	m.canLaunch = true
+	if err := m.openTarget(md.ID); err != nil {
+		t.Fatal(err)
+	}
+	return m, home
+}
+
+func TestSetupPluginProvider(t *testing.T) {
+	m, dir := setupGuest(t, wasm.Manifest{ID: "demo", Name: "Demo library", Provider: &wasm.Provider{Views: []wasm.View{{ID: "video", Name: "Videos"}}}, Permissions: []string{"provider", "credentials"},
+		Fields: []wasm.Field{{Key: "url", Label: "Server URL"}, {Key: "token", Label: "Token", Secret: true}, {Key: "quality", Label: "Quality"}},
+		Setup:  wasm.Setup{Intro: "Connect a library.", Shortcut: "Q", Fields: map[string]wasm.FieldHint{"url": {Required: true, Help: "Enter your server URL."}, "token": {Required: true}, "quality": {Default: "low", Choices: []string{"low", "high"}}}}})
+	spec := m.provs[m.pidx]
+	if spec.category != catProviderPlugins || spec.canStart(m.cfg) || !strings.Contains(ansi.Strip(m.View().Content), "Enter your server URL.") {
+		t.Fatalf("new provider: %s", m.View().Content)
+	}
+	m.submitForm()
+	if m.formErrKey != "url" {
+		t.Fatal("missing URL accepted")
+	}
+	t.Setenv("DEMO_SERVER", "https://example.org/")
+	m.handlePaste("$DEMO_SERVER")
+	m.submitForm()
+	if m.formErrKey != "token" {
+		t.Fatalf("missing token: %v", m.formErr)
+	}
+	m.handlePaste("secret-value")
+	m.handleKey(keyPress(tea.KeyTab, ""))
+	m.handleKey(keyPress(tea.KeyRight, ""))
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	if m.stage != stageResult || !m.canOpenProvider() {
+		t.Fatalf("save: %v %v", m.saveFailed, m.formErr)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "secret-value") || !strings.Contains(string(data), "$DEMO_SERVER") || m.cfg.Plugins["demo"]["quality"] != "high" {
+		t.Fatal("bad config or secret in config file")
+	}
+	m.handleKey(keyPress('d', "d"))
+	if m.cfg.Provider != "demo" {
+		t.Fatal("startup did not change")
+	}
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	m.handleKey(keyPress('Q', "Q"))
+	if m.stage != stageForm || m.values["url"] != "$DEMO_SERVER" || m.values["token"] != "" {
+		t.Fatal("bad prefill")
+	}
+	m.handleKey(keyPress(tea.KeyTab, ""))
+	m.handleKey(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+	if text := ansi.Strip(m.View().Content); strings.Contains(text, "secret-value") || !strings.Contains(text, "Saved") {
+		t.Fatal("stored token should be present but never displayed")
+	}
+	m.submitForm()
+	svc := pluginservice.New("demo", nil, nil)
+	defer svc.Close()
+	value, err := svc.Call(t.Context(), "credentials.get", []byte(`{"key":"token"}`))
+	if err != nil || value != "secret-value" {
+		t.Fatal("blank secret overwrote the saved one")
+	}
+	m.handleKey(keyPress('p', "p"))
+	if !m.launch {
+		t.Fatal("p did not open the saved provider")
+	}
+	m.openStartup()
+	if !hasSetupOption(m, "video") || !hasSetupOption(m, "demo") {
+		t.Fatal("expected both provider views in startup")
+	}
+}
+
+func hasSetupOption(m *setupModel, id string) bool {
+	for _, opt := range m.startupProviderOptions() {
+		if opt.key == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSetupPluginWithoutFields(t *testing.T) {
+	m, _ := setupGuest(t, wasm.Manifest{ID: "prism", Name: "Prism", Visualizer: true})
+	if m.stage != stageResult || m.canOpenProvider() || !strings.Contains(m.View().Content, "No settings required") {
+		t.Fatal("missing fieldless plugin guidance")
+	}
+	m.handleKey(keyPress('d', "d"))
+	if m.cfg.Provider == "prism" || hasSetupOption(m, "prism") {
+		t.Fatal("visualizer presented as a provider")
+	}
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	m.handleKey(keyPress('x', "x"))
+	m.handleKey(keyPress('y', "y"))
+	if m.cfg.Plugins["prism"]["enabled"] != "false" {
+		t.Fatal("plugin not disabled")
+	}
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	m.handleKey(keyPress('y', "y"))
+	if m.cfg.Plugins["prism"]["enabled"] != "true" {
+		t.Fatal("plugin not enabled")
+	}
+	m.openAppearance()
+	if m.appearance.visModes[len(m.appearance.visModes)-1] != "Prism" {
+		t.Fatal("installed visualizer missing from Appearance")
+	}
+}
+
+func TestSetupPluginRejectsChangedFile(t *testing.T) {
+	m, dir := setupGuest(t, wasm.Manifest{ID: "change", Fields: []wasm.Field{{Key: "label", Label: "Original label"}}})
+	m.handlePaste("new value")
+	if err := os.WriteFile(filepath.Join(dir, "plugins", "change.wasm"), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m.submitForm()
+	if m.saveFailed == nil {
+		t.Fatal("saved after replacement")
+	}
+	if cfg, err := config.Load(); err != nil || cfg.Plugins["change"]["label"] != "" {
+		t.Fatal("unexpected config write")
+	}
+	m = newSetupModel()
+	if err := m.openTarget("change"); err != nil {
+		t.Fatal(err)
+	}
+	if m.stage != stageResult || m.resultErr == nil || !strings.Contains(m.resultErr.Error(), "cliamp plugins trust change") {
+		t.Fatal("changed module presented its form")
+	}
+}
+
+func TestProviderSetupDistributions(t *testing.T) {
+	root := os.Getenv("CLIAMP_TEST_PROVIDER_ROOT")
+	if root == "" {
+		t.Skip("set CLIAMP_TEST_PROVIDER_ROOT to the parent directory of the provider checkouts")
+	}
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	files, err := filepath.Glob(filepath.Join(root, "provider-*", "*.wasm"))
+	if err != nil || len(files) != 12 {
+		t.Fatalf("expected 12 provider files: %v %v", files, err)
+	}
+	for _, path := range files {
+		installSetupDistribution(t, dir, path)
+	}
+	m := newSetupModel()
+	m.canLaunch = true
+	for _, path := range files {
+		id := strings.TrimSuffix(filepath.Base(path), ".wasm")
+		t.Run(id, func(t *testing.T) {
+			if err := m.openTarget(id); err != nil {
+				t.Fatal(err)
+			}
+			spec := m.provs[m.pidx]
+			if spec.plugin == nil || len(spec.fields) == 0 || len(spec.fields) != len(spec.plugin.Setup.Fields) || m.stage != stageForm {
+				t.Fatalf("missing plugin form for %s", id)
+			}
+			for _, size := range [][2]int{{40, 10}, {80, 24}, {120, 42}} {
+				m.w, m.h = size[0], size[1]
+				for i, f := range spec.fields {
+					m.fcursor = i
+					content := ansi.Strip(m.View().Content)
+					if !strings.Contains(content, f.label) {
+						t.Fatalf("field %s missing from %dx%d: %s", f.label, m.w, m.h, content)
+					}
+				}
+			}
+			for _, f := range spec.fields {
+				if !f.required {
+					continue
+				}
+				v := "demo"
+				switch f.key {
+				case "url":
+					v = "https://server.example"
+				case "api_id":
+					v = "123"
+				}
+				m.values[f.key] = v
+			}
+			if id == "audiobookshelf" {
+				m.values["token"] = "test"
+			}
+			m.submitForm()
+			if !m.canOpenProvider() {
+				t.Fatalf("%s: %v %v", id, m.formErr, m.saveFailed)
+			}
+		})
+	}
+}
+
+func installSetupDistribution(t *testing.T, dir, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginDir := filepath.Join(dir, "plugins")
+	if err := os.MkdirAll(pluginDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(pluginDir, filepath.Base(path))
+	if err := os.WriteFile(target, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	md, ok := wasm.ApprovedManifest(data)
+	if !ok {
+		t.Fatal("missing manifest")
+	}
+	if err := plugintrust.ApproveHash(pluginDir, md.ID, target, plugintrust.Hash(data), md.Permissions); err != nil {
+		t.Fatal(err)
+	}
+}

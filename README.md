@@ -1,4 +1,4 @@
-A retro terminal music player inspired by Winamp. Play local files, streams, podcasts, YouTube, YouTube Music, SoundCloud, Mixcloud, Bilibili, Spotify, Qobuz, Tidal, iBroadcast, Bandcamp purchases, NetEase Cloud Music, Yandex Music, Xiaoyuzhou (小宇宙), Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, and Telegram. Use the spectrum visualizer, parametric EQ, and playlists.
+A retro terminal music player inspired by Winamp. Play local files, streams, radio, podcasts, Spotify, Navidrome, Plex, Jellyfin and Emby. Add 12 [standalone Wasm providers](docs/providers.md) for other services.
 
 **[cliamp.stream](https://cliamp.stream)** | **[docs](https://docs.cliamp.stream)** | **[android](https://github.com/cliamp/cliamp-mobile)** | **[discord](https://discord.gg/4VpCzXPuj2)**
 
@@ -108,22 +108,43 @@ cliamp https://example.com/stream  # play a URL
 
 Press `Ctrl+K` to see all keybindings.
 
-**Configure appearance, startup folders, tools, and remote providers** such as Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal, iBroadcast, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase Cloud Music, and Telegram with the interactive onboarding wizard:
+Configure appearance, startup folders, tools and the native services Navidrome, Plex, Jellyfin, Emby and Spotify:
 
 ```sh
 cliamp setup
 ```
 
-The wizard shows configured services and `ffmpeg`/`yt-dlp` readiness, previews themes live, and guides you through each provider. It writes provider keys into the section of that provider in your config file (`~/.config/cliamp/config.toml`, or `%APPDATA%\cliamp\config.toml` on Windows unless `HOME` names another directory). It prefills saved settings without expanding `$ENV_VAR` references and keeps your other keys and comments. It validates supported server and account connections during setup. The OAuth providers Spotify, Qobuz, Tidal, and iBroadcast sign in later in the player (Tidal and iBroadcast use a device code), and Telegram offers the sign-in right after saving. SoundCloud and Mixcloud check optional browser-session or OAuth credentials when you use them. See [docs/cli.md](docs/cli.md#setup-wizard) for details.
+The wizard checks your tools and server settings. See [setup](docs/cli.md#setup-wizard).
 
-See the [Mixcloud provider guide](docs/mixcloud.md) for discovery, account,
-creator/show, genre search, local genre favorites, authentication, signed-in
-playback, resume, seeking, and limitations.
+For other services, see [Wasm providers](docs/providers.md). For example:
+
+```sh
+cliamp plugins install cliamp/provider-lyrion
+cliamp setup lyrion
+cliamp --provider lyrion
+```
 
 For podcast discovery and subscriptions, run `cliamp --provider podcast`.
 Browse Apple's top 100 shows and 19 categories, search with `/` then `Enter`,
 and subscribe with `f`. No account or API key is needed.
 See the [Podcasts guide](docs/podcasts.md).
+
+## WebAssembly plugins
+
+You install plugins at your own risk. Review the source and permissions before you approve a plugin.
+
+Install a music provider, visualizer or integration from a `.wasm` file:
+
+```sh
+cliamp plugins check ./example.wasm
+cliamp plugins install ./example.wasm
+cliamp plugins list
+```
+
+Open `cliamp setup` to configure installed plugins and providers. Run `cliamp setup plugins` to jump to the first plugin.
+The [plugin guide](docs/plugins.md) covers Go and Rust projects, Music visualizers and migration from Lua.
+The [cliamp-make-plugin skill](.agents/skills/cliamp-make-plugin/SKILL.md) includes three working examples.
+The [Subsonic example](plugins/navidrome) adds a Navidrome server as a provider without a new cliamp build.
 
 ## Remote Control
 
@@ -139,7 +160,7 @@ Media keys work through MPRIS on Linux, Now Playing on macOS, and global
 hotkeys on Windows.
 
 Run `cliamp --daemon` to play without a TUI. Headless mode runs the same
-player as the TUI. It loads your Lua plugins, reports plays to Navidrome,
+player as the TUI. It loads your Wasm plugins, reports plays to Navidrome,
 Jellyfin, and the other providers that take play reports, and adds each track
 to Recently Played when the track starts. See
 [docs/headless.md](docs/headless.md) and
@@ -164,7 +185,7 @@ To host a radio station, use [cliamp-server](https://github.com/bjarneo/cliamp-s
 
 **Prerequisites:**
 
-- [Go](https://go.dev/dl/) 1.26.11 or later
+- [Go](https://go.dev/dl/) 1.26.12 or later
 - ALSA development headers (Linux only, required by the audio backend)
 
 **Linux (Debian/Ubuntu):**

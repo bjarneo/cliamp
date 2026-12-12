@@ -65,21 +65,21 @@ var providerEmptyStateHint = map[string]string{
 	"navidrome":           "Verify [navidrome] url/username/password in config.toml.",
 	"jellyfin":            "Verify [jellyfin] url and token in config.toml.",
 	"emby":                "Verify [emby] url and token or username/password in config.toml.",
-	"audiobookshelf":      "Verify [audiobookshelf] url and token or username/password in config.toml.",
+	"audiobookshelf":      "Run `cliamp setup audiobookshelf` to check your server settings.",
 	"plex":                "Verify [plex] server URL and token or library filter in config.toml.",
 	"youtube":             "Install yt-dlp for video audio, then press Ctrl+R to reload.",
 	"youtube (all)":       "Install yt-dlp for video audio, then press Ctrl+R to reload.",
-	"youtube music":       "Press Ctrl+R to reload, or run `cliamp setup` to set up YouTube Music.",
-	"ytmusic":             "Press Ctrl+R to reload, or run `cliamp setup` to set up YouTube Music.",
-	"soundcloud":          "Set [soundcloud] user in config.toml to browse a profile.",
-	"netease":             "Run `cliamp setup` and configure NetEase browser cookies.",
-	"netease cloud music": "Run `cliamp setup` and configure NetEase browser cookies.",
-	"qobuz":               "Press Ctrl+R to retry, or run `cliamp qobuz reset`.",
-	"tidal":               "Press Ctrl+R to retry, or run `cliamp tidal reset`.",
-	"ibroadcast":          "Press Ctrl+R to retry, or run `cliamp ibroadcast reset`.",
-	"mixcloud":            "Set [mixcloud] username in config.toml for account views.",
+	"youtube music":       "Run `cliamp setup ytmusic` to configure YouTube Music.",
+	"ytmusic":             "Run `cliamp setup ytmusic` to configure YouTube Music.",
+	"soundcloud":          "Set [plugins.soundcloud] user in config.toml to browse a profile.",
+	"netease":             "Run `cliamp setup netease` to configure NetEase.",
+	"netease cloud music": "Run `cliamp setup netease` to configure NetEase.",
+	"qobuz":               "Press Ctrl+R to retry, or run `cliamp setup qobuz`.",
+	"tidal":               "Press Ctrl+R to retry, or run `cliamp setup tidal`.",
+	"ibroadcast":          "Press Ctrl+R to retry, or run `cliamp setup ibroadcast`.",
+	"mixcloud":            "Set [plugins.mixcloud] username in config.toml for account views.",
 	"lyrion":              "Only saved server playlists show here. Press N to browse.",
-	"yandex music":        "Verify [yandex] token in config.toml.",
+	"yandex music":        "Run `cliamp setup yandex` to configure your token.",
 	"radio":               "Press Ctrl+R to reload the station directory.",
 	"podcasts":            "Press Ctrl+R to reload the top shows.",
 }
@@ -117,7 +117,7 @@ func (m Model) renderProviderEmptyState(budget int) string {
 	if _, searchable := m.provider.(provider.CatalogSearcher); searchable {
 		lines = append(lines,
 			dimStyle.Render("  Press ")+helpKeyStyle.Render(" / ")+dimStyle.Render(" to search."))
-	} else if _, searchable := m.provider.(provider.Searcher); searchable {
+	} else if _, searchable := provider.As[provider.Searcher](m.provider); searchable {
 		lines = append(lines,
 			dimStyle.Render("  Press ")+helpKeyStyle.Render(" Ctrl+F ")+dimStyle.Render(" to search."))
 	}
@@ -285,8 +285,11 @@ func (m Model) View() tea.View {
 		rendered = m.renderFramed(content)
 	}
 
-	if box := m.renderLuaSelect(); box != "" {
+	if box := m.renderPluginSelect(); box != "" {
 		rendered = overlayCentered(rendered, box, m.layout.frameWidth, m.height)
+	}
+	if m.pluginScreen != nil {
+		rendered = ui.FitRect(m.renderPluginScreen(), m.width, m.height)
 	}
 	view := tea.NewView(rendered)
 	view.BackgroundColor = ui.ColorBackground

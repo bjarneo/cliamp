@@ -315,6 +315,13 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		if err != nil {
 			return nil, fmt.Errorf("resolve source: %w", err)
 		}
+		if src.Open != nil {
+			nb, size, err := openNavBuffer(src.Open)
+			if err != nil {
+				return nil, fmt.Errorf("open provider stream: %w", err)
+			}
+			return p.bufferedPipeline(path, nb, size, stale)
+		}
 		if len(src.Segments) > 0 {
 			nb, contentLen, err := newNavBufferSegments(src.Segments)
 			if err != nil {

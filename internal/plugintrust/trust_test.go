@@ -13,7 +13,7 @@ import (
 
 func TestApprovalLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "example.lua")
+	path := filepath.Join(dir, "example.wasm")
 	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestRevoke(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			for _, name := range tt.approved {
-				path := filepath.Join(dir, name+".lua")
+				path := filepath.Join(dir, name+".wasm")
 				if err := os.WriteFile(path, []byte(name), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -127,7 +127,7 @@ func TestApproveHash(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			path := filepath.Join(dir, "example.lua")
+			path := filepath.Join(dir, "example.wasm")
 			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -155,7 +155,7 @@ func TestApproveHash(t *testing.T) {
 // approval recorded. The player then reads the permissions from the content.
 func TestApproveDropsRecordedPermissions(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "example.lua")
+	path := filepath.Join(dir, "example.wasm")
 	if err := os.WriteFile(path, []byte("content"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestApproveDropsRecordedPermissions(t *testing.T) {
 func TestVerifyBytesAndHashBytes(t *testing.T) {
 	dir := t.TempDir()
 	content := []byte(`plugin.register({name = "bytes", type = "hook"})`)
-	path := filepath.Join(dir, "bytes.lua")
+	path := filepath.Join(dir, "bytes.wasm")
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestConcurrentApproveAndRevoke(t *testing.T) {
 	paths := make([]string, count)
 	for i := range count {
 		name := fmt.Sprintf("plug-%d", i)
-		p := filepath.Join(dir, name+".lua")
+		p := filepath.Join(dir, name+".wasm")
 		if err := os.WriteFile(p, []byte(name), 0o600); err != nil {
 			t.Fatal(err)
 		}

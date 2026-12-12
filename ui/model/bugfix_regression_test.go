@@ -11,8 +11,8 @@ import (
 
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -459,19 +459,19 @@ func TestSwitchProviderClearsAuthURLAndReplaceDisarmsReconnect(t *testing.T) {
 	}
 }
 
-func TestLuaSelectSpaceConfirmsOption(t *testing.T) {
+func TestPluginSelectSpaceConfirmsOption(t *testing.T) {
 	gotIdx := -99
 	m := Model{
-		luaSelect: &luaSelectState{
+		pluginSelect: &pluginSelectState{
 			title:   "Pick",
 			options: []string{"One", "Two"},
 			cursor:  1,
 			onDone:  func(idx int) { gotIdx = idx },
 		},
 	}
-	m.handleLuaSelectKey(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	m.handlePluginSelectKey(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	if gotIdx != 1 {
-		t.Fatalf("Space in Lua select modal got idx=%d, want 1", gotIdx)
+		t.Fatalf("Space in Plugin select modal got idx=%d, want 1", gotIdx)
 	}
 }
 
@@ -487,13 +487,13 @@ func TestTickDrainEmitsQueueEndWithLiveDuration(t *testing.T) {
 	p := playlist.New()
 	p.Replace([]playlist.Track{{Path: "last.mp3", Title: "Last"}})
 	p.SetIndex(0)
-	mgr, messages, closePlugins := newReportTestPlugin(t, luaplugin.EventQueueEnd, `tostring(ev.duration)`)
+	mgr, messages, closePlugins := newReportTestPlugin(t, plugin.EventQueueEnd, "duration")
 	defer closePlugins()
 
 	m := Model{
-		player:   eng,
-		playlist: p,
-		luaMgr:   mgr,
+		player:    eng,
+		playlist:  p,
+		pluginMgr: mgr,
 	}
 	startedPlaybackTrack(&m, p.Tracks()[0])
 

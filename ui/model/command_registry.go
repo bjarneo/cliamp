@@ -205,7 +205,7 @@ var commandRegistry = []commandSpec{
 		return m.localProvider != nil
 	}},
 	{Mode: commandModeProvider, Keys: []string{"ctrl+p"}, KeyLabel: "Ctrl+P", Label: "Pick chats", Keymap: true, Enabled: func(m *Model) bool {
-		_, ok := m.provider.(provider.ChatFilter)
+		_, ok := provider.As[provider.ChatFilter](m.provider)
 		return ok
 	}},
 	{Mode: commandModeMain, Keys: []string{"ctrl+h"}, KeyLabel: "Ctrl+H", Label: "Toggle album headers", Keymap: true},
@@ -377,7 +377,7 @@ var commandRegistry = []commandSpec{
 		if m.navBrowser.mode != navBrowseModeByAlbum || m.navBrowser.screen != navBrowseScreenList {
 			return false
 		}
-		_, ok := m.navBrowser.prov.(provider.AlbumBrowser)
+		_, ok := provider.As[provider.AlbumBrowser](m.navBrowser.prov)
 		return ok && !m.navBrowser.albumLoading
 	}},
 	{Mode: commandModeNavBrowser, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite genre", LabelFor: func(m *Model) string {
@@ -386,7 +386,7 @@ var commandRegistry = []commandSpec{
 		}
 		return "Favorite genre"
 	}, ContextHelp: true, Enabled: func(m *Model) bool {
-		_, canFavorite := m.navGenreBrowser().(provider.GenreFavoriteToggler)
+		_, canFavorite := provider.As[provider.GenreFavoriteToggler](m.navGenreBrowser())
 		return canFavorite && m.navBrowser.mode == navBrowseModeByGenre && m.navBrowser.screen == navBrowseScreenList && !m.navBrowser.loading
 	}},
 	{Mode: commandModeKeymap, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Run", LabelFor: func(m *Model) string {

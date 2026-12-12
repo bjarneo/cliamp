@@ -10,9 +10,9 @@ import (
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/playback"
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
@@ -309,7 +309,8 @@ type Model struct {
 	// panes is the runtime layout plugins add panes to. Nil means builtin only.
 	panes              *ui.PaneSet
 	paneCache          *paneCache
-	luaSelect          *luaSelectState
+	pluginSelect       *pluginSelectState
+	pluginScreen       *pluginScreen
 	artRef             *artRef
 	slotVis            *slotVisualizers
 	lastPrunedPaneGen  uint64
@@ -504,7 +505,7 @@ type Model struct {
 	// Live stream title from ICY metadata or the metadata resolver
 	// (e.g., "Artist - Song")
 	streamTitle string
-	// pluginStreamTitle is a title override set by a Lua plugin via
+	// pluginStreamTitle is a title override set by a Wasm plugin via
 	// cliamp.player.set_stream_title. It takes precedence over streamTitle
 	// when set. Inline ICY metadata ends it, as does the track ending.
 	pluginStreamTitle string
@@ -534,15 +535,15 @@ type Model struct {
 	// plugin event got last. Update keeps it in the Model that it returns.
 	notice playbackNotice
 
-	// Lua plugin manager (nil if no plugins loaded)
-	luaMgr *luaplugin.Manager
+	// Wasm plugin manager (nil if no plugins loaded)
+	pluginMgr *plugin.Manager
 
 	// pluginEmit tracks last-emitted player/queue state so Update can fire
 	// delta events to plugins from one place. Held behind a pointer so the
 	// snapshot survives Update's value-receiver copy.
 	pluginEmit *pluginEmitState
 
-	// pluginState holds the state that Lua plugins read. It is nil when no
+	// pluginState holds the state that Wasm plugins read. It is nil when no
 	// plugin is loaded. See publishPluginState.
 	pluginState *atomic.Pointer[PluginState]
 

@@ -102,7 +102,7 @@ func init() {
 }
 
 // VisualizerNames returns the display names of the built-in modes, in cycle
-// order. Lua visualizers are appended at runtime and are not part of it.
+// order. Plugin visualizers are appended at runtime and are not part of it.
 func VisualizerNames() []string {
 	names := make([]string, 0, VisCount)
 	for i := range VisCount {
@@ -116,9 +116,9 @@ func (v *Visualizer) ModeName() string {
 	if v.Mode < VisCount {
 		return visModes[v.Mode].name
 	}
-	luaIdx := int(v.Mode - VisCount)
-	if luaIdx < len(v.luaVisNames) {
-		return v.luaVisNames[luaIdx]
+	pluginIdx := int(v.Mode - VisCount)
+	if pluginIdx < len(v.pluginVisNames) {
+		return v.pluginVisNames[pluginIdx]
 	}
 	return "Unknown"
 }
@@ -131,15 +131,15 @@ func StringToVisModeExact(name string) (VisMode, bool) {
 }
 
 // ModeByName converts a name to VisMode, ignoring case. A built-in name wins
-// over a Lua name, and an earlier Lua name wins over a later one, so a
+// over a Plugin name, and an earlier Plugin name wins over a later one, so a
 // plugin named Bars cannot hide the built-in Bars. It returns false if no
 // mode of v has the name.
 func (v *Visualizer) ModeByName(name string) (VisMode, bool) {
 	if mode, ok := StringToVisModeExact(name); ok {
 		return mode, true
 	}
-	for i, luaName := range v.luaVisNames {
-		if strings.EqualFold(luaName, name) {
+	for i, pluginName := range v.pluginVisNames {
+		if strings.EqualFold(pluginName, name) {
 			return VisCount + VisMode(i), true
 		}
 	}
@@ -156,25 +156,25 @@ func VisModeNames() []string {
 }
 
 // AllModeNames returns the display names of every selectable visualizer mode in
-// cycle order: built-in modes followed by any registered Lua visualizers. The
+// cycle order: built-in modes followed by any registered Plugin visualizers. The
 // index of each name equals its VisMode value, so a picker can map a list row
 // directly to a mode.
 func (v *Visualizer) AllModeNames() []string {
-	return append(VisModeNames(), v.luaVisNames...)
+	return append(VisModeNames(), v.pluginVisNames...)
 }
 
-// SetMode switches to mode if it is within range (built-in or Lua) and requests
+// SetMode switches to mode if it is within range (built-in or Plugin) and requests
 // a refresh. Out-of-range values are ignored, matching the SetVisualizer guard.
 func (v *Visualizer) SetMode(mode VisMode) {
-	if mode < 0 || mode >= VisCount+VisMode(len(v.luaVisNames)) {
+	if mode < 0 || mode >= VisCount+VisMode(len(v.pluginVisNames)) {
 		return
 	}
 	v.Mode = mode
 	v.RequestRefresh()
 }
 
-// CycleMode advances to the next visualizer mode, including Lua visualizers.
+// CycleMode advances to the next visualizer mode, including Plugin visualizers.
 func (v *Visualizer) CycleMode() {
-	total := VisCount + VisMode(len(v.luaVisNames))
+	total := VisCount + VisMode(len(v.pluginVisNames))
 	v.Mode = (v.Mode + 1) % total
 }

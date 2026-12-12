@@ -1,28 +1,15 @@
 # Creating a Provider
 
+To distribute a provider without a new cliamp build, use the [Wasm provider API](plugins.md#providers).
+See the [Subsonic example](../plugins/navidrome) for a complete guest project.
+The rest of this guide describes native Go providers.
+
 Put providers in `external/<name>/`, for example `external/plex/`. A provider
 is a Go package. It implements the base `playlist.Provider` interface and can
 implement capability interfaces from the `provider/` package. The UI uses type
 assertions at run time to detect capabilities and enable features.
 
-Use these providers as examples:
-
-- `external/navidrome/` and `external/bandcamp/`: two adapters over the shared
-  Subsonic client in `internal/subsonicapi/`, which puts each server's quirks
-  in a dialect. Navidrome adds browsing, scrobbling and starred songs.
-  Bandcamp adds synthetic Library rows and playlist editing
-- `external/plex/`: Plex Media Server, search, album tracks
-- `external/jellyfin/` and `external/emby/`: two small adapters over the shared
-  client in `internal/embyapi/`
-- `external/spotify/`: Spotify, browser sign-in, playlist management, custom
-  streaming, synced lyrics
-- `external/qobuz/`, `external/tidal/` and `external/ibroadcast/`: provider
-  URIs that resolve to a signed URL when playback starts
-- `external/mixcloud/`: public catalog, browse-entry shortcuts, creator jumps,
-  genre search and local genre favorites
-- `external/radio/`: internet radio, catalog paging, station favorites
-- `external/local/`: local TOML playlist files
-- `external/audiobookshelf/`: Audiobookshelf, sectioned playlists, resume
+Use `external/navidrome/`, `external/plex/`, `external/spotify/` and `external/radio/` as native examples. For other services, start with a [standalone provider](providers.md).
 
 ## Checklist
 
@@ -46,10 +33,10 @@ shows the code for the main items.
   `credstore.File` in the config directory.
 - [ ] For a browser sign-in, implement `playlist.Authenticator`. Pass the
   sign-in URL to an `authurl.Observer` behind a package function
-  `SetAuthURLObserver`, as Spotify, Qobuz, Tidal, iBroadcast and YouTube do.
+  `SetAuthURLObserver`, as Spotify does.
 - [ ] For a provider that plays through yt-dlp and takes `cookies_from`, call
   `resolve.SetYTDLCookiesForHost(host, cfg.CookiesFrom)` in `NewFromConfig`,
-  as `external/soundcloud/provider.go` does. yt-dlp then uses the browser
+  for the supported host. yt-dlp then uses the browser
   session of the user for that host.
 - [ ] Add table-driven tests that run against `httptest` servers.
 - [ ] `provider/types.go`: add a `ProviderMeta` key constant for the ID of a
@@ -391,9 +378,6 @@ func isBufferedProviderURL(u string) bool {
         jellyfin.IsStreamURL(u) ||
         emby.IsStreamURL(u) ||
         plex.IsStreamURL(u) ||
-        audiobookshelf.IsStreamURL(u) ||
-        lyrion.IsStreamURL(u) ||
-        yandex.IsStreamURL(u) ||
         myservice.IsStreamURL(u)
 }
 ```

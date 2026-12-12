@@ -469,26 +469,26 @@ func TestSetPadding(t *testing.T) {
 	}
 }
 
-// lifecycleLuaHost records the init and render calls of the Lua visualizers.
-type lifecycleLuaHost struct{ calls []string }
+// lifecyclePluginHost records the init and render calls of the Plugin visualizers.
+type lifecyclePluginHost struct{ calls []string }
 
-func (h *lifecycleLuaHost) RenderVis(name string, _ [ui.DefaultSpectrumBands]float64, rows, cols int, _ uint64) string {
+func (h *lifecyclePluginHost) RenderVis(name string, _ [ui.DefaultSpectrumBands]float64, rows, cols int, _ uint64) string {
 	h.calls = append(h.calls, fmt.Sprintf("render %s %dx%d", name, rows, cols))
 	return ""
 }
 
-func (h *lifecycleLuaHost) InitVis(name string, rows, cols int) {
+func (h *lifecyclePluginHost) InitVis(name string, rows, cols int) {
 	h.calls = append(h.calls, fmt.Sprintf("init %s %dx%d", name, rows, cols))
 }
 
-func (h *lifecycleLuaHost) DestroyVis(name string) {
+func (h *lifecyclePluginHost) DestroyVis(name string) {
 	h.calls = append(h.calls, "destroy "+name)
 }
 
-// Bubbletea draws the first frame before the first WindowSizeMsg. A Lua
+// Bubbletea draws the first frame before the first WindowSizeMsg. A Plugin
 // visualizer from the config must not get its init with the placeholder
 // size of that frame. It gets its init with the real size of the terminal.
-func TestLuaVisualizerInitWaitsForWindowSize(t *testing.T) {
+func TestPluginVisualizerInitWaitsForWindowSize(t *testing.T) {
 	tests := []struct {
 		width, height int
 		want          []string
@@ -499,9 +499,9 @@ func TestLuaVisualizerInitWaitsForWindowSize(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%dx%d", tt.width, tt.height), func(t *testing.T) {
-			host := &lifecycleLuaHost{}
+			host := &lifecyclePluginHost{}
 			m := New(&playbackFakeEngine{}, playlist.New(), nil, "", nil, nil, nil, nil, nil, nil)
-			m.RegisterLuaVisualizers([]string{"myvis"}, host)
+			m.RegisterPluginVisualizers([]string{"myvis"}, host)
 			m.SetVisRows(0)
 			if !m.SetVisualizer("myvis") {
 				t.Fatal("SetVisualizer(myvis) = false")

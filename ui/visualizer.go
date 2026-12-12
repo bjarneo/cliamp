@@ -18,59 +18,59 @@ const (
 
 // Visualizer performs FFT analysis and renders spectrum bars.
 type Visualizer struct {
-	prevBySpec      map[VisAnalysisSpec][]float64
-	edgeCache       map[int][]float64
-	fftBufCache     map[int][]float64
-	fftCplxCache    map[int][]complex128 // reusable in-place FFT work buffers
-	fftTwiddleCache map[int][]complex128 // precomputed roots of unity per FFT size
-	windowCache     map[int][]float64
-	resultBufCache  map[VisAnalysisSpec][]float64 // reusable output buffers for Analyze(), keyed by spec
-	bands           []float64
-	smoothedBands   []float64 // bands with sub-tick exponential easing toward v.bands
-	lastSmoothTick  time.Time // wall clock of the last advanceSmoothing call
-	lastAnalyzeAt   time.Time // wall clock of the last FFT analysis
-	sr              float64
-	Mode            VisMode
-	Cols            int       // display width in terminal cells
-	Rows            int       // display height in terminal rows (default DefaultVisRows)
-	waveBuf         []float64 // raw samples for wave mode
-	traceYBuf       []int     // per-frame y positions, see traceYs
-	frame           uint64    // elapsed-time animation clock
-	lastFrameTick   time.Time // wall clock of the previous frame-accounting tick
-	frameElapsed    time.Duration
-	frameInterval   time.Duration
-	sampleBuf       []float64 // reusable buffer for reading audio tap samples
-	drivers         [VisCount]visModeDriver
-	activeMode      VisMode
-	activeModeSet   bool
-	refreshPending  bool
-	luaVisNames     []string
-	luaHost         LuaVisHost
-	luaDriverCache  map[int]visModeDriver
-	pulseCoordCache *pulseCoords
-	omarchyCache    *omarchyRenderCache
-	bandColsBuf     []int
-	interpColsBuf   []float64
-	dotMask         []bool      // per-frame Braille dots, see dotMaskFor
-	dotGrid         brailleGrid // per-frame tier grid of the render-only Braille modes
+	prevBySpec        map[VisAnalysisSpec][]float64
+	edgeCache         map[int][]float64
+	fftBufCache       map[int][]float64
+	fftCplxCache      map[int][]complex128 // reusable in-place FFT work buffers
+	fftTwiddleCache   map[int][]complex128 // precomputed roots of unity per FFT size
+	windowCache       map[int][]float64
+	resultBufCache    map[VisAnalysisSpec][]float64 // reusable output buffers for Analyze(), keyed by spec
+	bands             []float64
+	smoothedBands     []float64 // bands with sub-tick exponential easing toward v.bands
+	lastSmoothTick    time.Time // wall clock of the last advanceSmoothing call
+	lastAnalyzeAt     time.Time // wall clock of the last FFT analysis
+	sr                float64
+	Mode              VisMode
+	Cols              int       // display width in terminal cells
+	Rows              int       // display height in terminal rows (default DefaultVisRows)
+	waveBuf           []float64 // raw samples for wave mode
+	traceYBuf         []int     // per-frame y positions, see traceYs
+	frame             uint64    // elapsed-time animation clock
+	lastFrameTick     time.Time // wall clock of the previous frame-accounting tick
+	frameElapsed      time.Duration
+	frameInterval     time.Duration
+	sampleBuf         []float64 // reusable buffer for reading audio tap samples
+	drivers           [VisCount]visModeDriver
+	activeMode        VisMode
+	activeModeSet     bool
+	refreshPending    bool
+	pluginVisNames    []string
+	pluginHost        PluginVisHost
+	pluginDriverCache map[int]visModeDriver
+	pulseCoordCache   *pulseCoords
+	omarchyCache      *omarchyRenderCache
+	bandColsBuf       []int
+	interpColsBuf     []float64
+	dotMask           []bool      // per-frame Braille dots, see dotMaskFor
+	dotGrid           brailleGrid // per-frame tier grid of the render-only Braille modes
 }
 
 // NewVisualizer creates a Visualizer for the given sample rate.
 func NewVisualizer(sampleRate float64) *Visualizer {
 	return &Visualizer{
-		sr:              sampleRate,
-		sampleBuf:       make([]float64, defaultFFTSize),
-		Rows:            DefaultVisRows,
-		bands:           make([]float64, DefaultSpectrumBands),
-		prevBySpec:      make(map[VisAnalysisSpec][]float64),
-		edgeCache:       make(map[int][]float64),
-		fftBufCache:     make(map[int][]float64),
-		fftCplxCache:    make(map[int][]complex128),
-		fftTwiddleCache: make(map[int][]complex128),
-		windowCache:     make(map[int][]float64),
-		resultBufCache:  make(map[VisAnalysisSpec][]float64),
-		luaDriverCache:  make(map[int]visModeDriver),
-		refreshPending:  true,
+		sr:                sampleRate,
+		sampleBuf:         make([]float64, defaultFFTSize),
+		Rows:              DefaultVisRows,
+		bands:             make([]float64, DefaultSpectrumBands),
+		prevBySpec:        make(map[VisAnalysisSpec][]float64),
+		edgeCache:         make(map[int][]float64),
+		fftBufCache:       make(map[int][]float64),
+		fftCplxCache:      make(map[int][]complex128),
+		fftTwiddleCache:   make(map[int][]complex128),
+		windowCache:       make(map[int][]float64),
+		resultBufCache:    make(map[VisAnalysisSpec][]float64),
+		pluginDriverCache: make(map[int]visModeDriver),
+		refreshPending:    true,
 	}
 }
 
@@ -388,14 +388,14 @@ func (v *Visualizer) driverFor(mode VisMode) visModeDriver {
 	}
 	if mode >= VisCount {
 		idx := int(mode - VisCount)
-		if idx < 0 || idx >= len(v.luaVisNames) {
+		if idx < 0 || idx >= len(v.pluginVisNames) {
 			return nil
 		}
-		if driver, ok := v.luaDriverCache[idx]; ok {
+		if driver, ok := v.pluginDriverCache[idx]; ok {
 			return driver
 		}
-		driver := &luaModeDriver{index: idx}
-		v.luaDriverCache[idx] = driver
+		driver := &pluginModeDriver{index: idx}
+		v.pluginDriverCache[idx] = driver
 		return driver
 	}
 	if v.drivers[mode] == nil {

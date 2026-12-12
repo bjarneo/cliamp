@@ -1,6 +1,6 @@
 # Configuration
 
-Use the interactive onboarding wizard to configure appearance, startup preferences, runtime tools, and remote providers. Supported providers are Navidrome, Lyrion, Plex, Jellyfin, Emby, Audiobookshelf, Spotify, Qobuz, Tidal, iBroadcast, YouTube Music, Bandcamp, Yandex Music, SoundCloud, Mixcloud, NetEase, and Telegram:
+Use the setup wizard for Navidrome, Plex, Jellyfin, Emby and Spotify:
 
 ```sh
 cliamp setup
@@ -8,7 +8,7 @@ cliamp setup
 
 The wizard writes provider keys into their section and prefills saved values on later runs while preserving `$ENV_VAR` references. It keeps your other keys and comments, and it leaves the rest of your config unchanged. The wizard drops the comment at the end of a key line that it rewrites.
 
-The wizard checks the server connection during setup for Navidrome, Lyrion, Plex, Jellyfin, Emby, and Audiobookshelf. Plex can sign in through the browser, discover local and remote servers, and let you select one; fixed URL-and-token setup remains available. For Bandcamp, it checks the Subsonic credentials with an authenticated call. For Yandex Music, it verifies the OAuth token. For NetEase, it checks the browser session or cookies file. OAuth providers such as Spotify, Qobuz, Tidal, and iBroadcast sign in later in the player. Tidal and iBroadcast use a device code. The wizard does not check SoundCloud or Mixcloud credentials. See [cli.md](cli.md#setup-wizard) for details.
+The wizard checks connections for Navidrome, Plex, Jellyfin and Emby. Spotify signs in inside the player. Installed providers and other plugins appear in the same wizard. See [plugin setup](plugins.md#configure-an-installed-plugin).
 
 ## Config directory
 
@@ -147,6 +147,9 @@ lyrics_offset_ms = 0
 # Log level: "debug", "info", "warn", or "error" (default "info")
 # Logs are written to ~/.config/cliamp/cliamp.log
 log_level = "info"
+
+# Expand a YouTube playlist when a URL includes a list parameter.
+expand_playlist = true
 
 # yt-dlp binary to run (default: "yt-dlp" from PATH)
 # Set this only when your distribution ships an outdated yt-dlp; an unset key
@@ -373,7 +376,7 @@ url = "https://music.example.com"
 user = "alice"
 password = "${NAVIDROME_PASSWORD}"
 
-[lyrion]
+[plugins.lyrion]
 url = "http://nas.local:9000"
 user = "alice"
 password = "${LYRION_PASSWORD}"
@@ -391,21 +394,19 @@ token = "${JELLYFIN_TOKEN}"
 url = "https://emby.example.com"
 token = "${EMBY_TOKEN}"
 
-[audiobookshelf]
+[plugins.audiobookshelf]
 url = "https://abs.example.com"
 token = "${AUDIOBOOKSHELF_TOKEN}"
 
-[ytmusic]
+[plugins.ytmusic]
 client_id = "${YTMUSIC_CLIENT_ID}"
 client_secret = "${YTMUSIC_CLIENT_SECRET}"
-# Optional: resolve full playlists from list= URLs (default true). Set to false to strip playlist params.
-# expand_playlist = true
 
 [spotify]
 backend = "soloist"
 soloist_api_key = "${SOLOIST_API_KEY}"
 
-[mixcloud]
+[plugins.mixcloud]
 access_token = "${MIXCLOUD_ACCESS_TOKEN}"
 ```
 
@@ -420,24 +421,9 @@ Rules:
 
 ## Provider enable rules
 
-Each provider section turns on its provider in one of three ways:
+Local files, radio, podcasts and links are built in. Configure Navidrome, Plex, Jellyfin and Emby with server credentials. Add `[spotify]` to enable Spotify.
 
-| Rule | Providers | The provider starts when |
-| --- | --- | --- |
-| Credentials | Navidrome, Lyrion, Bandcamp, Plex, Jellyfin, Emby, Audiobookshelf, Telegram, iBroadcast | The section holds the required credentials. Plex browser sign-in writes its discovered server and token; manual URL-and-token setup is also supported. Lyrion needs only `url`. Bandcamp needs `user` and `password` (its `url` is optional); Telegram needs `api_id` and `api_hash`; iBroadcast needs `client_id`. |
-| Section | Spotify, Qobuz, Tidal, YouTube Music | The section header exists. Set `enabled = false` to turn the provider off. |
-| Opt-in | SoundCloud, Mixcloud, NetEase, Yandex | The section sets `enabled = true`. Yandex also needs `token`. |
-
-Radio and podcasts are always on. Their sections only tune them.
-
-```toml
-# Section rule: the header alone turns on Tidal.
-[tidal]
-
-# Opt-in rule: SoundCloud needs the enabled line.
-[soundcloud]
-enabled = true
-```
+Install a [Wasm provider](providers.md) to enable its service. Use `cliamp plugins disable lyrion` to turn one off. Removing it revokes its approval.
 
 ## Welcome track
 
@@ -461,7 +447,7 @@ provider = "cliamp"
 
 The default, `cliamp`, opens on the cliamp radio channels. See [radio.md](radio.md#cliamp-radio).
 
-Valid values: `cliamp` (default), `radio`, `podcast`, `navidrome`, `lyrion`, `plex`, `jellyfin`, `emby`, `spotify`, `qobuz`, `tidal`, `ibroadcast`, `bandcamp`, `soundcloud`, `mixcloud`, `netease`, `yandex`, `audiobookshelf`, `telegram`, `yt`, `youtube`, `ytmusic`. The `--provider` flag also accepts `abs` for `audiobookshelf`.
+Valid values: `cliamp` (default), `radio`, `podcast`, `navidrome`, `plex`, `jellyfin`, `emby`, `spotify`. You can also use any installed Wasm provider ID. The `--provider` flag accepts `abs` for Audiobookshelf.
 
 You can also override this setting on the CLI: `cliamp --provider jellyfin`.
 
@@ -487,101 +473,15 @@ the config directory. See [podcasts.md](podcasts.md) for discovery and controls.
 
 ## SoundCloud
 
-SoundCloud is optional. Add this section to `~/.config/cliamp/config.toml` to register the provider:
-
-```toml
-[soundcloud]
-enabled = true
-```
-
-After you enable SoundCloud, use `Ctrl+F` to search. Pasted SoundCloud URLs play through yt-dlp. The empty browse view contains search-backed genre playlists: **Trending**, **Hip-Hop**, **Electronic**, **House**, **Lo-Fi**, **Indie**, and **Pop**.
-
-> SoundCloud official chart and discover endpoints return 404 through yt-dlp. cliamp cannot show anonymous real chart data. The genre playlists use search results. Result quality varies but reflects current uploads.
-
-### Browse a profile
-
-Set a username to show that profile tracks, likes, and reposts in the browse view:
-
-```toml
-[soundcloud]
-enabled = true
-user = "yourname"
-```
-
-Three playlists appear for `soundcloud.com/yourname`: **Tracks**, **Likes**, and **Reposts**. This works for any public profile.
-
-### Sign in via browser cookies
-
-SoundCloud closed its OAuth program in 2014. The bring-your-own-client_id method that Spotify uses is not available. Instead, point yt-dlp to an existing browser session. It reads your SoundCloud login from the browser cookie jar:
-
-```toml
-[soundcloud]
-enabled = true
-user = "yourname"
-cookies_from = "firefox"   # or chrome, chromium, brave, edge, opera, safari, vivaldi
-```
-
-With cookies set, yt-dlp can stream subscriber-gated tracks (SoundCloud Go+) and access private likes and playlists that your account can access. The same cookies apply to player yt-dlp calls. Playback uses your signed-in session.
-
-Requires an executable yt-dlp, selected by `CLIAMP_YTDLP`, `ytdlp_path`, or `PATH`. See [yt-dlp.md](yt-dlp.md).
+See the [SoundCloud plugin](soundcloud.md).
 
 ## Mixcloud
 
-Mixcloud is optional. Public recent releases, popular shows, global show browsing,
-the live category catalog, Latest/Popular genre charts, genre and tag search,
-native show search, direct creator jumps, and playback need no account:
-
-```toml
-[mixcloud]
-enabled = true
-```
-
-Add `username` for activity, uploads, read-only show
-favorites, listening history, collections, and followed-creator browsing. An
-optional developer `access_token` sets `/me/` as the account identity and adds
-Listen Later. For Stream (New Shows), cliamp makes GraphQL requests using browser
-cookies loaded through yt-dlp via `cookies_from`. Playback uses yt-dlp, with the
-same browser session when required.
-
-```toml
-[mixcloud]
-enabled = true
-username = "yourname"
-access_token = "${MIXCLOUD_ACCESS_TOKEN}"
-cookies_from = "firefox"
-styles = ["ambient", "deep-house", "jazz", "techno"]
-max_items = 100
-```
-
-The `styles` list is also the local genre-favorites list for the provider. In
-the **Genres** browser, `/` filters and searches the complete tag catalog. `f`
-adds or removes a style as one action and refreshes its Latest/Popular provider
-rows. These favorites do not change the Mixcloud website account.
-
-See [mixcloud.md](mixcloud.md) for the feature matrix, provider-pane inventory,
-navigation and keybindings, favorite terminology, OAuth-token setup, signed-in
-playback, resume, seeking, and upstream limitations.
+See the [Mixcloud plugin](mixcloud.md).
 
 ## NetEase Cloud Music
 
-NetEase is optional and uses an existing browser session. Sign in at `music.163.com`, then run:
-
-```sh
-cliamp setup
-```
-
-Select **NetEase Cloud Music** and the browser that you used to sign in. The menu lists common browsers. Select the custom option only for profile-specific values. The setup wizard validates the session and writes:
-
-```toml
-[netease]
-enabled = true
-cookies_from = "chrome"
-user_id = "your-account-user-id"
-```
-
-After you enable NetEase, the provider shows liked songs, created playlists, saved playlists, and public charts. Use `Ctrl+F` to search. Playback uses `yt-dlp` with the same browser cookie source.
-
-If `yt-dlp` cannot read the browser cookies, for example with the DPAPI error on Windows, export the `music.163.com` cookies to a Netscape-format `cookies.txt` file and set `cookies_file = "/path/to/cookies.txt"` instead. See [netease.md](netease.md#cookies-file).
+See the [NetEase plugin](netease.md).
 
 ## Radio
 
@@ -701,7 +601,7 @@ HTTPS_PROXY=http://proxy.example:3128 cliamp
   not decode itself. ffmpeg reads only the lowercase `http_proxy` and
   `no_proxy` variables. It uses only an `http://` proxy, and it ignores
   `HTTPS_PROXY`, `ALL_PROXY` and SOCKS5 proxies.
-- The Spotify playback connection and the `cliamp.http` Lua plugin API do not
+- The Spotify playback connection and the `http` Wasm plugin API do not
   follow these rules.
 
 To send the ffmpeg streams through a proxy too, also set `http_proxy`:
@@ -709,3 +609,11 @@ To send the ffmpeg streams through a proxy too, also set `http_proxy`:
 ```sh
 HTTPS_PROXY=http://proxy.example:3128 http_proxy=http://proxy.example:3128 cliamp
 ```
+
+## Wasm providers
+
+See the [provider list and migration guide](providers.md). The plugin manager requests approval before it installs a module.
+
+Run `cliamp setup plugins` to find installed providers and other plugins. A provider can supply more than one source in **Startup & Folders**.
+The wizard writes ordinary settings to `[plugins.<id>]`. It stores passwords and tokens separately. A blank saved secret keeps its value.
+For a provider with a local server, list its IP and port under `[plugins] allowed_private_addresses`. See [WebAssembly plugins](plugins.md).

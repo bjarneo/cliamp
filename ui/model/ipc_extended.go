@@ -271,12 +271,12 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 	if request.Op == "provider.list" {
 		items := make([]ipc.ProviderInfo, 0, len(m.providers))
 		for _, entry := range m.providers {
-			_, searchable := entry.Provider.(provider.Searcher)
+			_, searchable := provider.As[provider.Searcher](entry.Provider)
 			if _, ok := entry.Provider.(stationSearcher); ok {
 				searchable = true
 			}
-			_, browseArtists := entry.Provider.(provider.ArtistBrowser)
-			_, browseAlbums := entry.Provider.(provider.AlbumBrowser)
+			_, browseArtists := provider.As[provider.ArtistBrowser](entry.Provider)
+			_, browseAlbums := provider.As[provider.AlbumBrowser](entry.Provider)
 			_, catalog := entry.Provider.(provider.CatalogLoader)
 			items = append(items, ipc.ProviderInfo{Key: entry.Key, Name: entry.Name, Searchable: searchable, BrowseArtists: browseArtists, BrowseAlbums: browseAlbums, Catalog: catalog})
 		}
@@ -292,7 +292,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 
 	switch request.Op {
 	case "playlist.create":
-		creator, ok := entry.Provider.(provider.PlaylistCreator)
+		creator, ok := provider.As[provider.PlaylistCreator](entry.Provider)
 		if !ok {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support playlist creation"}
 			return nil
@@ -306,7 +306,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 			return nil
 		}
 	case "playlist.rename":
-		renamer, ok := entry.Provider.(provider.PlaylistRenamer)
+		renamer, ok := provider.As[provider.PlaylistRenamer](entry.Provider)
 		if !ok {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support playlist renaming"}
 			return nil
@@ -322,21 +322,21 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 			return ipcPlaylistRenamedMsg{provider: entry.Provider.Name(), oldName: request.Playlist, newName: request.NewName, reply: request.Reply}
 		}
 	case "playlist.delete":
-		deleter, ok := entry.Provider.(provider.PlaylistDeleter)
+		deleter, ok := provider.As[provider.PlaylistDeleter](entry.Provider)
 		if !ok {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support playlist deletion"}
 			return nil
 		}
 		return ipcMutationCmd(request.Context, request.Reply, func() error { return deleter.DeletePlaylist(request.Playlist) })
 	case "playlist.remove":
-		deleter, ok := entry.Provider.(provider.PlaylistDeleter)
+		deleter, ok := provider.As[provider.PlaylistDeleter](entry.Provider)
 		if !ok {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support removing tracks"}
 			return nil
 		}
 		return ipcMutationCmd(request.Context, request.Reply, func() error { return deleter.RemoveTrack(request.Playlist, request.Index) })
 	case "playlist.add":
-		writer, ok := entry.Provider.(provider.PlaylistWriter)
+		writer, ok := provider.As[provider.PlaylistWriter](entry.Provider)
 		if !ok || request.Track == nil {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support adding this track"}
 			return nil
@@ -367,7 +367,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 			return nil
 		}
 	case "playlist.replace":
-		saver, ok := entry.Provider.(provider.PlaylistSaver)
+		saver, ok := provider.As[provider.PlaylistSaver](entry.Provider)
 		if !ok {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support replacing playlists"}
 			return nil
@@ -432,7 +432,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 		}
 	case "provider.tracks":
 		favorite := m.trackFavoriteLookup(false)
-		if window, ok := entry.Provider.(provider.TrackWindow); ok {
+		if window, ok := provider.As[provider.TrackWindow](entry.Provider); ok {
 			return func() tea.Msg {
 				limit := request.Limit
 				if limit <= 0 || limit > 200 {
@@ -489,7 +489,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 			return nil
 		}
 	case "provider.artists":
-		browser, ok := entry.Provider.(provider.ArtistBrowser)
+		browser, ok := provider.As[provider.ArtistBrowser](entry.Provider)
 		if !ok {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support artist browsing"}
 			return nil
@@ -509,7 +509,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 			return nil
 		}
 	case "provider.artist_albums":
-		browser, ok := entry.Provider.(provider.ArtistBrowser)
+		browser, ok := provider.As[provider.ArtistBrowser](entry.Provider)
 		if !ok {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support artist browsing"}
 			return nil
@@ -525,7 +525,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 			return nil
 		}
 	case "provider.albums":
-		browser, ok := entry.Provider.(provider.AlbumBrowser)
+		browser, ok := provider.As[provider.AlbumBrowser](entry.Provider)
 		if !ok {
 			request.Reply <- ipc.Response{OK: false, Error: "provider does not support album browsing"}
 			return nil
@@ -553,7 +553,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 			return nil
 		}
 	case "provider.album_tracks", "provider.load_album":
-		loader, ok := entry.Provider.(provider.AlbumTrackLoader)
+		loader, ok := provider.As[provider.AlbumTrackLoader](entry.Provider)
 		if !ok {
 			m.failIPCJob(request.Jobs, request.JobID, request.Reply, v2InternalError(), "provider does not support album tracks")
 			return nil
@@ -644,7 +644,7 @@ type stationSearcher interface {
 func ipcSearchProvider(ctx context.Context, source playlist.Provider, query string, limit int) ([]playlist.Track, error) {
 	ctx, cancel := context.WithTimeout(requestContext(ctx), 30*time.Second)
 	defer cancel()
-	if searcher, ok := source.(provider.Searcher); ok {
+	if searcher, ok := provider.As[provider.Searcher](source); ok {
 		return searcher.SearchTracks(ctx, query, limit)
 	}
 	if stations, ok := source.(stationSearcher); ok {

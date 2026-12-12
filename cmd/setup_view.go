@@ -161,8 +161,6 @@ func (m *setupModel) View() tea.View {
 		body = m.viewPicker()
 	case stageForm:
 		body = m.viewForm()
-	case stageChats:
-		body = m.viewChats()
 	case stageConfirm:
 		body = m.viewConfirm()
 	case stageDisableConfirm:
@@ -295,14 +293,15 @@ func (m *setupModel) breadcrumb() string {
 			}
 			return spec.name + " › Configure"
 		}
-	case stageChats:
-		return "Telegram › Pick Chats"
 	case stageConfirm:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
 			return m.provs[m.pidx].name + " › Save Changes"
 		}
 	case stageDisableConfirm:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
+			if m.provs[m.pidx].toggleAction(m.cfg) == "enable" {
+				return m.provs[m.pidx].name + " › Enable"
+			}
 			return m.provs[m.pidx].name + " › Disable"
 		}
 	case stageValidating:
@@ -535,7 +534,7 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 
 	spec := m.provs[entry.provIdx]
 	isConf := spec.configured != nil && spec.configured(m.cfg)
-	isDefault := strings.EqualFold(m.cfg.Provider, spec.key)
+	isDefault := spec.isDefault(m.cfg.Provider)
 
 	dot := s.dim.Render("○ ")
 	if isConf {
@@ -550,6 +549,16 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 	}
 
 	var rightParts []string
+	if spec.plugin != nil && !isConf {
+		switch spec.status(m.cfg) {
+		case "Unavailable":
+			rightParts = append(rightParts, s.warn.Render("Check"))
+		case "Disabled":
+			rightParts = append(rightParts, s.dim.Render("Off"))
+		default:
+			rightParts = append(rightParts, s.warn.Render("Set up"))
+		}
+	}
 	if isDefault {
 		rightParts = append(rightParts, s.accentBold.Render("★"))
 	}
@@ -672,7 +681,7 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 			spread(s.accentBold.Render("System & Tools"), m.toolsBadge(), width),
 			"",
 		)
-		lines = append(lines, wrapPlain(s.text, "Optional runtime tools unlock extra codecs and web providers.", width)...)
+		lines = append(lines, wrapPlain(s.text, "Optional tools support more audio formats and web URLs.", width)...)
 		lines = append(lines,
 			"",
 			s.dim.Render("AUDIO DECODERS"),
@@ -692,7 +701,7 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 		} else {
 			lines = append(lines,
 				"  "+s.warn.Render("✗ ")+s.warn.Render("yt-dlp not found"),
-				"    "+s.dim.Render("Install: "+m.tools.hint("yt-dlp")),
+				"    "+s.dim.Render(m.tools.ytdlpHint),
 			)
 		}
 		lines = append(lines, "")
@@ -713,13 +722,13 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) string {
 	s := m.styles
 	isConf := spec.configured != nil && spec.configured(m.cfg)
-	isDefault := strings.EqualFold(m.cfg.Provider, spec.key)
+	isDefault := spec.isDefault(m.cfg.Provider)
 
 	var badges []string
 	if isConf {
-		badges = append(badges, s.badgeOK.Render("● Configured"))
+		badges = append(badges, s.badgeOK.Render("● "+spec.status(m.cfg)))
 	} else {
-		badges = append(badges, s.badgeDim.Render("○ Not set"))
+		badges = append(badges, s.badgeDim.Render("○ "+spec.status(m.cfg)))
 	}
 	if isDefault {
 		badges = append(badges, s.badgeAccent.Render("★ Startup"))
@@ -734,10 +743,14 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 	lines = append(lines, wrapPlain(s.text, spec.summaryLine, width)...)
 
 	// Current saved config summary when configured.
-	if isConf && spec.statusDetails != nil {
+	if (isConf || spec.plugin != nil) && spec.statusDetails != nil {
 		raw := m.rawCache[spec.section]
 		if details := spec.statusDetails(m.cfg, raw); len(details) > 0 {
-			lines = append(lines, "", s.dim.Render("CURRENT CONFIGURATION"))
+			label := "CURRENT CONFIGURATION"
+			if spec.plugin != nil {
+				label = "PLUGIN DETAILS"
+			}
+			lines = append(lines, "", s.dim.Render(label))
 			for _, d := range details {
 				lines = append(lines, "  "+s.text.Render(ansi.Truncate(d, max(8, width-2), "…")))
 			}
@@ -759,18 +772,12 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 		}
 	}
 
-	// Runtime tool readiness for this provider.
-	if len(spec.tools) > 0 {
+	if spec.category == catSelfHosted {
 		lines = append(lines, "", s.dim.Render("TOOLS"))
-		for _, req := range spec.tools {
-			if m.tools.has(req.name) {
-				lines = append(lines, "  "+s.ok.Render("✓ ")+s.text.Render(req.name)+s.dim.Render(" installed"))
-			} else if req.required {
-				lines = append(lines, "  "+s.warn.Render("⚠ ")+s.warn.Render(req.name+" missing")+s.dim.Render(" ("+req.note+")"))
-				lines = append(lines, "    "+s.dim.Render("Install: "+m.tools.hint(req.name)))
-			} else {
-				lines = append(lines, "  "+s.dim.Render("○ "+req.name+" optional: "+req.note))
-			}
+		if m.tools.ffmpegFound {
+			lines = append(lines, "  "+s.ok.Render("✓ ")+s.text.Render("ffmpeg")+s.dim.Render(" installed"))
+		} else {
+			lines = append(lines, "  "+s.dim.Render("○ ffmpeg optional: Needed for AAC, ALAC, Opus, and WMA files"))
 		}
 	}
 
@@ -780,16 +787,22 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 
 	// Pin action hint to bottom line of the detail card.
 	var actions []string
-	if isConf {
-		actions = append(actions, s.accentBold.Render("Enter")+s.dim.Render(" edit"))
-		if !isDefault {
-			actions = append(actions, s.accentBold.Render("d")+s.dim.Render(" set startup"))
-		}
-		if spec.canDisable {
-			actions = append(actions, s.accentBold.Render("x")+s.dim.Render(" disable"))
-		}
-	} else {
-		actions = append(actions, s.accentBold.Render("Enter")+s.dim.Render(" configure"))
+	toggle := spec.toggleAction(m.cfg)
+	verb := "configure"
+	switch {
+	case toggle == "enable":
+		verb = "enable"
+	case spec.plugin != nil && (len(spec.fields) == 0 || !spec.plugin.Enabled(m.cfg)):
+		verb = "details"
+	case isConf:
+		verb = "edit"
+	}
+	actions = append(actions, s.accentBold.Render("Enter")+s.dim.Render(" "+verb))
+	if spec.canStart(m.cfg) && !isDefault {
+		actions = append(actions, s.accentBold.Render("d")+s.dim.Render(" set startup"))
+	}
+	if toggle == "disable" {
+		actions = append(actions, s.accentBold.Render("x")+s.dim.Render(" disable"))
 	}
 
 	if len(lines) > height-2 {
@@ -823,16 +836,12 @@ func (m *setupModel) renderCompactDetailStrip(width int) string {
 		}
 	} else {
 		spec := m.provs[entry.provIdx]
-		status := s.dim.Render("not configured")
+		status := s.dim.Render(strings.ToLower(spec.status(m.cfg)))
 		if spec.configured != nil && spec.configured(m.cfg) {
-			status = s.ok.Render("configured")
+			status = s.ok.Render(strings.ToLower(spec.status(m.cfg)))
 		}
 		line1 = s.accentBold.Render(spec.name) + s.dim.Render(" · ") + status
-		if warn := m.missingRequiredToolWarning(spec); warn != "" {
-			line2 = s.warn.Render("⚠ " + warn)
-		} else {
-			line2 = s.dim.Render(spec.summaryLine)
-		}
+		line2 = s.dim.Render(spec.summaryLine)
 	}
 	return "  " + ansi.Truncate(line1, max(10, width-4), "…") + "\n" +
 		"  " + ansi.Truncate(line2, max(10, width-4), "…") + "\n"
@@ -844,15 +853,6 @@ func (m *setupModel) toolsBadge() string {
 		return s.badgeOK.Render("✓ All tools ready")
 	}
 	return s.warn.Render(fmt.Sprintf("⚠ %d of 2 tools ready", m.tools.readyCount()))
-}
-
-func (m *setupModel) missingRequiredToolWarning(spec providerSpec) string {
-	for _, req := range spec.tools {
-		if req.required && !m.tools.has(req.name) {
-			return fmt.Sprintf("%s is missing. Install: %s", req.name, m.tools.hint(req.name))
-		}
-	}
-	return ""
 }
 
 // ----- Appearance View (Live Theme & Visualizer Preview) -----------------
@@ -1157,14 +1157,14 @@ func (m *setupModel) viewTools() string {
 	if m.tools.ffmpegFound {
 		lines = append(lines, "  "+s.ok.Render("✓ ")+s.textBold.Render("ffmpeg")+"  "+s.dim.Render(ansi.Truncate(m.tools.ffmpegPath, max(10, innerW-12), "…")))
 	} else {
-		lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("ffmpeg missing")+s.dim.Render("  AAC, ALAC, Opus, WMA, Qobuz, Tidal"))
+		lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("ffmpeg missing")+s.dim.Render("  AAC, ALAC, Opus, WMA"))
 		lines = append(lines, "    "+s.dim.Render("Install: "+m.tools.ffmpegHint))
 	}
 	if m.tools.ytdlpFound {
 		lines = append(lines, "  "+s.ok.Render("✓ ")+s.textBold.Render("yt-dlp")+"  "+s.dim.Render(ansi.Truncate(m.tools.ytdlpPath, max(10, innerW-12), "…")))
 	} else {
-		lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("yt-dlp missing")+s.dim.Render("  YouTube, SoundCloud, Mixcloud, NetEase"))
-		lines = append(lines, "    "+s.dim.Render("Install: "+m.tools.hint("yt-dlp")))
+		lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("yt-dlp missing")+s.dim.Render("  Web URLs and search"))
+		lines = append(lines, "    "+s.dim.Render(m.tools.ytdlpHint))
 	}
 
 	if len(lines)+5 > innerH {
@@ -1174,7 +1174,7 @@ func (m *setupModel) viewTools() string {
 			lines = append(lines, s.warn.Render("ffmpeg missing: "+m.tools.ffmpegHint))
 		}
 		if !m.tools.ytdlpFound {
-			lines = append(lines, s.warn.Render("yt-dlp missing: "+m.tools.hint("yt-dlp")))
+			lines = append(lines, s.warn.Render("yt-dlp missing: "+m.tools.ytdlpHint))
 		}
 	}
 	lines = append(lines, "")
@@ -1212,9 +1212,6 @@ func (m *setupModel) viewPicker() string {
 	headerLines = append(headerLines, spread(s.accentBold.Render(spec.name), stepBadge, innerW), "")
 	for _, line := range spec.intro {
 		headerLines = append(headerLines, wrapPlain(s.dim, line, innerW)...)
-	}
-	if warn := m.missingRequiredToolWarning(spec); warn != "" {
-		headerLines = append(headerLines, "", s.warn.Render("⚠ "+ansi.Truncate(warn, max(12, innerW-2), "…")))
 	}
 	headerLines = append(headerLines, "", s.textBold.Render(p.label), "")
 
@@ -1302,9 +1299,6 @@ func (m *setupModel) viewForm() string {
 			head = append(head, wrapPlain(s.dim, line, innerW)...)
 		}
 	}
-	if warn := m.missingRequiredToolWarning(spec); warn != "" {
-		head = append(head, "", s.warn.Render("⚠ "+ansi.Truncate(warn, max(12, innerW-2), "…")))
-	}
 	head = m.formHeader(head, m.formErr, innerW, innerH)
 
 	// Render each visible field as a discrete block so we can scroll cleanly by field.
@@ -1356,32 +1350,13 @@ func (m *setupModel) fieldWindow(head []string, blocks [][]string, cursor int) s
 
 func (m *setupModel) renderFormField(f fieldSpec, focused bool, innerW int) []string {
 	s := m.styles
-	if f.key == keyPickChats {
-		var lines []string
-		var title string
-		if focused {
-			title = s.accentBold.Render(f.label) + "  " + s.keyPill.Render(" Enter ")
-		} else {
-			title = s.text.Render(f.label)
-		}
-		lines = append(lines, title)
-		if focused && f.help != "" {
-			lines = append(lines, s.dim.Render(f.help))
-		}
-		if summary := m.chatsSummary(); summary != "" {
-			lines = append(lines, s.dim.Render(summary))
-		}
-		block := strings.Join(lines, "\n")
-		if focused {
-			return strings.Split(s.activeField.Render(block), "\n")
-		}
-		return strings.Split(s.inactiveField.Render(block), "\n")
-	}
-
 	val := m.values[f.key]
 	label := f.label
 	if f.required {
 		label += s.accentBold.Render(" *")
+	}
+	if f.savedSecret && val == "" {
+		label += "  " + s.dim.Render("Saved · type to replace")
 	}
 	if f.secret && val != "" {
 		switch {
@@ -1396,13 +1371,29 @@ func (m *setupModel) renderFormField(f fieldSpec, focused bool, innerW int) []st
 
 	masked := f.secret && !(focused && m.revealSecrets)
 	var valueLine string
-	if focused {
+	if len(f.choices) > 0 {
+		choice := firstSet(val, f.defaultV)
+		if choice == "" {
+			choice = "Select"
+		}
+		if focused {
+			valueLine = s.accentBold.Render("← " + choice + " →")
+		} else {
+			valueLine = s.text.Render(choice)
+		}
+	} else if focused {
 		valueLine = m.editor.renderInput(f.key, val, masked, true, innerW-4, s)
+		if f.savedSecret && val == "" {
+			valueLine += s.dim.Render(" Leave blank to keep")
+		}
 		if val == "" && f.defaultV != "" {
 			valueLine += s.dim.Render(" Default: " + f.defaultV)
 		}
 	} else if val == "" {
 		placeholder := "(empty)"
+		if f.savedSecret {
+			placeholder = "••••••••"
+		}
 		if f.defaultV != "" {
 			placeholder = fmt.Sprintf("(default: %s)", f.defaultV)
 		}
@@ -1436,7 +1427,7 @@ func (m *setupModel) renderFormField(f fieldSpec, focused bool, innerW int) []st
 	return strings.Split(styled, "\n")
 }
 
-// ----- Confirm / Disable / Chats / Validating / Result Views -------------
+// ----- Confirm / Disable / Validating / Result Views ---------------------
 
 func (m *setupModel) viewConfirm() string {
 	s := m.styles
@@ -1455,6 +1446,14 @@ func (m *setupModel) viewConfirm() string {
 func (m *setupModel) viewDisableConfirm() string {
 	s := m.styles
 	spec := m.provs[m.pidx]
+	if spec.plugin != nil {
+		action := spec.toggleAction(m.cfg)
+		verb := "Disable"
+		if action == "enable" {
+			verb = "Enable"
+		}
+		return m.card(s.accentBold.Render(verb+" "+spec.name+"?") + "\n\n" + s.text.Render("Your saved settings and credentials stay available.") + "\n\n" + s.keyPill.Render(" y ") + s.dim.Render(" "+action+"   ") + s.keyPill.Render(" n ") + s.dim.Render(" cancel"))
+	}
 	var b strings.Builder
 	b.WriteString(s.accentBold.Render("Disable " + spec.name))
 	b.WriteString("\n\n")
@@ -1464,90 +1463,6 @@ func (m *setupModel) viewDisableConfirm() string {
 	b.WriteString("\n\n")
 	b.WriteString(s.keyPill.Render(" y ") + s.dim.Render(" disable   ") +
 		s.keyPill.Render(" n ") + s.dim.Render(" cancel"))
-	return m.card(b.String())
-}
-
-func (m *setupModel) viewChats() string {
-	s := m.styles
-	innerW := max(24, m.cardWidth()-6)
-	var b strings.Builder
-	b.WriteString(s.accentBold.Render("Telegram Chats") + "\n")
-	if m.cardRows() >= 13 {
-		b.WriteString(s.text.Render("Space marks a chat. Enter saves.") + "\n\n")
-	}
-
-	if m.chatLoading {
-		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-		b.WriteString(s.accentBold.Render(frames[m.spinFrame%len(frames)]) + " " + s.text.Render("Listing account dialogs…"))
-		b.WriteString("\n\n")
-		b.WriteString(s.dim.Render("Esc cancels."))
-		return m.card(b.String())
-	}
-
-	if m.chatErr != nil {
-		b.WriteString(s.err.Render("✗ Could not list dialogs"))
-		b.WriteString("\n\n")
-		for _, line := range wrapTextWidth(m.chatErr.Error(), innerW) {
-			b.WriteString(s.text.Render(line) + "\n")
-		}
-		b.WriteString("\n")
-		b.WriteString(s.dim.Render("Esc returns to the form, where you can type usernames manually."))
-		return m.card(b.String())
-	}
-
-	if m.chatNote != "" {
-		b.WriteString(ansi.Truncate(s.warn.Render("⚠ "+m.chatNote), innerW, "…") + "\n")
-	}
-	if m.chatWarn != nil {
-		b.WriteString(ansi.Truncate(s.warn.Render("⚠ "+m.chatWarn.Error()), innerW, "…") + "\n")
-	}
-
-	if len(m.chatItems) == 0 {
-		b.WriteString(s.text.Render("The account has no dialogs."))
-		b.WriteString("\n\n")
-		b.WriteString(s.dim.Render("Esc returns to the form."))
-		return m.card(b.String())
-	}
-
-	free := m.cardRows() - strings.Count(b.String(), "\n")
-	pageSize := min(chatPageSize, max(1, free-2))
-	start := 0
-	if m.chatCursor >= pageSize {
-		start = m.chatCursor - pageSize + 1
-	}
-	end := min(start+pageSize, len(m.chatItems))
-	checked := 0
-	for i := range m.chatItems {
-		if m.chatChecked[i] {
-			checked++
-		}
-	}
-	for i := start; i < end; i++ {
-		option := m.chatItems[i]
-		box := s.dim.Render("[ ]")
-		if m.chatChecked[i] {
-			box = s.ok.Render("[x]")
-		}
-		line := box + " " + s.text.Render(option.Name)
-		if option.Section != "" {
-			line += "  " + s.dim.Render(option.Section)
-		}
-		if i == m.chatCursor {
-			b.WriteString(ansi.Truncate(s.accentBold.Render("▸ ")+line, innerW, "…"))
-		} else {
-			b.WriteString(ansi.Truncate("  "+line, innerW, "…"))
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString("\n")
-	b.WriteString(s.text.Render(fmt.Sprintf("%d/%d selected", checked, len(m.chatItems))))
-	if start > 0 || end < len(m.chatItems) {
-		b.WriteString(s.dim.Render(fmt.Sprintf("   %d-%d", start+1, end)))
-	}
-	if free-(end-start) >= 5 {
-		b.WriteString("\n\n")
-		b.WriteString(s.dim.Render("Select all to include future chats."))
-	}
 	return m.card(b.String())
 }
 
@@ -1638,20 +1553,10 @@ func (m *setupModel) viewResult() string {
 		lines = append(lines, wrapPlain(s.text, spec.nextStep, innerW)...)
 	}
 
-	if !m.resultDisabled {
-		if warn := m.missingRequiredToolWarning(spec); warn != "" {
-			lines = append(lines, "")
-			lines = append(lines, wrapPlain(s.warn, "⚠ "+warn, innerW)...)
-		}
-	}
-
 	lines = append(lines, "")
-	switch {
-	case m.signInAction != nil:
-		lines = append(lines, wrapPlain(s.dim, fmt.Sprintf("Press s to %s, Enter or Esc to continue, or q to quit.", m.signInLabel), innerW)...)
-	case !m.resultDisabled && !m.resultDefaultSet && !strings.EqualFold(m.cfg.Provider, spec.key):
+	if !m.resultDisabled && !m.resultDefaultSet && spec.isProvider() && !spec.isDefault(m.cfg.Provider) {
 		lines = append(lines, wrapPlain(s.dim, "Press d to make this your startup provider, Enter to continue, or q to quit.", innerW)...)
-	default:
+	} else {
 		lines = append(lines, wrapPlain(s.dim, "Press Enter or Esc to configure another item, or q to quit.", innerW)...)
 	}
 	return m.card(strings.Join(clipLines(lines, innerW, innerH), "\n"))
@@ -1688,13 +1593,11 @@ func (m *setupModel) setupHints(width int) []string {
 			items = append(items, pill("↑/↓", "move"))
 			if entry, ok := m.selectedMenuEntry(); ok && entry.kind == menuProvider {
 				spec := m.provs[entry.provIdx]
-				if spec.configured != nil && spec.configured(m.cfg) {
-					if !strings.EqualFold(m.cfg.Provider, spec.key) {
-						items = append(items, pill("d", "startup"))
-					}
-					if spec.canDisable {
-						items = append(items, pill("x", "disable"))
-					}
+				if spec.canStart(m.cfg) && !spec.isDefault(m.cfg.Provider) {
+					items = append(items, pill("d", "startup"))
+				}
+				if action := spec.toggleAction(m.cfg); action != "" {
+					items = append(items, pill("x", action))
 				}
 			}
 			items = append(items, pill("q", "quit"))
@@ -1728,36 +1631,21 @@ func (m *setupModel) setupHints(width int) []string {
 			enter = "save"
 		}
 		items = []string{pill("Ctrl+S", "save"), pill("↑/↓", "field"), pill("Enter", enter)}
-		if spec := m.provs[m.pidx]; len(m.visible) > 0 {
-			f := spec.fields[m.visible[m.fcursor]]
-			if f.key == keyPickChats {
-				items = []string{pill("Enter", "pick chats"), pill("↑/↓", "field"), pill("Ctrl+S", "save"), pill("Esc", "back")}
-			} else {
-				if spec.pickChats != nil && f.key == "chats" {
-					items = append(items, pill("Ctrl+P", "pick chats"))
-				}
-				if f.secret {
-					action := "reveal"
-					if m.revealSecrets {
-						action = "hide"
-					}
-					items = append(items, pill("Ctrl+T", action))
-				}
-				items = append(items, pill("Esc", "back"))
+		if len(m.visible) > 0 && len(m.provs[m.pidx].fields[m.visible[m.fcursor]].choices) > 0 {
+			items = append([]string{pill("←/→", "choose")}, items...)
+		}
+		if len(m.visible) > 0 && m.provs[m.pidx].fields[m.visible[m.fcursor]].secret {
+			action := "reveal"
+			if m.revealSecrets {
+				action = "hide"
 			}
-		} else {
-			items = append(items, pill("Esc", "back"))
+			items = append(items, pill("Ctrl+T", action))
 		}
-	case stageChats:
-		if m.chatLoading {
-			items = []string{pill("Esc", "cancel")}
-		} else {
-			items = []string{pill("↑/↓", "move"), pill("Space", "toggle"), pill("a", "all"), pill("n", "none"), pill("Enter", "save"), pill("Esc", "back")}
-		}
+		items = append(items, pill("Esc", "back"))
 	case stageConfirm:
 		items = []string{pill("y", "save"), pill("n", "discard"), pill("Esc", "keep editing")}
 	case stageDisableConfirm:
-		items = []string{pill("y", "disable"), pill("n", "cancel")}
+		items = []string{pill("y", m.provs[m.pidx].toggleAction(m.cfg)), pill("n", "cancel")}
 	case stageValidating:
 		items = []string{pill("Esc", "cancel"), pill("Ctrl+C", "quit")}
 		if m.plex.busy {
@@ -1770,16 +1658,13 @@ func (m *setupModel) setupHints(width int) []string {
 	case stageSoloistPrompt:
 		items = []string{pill("Enter", "yes"), pill("Esc", "skip"), pill("Ctrl+C", "quit")}
 	case stageResult:
-		switch {
-		case m.awaitingSave:
+		if m.awaitingSave {
 			items = []string{pill("e", "edit"), pill("r", "retry"), pill("y", "save anyway"), pill("n", "discard"), pill("q", "quit")}
-		case m.signInAction != nil:
-			items = []string{pill("s", m.signInLabel), pill("Enter", "menu"), pill("q", "quit")}
-		default:
+		} else {
 			if m.canOpenProvider() {
 				items = append(items, pill("p", "open "+m.provs[m.pidx].name))
 			}
-			if !m.resultDisabled && !m.resultDefaultSet && m.pidx >= 0 && !strings.EqualFold(m.cfg.Provider, m.provs[m.pidx].key) && m.resultErr == nil && m.saveFailed == nil {
+			if !m.resultDisabled && !m.resultDefaultSet && m.pidx >= 0 && m.provs[m.pidx].isProvider() && !m.provs[m.pidx].isDefault(m.cfg.Provider) && m.resultErr == nil && m.saveFailed == nil {
 				items = append(items, pill("d", "set startup"))
 			}
 			items = append(items, pill("Enter", "menu"), pill("q", "quit"))

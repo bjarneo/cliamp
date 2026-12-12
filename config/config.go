@@ -186,15 +186,13 @@ func scalar(val string) string {
 	return val
 }
 
-// Provider sections follow one of three enable rules. Each provider struct
+// Native provider sections follow one of two enable rules. Each provider struct
 // names its rule, and its IsSet method applies it.
 //
 //   - Credentials: the provider registers when the section holds the
 //     credentials that IsSet needs. The section header alone does nothing.
 //   - Section: the section header alone registers the provider. Load sets
 //     Enabled when it reads the header, and enabled = false sets Disabled.
-//   - Opt-in: the provider registers only when the section sets
-//     enabled = true.
 //
 // Radio and podcasts are always on, so their sections only tune them.
 
@@ -233,123 +231,6 @@ func (n *NavidromeConfig) set(key, val string) {
 		if v, ok := parseBool(val); ok {
 			n.ScrobbleDisabled = !v
 		}
-	}
-}
-
-// TelegramConfig holds the credentials of a Telegram user account, the
-// account itself (not a bot token). Enable rule: api_id and api_hash.
-type TelegramConfig struct {
-	AppID       int      // api_id from my.telegram.org/apps
-	AppHash     string   // api_hash from my.telegram.org/apps
-	Phone       string   // international format, used only for the first sign-in
-	Password    string   // optional 2FA password
-	Chats       []string // usernames to show; empty lists every dialog
-	BufferMB    int      // megabytes buffered before playback starts; 0 uses 1
-	SessionFile string   // session path; empty uses ~/.local/share/cliamp/telegram.session
-}
-
-// IsSet reports whether the application credentials are present.
-func (t TelegramConfig) IsSet() bool { return t.AppID != 0 && t.AppHash != "" }
-
-// set applies one key of the [telegram] section.
-func (t *TelegramConfig) set(key, val string) {
-	switch key {
-	case "api_id":
-		if v, ok := parseInt(val); ok {
-			t.AppID = v
-		}
-	case "api_hash":
-		t.AppHash = parseString(val)
-	case "phone":
-		t.Phone = parseString(val)
-	case "password":
-		t.Password = parseString(val)
-	case "chat":
-		// Single-chat key from the first version; it still works and joins
-		// the list.
-		if v := parseString(val); v != "" {
-			t.Chats = append(t.Chats, v)
-		}
-	case "chats":
-		// An empty list is the same as no list: every dialog.
-		if v := parseStringSlice(val); len(v) > 0 {
-			t.Chats = v
-		}
-	case "buffer_mb":
-		if v, ok := parseInt(val); ok {
-			t.BufferMB = v
-		}
-	case "session_file":
-		t.SessionFile = parseString(val)
-	}
-}
-
-// LyrionConfig holds settings for a Lyrion Music Server (LMS) instance.
-// User and Password are optional — they are only needed when the server has
-// password protection enabled.
-// Enable rule: credentials, where the URL alone is enough.
-type LyrionConfig struct {
-	URL      string // e.g. "http://nas.local:9000"
-	User     string
-	Password string
-	// ShowUnplayable includes tracks and playlists contributed by LMS server
-	// plugins, which the server cannot stream to cliamp. Hidden by default.
-	ShowUnplayable bool
-}
-
-// IsSet reports whether a Lyrion server URL is configured. Credentials are
-// optional, so the URL alone is enough to construct a client.
-func (l LyrionConfig) IsSet() bool {
-	return l.URL != ""
-}
-
-// set applies one key of the [lyrion] section.
-func (l *LyrionConfig) set(key, val string) {
-	switch key {
-	case "url":
-		l.URL = parseString(val)
-	case "user":
-		l.User = parseString(val)
-	case "password":
-		l.Password = parseString(val)
-	case "show_unplayable":
-		if v, ok := parseBool(val); ok {
-			l.ShowUnplayable = v
-		}
-	}
-}
-
-// BandcampConfig holds credentials for Bandcamp's official Subsonic API
-// (open beta). The user and password are the dedicated Subsonic credentials
-// generated in Bandcamp Fan Settings — never the Bandcamp account login.
-// Enable rule: credentials, where the URL is optional.
-type BandcampConfig struct {
-	URL        string // API endpoint override; empty uses the official default
-	User       string
-	Password   string
-	BrowseSort string // album browse sort order, e.g. "newest"
-}
-
-// IsSet reports whether the Bandcamp Subsonic credentials are present.
-// The URL is optional (it defaults to the official endpoint).
-func (b BandcampConfig) IsSet() bool {
-	return b.User != "" && b.Password != ""
-}
-
-// set applies one key of the [bandcamp] section. Every value is trimmed:
-// Bandcamp's Fan Settings UI copies credentials with a stray leading space
-// that breaks auth, and the dialect's sort list is exhaustive, so a stray
-// space in browse_sort would silently drop the saved choice.
-func (b *BandcampConfig) set(key, val string) {
-	switch key {
-	case "url":
-		b.URL = strings.TrimSpace(parseString(val))
-	case "user":
-		b.User = strings.TrimSpace(parseString(val))
-	case "password":
-		b.Password = strings.TrimSpace(parseString(val))
-	case "browse_sort":
-		b.BrowseSort = strings.TrimSpace(parseString(val))
 	}
 }
 
@@ -429,138 +310,6 @@ func (s *SpotifyConfig) set(key, val string) {
 	}
 }
 
-// QobuzConfig holds settings for the Qobuz provider. Requires a paid Qobuz
-// subscription (Studio/Sublime). The app_id, signing secrets and OAuth private
-// key are scraped automatically from the Qobuz web player, so no developer
-// credentials are needed. Sign-in is an interactive OAuth browser flow.
-// Enable rule: section.
-type QobuzConfig struct {
-	Disabled bool // true only when user explicitly sets enabled = false
-	Enabled  bool // true when [qobuz] section exists
-	Quality  int  // preferred stream format_id: 5 (MP3 320), 6 (FLAC CD), 7 (Hi-Res <=96kHz), 27 (Hi-Res <=192kHz)
-}
-
-// IsSet reports whether the Qobuz provider should be shown. Section presence
-// is enough; credentials are scraped from the Qobuz web player automatically.
-func (q QobuzConfig) IsSet() bool {
-	return !q.Disabled && q.Enabled
-}
-
-// set applies one key of the [qobuz] section.
-func (q *QobuzConfig) set(key, val string) {
-	switch key {
-	case "enabled":
-		if v, ok := parseBool(val); ok {
-			q.Disabled = !v
-		}
-	case "quality":
-		if v, ok := parseInt(val); ok {
-			q.Quality = v
-		}
-	}
-}
-
-// TidalConfig holds settings for the Tidal provider. Requires a paid Tidal
-// subscription (all paid plans include lossless FLAC). Sign-in is an OAuth
-// device flow (link.tidal.com). Built-in fallback client credentials are used
-// when none are configured; Tidal revokes leaked client IDs periodically, so
-// client_id/client_secret can be overridden without waiting for a release.
-// Enable rule: section.
-type TidalConfig struct {
-	Disabled     bool   // true only when user explicitly sets enabled = false
-	Enabled      bool   // true when [tidal] section exists
-	ClientID     string // OAuth client ID (overrides built-in fallback)
-	ClientSecret string // OAuth client secret (overrides built-in fallback)
-	Quality      string // preferred quality: "low", "high", "lossless", "hires"
-}
-
-// IsSet reports whether the Tidal provider should be shown. Section presence
-// is enough — built-in fallback client credentials are used when none are set.
-func (t TidalConfig) IsSet() bool {
-	return !t.Disabled && t.Enabled
-}
-
-// set applies one key of the [tidal] section.
-func (t *TidalConfig) set(key, val string) {
-	switch key {
-	case "enabled":
-		if v, ok := parseBool(val); ok {
-			t.Disabled = !v
-		}
-	case "client_id":
-		t.ClientID = parseString(val)
-	case "client_secret":
-		t.ClientSecret = parseString(val)
-	case "quality":
-		t.Quality = parseString(val)
-	}
-}
-
-// IBroadcastConfig holds settings for the iBroadcast provider. iBroadcast
-// ships no shared OAuth app, so the user creates one on media.ibroadcast.com
-// (Apps, then developer) with the Device Code grant type, and sets its
-// client_id here. Sign-in is an OAuth device-code flow.
-// Enable rule: credentials (client_id).
-type IBroadcastConfig struct {
-	ClientID     string // OAuth client ID of the user's iBroadcast app
-	ClientSecret string // OAuth client secret; only for an app that needs it
-	Bitrate      string // stream bitrate: "128" (default), "96", "192", "256", "320" or "orig"
-}
-
-// IsSet reports whether the iBroadcast provider should be shown.
-func (c IBroadcastConfig) IsSet() bool { return strings.TrimSpace(c.ClientID) != "" }
-
-// set applies one key of the [ibroadcast] section.
-func (c *IBroadcastConfig) set(key, val string) {
-	switch key {
-	case "client_id":
-		c.ClientID = parseString(val)
-	case "client_secret":
-		c.ClientSecret = parseString(val)
-	case "bitrate":
-		c.Bitrate = parseString(val)
-	}
-}
-
-// YouTubeMusicConfig holds settings for the YouTube Music provider.
-// cliamp ships no OAuth client, so sign-in needs client_id and client_secret
-// from the user. cookies_from alone enables the cookie mode.
-// Enable rule: section. The [yt] and [youtube] headers count as [ytmusic].
-type YouTubeMusicConfig struct {
-	Disabled       bool   // true only when user explicitly sets enabled = false
-	Enabled        bool   // true when [ytmusic] section exists (even without credentials)
-	ClientID       string // Google Cloud OAuth2 client ID
-	ClientSecret   string // Google Cloud OAuth2 client secret
-	CookiesFrom    string // browser name for yt-dlp --cookies-from-browser (e.g. "chrome", "firefox")
-	ExpandPlaylist *bool  // nil = default (true), controls whether list= URLs expand the full playlist
-}
-
-// IsSet reports whether the YouTube providers should be enabled: the
-// [ytmusic] section exists or cookies_from is set, and enabled is not false.
-func (y YouTubeMusicConfig) IsSet() bool {
-	return !y.Disabled && (y.Enabled || strings.TrimSpace(y.CookiesFrom) != "")
-}
-
-// set applies one key of the [ytmusic] section.
-func (y *YouTubeMusicConfig) set(key, val string) {
-	switch key {
-	case "enabled":
-		if v, ok := parseBool(val); ok {
-			y.Disabled = !v
-		}
-	case "client_id":
-		y.ClientID = parseString(val)
-	case "client_secret":
-		y.ClientSecret = parseString(val)
-	case "cookies_from":
-		y.CookiesFrom = strings.TrimSpace(parseString(val))
-	case "expand_playlist":
-		if v, ok := parseBool(val); ok {
-			y.ExpandPlaylist = &v
-		}
-	}
-}
-
 // RadioConfig holds settings for the built-in Radio provider. Radio is always
 // enabled, so this block only tunes it.
 type RadioConfig struct {
@@ -589,130 +338,6 @@ type PodcastConfig struct {
 func (p *PodcastConfig) set(key, val string) {
 	if key == "country" {
 		p.Country = strings.TrimSpace(parseString(val))
-	}
-}
-
-// SoundCloudConfig holds settings for the SoundCloud provider.
-// SoundCloud is opt-in: requires enabled = true in [soundcloud] before the
-// provider registers. Setting User exposes that profile's Tracks/Likes/Reposts
-// in the browse view. Setting CookiesFrom (browser name) lets yt-dlp use the
-// user's signed-in session for subscriber-gated tracks.
-// Enable rule: opt-in.
-type SoundCloudConfig struct {
-	Enabled     bool   // true only when user explicitly sets enabled = true
-	User        string // SoundCloud username for browse (optional)
-	CookiesFrom string // browser name for yt-dlp --cookies-from-browser (optional)
-}
-
-// IsSet reports whether the SoundCloud provider should be shown.
-func (s SoundCloudConfig) IsSet() bool { return s.Enabled }
-
-// set applies one key of the [soundcloud] section.
-func (s *SoundCloudConfig) set(key, val string) {
-	switch key {
-	case "enabled":
-		if v, ok := parseBool(val); ok {
-			s.Enabled = v
-		}
-	case "user":
-		s.User = parseString(val)
-	case "cookies_from":
-		s.CookiesFrom = strings.TrimSpace(parseString(val))
-	}
-}
-
-// MixcloudConfig holds settings for the Mixcloud provider. Public discovery
-// works with only enabled=true. Username adds public account views; an access
-// token adds /me and Listen Later; browser cookies enable Stream and signed-in
-// playback.
-// Enable rule: opt-in.
-type MixcloudConfig struct {
-	Enabled     bool
-	Username    string
-	AccessToken string
-	CookiesFrom string
-	Styles      []string
-	StylesSet   bool // distinguishes omitted styles (defaults) from an explicit empty list
-	MaxItems    int
-}
-
-// IsSet reports whether the Mixcloud provider should be shown.
-func (m MixcloudConfig) IsSet() bool { return m.Enabled }
-
-// set applies one key of the [mixcloud] section.
-func (m *MixcloudConfig) set(key, val string) {
-	switch key {
-	case "enabled":
-		if v, ok := parseBool(val); ok {
-			m.Enabled = v
-		}
-	case "username":
-		m.Username = strings.TrimSpace(parseString(val))
-	case "access_token":
-		m.AccessToken = strings.TrimSpace(parseString(val))
-	case "cookies_from":
-		m.CookiesFrom = strings.TrimSpace(parseString(val))
-	case "styles":
-		m.Styles = parseStringSlice(val)
-		m.StylesSet = true
-	case "max_items":
-		if v, ok := parseInt(val); ok {
-			m.MaxItems = v
-		}
-	}
-}
-
-// NetEaseConfig holds settings for the NetEase Cloud Music provider.
-// The provider is opt-in and can reuse an existing browser session through
-// yt-dlp's --cookies-from-browser support, or read an exported cookies file.
-// Enable rule: opt-in.
-type NetEaseConfig struct {
-	Enabled     bool   // true only when user explicitly sets enabled = true
-	CookiesFrom string // browser name for account APIs and playback (e.g. "chrome")
-	CookiesFile string // Netscape-format cookies file; takes precedence over CookiesFrom
-	UserID      string // optional account user id; setup can discover this from cookies
-}
-
-// IsSet reports whether the NetEase provider should be shown.
-func (n NetEaseConfig) IsSet() bool { return n.Enabled }
-
-// set applies one key of the [netease] section.
-func (n *NetEaseConfig) set(key, val string) {
-	switch key {
-	case "enabled":
-		if v, ok := parseBool(val); ok {
-			n.Enabled = v
-		}
-	case "cookies_from":
-		n.CookiesFrom = strings.TrimSpace(parseString(val))
-	case "cookies_file":
-		n.CookiesFile = strings.TrimSpace(parseString(val))
-	case "user_id":
-		n.UserID = parseString(val)
-	}
-}
-
-// YandexConfig holds settings for the Yandex Music provider.
-// The provider is opt-in and authenticates with a personal OAuth token
-// obtained from https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d
-// Enable rule: opt-in, and Token must also be set.
-type YandexConfig struct {
-	Enabled bool   // true only when user explicitly sets enabled = true
-	Token   string // personal OAuth token
-}
-
-// IsSet reports whether the Yandex provider should be shown.
-func (y YandexConfig) IsSet() bool { return y.Enabled && strings.TrimSpace(y.Token) != "" }
-
-// set applies one key of the [yandex] section.
-func (y *YandexConfig) set(key, val string) {
-	switch key {
-	case "enabled":
-		if v, ok := parseBool(val); ok {
-			y.Enabled = v
-		}
-	case "token":
-		y.Token = parseString(val)
 	}
 }
 
@@ -816,38 +441,6 @@ func (e *EmbyConfig) set(key, val string) {
 	}
 }
 
-// AudiobookshelfConfig holds credentials for an Audiobookshelf server.
-// URL is required. Authenticate either with Token, or with User+Password.
-// Enable rule: credentials.
-type AudiobookshelfConfig struct {
-	URL       string   // e.g. "https://abs.example.com"
-	Token     string   // API key or login token
-	User      string   // optional username for password-based login
-	Password  string   // optional password for password-based login
-	Libraries []string // optional: restrict to these library names
-}
-
-// IsSet reports whether the Audiobookshelf provider is configured.
-func (a AudiobookshelfConfig) IsSet() bool {
-	return a.URL != "" && (a.Token != "" || (a.User != "" && a.Password != ""))
-}
-
-// set applies one key of the [audiobookshelf] section.
-func (a *AudiobookshelfConfig) set(key, val string) {
-	switch key {
-	case "url":
-		a.URL = parseString(val)
-	case "token":
-		a.Token = parseString(val)
-	case "user":
-		a.User = parseString(val)
-	case "password":
-		a.Password = parseString(val)
-	case "libraries":
-		a.Libraries = parseStringSlice(val)
-	}
-}
-
 // DownloadsConfig selects the directory for saved audio. Empty uses ~/Music/cliamp.
 type DownloadsConfig struct {
 	Directory string
@@ -893,28 +486,17 @@ type Config struct {
 	AudioDevice      string                       // preferred audio output device name (empty = system default)
 	Playlist         string                       // local TOML playlist name to load on startup
 	YtdlpPath        string                       // explicit yt-dlp binary path (empty = look up "yt-dlp" on PATH)
+	ExpandPlaylist   *bool                        // expand YouTube list= URLs, nil uses the default of true
 	InitialDirectory string                       // initial directory for the file browser
 	WelcomeTrack     string                       // file or direct audio URL played on the first plain launch only
 	LyricsOffsetMs   int                          // lyric timestamp adjustment in ms (-10000..10000), applied to all sources
 	Navidrome        NavidromeConfig              // optional Navidrome/Subsonic server credentials
-	Telegram         TelegramConfig               // optional Telegram user account provider
-	Lyrion           LyrionConfig                 // optional Lyrion Music Server (LMS) instance
-	Bandcamp         BandcampConfig               // optional Bandcamp Subsonic API credentials
 	Spotify          SpotifyConfig                // optional Spotify provider (requires Premium)
-	Qobuz            QobuzConfig                  // optional Qobuz provider (requires subscription)
-	Tidal            TidalConfig                  // optional Tidal provider (requires subscription)
-	IBroadcast       IBroadcastConfig             // optional iBroadcast provider (needs a client_id)
-	YouTubeMusic     YouTubeMusicConfig           // optional YouTube Music provider
 	Plex             PlexConfig                   // optional Plex Media Server credentials
 	Jellyfin         JellyfinConfig               // optional Jellyfin server credentials
 	Emby             EmbyConfig                   // optional Emby server credentials
-	Audiobookshelf   AudiobookshelfConfig         // optional Audiobookshelf server credentials
 	Radio            RadioConfig                  // built-in Radio provider settings
 	Podcast          PodcastConfig                // built-in podcast directory settings
-	SoundCloud       SoundCloudConfig             // SoundCloud provider (opt-in via enabled = true)
-	Mixcloud         MixcloudConfig               // Mixcloud provider (opt-in via enabled = true)
-	NetEase          NetEaseConfig                // NetEase Cloud Music provider (opt-in via enabled = true)
-	Yandex           YandexConfig                 // Yandex Music provider (opt-in via enabled = true)
 	Plugins          map[string]map[string]string // per-plugin config from [plugins.*] sections
 	LogLevel         string                       // log level: debug, info, warn, error (default "info")
 	LowPower         bool                         // reduce CPU by lowering UI cadence and disabling visualization
@@ -941,7 +523,6 @@ func defaultConfig() Config {
 		PaddingH:        3,
 		PaddingV:        1,
 		Spotify:         SpotifyConfig{Bitrate: 320},
-		Qobuz:           QobuzConfig{Quality: 6},
 		LogLevel:        "info",
 	}
 }
@@ -967,6 +548,7 @@ func Load() (Config, error) {
 
 	scanner := bufio.NewScanner(f)
 	section := "" // current [section] header, empty = top-level
+	var legacyExpandPlaylist *bool
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -976,16 +558,8 @@ func Load() (Config, error) {
 		// Section header: [navidrome], [plex], [plugins.lastfm], etc.
 		if name, ok := sectionHeader(line); ok {
 			section = canonicalSection(name)
-			// Mark providers as enabled when their section exists.
-			switch section {
-			case "ytmusic":
-				cfg.YouTubeMusic.Enabled = true
-			case "spotify":
+			if section == "spotify" {
 				cfg.Spotify.Enabled = true
-			case "qobuz":
-				cfg.Qobuz.Enabled = true
-			case "tidal":
-				cfg.Tidal.Enabled = true
 			}
 			// Initialize plugin sub-maps for [plugins] and [plugins.*] sections.
 			if name, ok := pluginSection(section); ok {
@@ -1007,57 +581,41 @@ func Load() (Config, error) {
 		val = strings.TrimSpace(val)
 
 		switch section {
+		case "":
+			cfg.setTopLevel(key, val)
 		case "downloads":
 			cfg.Downloads.set(key, val)
 		case "navidrome":
 			cfg.Navidrome.set(key, val)
-		case "telegram":
-			cfg.Telegram.set(key, val)
-		case "lyrion":
-			cfg.Lyrion.set(key, val)
-		case "bandcamp":
-			cfg.Bandcamp.set(key, val)
 		case "spotify":
 			cfg.Spotify.set(key, val)
-		case "qobuz":
-			cfg.Qobuz.set(key, val)
-		case "tidal":
-			cfg.Tidal.set(key, val)
-		case "ibroadcast":
-			cfg.IBroadcast.set(key, val)
 		case "ytmusic":
-			cfg.YouTubeMusic.set(key, val)
+			// Read only the direct URL option from legacy YouTube sections.
+			if key == "expand_playlist" {
+				if v, ok := parseBool(val); ok {
+					legacyExpandPlaylist = &v
+				}
+			}
 		case "plex":
 			cfg.Plex.set(key, val)
 		case "radio":
 			cfg.Radio.set(key, val)
 		case "podcast":
 			cfg.Podcast.set(key, val)
-		case "soundcloud":
-			cfg.SoundCloud.set(key, val)
-		case "mixcloud":
-			cfg.Mixcloud.set(key, val)
-		case "netease":
-			cfg.NetEase.set(key, val)
-		case "yandex":
-			cfg.Yandex.set(key, val)
 		case "jellyfin":
 			cfg.Jellyfin.set(key, val)
 		case "emby":
 			cfg.Emby.set(key, val)
-		case "audiobookshelf":
-			cfg.Audiobookshelf.set(key, val)
 		default:
 			if name, ok := pluginSection(section); ok {
-				if m, ok := cfg.Plugins[name]; ok {
-					m[key] = pluginValue(name, key, val)
-				}
-			} else {
-				cfg.setTopLevel(key, val)
+				cfg.Plugins[name][key] = pluginValue(name, key, val)
 			}
 		}
 	}
 
+	if cfg.ExpandPlaylist == nil {
+		cfg.ExpandPlaylist = legacyExpandPlaylist
+	}
 	cfg.clamp()
 	return cfg, scanner.Err()
 }
@@ -1191,8 +749,7 @@ func pluginValue(plugin, key, val string) string {
 	return parseString(val)
 }
 
-// setTopLevel applies one top-level key. Keys under an unknown section also
-// land here.
+// setTopLevel applies one key before the first section header.
 func (c *Config) setTopLevel(key, val string) {
 	switch key {
 	case "volume":
@@ -1299,6 +856,10 @@ func (c *Config) setTopLevel(key, val string) {
 		c.WelcomeTrack = parseString(val)
 	case "ytdlp_path":
 		c.YtdlpPath = parseString(val)
+	case "expand_playlist":
+		if v, ok := parseBool(val); ok {
+			c.ExpandPlaylist = &v
+		}
 	case "padding_horizontal":
 		if v, ok := parseInt(val); ok {
 			c.PaddingH = v
@@ -1449,12 +1010,6 @@ func SaveNavidromeSort(sortType string) error {
 	return SaveSection("navidrome", []KeyValue{{"browse_sort", QuoteString(sortType)}}, nil)
 }
 
-// SaveBandcampSort persists the given album browse sort type to the
-// [bandcamp] section of the config file.
-func SaveBandcampSort(sortType string) error {
-	return SaveSection("bandcamp", []KeyValue{{"browse_sort", QuoteString(sortType)}}, nil)
-}
-
 // SaveRadioCountry persists the listener's home country in the [radio] section
 // so the choice survives a restart. Pass "" to record that detection should be
 // turned off.
@@ -1463,16 +1018,6 @@ func SaveRadioCountry(code string) error {
 		code = "none"
 	}
 	return SaveSection("radio", []KeyValue{{"country", QuoteString(code)}}, nil)
-}
-
-// SaveMixcloudStyles persists the selected discovery styles in the [mixcloud]
-// section without disturbing other provider settings or comments.
-func SaveMixcloudStyles(styles []string) error {
-	quoted := make([]string, 0, len(styles))
-	for _, style := range styles {
-		quoted = append(quoted, QuoteString(style))
-	}
-	return SaveSection("mixcloud", []KeyValue{{"styles", "[" + strings.Join(quoted, ", ") + "]"}}, nil)
 }
 
 // KeyValue is one key line for SaveSection. Value is the TOML text of the

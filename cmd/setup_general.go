@@ -42,31 +42,6 @@ func (t toolStatus) readyCount() int {
 	return n
 }
 
-func (t toolStatus) has(name string) bool {
-	switch name {
-	case "ffmpeg":
-		return t.ffmpegFound
-	case "yt-dlp":
-		return t.ytdlpFound
-	default:
-		return true
-	}
-}
-
-func (t toolStatus) hint(name string) string {
-	switch name {
-	case "ffmpeg":
-		return t.ffmpegHint
-	case "yt-dlp":
-		if t.ytdlpSource != "" && t.ytdlpPath != "" {
-			return fmt.Sprintf("check %s (%s)", t.ytdlpSource, t.ytdlpPath)
-		}
-		return t.ytdlpHint
-	default:
-		return ""
-	}
-}
-
 // detectTools probes PATH (and CLIAMP_YTDLP / ytdlp_path) for ffmpeg and yt-dlp.
 func detectTools(cfg config.Config) toolStatus {
 	st := toolStatus{
@@ -91,6 +66,7 @@ func detectTools(cfg config.Config) toolStatus {
 		st.ytdlpPath = p
 	} else if st.ytdlpSource != "" {
 		st.ytdlpPath = ytBin
+		st.ytdlpHint = fmt.Sprintf("check %s (%s)", st.ytdlpSource, ytBin)
 	}
 	return st
 }
@@ -168,6 +144,13 @@ type appearanceState struct {
 func (m *setupModel) openAppearance() {
 	allThemes := append([]theme.Theme{theme.Default()}, theme.LoadAll()...)
 	visModes := ui.VisModeNames()
+	for _, s := range m.provs {
+		if p := s.plugin; p != nil && p.Visualizer && p.Ready(m.cfg) {
+			if _, builtin := ui.StringToVisModeExact(p.Name); !builtin {
+				visModes = append(visModes, p.Name)
+			}
+		}
+	}
 
 	themeIdx := 0
 	if !theme.IsDefaultName(m.cfg.Theme) {
@@ -438,6 +421,15 @@ var startupFieldSpecs = []fieldSpec{
 }
 
 func (m *setupModel) openStartup() {
+	// A plugin can be installed or removed while setup is open.
+	if specs, err := setupProviders(); err == nil {
+		m.provs = specs
+		m.menuEntries = buildMenuEntries(specs)
+		m.reloadSnapshot()
+	} else {
+		m.menuError = err
+		return
+	}
 	opts := m.startupProviderOptions()
 	curKey := m.cfg.Provider
 	if curKey == "" {
@@ -474,21 +466,13 @@ func (m *setupModel) startupProviderOptions() []startupOption {
 		{key: "podcast", label: "Podcasts (built-in)"},
 	}
 	for _, p := range m.provs {
-		if p.configured != nil && p.configured(m.cfg) {
+		if p.canStart(m.cfg) {
 			opts = append(opts, startupOption{key: p.key, label: p.name})
-		}
-	}
-	// Preserve a manually configured startup provider even if not yet detected.
-	if m.cfg.Provider != "" {
-		found := false
-		for _, o := range opts {
-			if strings.EqualFold(o.key, m.cfg.Provider) {
-				found = true
-				break
+			if p.plugin != nil {
+				for _, v := range p.plugin.Provider.Views {
+					opts = append(opts, startupOption{key: v.ID, label: v.Name})
+				}
 			}
-		}
-		if !found {
-			opts = append(opts, startupOption{key: m.cfg.Provider, label: m.cfg.Provider})
 		}
 	}
 	return opts

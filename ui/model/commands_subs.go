@@ -46,14 +46,14 @@ type subsLatestAllMsg struct {
 
 // episodeLoader returns the provider that can fetch a show's episodes.
 func (m Model) episodeLoader() provider.AlbumTrackLoader {
-	if l, ok := m.provider.(provider.AlbumTrackLoader); ok {
+	if l, ok := provider.As[provider.AlbumTrackLoader](m.provider); ok {
 		return l
 	}
 	for _, pe := range m.providers {
 		if pe.Provider == nil {
 			continue
 		}
-		if l, ok := pe.Provider.(provider.AlbumTrackLoader); ok {
+		if l, ok := provider.As[provider.AlbumTrackLoader](pe.Provider); ok {
 			return l
 		}
 	}

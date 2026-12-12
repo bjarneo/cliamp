@@ -27,6 +27,9 @@ func (a *appearanceState) tick() tea.Cmd {
 func (a *appearanceState) spectrum(width, rows int) []string {
 	v := a.preview
 	mode, ok := ui.StringToVisModeExact(a.selectedVis())
+	if !ok && rows > 0 {
+		return []string{ansi.Truncate("Plugin preview available in the player", width, "…")}
+	}
 	if v == nil || !ok || mode == ui.VisNone || rows <= 0 {
 		return nil
 	}

@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,18 +16,19 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/config"
-	"github.com/bjarneo/cliamp/internal/plugintrust"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/ipc"
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui/model"
 )
 
 func TestV2Operations(t *testing.T) {
 	appearance := []string{"theme", "vis"}
-	plugins := []string{"plugin.call", "plugin.commands"}
+	plugins := []string{"plugin.call", "plugin.commands", "plugin.reload"}
 	for _, tc := range []struct {
 		name     string
 		headless bool
@@ -53,24 +54,15 @@ func TestV2Operations(t *testing.T) {
 
 // newTestPlugins loads the trusted plugins in sources, keyed by name, from a
 // new config directory. With no sources the manager has no plugins.
-func newTestPlugins(t *testing.T, sources map[string]string) *luaplugin.Manager {
+func newTestPlugins(t *testing.T, sources map[string][]string) *plugin.Manager {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
 	pluginDir := filepath.Join(dir, "plugins")
-	for name, src := range sources {
-		if err := os.MkdirAll(pluginDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(pluginDir, name+".lua")
-		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := plugintrust.Approve(pluginDir, name, path); err != nil {
-			t.Fatal(err)
-		}
+	for name, cmds := range sources {
+		wasmtest.Install(t, pluginDir, wasm.Manifest{ID: name, Commands: cmds})
 	}
-	mgr, err := luaplugin.New(nil, nil, nil)
+	mgr, err := plugin.New(nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,11 +75,10 @@ func newTestPlugins(t *testing.T, sources map[string]string) *luaplugin.Manager 
 // job does not run.
 func TestRunV2PluginJob(t *testing.T) {
 	empty := newTestPlugins(t, nil)
-	echo := newTestPlugins(t, map[string]string{"echo": `local p = plugin.register({name = "echo", type = "hook"})
-p:command("say", function(args) return "said " .. args[1] end)`})
+	echo := newTestPlugins(t, map[string][]string{"echo": {"say"}})
 	for _, tt := range []struct {
 		name      string
-		plugins   *luaplugin.Manager
+		plugins   *plugin.Manager
 		operation string
 		params    string
 		cancel    bool
@@ -98,6 +89,7 @@ p:command("say", function(args) return "said " .. args[1] end)`})
 		{name: "no plugin manager", operation: "plugin.commands", want: ipc.JobFailed, code: ipc.V2ErrorCodeUnavailable},
 		{name: "no plugins", plugins: empty, operation: "plugin.commands", want: ipc.JobSucceeded, result: ipc.Response{OK: true}},
 		{name: "commands", plugins: echo, operation: "plugin.commands", want: ipc.JobSucceeded, result: ipc.Response{OK: true, Items: []string{"echo say"}}},
+		{name: "reload", plugins: echo, operation: "plugin.reload", params: `{"name":"echo"}`, want: ipc.JobSucceeded, result: ipc.Response{OK: true}},
 		{name: "call", plugins: echo, operation: "plugin.call", params: `{"name":"echo","sub":"say","args":["hi"]}`, want: ipc.JobSucceeded, result: ipc.Response{OK: true, Output: "said hi"}},
 		{name: "unknown command", plugins: echo, operation: "plugin.call", params: `{"name":"echo","sub":"shout"}`, want: ipc.JobFailed, code: ipc.V2ErrorCodeInternal},
 		{name: "call without plugins", plugins: empty, operation: "plugin.call", params: `{"name":"echo","sub":"say"}`, want: ipc.JobFailed, code: ipc.V2ErrorCodeInternal},
@@ -145,9 +137,7 @@ p:command("say", function(args) return "said " .. args[1] end)`})
 // A job that is canceled while its plugin command runs stops the command.
 // Before, the command kept the plugin lock for up to 5 minutes.
 func TestRunV2PluginJobCancelStopsCommand(t *testing.T) {
-	plugins := newTestPlugins(t, map[string]string{"spin": `local p = plugin.register({name = "spin", type = "hook"})
-p:command("run", function() while true do cliamp.sleep(10) end end)
-p:command("ping", function() return "pong" end)`})
+	plugins := newTestPlugins(t, map[string][]string{"spin": {"run", "ping"}})
 	jobs := ipc.NewJobStore()
 	job, err := jobs.Create("plugin.call")
 	if err != nil {
@@ -548,19 +538,10 @@ func TestHeadlessSecondInstance(t *testing.T) {
 
 	marker := filepath.Join(t.TempDir(), "loaded")
 	pluginDir := filepath.Join(dir, "plugins")
-	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+	wasmtest.Install(t, pluginDir, wasm.Manifest{ID: "marker", Events: []string{"app.quit"}, Permissions: []string{"fs"}})
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), fmt.Appendf(nil, "[plugins.marker]\npath = %q\n", marker), 0600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(pluginDir, "marker.lua")
-	src := `plugin.register({name = "marker", type = "hook"})
-cliamp.fs.write(` + strconv.Quote(marker) + `, "loaded")`
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plugintrust.Approve(pluginDir, "marker", path); err != nil {
-		t.Fatal(err)
-	}
-
 	err := run(config.Overrides{}, nil, true)
 	if err == nil || !strings.Contains(err.Error(), "cliamp is already running") || !strings.Contains(err.Error(), ipc.DefaultSocketPath()) {
 		t.Fatalf("run error = %v, want the running instance and its socket", err)

@@ -1,9 +1,9 @@
 package model
 
 import (
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 func (m Model) currentPlaybackTrack() (playlist.Track, int) {
@@ -102,6 +102,6 @@ func (m *Model) endQueue() {
 	// The engine forgets the duration when it stops.
 	dur := m.player.Duration()
 	if finished, started := m.stopPlayback(); started {
-		m.emitPlugin(luaplugin.EventQueueEnd, trackEventData(finished, dur))
+		m.emitPlugin(plugin.EventQueueEnd, trackEventData(finished, dur))
 	}
 }

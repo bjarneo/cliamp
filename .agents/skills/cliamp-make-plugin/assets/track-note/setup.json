@@ -1,0 +1,4 @@
+{
+  "fields": {"prefix": {"default": "Now playing", "help": "Text before the song title."}},
+  "next": "Start a song. Use cliamp plugins call track-note last to read the message."
+}

@@ -115,7 +115,7 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 	}
 	if msg.next > 0 {
 		m.adjustScroll()
-		if pager, ok := m.provider.(provider.TrackPager); ok {
+		if pager, ok := provider.As[provider.TrackPager](m.provider); ok {
 			return fetchTracksPageCmd(pager, msg.providerName, msg.playlistID, msg.next, msg.gen)
 		}
 	}

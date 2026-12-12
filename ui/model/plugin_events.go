@@ -1,7 +1,7 @@
 package model
 
 import (
-	"github.com/bjarneo/cliamp/luaplugin"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 // pluginEmitState is the last player/queue state emitted to plugins. It lets
@@ -23,11 +23,11 @@ type pluginEmitState struct {
 // publishes the plugin state first, so a hook that reads cliamp.* sees the
 // change that the event reports.
 func (m *Model) emitPlugin(event string, data map[string]any) {
-	if m.luaMgr == nil || !m.luaMgr.HasHook(event) {
+	if m.pluginMgr == nil || !m.pluginMgr.HasHook(event) {
 		return
 	}
 	m.publishPluginState()
-	m.luaMgr.Emit(event, data)
+	m.pluginMgr.Emit(event, data)
 }
 
 // emitPluginEvents diffs current player/queue state against the last emission
@@ -38,7 +38,7 @@ func (m *Model) emitPlugin(event string, data map[string]any) {
 // the speaker lock, e.g. Volume/EQBands) only happen when a plugin is actually
 // listening for that event.
 func (m *Model) emitPluginEvents() {
-	if m.luaMgr == nil || m.pluginEmit == nil {
+	if m.pluginMgr == nil || m.pluginEmit == nil {
 		return
 	}
 	pe := m.pluginEmit
@@ -57,40 +57,40 @@ func (m *Model) emitPluginEvents() {
 		return
 	}
 
-	if m.luaMgr.HasHook(luaplugin.EventPlayerMode) {
+	if m.pluginMgr.HasHook(plugin.EventPlayerMode) {
 		shuffle := m.playlist.Shuffled()
 		repeat := m.playlist.Repeat().String()
 		if shuffle != pe.shuffle || repeat != pe.repeat {
 			pe.shuffle, pe.repeat = shuffle, repeat
-			m.emitPlugin(luaplugin.EventPlayerMode, map[string]any{
+			m.emitPlugin(plugin.EventPlayerMode, map[string]any{
 				"shuffle": shuffle,
 				"repeat":  repeat,
 			})
 		}
 	}
 
-	if m.luaMgr.HasHook(luaplugin.EventPlayerVolume) {
+	if m.pluginMgr.HasHook(plugin.EventPlayerVolume) {
 		if v := m.player.Volume(); v != pe.volume {
 			pe.volume = v
-			m.emitPlugin(luaplugin.EventPlayerVolume, map[string]any{"db": v})
+			m.emitPlugin(plugin.EventPlayerVolume, map[string]any{"db": v})
 		}
 	}
 
-	if m.luaMgr.HasHook(luaplugin.EventPlayerEQ) {
+	if m.pluginMgr.HasHook(plugin.EventPlayerEQ) {
 		if bands := m.player.EQBands(); bands != pe.eqBands {
 			pe.eqBands = bands
-			m.emitPlugin(luaplugin.EventPlayerEQ, map[string]any{
+			m.emitPlugin(plugin.EventPlayerEQ, map[string]any{
 				"bands":  bands[:],
 				"preset": m.EQPresetName(),
 			})
 		}
 	}
 
-	if m.luaMgr.HasHook(luaplugin.EventQueueChange) {
+	if m.pluginMgr.HasHook(plugin.EventQueueChange) {
 		count, index, qlen := m.playlist.Len(), m.playlist.Index(), m.playlist.QueueLen()
 		if count != pe.plCount || index != pe.plIndex || qlen != pe.queueLen {
 			pe.plCount, pe.plIndex, pe.queueLen = count, index, qlen
-			m.emitPlugin(luaplugin.EventQueueChange, map[string]any{
+			m.emitPlugin(plugin.EventQueueChange, map[string]any{
 				"count":  count,
 				"index":  index,
 				"queued": qlen,

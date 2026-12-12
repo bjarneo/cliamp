@@ -1,0 +1,15 @@
+[package]
+name = "spectrum"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+cliamp-plugin = { path = "../../sdk/rust" }
+
+[profile.release]
+strip = true
+opt-level = "s"
+lto = true

@@ -1,4 +1,4 @@
-// Package plugintrust persists approvals for Lua plugin content.
+// Package plugintrust persists approvals for Wasm plugin content.
 package plugintrust
 
 import (
