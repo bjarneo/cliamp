@@ -3,14 +3,75 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/theme"
 )
+
+func TestIPCProviderTrackPageIndexes(t *testing.T) {
+	tracks := []playlist.Track{{Path: "a.mp3"}, {Path: "b.mp3"}, {Path: "c.mp3"}}
+	local := fixedTracksProvider{commandsTestProvider{name: "Local"}, tracks}
+	m := Model{player: &playbackFakeEngine{}, playlist: playlist.New(), providers: []provider.Entry{{Key: "local", Provider: local}}}
+	for offset := range tracks {
+		page := runV2(t, &m, "provider.tracks", ipc.Request{Provider: "local", Playlist: "Mix", Offset: offset, Limit: 1})
+		if !page.OK || len(page.Tracks) != 1 || page.Tracks[0].Index != offset || page.Tracks[0].Path != tracks[offset].Path {
+			t.Fatalf("page %d: %+v", offset, page)
+		}
+		more := offset+1 < len(tracks)
+		if page.HasMore == nil || *page.HasMore != more || more && page.NextOffset != offset+1 || !more && page.NextOffset != 0 {
+			t.Fatalf("page %d: unexpected next page %+v", offset, page)
+		}
+	}
+}
+
+func TestIPCSeekJob(t *testing.T) {
+	for _, operation := range []string{"seek", "seek.absolute"} {
+		t.Run(operation, func(t *testing.T) {
+			engine := &playbackFakeEngine{playing: true, duration: time.Minute}
+			m := Model{player: engine, playlist: playlist.New()}
+			params := ipc.Request{Value: 10}
+			if result := runV2(t, &m, operation, params); result.OK || len(engine.seekCalls) != 0 {
+				t.Fatalf("non-seekable: %+v", result)
+			}
+			engine.seekable = true
+			engine.seekErr = errors.New("decoder failed")
+			if result := runV2(t, &m, operation, params); result.Error != "internal_error: decoder failed" {
+				t.Fatalf("decoder error: %+v", result)
+			}
+			engine.ytdlSeek = true
+			engine.seekYTDLErr = engine.seekErr
+			if result := runV2(t, &m, operation, params); result.Error != "internal_error: decoder failed" {
+				t.Fatalf("async decoder error: %+v", result)
+			}
+			engine.seekYTDLErr = nil
+			m.SetIPCBroker(ipc.NewBroker())
+			m.publishIPCRuntimeState()
+			rev := m.runtimeSnapshot().Revision
+			msg := v2Request(t, operation, params)
+			cmd := m.handleV2Request(msg)
+			if job, _ := msg.Jobs.Get(msg.JobID); job.State != ipc.JobRunning {
+				t.Fatalf("before the decoder returns: %s", job.State)
+			}
+			engine.position = 10 * time.Second
+			m.handleSeekTick(runSeekCmd(t, cmd))
+			if job, _ := msg.Jobs.Get(msg.JobID); job.State != ipc.JobSucceeded || job.Snapshot.Position != 10 || job.Snapshot.Revision <= rev {
+				t.Fatalf("after the decoder returns: %+v", job)
+			}
+			old := v2Request(t, operation, params)
+			m.handleV2Request(old)
+			m.resetSeek()
+			if job, _ := old.Jobs.Get(old.JobID); job.State != ipc.JobFailed || job.Error.Code != ipc.V2ErrorCodeConflict {
+				t.Fatalf("track change: %+v", job)
+			}
+		})
+	}
+}
 
 func TestIPCIfRevisionZeroDetectsConflict(t *testing.T) {
 	eng := &playbackFakeEngine{}

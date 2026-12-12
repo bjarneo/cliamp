@@ -573,10 +573,10 @@ func TestIPCProviderSearchKeepsThePaneSearch(t *testing.T) {
 	}{
 		{name: "SearchTracks", wrap: func(c *countingCatalogProvider) playlist.Provider {
 			return trackSearchCatalogProvider{c}
-		}, searches: []string{"tracks jazz/5"}},
+		}, searches: []string{"tracks jazz/6"}},
 		{name: "SearchStations", wrap: func(c *countingCatalogProvider) playlist.Provider {
 			return statelessStationProvider{c}
-		}, searches: []string{"stations jazz/5"}},
+		}, searches: []string{"stations jazz/6"}},
 		{name: "catalog search only", wrap: func(c *countingCatalogProvider) playlist.Provider {
 			return c
 		}, wantErr: "provider does not support search"},

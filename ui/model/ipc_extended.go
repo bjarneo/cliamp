@@ -192,7 +192,7 @@ func (m *Model) handleIPCURLResult(result ipcURLLoadResult) tea.Cmd {
 	}
 	resp := ipc.Response{
 		OK:     true,
-		Tracks: ipcTrackInfos(capIPCItems(result.tracks), m.trackFavoriteLookup(true)),
+		Tracks: ipcTrackInfos(capIPCItems(result.tracks), 0, m.trackFavoriteLookup(true)),
 		Total:  len(result.tracks),
 	}
 	m.finishIPCJob(result.request.Jobs, result.request.JobID, result.request.Reply, resp)
@@ -447,7 +447,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 				if more {
 					total++
 				}
-				request.Reply <- ipc.Response{OK: true, Tracks: ipcTrackInfos(tracks, favorite), Playlist: request.Playlist, Total: total}
+				request.Reply <- trackPage(ipc.Response{OK: true, Tracks: ipcTrackInfos(tracks, request.Offset, favorite), Playlist: request.Playlist, Total: total}, request.Offset)
 				return nil
 			}
 		}
@@ -457,7 +457,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 				request.Reply <- ipc.Response{OK: false, Error: err.Error()}
 			} else {
 				page, total := ipcPage(tracks, request.Offset, request.Limit, 200)
-				request.Reply <- ipc.Response{OK: true, Tracks: ipcTrackInfos(page, favorite), Playlist: request.Playlist, Total: total}
+				request.Reply <- trackPage(ipc.Response{OK: true, Tracks: ipcTrackInfos(page, request.Offset, favorite), Playlist: request.Playlist, Total: total}, request.Offset)
 			}
 			return nil
 		}
@@ -477,14 +477,15 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 			}
 			fetchLimit := 100
 			if request.Offset < 100 && request.Offset+limit < 100 {
-				fetchLimit = request.Offset + limit
+				// Request one extra match so the client can tell if another page exists.
+				fetchLimit = request.Offset + limit + 1
 			}
 			tracks, err := ipcSearchProvider(requestContext(request.Context), entry.Provider, request.Query, fetchLimit)
 			if err != nil {
 				request.Reply <- ipc.Response{OK: false, Error: err.Error()}
 			} else {
 				page, total := ipcPage(tracks, request.Offset, limit, 100)
-				request.Reply <- ipc.Response{OK: true, Tracks: ipcTrackInfos(page, favorite), Total: total}
+				request.Reply <- trackPage(ipc.Response{OK: true, Tracks: ipcTrackInfos(page, request.Offset, favorite), Total: total}, request.Offset)
 			}
 			return nil
 		}
@@ -573,7 +574,7 @@ func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
 				request.Reply <- ipcResponseError(err)
 			} else {
 				page, total := ipcPage(tracks, request.Offset, request.Limit, maxIPCResponseTracks)
-				request.Reply <- ipc.Response{OK: true, Tracks: ipcTrackInfos(page, favorite), Total: total}
+				request.Reply <- trackPage(ipc.Response{OK: true, Tracks: ipcTrackInfos(page, request.Offset, favorite), Total: total}, request.Offset)
 			}
 			return nil
 		}
@@ -692,7 +693,7 @@ func (m *Model) handleIPCProviderLoad(result ipcProviderLoadResult) tea.Cmd {
 	cmd := m.playCurrentTrack()
 	resp := ipc.Response{
 		OK:       true,
-		Tracks:   ipcTrackInfos(capIPCItems(result.tracks), m.trackFavoriteLookup(true)),
+		Tracks:   ipcTrackInfos(capIPCItems(result.tracks), 0, m.trackFavoriteLookup(true)),
 		Playlist: result.request.Playlist,
 		Total:    len(result.tracks),
 	}
@@ -800,12 +801,22 @@ func (m *Model) ipcProvider(key string) (provider.Entry, bool) {
 	return provider.Entry{}, false
 }
 
+func trackPage(response ipc.Response, offset int) ipc.Response {
+	next := offset + len(response.Tracks)
+	more := len(response.Tracks) > 0 && next < response.Total
+	response.HasMore = &more
+	if more {
+		response.NextOffset = next
+	}
+	return response
+}
+
 // ipcTrackInfos converts tracks for IPC. favorite reports the ♥ state of a
 // track, see trackFavoriteLookup.
-func ipcTrackInfos(tracks []playlist.Track, favorite func(playlist.Track) bool) []ipc.TrackInfo {
+func ipcTrackInfos(tracks []playlist.Track, offset int, favorite func(playlist.Track) bool) []ipc.TrackInfo {
 	items := make([]ipc.TrackInfo, len(tracks))
 	for i, track := range tracks {
-		items[i] = ipcTrackInfo(track, i, 0, favorite(track))
+		items[i] = ipcTrackInfo(track, offset+i, 0, favorite(track))
 	}
 	return items
 }

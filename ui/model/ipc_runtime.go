@@ -36,6 +36,7 @@ type ipcRuntimeState struct {
 }
 
 type ipcRuntimeFingerprint struct {
+	seekRevision     uint64
 	playlistRevision uint64
 	state            string
 	trackPath        string
@@ -178,14 +179,8 @@ func (m *Model) handleV2Request(msg V2RequestMsg) tea.Cmd {
 		m.adjustVolume(request.Value)
 		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true, Volume: m.player.Volume()})
 		return nil
-	case "seek":
-		cmd := m.seekRelative(secondsDuration(request.Value), 0)
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true})
-		return cmd
-	case "seek.absolute":
-		cmd := m.seekAbsolute(secondsDuration(request.Value))
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true})
-		return cmd
+	case "seek", "seek.absolute":
+		return m.handleV2Seek(msg.Jobs, msg.JobID, request)
 	case "speed":
 		if request.Value <= 0 || math.IsNaN(request.Value) || math.IsInf(request.Value, 0) {
 			m.failV2Job(msg.Jobs, msg.JobID, v2InvalidParamsError())
@@ -229,6 +224,54 @@ func (m *Model) handleV2Request(msg V2RequestMsg) tea.Cmd {
 	}
 	m.failV2Job(msg.Jobs, msg.JobID, v2UnavailableError())
 	return nil
+}
+
+type ipcSeekJob struct {
+	jobs *ipc.JobStore
+	id   string
+}
+
+func (m *Model) handleV2Seek(jobs *ipc.JobStore, id string, request ipc.Request) tea.Cmd {
+	if m.buffering || !m.player.Seekable() {
+		failure := v2ConflictError()
+		failure.Detail = "The current track does not support a seek."
+		m.failV2Job(jobs, id, failure)
+		return nil
+	}
+	var cmd tea.Cmd
+	var err error
+	if request.Cmd == "seek.absolute" {
+		cmd, err = m.trySeekAbsolute(secondsDuration(request.Value))
+	} else {
+		cmd, err = m.trySeekRelative(secondsDuration(request.Value), 0)
+	}
+	m.seek.ipcJob = &ipcSeekJob{jobs: jobs, id: id}
+	if !m.seek.inFlight || err != nil {
+		m.finishV2Seek(err)
+	}
+	return cmd
+}
+
+func (m *Model) finishV2Seek(err error) {
+	job := m.seek.ipcJob
+	if job == nil {
+		return
+	}
+	m.seek.ipcJob = nil
+	if err != nil {
+		failure := v2InternalError()
+		failure.Detail = err.Error()
+		m.failV2Job(job.jobs, job.id, failure)
+		return
+	}
+	m.completeV2Job(job.jobs, job.id, ipc.Response{OK: true})
+}
+
+func (m *Model) supersedeV2Seek() {
+	if job := m.seek.ipcJob; job != nil {
+		m.failV2Job(job.jobs, job.id, v2ConflictError())
+		m.seek.ipcJob = nil
+	}
 }
 
 func (m *Model) handleV2QueueRequest(ctx context.Context, jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
@@ -731,7 +774,7 @@ func (m *Model) runtimeSnapshot() ipc.RuntimeSnapshot {
 	position, duration := m.playbackClock()
 	snapshot.Position = position.Seconds()
 	snapshot.Duration = duration.Seconds()
-	snapshot.Seekable = m.player.Seekable()
+	snapshot.Seekable = !m.buffering && m.player.Seekable()
 	snapshot.Volume = m.player.Volume()
 	mono := m.player.Mono()
 	snapshot.Mono = &mono
@@ -790,7 +833,8 @@ func (m *Model) publishIPCRuntimeStateWithSnapshot() (ipc.RuntimeSnapshot, bool)
 }
 
 func playbackFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
-	return a.state != b.state ||
+	return a.seekRevision != b.seekRevision ||
+		a.state != b.state ||
 		a.detached != b.detached ||
 		a.trackPath != b.trackPath ||
 		a.favorite != b.favorite ||
@@ -826,6 +870,7 @@ func settingsFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
 func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 	meta := m.playlist.Meta()
 	fingerprint := ipcRuntimeFingerprint{
+		seekRevision:     m.seek.revision,
 		playlist:         m.runtimePlaylist(),
 		device:           m.audioDevice,
 		playlistRevision: meta.Revision,
@@ -890,7 +935,7 @@ func (m *Model) v2PlaylistResponsePage(offset, limit int) ipc.Response {
 	tracks := m.playlist.Tracks()
 	total := len(tracks)
 	if offset < 0 || offset >= total {
-		return ipc.Response{OK: true, Index: m.playlist.Index(), Total: total}
+		return trackPage(ipc.Response{OK: true, Index: m.playlist.Index(), Total: total}, offset)
 	}
 	if limit <= 0 || limit > maxIPCResponseTracks {
 		limit = maxIPCResponseTracks
@@ -901,7 +946,7 @@ func (m *Model) v2PlaylistResponsePage(offset, limit int) ipc.Response {
 		index := offset + i
 		items[i] = ipcTrackInfo(track, index, m.playlist.QueuePosition(index), m.playlistTrackFavorited(track))
 	}
-	return ipc.Response{OK: true, Tracks: items, Index: m.playlist.Index(), Total: total}
+	return trackPage(ipc.Response{OK: true, Tracks: items, Index: m.playlist.Index(), Total: total}, offset)
 }
 
 func (m *Model) v2PlayNextResponse() ipc.Response {
@@ -912,7 +957,7 @@ func (m *Model) v2PlayNextResponsePage(offset, limit int) ipc.Response {
 	entries := m.playlist.QueueEntries()
 	total := len(entries)
 	if offset < 0 || offset >= total {
-		return ipc.Response{OK: true, Total: total}
+		return trackPage(ipc.Response{OK: true, Total: total}, offset)
 	}
 	if limit <= 0 || limit > maxIPCResponseTracks {
 		limit = maxIPCResponseTracks
@@ -922,7 +967,7 @@ func (m *Model) v2PlayNextResponsePage(offset, limit int) ipc.Response {
 	for i, entry := range entries[offset:end] {
 		items[i] = ipcTrackInfo(entry.Track, entry.TrackIndex, offset+i+1, m.playlistTrackFavorited(entry.Track))
 	}
-	return ipc.Response{OK: true, Tracks: items, Total: total}
+	return trackPage(ipc.Response{OK: true, Tracks: items, Total: total}, offset)
 }
 
 func v2OperationRequest(request ipc.V2Request) (ipc.Request, *ipc.V2Error) {

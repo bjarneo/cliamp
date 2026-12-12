@@ -44,6 +44,8 @@ type Response struct {
 	Playlist   string         `json:"playlist,omitempty"`
 	Index      int            `json:"index,omitempty"`
 	Total      int            `json:"total,omitempty"`
+	HasMore    *bool          `json:"has_more,omitempty"`
+	NextOffset int            `json:"next_offset,omitempty"`
 	Visualizer string         `json:"visualizer,omitempty"`
 	Shuffle    *bool          `json:"shuffle,omitempty"`
 	Repeat     string         `json:"repeat,omitempty"`
@@ -91,7 +93,7 @@ type TrackInfo struct {
 	Year          int               `json:"year,omitempty"`
 	TrackNumber   int               `json:"track_number,omitempty"`
 	DurationSecs  int               `json:"duration_secs,omitempty"`
-	Index         int               `json:"index,omitempty"`
+	Index         int               `json:"index"`
 	QueuePosition int               `json:"queue_position,omitempty"`
 	Stream        bool              `json:"stream,omitempty"`
 	StreamTitle   string            `json:"stream_title,omitempty"`

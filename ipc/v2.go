@@ -110,14 +110,14 @@ type RuntimeSnapshot struct {
 	Track            *TrackInfo `json:"track,omitempty"`
 	LogicalTrack     *TrackInfo `json:"logical_track,omitempty"`
 	PlaybackDetached bool       `json:"playback_detached,omitempty"`
-	Position         float64    `json:"position,omitempty"`
+	Position         float64    `json:"position"`
 	Duration         float64    `json:"duration,omitempty"`
 	Seekable         bool       `json:"seekable"`
-	Volume           float64    `json:"volume,omitempty"`
+	Volume           float64    `json:"volume"`
 	Playlist         string     `json:"playlist,omitempty"`
-	Index            int        `json:"index,omitempty"`
-	Total            int        `json:"total,omitempty"`
-	PlayNextTotal    int        `json:"play_next_total,omitempty"`
+	Index            int        `json:"index"`
+	Total            int        `json:"total"`
+	PlayNextTotal    int        `json:"play_next_total"`
 	Shuffle          *bool      `json:"shuffle,omitempty"`
 	Repeat           string     `json:"repeat,omitempty"`
 	Mono             *bool      `json:"mono,omitempty"`

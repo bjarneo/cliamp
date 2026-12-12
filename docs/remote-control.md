@@ -104,6 +104,12 @@ changes when the live playlist or play-next list changes. Position-only playback
 ticks do not create events. Send `if_revision` with destructive live-playlist or
 play-next operations to reject stale GUI actions with the `conflict` error code.
 
+Snapshots include `position`, `volume`, `index`, `total` and `play_next_total`
+even when they are zero. A successful seek updates `runtime.playback` and
+`runtime.state`. The job finishes after the decoder completes the seek.
+If `seekable` is false or a newer target replaces the seek, the job fails
+with `conflict`.
+
 `track` keeps `provider_meta`, embedded playback flags, and directory-source
 state. A GUI can send a provider result through `track.play`,
 `track.queue`, `playlist.add`, `playlist.add_many`, or `playlist.replace`
@@ -195,8 +201,17 @@ Use IDs returned by `provider.playlists` for subsequent provider operations.
 Radio favorite IDs are stable `f:<station URL>` values, not positional
 `f:<index>` values.
 
-Request provider list responses with `offset` and `limit` when the provider
-supports paging. Use `playlist.replace` to save a GUI-created order, sort, or
+Use `offset` and `limit` to request a page. The `queue.list`, `playnext.list`,
+`provider.tracks`, `provider.album_tracks` and `provider.search` results include
+`has_more`. If it is true, use `next_offset` as the next `offset`. A search
+returns up to 100 matches across all pages. The provider can report a partial
+`total` until the last page.
+
+Each track includes its zero-based `index`, including zero. Provider indexes
+start at the page offset. For `playnext.list`, `index` identifies the live
+playlist track. To edit the play-next list, subtract one from `queue_position`.
+
+Use `playlist.replace` to save a GUI-created order, sort, or
 deduplication result as one operation when the provider supports playlist saving.
 
 `provider.load` takes an optional zero-based `index` into the `provider.tracks`

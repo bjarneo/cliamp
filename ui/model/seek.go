@@ -37,14 +37,13 @@ func (m *Model) doSeek(d time.Duration) tea.Cmd {
 }
 
 func (m *Model) seekRelative(d time.Duration, debounceTicks int) tea.Cmd {
+	cmd, _ := m.trySeekRelative(d, debounceTicks)
+	return cmd
+}
+
+func (m *Model) trySeekRelative(d time.Duration, debounceTicks int) (tea.Cmd, error) {
 	if !m.needsDebouncedSeek() {
-		if err := m.player.Seek(d); err == nil {
-			if m.preloading || m.player.HasPreload() {
-				m.clearPreload()
-			}
-		}
-		m.finishSeek()
-		return nil
+		return nil, m.seekInPlace(d)
 	}
 
 	// A pending or running seek has not moved Position yet, so build on its
@@ -53,7 +52,7 @@ func (m *Model) seekRelative(d time.Duration, debounceTicks int) tea.Cmd {
 	if m.seek.active {
 		target = m.seek.targetPos
 	}
-	return m.queueSeekTarget(target+d, debounceTicks)
+	return m.queueSeekTarget(target+d, debounceTicks), nil
 }
 
 // needsDebouncedSeek reports whether seeking restarts a decoder, making a burst
@@ -78,19 +77,24 @@ func (m *Model) seekAbsolute(target time.Duration) tea.Cmd {
 // its error through seekTickMsg.
 func (m *Model) trySeekAbsolute(target time.Duration) (tea.Cmd, error) {
 	if !m.needsDebouncedSeek() {
-		if err := m.player.Seek(target - m.player.Position()); err != nil {
-			return nil, err
-		}
-		if m.preloading || m.player.HasPreload() {
-			m.clearPreload()
-		}
-		m.finishSeek()
-		return nil, nil
+		return nil, m.seekInPlace(target - m.player.Position())
 	}
 	return m.queueSeekTarget(target, 0), nil
 }
 
+func (m *Model) seekInPlace(delta time.Duration) error {
+	if err := m.player.Seek(delta); err != nil {
+		return err
+	}
+	if m.preloading || m.player.HasPreload() {
+		m.clearPreload()
+	}
+	m.finishSeek()
+	return nil
+}
+
 func (m *Model) queueSeekTarget(target time.Duration, debounceTicks int) tea.Cmd {
+	m.supersedeV2Seek()
 	m.seek.active = true
 	m.seek.reconnectGen++
 	m.seek.targetPos = m.clampPosition(target)
@@ -116,6 +120,7 @@ func (m *Model) queueSeekTarget(target time.Duration, debounceTicks int) tea.Cmd
 // signal sees the new value. A rewind with previous that lands reports the
 // play before it and starts a replay, which can scrobble again.
 func (m *Model) finishSeek() {
+	m.seek.revision++
 	if m.seek.rewind {
 		m.seek.rewind = false
 		m.leaveTrack(m.seek.rewindAt, m.seek.rewindDur)
@@ -168,6 +173,7 @@ func (m *Model) seekCmd(target time.Duration, resume bool) tea.Cmd {
 // new track or a stop. The seek generation moves on, so a seek that lands
 // later is ignored.
 func (m *Model) resetSeek() {
+	m.supersedeV2Seek()
 	m.seek.active = false
 	m.seek.inFlight = false
 	m.seek.pending = false
