@@ -46,6 +46,8 @@ type Manager struct {
 	closeOnce    sync.Once
 	workers      sync.WaitGroup
 	settings     map[string]map[string]string
+	audio        atomic.Pointer[audioFrame]
+	wantAudio    atomic.Bool
 }
 
 // A single worker owns all access to instance memory, timers and resources.

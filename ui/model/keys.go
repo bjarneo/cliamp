@@ -204,6 +204,13 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	defer func() { m.layoutText = "" }()
 	msg = normalizeShiftedLetter(msg)
 
+	if m.pluginScreen != nil {
+		if msg.String() == "ctrl+c" {
+			return m.quit()
+		}
+		m.pluginScreenKey(msg)
+		return nil
+	}
 	if m.pluginSelect != nil {
 		if msg.String() == "ctrl+c" {
 			return m.quit()
@@ -1055,6 +1062,15 @@ func (m *Model) toggleExpandedView() {
 // while the provider pane has the focus.
 func (m *Model) handlePaste(content string) tea.Cmd {
 	content = terminalText(content)
+	if s := m.pluginScreen; s != nil {
+		if f := s.input(); f != nil && len(f.Value)+len(content) <= 8192 {
+			m.insertText("plugin:"+f.Key, &f.Value, content)
+		}
+		return nil
+	}
+	if m.pluginSelect != nil {
+		return nil
+	}
 	if content == "" || (m.width > 0 && m.layout.tooSmall()) {
 		return nil
 	}

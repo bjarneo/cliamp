@@ -29,6 +29,17 @@ func (p *guest) host(ctx context.Context, method string, params json.RawMessage)
 	m := p.manager
 	group, op, _ := strings.Cut(method, ".")
 	switch group {
+	case "audio":
+		if op != "get" {
+			return nil, errUnavailable
+		}
+		m.wantAudio.Store(true)
+		return m.audio.Load(), nil
+	case "theme":
+		if state := m.state.Load(); op == "get" && state != nil {
+			return get(state.Theme), nil
+		}
+		return nil, errUnavailable
 	case "store", "fs", "exec", "credentials", "notify", "http", "websocket":
 		if group != "store" {
 			if err := p.require(group); err != nil {

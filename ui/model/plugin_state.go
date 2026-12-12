@@ -5,6 +5,7 @@ import (
 
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/plugin"
+	"github.com/bjarneo/cliamp/theme"
 )
 
 // PluginState is the playback state that Wasm plugins read. The Model
@@ -14,6 +15,7 @@ import (
 // report it. The engine position is not in it, because it moves between
 // Updates.
 type PluginState struct {
+	Theme   theme.Theme
 	Status  string // "playing", "paused" or "stopped"
 	Volume  float64
 	Speed   float64
@@ -80,9 +82,14 @@ func (m *Model) publishPluginState() {
 	hasNext := meta.HasNext
 	streamTitle := m.streamTitle
 	revision := meta.Revision
+	colors := theme.Default()
+	if m.themeIdx >= 0 && m.themeIdx < len(m.themes) {
+		colors = m.themes[m.themeIdx]
+	}
 
 	prev := m.pluginState.Load()
 	if prev != nil &&
+		prev.Theme == colors &&
 		prev.Status == status &&
 		prev.Volume == volume &&
 		prev.Speed == speed &&
@@ -100,6 +107,7 @@ func (m *Model) publishPluginState() {
 	}
 
 	state := &PluginState{
+		Theme:       colors,
 		Status:      status,
 		Volume:      volume,
 		Speed:       speed,

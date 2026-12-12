@@ -288,6 +288,9 @@ func (m Model) View() tea.View {
 	if box := m.renderPluginSelect(); box != "" {
 		rendered = overlayCentered(rendered, box, m.layout.frameWidth, m.height)
 	}
+	if m.pluginScreen != nil {
+		rendered = ui.FitRect(m.renderPluginScreen(), m.width, m.height)
+	}
 	view := tea.NewView(rendered)
 	view.BackgroundColor = ui.ColorBackground
 	if ui.ColorBackground != nil {

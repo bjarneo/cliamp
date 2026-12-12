@@ -14,6 +14,7 @@ import (
 // and after each Update. Plugin goroutines call the functions, so each one
 // must be safe for concurrent use.
 type StateProvider struct {
+	Theme         func() any
 	PlayerState   func() string  // "playing", "paused", "stopped"
 	Position      func() float64 // seconds
 	Duration      func() float64 // seconds
@@ -89,6 +90,7 @@ type ControlProvider struct {
 // UIProvider supplies callbacks that surface plugin output in the TUI.
 // ShowMessage must return at once.
 type UIProvider struct {
+	ShowScreen  func(Screen)
 	ShowMessage func(text string, duration time.Duration)
 	// ShowSelect opens a selector with options and calls onDone with the chosen
 	// index, or -1 when the user cancels. It must return at once; onDone runs on
@@ -97,6 +99,26 @@ type UIProvider struct {
 	// SetVis switches the active visualizer by name. It must return at once: the
 	// UI applies the change on its own goroutine.
 	SetVis func(name string)
+}
+
+// Screen describes an interactive view. The Model owns focus, text edits and geometry.
+type Screen struct {
+	Owner    string                               `json:"-"`
+	Title    string                               `json:"title"`
+	Text     string                               `json:"text"`
+	Columns  []string                             `json:"columns"`
+	Rows     [][]string                           `json:"rows"`
+	Fields   []Input                              `json:"fields"`
+	Actions  []string                             `json:"actions"`
+	Progress *float64                             `json:"progress"`
+	Submit   func(string, int, map[string]string) `json:"-"`
+}
+
+type Input struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Value  string `json:"value"`
+	Secret bool   `json:"secret"`
 }
 
 // EventPublisher accepts namespaced JSON events emitted by Wasm plugins.

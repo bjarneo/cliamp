@@ -150,7 +150,7 @@ func Test(ctx context.Context, path string) error {
 		}
 	}
 	if i.Visualizer {
-		input := make([]byte, 56)
+		input := make([]byte, 16+4*max(10, i.Bands))
 		binary.LittleEndian.PutUint32(input, 10)
 		binary.LittleEndian.PutUint32(input[4:], 80)
 		if err := invoke("vis.init", map[string]int{"rows": 10, "cols": 80}); err != nil {

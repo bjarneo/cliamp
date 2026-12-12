@@ -310,6 +310,7 @@ type Model struct {
 	panes              *ui.PaneSet
 	paneCache          *paneCache
 	pluginSelect       *pluginSelectState
+	pluginScreen       *pluginScreen
 	artRef             *artRef
 	slotVis            *slotVisualizers
 	lastPrunedPaneGen  uint64

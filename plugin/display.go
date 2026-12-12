@@ -56,6 +56,30 @@ func (p *guest) display(ctx context.Context, group, op string, params json.RawMe
 		}
 		up.SetVis(a.Name)
 	case "ui":
+		if op == "screen" || op == "form" || op == "confirm" {
+			if up.ShowScreen == nil {
+				return nil, errUnavailable
+			}
+			var page Screen
+			if err := json.Unmarshal(params, &page); err != nil {
+				return nil, err
+			}
+			if len(page.Fields) > 32 || len(page.Actions) > 12 || len(page.Rows) > 10000 {
+				return nil, errors.New("screen exceeds limits")
+			}
+			if op == "confirm" {
+				page.Actions = []string{"Cancel", "Confirm"}
+			}
+			if len(page.Actions) == 0 {
+				page.Actions = []string{"OK"}
+			}
+			page.Owner = p.ID
+			page.Submit = func(action string, index int, values map[string]string) {
+				p.emit("ui.result", args{"token": a.Token, "action": action, "index": index, "values": values})
+			}
+			up.ShowScreen(page)
+			return true, nil
+		}
 		if op != "select" || len(a.Options) == 0 {
 			return nil, errors.New("expected ui.select with options")
 		}
@@ -180,7 +204,18 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 			data := le.AppendUint32(make([]byte, 0, 56), uint32(rows))
 			data = le.AppendUint32(data, uint32(cols))
 			data = le.AppendUint64(data, number)
-			for _, v := range bands {
+			levels := bands[:]
+			if p.Bands != 0 {
+				if sample := m.audio.Load(); sample != nil && len(sample.Bands) == p.Bands {
+					levels = sample.Bands
+				} else {
+					levels = make([]float64, p.Bands)
+					for j := range levels {
+						levels[j] = bands[j*len(bands)/len(levels)]
+					}
+				}
+			}
+			for _, v := range levels {
 				data = le.AppendUint32(data, math.Float32bits(float32(v)))
 			}
 			out, err := p.instance.Render(ctx, data)

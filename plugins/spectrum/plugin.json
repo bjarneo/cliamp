@@ -1,1 +1,1 @@
-{"abi":1,"id":"spectrum","name":"Prism","version":"1.0.0","visualizer":true,"commands":["ping"]}
+{"abi":1,"id":"spectrum","name":"Prism","version":"1.0.0","visualizer":true,"bands":64,"commands":["ping"]}

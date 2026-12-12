@@ -291,6 +291,9 @@ func (m *Model) tickVisualizer(now time.Time) {
 	}
 	ctx := m.visualizerTickContext(now)
 	m.vis.Tick(ctx)
+	if m.pluginMgr != nil {
+		m.pluginMgr.Analyze(ctx, m.vis.ModeName())
+	}
 	if m.panes != nil {
 		gen := m.panes.Generation()
 		if !m.panePruned || m.lastPrunedPaneGen != gen {

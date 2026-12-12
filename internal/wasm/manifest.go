@@ -39,6 +39,7 @@ type Manifest struct {
 	Commands    []string          `json:"commands,omitempty"`
 	Keys        map[string]string `json:"keys,omitempty"`
 	Visualizer  bool              `json:"visualizer,omitempty"`
+	Bands       int               `json:"bands,omitempty"`
 	Provider    *Provider         `json:"provider,omitempty"`
 	Fields      []Field           `json:"fields,omitempty"`
 	Extensions  []string          `json:"extensions,omitempty"`
@@ -79,6 +80,9 @@ func (m *Manifest) validate() error {
 	}
 	if m.Name == "" {
 		m.Name = m.ID
+	}
+	if m.Bands != 0 && (!m.Visualizer || m.Bands != 64 && m.Bands != 128) {
+		return errors.New("bands requires a visualizer and a value of 64 or 128")
 	}
 	if strings.TrimSpace(m.Name) != m.Name || len(m.Name) > 100 || strings.IndexFunc(m.Name, unicode.IsControl) >= 0 {
 		return errors.New("invalid plugin name")

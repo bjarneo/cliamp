@@ -2,6 +2,7 @@ package model
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/bjarneo/cliamp/plugin"
 
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/ui"
@@ -125,7 +126,24 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case plugin.Screen:
+		if m.pluginScreen != nil {
+			m.closePluginScreen(false)
+		}
+		if prev := m.pluginSelect; prev != nil {
+			m.pluginSelect = nil
+			if prev.onCancel != nil {
+				prev.onCancel()
+			} else if prev.onDone != nil {
+				prev.onDone(-1)
+			}
+		}
+		m.pluginScreen = newPluginScreen(msg)
+		return m, nil
 	case PluginSelectMsg:
+		if m.pluginScreen != nil {
+			m.closePluginScreen(false)
+		}
 		if len(msg.Options) == 0 {
 			if msg.OnCancel != nil {
 				msg.OnCancel()

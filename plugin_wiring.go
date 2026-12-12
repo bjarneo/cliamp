@@ -24,6 +24,7 @@ import (
 // Updates.
 func pluginStateProvider(clock engineClock, load func() model.PluginState) plugin.StateProvider {
 	return plugin.StateProvider{
+		Theme:         func() any { return load().Theme },
 		PlayerState:   func() string { return load().Status },
 		Position:      func() float64 { return clock.Position().Seconds() },
 		Duration:      func() float64 { return clock.Duration().Seconds() },
@@ -200,6 +201,11 @@ func newOrderedTrySender(send func(tea.Msg)) (queue func(tea.Msg) bool, stop fun
 // pluginUIProvider lets Wasm plugins show a status message.
 func pluginUIProvider(send func(tea.Msg), headless bool) plugin.UIProvider {
 	return plugin.UIProvider{
+		ShowScreen: func(page plugin.Screen) {
+			if !headless {
+				send(page)
+			}
+		},
 		ShowMessage: func(text string, duration time.Duration) {
 			send(model.ShowStatusMsg{Text: text, Duration: duration})
 		},

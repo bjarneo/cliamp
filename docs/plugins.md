@@ -145,6 +145,8 @@ The host queues player controls in order. Read the next event for the new state.
 |---|---|---|
 | `player.get` | `status`, `position`, `duration`, `volume`, `speed`, `mono`, `shuffle`, `repeat`, `eq_bands`, `stream_title` | None |
 | `track.get` | Track plus `track_number` and `live` | None |
+| `theme.get` | Current theme name and color values | None |
+| `audio.get` | Visible visualizer snapshot with `bands`, `peaks`, `stereo`, `loudness`, `beat` and `delta`. Returns `null` before the first analysis | None |
 | `queue.get`, `queue.list` | `count`, `index`, `has_next` or an array of tracks with `index` and `queued` | None |
 | `player.next`, `player.prev`, `player.stop`, `player.play_pause`, `player.toggle_mono` | No input | `control` |
 | `player.set_volume`, `player.seek`, `player.set_speed` | `db`, `seconds` or `ratio` respectively | `control` |
@@ -161,6 +163,7 @@ The host queues player controls in order. Read the next event for the new state.
 | `sleep` | `seconds`, at most 10 and subject to the callback deadline | None |
 | `crypto.md5`, `crypto.sha256`, `crypto.hmac_sha256` | `data` and `key` for HMAC. Returns hex | None |
 | `ui.select` | `title`, `options`, optional `cursor` from 1 and `token`. `ui.selected` returns `token` and zero-based `index` or -1 | `ui` |
+| `ui.screen`, `ui.form`, `ui.confirm` | Open a full screen with text, a filterable table, inputs, progress and actions | `ui` |
 | `vis.list`, `vis.set` | List names or select `name` | `ui` for set |
 | `layout.add`, `remove`, `list`, `set_weight`, `set_vis`, `set_builtin` | Use the `layout.` prefix. Supply `region`, `weight`, `position`, `vis` or `enabled` as applicable | `layout` |
 | `image.show`, `image.blocks`, `image.block`, `image.clear` | `source`, `cols`, `rows` for an image or `id` for a placement | `image` |
@@ -168,6 +171,19 @@ The host queues player controls in order. Read the next event for the new state.
 See [host service arguments and limits](../internal/pluginservice/api.md) for `fs`, `http`, `websocket`, `notify`, `exec`, `store` and `credentials`.
 Each service needs its matching permission except `store`. The `fs` permission can read local files. The `exec` permission runs allowed external programs with your user privileges.
 See [remote control](remote-control.md) for V2 parameters and subscriptions.
+
+### Interactive screens
+
+Pass a screen description to `ui.screen`. For example:
+
+```json
+{"title":"Choose a track","token":"pick","columns":["Title","Artist"],"rows":[["First","Band"],["Second","Band"]],"actions":["Play","Queue"]}
+```
+
+Use `fields` for form inputs. Each input takes `key`, `label`, optional `value` and optional `secret`. Use `progress` from 0 to 1.
+Press `Tab` to change focus. Type to filter rows. Use the arrow keys to select a row and action.
+`Enter` sends `ui.result` with `token`, `action`, original row `index` and field `values`. `Esc` cancels with an empty action and no values.
+`ui.confirm` supplies `Cancel` and `Confirm`. Headless mode rejects interactive requests.
 
 ## Providers
 
@@ -223,6 +239,7 @@ Return `{"result":...}` or `{"error":"..."}`. To call the host, import `cliamp.c
 The first returns the reply length. The second copies that many bytes into guest memory once. Use the same JSON envelopes in both directions.
 
 For `"visualizer":true`, also export `cliamp_render(i32) -> i64`. The guest receives little-endian rows and columns as two `u32` values, a `u64` frame number and ten `f32` bands.
+Set `"bands":64` or `"bands":128` in the manifest for a higher resolution spectrum. Both SDKs derive the count from the input size.
 Return UTF-8 text or byte `0xff` and one cell per position in row order. Each cell holds a little-endian `u32` code point and two ANSI palette bytes for foreground and background.
 `vis.init` supplies `rows,cols`. `vis.destroy` runs on deselection. Render calls run off the UI thread. A busy plugin keeps its previous frame.
 
