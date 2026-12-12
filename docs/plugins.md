@@ -35,6 +35,10 @@ cliamp plugins install gitlab:user/cliamp-plugin-hello
 cliamp plugins install codeberg:user/cliamp-plugin-hello
 cliamp plugins install https://example.org/hello.wasm
 cliamp plugins trust hello
+cliamp plugins setup hello
+cliamp plugins test hello/hello.wasm
+cliamp plugins dev hello
+cliamp plugins reload hello
 cliamp plugins update hello
 cliamp plugins update --all
 cliamp plugins info hello
@@ -49,6 +53,12 @@ cliamp plugins remove hello
 
 Install one source per ID. A repository supplies `<id>.wasm` in its root. The repository name can start with `cliamp-plugin-`.
 The installer records the source for updates. A manual copy needs `trust` and manual updates.
+
+Use `cliamp plugins setup subsonic` to fill in declared fields. Empty input keeps an existing value. A secret field requires `credentials` and uses the credential store.
+`cliamp plugins test hello/hello.wasm` starts an isolated diagnostic host. It exercises lifecycle hooks, `ping`, `test` and a visualizer frame when available.
+`cliamp plugins dev hello` watches source changes and repeats the build and diagnostic test. It does not approve code.
+After an update or fresh approval, use `cliamp plugins reload hello` to replace the code in the running player. Omit the ID to reload all active plugins.
+Restart cliamp for new plugins, changes to registrations, or new configuration. If verification fails, the old instance continues to run.
 
 cliamp reads `~/.config/cliamp/plugins/<id>.wasm` at startup. The ID must match the file stem. Use 1 to 63 lowercase ASCII letters, digits, underscores or hyphens. Start with a letter or digit.
 The trust prompt shows the source or ID, SHA-256 and permissions. `--yes` accepts them without a prompt.

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +45,7 @@ type Manager struct {
 	closing      bool
 	closeOnce    sync.Once
 	workers      sync.WaitGroup
+	settings     map[string]map[string]string
 }
 
 // A single worker owns all access to instance memory, timers and resources.
@@ -88,7 +90,7 @@ var cache = wazero.NewCompilationCache()
 func New(cfg map[string]map[string]string, publisher EventPublisher, reserved map[string]bool) (*Manager, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	requests, stop := context.WithCancel(ctx)
-	m := &Manager{ctx: ctx, cancel: cancel, requests: requests, stopRequests: stop, publisher: publisher, reserved: reserved}
+	m := &Manager{ctx: ctx, cancel: cancel, requests: requests, stopRequests: stop, publisher: publisher, reserved: reserved, settings: cfg}
 	dir, err := appdir.PluginDir()
 	if err != nil {
 		return m, err
@@ -187,6 +189,10 @@ func (p *guest) run() {
 	if slices.Contains(p.Events, EventAppQuit) {
 		p.event(context.Background(), EventAppQuit, struct{}{})
 	}
+	p.release()
+}
+
+func (p *guest) release() {
 	for _, stop := range p.timers {
 		stop()
 	}
@@ -197,6 +203,84 @@ func (p *guest) run() {
 	p.instance.Close()
 	if pub := p.manager.publisher; pub != nil {
 		pub.ClearPrefix("plugin." + p.ID + ".")
+	}
+}
+
+// Reload swaps code on the owner's worker. The UI and player retain the same
+// immutable registrations. A failed validation leaves the active module intact.
+func (m *Manager) Reload(ctx context.Context, id string) error {
+	dir, err := appdir.PluginDir()
+	if err != nil {
+		return err
+	}
+	trust, err := plugintrust.Load(dir)
+	if err != nil {
+		return err
+	}
+	found := false
+	var failures []error
+	for _, p := range m.plugins {
+		if id != "" && p.ID != id {
+			continue
+		}
+		found = true
+		err := p.reload(ctx, PluginFile{p.ID, filepath.Join(dir, p.ID+".wasm")}, trust)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("reload %s: %w", p.ID, err))
+		}
+	}
+	if id != "" && !found {
+		return fmt.Errorf("plugin %q is not running", id)
+	}
+	return errors.Join(failures...)
+}
+
+func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Manifest) error {
+	i, err := approved(f, trust)
+	if err != nil {
+		return err
+	}
+	md := i.Manifest
+	md.Version = p.Version
+	md.Description = p.Description
+	if !reflect.DeepEqual(md, p.Manifest) {
+		i.Close()
+		return errors.New("registrations changed. Restart cliamp")
+	}
+	if err := i.Start(ctx, p.host); err != nil {
+		i.Close()
+		return err
+	}
+	done := make(chan struct{})
+	err = p.enqueue(func() {
+		defer close(done)
+		if ctx.Err() != nil {
+			i.Close()
+			return
+		}
+		p.release()
+		clear(p.timers)
+		clear(p.images)
+		clear(p.retained)
+		p.frame.Store(nil)
+		p.lastErr = ""
+		p.instance = i
+		p.service = pluginservice.New(p.ID, p.manager.settings, p.emit)
+		if slices.Contains(p.Events, EventAppStart) {
+			p.event(p.manager.ctx, EventAppStart, struct{}{})
+		}
+	})
+	if err != nil {
+		i.Close()
+		return err
+	}
+	select {
+	case <-done:
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.manager.requests.Done():
+		return errClosed
 	}
 }
 

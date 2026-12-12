@@ -333,6 +333,13 @@ func pluginsCommand() *cli.Command {
 			pluginTool("enable", "enable a plugin at the next start"),
 			pluginTool("disable", "disable a plugin at the next start"),
 			pluginTool("logs", "show recent plugin log lines"),
+			{Name: "reload", Usage: "reload approved code for active plugins", ArgsUsage: "[id]", Action: func(ctx context.Context, c *cli.Command) error {
+				_, err := ipcSend("plugin.reload", ipc.Request{Name: c.Args().First()})
+				return err
+			}},
+			{Name: "dev", Usage: "rebuild and test a project on source changes", ArgsUsage: "[directory]", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Develop(ctx, c.Args().First()) }},
+			{Name: "test", Usage: "test a module with isolated host calls", ArgsUsage: "<file.wasm>", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Test(ctx, c.Args().First()) }},
+			{Name: "setup", Usage: "configure a plugin from its manifest", ArgsUsage: "<id>", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Setup(ctx, c.Args().First()) }},
 			{Name: "update", Usage: "update a plugin from its install source", Flags: []cli.Flag{&cli.BoolFlag{Name: "all"}, &cli.BoolFlag{Name: "yes", Aliases: []string{"y"}}}, Action: func(ctx context.Context, c *cli.Command) error {
 				if c.Bool("all") && c.Args().Len() != 0 || !c.Bool("all") && c.Args().Len() != 1 {
 					return fmt.Errorf("specify an ID or --all")

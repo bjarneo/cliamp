@@ -28,7 +28,7 @@ import (
 
 func TestV2Operations(t *testing.T) {
 	appearance := []string{"theme", "vis"}
-	plugins := []string{"plugin.call", "plugin.commands"}
+	plugins := []string{"plugin.call", "plugin.commands", "plugin.reload"}
 	for _, tc := range []struct {
 		name     string
 		headless bool
@@ -89,6 +89,7 @@ func TestRunV2PluginJob(t *testing.T) {
 		{name: "no plugin manager", operation: "plugin.commands", want: ipc.JobFailed, code: ipc.V2ErrorCodeUnavailable},
 		{name: "no plugins", plugins: empty, operation: "plugin.commands", want: ipc.JobSucceeded, result: ipc.Response{OK: true}},
 		{name: "commands", plugins: echo, operation: "plugin.commands", want: ipc.JobSucceeded, result: ipc.Response{OK: true, Items: []string{"echo say"}}},
+		{name: "reload", plugins: echo, operation: "plugin.reload", params: `{"name":"echo"}`, want: ipc.JobSucceeded, result: ipc.Response{OK: true}},
 		{name: "call", plugins: echo, operation: "plugin.call", params: `{"name":"echo","sub":"say","args":["hi"]}`, want: ipc.JobSucceeded, result: ipc.Response{OK: true, Output: "said hi"}},
 		{name: "unknown command", plugins: echo, operation: "plugin.call", params: `{"name":"echo","sub":"shout"}`, want: ipc.JobFailed, code: ipc.V2ErrorCodeInternal},
 		{name: "call without plugins", plugins: empty, operation: "plugin.call", params: `{"name":"echo","sub":"say"}`, want: ipc.JobFailed, code: ipc.V2ErrorCodeInternal},

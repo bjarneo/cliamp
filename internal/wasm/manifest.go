@@ -105,6 +105,9 @@ func (m *Manifest) validate() error {
 	}
 	var keys []string
 	for _, f := range m.Fields {
+		if f.Secret && !slices.Contains(m.Permissions, "credentials") {
+			return errors.New("secret fields need the credentials permission")
+		}
 		keys = append(keys, f.Key)
 	}
 	if err := validateList("field", keys, ""); err != nil {

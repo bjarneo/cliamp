@@ -552,7 +552,7 @@ func v2Operations(headless, plugins bool) *ipc.OperationRegistry {
 		operations.Unregister("theme", "vis")
 	}
 	if !plugins {
-		operations.Unregister("plugin.call", "plugin.commands")
+		operations.Unregister("plugin.call", "plugin.commands", "plugin.reload")
 	}
 	return operations
 }
@@ -595,7 +595,7 @@ func newV2DispatcherWithSend(trySend func(tea.Msg) bool, jobs *ipc.JobStore, plu
 		if err != nil {
 			return ipc.V2Result{}, &ipc.V2Error{Code: ipc.V2ErrorCodeConflict, Message: ipc.V2MessageConflict}
 		}
-		if request.Operation == "plugin.call" || request.Operation == "plugin.commands" {
+		if request.Operation == "plugin.call" || request.Operation == "plugin.commands" || request.Operation == "plugin.reload" {
 			go runV2PluginJob(jobs, job.ID, request, plugins)
 			return ipc.V2Result{Job: &job}, nil
 		}
@@ -627,6 +627,18 @@ func runV2PluginJob(jobs *ipc.JobStore, jobID string, request ipc.V2Request, plu
 	}
 
 	var params ipc.Request
+	if request.Operation == "plugin.reload" {
+		if len(request.Params) > 0 && json.Unmarshal(request.Params, &params) != nil {
+			_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeInvalidParams, Message: ipc.V2MessageInvalidParams})
+			return
+		}
+		if err := plugins.Reload(ctx, params.Name); err != nil {
+			_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeInternal, Message: ipc.V2MessageInternal, Detail: err.Error()})
+			return
+		}
+		_ = jobs.Succeed(jobID, json.RawMessage(`{"ok":true}`))
+		return
+	}
 	if err := json.Unmarshal(request.Params, &params); err != nil || params.Name == "" || params.Sub == "" {
 		_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeInvalidParams, Message: ipc.V2MessageInvalidParams})
 		return
