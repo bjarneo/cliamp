@@ -116,7 +116,7 @@ cliamp setup
 
 The wizard checks your tools and server settings. See [setup](docs/cli.md#setup-wizard).
 
-For other services, see [Wasm providers](docs/providers.md). For example:
+For other services, install a [Wasm provider](#wasm-providers). For example:
 
 ```sh
 cliamp plugins install cliamp/provider-lyrion
@@ -128,6 +128,28 @@ For podcast discovery and subscriptions, run `cliamp --provider podcast`.
 Browse Apple's top 100 shows and 19 categories, search with `/` then `Enter`,
 and subscribe with `f`. No account or API key is needed.
 See the [Podcasts guide](docs/podcasts.md).
+
+## Wasm providers
+
+Each of these 12 providers is a plugin with its own repository in the [cliamp organization](https://github.com/cliamp):
+
+| Provider | Install |
+|---|---|
+| [Audiobookshelf](https://github.com/cliamp/provider-audiobookshelf) | `cliamp plugins install cliamp/provider-audiobookshelf` |
+| [Bandcamp](https://github.com/cliamp/provider-bandcamp) | `cliamp plugins install cliamp/provider-bandcamp` |
+| [iBroadcast](https://github.com/cliamp/provider-ibroadcast) | `cliamp plugins install cliamp/provider-ibroadcast` |
+| [Lyrion](https://github.com/cliamp/provider-lyrion) | `cliamp plugins install cliamp/provider-lyrion` |
+| [Mixcloud](https://github.com/cliamp/provider-mixcloud) | `cliamp plugins install cliamp/provider-mixcloud` |
+| [NetEase Cloud Music](https://github.com/cliamp/provider-netease) | `cliamp plugins install cliamp/provider-netease` |
+| [Qobuz](https://github.com/cliamp/provider-qobuz) | `cliamp plugins install cliamp/provider-qobuz` |
+| [SoundCloud](https://github.com/cliamp/provider-soundcloud) | `cliamp plugins install cliamp/provider-soundcloud` |
+| [Telegram](https://github.com/cliamp/provider-telegram) | `cliamp plugins install cliamp/provider-telegram` |
+| [Tidal](https://github.com/cliamp/provider-tidal) | `cliamp plugins install cliamp/provider-tidal` |
+| [Yandex Music](https://github.com/cliamp/provider-yandex) | `cliamp plugins install cliamp/provider-yandex` |
+| [YouTube Music](https://github.com/cliamp/provider-ytmusic) | `cliamp plugins install cliamp/provider-ytmusic` |
+
+After the install, run `cliamp setup` and select the provider under **Provider Plugins**. See [Music providers](docs/providers.md) for setup and migration.
+To add another service, [write a provider plugin](docs/plugin-development.md#add-a-music-provider) in your own repository.
 
 ## WebAssembly plugins
 
@@ -142,7 +164,8 @@ cliamp plugins list
 ```
 
 Open `cliamp setup` to configure installed plugins and providers. Run `cliamp setup plugins` to jump to the first plugin.
-The [plugin guide](docs/plugins.md) covers Go and Rust projects, Music visualizers and migration from Lua.
+To write a plugin in Go or Rust, follow [Make a plugin](docs/plugin-development.md). cliamp does not load Lua plugins. The guide shows how to port one.
+The [plugin reference](docs/plugins.md) lists the commands, the events, the host calls and the limits.
 The [cliamp-make-plugin skill](.agents/skills/cliamp-make-plugin/SKILL.md) includes three working examples.
 The [Subsonic example](plugins/navidrome) adds a Navidrome server as a provider without a new cliamp build.
 

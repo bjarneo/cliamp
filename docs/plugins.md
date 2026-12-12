@@ -3,6 +3,8 @@
 Install one `.wasm` file to add a provider, visualizer, command or playback hook. One module can combine these features.
 The player embeds wazero. Only plugin authors need a compiler.
 
+To write a plugin, follow [Make a plugin](plugin-development.md). This page is the reference for users and authors.
+
 ## Configure an installed plugin
 
 You install plugins at your own risk. Review the source and permissions before you approve a plugin.
@@ -47,6 +49,7 @@ cliamp plugins install hello/hello.wasm
 ```
 
 Start cliamp. In another terminal, run `cliamp plugins call hello ping`. Both templates return `pong`.
+[Make a plugin](plugin-development.md) continues from here with a hook, a visualizer, a provider and the release steps.
 
 ## Plugin commands
 
@@ -92,16 +95,11 @@ If the trust file cannot load, replace it with a valid backup or delete it and a
 
 ## Migration from Lua
 
-ABI 1 replaces Lua. The player ignores `.lua` files and `init.lua` directories. Port the source or install a Wasm release from its author.
-Keep the original plugin ID to reuse its config and JSON store. Old approvals do not approve new files.
+ABI 1 replaces Lua. The player ignores `.lua` files and `init.lua` directories. Install a Wasm release from the plugin author.
+A port with the original plugin ID keeps its config and JSON store. Old approvals do not approve new files.
 
-Move `p:on` subscriptions to `events`, `p:bind` to `keys` and `p:command` to `commands` in `plugin.json`.
-Handle each method in the SDK callback. Replace `cliamp.*` calls with `Call` in Go or `call` in Rust.
-Use the guest language for JSON and string operations. Move environment references to config values.
-Request permissions explicitly for files, HTTP and notifications.
-
-See the ports of [auto-eq](../plugins/auto-eq), [now-playing](../plugins/now-playing), [status-messages](../plugins/status-messages) and [webhook](../plugins/webhook).
-For the Rust visualizer, run `cliamp plugins build plugins/spectrum` from the repository root.
+To port your own plugin, see [Port a Lua plugin](plugin-development.md#port-a-lua-plugin).
+To build the bundled Rust visualizer, run `cliamp plugins build plugins/spectrum` from the repository root.
 
 ## Music visualizers
 

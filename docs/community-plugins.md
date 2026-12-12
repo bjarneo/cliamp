@@ -2,6 +2,9 @@
 
 These plugins are maintained by the community. To add a plugin, open a PR.
 
+cliamp loads WebAssembly plugins. Check each project for a `.wasm` release. An older Lua plugin needs a port before cliamp can load it.
+To write or port a plugin, see [Make a plugin](plugin-development.md).
+
 | Plugin | Description | Author |
 |--------|-------------|--------|
 | [cliamp-lastfm](https://github.com/tetsuo76/cliamp-lastfm) | Last.fm scrobbling | [@tetsuo76](https://github.com/tetsuo76) |

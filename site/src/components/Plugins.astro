@@ -1,6 +1,7 @@
 ---
 import { Code } from 'astro:components';
 import { community } from '../data/community';
+import { org, providers } from '../data/providers';
 import PluginAPI from './PluginAPI.astro';
 import Copy from './Copy.astro';
 import Icon from './Icon.astro';
@@ -10,6 +11,7 @@ cliamp plugins build hello
 cliamp plugins check hello/hello.wasm
 cliamp plugins install hello/hello.wasm
 cliamp setup hello`;
+const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
 ---
 <section id="plugins" class="section">
   <div class="split">
@@ -17,7 +19,8 @@ cliamp setup hello`;
       <h2>Extend cliamp with WebAssembly</h2>
       <p>Add a music provider, draw a visualizer or send the current track to your status bar. Each plugin runs in its own Wasm instance.</p>
       <p>Run <code>cliamp setup plugins</code> to find installed plugins. Build your own with Go or Rust and share one <code>.wasm</code> file across Linux, macOS and Windows.</p>
-      <a class="link" href="https://github.com/bjarneo/cliamp/blob/main/docs/plugins.md">Plugin guide <Icon name="external" size={16} /></a>
+      <a class="link" href={docs + 'plugin-development.md'}>Make a plugin <Icon name="external" size={16} /></a>
+      <a class="link" href={docs + 'plugins.md'}>Plugin reference <Icon name="external" size={16} /></a>
     </div>
     <div class="code">
       <div><span>Go plugin</span><Copy text={example} label="Copy plugin commands" /></div>
@@ -37,6 +40,18 @@ cliamp setup hello`;
       <dd>Find hooks and visualizers under <strong>Installed Plugins</strong>. Press <kbd>x</kbd> to disable or enable a plugin. Choose your visualizer in <strong>Appearance &amp; Theme</strong>.</dd>
     </dl>
   </details>
+  <details id="providers">
+    <summary>Wasm providers</summary>
+    <p>Each provider has its own repository in the <a href={org}>cliamp organization</a> on GitHub. To install one, run <code>cliamp plugins install</code> with the repository name, for example <code>cliamp plugins install cliamp/provider-tidal</code>.</p>
+    <ul>
+      {providers.map(provider => (
+        <li>
+          <a href={`${org}/provider-${provider.id}`}>{provider.name}</a>
+          <p><code>cliamp/provider-{provider.id}</code></p>
+        </li>
+      ))}
+    </ul>
+  </details>
   <details>
     <summary>Try the Skull visualizer</summary>
     <dl>
@@ -48,13 +63,31 @@ cliamp setup hello`;
       <dd>Run <code>cliamp setup skull</code> to select a color or turn off the code rain.</dd>
     </dl>
   </details>
+  <details id="make-a-plugin">
+    <summary>Make a plugin</summary>
+    <dl>
+      <dt>Create</dt>
+      <dd>Run <code>cliamp plugins new --lang go hello</code>. Use <code>--lang rust</code> for Rust. The command writes the manifest <code>plugin.json</code>, a handler and the SDK.</dd>
+      <dt>Write</dt>
+      <dd>List the events, the commands and the permissions in <code>plugin.json</code>. The player calls one handler function with a method name and JSON parameters.</dd>
+      <dt>Build and test</dt>
+      <dd>Run <code>cliamp plugins build hello</code>, then <code>cliamp plugins test hello/hello.wasm</code>. The test host runs the plugin without your data.</dd>
+      <dt>Install</dt>
+      <dd>Run <code>cliamp plugins install hello/hello.wasm</code> and approve the permissions. Start cliamp, then run <code>cliamp plugins call hello ping</code>.</dd>
+      <dt>Publish</dt>
+      <dd>Commit <code>hello.wasm</code> to the root of a repository with the name <code>cliamp-plugin-hello</code>. Users run <code>cliamp plugins install user/cliamp-plugin-hello</code>.</dd>
+      <dt>Port from Lua</dt>
+      <dd>cliamp does not load Lua plugins. Move the registrations to <code>plugin.json</code> and the calls to the SDK. See <a href={docs + 'plugin-development.md#port-a-lua-plugin'}>Port a Lua plugin</a>.</dd>
+    </dl>
+    <p>The <a href={docs + 'plugin-development.md'}>guide</a> has complete examples of a hook, a visualizer and a music provider.</p>
+  </details>
   <details>
     <summary>Plugin API</summary>
     <PluginAPI />
   </details>
   <details>
     <summary>Community plugins</summary>
-    <p>Check the project for a Wasm release. Older Lua plugins need a port before cliamp can load them.</p>
+    <p>Check the project for a Wasm release. Older Lua plugins need a <a href={docs + 'plugin-development.md#port-a-lua-plugin'}>port</a> before cliamp can load them.</p>
     <ul>
       {community.map(plugin => (
         <li>
@@ -66,11 +99,21 @@ cliamp setup hello`;
     </ul>
   </details>
 </section>
+<script>
+  // A link such as #providers names a closed section. Open the section.
+  function openTarget() {
+    const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    if (target instanceof HTMLDetailsElement) target.open = true;
+  }
+  addEventListener('hashchange', openTarget);
+  openTarget();
+</script>
 <style>
   .split { margin-bottom: 42px; align-items: center; }
   .code { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
   .code div { display: flex; align-items: center; justify-content: space-between; padding: 5px 12px 5px 24px; font: 13px var(--mono); color: var(--secondary); }
   .code :global(pre) { padding: 24px; font-size: clamp(12px, 1.2vw, 15px); }
+  .lead .link { margin-right: 22px; }
   details { overflow-wrap: anywhere; }
   details :global(dl), ul { display: grid; gap: 18px 30px; margin-bottom: 30px; }
   details :global(dl) { grid-template-columns: 2fr 3fr; }

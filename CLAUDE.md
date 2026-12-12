@@ -135,7 +135,7 @@ Overlays are rows in `overlayStack`, not a mode stack. `Update` dispatches with 
 
 ### Provider contract
 
-Every provider implements `playlist.Provider` in `playlist/provider.go`. Use `provider.As` to find optional capabilities of native and Wasm providers. Use `docs/plugins.md` for a standalone provider. Use `docs/provider-development.md` for native sources. Set `CLIAMP_TEST_PROVIDER_ROOT` to the parent of the provider checkouts to run `TestProviderDistributions`.
+Every provider implements `playlist.Provider` in `playlist/provider.go`. Use `provider.As` to find optional capabilities of native and Wasm providers. Use `docs/plugin-development.md` and `docs/plugins.md` for a standalone provider. Use `docs/provider-development.md` for native sources. Set `CLIAMP_TEST_PROVIDER_ROOT` to the parent of the provider checkouts to run `TestProviderDistributions`.
 
 ### Plugin surface
 
@@ -143,6 +143,8 @@ Wasm plugins run in isolated `wazero` VMs. A crash stays in its plugin. Each plu
 1. `plugin/host.go` and its tests.
 2. `docs/plugins.md`, the user-facing reference.
 3. `site/src/components/PluginAPI.astro`, the plugin API reference. `plugin/hooks_site_test.go` checks the event count on the site.
+
+`docs/plugin-development.md` is the step-by-step guide for plugin authors. Update its examples and its permission table when they change. `site/src/data/providers.ts` lists the `cliamp/provider-<id>` repositories for the site.
 
 ---
 

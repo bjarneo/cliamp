@@ -2,7 +2,8 @@
 
 cliamp includes local music, streams and links, radio, podcasts, Spotify, Navidrome, Jellyfin, Emby and Plex. Run `cliamp setup` to configure a native service.
 
-The following providers ship as independent WebAssembly files. Each repository includes source, tests, setup instructions and an installable file.
+The following providers ship as independent WebAssembly files. Each one has a repository in the [cliamp organization](https://github.com/cliamp) on GitHub.
+Each repository includes source, tests, setup instructions and an installable file.
 You install plugins at your own risk. Review the source and permissions before you approve a plugin.
 
 ```sh
@@ -30,6 +31,8 @@ Find installed services under **Provider Plugins** in `cliamp setup`. Press `/` 
 Press `p` to open the provider or `d` to make it the default. **Startup & Folders** lists individual views.
 The YouTube Music module supplies three views: `yt`, `youtube` and `ytmusic`. `abs` selects the Audiobookshelf module.
 Direct links and public `yt-dlp` search work without a provider plugin.
+
+To add a service that is not in the table, write a provider plugin in your own repository. See [Add a music provider](plugin-development.md#add-a-music-provider).
 
 ## Migration
 

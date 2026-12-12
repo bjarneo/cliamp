@@ -1,5 +1,6 @@
 ---
 import { stations } from '../data/stations';
+import { providers } from '../data/providers';
 import Icon from './Icon.astro';
 
 const sources = {
@@ -40,13 +41,13 @@ const sources = {
     ['Xiaoyuzhou', 'Paste an episode URL', 'podcasts'],
   ],
 };
-const plugins = new Set(['audiobookshelf', 'bandcamp', 'ibroadcast', 'lyrion', 'mixcloud', 'netease', 'qobuz', 'soundcloud', 'telegram', 'tidal', 'yandex', 'youtube-music']);
+const plugins = new Set(providers.map(provider => provider.guide));
 const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
 ---
 <section id="sources" class="section">
   <div class="lead">
     <h2>One queue for every source</h2>
-    <p>Mix local tracks, streams and podcasts in the same playlist. Select a source for its guide. After you install a Wasm provider, open <code>cliamp setup</code> and select <strong>Provider Plugins</strong>.</p>
+    <p>Mix local tracks, streams and podcasts in the same playlist. Select a source for its guide. Install a <a href="#providers">Wasm provider</a> from the cliamp organization, then open <code>cliamp setup</code> and select <strong>Provider Plugins</strong>.</p>
   </div>
   <div class="filters" role="group" aria-label="Filter sources" hidden>
     {['All', ...Object.keys(sources)].map(filter => <button aria-pressed={filter === 'All' ? 'true' : 'false'}>{filter}</button>)}
@@ -59,6 +60,7 @@ const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
     )))}
   </div>
   <div class="guides">
+    <a href="#providers">Wasm provider repositories</a>
     <a href={docs + 'radio.md#station-favorites'}>Radio favorites</a>
     <a href={docs + 'playlists.md#favorites'}>Track favorites</a>
     <a href={docs + 'configuration.md#download-directory'}>Download directory</a>
