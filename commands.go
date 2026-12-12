@@ -686,7 +686,7 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 		fmt.Printf("Pairing:  not paired (%s)\n", st.DataDir)
 	}
 	fmt.Printf("Device:   %s\n", st.DeviceName)
-	fmt.Printf("Quality:  %s\n", st.Quality)
+	fmt.Printf("Quality:  %s (requested)\n", st.Quality)
 	if st.AudioMode == "pipewire-capture" {
 		fmt.Println("Audio:    PipeWire PCM capture (EQ and visualizer active)")
 	} else {

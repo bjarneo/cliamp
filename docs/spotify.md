@@ -119,10 +119,15 @@ Settings in `[spotify]` for Soloist:
 |---|---|---|
 | `backend` | `librespot` | Playback backend: `librespot` or `soloist`. |
 | `soloist_api_key` | unset | Personal Soloist API key. Falls back to `SOLOIST_API_KEY` in the environment. |
-| `soloist_quality` | `lossless` | Quality ceiling: `normal`, `high`, `very_high`, or `lossless`. |
+| `soloist_quality` | `lossless` | Requested quality: `normal`, `high`, `very_high`, or `lossless`. |
 | `soloist_device` | `cliamp` | Spotify Connect device name shown during pairing. |
 | `soloist_path` | unset | Explicit path to the `soloist` binary. Blank uses `~/.local/share/cliamp/soloist/soloist` or `PATH`. |
 | `soloist_capture` | auto | Linux PipeWire PCM capture. Set to `false` to play directly through OS audio. |
+
+By default, cliamp requests lossless FLAC on metered and unmetered connections and asks Soloist to disable automatic quality downgrades.
+If cliamp cannot apply the audio settings, it reports an error before it starts Soloist.
+`cliamp spotify soloist status` shows the requested quality. To check the quality of the current track, open **Playing quality** in Spotify Connect.
+Lossless availability depends on your plan and the track.
 
 With `backend = "soloist"`, cliamp opens one browser OAuth tab for the Spotify Web API to browse playlists, saved albums, search, Liked Songs, and lyrics. It does not open a `go-librespot` playback session. Cliamp owns the queue, disables Soloist shuffle and repeat, handles Spotify track relinking, stops Spotify Autoplay when a track finishes, and plays Spotify tracks alongside local files, radio, and other providers in one queue.
 

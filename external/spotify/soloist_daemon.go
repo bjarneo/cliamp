@@ -461,7 +461,7 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 		return nil, fmt.Errorf("spotify: create Soloist cache dir: %w", err)
 	}
 	if err := WriteSoloistAudioPrefs(dataDir, opts.Quality); err != nil {
-		applog.Warn("spotify: %v", err)
+		return nil, err
 	}
 
 	// Remove stale runtime endpoint files so we only connect to the daemon we spawn.

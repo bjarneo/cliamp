@@ -267,13 +267,66 @@ func TestHasSoloistSession(t *testing.T) {
 	})
 }
 
+func TestSoloistLosslessPrefs(t *testing.T) {
+	dir := t.TempDir()
+	settings := filepath.Join(dir, "settings")
+	paths := []string{filepath.Join(settings, "prefs"), filepath.Join(settings, "Users", "listener", "prefs")}
+	for _, path := range paths {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		initial := "audio.allow_downgrade=true\naudio.play_bitrate_enumeration=3\naudio.play_bitrate_non_metered_enumeration=4\n"
+		if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Repeat startup with the explicit preference to catch duplicate keys.
+	for _, quality := range []string{"", "lossless"} {
+		if err := WriteSoloistAudioPrefs(dir, quality); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range paths {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(data)
+			for _, want := range []string{
+				"audio.play_bitrate_enumeration=5",
+				"audio.play_bitrate_non_metered_enumeration=5",
+				"audio.play_bitrate_non_metered_migrated=true",
+				"audio.allow_downgrade=false",
+			} {
+				key, _, _ := strings.Cut(want, "=")
+				if strings.Count(text, key+"=") != 1 || !strings.Contains(text, want+"\n") {
+					t.Errorf("quality %q: want one %s in %s:\n%s", quality, want, path, text)
+				}
+			}
+		}
+	}
+}
+
+func TestSoloistRejectsUnreadableProfiles(t *testing.T) {
+	dir := t.TempDir()
+	settings := filepath.Join(dir, "settings")
+	if err := os.Mkdir(settings, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settings, "Users"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSoloistAudioPrefs(dir, "lossless"); err == nil {
+		t.Fatal("accepted global quality without access to the profile overrides")
+	}
+}
+
 func TestWriteSoloistAudioPrefsPreservesEngineKeys(t *testing.T) {
 	dir := t.TempDir()
 	userPrefs := filepath.Join(dir, "settings", "Users", "alice", "prefs")
 	if err := os.MkdirAll(filepath.Dir(userPrefs), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	initial := "core.clock_delta=42\naudio.crossfade_v2=true\naudio.crossfade.time_v2=5000\naudio.play_bitrate_enumeration=3\n"
+	initial := "core.clock_delta=42\naudio.crossfade_v2=true\naudio.crossfade.time_v2=5000\naudio.play_bitrate_enumeration=3\naudio.allow_downgrade=false\n"
 	if err := os.WriteFile(userPrefs, []byte(initial), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -301,6 +354,9 @@ func TestWriteSoloistAudioPrefsPreservesEngineKeys(t *testing.T) {
 		}
 		if strings.Contains(text, "audio.crossfade.time_v2") {
 			t.Errorf("%s retained stale crossfade time:\n%s", path, text)
+		}
+		if strings.Contains(text, "audio.allow_downgrade=false") {
+			t.Errorf("%s retained the lossless policy for very_high", path)
 		}
 	}
 	userText, _ := os.ReadFile(userPrefs)

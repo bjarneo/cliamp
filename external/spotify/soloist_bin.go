@@ -3,7 +3,6 @@ package spotify
 import (
 	"archive/tar"
 	"archive/zip"
-	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -517,9 +516,11 @@ func HasSoloistSession(dataDir string) bool {
 	return false
 }
 
+const soloistLosslessValue = 5
+
 // soloistQualityValue maps a quality tier to Spotify's desktop prefs enumeration.
 func soloistQualityValue(quality string) int {
-	switch strings.ToLower(strings.TrimSpace(quality)) {
+	switch NormalizeSoloistQuality(quality) {
 	case "normal":
 		return 2
 	case "high":
@@ -527,16 +528,17 @@ func soloistQualityValue(quality string) int {
 	case "very_high":
 		return 4
 	default:
-		return 5 // lossless
+		return soloistLosslessValue
 	}
 }
 
 // NormalizeSoloistQuality returns a valid Soloist quality name, defaulting to
 // "lossless".
 func NormalizeSoloistQuality(quality string) string {
-	switch strings.ToLower(strings.TrimSpace(quality)) {
+	quality = strings.ToLower(strings.TrimSpace(quality))
+	switch quality {
 	case "normal", "high", "very_high", "lossless":
-		return strings.ToLower(strings.TrimSpace(quality))
+		return quality
 	default:
 		return SoloistDefaultQuality
 	}
@@ -553,11 +555,14 @@ func WriteSoloistAudioPrefs(dataDir, quality string) error {
 	prefsFiles := []string{filepath.Join(settingsDir, "prefs")}
 
 	usersDir := filepath.Join(settingsDir, "Users")
-	if entries, err := os.ReadDir(usersDir); err == nil {
-		for _, e := range entries {
-			if e.IsDir() {
-				prefsFiles = append(prefsFiles, filepath.Join(usersDir, e.Name(), "prefs"))
-			}
+	// A profile can override the global quality. Only an absent directory is safe to skip.
+	entries, err := os.ReadDir(usersDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("spotify: list Soloist profiles: %w", err)
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			prefsFiles = append(prefsFiles, filepath.Join(usersDir, e.Name(), "prefs"))
 		}
 	}
 
@@ -566,6 +571,7 @@ func WriteSoloistAudioPrefs(dataDir, quality string) error {
 		"audio.crossfade_v2":                         true,
 		"audio.crossfade.time_v2":                    true,
 		"audio.normalize_v2":                         true,
+		"audio.allow_downgrade":                      true,
 		"audio.play_bitrate_enumeration":             true,
 		"audio.play_bitrate_non_metered_enumeration": true,
 		"audio.play_bitrate_non_metered_migrated":    true,
@@ -577,26 +583,24 @@ func WriteSoloistAudioPrefs(dataDir, quality string) error {
 		fmt.Sprintf("audio.play_bitrate_non_metered_enumeration=%d", qVal),
 		"audio.play_bitrate_non_metered_migrated=true",
 	}
+	if qVal == soloistLosslessValue {
+		managedLines = append(managedLines, "audio.allow_downgrade=false")
+	}
 
 	for _, path := range prefsFiles {
+		data, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("spotify: read Soloist prefs: %w", err)
+		}
 		var kept []string
-		if data, err := os.ReadFile(path); err == nil {
-			scanner := bufio.NewScanner(bytes.NewReader(data))
-			for scanner.Scan() {
-				line := scanner.Text()
-				key, _, _ := strings.Cut(line, "=")
-				if managedKeys[strings.TrimSpace(key)] {
-					continue
-				}
-				if strings.TrimSpace(line) != "" {
-					kept = append(kept, line)
-				}
+		for line := range strings.SplitSeq(string(data), "\n") {
+			line = strings.TrimSuffix(line, "\r")
+			key, _, _ := strings.Cut(line, "=")
+			if !managedKeys[strings.TrimSpace(key)] && strings.TrimSpace(line) != "" {
+				kept = append(kept, line)
 			}
 		}
 		kept = append(kept, managedLines...)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return fmt.Errorf("spotify: create Soloist prefs dir: %w", err)
-		}
 		content := strings.Join(kept, "\n") + "\n"
 		if err := fileutil.WriteFileAtomic(path, []byte(content), 0o600); err != nil {
 			return fmt.Errorf("spotify: write Soloist prefs: %w", err)
