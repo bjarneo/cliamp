@@ -9,7 +9,7 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
-// Lua plugins change the volume, the speed and mono through messages. The
+// Wasm plugins change the volume, the speed and mono through messages. The
 // Update loop applies each change, tells the media controls about the volume
 // and saves the speed after the debounce, as the keys do.
 func TestPluginPlayerMessages(t *testing.T) {

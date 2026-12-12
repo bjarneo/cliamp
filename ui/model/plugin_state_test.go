@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/playback"
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/ui"
 )
 
@@ -29,13 +29,13 @@ func newPluginStateModel(engine *playbackFakeEngine, tracks ...playlist.Track) M
 	}
 }
 
-// Lua plugins read the track that plays, as the events and the media
+// Wasm plugins read the track that plays, as the events and the media
 // controls report it, and not the current row of the playlist.
 func TestPluginStateReportsThePlayingTrack(t *testing.T) {
 	tests := []struct {
 		name      string
 		run       func(t *testing.T) Model
-		wantTrack luaplugin.Track
+		wantTrack plugin.Track
 		wantState func(t *testing.T, s PluginState)
 	}{
 		{
@@ -58,7 +58,7 @@ func TestPluginStateReportsThePlayingTrack(t *testing.T) {
 				}
 				return m
 			},
-			wantTrack: luaplugin.Track{Title: "Old", Artist: "Band", Path: "old.mp3", Duration: 180},
+			wantTrack: plugin.Track{Title: "Old", Artist: "Band", Path: "old.mp3", Duration: 180},
 			wantState: func(t *testing.T, s PluginState) {
 				if s.Status != "playing" || s.Count != 2 || s.Index != 0 {
 					t.Errorf("status, count, index = %q, %d, %d; want playing, 2, 0", s.Status, s.Count, s.Index)
@@ -78,7 +78,7 @@ func TestPluginStateReportsThePlayingTrack(t *testing.T) {
 				updated, _ := m.Update(pluginStateTestMsg{})
 				return updated.(Model)
 			},
-			wantTrack: luaplugin.Track{Title: "Song", Artist: "Artist", Path: "https://radio.example.com/live", Stream: true, Live: true},
+			wantTrack: plugin.Track{Title: "Song", Artist: "Artist", Path: "https://radio.example.com/live", Stream: true, Live: true},
 		},
 		{
 			name: "stopped",
@@ -90,7 +90,7 @@ func TestPluginStateReportsThePlayingTrack(t *testing.T) {
 				updated, _ := m.Update(pluginStateTestMsg{})
 				return updated.(Model)
 			},
-			wantTrack: luaplugin.Track{Title: "A", Path: "a.mp3", Year: 2001, Number: 3},
+			wantTrack: plugin.Track{Title: "A", Path: "a.mp3", Year: 2001, Number: 3},
 			wantState: func(t *testing.T, s PluginState) {
 				if s.Status != "stopped" || !s.HasNext {
 					t.Errorf("status, has next = %q, %v; want stopped, true", s.Status, s.HasNext)
@@ -204,24 +204,24 @@ func TestPluginHookReadsTheChangeOfItsEvent(t *testing.T) {
 	b := playlist.Track{Title: "B", Path: "b.mp3"}
 	tests := []struct {
 		event  string
-		report string // a Lua expression over the event data ev
+		report string // a test guest report
 		emit   func(m *Model, engine *playbackFakeEngine)
 		want   string
 	}{
-		{luaplugin.EventTrackChange, `ev.title .. "|" .. cliamp.track.title()`, func(m *Model, _ *playbackFakeEngine) {
+		{plugin.EventTrackChange, "title", func(m *Model, _ *playbackFakeEngine) {
 			m.playlist.SetIndex(1)
 			m.setPlaybackTrack(b)
 			m.nowPlaying(b)
 		}, "B|B"},
-		{luaplugin.EventPlaybackState, `ev.status .. "|" .. cliamp.player.state()`, func(m *Model, engine *playbackFakeEngine) {
+		{plugin.EventPlaybackState, "status", func(m *Model, engine *playbackFakeEngine) {
 			engine.paused = true
 			m.notifyPlaybackChange()
 		}, "paused|paused"},
-		{luaplugin.EventQueueChange, `ev.count .. "|" .. cliamp.queue.count()`, func(m *Model, _ *playbackFakeEngine) {
+		{plugin.EventQueueChange, "count", func(m *Model, _ *playbackFakeEngine) {
 			m.playlist.Add(playlist.Track{Title: "C", Path: "c.mp3"})
 			m.emitPluginEvents()
 		}, "3|3"},
-		{luaplugin.EventPlaybackStop, `cliamp.player.state()`, func(m *Model, _ *playbackFakeEngine) {
+		{plugin.EventPlaybackStop, "stop", func(m *Model, _ *playbackFakeEngine) {
 			m.stopByUser()
 		}, "stopped"},
 	}
@@ -231,13 +231,13 @@ func TestPluginHookReadsTheChangeOfItsEvent(t *testing.T) {
 			a := playlist.Track{Title: "A", Path: "a.mp3"}
 			engine := &playbackFakeEngine{playing: true}
 			m := newPluginStateModel(engine, a, b)
-			m.luaMgr = mgr
+			m.pluginMgr = mgr
 			m.pluginEmit = &pluginEmitState{}
 			m.setPlaybackTrack(a)
 			load := m.PluginStateLoader()
-			mgr.SetStateProvider(luaplugin.StateProvider{
+			mgr.SetStateProvider(plugin.StateProvider{
 				PlayerState:   func() string { return load().Status },
-				CurrentTrack:  func() luaplugin.Track { return load().Track },
+				CurrentTrack:  func() plugin.Track { return load().Track },
 				PlaylistCount: func() int { return load().Count },
 			})
 			m.emitPluginEvents()
@@ -259,14 +259,14 @@ func TestPluginHookReadsTheChangeOfItsEvent(t *testing.T) {
 // main.go configures the Model after New, and no Update runs before the
 // app.start hook. The hook must read the configured track and EQ.
 func TestAppStartHookReadsTheConfiguredModel(t *testing.T) {
-	mgr, reports, _ := newReportTestPlugin(t, luaplugin.EventAppStart,
-		`cliamp.queue.current() .. "|" .. cliamp.player.eq_bands()[1]`)
+	mgr, reports, _ := newReportTestPlugin(t, plugin.EventAppStart,
+		"start")
 	pl := playlist.New()
 	pl.Replace([]playlist.Track{{Title: "A", Path: "a.mp3"}, {Title: "B", Path: "b.mp3"}})
 	pl.SetIndex(0)
 	m := New(&playbackFakeEngine{}, pl, nil, "", nil, nil, nil, nil, mgr, nil)
 	load := m.PluginStateLoader()
-	mgr.SetStateProvider(luaplugin.StateProvider{
+	mgr.SetStateProvider(plugin.StateProvider{
 		CurrentIndex: func() int { return load().Index },
 		EQBands:      func() [10]float64 { return load().EQBands },
 	})

@@ -263,8 +263,8 @@ func TestPlaybackChangesNotifyAndScrobbleOnce(t *testing.T) {
 // message that changes nothing.
 func TestPlaybackStateEventFiresOncePerChange(t *testing.T) {
 	c := newPlaybackChange()
-	mgr, messages, _ := newReportTestPlugin(t, "playback.state", `ev.status`)
-	c.m.luaMgr = mgr
+	mgr, messages, _ := newReportTestPlugin(t, "playback.state", "event_status")
+	c.m.pluginMgr = mgr
 	c.m.pluginEmit = &pluginEmitState{}
 
 	next, _ := c.m.Update(playback.PauseMsg{})

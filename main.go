@@ -28,10 +28,10 @@ import (
 	"github.com/bjarneo/cliamp/internal/resume"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/ipc"
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/mediactl"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/resolve"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
@@ -97,7 +97,15 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 		}
 	}
 
+	pluginBroker := ipc.NewBroker()
+	defer pluginBroker.Close()
+	pluginMgr, pluginErr := plugin.New(cfg.Plugins, pluginBroker, model.ReservedKeys())
+	if pluginErr != nil {
+		fmt.Fprintf(os.Stderr, "Wasm plugins: %v\n", pluginErr)
+	}
+	defer pluginMgr.Close()
 	providers := buildProviders(cfg, !headless && isCharDevice(os.Stdin))
+	providers.addPlugins(pluginMgr)
 	defer providers.Close()
 
 	positional, err = searchArgs(positional)
@@ -195,26 +203,15 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	cfg.ApplyPlayer(p)
 	cfg.ApplyPlaylist(pl)
 
-	pluginBroker := ipc.NewBroker()
-	defer pluginBroker.Close()
-
-	luaMgr, luaErr := luaplugin.New(cfg.Plugins, pluginBroker, model.ReservedKeys())
-	if luaErr != nil {
-		fmt.Fprintf(os.Stderr, "lua plugins: %v\n", luaErr)
-	}
-	if luaMgr != nil {
-		defer luaMgr.Close()
-	}
-
 	var themes []theme.Theme
 	if !headless {
 		themes = theme.LoadAll()
 	}
-	m := model.New(p, pl, providers.entries, defaultProvider, providers.localPlaylists(), providers.favorites, providers.history, themes, luaMgr, config.SaveFunc{})
+	m := model.New(p, pl, providers.entries, defaultProvider, providers.localPlaylists(), providers.favorites, providers.history, themes, pluginMgr, config.SaveFunc{})
 	panes := ui.NewPaneSet()
 	m.SetPaneSet(panes)
-	if luaMgr != nil {
-		luaMgr.SetLayoutProvider(panes)
+	if pluginMgr != nil {
+		pluginMgr.SetLayoutProvider(panes)
 	}
 	m.SetRadioFavorites(providers.radioFavorites)
 	if resumeServer != nil {
@@ -224,10 +221,10 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 		m.SetInitialTrack(restoredIndex)
 	}
 	m.SetIPCBroker(pluginBroker)
-	if luaMgr != nil {
-		luaMgr.SetStateProvider(luaStateProvider(p, m.PluginStateLoader()))
-		if names := luaMgr.Visualizers(); len(names) > 0 {
-			m.RegisterLuaVisualizers(names, luaMgr)
+	if pluginMgr != nil {
+		pluginMgr.SetStateProvider(pluginStateProvider(p, m.PluginStateLoader()))
+		if names := pluginMgr.Visualizers(); len(names) > 0 {
+			m.RegisterPluginVisualizers(names, pluginMgr)
 		}
 	}
 	m.SetPendingURLs(resolved.Pending)
@@ -263,7 +260,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 
 	prog := tea.NewProgram(m, programOptions(headless, cfg.LowPower)...)
 
-	stopIPC, err := startIPC(prog.Send, pluginBroker, luaMgr, headless)
+	stopIPC, err := startIPC(prog.Send, pluginBroker, pluginMgr, headless)
 	if err != nil {
 		return err
 	}
@@ -280,11 +277,11 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 		defer svc.Close()
 	}
 
-	if luaMgr != nil {
-		luaSend, stopLuaSend := newOrderedSender(prog.Send)
-		defer stopLuaSend()
-		luaMgr.SetControlProvider(luaControlProvider(luaSend))
-		luaMgr.SetUIProvider(luaUIProvider(luaSend, headless))
+	if pluginMgr != nil {
+		pluginSend, stopPluginSend := newOrderedSender(prog.Send)
+		defer stopPluginSend()
+		pluginMgr.SetControlProvider(pluginControlProvider(pluginSend))
+		pluginMgr.SetUIProvider(pluginUIProvider(pluginSend, headless))
 	}
 
 	if headless {
@@ -428,7 +425,7 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 // send. Headless mode is controlled only through the socket, so there a
 // failure is an error. The TUI reports the failure and runs without the
 // socket.
-func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *luaplugin.Manager, headless bool) (stop func(), err error) {
+func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, headless bool) (stop func(), err error) {
 	// Program.Send may wait for the update loop, so the requests go through
 	// an ordered queue and the socket can acknowledge a job at once.
 	queue, stopQueue := newOrderedTrySender(send)
@@ -569,14 +566,14 @@ var v2ReplyTimeout = 3 * time.Second
 // order of the requests, as the queue of newOrderedSender does, so a job is
 // acknowledged before the Model reads it and jobs run in the order they came
 // in. The plugin jobs run against plugins.
-func newV2Dispatcher(send func(tea.Msg), jobs *ipc.JobStore, plugins *luaplugin.Manager) ipc.V2Dispatcher {
+func newV2Dispatcher(send func(tea.Msg), jobs *ipc.JobStore, plugins *plugin.Manager) ipc.V2Dispatcher {
 	return newV2DispatcherWithSend(func(msg tea.Msg) bool {
 		send(msg)
 		return true
 	}, jobs, plugins)
 }
 
-func newV2DispatcherWithSend(trySend func(tea.Msg) bool, jobs *ipc.JobStore, plugins *luaplugin.Manager) ipc.V2Dispatcher {
+func newV2DispatcherWithSend(trySend func(tea.Msg) bool, jobs *ipc.JobStore, plugins *plugin.Manager) ipc.V2Dispatcher {
 	return ipc.V2DispatcherFunc(func(ctx context.Context, request ipc.V2Request) (ipc.V2Result, *ipc.V2Error) {
 		switch request.Method {
 		case "state.get", "spectrum.get":
@@ -610,7 +607,7 @@ func newV2DispatcherWithSend(trySend func(tea.Msg) bool, jobs *ipc.JobStore, plu
 	})
 }
 
-func runV2PluginJob(jobs *ipc.JobStore, jobID string, request ipc.V2Request, plugins *luaplugin.Manager) {
+func runV2PluginJob(jobs *ipc.JobStore, jobID string, request ipc.V2Request, plugins *plugin.Manager) {
 	ctx, err := jobs.Start(jobID)
 	if err != nil || ctx.Err() != nil {
 		return

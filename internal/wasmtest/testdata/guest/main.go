@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	cliamp "github.com/bjarneo/cliamp/sdk/go"
 )
@@ -20,6 +21,14 @@ func handle(method string, params json.RawMessage) (any, error) {
 		}
 	case "command.ping":
 		return "pong", nil
+	case "command.host":
+		var args []string
+		if err := json.Unmarshal(params, &args); err != nil {
+			return nil, err
+		}
+		var value json.RawMessage
+		err := cliamp.Call(args[0], json.RawMessage(args[1]), &value)
+		return value, err
 	case "command.say":
 		var args []string
 		if err := json.Unmarshal(params, &args); err != nil {
@@ -28,7 +37,50 @@ func handle(method string, params json.RawMessage) (any, error) {
 		return "said " + args[0], nil
 	case "trap":
 		panic("test trap")
+	case "key":
+		return nil, cliamp.Call("ui.message", map[string]string{"text": "pressed"}, nil)
+	case "track.change", "queue.end", "track.scrobble", "playback.state", "playback.stop", "queue.change", "app.start", "app.quit":
+		var cfg map[string]string
+		if err := cliamp.Call("config", nil, &cfg); err != nil {
+			return nil, err
+		}
+		if method == "app.quit" {
+			return nil, cliamp.Call("fs.write", map[string]string{"path": cfg["path"], "content": "loaded"}, nil)
+		}
+		if cfg["report"] == "" {
+			return nil, cliamp.Call("publish", map[string]any{"topic": "stopped", "payload": map[string]any{}}, nil)
+		}
+		var ev, player, track, queue map[string]any
+		if err := json.Unmarshal(params, &ev); err != nil {
+			return nil, err
+		}
+		for op, dst := range map[string]*map[string]any{"player.get": &player, "track.get": &track, "queue.get": &queue} {
+			if err := cliamp.Call(op, nil, dst); err != nil {
+				return nil, err
+			}
+		}
+		var text string
+		switch cfg["report"] {
+		case "track":
+			text = fmt.Sprintf("%s\n%s\n%s", ev["path"], ev["artist"], ev["title"])
+		case "duration":
+			text = fmt.Sprint(ev["duration"])
+		case "event_status":
+			text = fmt.Sprint(ev["status"])
+		case "title":
+			text = fmt.Sprint(ev["title"], "|", track["title"])
+		case "status":
+			text = fmt.Sprint(ev["status"], "|", player["status"])
+		case "count":
+			text = fmt.Sprint(ev["count"], "|", queue["count"])
+		case "stop":
+			text = fmt.Sprint(player["status"])
+		case "start":
+			text = fmt.Sprint(queue["index"], "|", player["eq_bands"].([]any)[0])
+		}
+		return nil, cliamp.Call("ui.message", map[string]string{"text": text}, nil)
 	}
+	method = strings.TrimPrefix(method, "command.")
 	var value json.RawMessage
 	err := cliamp.Call(method, params, &value)
 	return value, err

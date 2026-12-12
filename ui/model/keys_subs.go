@@ -59,7 +59,7 @@ func (m *Model) openSubsOverlay() {
 // episode loader, when it is one. Subscription IDs are that provider's, so
 // another provider's AlbumTracks would not know what to do with them.
 func subscriptionLoader(sl provider.SubscriptionLister) provider.AlbumTrackLoader {
-	loader, _ := sl.(provider.AlbumTrackLoader)
+	loader, _ := provider.As[provider.AlbumTrackLoader](sl)
 	return loader
 }
 

@@ -217,7 +217,7 @@ func (m *Model) handlePlaylistPickerNewNameKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) createPickerPlaylist(name string) bool {
-	c, ok := m.localProvider.(provider.PlaylistCreator)
+	c, ok := provider.As[provider.PlaylistCreator](m.localProvider)
 	if !ok {
 		m.plPicker.inputErr = "Playlist creation is not supported."
 		return false

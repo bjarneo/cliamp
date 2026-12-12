@@ -197,7 +197,7 @@ func TestLegacyResourcesWithoutConfig(t *testing.T) {
 		{name: "spotify_credentials.json", relPath: "spotify_credentials.json"},
 		{name: "resume.json", relPath: "resume.json"},
 		{name: "playlist file", relPath: filepath.Join("playlists", "chill.toml")},
-		{name: "plugin file", relPath: filepath.Join("plugins", "custom.lua")},
+		{name: "plugin file", relPath: filepath.Join("plugins", "custom.wasm")},
 		{name: "theme file", relPath: filepath.Join("themes", "custom.toml")},
 	}
 

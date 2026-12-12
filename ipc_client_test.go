@@ -201,15 +201,15 @@ func TestV2ResponseError(t *testing.T) {
 	}
 }
 
-// cliamp vis list prints the modes of the running cliamp, with its Lua
+// cliamp vis list prints the modes of the running cliamp, with its Plugin
 // visualizers, and marks the row of the active mode. When cliamp does not
 // run, or has no vis operation as in headless mode, it prints the built-in
 // modes.
 func TestVisModes(t *testing.T) {
 	builtIn := ui.VisModeNames()
-	withLua := append(slices.Clone(builtIn), "plugin-vis")
-	withLuaBars := append(slices.Clone(builtIn), "Bars")
-	luaRow := len(builtIn)
+	withPlugin := append(slices.Clone(builtIn), "plugin-vis")
+	withPluginBars := append(slices.Clone(builtIn), "Bars")
+	pluginRow := len(builtIn)
 	tests := []struct {
 		name        string
 		serve       bool
@@ -221,23 +221,23 @@ func TestVisModes(t *testing.T) {
 	}{
 		{
 			name: "running", serve: true, active: "plugin-vis",
-			list:      &ipc.Response{OK: true, Items: withLua, Visualizer: "plugin-vis", Index: luaRow},
-			wantNames: withLua, wantActive: luaRow, wantRunning: true,
+			list:      &ipc.Response{OK: true, Items: withPlugin, Visualizer: "plugin-vis", Index: pluginRow},
+			wantNames: withPlugin, wantActive: pluginRow, wantRunning: true,
 		},
 		{
-			name: "Lua mode with a built-in name", serve: true, active: "Bars",
-			list:      &ipc.Response{OK: true, Items: withLuaBars, Visualizer: "Bars", Index: luaRow},
-			wantNames: withLuaBars, wantActive: luaRow, wantRunning: true,
+			name: "Plugin mode with a built-in name", serve: true, active: "Bars",
+			list:      &ipc.Response{OK: true, Items: withPluginBars, Visualizer: "Bars", Index: pluginRow},
+			wantNames: withPluginBars, wantActive: pluginRow, wantRunning: true,
 		},
 		{
-			name: "built-in mode with a Lua namesake", serve: true, active: "Bars",
-			list:      &ipc.Response{OK: true, Items: withLuaBars, Visualizer: "Bars", Index: 0},
-			wantNames: withLuaBars, wantActive: 0, wantRunning: true,
+			name: "built-in mode with a Plugin namesake", serve: true, active: "Bars",
+			list:      &ipc.Response{OK: true, Items: withPluginBars, Visualizer: "Bars", Index: 0},
+			wantNames: withPluginBars, wantActive: 0, wantRunning: true,
 		},
 		{
 			name: "list without the active mode", serve: true, active: "plugin-vis",
-			list:      &ipc.Response{OK: true, Items: withLua},
-			wantNames: withLua, wantActive: luaRow, wantRunning: true,
+			list:      &ipc.Response{OK: true, Items: withPlugin},
+			wantNames: withPlugin, wantActive: pluginRow, wantRunning: true,
 		},
 		{name: "headless", serve: true, wantNames: builtIn, wantActive: -1, wantRunning: true},
 		{name: "not running", wantNames: builtIn, wantActive: -1},

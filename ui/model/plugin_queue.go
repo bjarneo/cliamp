@@ -8,7 +8,7 @@ import (
 	"github.com/bjarneo/cliamp/resolve"
 )
 
-// PluginQueueMsg is sent by Lua plugins (cliamp.queue.*) to mutate the queue.
+// PluginQueueMsg is sent by Wasm plugins (cliamp.queue.*) to mutate the queue.
 // Mutations are routed through the Update loop rather than applied directly
 // from the plugin goroutine so the model's derived state (cursor, current
 // index, playback) stays consistent. Indices are 0-based.
@@ -20,7 +20,7 @@ type PluginQueueMsg struct {
 	To    int            // move (to)
 }
 
-// PluginStreamTitleMsg is sent by Lua plugins (cliamp.player.set_stream_title)
+// PluginStreamTitleMsg is sent by Wasm plugins (cliamp.player.set_stream_title)
 // to override the display title of a live stream. Mutations are routed
 // through the Update loop so the model's derived state stays consistent.
 type PluginStreamTitleMsg struct {

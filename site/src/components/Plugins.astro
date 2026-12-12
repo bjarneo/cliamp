@@ -5,27 +5,22 @@ import PluginAPI from './PluginAPI.astro';
 import Copy from './Copy.astro';
 import Icon from './Icon.astro';
 
-const example = `local p = plugin.register({
-    name = "now-playing",
-    type = "hook",
-})
-
-p:on("track.change", function(track)
-    cliamp.fs.write("/tmp/cliamp-now-playing",
-        track.artist .. " - " .. track.title)
-end)`;
+const example = `cliamp plugins new --lang go hello
+cliamp plugins build hello
+cliamp plugins check hello/hello.wasm
+cliamp plugins install hello/hello.wasm`;
 ---
 <section id="plugins" class="section">
   <div class="split">
     <div class="lead">
-      <h2>Extend cliamp with Lua</h2>
-      <p>Add a shortcut, draw a visualizer or send the current track to your status bar. Each plugin runs in its own Lua 5.1 sandbox.</p>
-      <p>Save this example as <code>~/.config/cliamp/plugins/now-playing.lua</code>.</p>
+      <h2>Extend cliamp with WebAssembly</h2>
+      <p>Add a music provider, draw a visualizer or send the current track to your status bar. Each plugin runs in its own Wasm instance.</p>
+      <p>Build a plugin with Go or Rust. Share one <code>.wasm</code> file across Linux, macOS and Windows.</p>
       <a class="link" href="https://github.com/bjarneo/cliamp/blob/main/docs/plugins.md">Plugin guide <Icon name="external" size={16} /></a>
     </div>
     <div class="code">
-      <div><span>now-playing.lua</span><Copy text={example} label="Copy Lua example" /></div>
-      <Code code={example} lang="lua" theme="tokyo-night" />
+      <div><span>Go plugin</span><Copy text={example} label="Copy plugin commands" /></div>
+      <Code code={example} lang="bash" theme="tokyo-night" />
     </div>
   </div>
   <details>
@@ -34,7 +29,7 @@ end)`;
   </details>
   <details>
     <summary>Community plugins</summary>
-    <p>To install a plugin, run <code>cliamp plugins install user/cliamp-plugin-name</code>.</p>
+    <p>Check the project for a Wasm release. Older Lua plugins need a port before cliamp can load them.</p>
     <ul>
       {community.map(plugin => (
         <li>

@@ -150,7 +150,7 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 			m.scheduleReconnect(time.Now())
 			return nil
 		}
-		m.err = fmt.Errorf("Stream lost. Press Space to retry: %w", msg.err)
+		m.err = fmt.Errorf("stream lost. Press Space to retry: %w", msg.err)
 		return nil
 	}
 	var resumeCmd, backfillCmd tea.Cmd

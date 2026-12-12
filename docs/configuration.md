@@ -701,7 +701,7 @@ HTTPS_PROXY=http://proxy.example:3128 cliamp
   not decode itself. ffmpeg reads only the lowercase `http_proxy` and
   `no_proxy` variables. It uses only an `http://` proxy, and it ignores
   `HTTPS_PROXY`, `ALL_PROXY` and SOCKS5 proxies.
-- The Spotify playback connection and the `cliamp.http` Lua plugin API do not
+- The Spotify playback connection and the `http` Wasm plugin API do not
   follow these rules.
 
 To send the ffmpeg streams through a proxy too, also set `http_proxy`:
@@ -709,3 +709,7 @@ To send the ffmpeg streams through a proxy too, also set `http_proxy`:
 ```sh
 HTTPS_PROXY=http://proxy.example:3128 http_proxy=http://proxy.example:3128 cliamp
 ```
+
+## Wasm providers
+
+Set `provider` to the ID of an installed Wasm provider. Use `[plugins.<id>]` for its settings. See [WebAssembly plugins](plugins.md).

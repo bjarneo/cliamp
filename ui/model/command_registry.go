@@ -377,7 +377,7 @@ var commandRegistry = []commandSpec{
 		if m.navBrowser.mode != navBrowseModeByAlbum || m.navBrowser.screen != navBrowseScreenList {
 			return false
 		}
-		_, ok := m.navBrowser.prov.(provider.AlbumBrowser)
+		_, ok := provider.As[provider.AlbumBrowser](m.navBrowser.prov)
 		return ok && !m.navBrowser.albumLoading
 	}},
 	{Mode: commandModeNavBrowser, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite genre", LabelFor: func(m *Model) string {

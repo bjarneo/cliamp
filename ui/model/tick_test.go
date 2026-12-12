@@ -211,7 +211,7 @@ func TestVisualizerSelectsAudibleTap(t *testing.T) {
 				height:   24,
 			}
 			m.recomputeLayout()
-			m.RegisterLuaVisualizers([]string{"plugin"}, nil)
+			m.RegisterPluginVisualizers([]string{"plugin"}, nil)
 			if !m.SetVisualizer(mode) {
 				t.Fatalf("no visualizer %q", mode)
 			}

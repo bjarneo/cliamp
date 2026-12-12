@@ -1,0 +1,386 @@
+// Package plugin hosts isolated cliamp WebAssembly extensions.
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/bjarneo/cliamp/internal/appdir"
+	"github.com/bjarneo/cliamp/internal/kittyimg"
+	"github.com/bjarneo/cliamp/internal/pluginservice"
+	"github.com/bjarneo/cliamp/internal/plugintrust"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/tetratelabs/wazero"
+)
+
+const hookTimeout = 5 * time.Second
+
+var errClosed = errors.New("plugin is closed")
+
+type Manager struct {
+	plugins      []*guest
+	reserved     map[string]bool
+	publisher    EventPublisher
+	logger       *pluginLogger
+	state        atomic.Pointer[StateProvider]
+	control      atomic.Pointer[ControlProvider]
+	ui           atomic.Pointer[UIProvider]
+	layout       LayoutProvider
+	ctx          context.Context
+	cancel       context.CancelFunc
+	requests     context.Context
+	stopRequests context.CancelFunc
+	mu           sync.RWMutex
+	closing      bool
+	closeOnce    sync.Once
+	workers      sync.WaitGroup
+}
+
+// A single worker owns all access to instance memory, timers and resources.
+type guest struct {
+	wasm.Manifest
+	manager   *Manager
+	instance  *wasm.Instance
+	service   *pluginservice.Service
+	config    map[string]string
+	queue     chan func()
+	dropping  atomic.Bool
+	lastErr   string
+	keys      map[string]string // protected by manager.mu
+	retained  map[string]bool
+	timers    map[string]context.CancelFunc
+	images    map[int]bool
+	frame     atomic.Pointer[frame]
+	rendering atomic.Bool
+}
+
+type PluginFile struct{ Name, Path string }
+
+func Discover(dir string) ([]PluginFile, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []PluginFile
+	for _, e := range entries {
+		name, ok := strings.CutSuffix(e.Name(), ".wasm")
+		if !ok || !wasm.ID.MatchString(name) || !e.Type().IsRegular() {
+			continue
+		}
+		out = append(out, PluginFile{name, filepath.Join(dir, e.Name())})
+	}
+	return out, nil
+}
+
+// Share compiled code only. Each instance has its own runtime and memory.
+var cache = wazero.NewCompilationCache()
+
+func New(cfg map[string]map[string]string, publisher EventPublisher, reserved map[string]bool) (*Manager, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	requests, stop := context.WithCancel(ctx)
+	m := &Manager{ctx: ctx, cancel: cancel, requests: requests, stopRequests: stop, publisher: publisher, reserved: reserved}
+	dir, err := appdir.PluginDir()
+	if err != nil {
+		return m, err
+	}
+	m.logger = newPluginLogger(filepath.Join(filepath.Dir(dir), pluginLogName))
+	files, err := Discover(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return m, nil
+	}
+	if err != nil {
+		return m, err
+	}
+	trust, err := plugintrust.Load(dir)
+	if err != nil {
+		m.logger.log("cliamp", "error", "%v", err)
+		return m, fmt.Errorf("all plugins are untrusted: %w", err)
+	}
+	disabled := map[string]bool{}
+	for id := range strings.SplitSeq(cfg[""]["disabled"], ",") {
+		disabled[strings.TrimSpace(id)] = true
+	}
+	var errs []error
+	for _, f := range files {
+		if disabled[f.Name] || cfg[f.Name]["enabled"] == "false" {
+			continue
+		}
+		if len(m.plugins) >= 64 {
+			errs = append(errs, errors.New("at most 64 plugins can run"))
+			break
+		}
+		if err := m.load(f, trust, cfg); err != nil {
+			m.logger.log(f.Name, "error", "%v", err)
+			errs = append(errs, fmt.Errorf("%s: %w", f.Name, err))
+		}
+	}
+	return m, errors.Join(errs...)
+}
+
+func approved(f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) {
+	data, err := pluginservice.ReadRegular(f.Path, wasm.MaxFile)
+	if err != nil {
+		return nil, err
+	}
+	if err = plugintrust.VerifyBytes(trust, f.Name, data); err != nil {
+		return nil, fmt.Errorf("%w. Run `cliamp plugins trust %s`", err, f.Name)
+	}
+	i, err := wasm.Compile(data, cache)
+	if err != nil {
+		return nil, err
+	}
+	if i.ID != f.Name || !slices.Equal(trust.Permissions[f.Name], i.Permissions) {
+		i.Close()
+		return nil, errors.New("plugin ID or approved permissions do not match")
+	}
+	return i, nil
+}
+
+func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]map[string]string) error {
+	i, err := approved(f, trust)
+	if err != nil {
+		return err
+	}
+	for _, other := range m.plugins {
+		if strings.EqualFold(other.Name, i.Name) {
+			i.Close()
+			return fmt.Errorf("duplicate plugin name %q", i.Name)
+		}
+	}
+	p := &guest{Manifest: i.Manifest, manager: m, instance: i, config: cfg[i.ID], queue: make(chan func(), eventQueueSize), keys: maps.Clone(i.Keys), retained: make(map[string]bool), timers: make(map[string]context.CancelFunc), images: make(map[int]bool)}
+	if p.keys == nil {
+		p.keys = map[string]string{}
+	}
+	for key := range p.keys {
+		if m.reserved[key] {
+			delete(p.keys, key)
+			m.logger.log(i.ID, "warn", "reserved key %q", key)
+		}
+	}
+	if err = i.Start(m.ctx, p.host); err != nil {
+		i.Close()
+		return err
+	}
+	p.service = pluginservice.New(i.ID, cfg, p.emit)
+	m.plugins = append(m.plugins, p)
+	m.workers.Go(p.run)
+	return nil
+}
+
+func (p *guest) run() {
+	for job := range p.queue {
+		if p.manager.ctx.Err() != nil {
+			break
+		}
+		job()
+	}
+	if slices.Contains(p.Events, EventAppQuit) {
+		p.event(context.Background(), EventAppQuit, struct{}{})
+	}
+	for _, stop := range p.timers {
+		stop()
+	}
+	p.service.Close()
+	for id := range p.images {
+		kittyimg.Clear(id)
+	}
+	p.instance.Close()
+	if pub := p.manager.publisher; pub != nil {
+		pub.ClearPrefix("plugin." + p.ID + ".")
+	}
+}
+
+func (m *Manager) Close() {
+	if m == nil {
+		return
+	}
+	m.closeOnce.Do(func() {
+		m.mu.Lock()
+		m.closing = true
+		m.stopRequests()
+		for _, p := range m.plugins {
+			close(p.queue)
+		}
+		m.mu.Unlock()
+		timer := time.AfterFunc(2*time.Second, m.cancel)
+		m.workers.Wait()
+		timer.Stop()
+		m.cancel()
+		m.logger.close()
+	})
+}
+
+func (p *guest) enqueue(job func()) error {
+	m := p.manager
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.closing {
+		return errClosed
+	}
+	select {
+	case p.queue <- job:
+		p.dropping.Store(false)
+		return nil
+	default:
+		if !p.dropping.Swap(true) {
+			m.logger.log(p.ID, "warn", "event queue full")
+		}
+		return errors.New("plugin queue full")
+	}
+}
+
+func (p *guest) invoke(ctx context.Context, method string, data any) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// wazero closes the module on deadline expiry. Restore the reactor on
+	// the next call without replaying the interrupted operation.
+	if p.instance.Closed() {
+		if err := p.instance.Start(ctx, p.host); err != nil {
+			return nil, err
+		}
+	}
+	return p.instance.Invoke(ctx, method, data)
+}
+
+func (p *guest) report(method string, err error) {
+	if err == nil {
+		p.lastErr = ""
+		return
+	}
+	msg := method + ": " + err.Error()
+	if p.lastErr != msg {
+		p.manager.logger.log(p.ID, "error", "%s", msg)
+		p.lastErr = msg
+	}
+}
+
+func (p *guest) event(parent context.Context, method string, data any) {
+	ctx, cancel := context.WithTimeout(parent, hookTimeout)
+	defer cancel()
+	_, err := p.invoke(ctx, method, data)
+	p.report(method, err)
+}
+
+func (p *guest) emit(method string, data any) {
+	p.enqueue(func() { p.event(p.manager.ctx, method, data) })
+}
+
+// request includes queue time in the deadline. Canceled requests never run later.
+func (p *guest) request(parent context.Context, timeout time.Duration, method string, data any) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	stop := context.AfterFunc(p.manager.requests, cancel)
+	defer stop()
+	type response struct {
+		out json.RawMessage
+		err error
+	}
+	done := make(chan response, 1)
+	if err := p.enqueue(func() { out, err := p.invoke(ctx, method, data); done <- response{out, err} }); err != nil {
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	case res := <-done:
+		return res.out, res.err
+	}
+}
+
+func (m *Manager) PluginCount() int { return len(m.plugins) }
+func (m *Manager) HasHook(event string) bool {
+	for _, p := range m.plugins {
+		if slices.Contains(p.Events, event) {
+			return true
+		}
+	}
+	return false
+}
+func (m *Manager) Emit(event string, data map[string]any) {
+	if data == nil {
+		data = map[string]any{}
+	}
+	for _, p := range m.plugins {
+		if slices.Contains(p.Events, event) {
+			p.emit(event, data)
+		}
+	}
+}
+func (m *Manager) SetStateProvider(sp StateProvider)     { m.state.Store(&sp) }
+func (m *Manager) SetControlProvider(cp ControlProvider) { m.control.Store(&cp) }
+func (m *Manager) SetUIProvider(up UIProvider) {
+	m.ui.Store(&up)
+	kittyimg.SetTTYEnabled(up.ShowSelect != nil)
+}
+func (m *Manager) SetLayoutProvider(lp LayoutProvider) { m.layout = lp }
+
+type KeyBinding struct{ Key, Plugin, Description string }
+
+func (m *Manager) KeyBindings() []KeyBinding {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var keys []KeyBinding
+	for _, p := range m.plugins {
+		for k, v := range p.keys {
+			if v != "" {
+				keys = append(keys, KeyBinding{k, p.Name, v})
+			}
+		}
+	}
+	slices.SortStableFunc(keys, func(a, b KeyBinding) int { return strings.Compare(a.Key, b.Key) })
+	return keys
+}
+func (m *Manager) EmitKey(key string) bool {
+	key = strings.ToLower(strings.TrimSpace(key))
+	found := false
+	for _, p := range m.plugins {
+		m.mu.RLock()
+		_, ok := p.keys[key]
+		m.mu.RUnlock()
+		if ok {
+			p.emit("key", map[string]string{"key": key})
+			found = true
+		}
+	}
+	return found
+}
+func (m *Manager) CommandList() []string {
+	var list []string
+	for _, p := range m.plugins {
+		for _, cmd := range p.Commands {
+			list = append(list, p.ID+" "+cmd)
+		}
+	}
+	slices.Sort(list)
+	return list
+}
+func (m *Manager) EmitCommand(ctx context.Context, id, cmd string, args []string) (string, error) {
+	for _, p := range m.plugins {
+		if p.ID == id && slices.Contains(p.Commands, cmd) {
+			if args == nil {
+				args = []string{}
+			}
+			out, err := p.request(ctx, 5*time.Minute, "command."+cmd, args)
+			if err != nil {
+				return "", err
+			}
+			var s string
+			if json.Unmarshal(out, &s) != nil {
+				return string(out), nil
+			}
+			return s, nil
+		}
+	}
+	return "", fmt.Errorf("unknown plugin command %s %s", id, cmd)
+}

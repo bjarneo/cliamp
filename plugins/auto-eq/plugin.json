@@ -1,0 +1,1 @@
+{"abi":1,"id":"auto-eq","description":"Select an EQ preset by genre","version":"1.0.0","permissions":["control"],"events":["track.change"]}

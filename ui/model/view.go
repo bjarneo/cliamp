@@ -117,7 +117,7 @@ func (m Model) renderProviderEmptyState(budget int) string {
 	if _, searchable := m.provider.(provider.CatalogSearcher); searchable {
 		lines = append(lines,
 			dimStyle.Render("  Press ")+helpKeyStyle.Render(" / ")+dimStyle.Render(" to search."))
-	} else if _, searchable := m.provider.(provider.Searcher); searchable {
+	} else if _, searchable := provider.As[provider.Searcher](m.provider); searchable {
 		lines = append(lines,
 			dimStyle.Render("  Press ")+helpKeyStyle.Render(" Ctrl+F ")+dimStyle.Render(" to search."))
 	}
@@ -285,7 +285,7 @@ func (m Model) View() tea.View {
 		rendered = m.renderFramed(content)
 	}
 
-	if box := m.renderLuaSelect(); box != "" {
+	if box := m.renderPluginSelect(); box != "" {
 		rendered = overlayCentered(rendered, box, m.layout.frameWidth, m.height)
 	}
 	view := tea.NewView(rendered)

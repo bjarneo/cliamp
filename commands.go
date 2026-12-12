@@ -173,7 +173,7 @@ func configureHelp(c *cli.Command) {
 				err = fmt.Errorf("%w. Did you mean %s?", err, guess)
 			}
 		}
-		return fmt.Errorf("%s: %w\nRun %s --help for usage.", cmd.FullName(), err, cmd.FullName())
+		return fmt.Errorf("%s: %w\nRun %s --help for usage", cmd.FullName(), err, cmd.FullName())
 	}
 	for _, sub := range c.Commands {
 		sub.CustomHelpTemplate = commandHelp
@@ -313,11 +313,47 @@ func upgradeCommand() *cli.Command {
 	}
 }
 
+func pluginTool(name, usage string) *cli.Command {
+	return &cli.Command{Name: name, Usage: usage, ArgsUsage: "<id>", Action: func(ctx context.Context, c *cli.Command) error {
+		if c.Args().Len() != 1 {
+			return fmt.Errorf("usage: cliamp plugins %s <id-or-file>", name)
+		}
+		return pluginmgr.Manage(name, c.Args().First())
+	}}
+}
+
 func pluginsCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "plugins",
-		Usage: "manage Lua plugins",
+		Usage: "manage Wasm plugins",
 		Commands: []*cli.Command{
+			pluginTool("check", "validate a Wasm file without execution"),
+			pluginTool("info", "show the embedded manifest"),
+			pluginTool("permissions", "list declared permissions"),
+			pluginTool("enable", "enable a plugin at the next start"),
+			pluginTool("disable", "disable a plugin at the next start"),
+			pluginTool("logs", "show recent plugin log lines"),
+			{Name: "update", Usage: "update a plugin from its install source", Flags: []cli.Flag{&cli.BoolFlag{Name: "all"}, &cli.BoolFlag{Name: "yes", Aliases: []string{"y"}}}, Action: func(ctx context.Context, c *cli.Command) error {
+				if c.Bool("all") && c.Args().Len() != 0 || !c.Bool("all") && c.Args().Len() != 1 {
+					return fmt.Errorf("specify an ID or --all")
+				}
+				return pluginmgr.Update(c.Args().First(), c.Bool("all"), c.Bool("yes"))
+			}},
+			{Name: "new", Usage: "create a Rust or Go plugin project", Flags: []cli.Flag{&cli.StringFlag{Name: "lang", Value: "rust"}}, Action: func(ctx context.Context, c *cli.Command) error {
+				return pluginmgr.Scaffold(c.Args().First(), c.String("lang"))
+			}},
+			{Name: "build", Usage: "build and package a plugin directory", Action: func(ctx context.Context, c *cli.Command) error {
+				_, err := pluginmgr.Build(ctx, c.Args().First())
+				return err
+			}},
+			{Name: "package", Usage: "attach plugin.json to an existing module", ArgsUsage: "<module> [manifest]", Action: func(ctx context.Context, c *cli.Command) error {
+				manifest := c.Args().Get(1)
+				if manifest == "" {
+					manifest = "plugin.json"
+				}
+				_, err := pluginmgr.Package(c.Args().First(), manifest)
+				return err
+			}},
 			{
 				Name:  "list",
 				Usage: "list installed plugins",
@@ -1254,8 +1290,8 @@ func visStreamCommand() *cli.Command {
 }
 
 // visModes returns the modes that cliamp vis list prints and the row of the
-// active mode, or -1. A running cliamp lists its Lua visualizers too and
-// gives the active row, because a Lua mode can have the name of a built-in
+// active mode, or -1. A running cliamp lists its Plugin visualizers too and
+// gives the active row, because a Plugin mode can have the name of a built-in
 // mode. A cliamp that gives no row marks the first row with the active
 // name. With no running cliamp, or in headless mode, it lists the built-in
 // modes.

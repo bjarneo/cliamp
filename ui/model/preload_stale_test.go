@@ -291,7 +291,7 @@ type verbState struct {
 
 // Each action verb reaches the same end state from each entry point: the
 // main keys, the full-screen visualizer keys, a playback message from media
-// controls or Lua, and a V2 request.
+// controls or Plugin, and a V2 request.
 func TestVerbEntryPointsReachTheSameState(t *testing.T) {
 	key := func(text string) tea.Msg { return tea.KeyPressMsg{Text: text} }
 	fullVis := func(text string) tea.Msg {
@@ -378,7 +378,7 @@ type withSetup struct {
 // b.mp3 armed next, and returns the state that msg leaves.
 func runVerbEntry(t *testing.T, msg tea.Msg, skips, notifies bool) verbState {
 	t.Helper()
-	mgr, messages, _ := newReportTestPlugin(t, "playback.state", `ev.status`)
+	mgr, messages, _ := newReportTestPlugin(t, "playback.state", "event_status")
 	engine := &playbackFakeEngine{playing: true, duration: 180 * time.Second, position: 179 * time.Second, hasPreload: true}
 	reporter := &verbReporter{scrobbles: make(chan string, 4)}
 	notifier := &fakeNotifier{}
@@ -390,7 +390,7 @@ func runVerbEntry(t *testing.T, msg tea.Msg, skips, notifies bool) verbState {
 		{Title: "C", Path: "c.mp3", DurationSecs: 180},
 	})
 	m.playlist.SetIndex(0)
-	m.player, m.notifier, m.configSaver, m.luaMgr = engine, notifier, saver, mgr
+	m.player, m.notifier, m.configSaver, m.pluginMgr = engine, notifier, saver, mgr
 	m.providers = []provider.Entry{{Key: "p", Name: "P", Provider: reporter}}
 	m.playingTrack, m.playingTrackActive, m.playingTrackStarted = playlist.Track{Title: "A", Path: "a.mp3", DurationSecs: 180}, true, true
 	m.preloadFor = "b.mp3"

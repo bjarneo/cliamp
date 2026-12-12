@@ -1,5 +1,9 @@
 # Creating a Provider
 
+To distribute a provider without a new cliamp build, use the [Wasm provider API](plugins.md#providers).
+See the [Subsonic example](../plugins/navidrome) for a complete guest project.
+The rest of this guide describes native Go providers.
+
 Put providers in `external/<name>/`, for example `external/plex/`. A provider
 is a Go package. It implements the base `playlist.Provider` interface and can
 implement capability interfaces from the `provider/` package. The UI uses type

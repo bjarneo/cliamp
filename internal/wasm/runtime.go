@@ -105,6 +105,8 @@ func (i *Instance) Start(ctx context.Context, host Host) error {
 
 func (i *Instance) Close() { i.runtime.Close(context.Background()) }
 
+func (i *Instance) Closed() bool { return i.module == nil || i.module.IsClosed() }
+
 type request struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`

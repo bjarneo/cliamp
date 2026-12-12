@@ -67,7 +67,7 @@ func (m *Model) handleNavBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.navBrowser.searching = true
 			if m.navBrowser.mode == navBrowseModeByAlbum &&
 				m.navBrowser.screen == navBrowseScreenList && !m.navBrowser.albumDone {
-				if ab, ok := m.navBrowser.prov.(provider.AlbumBrowser); ok {
+				if ab, ok := provider.As[provider.AlbumBrowser](m.navBrowser.prov); ok {
 					m.navBrowser.albumLoading = true
 					gen := m.nextNavRequest()
 					ctx, cancel := m.newNavContext()
@@ -104,16 +104,16 @@ type navMenuItem struct {
 func (m Model) navMenuItems() []navMenuItem {
 	labels := m.navLabels()
 	var items []navMenuItem
-	if _, ok := m.navBrowser.prov.(provider.AlbumBrowser); ok {
+	if _, ok := provider.As[provider.AlbumBrowser](m.navBrowser.prov); ok {
 		items = append(items, navMenuItem{label: "By " + labels.album, mode: provider.BrowseAlbums})
 	}
-	if _, ok := m.navBrowser.prov.(provider.ArtistBrowser); ok {
+	if _, ok := provider.As[provider.ArtistBrowser](m.navBrowser.prov); ok {
 		items = append(items,
 			navMenuItem{label: "By " + labels.artist, mode: provider.BrowseArtists},
 			navMenuItem{label: "By " + labels.artist + " / " + labels.album, mode: provider.BrowseArtistAlbums},
 		)
 	}
-	if _, ok := m.navBrowser.prov.(provider.GenreBrowser); ok {
+	if _, ok := provider.As[provider.GenreBrowser](m.navBrowser.prov); ok {
 		items = append(items, navMenuItem{label: labels.genresTitle(), mode: provider.BrowseGenres})
 	}
 	if restricted, ok := m.navBrowser.prov.(provider.BrowseModeProvider); ok {
@@ -317,7 +317,7 @@ func (m *Model) handleNavArtistListKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.navBrowser.loading || listLen == 0 {
 			return nil
 		}
-		ab, ok := m.navBrowser.prov.(provider.ArtistBrowser)
+		ab, ok := provider.As[provider.ArtistBrowser](m.navBrowser.prov)
 		if !ok {
 			return nil
 		}
@@ -362,7 +362,7 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 		// Page jumps near the end fetch more albums just as Down does.
 		if m.navBrowser.cursor > before && m.navBrowser.cursor >= listLen-10 && !artistAlbums &&
 			m.navBrowser.search == "" && !m.navBrowser.albumLoading && !m.navBrowser.albumDone {
-			if ab, ok := m.navBrowser.prov.(provider.AlbumBrowser); ok {
+			if ab, ok := provider.As[provider.AlbumBrowser](m.navBrowser.prov); ok {
 				m.navBrowser.albumLoading = true
 				return fetchNavAlbumListCmd(ab, m.navBrowser.sortType, listLen, m.nextNavRequest())
 			}
@@ -380,7 +380,7 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 			rawIdx = m.navBrowser.searchIdx[m.navBrowser.cursor]
 		}
 		album := m.navBrowser.albums[rawIdx]
-		l, ok := m.navBrowser.prov.(provider.AlbumTrackLoader)
+		l, ok := provider.As[provider.AlbumTrackLoader](m.navBrowser.prov)
 		if !ok {
 			return nil
 		}
@@ -401,7 +401,7 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 		if artistAlbums {
 			return nil // Sort only applies to global album list.
 		}
-		ab, ok := m.navBrowser.prov.(provider.AlbumBrowser)
+		ab, ok := provider.As[provider.AlbumBrowser](m.navBrowser.prov)
 		if !ok {
 			return nil
 		}

@@ -19,23 +19,26 @@ import (
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/internal/pluginservice"
 	"github.com/bjarneo/cliamp/internal/plugintrust"
-	"github.com/bjarneo/cliamp/luaplugin"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 var httpClient = httpclient.NewAPI(30 * time.Second)
 
-const maxPluginSize = 1 << 20 // 1 MB
+const maxPluginSize = wasm.MaxFile
 
 var (
 	input  io.Reader = os.Stdin
 	output io.Writer = os.Stdout
 )
 
-// pluginInfo holds metadata extracted from a plugin's register() call.
+// pluginInfo holds metadata from the cliamp section.
 type pluginInfo struct {
-	luaplugin.Metadata
-	id    string // installed name, as luaplugin.Discover reports it
+	wasm.Manifest
+	Type  string
+	id    string // installed name, as plugin.Discover reports it
 	path  string
 	trust string
 	err   error
@@ -128,7 +131,20 @@ func manifestError(dir string, err error) error {
 
 // Install downloads a plugin from the given source and saves it to the plugins directory.
 func Install(source string, assumeYes ...bool) error {
-	urls, name, err := resolveSource(source)
+	return install(source, "", len(assumeYes) > 0 && assumeYes[0])
+}
+
+func install(source, updateID string, yes bool) error {
+	var urls []string
+	var name string
+	var err error
+	local := strings.HasSuffix(source, ".wasm") && !strings.Contains(source, "://")
+	if local {
+		source, err = filepath.Abs(source)
+		name = strings.TrimSuffix(filepath.Base(source), ".wasm")
+	} else {
+		urls, name, err = resolveSource(source)
+	}
 	if err != nil {
 		return err
 	}
@@ -148,16 +164,14 @@ func Install(source string, assumeYes ...bool) error {
 	}
 
 	// Check if already installed using Lstat so dangling symlinks are detected.
-	dest := filepath.Join(dir, name+".lua")
-	if _, err := os.Lstat(dest); err == nil {
-		return fmt.Errorf("plugin %q already exists at %s (remove it first with: cliamp plugins remove %s)", name, dest, name)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("checking destination %s: %w", dest, err)
+	dest := filepath.Join(dir, name+".wasm")
+	if updateID != "" && updateID != name {
+		return errors.New("update source ID differs from installed ID")
 	}
-	if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && (info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
-		return fmt.Errorf("plugin %q already exists as directory (remove it first with: cliamp plugins remove %s)", name, name)
+	if info, err := os.Lstat(dest); err == nil && (updateID == "" || !info.Mode().IsRegular()) {
+		return fmt.Errorf("plugin %q already exists at %s (remove it first with: cliamp plugins remove %s)", name, dest, name)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("checking destination %s: %w", filepath.Join(dir, name), err)
+		return fmt.Errorf("checking destination %s: %w", dest, err)
 	}
 	// Approve needs the manifest. Check it before the download and the prompt.
 	if _, err := plugintrust.Load(dir); err != nil {
@@ -167,6 +181,12 @@ func Install(source string, assumeYes ...bool) error {
 	// Try each candidate URL.
 	var body []byte
 	var requestedURL, finalURL string
+	if local {
+		body, err = pluginservice.ReadRegular(source, maxPluginSize)
+		if err != nil {
+			return err
+		}
+	}
 	for _, u := range urls {
 		fmt.Fprintf(output, "Trying %s...\n", printable(u))
 		b, resolved, err := downloadWithURL(u)
@@ -181,18 +201,21 @@ func Install(source string, assumeYes ...bool) error {
 		return fmt.Errorf("could not download plugin from any of: %s", strings.Join(urls, ", "))
 	}
 
-	md, err := luaplugin.ReadMetadata(string(body))
+	md, err := wasm.Inspect(body)
 	if err != nil {
 		return fmt.Errorf("inspect plugin metadata: %w", err)
+	}
+	if md.ID != name {
+		return fmt.Errorf("manifest ID %q does not match %q", md.ID, name)
 	}
 	hash := plugintrust.Hash(body)
 	fmt.Fprintf(output, "Source: %s\n", printable(source))
 	if finalURL != "" && finalURL != requestedURL {
 		fmt.Fprintf(output, "Resolved URL: %s\n", printable(finalURL))
 	}
-	fmt.Fprintf(output, "SHA-256: %s\nDeclared permissions: %s\nImplicit access: unrestricted reads; allowlisted writes; public HTTP\n",
+	fmt.Fprintf(output, "SHA-256: %s\nDeclared permissions: %s\nImplicit access: playback state, plugin config, storage and IPC events\n",
 		hash, displayPermissions(md.Permissions))
-	yes := len(assumeYes) > 0 && assumeYes[0]
+
 	if !yes {
 		fmt.Fprint(output, "Trust and install this plugin? [y/N] ")
 		answer, err := bufio.NewReader(input).ReadString('\n')
@@ -205,14 +228,28 @@ func Install(source string, assumeYes ...bool) error {
 		}
 	}
 
+	var old []byte
+	if updateID != "" {
+		old, err = pluginservice.ReadRegular(dest, maxPluginSize)
+		if err != nil {
+			return err
+		}
+	}
 	if err := fileutil.WriteFileAtomic(dest, body, 0o600); err != nil {
 		return fmt.Errorf("writing plugin: %w", err)
 	}
 	if err := plugintrust.ApproveHash(dir, name, dest, hash, md.Permissions); err != nil {
-		_ = os.Remove(dest)
+		if old != nil {
+			_ = fileutil.WriteFileAtomic(dest, old, 0600)
+		} else {
+			_ = os.Remove(dest)
+		}
 		return fmt.Errorf("recording plugin trust: %w", err)
 	}
 
+	if err := fileutil.WriteFileAtomic(filepath.Join(dir, "."+name+".source"), []byte(source), 0600); err != nil {
+		return err
+	}
 	fmt.Fprintf(output, "Installed %s → %s\n", printable(name), printable(dest))
 	return nil
 }
@@ -226,11 +263,11 @@ func Trust(name string, assumeYes bool) error {
 	if err != nil {
 		return err
 	}
-	files, err := luaplugin.Discover(dir)
+	files, err := plugin.Discover(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	i := slices.IndexFunc(files, func(f luaplugin.PluginFile) bool { return f.Name == name })
+	i := slices.IndexFunc(files, func(f plugin.PluginFile) bool { return f.Name == name })
 	if i < 0 {
 		return fmt.Errorf("plugin %q not found", name)
 	}
@@ -240,16 +277,19 @@ func Trust(name string, assumeYes bool) error {
 	}
 	// Read the file once, so the permissions and the hash that the prompt
 	// shows come from the same content.
-	data, err := os.ReadFile(path)
+	data, err := pluginservice.ReadRegular(path, maxPluginSize)
 	if err != nil {
 		return err
 	}
-	md, err := luaplugin.ReadMetadata(string(data))
+	md, err := wasm.Inspect(data)
 	if err != nil {
 		return fmt.Errorf("inspect plugin metadata: %w", err)
 	}
+	if md.ID != name {
+		return fmt.Errorf("manifest ID %q does not match %q", md.ID, name)
+	}
 	hash := plugintrust.Hash(data)
-	fmt.Fprintf(output, "Plugin: %s\nSHA-256: %s\nDeclared permissions: %s\nImplicit access: unrestricted reads; allowlisted writes; public HTTP\n",
+	fmt.Fprintf(output, "Plugin: %s\nSHA-256: %s\nDeclared permissions: %s\nImplicit access: playback state, plugin config, storage and IPC events\n",
 		printable(name), hash, displayPermissions(md.Permissions))
 	if !assumeYes {
 		fmt.Fprint(output, "Trust this plugin content? [y/N] ")
@@ -272,10 +312,7 @@ func Trust(name string, assumeYes bool) error {
 }
 
 func validateName(name string) error {
-	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) {
-		return fmt.Errorf("invalid plugin name %q", name)
-	}
-	if strings.IndexFunc(name, unicode.IsControl) >= 0 {
+	if !wasm.ID.MatchString(name) {
 		return fmt.Errorf("invalid plugin name %q", printable(name))
 	}
 	return nil
@@ -302,32 +339,15 @@ func Remove(name string) error {
 		return manifestError(dir, err)
 	}
 
-	// Try single file first, then directory. Use Lstat so dangling symlinks
-	// are removed without following them.
-	filePath := filepath.Join(dir, name+".lua")
-	dirPath := filepath.Join(dir, name)
-	var removed string
-	if _, err := os.Lstat(filePath); err == nil {
-		if err := os.Remove(filePath); err != nil {
-			return fmt.Errorf("removing plugin: %w", err)
+	filePath := filepath.Join(dir, name+".wasm")
+	if err := os.Remove(filePath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("plugin %q not found", name)
 		}
-		removed = filePath
-	} else if info, err := os.Lstat(dirPath); err == nil && (info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
-		if info.Mode()&os.ModeSymlink != 0 {
-			if err := os.Remove(dirPath); err != nil {
-				return fmt.Errorf("removing plugin: %w", err)
-			}
-		} else {
-			if err := os.RemoveAll(dirPath); err != nil {
-				return fmt.Errorf("removing plugin directory: %w", err)
-			}
-		}
-		removed = dirPath
-	} else {
-		return fmt.Errorf("plugin %q not found", name)
+		return err
 	}
-	fmt.Fprintf(output, "Removed %s\n", printable(removed))
-
+	_ = os.Remove(filepath.Join(dir, "."+name+".source"))
+	fmt.Fprintf(output, "Removed %s\n", printable(filePath))
 	// A stale approval would trust a later file with the same content.
 	if err := plugintrust.Revoke(dir, name); err != nil {
 		return fmt.Errorf("revoke plugin approval: %w", err)
@@ -371,10 +391,10 @@ func downloadWithURL(rawURL string) ([]byte, string, error) {
 	return body, finalURL, nil
 }
 
-// scanPlugins lists the plugins that luaplugin.Discover finds in dir, with
+// scanPlugins lists the plugins that plugin.Discover finds in dir, with
 // the metadata of each one.
 func scanPlugins(dir string) ([]pluginInfo, error) {
-	files, err := luaplugin.Discover(dir)
+	files, err := plugin.Discover(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -390,13 +410,19 @@ func scanPlugins(dir string) ([]pluginInfo, error) {
 	return plugins, nil
 }
 
-// extractMetadata reads a plugin file and inspects it with
-// luaplugin.ReadMetadata, which checks plugin.register() as the player does.
 func extractMetadata(path string) pluginInfo {
-	data, err := os.ReadFile(path)
+	data, err := pluginservice.ReadRegular(path, maxPluginSize)
 	if err != nil {
-		return pluginInfo{err: err}
+		return pluginInfo{Type: "invalid", err: err}
 	}
-	md, err := luaplugin.ReadMetadata(string(data))
-	return pluginInfo{Metadata: md, err: err}
+	md, err := wasm.Inspect(data)
+	typ := "hook"
+	if err != nil {
+		typ = "invalid"
+	} else if md.Provider != nil {
+		typ = "provider"
+	} else if md.Visualizer {
+		typ = "visualizer"
+	}
+	return pluginInfo{Manifest: md, Type: typ, err: err}
 }

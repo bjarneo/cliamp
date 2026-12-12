@@ -16,7 +16,9 @@ import (
 	"unicode"
 
 	"github.com/bjarneo/cliamp/internal/plugintrust"
-	"github.com/bjarneo/cliamp/luaplugin"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 // redirectTransport rewrites every request's Host to point at target.
@@ -67,14 +69,8 @@ func TestScanPluginsEmptyDir(t *testing.T) {
 
 func TestScanPluginsSingleFile(t *testing.T) {
 	dir := t.TempDir()
-	src := `plugin.register({
-  name = "hello",
-  version = "1.2",
-  description = "says hi",
-  type = "visualizer",
-})
-`
-	if err := os.WriteFile(filepath.Join(dir, "hello.lua"), []byte(src), 0o644); err != nil {
+	src := wasmtest.Module(t, wasm.Manifest{ID: "hello", Version: "1.2", Description: "says hi", Visualizer: true})
+	if err := os.WriteFile(filepath.Join(dir, "hello.wasm"), []byte(src), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
@@ -98,15 +94,15 @@ func TestScanPluginsSingleFile(t *testing.T) {
 	if got.Type != "visualizer" {
 		t.Errorf("type = %q, want visualizer", got.Type)
 	}
-	if got.id != "hello" || got.path != filepath.Join(dir, "hello.lua") {
-		t.Errorf("id, path = %q, %q, want hello and hello.lua", got.id, got.path)
+	if got.id != "hello" || got.path != filepath.Join(dir, "hello.wasm") {
+		t.Errorf("id, path = %q, %q, want hello and hello.wasm", got.id, got.path)
 	}
 }
 
 func TestScanPluginsFallsBackToFilename(t *testing.T) {
 	dir := t.TempDir()
-	// Plugin without register() call — name should default to filename.
-	if err := os.WriteFile(filepath.Join(dir, "nameless.lua"), []byte(`-- nothing`), 0o644); err != nil {
+	// An invalid module still has an installed name.
+	if err := os.WriteFile(filepath.Join(dir, "nameless.wasm"), []byte(`-- nothing`), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
 	plugins, err := scanPlugins(dir)
@@ -121,30 +117,7 @@ func TestScanPluginsFallsBackToFilename(t *testing.T) {
 	}
 }
 
-func TestScanPluginsDirectoryEntry(t *testing.T) {
-	dir := t.TempDir()
-	// Create a directory plugin: <dir>/myplug/init.lua
-	sub := filepath.Join(dir, "myplug")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(sub, "init.lua"), []byte(`plugin.register({ name = "myplug", version = "0.1" })`), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-
-	plugins, err := scanPlugins(dir)
-	if err != nil {
-		t.Fatalf("scanPlugins: %v", err)
-	}
-	if len(plugins) != 1 {
-		t.Fatalf("got %d plugins, want 1", len(plugins))
-	}
-	if plugins[0].id != "myplug" || plugins[0].path != filepath.Join(sub, "init.lua") {
-		t.Errorf("id, path = %q, %q, want myplug and myplug/init.lua", plugins[0].id, plugins[0].path)
-	}
-}
-
-func TestScanPluginsIgnoresNonLua(t *testing.T) {
+func TestScanPluginsIgnoresNonWasm(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("nothing"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -154,7 +127,7 @@ func TestScanPluginsIgnoresNonLua(t *testing.T) {
 		t.Fatalf("scanPlugins: %v", err)
 	}
 	if len(plugins) != 0 {
-		t.Errorf("non-lua file should be ignored, got %+v", plugins)
+		t.Errorf("non-wasm file should be ignored, got %+v", plugins)
 	}
 }
 
@@ -171,7 +144,7 @@ func TestListPluginsShowsInstalled(t *testing.T) {
 	if err := os.MkdirAll(plugDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(plugDir, "x.lua"), []byte(`plugin.register({ name = "x", version = "1.0" })`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(plugDir, "x.wasm"), []byte(string(wasmtest.Module(t, wasm.Manifest{ID: "x"}))), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
@@ -186,8 +159,7 @@ func TestTrustUsesPluginEntryName(t *testing.T) {
 		name string
 		path string
 	}{
-		{name: "single file", path: "hello.lua"},
-		{name: "directory", path: "hello/init.lua"},
+		{name: "single file", path: "hello.wasm"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			home := withTempHome(t)
@@ -196,7 +168,7 @@ func TestTrustUsesPluginEntryName(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatalf("MkdirAll: %v", err)
 			}
-			if err := os.WriteFile(path, []byte(`plugin.register({ name = "registered", version = "1.0", type = "hook" })`), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte(string(wasmtest.Module(t, wasm.Manifest{ID: "hello"}))), 0o644); err != nil {
 				t.Fatalf("WriteFile: %v", err)
 			}
 
@@ -225,7 +197,7 @@ func TestRemoveFile(t *testing.T) {
 	if err := os.MkdirAll(plugDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	path := filepath.Join(plugDir, "foo.lua")
+	path := filepath.Join(plugDir, "foo.wasm")
 	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
@@ -238,33 +210,12 @@ func TestRemoveFile(t *testing.T) {
 	}
 }
 
-func TestRemoveDirectory(t *testing.T) {
-	home := withTempHome(t)
-	plugDir := filepath.Join(home, ".config", "cliamp", "plugins")
-	nested := filepath.Join(plugDir, "bar", "init.lua")
-	if err := os.MkdirAll(filepath.Dir(nested), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(nested, []byte("x"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-
-	if err := Remove("bar"); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-	if _, err := os.Stat(filepath.Dir(nested)); !os.IsNotExist(err) {
-		t.Errorf("plugin dir should be removed, stat err=%v", err)
-	}
-}
-
-// Remove also revokes the approval, so a copy of the old file is untrusted.
 func TestRemoveRevokesTrust(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		path string
 	}{
-		{"single file", "foo.lua"},
-		{"directory", "foo/init.lua"},
+		{"single file", "foo.wasm"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			home := withTempHome(t)
@@ -273,7 +224,7 @@ func TestRemoveRevokesTrust(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, []byte(`plugin.register({name = "foo", type = "hook"})`), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte(string(wasmtest.Module(t, wasm.Manifest{ID: "foo"}))), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := plugintrust.Approve(pluginDir, "foo", path); err != nil {
@@ -309,21 +260,21 @@ func TestRemoveMissing(t *testing.T) {
 func TestInstallFromRawURL(t *testing.T) {
 	home := withTempHome(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/example.lua") {
+		if !strings.HasSuffix(r.URL.Path, "/example.wasm") {
 			t.Errorf("unexpected path %q", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`plugin.register({ name = "example", version = "1", type = "hook" })`))
+		_, _ = w.Write([]byte(string(wasmtest.Module(t, wasm.Manifest{ID: "example"}))))
 	}))
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	if err := Install(srv.URL+"/example.lua", true); err != nil {
+	if err := Install(srv.URL+"/example.wasm", true); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 
 	// Verify the installed file exists. Use the temp HOME (not os.UserHomeDir,
 	// which ignores HOME on Windows) so this matches where Install wrote it.
-	dest := filepath.Join(home, ".config", "cliamp", "plugins", "example.lua")
+	dest := filepath.Join(home, ".config", "cliamp", "plugins", "example.wasm")
 	if _, err := os.Stat(dest); err != nil {
 		t.Errorf("installed plugin missing: %v", err)
 	}
@@ -335,7 +286,7 @@ func TestInstallAlreadyExists(t *testing.T) {
 	if err := os.MkdirAll(plugDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	existing := filepath.Join(plugDir, "mypl.lua")
+	existing := filepath.Join(plugDir, "mypl.wasm")
 	if err := os.WriteFile(existing, []byte("x"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
@@ -346,7 +297,7 @@ func TestInstallAlreadyExists(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	err := Install(srv.URL+"/mypl.lua", true)
+	err := Install(srv.URL+"/mypl.wasm", true)
 	if err == nil {
 		t.Fatal("Install over existing plugin should error")
 	}
@@ -363,7 +314,7 @@ func TestInstallAllURLsFail(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	err := Install(srv.URL+"/nonexistent.lua", true)
+	err := Install(srv.URL+"/nonexistent.wasm", true)
 	if err == nil {
 		t.Error("Install with all failing URLs should error")
 	}
@@ -378,7 +329,7 @@ func TestInstallTooLarge(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	err := Install(srv.URL+"/huge.lua", true)
+	err := Install(srv.URL+"/huge.wasm", true)
 	if err == nil {
 		t.Error("Install of oversized plugin should fail")
 	}
@@ -400,7 +351,7 @@ func TestDownloadErrors(t *testing.T) {
 			defer srv.Close()
 			installTestClient(t, srv.URL)
 
-			_, err := download(srv.URL + "/x.lua")
+			_, err := download(srv.URL + "/x.wasm")
 			if err == nil {
 				t.Fatal("download should have errored")
 			}
@@ -411,12 +362,12 @@ func TestDownloadErrors(t *testing.T) {
 	}
 }
 
-// installForTest writes source as <name>.lua in the plugin dir of a temp HOME.
+// installForTest writes source as <name>.wasm in the plugin dir of a temp HOME.
 func installForTest(t *testing.T, name, source string) (pluginDir, path string) {
 	t.Helper()
 	home := withTempHome(t)
 	pluginDir = filepath.Join(home, ".config", "cliamp", "plugins")
-	path = filepath.Join(pluginDir, name+".lua")
+	path = filepath.Join(pluginDir, name+".wasm")
 	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -436,94 +387,31 @@ func silenceOutput(t *testing.T) *bytes.Buffer {
 	return &out
 }
 
-// cliamp plugins trust accepts a plugin exactly when the player loads it
-// without an error, because both use the luaplugin register() parser.
 func TestTrustMatchesRuntime(t *testing.T) {
-	tests := []struct {
-		name   string
-		source string
-		accept bool
+	for _, tc := range []struct {
+		name, source string
+		valid        bool
 	}{
-		{"hook", `plugin.register({name = "p", type = "hook"})`, true},
-		{"bind at the top level without a name", `
-			local p = plugin.register({type = "hook", permissions = {"keymap"}})
-			p:bind("ctrl+y", "Say hi", function() end)`, true},
-		{"cliamp call at the top level without a name", `
-			plugin.register({type = "hook"})
-			cliamp.log.info("loaded")`, true},
-		{"cliamp call before register", `
-			cliamp.log.info("loading")
-			plugin.register({name = "p", type = "hook"})`, true},
-		{"no register call", `local x = 1`, true},
-		{"unknown permission", `plugin.register({name = "p", type = "hook", permissions = {"root"}})`, false},
-		{"permissions not an array", `plugin.register({name = "p", type = "hook", permissions = "exec"})`, false},
-		{"missing type", `plugin.register({name = "p"})`, false},
-		{"unknown type", `plugin.register({name = "p", type = "visualiser"})`, false},
-		{"syntax error", `plugin.register({`, false},
-		{"second register call", `
-			plugin.register({name = "p", type = "hook"})
-			plugin.register({name = "p", type = "hook"})`, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pluginDir, path := installForTest(t, "p", tt.source)
+		{"valid", string(wasmtest.Module(t, wasm.Manifest{ID: "p"})), true},
+		{"mismatched ID", string(wasmtest.Module(t, wasm.Manifest{ID: "other"})), false},
+		{"invalid", "not wasm", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			installForTest(t, "p", tc.source)
 			silenceOutput(t)
-
-			trustErr := Trust("p", true)
-			if _, err := plugintrust.Approve(pluginDir, "p", path); err != nil {
-				t.Fatal(err)
+			err := Trust("p", true)
+			if (err == nil) != tc.valid {
+				t.Fatalf("Trust: %v", err)
 			}
-			mgr, loadErr := luaplugin.New(nil, nil, nil)
-			mgr.Close()
-
-			if (trustErr == nil) != tt.accept {
-				t.Errorf("Trust() error = %v, want accept = %v", trustErr, tt.accept)
-			}
-			if (trustErr == nil) != (loadErr == nil) {
-				t.Errorf("Trust() error = %v, but the player load error = %v", trustErr, loadErr)
+			m, err := plugin.New(nil, nil, nil)
+			t.Cleanup(m.Close)
+			if (err == nil) != tc.valid || (m.PluginCount() == 1) != tc.valid {
+				t.Fatalf("runtime: %v", err)
 			}
 		})
 	}
 }
 
-// With p.lua and p/init.lua both installed, the CLI and the player use the
-// same file, so the approval from cliamp plugins trust loads the plugin.
-func TestTrustAndRuntimePickSameFile(t *testing.T) {
-	pluginDir, _ := installForTest(t, "p", `plugin.register({name = "file", type = "hook"})`)
-	init := filepath.Join(pluginDir, "p", "init.lua")
-	if err := os.MkdirAll(filepath.Dir(init), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(init, []byte(`plugin.register({name = "dir", type = "hook"})`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out := silenceOutput(t)
-
-	if err := Trust("p", true); err != nil {
-		t.Fatalf("Trust: %v", err)
-	}
-	mgr, err := luaplugin.New(nil, nil, nil)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	defer mgr.Close()
-	if mgr.PluginCount() != 1 {
-		t.Fatalf("New() loaded %d plugins, want 1", mgr.PluginCount())
-	}
-	out.Reset()
-	if err := List(); err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 2 ||
-		!strings.Contains(lines[1], "file") || !strings.Contains(lines[1], "trusted") {
-		t.Errorf("List output = %q, want one trusted row for p.lua", out.String())
-	}
-}
-
-// cliamp plugins list, trust, install and remove explain a trust manifest
-// that does not load. list still shows each plugin, as untrusted like the
-// player treats it. trust, install and remove fail before they download, ask
-// or delete, and they leave the files as they are.
 func TestBadTrustManifest(t *testing.T) {
 	manifests := []struct {
 		name    string
@@ -549,7 +437,7 @@ func TestBadTrustManifest(t *testing.T) {
 		{"install", func(t *testing.T, pluginDir string, _ *bytes.Buffer) error {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				t.Errorf("Install downloaded %s", r.URL.Path)
-				_, _ = w.Write([]byte(`plugin.register({name = "fresh", type = "hook"})`))
+				_, _ = w.Write([]byte(string(wasmtest.Module(t, wasm.Manifest{ID: "fresh"}))))
 			}))
 			t.Cleanup(srv.Close)
 			installTestClient(t, srv.URL)
@@ -557,16 +445,16 @@ func TestBadTrustManifest(t *testing.T) {
 			input = strings.NewReader("y\n")
 			t.Cleanup(func() { input = oldInput })
 
-			err := Install(srv.URL+"/fresh.lua", false)
-			if _, statErr := os.Stat(filepath.Join(pluginDir, "fresh.lua")); !os.IsNotExist(statErr) {
-				t.Errorf("Install wrote fresh.lua, stat err = %v", statErr)
+			err := Install(srv.URL+"/fresh.wasm", false)
+			if _, statErr := os.Stat(filepath.Join(pluginDir, "fresh.wasm")); !os.IsNotExist(statErr) {
+				t.Errorf("Install wrote fresh.wasm, stat err = %v", statErr)
 			}
 			return err
 		}},
 		{"remove", func(t *testing.T, pluginDir string, _ *bytes.Buffer) error {
 			err := Remove("hello")
-			if _, statErr := os.Stat(filepath.Join(pluginDir, "hello.lua")); statErr != nil {
-				t.Errorf("Remove deleted hello.lua, stat err = %v", statErr)
+			if _, statErr := os.Stat(filepath.Join(pluginDir, "hello.wasm")); statErr != nil {
+				t.Errorf("Remove deleted hello.wasm, stat err = %v", statErr)
 			}
 			return err
 		}},
@@ -574,7 +462,7 @@ func TestBadTrustManifest(t *testing.T) {
 	for _, mf := range manifests {
 		for _, cmd := range cmds {
 			t.Run(mf.name+"/"+cmd.name, func(t *testing.T) {
-				pluginDir, path := installForTest(t, "hello", `plugin.register({name = "hello", type = "hook"})`)
+				pluginDir, path := installForTest(t, "hello", string(wasmtest.Module(t, wasm.Manifest{ID: "hello"})))
 				hash, err := plugintrust.HashFile(path)
 				if err != nil {
 					t.Fatal(err)
@@ -605,28 +493,13 @@ func TestBadTrustManifest(t *testing.T) {
 // untrusted. It drops control characters, so the metadata cannot clear the
 // screen, move the cursor or add lines.
 func TestListDropsControlCharacters(t *testing.T) {
-	tests := []struct {
-		name  string
-		field string
-	}{
-		{"name", `name = "evil\27[2J\nfake"`},
-		{"version", `version = "1.0\27[8m"`},
-		{"description", `description = "hidden\r\27]52;c;aGk=\7"`},
+	installForTest(t, "evil", string(wasmtest.Module(t, wasm.Manifest{ID: "evil", Description: "hidden\r\x1b]52;c;aGk=\x07", Version: "v1\nline"})))
+	out := silenceOutput(t)
+	if err := List(); err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			installForTest(t, "evil", `plugin.register({ type = "hook", `+tt.field+` })`)
-			out := silenceOutput(t)
-			if err := List(); err != nil {
-				t.Fatalf("List: %v", err)
-			}
-			if i := strings.IndexFunc(out.String(), func(r rune) bool { return unicode.IsControl(r) && r != '\n' }); i >= 0 {
-				t.Errorf("List output = %q, has a control character at %d", out.String(), i)
-			}
-			if lines := strings.Count(out.String(), "\n"); lines != 2 {
-				t.Errorf("List output = %q, want 2 lines", out.String())
-			}
-		})
+	if strings.Count(out.String(), "\n") != 2 || strings.IndexFunc(out.String(), func(r rune) bool { return unicode.IsControl(r) && r != '\n' }) >= 0 {
+		t.Fatalf("list: %q", out)
 	}
 }
 
@@ -653,14 +526,14 @@ func (r *editOnRead) Read(p []byte) (int, error) {
 // hashed the file again after the prompt, so an edit while the prompt waited
 // was approved.
 func TestTrustApprovesShownContent(t *testing.T) {
-	const shown = `plugin.register({ name = "p", type = "hook" })`
+	shown := string(wasmtest.Module(t, wasm.Manifest{ID: "p"}))
 	tests := []struct {
 		name  string
 		edit  string // the content that the file gets while the prompt waits
 		trust bool
 	}{
 		{"unchanged", "", true},
-		{"edited while the prompt waits", `plugin.register({ name = "p", type = "hook", permissions = {"exec"} })`, false},
+		{"edited while the prompt waits", string(wasmtest.Module(t, wasm.Manifest{ID: "p", Permissions: []string{"exec"}})), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -697,8 +570,8 @@ func TestApprovalRecordsShownPermissions(t *testing.T) {
 		source string
 		want   []string
 	}{
-		{"no permissions", `plugin.register({ name = "p", type = "hook" })`, []string{}},
-		{"permissions", `plugin.register({ name = "p", type = "hook", permissions = {"keymap", "control"} })`, []string{"keymap", "control"}},
+		{"no permissions", string(wasmtest.Module(t, wasm.Manifest{ID: "p"})), []string{}},
+		{"permissions", string(wasmtest.Module(t, wasm.Manifest{ID: "p", Permissions: []string{"keymap", "control"}})), []string{"keymap", "control"}},
 	}
 	approvals := []struct {
 		name    string
@@ -718,7 +591,7 @@ func TestApprovalRecordsShownPermissions(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 			installTestClient(t, srv.URL)
-			if err := Install(srv.URL+"/p.lua", true); err != nil {
+			if err := Install(srv.URL+"/p.wasm", true); err != nil {
 				t.Fatalf("Install: %v", err)
 			}
 			return filepath.Join(home, ".config", "cliamp", "plugins")
@@ -747,7 +620,8 @@ func TestValidateNameRejectsControlChars(t *testing.T) {
 		name    string
 		wantErr bool
 	}{
-		{"valid-plugin_1.0", false},
+		{"valid-plugin_1", false},
+		{"invalid.topic", true},
 		{"", true},
 		{".", true},
 		{"..", true},
@@ -792,20 +666,20 @@ func TestInstallAndRemoveHandleDanglingSymlinks(t *testing.T) {
 		if err := os.MkdirAll(plugDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		target := filepath.Join(home, "outside-target.lua")
-		link := filepath.Join(plugDir, "dangling.lua")
+		target := filepath.Join(home, "outside-target.wasm")
+		link := filepath.Join(plugDir, "dangling.wasm")
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
 
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte(`plugin.register({name = "dangling", type = "hook"})`))
+			_, _ = w.Write([]byte(string(wasmtest.Module(t, wasm.Manifest{ID: "dangling"}))))
 		}))
 		defer srv.Close()
 		installTestClient(t, srv.URL)
 		silenceOutput(t)
 
-		err := Install(srv.URL+"/dangling.lua", true)
+		err := Install(srv.URL+"/dangling.wasm", true)
 		if err == nil || !strings.Contains(err.Error(), "already exists") {
 			t.Fatalf("Install over dangling symlink = %v, want already exists error", err)
 		}
@@ -822,8 +696,8 @@ func TestInstallAndRemoveHandleDanglingSymlinks(t *testing.T) {
 		}
 
 		// Dangling file symlink.
-		fileLink := filepath.Join(plugDir, "ghost.lua")
-		if err := os.Symlink(filepath.Join(home, "missing.lua"), fileLink); err != nil {
+		fileLink := filepath.Join(plugDir, "ghost.wasm")
+		if err := os.Symlink(filepath.Join(home, "missing.wasm"), fileLink); err != nil {
 			t.Fatal(err)
 		}
 		silenceOutput(t)
@@ -844,7 +718,7 @@ func TestInstallAndRemoveHandleDanglingSymlinks(t *testing.T) {
 		if err := os.WriteFile(keepFile, []byte("keep"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		dirLink := filepath.Join(plugDir, "linkeddir")
+		dirLink := filepath.Join(plugDir, "linkeddir.wasm")
 		if err := os.Symlink(extDir, dirLink); err != nil {
 			t.Fatal(err)
 		}
@@ -863,20 +737,20 @@ func TestInstallAndRemoveHandleDanglingSymlinks(t *testing.T) {
 func TestInstallShowsResolvedURLOnRedirect(t *testing.T) {
 	withTempHome(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/short.lua" {
-			http.Redirect(w, r, "/final/real-plugin.lua", http.StatusFound)
+		if r.URL.Path == "/short.wasm" {
+			http.Redirect(w, r, "/final/real-plugin.wasm", http.StatusFound)
 			return
 		}
-		_, _ = w.Write([]byte(`plugin.register({name = "short", type = "hook"})`))
+		_, _ = w.Write([]byte(string(wasmtest.Module(t, wasm.Manifest{ID: "short"}))))
 	}))
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 	out := silenceOutput(t)
 
-	if err := Install(srv.URL+"/short.lua", true); err != nil {
+	if err := Install(srv.URL+"/short.wasm", true); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
-	wantLine := "Resolved URL: " + srv.URL + "/final/real-plugin.lua"
+	wantLine := "Resolved URL: " + srv.URL + "/final/real-plugin.wasm"
 	if !strings.Contains(out.String(), wantLine) {
 		t.Errorf("Install output = %q, want %q", out.String(), wantLine)
 	}

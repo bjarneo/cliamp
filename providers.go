@@ -42,6 +42,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/ytdlp"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/resolve"
 	"github.com/bjarneo/cliamp/ui/model"
@@ -120,7 +121,7 @@ func providerFlagUsage() string {
 			values = append(values, pk.alias)
 		}
 	}
-	return "default provider: " + strings.Join(values, ", ")
+	return "default provider: " + strings.Join(values, ", ") + ", or an installed Wasm provider ID"
 }
 
 // parseProviderKey returns the provider key that the --provider value v
@@ -134,8 +135,30 @@ func parseProviderKey(v string) (string, error) {
 		}
 		keys[i] = pk.key
 	}
+	if plugin.InstalledProvider(v) {
+		return v, nil
+	}
 	last := len(keys) - 1
 	return "", fmt.Errorf("--provider must be %s, or %s (got %q)", strings.Join(keys[:last], ", "), keys[last], v)
+}
+
+func (s *providerSet) addPlugins(m *plugin.Manager) {
+	reserved := map[string]bool{"local": true}
+	for _, pk := range providerKeys {
+		reserved[pk.key] = true
+		reserved[pk.alias] = true
+		reserved[strings.ToLower(pk.name)] = true
+	}
+	for _, e := range m.Providers() {
+		name := strings.ToLower(e.Name)
+		if reserved[e.Key] || reserved[name] {
+			logProviderSkipped(e.Name, e.Key, "duplicate provider ID or name")
+			continue
+		}
+		reserved[e.Key], reserved[name] = true, true
+		s.entries = append(s.entries, e)
+		logProviderRegistered(e.Name, e.Key)
+	}
 }
 
 // buildProviders creates the providers that cfg enables. The public
@@ -403,6 +426,8 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 			}
 		}
 		switch prov := e.Provider.(type) {
+		case *plugin.Source:
+			prov.Register(p)
 		case *plex.Provider:
 			// Plex tracks carry token-free plex:track: URIs; the provider
 			// adds the token in memory when playback starts.

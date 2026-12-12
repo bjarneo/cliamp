@@ -14,10 +14,10 @@ var errAddUnsupported = errors.New("provider does not support adding tracks")
 // one at a time through PlaylistWriter and stops at the first error. That
 // path reports no skipped duplicates, because PlaylistWriter does not.
 func AddTracks(ctx context.Context, p playlist.Provider, playlistID string, tracks []playlist.Track) (added, skipped int, err error) {
-	if bw, ok := p.(PlaylistBatchWriter); ok {
+	if bw, ok := As[PlaylistBatchWriter](p); ok {
 		return bw.AddTracksToPlaylist(ctx, playlistID, tracks)
 	}
-	w, ok := p.(PlaylistWriter)
+	w, ok := As[PlaylistWriter](p)
 	if !ok {
 		return 0, 0, errAddUnsupported
 	}

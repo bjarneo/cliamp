@@ -16,7 +16,7 @@ Help visitors install cliamp. Let them try cliamp radio in the browser and find 
 
 ## Positioning
 
-cliamp puts local files, music services, media servers, podcasts and radio in one keyboard-controlled terminal player. It supports visualizers, an equalizer, lyrics and Lua plugins.
+cliamp puts local files, music services, media servers, podcasts and radio in one keyboard-controlled terminal player. It supports visualizers, an equalizer, lyrics and Wasm plugins.
 
 ## Operating Context
 

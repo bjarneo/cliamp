@@ -43,7 +43,7 @@ The daemon enables MPRIS on Linux, NowPlaying on macOS, and hardware media key h
 Headless mode runs the same player as the TUI. These features work the same
 way in both modes:
 
-- Lua plugins load from `~/.config/cliamp/plugins/`. Their hooks see playback events.
+- Wasm plugins load from `~/.config/cliamp/plugins/`. Their hooks see playback events.
 - Navidrome, Jellyfin, Emby, Audiobookshelf, and Yandex Music get now-playing and scrobble reports. Plex gets none.
 - A track enters Recently Played when it starts. See [Recently Played](history.md).
 - The IPC `save` operation, for example `cliamp remote call save --wait`, writes to the `[downloads]` directory. See [configuration.md](configuration.md#download-directory).
@@ -127,7 +127,7 @@ inline as SHOUTcast/Icecast ICY metadata:
 | `title` | Current song from the ICY tag. A tag without the ` - ` separator is the whole title. Before a tag arrives, and while the tag has an empty artist or title part, this is the station name. |
 | `artist` | Current artist when the ICY tag uses `"Artist - Title"` and both parts are set. cliamp trims both parts. |
 | `station` | Station name. Present only after a song replaces `title`. |
-| `stream_title` | Raw, unsplit ICY value, or the title a plugin set with `cliamp.player.set_stream_title` |
+| `stream_title` | Raw, unsplit ICY value, or the title a plugin set with `player.set_stream_title` |
 
 A status bar can show the station and song together:
 

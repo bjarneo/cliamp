@@ -1,0 +1,1 @@
+{"abi":1,"id":"webhook","version":"1.0.0","permissions":["http"],"events":["track.change"],"fields":[{"key":"url","label":"Webhook URL"}]}

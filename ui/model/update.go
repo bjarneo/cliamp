@@ -125,7 +125,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case LuaSelectMsg:
+	case PluginSelectMsg:
 		if len(msg.Options) == 0 {
 			if msg.OnCancel != nil {
 				msg.OnCancel()
@@ -134,7 +134,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if prev := m.luaSelect; prev != nil {
+		if prev := m.pluginSelect; prev != nil {
 			// A second request replaces the first: cancel it so its plugin gets
 			// a result instead of losing both callbacks.
 			if prev.onCancel != nil {
@@ -147,7 +147,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cursor < 0 || cursor >= len(msg.Options) {
 			cursor = 0
 		}
-		m.luaSelect = newLuaSelectState(msg, cursor)
+		m.pluginSelect = newPluginSelectState(msg, cursor)
 		return m, nil
 
 	case tea.WindowSizeMsg:

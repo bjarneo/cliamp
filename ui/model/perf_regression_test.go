@@ -1792,24 +1792,24 @@ func TestWindowListFuncParityAndBoundedCalls(t *testing.T) {
 	}
 }
 
-func TestLuaSelectPrecomputesWidthOnOpen(t *testing.T) {
+func TestPluginSelectPrecomputesWidthOnOpen(t *testing.T) {
 	m := New(&playbackFakeEngine{}, playlist.New(), nil, "", nil, nil, nil, nil, nil, nil)
 	m.width, m.height = 80, 24
 	m.recomputeLayout()
 
-	updated, _ := m.Update(LuaSelectMsg{
+	updated, _ := m.Update(PluginSelectMsg{
 		Title:   "Choose",
 		Options: []string{"Short", "A Much Longer Option Name"},
 	})
 	m = updated.(Model)
-	if m.luaSelect == nil || !m.luaSelect.widthComputed {
-		t.Fatal("luaSelect did not precompute width on LuaSelectMsg")
+	if m.pluginSelect == nil || !m.pluginSelect.widthComputed {
+		t.Fatal("pluginSelect did not precompute width on PluginSelectMsg")
 	}
-	if want := lipgloss.Width("A Much Longer Option Name"); m.luaSelect.maxOptionWidth != want {
-		t.Fatalf("maxOptionWidth = %d, want %d", m.luaSelect.maxOptionWidth, want)
+	if want := lipgloss.Width("A Much Longer Option Name"); m.pluginSelect.maxOptionWidth != want {
+		t.Fatalf("maxOptionWidth = %d, want %d", m.pluginSelect.maxOptionWidth, want)
 	}
-	if box := m.renderLuaSelect(); !strings.Contains(ansi.Strip(box), "A Much Longer Option Name") {
-		t.Fatalf("renderLuaSelect() = %q, missing longest option", ansi.Strip(box))
+	if box := m.renderPluginSelect(); !strings.Contains(ansi.Strip(box), "A Much Longer Option Name") {
+		t.Fatalf("renderPluginSelect() = %q, missing longest option", ansi.Strip(box))
 	}
 }
 

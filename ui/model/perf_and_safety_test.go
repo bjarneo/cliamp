@@ -10,33 +10,33 @@ import (
 	"github.com/bjarneo/cliamp/ui"
 )
 
-func TestLuaSelectEmptyOptionsAndCtrlC(t *testing.T) {
+func TestPluginSelectEmptyOptionsAndCtrlC(t *testing.T) {
 	canceled := false
 	m := Model{
 		player:   &playbackFakeEngine{},
 		playlist: playlist.New(),
 	}
-	updated, _ := m.Update(LuaSelectMsg{
+	updated, _ := m.Update(PluginSelectMsg{
 		Title:    "Empty",
 		Options:  nil,
 		OnCancel: func() { canceled = true },
 	})
 	m = updated.(Model)
 	if !canceled {
-		t.Fatal("empty LuaSelectMsg did not call OnCancel")
+		t.Fatal("empty PluginSelectMsg did not call OnCancel")
 	}
-	if m.luaSelect != nil {
-		t.Fatal("empty LuaSelectMsg left modal open")
+	if m.pluginSelect != nil {
+		t.Fatal("empty PluginSelectMsg left modal open")
 	}
 
-	m.luaSelect = &luaSelectState{
+	m.pluginSelect = &pluginSelectState{
 		title:   "Pick",
 		options: []string{"One", "Two"},
 	}
 	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	m = updated.(Model)
 	if !m.quitting || cmd == nil {
-		t.Fatalf("ctrl+c while luaSelect open: quitting=%t cmd=%v, want quit", m.quitting, cmd)
+		t.Fatalf("ctrl+c while pluginSelect open: quitting=%t cmd=%v, want quit", m.quitting, cmd)
 	}
 }
 

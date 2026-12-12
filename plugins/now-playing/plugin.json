@@ -1,0 +1,1 @@
+{"abi":1,"id":"now-playing","version":"1.0.0","permissions":["fs","notify"],"events":["track.change","playback.state","app.quit"]}

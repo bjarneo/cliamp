@@ -15,7 +15,7 @@ func TestDownloadUsesEnvironmentProxy(t *testing.T) {
 	proxy := httpclienttest.UseAllProxy(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "-- plugin\n")
 	}))
-	body, err := download("http://plugins.example.invalid/hello.lua")
+	body, err := download("http://plugins.example.invalid/hello.wasm")
 	if err != nil {
 		t.Fatalf("download: %v", err)
 	}

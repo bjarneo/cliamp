@@ -1,0 +1,14 @@
+{
+  "abi": 1,
+  "id": "subsonic",
+  "name": "Subsonic",
+  "version": "1.0.0",
+  "description": "Browse and play a Navidrome server through the Subsonic API",
+  "permissions": ["http", "provider", "credentials"],
+  "fields": [
+    {"key":"url","label":"Server URL"},
+    {"key":"username","label":"Username"},
+    {"key":"password","label":"Password","secret":true}
+  ],
+  "provider": {"features":["resolve","search","artists","albums","genres","related","favorite","rating","report","write","create","delete","rename","save","lyrics","auth"]}
+}

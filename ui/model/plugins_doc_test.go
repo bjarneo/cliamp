@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestPluginDocsKeys checks the keys that docs/plugins.md names for p:bind
+// TestPluginDocsKeys checks the keys that docs/plugins.md names in a manifest
 // against ReservedKeys. A copied example must bind, and the documented
 // reserved and free keys must match the core.
 func TestPluginDocsKeys(t *testing.T) {
@@ -42,7 +42,7 @@ func TestPluginDocsKeys(t *testing.T) {
 		pattern      *regexp.Regexp
 		wantReserved bool
 	}{
-		{"p:bind examples", doc, regexp.MustCompile(`p:bind\("([^"]+)"`), false},
+		{"manifest examples", doc, regexp.MustCompile(`"keys":\s*\{\s*"([^"]+)"`), false},
 		{"key string examples", sentence("For example: `\""), quoted, false},
 		{"text-editor keys", sentence("It also reserves the text-editor keys"), code, true},
 		{"cursor aliases", sentence("The cursor aliases"), code, false},

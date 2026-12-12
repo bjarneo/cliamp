@@ -8,9 +8,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/internal/playback"
-	"github.com/bjarneo/cliamp/luaplugin"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 // startedPlaybackTrack puts the model in the state it reaches after the engine
@@ -145,13 +145,13 @@ func TestQueueEndEvent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mgr, messages, closePlugins := newEventTestPlugin(t, luaplugin.EventQueueEnd)
+			mgr, messages, closePlugins := newEventTestPlugin(t, plugin.EventQueueEnd)
 			pl := playlist.New()
 			pl.Add(tt.tracks...)
 			if len(tt.tracks) > 0 {
 				pl.SetIndex(len(tt.tracks) - 1)
 			}
-			m := Model{player: tt.player, playlist: pl, luaMgr: mgr}
+			m := Model{player: tt.player, playlist: pl, pluginMgr: mgr}
 			if tt.load != nil {
 				tt.load(t, &m)
 			}
@@ -159,7 +159,7 @@ func TestQueueEndEvent(t *testing.T) {
 				updated, _ := m.Update(msg)
 				m = updated.(Model)
 			}
-			// Close waits for every asynchronous Lua callback before assertions.
+			// Close waits for every asynchronous Plugin callback before assertions.
 			closePlugins()
 			want := last.Path + "\n" + last.Artist + "\n" + last.Title
 			select {
@@ -187,11 +187,11 @@ func TestQueueEndEvent(t *testing.T) {
 // A stream that finishes starting after the queue already ended is refused by
 // the stream generation, so it neither plays nor counts as a finished track.
 func TestQueueEndStaleStreamAfterEndDoesNotReport(t *testing.T) {
-	mgr, messages, closePlugins := newEventTestPlugin(t, luaplugin.EventQueueEnd)
+	mgr, messages, closePlugins := newEventTestPlugin(t, plugin.EventQueueEnd)
 	track := playlist.Track{Path: "https://example.com/pending.mp3", Stream: true, Title: "Pending"}
 	pl := playlist.New()
 	pl.Add(track)
-	m := Model{player: &playbackFakeEngine{}, playlist: pl, luaMgr: mgr}
+	m := Model{player: &playbackFakeEngine{}, playlist: pl, pluginMgr: mgr}
 	cmd := m.playTrack(track)
 	if cmd == nil {
 		t.Fatal("stream playback did not return a command")
@@ -219,11 +219,11 @@ func TestQueueEndStaleStreamAfterEndDoesNotReport(t *testing.T) {
 // A manual stop clears the started flag, so the next end of queue after it
 // reports nothing until another track starts.
 func TestQueueEndNotReportedAfterManualStop(t *testing.T) {
-	mgr, messages, closePlugins := newEventTestPlugin(t, luaplugin.EventQueueEnd)
+	mgr, messages, closePlugins := newEventTestPlugin(t, plugin.EventQueueEnd)
 	track := playlist.Track{Path: "/music/only.flac", Title: "Only"}
 	pl := playlist.New()
 	pl.Add(track)
-	m := Model{player: &playbackFakeEngine{playing: true}, playlist: pl, luaMgr: mgr}
+	m := Model{player: &playbackFakeEngine{playing: true}, playlist: pl, pluginMgr: mgr}
 	startedPlaybackTrack(&m, track)
 	updated, _ := m.Update(playback.StopMsg{})
 	m = updated.(Model)

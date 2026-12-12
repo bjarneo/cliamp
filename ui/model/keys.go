@@ -204,11 +204,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	defer func() { m.layoutText = "" }()
 	msg = normalizeShiftedLetter(msg)
 
-	if m.luaSelect != nil {
+	if m.pluginSelect != nil {
 		if msg.String() == "ctrl+c" {
 			return m.quit()
 		}
-		m.handleLuaSelectKey(msg)
+		m.handlePluginSelectKey(msg)
 		return nil
 	}
 
@@ -382,7 +382,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 				// for it on the live connection.
 				return m.openAuthCodeInput()
 			}
-			if auth, ok := m.provider.(playlist.Authenticator); ok {
+			if auth, ok := provider.As[playlist.Authenticator](m.provider); ok {
 				m.provPane.signIn = false
 				m.provPane.loading = true
 				m.err = nil
@@ -866,8 +866,8 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.changeSpeed(-0.25)
 
 	default:
-		if m.luaMgr != nil {
-			m.luaMgr.EmitKey(msg.String())
+		if m.pluginMgr != nil {
+			m.pluginMgr.EmitKey(msg.String())
 		}
 	}
 
@@ -968,8 +968,8 @@ func (m *Model) handleFullVisualizerKey(msg tea.KeyPressMsg) tea.Cmd {
 		// the session, not about which screen happens to be open. Without
 		// this, every plugin key is dead in the full-screen visualizer —
 		// which is exactly where a plugin visualizer is being watched.
-		if m.luaMgr != nil {
-			m.luaMgr.EmitKey(msg.String())
+		if m.pluginMgr != nil {
+			m.pluginMgr.EmitKey(msg.String())
 		}
 	}
 	return nil

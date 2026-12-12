@@ -1,5 +1,8 @@
 /cliamp
 /cliamp.exe
+/plugins/*/*.wasm
+/plugins/*/target/
+/sdk/rust/target/
 /cliamp-tg
 /cliamp_windows.syso
 /result

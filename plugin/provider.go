@@ -1,0 +1,368 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bjarneo/cliamp/internal/appdir"
+	"github.com/bjarneo/cliamp/internal/pluginservice"
+	"github.com/bjarneo/cliamp/internal/plugintrust"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/lyrics"
+	"github.com/bjarneo/cliamp/player"
+	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
+	"path/filepath"
+)
+
+const providerTimeout = 30 * time.Second
+
+// InstalledProvider validates a dynamic flag without running a plugin.
+func InstalledProvider(id string) bool {
+	if !wasm.ID.MatchString(id) {
+		return false
+	}
+	dir, err := appdir.PluginDir()
+	if err != nil {
+		return false
+	}
+	manifest, err := plugintrust.Load(dir)
+	if err != nil {
+		return false
+	}
+	data, err := pluginservice.ReadRegular(filepath.Join(dir, id+".wasm"), wasm.MaxFile)
+	if err != nil || plugintrust.VerifyBytes(manifest, id, data) != nil {
+		return false
+	}
+	m, err := wasm.Inspect(data)
+	return err == nil && m.ID == id && m.Provider != nil && slices.Equal(m.Permissions, manifest.Permissions[id])
+}
+
+// Source implements only the base playlist interface. The capability map
+// describes the optional operations that the module actually offers.
+type Source struct {
+	guest           *guest
+	caps            map[reflect.Type]any
+	artMu           sync.Mutex
+	artPath, artURL string
+}
+
+type features struct{ *Source }
+
+func (m *Manager) Providers() []provider.Entry {
+	var entries []provider.Entry
+	for _, g := range m.plugins {
+		if g.Provider == nil {
+			continue
+		}
+		s := &Source{guest: g, caps: make(map[reflect.Type]any)}
+		f := features{s}
+		for _, op := range g.Provider.Features {
+			switch op {
+			case "search":
+				expose[provider.Searcher](f)
+			case "artists":
+				expose[provider.ArtistBrowser](f)
+				expose[provider.AlbumTrackLoader](f)
+			case "albums":
+				expose[provider.AlbumBrowser](f)
+				expose[provider.AlbumTrackLoader](f)
+			case "genres":
+				expose[provider.GenreBrowser](f)
+			case "related":
+				expose[provider.Relater](f)
+			case "artwork":
+				expose[provider.ArtworkProvider](f)
+			case "favorite":
+				expose[provider.TrackFavoriter](f)
+			case "rating":
+				expose[provider.TrackRater](f)
+			case "report":
+				expose[provider.PlaybackReporter](f)
+			case "progress":
+				expose[provider.PlaybackReporter](f)
+				expose[provider.ProgressReporter](f)
+			case "position":
+				expose[provider.TrackPosition](f)
+			case "resume":
+				expose[provider.ResumeTarget](f)
+			case "write":
+				expose[provider.PlaylistWriter](f)
+			case "create":
+				expose[provider.PlaylistCreator](f)
+			case "delete":
+				expose[provider.PlaylistDeleter](f)
+			case "rename":
+				expose[provider.PlaylistRenamer](f)
+			case "save":
+				expose[provider.PlaylistSaver](f)
+			case "refresh":
+				expose[playlist.Refresher](f)
+			case "auth":
+				expose[playlist.Authenticator](f)
+			case "page":
+				expose[provider.TrackPager](f)
+			}
+		}
+		entries = append(entries, provider.Entry{Key: g.ID, Name: g.Name, Provider: s})
+	}
+	return entries
+}
+
+func expose[T any](f features) {
+	// All optional operations use the same source, including secondary
+	// lookups such as ProgressReporter on a PlaybackReporter.
+	f.caps[reflect.TypeFor[T]()] = any(f).(T)
+}
+func (s *Source) Capability(t reflect.Type) any { return s.caps[t] }
+func (s *Source) Name() string                  { return s.guest.Name }
+func (s *Source) prefix() string                { return "plugin://" + s.guest.ID + "/" }
+func (s *Source) owns(t playlist.Track) bool {
+	return strings.HasPrefix(t.Path, s.prefix()) || t.ProviderMeta["plugin.id"] == s.guest.ID
+}
+func (s *Source) has(feature string) bool { return slices.Contains(s.guest.Provider.Features, feature) }
+
+type args = map[string]any
+
+func (s *Source) call(ctx context.Context, op string, in args, out any) error {
+	if in == nil {
+		in = args{}
+	}
+	data, err := s.guest.request(ctx, providerTimeout, "provider."+op, in)
+	if err != nil {
+		if err.Error() == "auth_required" {
+			return playlist.ErrNeedsAuth
+		}
+		return fmt.Errorf("%s %s: %w", s.Name(), op, err)
+	}
+	if out != nil {
+		if err := json.Unmarshal(data, out); err != nil {
+			return fmt.Errorf("decode %s %s: %w", s.Name(), op, err)
+		}
+	}
+	return nil
+}
+
+func fetch[T any](s *Source, op string, in args) (T, error) {
+	var out T
+	err := s.call(context.Background(), op, in, &out)
+	return out, err
+}
+func (s *Source) Playlists() ([]playlist.PlaylistInfo, error) {
+	return fetch[[]playlist.PlaylistInfo](s, "playlists", nil)
+}
+func (s *Source) Tracks(id string) ([]playlist.Track, error) {
+	return s.tracks(context.Background(), "tracks", args{"id": id})
+}
+
+// The host owns identity and provider metadata. A guest can supply an opaque
+// ID instead of a URL so saved playlists never contain expiring URLs.
+type item struct {
+	Track
+	ID       string `json:"id"`
+	Rating   int    `json:"rating"`
+	Favorite bool   `json:"favorite"`
+}
+
+func (s *Source) convert(items []item) ([]playlist.Track, error) {
+	tracks := make([]playlist.Track, 0, len(items))
+	for _, v := range items {
+		path := v.Path
+		switch {
+		case path == "" && v.ID != "" && s.has("resolve"):
+			path = s.prefix() + url.PathEscape(v.ID)
+		case strings.HasPrefix(path, s.prefix()) && s.has("resolve"):
+		case webURL(path):
+		default:
+			return nil, fmt.Errorf("%s: invalid track path or missing resolver", s.Name())
+		}
+		if v.Duration < 0 || v.Duration > 1<<31-1 || v.Rating < 0 || v.Rating > 5 {
+			return nil, errors.New("invalid duration or rating")
+		}
+		tracks = append(tracks, playlist.Track{Path: path, Title: v.Title, Artist: v.Artist, Album: v.Album, Genre: v.Genre, TrackNumber: v.Number, DurationSecs: v.Duration, Year: v.Year, Stream: true, Realtime: v.Live, UserRating: v.Rating, Bookmark: v.Favorite, AlbumArtURL: v.ArtURL, ProviderMeta: map[string]string{"plugin.id": s.guest.ID, "plugin.track": v.ID}})
+	}
+	return tracks, nil
+}
+func (s *Source) tracks(ctx context.Context, op string, in args) ([]playlist.Track, error) {
+	var items []item
+	if err := s.call(ctx, op, in, &items); err != nil {
+		return nil, err
+	}
+	return s.convert(items)
+}
+func webURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https")
+}
+func (s *Source) Register(p *player.Player) {
+	if !s.has("resolve") {
+		return
+	}
+	p.RegisterSourceResolver(s.prefix(), s.Resolve)
+	for _, scheme := range s.guest.Provider.Schemes {
+		p.RegisterSourceResolver("plugin+"+scheme+"://"+s.guest.ID+"/", s.Resolve)
+	}
+}
+func (s *Source) Resolve(uri string) (player.ResolvedSource, error) {
+	_, raw, ok := strings.Cut(uri, "://"+s.guest.ID+"/")
+	if !ok {
+		return player.ResolvedSource{}, errors.New("wrong plugin URI")
+	}
+	id, err := url.PathUnescape(raw)
+	if err != nil {
+		return player.ResolvedSource{}, err
+	}
+	src, err := fetch[player.ResolvedSource](s, "resolve", args{"id": id, "uri": uri})
+	if err != nil {
+		return player.ResolvedSource{}, err
+	}
+	if len(src.Segments) == 0 && !webURL(src.URL) {
+		return player.ResolvedSource{}, errors.New("expected an HTTP audio source")
+	}
+	for _, segment := range src.Segments {
+		if !webURL(segment) {
+			return player.ResolvedSource{}, errors.New("invalid segment URL")
+		}
+	}
+	return src, nil
+}
+
+func (f features) SearchTracks(ctx context.Context, q string, limit int) ([]playlist.Track, error) {
+	return f.tracks(ctx, "search", args{"query": q, "limit": limit})
+}
+func (f features) Artists() ([]provider.ArtistInfo, error) {
+	return fetch[[]provider.ArtistInfo](f.Source, "artists", nil)
+}
+func (f features) ArtistAlbums(id string) ([]provider.AlbumInfo, error) {
+	return fetch[[]provider.AlbumInfo](f.Source, "artist_albums", args{"id": id})
+}
+func (f features) AlbumList(sort string, offset, size int) ([]provider.AlbumInfo, error) {
+	return fetch[[]provider.AlbumInfo](f.Source, "albums", args{"sort": sort, "offset": offset, "limit": size})
+}
+func (f features) DefaultAlbumSort() string { return "name" }
+func (f features) AlbumSortTypes() []provider.SortType {
+	return []provider.SortType{{ID: "name", Label: "Name"}, {ID: "newest", Label: "Newest"}}
+}
+func (f features) AlbumTracks(id string) ([]playlist.Track, error) {
+	return f.tracks(context.Background(), "album_tracks", args{"id": id})
+}
+func (f features) Genres() ([]provider.GenreInfo, error) {
+	return fetch[[]provider.GenreInfo](f.Source, "genres", nil)
+}
+func (f features) GenreSortTypes() []provider.SortType {
+	return []provider.SortType{{ID: "name", Label: "Name"}}
+}
+func (f features) GenreTracks(id, sort string) ([]playlist.Track, error) {
+	return f.tracks(context.Background(), "genre_tracks", args{"id": id, "sort": sort})
+}
+func (f features) CanRelate(t playlist.Track) bool { return f.owns(t) }
+func (f features) RelatedTracks(ctx context.Context, t playlist.Track, n int) ([]playlist.Track, error) {
+	return f.tracks(ctx, "related", args{"track": t, "limit": n})
+}
+func (f features) TracksPage(id string, offset int) ([]playlist.Track, int, error) {
+	var page struct {
+		Tracks []item
+		Next   int
+	}
+	if err := f.call(context.Background(), "page", args{"id": id, "offset": offset}, &page); err != nil {
+		return nil, 0, err
+	}
+	if page.Next != 0 && (page.Next <= offset || len(page.Tracks) == 0) {
+		return nil, 0, errors.New("invalid next page offset")
+	}
+	tracks, err := f.convert(page.Tracks)
+	return tracks, page.Next, err
+}
+func (f features) Refresh()                               { f.guest.emit("provider.refresh", args{}) }
+func (f features) Authenticate() error                    { return f.call(context.Background(), "authenticate", nil, nil) }
+func (f features) CanFavoriteTrack(t playlist.Track) bool { return f.owns(t) }
+func (f features) SetTrackFavorite(ctx context.Context, t playlist.Track, on bool) error {
+	return f.call(ctx, "favorite", args{"track": t, "favorite": on}, nil)
+}
+func (f features) CanRateTrack(t playlist.Track) bool { return f.owns(t) }
+func (f features) SetTrackRating(ctx context.Context, t playlist.Track, n int) error {
+	return f.call(ctx, "rating", args{"track": t, "rating": n}, nil)
+}
+func (f features) CanReportPlayback(t playlist.Track) bool { return f.owns(t) }
+func (f features) ReportNowPlaying(t playlist.Track, pos time.Duration, seek bool) error {
+	return f.call(context.Background(), "now_playing", args{"track": t, "position": pos.Seconds(), "seekable": seek}, nil)
+}
+func (f features) ReportScrobble(t playlist.Track, elapsed, dur time.Duration, seek bool) error {
+	return f.call(context.Background(), "scrobble", args{"track": t, "elapsed": elapsed.Seconds(), "duration": dur.Seconds(), "seekable": seek}, nil)
+}
+func (f features) ReportProgress(t playlist.Track, pos time.Duration) error {
+	return f.call(context.Background(), "progress", args{"track": t, "position": pos.Seconds()}, nil)
+}
+func (f features) CanTrackPosition(t playlist.Track) bool { return f.owns(t) }
+func (f features) TrackPosition(t playlist.Track) time.Duration {
+	pos, _ := fetch[float64](f.Source, "position", args{"track": t})
+	return time.Duration(pos * 1e9)
+}
+func (f features) ResumeTarget(id string, tracks []playlist.Track) (int, time.Duration) {
+	v, _ := fetch[struct {
+		Index    int
+		Position float64
+	}](f.Source, "resume", args{"id": id, "tracks": tracks})
+	return v.Index, time.Duration(v.Position * 1e9)
+}
+func (f features) AddTrackToPlaylist(ctx context.Context, id string, t playlist.Track) error {
+	return f.call(ctx, "add", args{"id": id, "track": t}, nil)
+}
+func (f features) CreatePlaylist(ctx context.Context, name string) (string, error) {
+	var id string
+	err := f.call(ctx, "create", args{"name": name}, &id)
+	return id, err
+}
+func (f features) DeletePlaylist(id string) error {
+	return f.call(context.Background(), "delete", args{"id": id}, nil)
+}
+func (f features) RemoveTrack(id string, idx int) error {
+	return f.call(context.Background(), "remove", args{"id": id, "index": idx}, nil)
+}
+func (f features) RenamePlaylist(old, name string) error {
+	return f.call(context.Background(), "rename", args{"id": old, "name": name}, nil)
+}
+func (f features) SavePlaylist(id string, tracks []playlist.Track) error {
+	return f.call(context.Background(), "save", args{"id": id, "tracks": tracks}, nil)
+}
+
+func (s *Source) TrackLyrics(ctx context.Context, t playlist.Track) ([]lyrics.Line, error) {
+	if !s.has("lyrics") || !s.owns(t) {
+		return nil, lyrics.ErrNotFound
+	}
+	var text string
+	if err := s.call(ctx, "lyrics", args{"track": t}, &text); err != nil {
+		return nil, err
+	}
+	return lyrics.ParseEmbedded(text), nil
+}
+
+// The Model requests artwork on its UI goroutine. Return a cached result and
+// schedule one lookup per track. A later state tick picks up the result.
+func (f features) ArtworkFor(t playlist.Track) (string, bool) {
+	if !f.owns(t) {
+		return "", false
+	}
+	f.artMu.Lock()
+	defer f.artMu.Unlock()
+	if f.artPath != t.Path {
+		f.artPath, f.artURL = t.Path, ""
+		go func() {
+			art, err := fetch[string](f.Source, "artwork", args{"track": t})
+			f.artMu.Lock()
+			defer f.artMu.Unlock()
+			if err == nil && f.artPath == t.Path {
+				f.artURL = art
+			}
+		}()
+	}
+	return f.artURL, f.artURL != ""
+}

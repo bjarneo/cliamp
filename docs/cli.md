@@ -334,3 +334,8 @@ Each command waits up to 30 seconds for its result. `cliamp load` waits up to 5 
 `cliamp theme list` reads the theme files itself, so it works when cliamp is not running. It prints each theme file that it skips on stderr.
 
 See [remote-control.md](remote-control.md) for the protocol specification.
+
+## WebAssembly plugins
+
+See [Plugin commands](plugins.md#plugin-commands) for local builds, installation and updates.
+An installed Wasm provider ID also works with `--provider`.

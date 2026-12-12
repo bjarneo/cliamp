@@ -65,7 +65,7 @@ type subscriber struct {
 
 // Broker distributes process-local events and optionally retains the latest
 // event per topic. Publish never waits for a subscriber: a slow subscriber is
-// disconnected rather than being allowed to block Cliamp or a Lua callback.
+// disconnected rather than being allowed to block Cliamp or a Plugin callback.
 type Broker struct {
 	mu              sync.Mutex
 	nextEvent       uint64

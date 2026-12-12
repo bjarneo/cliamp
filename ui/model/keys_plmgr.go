@@ -90,7 +90,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 					}
 				}
 				m.plManager.undo = undo
-				if d, ok := m.localProvider.(provider.PlaylistDeleter); ok {
+				if d, ok := provider.As[provider.PlaylistDeleter](m.localProvider); ok {
 					if err := d.DeletePlaylist(name); err != nil {
 						m.status.Errorf(statusTTLDefault, "Delete failed: %s", err)
 					} else {
@@ -568,7 +568,7 @@ func (m *Model) plMgrCommitRename() bool {
 	if newName == oldName {
 		return true
 	}
-	r, ok := m.localProvider.(provider.PlaylistRenamer)
+	r, ok := provider.As[provider.PlaylistRenamer](m.localProvider)
 	if !ok {
 		m.plManager.inputErr = "Playlist renaming is not supported."
 		return false
@@ -584,7 +584,7 @@ func (m *Model) plMgrCommitRename() bool {
 }
 
 func (m *Model) localSaver() provider.PlaylistSaver {
-	s, _ := m.localProvider.(provider.PlaylistSaver)
+	s, _ := provider.As[provider.PlaylistSaver](m.localProvider)
 	return s
 }
 
@@ -909,7 +909,7 @@ func compareUITracks(a, b playlist.Track, mode string) int {
 }
 
 func (m *Model) createPlaylistFromManager(name string) bool {
-	c, ok := m.localProvider.(provider.PlaylistCreator)
+	c, ok := provider.As[provider.PlaylistCreator](m.localProvider)
 	if !ok {
 		m.plManager.inputErr = "Playlist creation is not supported."
 		return false
