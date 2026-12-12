@@ -32,6 +32,11 @@ func (m *Model) replacePlaylist(tracks []playlist.Track) {
 func (m *Model) replacePlaylistAt(tracks []playlist.Track, start int) {
 	m.resetLengthProbe()
 	nextRequest(&m.requests.queue)
+	if m.feedLoading {
+		// A late startup playlist must not append tracks to the new queue.
+		m.feedRequest = m.requests.queue
+		m.feedLoading = false
+	}
 	m.listening.queueSource = ""
 	// The new queue no longer holds the provider playlist loaded before it.
 	// A provider load sets its own after replacing.

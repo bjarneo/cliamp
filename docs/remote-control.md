@@ -175,6 +175,8 @@ follow the same rules:
   fails with `conflict` for a track that a directory source of that playlist
   supplies. A removal of the playing track stops playback.
 - `queue` appends a track. The live playlist then mirrors no saved playlist.
+- `queue.clear` discards pending startup results. A late radio list cannot
+  refill the queue after you clear it.
 - When an edit changes the next track, cliamp re-arms the gapless preload.
 
 `vis` with the name `list` returns every mode in the order of the `v` key

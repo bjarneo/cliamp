@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -19,6 +20,21 @@ func queuePaths(m Model) []string {
 		paths = append(paths, track.Path)
 	}
 	return paths
+}
+
+func TestIPCQueueClearDropsLateStartupTracks(t *testing.T) {
+	m := Model{player: &playbackFakeEngine{}, playlist: playlist.New()}
+	m.SetPendingURLs([]string{"https://example.com/radio.m3u"})
+	if result := runV2(t, &m, "queue.clear", ipc.Request{}); !result.OK {
+		t.Fatal(result.Error)
+	}
+	if result := runV2(t, &m, "queue", ipc.Request{Path: "chosen.mp3"}); !result.OK {
+		t.Fatal(result.Error)
+	}
+	cmd := m.handleFeedsLoaded(feedsLoadedMsg{tracks: []playlist.Track{{Path: "late.mp3"}}, autoPlay: true})
+	if cmd != nil || m.feedLoading || m.player.IsPlaying() || !slices.Equal(queuePaths(m), []string{"chosen.mp3"}) {
+		t.Fatalf("late startup result changed queue: %v", queuePaths(m))
+	}
 }
 
 // A feed that resolves after the listener moved on is dropped. It must not
