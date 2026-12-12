@@ -154,6 +154,22 @@ func TestUpdatePlaylist(t *testing.T) {
 
 // fn gets only the explicit tracks, so no directory is scanned while the
 // lock is held, and the save keeps the [[dir]] section.
+func TestUpdatePlaylistRemovalKeepsDirectoryPosition(t *testing.T) {
+	p := newTestProvider(t)
+	if err := p.RestorePlaylistDocument("mix", []byte("[[track]]\npath = \"a\"\n[[dir]]\npath = \"~/Music\"\n[[track]]\npath = \"b\"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.UpdatePlaylist("mix", func(ts []playlist.Track) ([]playlist.Track, error) {
+		return slices.Delete(ts, 0, 1), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := p.loadDocByName("mix")
+	if err != nil || !slices.Equal(doc.order, []uint8{itemDir, itemTrack}) || doc.tracks[0].Path != "b" {
+		t.Fatalf("saved document: %+v, %v", doc, err)
+	}
+}
+
 func TestUpdatePlaylistKeepsDirSources(t *testing.T) {
 	p := newTestProvider(t)
 	music := t.TempDir()

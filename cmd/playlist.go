@@ -74,6 +74,10 @@ func PlaylistCreate(name string, paths []string, sshHost string, dirs []string) 
 	if sshHost != "" && len(dirs) > 0 {
 		return fmt.Errorf("--dir cannot be combined with --ssh (SSH playlists do not support directory sources)")
 	}
+	dirs, err = playlistDirs(dirs)
+	if err != nil {
+		return err
+	}
 	if len(paths) == 0 && sshHost == "" && len(dirs) == 0 {
 		if _, err := prov.CreatePlaylist(context.Background(), name); err != nil {
 			return fmt.Errorf("creating playlist: %w", err)
@@ -186,6 +190,10 @@ func PlaylistAdd(name string, paths []string, dirs []string) error {
 	}
 
 	// Validate and persist all directory sources in one atomic step.
+	dirs, err = playlistDirs(dirs)
+	if err != nil {
+		return err
+	}
 	addedDirs, err := prov.AddDirSources(name, dirs)
 	if err != nil {
 		return fmt.Errorf("adding directory sources: %w", err)
@@ -456,6 +464,18 @@ func PlaylistDoctor(name string, fix bool) error {
 
 	totalMissing := 0
 	for _, plName := range names {
+		if plName != favorites.PlaylistName && plName != history.PlaylistName {
+			dirs, err := prov.DirSources(plName)
+			if err != nil {
+				return fmt.Errorf("check playlist %q: %w", plName, err)
+			}
+			for _, dir := range dirs {
+				if info, err := os.Stat(local.ExpandPath(dir.Path)); err != nil || !info.IsDir() {
+					fmt.Printf("  [%s] unavailable directory: %s\n", plName, dir.Path)
+					totalMissing++
+				}
+			}
+		}
 		tracks, err := prov.Tracks(plName)
 		if err != nil {
 			return fmt.Errorf("loading playlist %q: %w", plName, err)
@@ -463,8 +483,12 @@ func PlaylistDoctor(name string, fix bool) error {
 		missing := 0
 		for _, t := range tracks {
 			if missingLocalFile(t) {
-				missing++
 				totalMissing++
+				if !filepath.IsAbs(t.Path) {
+					fmt.Printf("  [%s] kept unresolved relative path: %s\n", plName, t.Path)
+					continue
+				}
+				missing++
 				fmt.Printf("  [%s] missing: %s\n", plName, t.Path)
 			}
 		}
@@ -476,7 +500,14 @@ func PlaylistDoctor(name string, fix bool) error {
 			// Prune the tracks that are missing now, so a track that another
 			// writer added after the check above is kept.
 			err := prov.UpdatePlaylist(plName, func(tracks []playlist.Track) ([]playlist.Track, error) {
-				return slices.DeleteFunc(tracks, missingLocalFile), nil
+				kept := slices.DeleteFunc(tracks, func(t playlist.Track) bool {
+					return filepath.IsAbs(t.Path) && missingLocalFile(t)
+				})
+				missing = len(tracks) - len(kept)
+				if missing == 0 {
+					return nil, playlist.ErrPlaylistUnchanged
+				}
+				return kept, nil
 			})
 			if err != nil {
 				return fmt.Errorf("saving playlist %q: %w", plName, err)
@@ -557,7 +588,11 @@ func PlaylistImport(path, name string) error {
 	if prov.Exists(name) {
 		return fmt.Errorf("playlist %q already exists", name)
 	}
-	tracks, err := resolve.LocalPlaylist(path)
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("resolve playlist path: %w", err)
+	}
+	tracks, err := resolve.LocalPlaylist(abs)
 	if err != nil {
 		return fmt.Errorf("importing %q: %w", path, err)
 	}
@@ -825,18 +860,37 @@ func albumFromPath(path string) string {
 	return dir
 }
 
+// Keep portable references such as ~/Music when they expand to absolute paths.
+func playlistDirs(dirs []string) ([]string, error) {
+	paths := slices.Clone(dirs)
+	for i, dir := range paths {
+		expanded := local.ExpandPath(dir)
+		if expanded == "" || filepath.IsAbs(expanded) {
+			continue
+		}
+		abs, err := filepath.Abs(expanded)
+		if err != nil {
+			return nil, fmt.Errorf("resolve directory %q: %w", dir, err)
+		}
+		paths[i] = abs
+	}
+	return paths, nil
+}
+
 // collectLocalAudio resolves file/directory paths into audio file paths
 // using the canonical supported extensions from the player package.
 func collectLocalAudio(paths []string) ([]string, error) {
 	var all []string
 	for _, p := range paths {
-		files, err := resolve.CollectAudioFiles(p)
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return nil, fmt.Errorf("resolve path %q: %w", p, err)
+		}
+		files, err := resolve.CollectAudioFiles(abs)
 		if err != nil {
 			return nil, fmt.Errorf("scanning %q: %w", p, err)
 		}
-		for _, f := range files {
-			all = append(all, strings.ReplaceAll(f, "\\", "/"))
-		}
+		all = append(all, files...)
 	}
 	return all, nil
 }

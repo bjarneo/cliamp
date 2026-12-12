@@ -103,9 +103,7 @@ func parsePLS(r io.Reader) ([]plsEntry, error) {
 }
 
 // plsEntriesToTracks converts parsed PLS entries to playlist tracks.
-// Radio PLS files list multiple mirror servers for the same stream. Explicit
-// negative lengths or matching "(#N)" titles identify mirrors that should be
-// collapsed to the first URL (matching VLC/Winamp behavior).
+// Radio PLS files can list multiple mirrors with matching "(#N)" titles.
 func plsEntriesToTracks(entries []plsEntry) []playlist.Track {
 	return plsEntriesToTracksWithOptions(entries, true)
 }
@@ -151,7 +149,7 @@ func plsEntriesToTracksWithOptions(entries []plsEntry, allowLocalFS bool) []play
 			tracks = append(tracks, playlist.Track{
 				Path:         e.File,
 				Title:        e.Title,
-				Stream:       isURL,
+				Stream:       isURL || playlist.IsPluginURI(e.File),
 				Realtime:     realtime,
 				DurationSecs: max(e.Length, 0),
 			})
@@ -169,15 +167,11 @@ func radioMirrors(entries []plsEntry) bool {
 	if !allStreams(entries) {
 		return false
 	}
-	allIndefinite := true
+	// A negative length means a live stream. It does not identify a mirror.
 	for _, entry := range entries {
 		if entry.HasLength && entry.Length >= 0 {
 			return false
 		}
-		allIndefinite = allIndefinite && entry.HasLength && entry.Length < 0
-	}
-	if allIndefinite {
-		return true
 	}
 	if len(entries) < 2 {
 		return false

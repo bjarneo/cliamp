@@ -255,6 +255,26 @@ func TestPlaylistsEmpty(t *testing.T) {
 	}
 }
 
+func TestMixedCasePlaylistExtension(t *testing.T) {
+	p := newTestProvider(t)
+	path := filepath.Join(p.dir, "Mix.ToMl")
+	if err := os.WriteFile(path, []byte("[[track]]\npath = \"/a.mp3\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AddTrack("Mix", playlist.Track{Path: "/b.mp3"}); err != nil {
+		t.Fatal(err)
+	}
+	if tracks, err := p.Tracks("Mix"); err != nil || len(tracks) != 2 {
+		t.Fatalf("tracks: %v, %v", tracks, err)
+	}
+	if err := p.DeletePlaylist("Mix"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("original file still present: %v", err)
+	}
+}
+
 func TestPlaylistsLists(t *testing.T) {
 	p := newTestProvider(t)
 	os.MkdirAll(p.dir, 0o755)

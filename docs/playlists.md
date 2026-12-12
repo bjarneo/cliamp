@@ -81,6 +81,8 @@ If `radio.m3u` is in `~/playlists/`, cliamp resolves `../Music/song.mp3` to `~/M
 
 A local PLS file works the same way: cliamp resolves relative `File1=` entries from the PLS file directory.
 
+Local imports keep SSH and plugin URIs. A negative PLS length marks a live stream. Only entries with matching numbered mirror titles share one station.
+
 ### Edge Cases Handled
 
 - UTF-8 BOM (common in Windows-created files)
@@ -390,7 +392,9 @@ cliamp playlist delete "Name"
 
 Use `track`, `title`, `artist`, `album`, `artist+album`, or `path` as sort keys.
 
-`playlist doctor --fix` prunes only playlist files. It reports a missing favorite and keeps it. To remove a favorite, run `cliamp playlist favorite Favorites --index N`.
+The CLI saves absolute paths for local files and relative directory arguments. A directory reference such as `~/Music` can still follow your home directory.
+
+`cliamp playlist doctor` reports unavailable directories and unresolved relative paths. `cliamp playlist doctor --fix` removes only missing files with absolute paths from saved playlists. It keeps favorites and directory sources. To remove a favorite, run `cliamp playlist favorite Favorites --index N`.
 
 New playlist names reject path separators and non-portable file name characters.
 cliamp can still read and write existing playlist files with older Unix-only

@@ -127,12 +127,13 @@ func m3uEntryToTrackWithOptions(e m3uEntry, allowLocalFS bool) playlist.Track {
 	}
 	duration := max(e.Duration, 0)
 	realtime := isURL && e.Duration <= 0
+	stream := isURL || playlist.IsPluginURI(e.Path)
 
 	if e.Title != "" {
 		return playlist.Track{
 			Path:         e.Path,
 			Title:        e.Title,
-			Stream:       isURL,
+			Stream:       stream,
 			Realtime:     realtime,
 			DurationSecs: duration,
 		}
@@ -196,6 +197,9 @@ func resolveM3UPath(baseDir, entry string) string {
 	}
 	if path, ok := fileURIPath(entry); ok {
 		return path
+	}
+	if URIScheme(entry) != "" && strings.Contains(entry, "://") {
+		return entry
 	}
 	if isWindowsAbsolutePath(entry) {
 		return filepath.Clean(entry)

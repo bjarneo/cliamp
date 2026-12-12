@@ -371,7 +371,8 @@ func expandedDirSuppliesFile(root string, recursive bool, file string) bool {
 	if err != nil {
 		return false
 	}
-	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	// The directory walk skips hidden files and hidden subdirectories.
+	if strings.HasPrefix(rel, ".") || strings.Contains(rel, string(filepath.Separator)+".") {
 		return false
 	}
 	if !recursive && strings.ContainsRune(rel, filepath.Separator) {

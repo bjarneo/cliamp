@@ -858,6 +858,8 @@ func TestDirSuppliesFile(t *testing.T) {
 		want bool
 	}{
 		{name: "audio under recursive dir", src: rec, file: filepath.Join(dir, "song.mp3"), want: true},
+		{name: "hidden file", src: rec, file: filepath.Join(dir, ".song.mp3"), want: false},
+		{name: "hidden folder", src: rec, file: filepath.Join(dir, "a", ".b", "song.mp3"), want: false},
 		{name: "audio at non-recursive top level", src: nonRec, file: filepath.Join(dir, "song.mp3"), want: true},
 		{name: "non-audio under recursive dir", src: rec, file: filepath.Join(dir, "cover.jpg"), want: false},
 		{name: "non-audio uppercase extension", src: rec, file: filepath.Join(dir, "cover.JPG"), want: false},

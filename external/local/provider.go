@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -79,6 +80,20 @@ func (p *Provider) safePath(name string) (string, error) {
 	resolved := filepath.Join(p.dir, name+".toml")
 	if !strings.HasPrefix(resolved, filepath.Clean(p.dir)+string(filepath.Separator)) {
 		return "", fmt.Errorf("playlist path escapes base directory")
+	}
+	// Playlists accepts mixed-case extensions. Keep the original file name
+	// on file systems where Mix.TOML and Mix.toml are different files.
+	if _, err := os.Lstat(resolved); errors.Is(err, fs.ErrNotExist) {
+		entries, err := os.ReadDir(p.dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		for _, entry := range entries {
+			ext, ok := strings.CutPrefix(entry.Name(), name)
+			if ok && !entry.IsDir() && strings.EqualFold(ext, ".toml") {
+				return filepath.Join(p.dir, entry.Name()), nil
+			}
+		}
 	}
 	return resolved, nil
 }
@@ -898,7 +913,8 @@ func (p *Provider) UpdatePlaylist(name string, fn func([]playlist.Track) ([]play
 	if err != nil {
 		return err
 	}
-	tracks, err := fn(doc.tracks)
+	// The callback may delete in place. Keep the original paths for rebuildDoc.
+	tracks, err := fn(slices.Clone(doc.tracks))
 	if errors.Is(err, playlist.ErrPlaylistUnchanged) {
 		return nil
 	}

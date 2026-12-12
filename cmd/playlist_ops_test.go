@@ -474,6 +474,95 @@ func TestPlaylistImportExportM3U(t *testing.T) {
 	}
 }
 
+func TestPlaylistPathsSurviveDirectoryChange(t *testing.T) {
+	home := setupTestEnv(t)
+	t.Chdir(home)
+	a := filepath.Join(home, "music", "a.mp3")
+	writeAudioFile(t, a)
+	if err := PlaylistCreate("files", []string{"music/a.mp3"}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := PlaylistAdd("files", []string{a}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := PlaylistCreate("dirs", nil, "", []string{"music"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("mix.m3u", []byte("music/a.mp3\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := PlaylistImport("mix.m3u", "import"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	if err := PlaylistDoctor("", true); err != nil {
+		t.Fatal(err)
+	}
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"files", "dirs", "import"} {
+		tracks, err := p.Tracks(name)
+		if err != nil || len(tracks) != 1 || tracks[0].Path != a {
+			t.Errorf("%s: %v, %v", name, tracks, err)
+		}
+	}
+}
+
+func TestPlaylistDoctorKeepsUnresolvedSources(t *testing.T) {
+	home := setupTestEnv(t)
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RestorePlaylistDocument("old", []byte("[[dir]]\npath = \"~/absent\"\n[[track]]\npath = \"song.mp3\"\n")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(home)
+	out, err := captureStdout(t, func() error { return PlaylistDoctor("old", true) })
+	if err != nil || !strings.Contains(out, "unavailable directory") || !strings.Contains(out, "kept unresolved") {
+		t.Fatalf("doctor: %s, %v", out, err)
+	}
+	if tracks, err := p.Tracks("old"); err != nil || len(tracks) != 1 {
+		t.Fatalf("tracks: %v, %v", tracks, err)
+	}
+}
+
+func TestPlaylistExchangePreservesStreams(t *testing.T) {
+	home := setupTestEnv(t)
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"m3u", "pls"} {
+		for name, tracks := range map[string][]playlist.Track{
+			"stations": {{Path: "https://one.example/live", Title: "First", Stream: true}, {Path: "https://two.example/live", Title: "Second", Stream: true}},
+			"remote":   {{Path: "ssh://nas/music/a.flac", Title: "A"}, {Path: "plugin://music/42", Title: "B", Stream: true}},
+		} {
+			if err := p.SavePlaylist(name, tracks); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(home, name+"."+format)
+			if err := PlaylistExport(name, format, path); err != nil {
+				t.Fatal(err)
+			}
+			if err := PlaylistImport(path, name+format); err != nil {
+				t.Fatal(err)
+			}
+			got, err := p.Tracks(name + format)
+			if err != nil || len(got) != len(tracks) {
+				t.Fatalf("%s: %v, %v", name+format, got, err)
+			}
+			for i, want := range tracks {
+				if got[i].Path != want.Path || got[i].Stream != want.Stream {
+					t.Errorf("%s: got %+v, want %+v", name+format, got[i], want)
+				}
+			}
+		}
+	}
+}
+
 func TestPlaylistExportInvalidFormatDoesNotTruncateOutput(t *testing.T) {
 	home := setupTestEnv(t)
 	p, err := newProvider()
