@@ -56,7 +56,7 @@ buildGoModule {
       src = lib.cleanSource ../.;
       filter = path: _type: !(builtins.elem path excluded);
     };
-  vendorHash = "sha256-vnQjmmYHTmEf2mEOS6918lBQvvQPxnRMAXZtwwE84/E=";
+  vendorHash = "sha256-yrndQ+vt1XiWXQYWFa2bc4EWBofTpjEV5KBEBWldELw=";
 
   nativeBuildInputs = [
     makeWrapper
