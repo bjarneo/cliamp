@@ -1536,16 +1536,53 @@ func TestClientReportsPlexTVAnswer(t *testing.T) {
 	}
 }
 
-// A server that needs longer than the header deadline is slow, not dead:
-// the first attempt gives up and looks the address up again, and the retry
-// waits for the answer.
+// A server that needs longer than the header deadline is slow, not dead,
+// when its address still answers the check. The request waits for the
+// answer: there is no second attempt and no lookup at plex.tv.
+func TestSlowServerKeepsItsRequest(t *testing.T) {
+	// The check starts at half of the deadline and has the other half to
+	// answer.
+	shortHeaderDeadline(t, 200*time.Millisecond)
+	var requests atomic.Int32
+	api, discoveries := useFakeNet(t, fakeNet{
+		"alive.test": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/identity" {
+				requests.Add(1)
+				time.Sleep(400 * time.Millisecond)
+			}
+			aliveServer(w, r)
+		},
+		"plex.tv.test": plexTVLists(aliveURL),
+	})
+	c := connectedClient(api, aliveURL)
+	sections, err := c.MusicSections()
+	if err != nil || len(sections) != 1 {
+		t.Fatalf("MusicSections = %v, %v; want one library", sections, err)
+	}
+	if requests.Load() != 1 || discoveries.Load() != 0 {
+		t.Fatalf("%d requests and %d discoveries, want 1 and 0", requests.Load(), discoveries.Load())
+	}
+}
+
+// When the address also gives no answer to the check, the first attempt
+// gives up and looks the address up again. The retry waits for the answer of
+// a slow server.
 func TestSlowServerAnswersOnRetry(t *testing.T) {
 	shortHeaderDeadline(t, 50*time.Millisecond)
+	var checks atomic.Int32
 	api, discoveries := useFakeNet(t, fakeNet{
-		"alive.test": failingServer(2, func(w http.ResponseWriter, r *http.Request) {
-			time.Sleep(250 * time.Millisecond)
+		"alive.test": func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path != "/identity":
+				time.Sleep(250 * time.Millisecond)
+			case checks.Add(1) == 2:
+				// Check 1 comes before the request. Check 2 comes during the
+				// wait for its headers.
+				hang(w, r)
+				return
+			}
 			aliveServer(w, r)
-		}),
+		},
 		"plex.tv.test": plexTVLists(aliveURL),
 	})
 	c := connectedClient(api, aliveURL)
@@ -1556,6 +1593,28 @@ func TestSlowServerAnswersOnRetry(t *testing.T) {
 	// One discovery proves the header deadline cut the first attempt.
 	if discoveries.Load() != 1 {
 		t.Fatalf("discoveries = %d, want 1", discoveries.Load())
+	}
+}
+
+// A 408 or 429 answer asks the client to try again later. It says nothing
+// about the account or the server, so the last address that answers stays,
+// and a sign-in keeps its poll.
+func TestTransient(t *testing.T) {
+	for _, tt := range []struct {
+		err  error
+		want bool
+	}{
+		{errors.New("connection refused"), true},
+		{&statusError{code: http.StatusRequestTimeout}, true},
+		{&statusError{code: http.StatusTooManyRequests}, true},
+		{&statusError{code: http.StatusInternalServerError}, true},
+		{&statusError{code: http.StatusServiceUnavailable}, true},
+		{&statusError{code: http.StatusUnauthorized}, false},
+		{&statusError{code: http.StatusNotFound}, false},
+	} {
+		if got := transient(tt.err); got != tt.want {
+			t.Errorf("transient(%v) = %v, want %v", tt.err, got, tt.want)
+		}
 	}
 }
 
@@ -1596,18 +1655,21 @@ func (lt lateTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}")), Request: req}, nil
 }
 
+// deadAddress is the check of an address that does not answer.
+func deadAddress(context.Context) error { return errors.New("no answer") }
+
 // A response that arrives after the deadline fired is not returned: its
 // body could already be cancelled.
 func TestHeaderDeadlineWinsOverLateResponse(t *testing.T) {
 	shortHeaderDeadline(t, 10*time.Millisecond)
 	client := &http.Client{Transport: lateTransport{delay: 50 * time.Millisecond}}
-	resp, err := doWithHeaderDeadline(client, mustRequest(t, "http://plex.invalid/"))
+	resp, err := doWithHeaderDeadline(client, mustRequest(t, "http://plex.invalid/"), deadAddress)
 	if err == nil {
 		resp.Body.Close()
 		t.Fatal("a response after the deadline was returned")
 	}
-	if err.Error() != "no response in 10ms" {
-		t.Fatalf("error = %v, want no response in 10ms", err)
+	if !strings.HasPrefix(err.Error(), "no response in 5ms") {
+		t.Fatalf("error = %v, want no response in 5ms", err)
 	}
 }
 
@@ -1644,7 +1706,7 @@ func (st slowBodyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 func TestHeaderDeadlineLeavesBodyAlone(t *testing.T) {
 	shortHeaderDeadline(t, 20*time.Millisecond)
 	client := &http.Client{Transport: slowBodyTransport{delay: 100 * time.Millisecond}}
-	resp, err := doWithHeaderDeadline(client, mustRequest(t, "http://plex.invalid/"))
+	resp, err := doWithHeaderDeadline(client, mustRequest(t, "http://plex.invalid/"), deadAddress)
 	if err != nil {
 		t.Fatalf("doWithHeaderDeadline: %v", err)
 	}

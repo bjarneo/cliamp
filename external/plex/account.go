@@ -93,8 +93,8 @@ func (s *SignInSession) URL() string {
 }
 
 // Wait polls Plex until the browser sign-in is approved or ctx ends. A
-// network failure or a server error from plex.tv is retried on the next
-// poll; any other HTTP error ends the sign-in.
+// network failure, a server error, or a 408 or 429 answer from plex.tv is
+// retried on the next poll. Any other HTTP error ends the sign-in.
 func (s *SignInSession) Wait(ctx context.Context) (string, error) {
 	path := fmt.Sprintf("/api/v2/pins/%d?code=%s", s.id, url.QueryEscape(s.code))
 	for {
@@ -259,8 +259,9 @@ func (a *AccountAPI) ConnectServer(ctx context.Context, accountToken, clientID, 
 }
 
 // lookupError marks a server lookup that did not get an answer from plex.tv:
-// a network failure or a server error. It says nothing about the account or
-// the server, unlike a rejected token or a server missing from the list.
+// a network failure, a server error, or a request to try again later. It
+// says nothing about the account or the server, unlike a rejected token or a
+// server missing from the list.
 type lookupError struct{ error }
 
 func (e lookupError) Unwrap() error { return e.error }
@@ -534,10 +535,11 @@ type statusError struct {
 func (e *statusError) Error() string { return "HTTP " + e.status }
 
 // transient reports whether a plex.tv request may succeed when sent again:
-// a network failure or a server error.
+// a network failure, a server error, or a 408 or 429 answer, which asks the
+// client to try again later.
 func transient(err error) bool {
 	if se, ok := errors.AsType[*statusError](err); ok {
-		return se.code >= 500
+		return se.code >= 500 || se.code == http.StatusRequestTimeout || se.code == http.StatusTooManyRequests
 	}
 	return true
 }

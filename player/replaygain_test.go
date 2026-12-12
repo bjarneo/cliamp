@@ -75,6 +75,20 @@ func TestApplyReplayGain(t *testing.T) {
 	}
 }
 
+// An MP4 file with its audio first plays from the complete download. Its
+// tags follow the audio, and the gain comes from that file.
+func TestApplyReplayGainReadsCompleteDownload(t *testing.T) {
+	nb := newCompletedTestNavBuffer(t, mp4File(true, mp4Freeform("replaygain_track_gain", "-6 dB")))
+	t.Cleanup(func() { _ = nb.Close() })
+	p := &Player{}
+	p.SetReplayGain(replaygain.ModeTrack, 0)
+	tp := &trackPipeline{stream: constStreamer(1), download: nb, decoder: &localFFmpegStreamer{path: nb.path}}
+	p.applyReplayGain(tp, nil)
+	if got, want := firstSample(tp.stream), math.Pow(10, -6.0/20); math.Abs(got-want) > 1e-9 {
+		t.Errorf("sample = %v, want %v", got, want)
+	}
+}
+
 // resetStreamer counts its resets, as the resampler behind a gain would get them.
 type resetStreamer struct {
 	constStreamer

@@ -117,6 +117,46 @@ func flacFile(padding int, comments ...string) []byte {
 	return append(out, bytes.Repeat([]byte{0xff, 0xf8}, 4096)...)
 }
 
+// mp4BoxOf builds an MP4 box of type typ around the parts of its body.
+func mp4BoxOf(typ string, body ...[]byte) []byte {
+	payload := joinBytes(body...)
+	return append(mp4Header(typ, uint32(8+len(payload))), payload...)
+}
+
+// mp4Freeform builds an iTunes freeform tag, the form that taggers use for
+// ReplayGain in MP4.
+func mp4Freeform(name, value string) []byte {
+	zero := make([]byte, 4) // version and flags, or the locale
+	return mp4BoxOf("----",
+		mp4BoxOf("mean", zero, []byte("com.apple.iTunes")),
+		mp4BoxOf("name", zero, []byte(name)),
+		mp4BoxOf("data", []byte{0, 0, 0, 1}, zero, []byte(value)),
+	)
+}
+
+// mp4File builds an MP4 stream whose moov box holds a 100 KiB track box
+// before the tags. With audioFirst the mdat box comes before the moov box.
+func mp4File(audioFirst bool, tags ...[]byte) []byte {
+	ftyp := mp4Box("ftyp", 20)
+	meta := mp4BoxOf("meta", make([]byte, 4), mp4Box("hdlr", 25), mp4BoxOf("ilst", tags...))
+	moov := mp4BoxOf("moov", mp4Box("mvhd", 100), mp4Box("trak", 100<<10), mp4BoxOf("udta", meta))
+	mdat := mp4Box("mdat", 100<<10)
+	if audioFirst {
+		return joinBytes(ftyp, mdat, moov)
+	}
+	return joinBytes(ftyp, moov, mdat)
+}
+
+// mp4MoovWithEarlyTags builds the head of an MP4 stream whose moov box has
+// the size moovSize and holds its tags before a large track box. The stream
+// ends before the track box does.
+func mp4MoovWithEarlyTags(moovSize uint32) []byte {
+	udta := mp4BoxOf("udta", mp4BoxOf("meta", make([]byte, 4), mp4Box("hdlr", 25), mp4BoxOf("ilst", mp4Freeform("replaygain_track_gain", "-3.00 dB"))))
+	mvhd := mp4Box("mvhd", 100)
+	trak := mp4Header("trak", moovSize-uint32(8+len(mvhd)+len(udta)))
+	return joinBytes(mp4Box("ftyp", 20), mp4Header("moov", moovSize), mvhd, udta, trak, make([]byte, 4096))
+}
+
 // The tags at the head of a downloading stream give its ReplayGain, even when
 // they end beyond the fixed head size.
 func TestStreamReplayGain(t *testing.T) {
@@ -153,6 +193,34 @@ func TestStreamReplayGain(t *testing.T) {
 			name: "Ogg comments in a stream shorter than the fixed head",
 			body: oggFile([]byte("OpusHead"), append([]byte("OpusTags"), vorbisComments(gain)...)),
 			want: replaygain.Values{TrackGain: -6, HasTrack: true},
+		},
+		{
+			// The sample tables of a track of some minutes pass the fixed head.
+			name: "MP4 freeform tags after a large track box",
+			body: mp4File(false, mp4Freeform("replaygain_track_gain", "-7.50 dB"), mp4Freeform("replaygain_track_peak", "0.9")),
+			want: replaygain.Values{TrackGain: -7.5, TrackPeak: 0.9, HasTrack: true},
+		},
+		{
+			name: "MP4 without ReplayGain",
+			body: mp4File(false, mp4Freeform("MusicBrainz Album Id", "x")),
+		},
+		{
+			// The moov box of a very long track passes the limit. Its tags
+			// before the track box are still read from the head.
+			name: "MP4 tags before the track box of a moov box above the limit",
+			body: mp4MoovWithEarlyTags(streamTagLimit + 1),
+			want: replaygain.Values{TrackGain: -3, HasTrack: true},
+		},
+		{
+			// The moov box itself fits the limit, but it ends after it.
+			name: "MP4 tags before the track box of a moov box that ends after the limit",
+			body: mp4MoovWithEarlyTags(streamTagLimit),
+			want: replaygain.Values{TrackGain: -3, HasTrack: true},
+		},
+		{
+			// applyReplayGain reads these tags from the complete download.
+			name: "MP4 with its audio first",
+			body: mp4File(true, mp4Freeform("replaygain_track_gain", "-7.50 dB")),
 		},
 		{
 			name: "ID3v2 without ReplayGain",

@@ -34,12 +34,9 @@ func mp4MdatFirst(head []byte) (mdatFirst, ok bool) {
 		case "moov":
 			return false, true
 		}
-		size, headerLen := uint64(binary.BigEndian.Uint32(box)), uint64(8)
-		if size == 1 {
-			if len(box) < 16 {
-				return false, false
-			}
-			size, headerLen = binary.BigEndian.Uint64(box[8:]), 16
+		size, headerLen, known := mp4BoxSize(box)
+		if !known {
+			return false, false
 		}
 		// A size of 0 means that the box runs to the end of the file, so no
 		// box follows it.
@@ -51,6 +48,22 @@ func mp4MdatFirst(head []byte) (mdatFirst, ok bool) {
 		}
 		off += int(size)
 	}
+}
+
+// mp4BoxSize returns the size of the MP4 box that starts box, and the length
+// of its header. A size of 1 means a 64-bit size follows the type. ok is
+// false when box ends before the size is known.
+func mp4BoxSize(box []byte) (size, headerLen uint64, ok bool) {
+	if len(box) < 8 {
+		return 0, 0, false
+	}
+	if size = uint64(binary.BigEndian.Uint32(box)); size != 1 {
+		return size, 8, true
+	}
+	if len(box) < 16 {
+		return 0, 0, false
+	}
+	return binary.BigEndian.Uint64(box[8:]), 16, true
 }
 
 // readMdatFirst reads r until mp4MdatFirst knows the answer, or until it has

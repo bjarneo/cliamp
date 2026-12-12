@@ -122,18 +122,20 @@ func noAnswer(err error) bool {
 }
 
 // responseHeaderTimeout bounds the wait for a server's response headers on
-// one attempt of an account-backed client. A dead address then fails in
-// seconds, not after the full request timeout, and send can move to another
-// address. Tests shorten it.
+// one attempt of an account-backed client, when the address also fails a
+// check. A dead address then fails in seconds, not after the full request
+// timeout, and send can move to another address. Tests shorten it.
 var responseHeaderTimeout = 10 * time.Second
 
 // send runs one request against the current server address; build makes it
 // for a base URL and token. When an account-backed client cannot reach the
 // address, send drops it, finds one through plex.tv and retries once, so a
-// dead local, remote or relay address does not end the session. The retry
-// waits the full request timeout: its address has just answered the lookup,
-// so a late answer there is a slow server, not a dead address. An HTTP error
-// response is returned as it is. label names the call in errors.
+// dead local, remote or relay address does not end the session. The first
+// attempt gives up on an address that sends no headers and fails a check, as
+// doWithHeaderDeadline describes. The retry waits the full request timeout:
+// its address has just answered the lookup, so a late answer there is a slow
+// server, not a dead address. An HTTP error response is returned as it is.
+// label names the call in errors.
 //
 // On a plain-HTTP address of an account-backed client, send first checks
 // without the token that the address still answers as the server: after a
@@ -153,7 +155,7 @@ func (c *Client) send(ctx context.Context, label string, build func(baseURL, tok
 		err = c.verifyPlainRoute(ctx, baseURL)
 		if err == nil {
 			var resp *http.Response
-			if resp, err = c.do(req, !retried); err == nil {
+			if resp, err = c.do(req, baseURL, !retried); err == nil {
 				return resp, nil
 			}
 		}
@@ -182,41 +184,58 @@ func (c *Client) dropRoute(baseURL string) bool {
 	return true
 }
 
-// do sends one request. With failFast an account-backed client bounds the
-// wait for headers, so it can move to another address; a manual client has
-// no other address and keeps the client's own timeout.
-func (c *Client) do(req *http.Request, failFast bool) (*http.Response, error) {
+// do sends one request to baseURL. With failFast an account-backed client
+// gives up on a request with no headers when the address also fails a
+// check, so it can move to another address. A manual client has no other
+// address and keeps the client's own timeout.
+func (c *Client) do(req *http.Request, baseURL string, failFast bool) (*http.Response, error) {
 	if c.account == nil || !failFast {
 		return apiClient.Do(req)
 	}
-	return doWithHeaderDeadline(apiClient, req)
+	return doWithHeaderDeadline(apiClient, req, func(ctx context.Context) error {
+		return c.account.verify(ctx, baseURL)
+	})
 }
 
-// doWithHeaderDeadline sends req and cancels it when no response headers
-// arrive within responseHeaderTimeout. The body read is not limited by it.
-// When the deadline fires, the request fails even if headers arrived at the
-// same moment: the cancel may already be on its way to the body.
-func doWithHeaderDeadline(client *http.Client, req *http.Request) (*http.Response, error) {
+// doWithHeaderDeadline sends req. When no response headers arrive within
+// half of responseHeaderTimeout, it calls check, which reports whether the
+// address of req still answers. The request is cancelled when the check
+// fails or gives no answer by responseHeaderTimeout. When the check passes,
+// the request keeps the timeout of client. A check that passes proves the
+// address only: the server is slow, or the connection of req broke while the
+// address still answers. The deadline does not limit the body read. A
+// cancelled request fails even if headers arrived at the same moment: the
+// cancel may already be on its way to the body.
+func doWithHeaderDeadline(client *http.Client, req *http.Request, check func(context.Context) error) (*http.Response, error) {
 	ctx, cancel := context.WithCancel(req.Context())
 	timeout := responseHeaderTimeout
-	timer := time.AfterFunc(timeout, cancel)
+	checkCtx, stopCheck := context.WithTimeout(req.Context(), timeout)
+	defer stopCheck()
+	// The response and a failed check race. The first to set decided wins.
+	var decided atomic.Bool
+	var checkErr error
+	timer := time.AfterFunc(timeout/2, func() {
+		if checkErr = check(checkCtx); checkErr != nil && decided.CompareAndSwap(false, true) {
+			cancel()
+		}
+	})
 	resp, err := client.Do(req.WithContext(ctx))
-	fired := !timer.Stop()
-	if err == nil && fired {
+	timer.Stop()
+	if decided.CompareAndSwap(false, true) {
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+		return resp, nil
+	}
+	if err == nil {
 		resp.Body.Close()
 	}
-	if err != nil || fired {
-		cancel()
-		if fired && req.Context().Err() == nil {
-			return nil, fmt.Errorf("no response in %s", timeout)
-		}
-		if err == nil {
-			err = req.Context().Err()
-		}
-		return nil, err
+	if err = req.Context().Err(); err == nil {
+		err = fmt.Errorf("no response in %s, and the address check failed: %w", timeout/2, checkErr)
 	}
-	resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
-	return resp, nil
+	return nil, err
 }
 
 // cancelOnClose releases a request context when its response body closes.
