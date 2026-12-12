@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,45 @@ import (
 // through playlistUpdater. A changed method set would make them skip the save.
 var _ playlistUpdater = (*local.Provider)(nil)
 var _ playlistRowEditor = (*local.Provider)(nil)
+
+func TestPlaylistPickerFilterTargetsVisibleRow(t *testing.T) {
+	for _, key := range []string{"enter", "p"} {
+		t.Run(key, func(t *testing.T) {
+			m, lp, _ := queueOpModel(t, false, "Mix", 0)
+			if err := lp.AddTrack("Rock", playlist.Track{Path: "/old.mp3", Title: "Old"}); err != nil {
+				t.Fatal(err)
+			}
+			m.openPlaylistPicker([]playlist.Track{{Path: "/new.mp3", Title: "New"}}, "")
+			m.handlePlaylistPickerKey(tea.KeyPressMsg{Text: "/"})
+			m.handlePaste("roc")
+			m.handlePlaylistPickerKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+			if m.plPickerCount() != 2 || !m.plPicker.visible {
+				t.Fatal("filter did not keep Rock and New playlist")
+			}
+			m.handlePlaylistPickerKey(tea.KeyPressMsg{Text: key})
+			got, err := lp.Tracks("Rock")
+			want := []string{"Old", "New"}
+			if key == "p" {
+				slices.Reverse(want)
+			}
+			if err != nil || !slices.Equal(trackTitles(got), want) || m.loadedPlaylist != "Mix" {
+				t.Fatalf("saved %v, loaded %s, err %v", trackTitles(got), m.loadedPlaylist, err)
+			}
+		})
+	}
+}
+
+func TestPlaybackHeaderShowsWriteTarget(t *testing.T) {
+	m, _, _ := queueOpModel(t, false, "Mix", 0)
+	m.layout.panelWidth = 72
+	if header := stripAnsi(m.renderPlaybackHeader()); !strings.Contains(header, "[Auto-save: Mix]") {
+		t.Fatal(header)
+	}
+	m.appendTracks(playlist.Track{Path: "/new.mp3"})
+	if header := stripAnsi(m.renderPlaybackHeader()); !strings.Contains(header, "[Temporary]") || strings.Contains(header, "Auto-save") {
+		t.Fatal(header)
+	}
+}
 
 func TestManagerUndoProtectsLaterWrites(t *testing.T) {
 	for _, tc := range []struct {

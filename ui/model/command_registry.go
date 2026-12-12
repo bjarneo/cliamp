@@ -415,7 +415,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeLyrics, Keys: []string{"r"}, KeyLabel: "r", Label: "Retry", ContextHelp: true, Primary: true, Enabled: func(m *Model) bool { return !m.lyrics.loading && (m.lyrics.err != nil || len(m.lyrics.lines) == 0) }},
 	{Mode: commandModeLyrics, Keys: []string{"[", "]"}, KeyLabel: "[ ]", Label: "Sync offset (−/+250 ms)", ContextHelp: true, Keymap: true, Enabled: func(m *Model) bool { return m.lyricsSyncable() && m.lyricsHaveTimestamps() }},
 	{Mode: commandModeLyrics | commandModeInfo, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Close", ContextHelp: true, Cancel: true},
-	{Mode: commandModePlaylistManager, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Prominent: true},
+	{Mode: commandModePlaylistManager | commandModePlaylistPicker, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Prominent: true},
 	{Mode: commandModePlaylistManager, Keys: []string{"a"}, KeyLabel: "a", Label: "New playlist", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && m.plManager.screen == plMgrScreenList
 	}},
@@ -437,7 +437,7 @@ var commandRegistry = []commandSpec{
 		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks && m.favStore != nil
 	}},
 	{Mode: commandModePlaylistManager, Keys: []string{"shift+up", "shift+down", "[", "]"}, KeyLabel: "Shift+Up Down", Label: "Reorder", ContextHelp: true, Enabled: func(m *Model) bool {
-		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
+		return m.plMgrEditableTracks() && m.plManager.filter == ""
 	}},
 	{Mode: commandModePlaylistManagerDirs, Keys: []string{"esc", "backspace", "h", "left", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back to tracks", ContextHelp: true, Cancel: true},
 	{Mode: commandModePlaylistManagerDirs, Keys: []string{"a"}, KeyLabel: "a", Label: "Add dir", ContextHelp: true, Primary: true},
@@ -461,17 +461,11 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModePlaylistManager, Keys: []string{"a"}, KeyLabel: "a", Label: "Mark/unmark all", Keymap: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
 	}},
-	{Mode: commandModePlaylistManager, Keys: []string{"s"}, KeyLabel: "s", Label: "Sort", Keymap: true, Enabled: func(m *Model) bool {
-		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
-	}},
+	{Mode: commandModePlaylistManager, Keys: []string{"s"}, KeyLabel: "s", Label: "Sort", Keymap: true, Enabled: (*Model).plMgrEditableTracks},
 	{Mode: commandModePlaylistManager, Keys: []string{"w"}, KeyLabel: "w", Label: "Save to playlist", Keymap: true},
-	{Mode: commandModePlaylistManager, Keys: []string{"o"}, KeyLabel: "o", Label: "Add files", Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
-		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
-	}},
+	{Mode: commandModePlaylistManager, Keys: []string{"o"}, KeyLabel: "o", Label: "Add files", Keymap: true, ContextHelp: true, Enabled: (*Model).plMgrEditableTracks},
 	{Mode: commandModePlaylistManager, Keys: []string{"d"}, KeyLabel: "d", Label: "Audio device picker", Keymap: true, ContextHelp: true},
-	{Mode: commandModePlaylistManager, Keys: []string{"x"}, KeyLabel: "x", Label: "Remove", Destructive: true, Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
-		return m.plManager.visible && m.plManager.screen == plMgrScreenTracks
-	}},
+	{Mode: commandModePlaylistManager, Keys: []string{"x"}, KeyLabel: "x", Label: "Remove", Destructive: true, Keymap: true, ContextHelp: true, Enabled: (*Model).plMgrEditableTracks},
 	{Mode: commandModePlaylistManager, Keys: []string{"u"}, KeyLabel: "u", Label: "Undo", Keymap: true, Enabled: func(m *Model) bool {
 		return m.plManager.visible && (m.plManager.screen == plMgrScreenTracks || m.plManager.screen == plMgrScreenList)
 	}},

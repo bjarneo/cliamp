@@ -321,10 +321,9 @@ const (
 
 // playlistPickerState holds the reusable local "write to playlist" picker.
 type playlistPickerState struct {
+	filterList
 	visible   bool
 	screen    playlistPickerScreen
-	cursor    int
-	scroll    int
 	playlists []playlist.PlaylistInfo
 	tracks    []playlist.Track
 	title     string

@@ -20,7 +20,7 @@ In the playlist (`p`):
 
 `A` starts playback only when the playlist was empty to begin with.
 
-When playback mirrors a saved local playlist, a move or removal in playback also changes the file. An append makes the playback list temporary. If you edit the same file in the manager or through a saved playlist IPC operation, playback continues on a temporary copy. Open the saved playlist again to use its new order.
+`[Auto-save: Mix]` means a move or removal in playback also changes the saved playlist `Mix`. An append makes the playback list temporary. If you edit the same file in the manager or through a saved playlist IPC operation, playback continues on a temporary copy. Open the saved playlist again to use its new order.
 
 ## Saving the Current List
 
@@ -32,6 +32,7 @@ everything currently loaded. The picker offers your saved playlists plus a
   already holds.
 - `p` adds them to the start instead. A track already in the playlist moves to
   the front rather than being skipped.
+- `/` filters the destinations by name. Press `Enter` to apply the filter. Press `Esc` to clear it. The new playlist row uses the filter text as its initial name.
 
 From the main view, `w` writes only the highlighted track. In the playlist's
 track screen, `Space` marks tracks and `w` copies the marked ones.
@@ -353,6 +354,8 @@ other view to open it as an overlay:
 Tracks with an `album` field are grouped by album with separator headers in the
 playlist and the main player view. Album grouping is hidden while a
 filter is active.
+
+The playlist list marks the loaded playlist with `●`. The track list marks directory tracks with `D` and missing files with `!`. The header shows the number of marked tracks and the last sort key.
 
 cliamp creates `~/.config/cliamp/playlists/` on first use. Removing the last
 track leaves an empty playlist file. Use `x` in the playlist list or `cliamp

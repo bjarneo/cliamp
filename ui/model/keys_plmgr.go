@@ -56,6 +56,10 @@ func plMgrVirtualPlaylistName(name string) string {
 	return ""
 }
 
+func (m *Model) plMgrEditableTracks() bool {
+	return m.plManager.visible && m.plManager.screen == plMgrScreenTracks && plMgrVirtualPlaylistName(m.plManager.selPlaylist) == ""
+}
+
 // handlePlMgrListKey handles keys on screen 0 (playlist list).
 func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 	// Filter input mode swallows most keys.

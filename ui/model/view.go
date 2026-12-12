@@ -1095,6 +1095,8 @@ func (m Model) appliedFilter() string {
 		if !m.plManager.confirmDel {
 			return m.plManager.filter
 		}
+	case commandModePlaylistPicker:
+		return m.plPicker.filter
 	case commandModeSubs:
 		return m.subs.filter
 	}
@@ -1135,6 +1137,21 @@ func (m Model) renderPlaybackHeader() string {
 	// Badges in display order. A narrow pane drops whole badges off the tail
 	// rather than letting the separator slice one mid-token.
 	badges := make([]string, 0, 6)
+	if m.focus != focusShuffle && m.focus != focusRepeat || m.layout.twoColumn {
+		if name := m.writableLoadedPlaylist(); name != "" {
+			room := m.layout.panelWidth - playbackHeaderBaseWidth - len("[Auto-save: ]") - 1
+			if m.layout.twoColumn {
+				room -= len(fmt.Sprintf(" %d/%d", m.playlist.Index()+1, m.playlist.Len()))
+			}
+			if room > 0 {
+				badges = append(badges, activeToggle.Render("[Auto-save: "+truncate(terminalText(name), room)+"]"))
+			} else {
+				badges = append(badges, activeToggle.Render("[Auto-save]"))
+			}
+		} else if m.playlist.Len() > 0 && m.loadedPlaylist == "" && m.playlistSource == "" && m.activeProviderPlaylistID == "" {
+			badges = append(badges, dimStyle.Render("[Temporary]"))
+		}
+	}
 
 	// The two-column body carries shuffle and repeat in its settings pane, so
 	// the header only shows them when there is no pane to hold them.

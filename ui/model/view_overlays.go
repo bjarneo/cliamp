@@ -46,7 +46,10 @@ func (m Model) plMgrHeaderLine() string {
 	}
 	switch m.plManager.screen {
 	case plMgrScreenTracks:
-		label := "Playlist: " + m.plManager.selPlaylist
+		label := "Playlist: " + terminalText(m.plManager.selPlaylist)
+		if n := len(m.plManager.marked); n > 0 {
+			label += fmt.Sprintf(" · %d marked", n)
+		}
 		if m.plManager.sortMode > 0 {
 			mode := plMgrSortModes[(m.plManager.sortMode-1)%len(plMgrSortModes)]
 			label += " · sort: " + mode
@@ -147,6 +150,9 @@ func (m Model) renderPlMgrListBody() string {
 			foundUser = true
 		}
 		label := playlistLabel("", p)
+		if p.Name == m.loadedPlaylist && m.loadedPlaylist != "" {
+			label = playlistActiveStyle.Render("● " + label)
+		}
 		if i == m.plManager.cursor && m.plManager.confirmDel {
 			label = "Delete \"" + terminalText(p.Name) + "\"? [y/n]"
 		}
@@ -255,6 +261,8 @@ func (m *Model) plMgrTrackLine(realIdx int, selected bool) string {
 	missing := " "
 	if realIdx < len(m.plManager.missingLocal) && m.plManager.missingLocal[realIdx] {
 		missing = errorStyle.Render("!")
+	} else if t.DirSourced {
+		missing = dimStyle.Render("D")
 	}
 	return m.trackLine(t, trackRow{
 		markers: mark + missing, number: realIdx + 1, digits: len(fmt.Sprint(len(m.plManager.tracks))),

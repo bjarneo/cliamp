@@ -75,11 +75,17 @@ func init() {
 				if m.plPicker.screen == plPickerNewName {
 					m.insertText("playlist-picker-name", &m.plPicker.newName, s)
 					m.plPicker.inputErr = ""
+				} else if m.plPicker.filtering {
+					m.insertText("playlist-picker-filter", &m.plPicker.filter, s)
+					m.plPickerRecomputeFilter()
 				}
 			},
 			context: func(m *Model) (commandMode, string) {
 				if m.plPicker.screen == plPickerNewName {
 					return commandModePlaylistPickerInput, "Playlist Name"
+				}
+				if m.plPicker.filtering {
+					return commandModePlaylistPickerInput, "Playlist Filter"
 				}
 				return commandModePlaylistPicker, "Save to Playlist"
 			},

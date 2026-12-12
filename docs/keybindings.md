@@ -249,6 +249,7 @@ row at the end.
 |---|---|
 | `Enter` | Add the tracks to the end of the selected playlist, or create a new one |
 | `p` | Add the tracks to the start of the selected playlist instead |
+| `/` | Filter destinations by name. Press `Enter` to apply the filter or `Esc` to clear it. |
 | `Esc` `q` | Cancel |
 
 `Enter` skips tracks the playlist already holds. `p` moves them to the front

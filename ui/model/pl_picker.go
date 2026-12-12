@@ -58,7 +58,15 @@ func (m *Model) closePlaylistPicker() {
 }
 
 func (m *Model) plPickerCount() int {
-	return len(m.plPicker.playlists) + 1
+	return m.plPicker.viewCount(len(m.plPicker.playlists)) + 1
+}
+
+func (m *Model) plPickerRecomputeFilter() {
+	p := &m.plPicker
+	query := strings.ToLower(p.filter)
+	p.recompute(len(p.playlists), func(i int) bool {
+		return strings.Contains(strings.ToLower(p.playlists[i].Name), query)
+	})
 }
 
 func (m *Model) plPickerVisible() int {
@@ -77,6 +85,9 @@ func (m *Model) plPickerMaybeAdjustScroll(visible int) {
 }
 
 func (m Model) plPickerHeaderLine() string {
+	if m.plPicker.filtering {
+		return m.filterHeader("Filter: Playlists", "playlist-picker-filter", m.plPicker.filter, "")
+	}
 	if m.plPicker.screen == plPickerNewName {
 		return m.promptHeader("playlist-picker-name", "New Playlist", m.plPicker.newName)
 	}
@@ -121,10 +132,13 @@ func (m Model) renderPlaylistPickerBody() string {
 			head = fmt.Sprintf("%d tracks selected", n)
 		}
 		head = playlistItemStyle.Render("  " + truncate(terminalText(head), max(1, m.layout.panelWidth-2)))
-		count := len(m.plPicker.playlists) + 1
+		count := m.plPickerCount()
 		list := m.windowListFunc(count, m.plPicker.cursor, m.plPicker.scroll, max(0, bodyBudget-1), func(i int) string {
-			if i < len(m.plPicker.playlists) {
-				return playlistLabel("", m.plPicker.playlists[i])
+			if idx, ok := m.plPicker.rawIndex(i, len(m.plPicker.playlists)); ok {
+				return playlistLabel("", m.plPicker.playlists[idx])
+			}
+			if m.plPicker.filter != "" {
+				return "+ New Playlist: " + terminalText(m.plPicker.filter)
 			}
 			return "+ New Playlist..."
 		})
@@ -148,6 +162,16 @@ func (m *Model) handlePlaylistPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.plPicker.screen == plPickerNewName {
 		return m.handlePlaylistPickerNewNameKey(msg)
 	}
+	if m.plPicker.filtering {
+		m.filterKey(&m.plPicker.filterList, "playlist-picker-filter", msg, len(m.plPicker.playlists), m.plPickerRecomputeFilter)
+		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
+		return nil
+	}
+	if msg.String() == "esc" && m.plPicker.filter != "" {
+		m.plPicker.cancelFilter()
+		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
+		return nil
+	}
 
 	count := m.plPickerCount()
 	if stepListCursor(msg.String(), &m.plPicker.cursor, count, m.plPickerVisible()) {
@@ -155,34 +179,27 @@ func (m *Model) handlePlaylistPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	switch msg.String() {
+	case "/":
+		m.plPicker.beginFilter()
+		m.plPickerRecomputeFilter()
 	case "esc", "backspace", "q":
 		m.closePlaylistPicker()
 	case "ctrl+x":
 		m.toggleExpandedView()
 		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
-	case "p":
-		if m.plPicker.cursor < len(m.plPicker.playlists) {
-			if m.prependPickerTracks(m.plPicker.playlists[m.plPicker.cursor].Name) {
-				m.closePlaylistPicker()
+	case "p", "enter":
+		if idx, ok := m.plPicker.rawIndex(m.plPicker.cursor, len(m.plPicker.playlists)); ok {
+			write := m.writePickerTracks
+			if msg.String() == "p" {
+				write = m.prependPickerTracks
 			}
-			return nil
-		}
-		// On the new-playlist row there is nothing to prepend to, so this is
-		// the same request as Enter.
-		m.plPicker.screen = plPickerNewName
-		m.plPicker.newName = ""
-		m.plPicker.inputErr = ""
-		m.plPicker.cursor = 0
-		m.plPicker.scroll = 0
-	case "enter":
-		if m.plPicker.cursor < len(m.plPicker.playlists) {
-			if m.writePickerTracks(m.plPicker.playlists[m.plPicker.cursor].Name) {
+			if write(m.plPicker.playlists[idx].Name) {
 				m.closePlaylistPicker()
 			}
 			return nil
 		}
 		m.plPicker.screen = plPickerNewName
-		m.plPicker.newName = ""
+		m.plPicker.newName = m.plPicker.filter
 		m.plPicker.inputErr = ""
 		m.plPicker.cursor = 0
 		m.plPicker.scroll = 0
@@ -194,7 +211,7 @@ func (m *Model) handlePlaylistPickerNewNameKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.Code {
 	case tea.KeyEscape:
 		m.plPicker.screen = plPickerChoose
-		m.plPicker.cursor = len(m.plPicker.playlists)
+		m.plPicker.cursor = m.plPickerCount() - 1
 		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
 	case tea.KeyEnter:
 		name := strings.TrimSpace(m.plPicker.newName)
