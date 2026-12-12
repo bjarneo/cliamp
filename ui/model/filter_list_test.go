@@ -187,3 +187,17 @@ func TestEmptyFilterFieldCountsEveryRow(t *testing.T) {
 		})
 	}
 }
+
+// shownRows returns the rows of items that l shows, in view order.
+func shownRows[T any](l *filterList, items []T) []T {
+	if !l.isFiltered() {
+		return items
+	}
+	rows := make([]T, 0, len(l.filtered))
+	for _, raw := range l.filtered {
+		if raw >= 0 && raw < len(items) {
+			rows = append(rows, items[raw])
+		}
+	}
+	return rows
+}

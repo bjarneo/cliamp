@@ -28,7 +28,7 @@ Package `main` at the repo root:
 
 | File | Responsibility |
 |------|----------------|
-| `main.go` | `run(...)` for the TUI and headless mode: config, player, playlist, Model, Bubbletea program, IPC server and exit save. It also holds the V2 dispatcher `newV2Dispatcher`, the operation set `v2Operations` and the plugin jobs |
+| `main.go` | `run(...)` for the TUI and headless mode: config, player, playlist, Model, Bubbletea program, IPC server and exit save. It also holds the V2 dispatcher `newV2DispatcherWithSend`, the operation set `v2Operations` and the plugin jobs |
 | `providers.go` | `buildProviders` registers native sources. `addPlugins` registers installed Wasm providers. The player hooks are `registerPlayerHooks` and `isBufferedProviderURL`. This file also owns Spotify sign-in messages and the Jellyfin and Emby resume context |
 | `plugin_wiring.go` | The Wasm state, control and UI providers. `newOrderedSender` queues the plugin messages for `prog.Send`, so a plugin never waits on the event loop |
 | `commands.go` | The root flags and every subcommand |
@@ -100,7 +100,7 @@ The socket is `cliamp.sock` in the config directory. `ipc.DefaultSocketPath` ret
 | `ipc/v2.go`, `ipc/server.go` | The envelope, `capabilities`, `job.get`, `job.cancel`, `subscribe`, and the direct reads `state.get` and `spectrum.get` |
 | `ipc/operations.go` | `DefaultOperationRegistry`: the name, the parameters and the parameter checks of each operation |
 | `ipc/jobs.go`, `ipc/pubsub.go` | The job store and the event broker |
-| `main.go` | `newV2Dispatcher` sends each job to the Model as `model.V2RequestMsg`, and runs `plugin.call` and `plugin.commands` against `plugin`. `v2Operations` picks the operations of the runtime |
+| `main.go` | `newV2DispatcherWithSend` sends each job to the Model as `model.V2RequestMsg`, and runs `plugin.call` and `plugin.commands` against `plugin`. `v2Operations` picks the operations of the runtime |
 | `ui/model/ipc_runtime.go` | Playback, queue, play-next, settings, the runtime snapshot and the runtime events |
 | `ui/model/ipc_extended.go` | The provider, playlist, library, `url.load`, `save`, `lyrics` and `history` operations |
 | `ipc_client.go`, `commands.go`, `open.go` | The CLI side |

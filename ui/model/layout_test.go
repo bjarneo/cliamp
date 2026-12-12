@@ -805,3 +805,8 @@ func TestViewLeavesLayoutState(t *testing.T) {
 		t.Fatalf("layout after View = %+v, want %+v", m.layout, layout)
 	}
 }
+
+// frameStyle pads the frame and gives it the terminal width.
+func (l frameLayout) frameStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Padding(l.paddingV, l.paddingH).Width(l.frameWidth)
+}

@@ -26,20 +26,12 @@ import (
 	"github.com/bjarneo/cliamp/ui"
 )
 
-// Setup launches the interactive onboarding wizard. Returns nil on clean exit.
-func Setup() error {
-	return SetupTarget("", "")
-}
-
-// SetupTarget launches the interactive onboarding wizard, optionally jumping
-// directly to a provider or essentials screen (such as "navidrome", "spotify",
-// "appearance", "startup", or "tools") and applying themeName if non-empty.
-func SetupTarget(target, themeName string) error {
-	return SetupWithPlayer(target, themeName, nil)
-}
-
-// SetupWithPlayer lets the CLI start the player after setup releases the terminal.
-// An empty provider selects the saved startup source.
+// SetupWithPlayer launches the interactive onboarding wizard. A non-empty
+// target jumps directly to a provider or essentials screen, such as
+// "navidrome", "spotify", "appearance", "startup" or "tools". A non-empty
+// themeName applies that theme. start lets the CLI start the player after
+// setup releases the terminal. An empty provider selects the saved startup
+// source.
 func SetupWithPlayer(target, themeName string, start func(string) error) error {
 	m := newSetupModelWithTheme(themeName)
 	m.canLaunch = start != nil
@@ -175,10 +167,6 @@ type setupModel struct {
 
 	// Spotify Soloist download and Connect pairing
 	soloist soloistState
-}
-
-func newSetupModel() *setupModel {
-	return newSetupModelWithTheme("")
 }
 
 func newSetupModelWithTheme(themeName string) *setupModel {

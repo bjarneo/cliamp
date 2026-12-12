@@ -627,3 +627,11 @@ func TestEQCommandRejectsNegativeBand(t *testing.T) {
 		t.Fatalf("cliamp eq --band -1 Rock error = %v, want invalid band index", err)
 	}
 }
+
+// newV2Dispatcher builds the dispatcher for a send that always succeeds.
+func newV2Dispatcher(send func(tea.Msg), jobs *ipc.JobStore, plugins *plugin.Manager) ipc.V2Dispatcher {
+	return newV2DispatcherWithSend(func(msg tea.Msg) bool {
+		send(msg)
+		return true
+	}, jobs, plugins)
+}

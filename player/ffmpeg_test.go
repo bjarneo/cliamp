@@ -3,6 +3,7 @@ package player
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -1317,4 +1318,22 @@ func TestClampFFmpegSeekPosition(t *testing.T) {
 			}
 		})
 	}
+}
+
+// decodePCMFrame decodes one stereo sample frame from buf into a [2]float64.
+func decodePCMFrame(buf []byte, f32 bool) [2]float64 {
+	if f32 {
+		return [2]float64{
+			decodePCMFloat32(binary.LittleEndian.Uint32(buf[0:4])),
+			decodePCMFloat32(binary.LittleEndian.Uint32(buf[4:8])),
+		}
+	}
+	left := int16(binary.LittleEndian.Uint16(buf[0:2]))
+	right := int16(binary.LittleEndian.Uint16(buf[2:4]))
+	return [2]float64{float64(left) / 32768, float64(right) / 32768}
+}
+
+// peekWithTimeout calls peekWithTimeoutContext with a background context.
+func peekWithTimeout(reader *bufio.Reader, n int, timeout time.Duration, stop func(), closed func(error) error) error {
+	return peekWithTimeoutContext(context.Background(), reader, n, timeout, stop, closed)
 }

@@ -586,14 +586,6 @@ func TestStreamTitleEmpty(t *testing.T) {
 	}
 }
 
-func TestSetStreamTitle(t *testing.T) {
-	p := newTestPlayer()
-	p.setStreamTitle("Artist - Song")
-	if got := p.StreamTitle(); got != "Artist - Song" {
-		t.Errorf("StreamTitle() = %q, want 'Artist - Song'", got)
-	}
-}
-
 func TestStreamTitleICYFollowsTheActivePipeline(t *testing.T) {
 	p := newTestPlayer()
 	if p.StreamTitleICY() {
@@ -2013,4 +2005,8 @@ func TestMuteAndRestoreYTDLSeekClearPreload(t *testing.T) {
 		t.Fatal("preloadGen did not increment on restoreYTDLSeekSource")
 	}
 	p.Close()
+}
+
+func prefillYTDLPipe(decoder *ytdlPipeStreamer) error {
+	return prefillYTDLPipeContext(context.Background(), decoder)
 }

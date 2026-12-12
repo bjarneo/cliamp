@@ -323,3 +323,13 @@ func TestSniffFeedURLsConcurrentAndOrdered(t *testing.T) {
 		t.Fatalf("Tracks = %+v, want [%s]", res.Tracks, args[1])
 	}
 }
+
+func filterRemoteEntries(tracks []playlist.Track) []playlist.Track {
+	filtered := make([]playlist.Track, 0, len(tracks))
+	for _, t := range tracks {
+		if isAllowedRemoteEntry(t.Path) {
+			filtered = append(filtered, t)
+		}
+	}
+	return filtered
+}

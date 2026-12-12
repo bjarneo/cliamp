@@ -23,7 +23,7 @@ func TestNavidromeCanRateTrack(t *testing.T) {
 	}{
 		{name: "Navidrome song", track: playlist.Track{ProviderMeta: map[string]string{provider.MetaNavidromeID: "song-1"}}, want: true},
 		{name: "missing song ID", track: playlist.Track{}},
-		{name: "different provider", track: playlist.Track{ProviderMeta: map[string]string{provider.MetaBandcampID: "song-1"}}},
+		{name: "different provider", track: playlist.Track{ProviderMeta: map[string]string{provider.MetaJellyfinID: "song-1"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := c.CanRateTrack(tc.track); got != tc.want {

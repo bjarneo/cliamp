@@ -298,3 +298,16 @@ func TestReadMP3GaplessID3LimitsAndSeek(t *testing.T) {
 		})
 	}
 }
+
+// readMP3Gapless reads the gapless metadata at the start of rc and returns a
+// reader that starts where rc started.
+func readMP3Gapless(rc io.ReadCloser) (io.ReadCloser, mp3Gapless) {
+	rc, p := probeMP3(rc)
+	return rc, p.gapless
+}
+
+// parseMP3Gapless skips an ID3v2 tag, finds the first MPEG audio frame, and
+// parses its gapless metadata. It returns the zero value when there is none.
+func parseMP3Gapless(r io.Reader) mp3Gapless {
+	return parseMP3Probe(r).gapless
+}

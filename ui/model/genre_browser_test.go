@@ -270,10 +270,6 @@ func TestGenreBrowseEntriesAreUniqueAndGenreOnlyProvidersCanBrowse(t *testing.T)
 	if !providerSupportsBrowse(readOnly) {
 		t.Fatal("genre-only provider was not recognized as browsable")
 	}
-	m := Model{provider: readOnly, providers: []provider.Entry{{Provider: readOnly}}}
-	if got := m.findBrowseProvider(); got != readOnly {
-		t.Fatalf("findBrowseProvider() = %T, want read-only genre provider", got)
-	}
 }
 
 type duplicateGenreEntriesProvider struct {

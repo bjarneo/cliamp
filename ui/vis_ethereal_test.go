@@ -309,3 +309,23 @@ func BenchmarkEtherealFrame(b *testing.B) {
 		})
 	}
 }
+
+// etherealCloud samples a slowly warped band of nebula. Noise supplies both
+// shadowed bodies and thin luminous rims, rather than a stack of sine waves.
+// Bass opens the cloud; mids lift its light. The existing deterministic value
+// noise also used by Omarchy keeps the texture continuous between frames.
+func etherealCloud(x, y, t, bass, mid float64) float64 {
+	u, v := x*6.8, y*3.2
+	warp := omarchyNoiseAt(u*0.7+t*0.09, v*0.8-t*0.06)
+	noise := 0.60*omarchyNoiseAt(u+warp*1.8-t*0.12, v+t*0.08) +
+		0.28*omarchyNoiseAt(u*2.3+t*0.07, v*2.3-warp) +
+		0.12*omarchyNoiseAt(u*5.1-t*0.05, v*5.1+t*0.11)
+	centre := 0.53 + 0.16*math.Sin(x*6.2+t*0.13) + 0.06*math.Sin(x*13-t*0.09)
+	distance := math.Abs(y - centre + (warp-0.5)*0.3)
+	cloud := max(0, 1-distance/(0.18+0.13*bass))
+	halo := max(0, 1-distance/0.5)
+	body := max(0, (noise-0.30)*1.4)
+	rim := max(0, 1-math.Abs(noise-0.53)*13)
+	light := halo*(0.06+body*0.25) + cloud*(body*0.38+rim*(0.42+0.30*bass+0.30*mid))
+	return min(1, max(0, light))
+}

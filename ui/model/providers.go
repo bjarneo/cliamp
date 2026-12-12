@@ -741,12 +741,6 @@ func (m Model) writableLoadedPlaylist() string {
 	return m.loadedPlaylist
 }
 
-// findBrowseProvider returns the first provider that supports artist, album,
-// or genre browsing, preferring the active provider.
-func (m *Model) findBrowseProvider() playlist.Provider {
-	return m.findProviderWith(providerSupportsBrowse)
-}
-
 func (m *Model) openDefaultProviderBrowser() tea.Cmd {
 	preferred, ok := m.provider.(provider.DefaultBrowseModeProvider)
 	if !ok {

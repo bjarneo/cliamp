@@ -600,3 +600,15 @@ func TestClassicPeakEvenWidthKeepsBarsSeparated(t *testing.T) {
 		t.Fatalf("Render() did not render any bar rows: %q", out)
 	}
 }
+
+func classicPeakBands(bands []float64, cols int) []float64 {
+	return classicPeakBandsInto(nil, bands, cols)
+}
+
+func (d *classicPeakDriver) sync(v *Visualizer) {
+	d.syncLevels(d.levels(v))
+}
+
+func (d *classicPeakDriver) advance(v *Visualizer, now time.Time) {
+	d.advanceLevels(d.levels(v), now)
+}

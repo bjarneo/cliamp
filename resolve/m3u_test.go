@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 func TestParseM3UBasic(t *testing.T) {
@@ -338,4 +340,8 @@ func TestParseEXTINFUnclosedQuoteKeepsFirstComma(t *testing.T) {
 	if dur != 60 || title != `Title "live"` {
 		t.Errorf("parseEXTINF with unclosed quote = (%d, %q), want (60, %q)", dur, title, `Title "live"`)
 	}
+}
+
+func m3uEntryToTrack(e m3uEntry) playlist.Track {
+	return m3uEntryToTrackWithOptions(e, true)
 }

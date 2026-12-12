@@ -75,15 +75,6 @@ func WithJobStoreCapacity(capacity int) JobStoreOption {
 	}
 }
 
-// WithJobTTL sets how long terminal jobs remain available.
-func WithJobTTL(ttl time.Duration) JobStoreOption {
-	return func(config *jobStoreConfig) {
-		if ttl > 0 {
-			config.ttl = ttl
-		}
-	}
-}
-
 // JobStore retains a bounded set of jobs. All returned jobs are copies, so
 // callers cannot mutate store-owned state.
 type JobStore struct {

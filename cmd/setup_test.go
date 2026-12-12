@@ -500,21 +500,6 @@ func TestSaveAnywayClearsStaleValidationError(t *testing.T) {
 	}
 }
 
-func TestTypedReplacesPrefilledSecret(t *testing.T) {
-	secret := fieldSpec{key: "password", secret: true}
-	prefilled := map[string]string{"password": "old"}
-	if got := typed(secret, "old", "x", prefilled); got != "x" {
-		t.Fatalf("first keystroke = %q, want the new value only", got)
-	}
-	if got := typed(secret, "x", "y", prefilled); got != "xy" {
-		t.Fatalf("second keystroke = %q, want the value appended", got)
-	}
-	plain := fieldSpec{key: "user"}
-	if got := typed(plain, "user", "1", map[string]string{"user": "user"}); got != "user1" {
-		t.Fatalf("plain field = %q, want the value appended", got)
-	}
-}
-
 func TestEscapeWithChangesAsksToSave(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 
@@ -1388,4 +1373,8 @@ func TestPlexQuitRequestDoesNotOutliveItsRun(t *testing.T) {
 	if m.stage != stageResult {
 		t.Fatalf("stage = %v, want stageResult", m.stage)
 	}
+}
+
+func newSetupModel() *setupModel {
+	return newSetupModelWithTheme("")
 }

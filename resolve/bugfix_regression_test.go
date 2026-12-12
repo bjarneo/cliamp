@@ -1,11 +1,14 @@
 package resolve
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 func TestParseXiaoyuzhouSchemaJSONPreservesHTMLEntitiesInRawScript(t *testing.T) {
@@ -60,4 +63,8 @@ func TestFetchUserPlaylistsHonorsCookiesFile(t *testing.T) {
 	if !strings.Contains(string(raw), "\n--cookies\n") {
 		t.Fatalf("yt-dlp args = %q, want --cookies flag", string(raw))
 	}
+}
+
+func FetchUserPlaylists(browser string) ([]playlist.PlaylistInfo, error) {
+	return FetchUserPlaylistsContext(context.Background(), browser)
 }

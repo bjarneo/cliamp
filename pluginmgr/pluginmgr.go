@@ -368,11 +368,6 @@ func Remove(name string) error {
 	return nil
 }
 
-func download(rawURL string) ([]byte, error) {
-	body, _, err := downloadWithURL(rawURL)
-	return body, err
-}
-
 // downloadWithURL fetches rawURL and returns the body along with the final
 // resolved URL after redirects.
 func downloadWithURL(rawURL string) ([]byte, string, error) {

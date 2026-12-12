@@ -74,22 +74,6 @@ const (
 	MetaNavidromeID = "navidrome.id"
 	MetaJellyfinID  = "jellyfin.id"
 	MetaEmbyID      = "emby.id"
-	MetaNetEaseID   = "netease.id"
-	MetaYandexID    = "yandex.id"
-	MetaQobuzID     = "qobuz.id"
-	MetaTidalID     = "tidal.id"
-	MetaBandcampID  = "bandcamp.id"
-	MetaLyrionID    = "lyrion.id"
-	MetaMixcloudKey = "mixcloud.key"
-	// MetaMixcloudCreator is the profile username that owns a Mixcloud show.
-	MetaMixcloudCreator = "mixcloud.creator"
-
-	MetaIBroadcastID = "ibroadcast.id"
-
-	MetaAudiobookshelfID      = "audiobookshelf.id"
-	MetaAudiobookshelfEpisode = "audiobookshelf.episode"
-	MetaAudiobookshelfOffset  = "audiobookshelf.offset"
-	MetaAudiobookshelfTotal   = "audiobookshelf.total"
 
 	// MetaPodcastFeed is the RSS feed URL an episode came from, and marks a
 	// track as a podcast episode.

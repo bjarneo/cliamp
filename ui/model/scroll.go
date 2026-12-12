@@ -126,14 +126,6 @@ func (m Model) fitHeaderScroll(tracks []playlist.Track, scroll, cursor, visible 
 	return scroll
 }
 
-func (m Model) mainFrameFixedLines(includeTransient bool) int {
-	fixed := 2*m.layout.paddingV + m.layout.fixedRows
-	if includeTransient {
-		fixed += m.layout.footerRows
-	}
-	return fixed
-}
-
 func (m Model) effectivePlaylistVisible() int {
 	if m.layout.frameWidth == 0 {
 		if m.plVisible > 0 {

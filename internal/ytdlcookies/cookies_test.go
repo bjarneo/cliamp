@@ -174,3 +174,16 @@ func TestCopyToTemp(t *testing.T) {
 		})
 	}
 }
+
+// ForURL returns the browser cookie source associated with rawURL. yt-dlp
+// search prefixes are mapped to the service host they query.
+func ForURL(rawURL string) string {
+	host := hostForURL(rawURL)
+	if host == "" {
+		return ""
+	}
+
+	mu.RLock()
+	defer mu.RUnlock()
+	return byHost[host]
+}

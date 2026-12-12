@@ -56,13 +56,6 @@ func decodeMP3WithGapless(rc io.ReadCloser, g mp3Gapless) (beep.StreamSeekCloser
 	return newMP3GaplessDecoder(d, g), format, nil
 }
 
-// readMP3Gapless reads the gapless metadata at the start of rc and returns a
-// reader that starts where rc started.
-func readMP3Gapless(rc io.ReadCloser) (io.ReadCloser, mp3Gapless) {
-	rc, p := probeMP3(rc)
-	return rc, p.gapless
-}
-
 // probeMP3 reads the leading MP3 frame metadata at the start of rc and returns
 // a reader that starts where rc started. A seekable rc is seeked back, so
 // go-mp3 can still seek it. Otherwise the bytes read are replayed.
@@ -102,12 +95,6 @@ func id3v2TagSize(hdr []byte) int {
 		size += 10
 	}
 	return size
-}
-
-// parseMP3Gapless skips an ID3v2 tag, finds the first MPEG audio frame, and
-// parses its gapless metadata. It returns the zero value when there is none.
-func parseMP3Gapless(r io.Reader) mp3Gapless {
-	return parseMP3Probe(r).gapless
 }
 
 // parseMP3Probe skips an ID3v2 tag, finds the first MPEG Layer III frame, and

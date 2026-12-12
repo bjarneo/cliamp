@@ -87,3 +87,7 @@ func TestResolveFailureClearsOnlyItsOwnLoadingFlag(t *testing.T) {
 		})
 	}
 }
+
+func resolveURLCmd(rawURL string, autoPlay bool) tea.Cmd {
+	return resolveURLCmdGen(rawURL, autoPlay, 0)
+}

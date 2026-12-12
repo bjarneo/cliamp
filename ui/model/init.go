@@ -125,25 +125,9 @@ func (m *Model) SetPadding(h, v int) {
 	m.recomputeLayout()
 }
 
-// findProviderWith returns the first registered provider that satisfies the
-// given capability check. This is used for cross-provider shortcuts like "N"
-// (browse) and "F" (search) which should work regardless of the active provider.
-func (m *Model) findProviderWith(check func(playlist.Provider) bool) playlist.Provider {
-	// Prefer the active provider if it matches.
-	if check(m.provider) {
-		return m.provider
-	}
-	for _, pe := range m.providers {
-		if pe.Provider != nil && check(pe.Provider) {
-			return pe.Provider
-		}
-	}
-	return nil
-}
-
 // findCapable returns the first provider that is a T and that ok accepts,
-// with the name to show for it. Like findProviderWith, it prefers the active
-// provider. With no match, it returns the zero T.
+// with the name to show for it. It prefers the active provider. With no
+// match, it returns the zero T.
 func findCapable[T any](m *Model, ok func(T) bool) (T, string) {
 	if c, is := provider.As[T](m.provider); is && ok(c) {
 		return c, m.provider.Name()

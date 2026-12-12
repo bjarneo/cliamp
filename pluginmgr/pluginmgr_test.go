@@ -755,3 +755,8 @@ func TestInstallShowsResolvedURLOnRedirect(t *testing.T) {
 		t.Errorf("Install output = %q, want %q", out.String(), wantLine)
 	}
 }
+
+func download(rawURL string) ([]byte, error) {
+	body, _, err := downloadWithURL(rawURL)
+	return body, err
+}

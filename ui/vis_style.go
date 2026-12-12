@@ -80,7 +80,7 @@ func fracBlock(level, rowBottom, rowTop float64) string {
 }
 
 // specTag returns 0, 1, or 2 identifying the spectrum color tier for style-run
-// batching, using the same thresholds as specWrap.
+// batching.
 func specTag(norm float64) int {
 	if norm >= 0.6 {
 		return 2
@@ -98,17 +98,6 @@ func specStyle(tag int) styleANSI {
 		return specANSI[tag]
 	}
 	return styleANSI{}
-}
-
-// specWrap wraps body in the cached ANSI sequences for the spectrum color at
-// the given row-bottom (0-1). One string concatenation instead of the several
-// allocations a per-call lipgloss.Style.Render would perform.
-func specWrap(rowBottom float64, body string) string {
-	style := specANSI[specTag(rowBottom)]
-	if style.prefix == "" {
-		return body
-	}
-	return style.prefix + body + style.suffix
 }
 
 // styleRunWriter streams styled runs directly into a strings.Builder.
