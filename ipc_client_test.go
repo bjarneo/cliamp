@@ -1,0 +1,742 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/ipc"
+	"github.com/bjarneo/cliamp/ui/model"
+)
+
+// socketDir returns a short config directory for a test that binds the socket.
+// Keeping the directory short keeps the socket path under the 107-byte Unix
+// sun_path limit on every platform, even with long subtest names or TMPDIR.
+func socketDir(t *testing.T) string {
+	t.Helper()
+	base := ""
+	if runtime.GOOS != "windows" {
+		base = "/tmp"
+	}
+	dir, err := os.MkdirTemp(base, "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// fakeModel stands in for the Model behind startIPC. It records each call
+// and ends its job with the result that answer returns.
+type fakeModel struct {
+	stop   func()
+	mu     sync.Mutex
+	calls  []ipc.Call
+	state  ipc.State
+	answer func(ipc.Call) (any, *ipc.Error)
+}
+
+func newFakeState() ipc.State {
+	return ipc.State{
+		Revision: 1,
+		Player:   ipc.PlayerState{State: "playing", Position: 30, Duration: 180, Seekable: true},
+		Track:    &ipc.Track{Path: "/music/song.flac", Title: "Song", Artist: "Artist", Album: "Album"},
+		Queue:    ipc.QueueState{Revision: 1, Index: 0, Length: 2, Repeat: "off"},
+		Settings: ipc.SettingsState{Volume: -6, Speed: 1, EQ: ipc.EQState{Preset: "Flat", Bands: make([]float64, 10)}},
+	}
+}
+
+func (f *fakeModel) send(msg tea.Msg) {
+	callMsg, ok := msg.(model.IPCCallMsg)
+	if !ok {
+		return
+	}
+	call := callMsg.Call
+	f.mu.Lock()
+	f.calls = append(f.calls, call)
+	answer := f.answer
+	f.mu.Unlock()
+	if _, err := call.Jobs.Start(call.JobID); err != nil {
+		return
+	}
+	var result any
+	var failure *ipc.Error
+	if answer != nil {
+		result, failure = answer(call)
+	}
+	if failure == nil && result == nil {
+		result = f.defaultResult(call)
+	}
+	if failure != nil {
+		_ = call.Jobs.Fail(call.JobID, failure)
+		return
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		_ = call.Jobs.Fail(call.JobID, ipc.Errorf(ipc.CodeInternal, "%v", err))
+		return
+	}
+	_ = call.Jobs.Succeed(call.JobID, data)
+}
+
+// defaultResult returns a valid result of each method, with the state of f.
+func (f *fakeModel) defaultResult(call ipc.Call) any {
+	f.mu.Lock()
+	state := f.state
+	f.mu.Unlock()
+	tracks := []ipc.Track{{Path: "/music/song.flac", Title: "Song", Artist: "Artist", Index: 0}, {Path: "/music/next.flac", Title: "Next", Index: 1, PlayNext: 1}}
+	switch call.Method {
+	case "state.get":
+		return state
+	case "queue.add", "queue.load":
+		return ipc.AddResult{Added: 1, Items: tracks[:1], State: state}
+	case "queue.list":
+		return ipc.QueuePage{Page: ipc.Page[ipc.Track]{Items: tracks, Total: ipc.Int(len(tracks))}, Revision: 1}
+	case "playnext.list", "provider.tracks", "provider.album_tracks", "provider.search":
+		return ipc.Page[ipc.Track]{Items: tracks[1:], Total: ipc.Int(1)}
+	case "eq.get":
+		return ipc.EQInfo{Preset: "Flat", Bands: make([]float64, 10), Frequencies: make([]float64, 10), Presets: []string{"Flat", "Rock", "Custom"}}
+	case "device.list", "theme.list", "visualizer.list":
+		return ipc.ChoiceList{Items: []ipc.Choice{{Name: "one"}, {Name: "two", Active: true}}}
+	case "track.favorite", "provider.favorite":
+		return ipc.FavoriteResult{Favorite: true, State: &state}
+	case "track.save":
+		return ipc.SaveResult{Path: "/music/saved.flac"}
+	case "lyrics.get":
+		return ipc.Lyrics{Synced: true, Lines: []ipc.LyricLine{{Start: 1, Text: "line"}}}
+	case "provider.list":
+		return ipc.Page[ipc.Provider]{Items: []ipc.Provider{{Key: "local", Name: "Local", Search: true}}, Total: ipc.Int(1)}
+	case "provider.playlists":
+		return ipc.PlaylistPage{Page: ipc.Page[ipc.Playlist]{Items: []ipc.Playlist{{ID: "mix", Name: "Mix", Provider: "local"}}, Total: ipc.Int(1)}}
+	case "provider.artists":
+		return ipc.Page[ipc.Artist]{Items: []ipc.Artist{{ID: "a1", Name: "Artist"}}, Total: ipc.Int(1)}
+	case "provider.albums", "provider.artist_albums":
+		return ipc.AlbumPage{Page: ipc.Page[ipc.Album]{Items: []ipc.Album{{ID: "al1", Name: "Album", Artist: "Artist"}}, Total: ipc.Int(1)}}
+	case "provider.catalog":
+		return ipc.CatalogResult{Added: 1, Total: 1}
+	case "plugin.list":
+		return ipc.Page[ipc.PluginCommand]{Items: []ipc.PluginCommand{}}
+	case "history.list":
+		return ipc.Page[ipc.HistoryEntry]{Items: []ipc.HistoryEntry{}}
+	}
+	if m, ok := ipc.DefaultRegistry().Lookup(call.Method); ok && m.ReturnsState {
+		return ipc.StateResult{State: state}
+	}
+	return struct{}{}
+}
+
+// methods returns each call as "method params", with the params as JSON.
+func (f *fakeModel) methods(t *testing.T) []string {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, 0, len(f.calls))
+	for _, call := range f.calls {
+		data, err := json.Marshal(call.Params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, call.Method+" "+string(data))
+	}
+	return out
+}
+
+func (f *fakeModel) reset() {
+	f.mu.Lock()
+	f.calls = nil
+	f.mu.Unlock()
+}
+
+// startFakeModel serves the default socket of a new config directory through
+// startIPC, so the test runs the real server, registry and dispatcher.
+func startFakeModel(t *testing.T, headless bool, answer func(ipc.Call) (any, *ipc.Error)) *fakeModel {
+	t.Helper()
+	t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
+	f := &fakeModel{state: newFakeState(), answer: answer}
+	stop, err := startIPC(f.send, ipc.NewBroker(), nil, headless)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.stop = stop
+	t.Cleanup(stop)
+	return f
+}
+
+// runCLI runs cliamp with args and returns what it printed and its error.
+func runCLI(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	stdout, stderr = captureOutput(t, func() {
+		err = buildApp().Run(t.Context(), append([]string{"cliamp"}, args...))
+	})
+	return stdout, stderr, err
+}
+
+// Each command sends the method and the params of its task. Positions on
+// the command line count from 1, and the protocol counts from 0.
+func TestCLICommandsSendTheirMethod(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	dir := t.TempDir()
+	song := filepath.Join(dir, "song.mp3")
+	if err := os.WriteFile(song, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := json.Marshal([]string{song})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"play"}, []string{"player.play {}"}},
+		{[]string{"play", song}, []string{`queue.add {"paths":` + string(paths) + `,"play":true}`}},
+		{[]string{"pause"}, []string{"player.pause {}"}},
+		{[]string{"toggle"}, []string{"player.toggle {}"}},
+		{[]string{"stop"}, []string{"player.stop {}"}},
+		{[]string{"next"}, []string{"player.next {}"}},
+		{[]string{"prev"}, []string{"player.prev {}"}},
+		{[]string{"seek", "30"}, []string{`player.seek {"delta":30}`}},
+		{[]string{"seek", "-10"}, []string{`player.seek {"delta":-10}`}},
+		{[]string{"seek", "--to", "1:30"}, []string{`player.seek {"position":90}`}},
+		{[]string{"seek", "--to", "50%"}, []string{`player.seek {"percent":50}`}},
+		{[]string{"volume"}, []string{"state.get {}"}},
+		{[]string{"volume", "-6"}, []string{`player.volume {"db":-6}`}},
+		{[]string{"volume", "up"}, []string{`player.volume {"delta":1}`}},
+		{[]string{"volume", "down", "3"}, []string{`player.volume {"delta":-3}`}},
+		{[]string{"mute"}, []string{"player.mute {}"}},
+		{[]string{"mute", "on"}, []string{`player.mute {"enabled":true}`}},
+		{[]string{"speed", "1.5"}, []string{`player.speed {"ratio":1.5}`}},
+		{[]string{"speed", "down"}, []string{`player.speed {"delta":-0.25}`}},
+		{[]string{"shuffle"}, []string{"queue.shuffle {}"}},
+		{[]string{"shuffle", "OFF"}, []string{`queue.shuffle {"enabled":false}`}},
+		{[]string{"repeat"}, []string{"queue.repeat {}"}},
+		{[]string{"repeat", "one"}, []string{`queue.repeat {"mode":"one"}`}},
+		{[]string{"mono", "on"}, []string{`player.mono {"enabled":true}`}},
+		{[]string{"eq", "Rock"}, []string{`eq.set {"preset":"Rock"}`}},
+		{[]string{"eq", "--band", "3", "4"}, []string{`eq.band {"band":3,"gain":4}`, "eq.get {}"}},
+		{[]string{"eq", "--band", "3", "--", "-4"}, []string{`eq.band {"band":3,"gain":-4}`, "eq.get {}"}},
+		{[]string{"eq", "--bands", "1,2,3,4,5,6,7,8,9,10"}, []string{`eq.set {"bands":[1,2,3,4,5,6,7,8,9,10]}`, "eq.get {}"}},
+		{[]string{"eq", "list"}, []string{"eq.get {}"}},
+		{[]string{"device", "usb"}, []string{`device.set {"name":"usb"}`}},
+		{[]string{"theme", "Nord"}, []string{`theme.set {"name":"Nord"}`}},
+		{[]string{"vis", "next"}, []string{"visualizer.next {}"}},
+		{[]string{"vis", "Bars"}, []string{`visualizer.set {"name":"Bars"}`}},
+		{[]string{"sleep", "30"}, []string{`sleep.set {"minutes":30}`}},
+		{[]string{"sleep", "off"}, []string{`sleep.set {"minutes":0}`}},
+		{[]string{"queue", "list"}, []string{"queue.list {}"}},
+		{[]string{"queue", "add", song}, []string{`queue.add {"paths":` + string(paths) + `}`}},
+		{[]string{"queue", "add", "--next", "--play", song}, []string{`queue.add {"paths":` + string(paths) + `,"next":true,"play":true}`}},
+		{[]string{"queue", "play", "2"}, []string{`queue.play {"index":1}`}},
+		{[]string{"queue", "remove", "2"}, []string{`queue.remove {"index":1}`}},
+		{[]string{"queue", "move", "1", "3"}, []string{`queue.move {"from":0,"to":2}`}},
+		{[]string{"queue", "clear"}, []string{"queue.clear {}"}},
+		{[]string{"queue", "reverse"}, []string{"queue.reverse {}"}},
+		{[]string{"playnext", "list"}, []string{"playnext.list {}"}},
+		{[]string{"playnext", "add", "2"}, []string{`playnext.add {"index":1}`}},
+		{[]string{"playnext", "remove", "1"}, []string{`playnext.remove {"index":0}`}},
+		{[]string{"playnext", "move", "2", "1"}, []string{`playnext.move {"from":1,"to":0}`}},
+		{[]string{"playnext", "clear"}, []string{"playnext.clear {}"}},
+		{[]string{"load", "Mix"}, []string{`queue.load {"playlist":"Mix"}`}},
+		{[]string{"load", "--provider", "navidrome", "--album", "7"}, []string{`queue.load {"provider":"navidrome","album":"7"}`}},
+		{[]string{"load", "--track", "2", "Mix"}, []string{`queue.load {"index":1,"playlist":"Mix"}`}},
+		{[]string{"favorite"}, []string{"track.favorite {}"}},
+		{[]string{"favorite", "on"}, []string{`track.favorite {"enabled":true}`}},
+		{[]string{"rate", "4"}, []string{`track.rate {"rating":4}`}},
+		{[]string{"save"}, []string{"track.save {}"}},
+		{[]string{"lyrics"}, []string{"lyrics.get {}"}},
+		{[]string{"provider", "list"}, []string{"provider.list {}"}},
+		{[]string{"provider", "playlists", "local"}, []string{`provider.playlists {"provider":"local"}`}},
+		{[]string{"provider", "tracks", "local", "Mix"}, []string{`provider.tracks {"provider":"local","playlist":"Mix"}`}},
+		{[]string{"provider", "album", "navidrome", "7"}, []string{`provider.album_tracks {"provider":"navidrome","album":"7"}`}},
+		{[]string{"provider", "artists", "navidrome"}, []string{`provider.artists {"provider":"navidrome"}`}},
+		{[]string{"provider", "albums", "navidrome"}, []string{`provider.albums {"limit":100,"provider":"navidrome"}`}},
+		{[]string{"provider", "albums", "--artist", "a1", "navidrome"}, []string{`provider.artist_albums {"provider":"navidrome","artist":"a1"}`}},
+		{[]string{"provider", "favorite", "radio", "c:station"}, []string{`provider.favorite {"provider":"radio","playlist":"c:station"}`}},
+		{[]string{"provider", "search", "local", "aphex twin"}, []string{`provider.search {"provider":"local","query":"aphex twin"}`}},
+		{[]string{"remote", "call", "player.volume", "db=-3"}, []string{`player.volume {"db":-3}`}},
+		{[]string{"remote", "state"}, []string{"state.get {}"}},
+		{[]string{"quit"}, []string{"app.quit {}"}},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			fake.reset()
+			if _, stderr, err := runCLI(t, tc.args...); err != nil {
+				t.Fatalf("cliamp %v: %v (stderr %q)", tc.args, err, stderr)
+			}
+			if got := fake.methods(t); !slices.Equal(got, tc.want) {
+				t.Fatalf("calls = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A usage error never reaches the running cliamp, and it exits with code 2.
+func TestCLIUsageErrorsSendNothing(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	for _, args := range [][]string{
+		{"seek"},
+		{"seek", "abc"},
+		{"seek", "--to", "1:75"},
+		{"volume", "7"},
+		{"volume", "loud"},
+		{"speed", "3"},
+		{"shuffle", "maybe"},
+		{"repeat", "twice"},
+		{"eq", "--band", "10", "4"},
+		{"eq", "--band", "-1", "Rock"},
+		{"eq", "--bands", "1,2,3"},
+		{"sleep", "-5"},
+		{"queue", "play", "0"},
+		{"queue", "move", "1"},
+		{"playnext", "remove", "x"},
+		{"rate", "6"},
+		{"status", "--format", "{nope}"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			fake.reset()
+			_, _, err := runCLI(t, args...)
+			if err == nil || exitCode(err) != exitUsage {
+				t.Fatalf("cliamp %v = %v (exit %d), want a usage error", args, err, exitCode(err))
+			}
+			if got := fake.methods(t); len(got) != 0 && !slices.Equal(got, []string{"state.get {}"}) {
+				t.Fatalf("calls = %q, want none", got)
+			}
+		})
+	}
+}
+
+// A switch command prints the new state that its call returns.
+func TestSwitchCommandsPrintTheNewState(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	fake.state.Queue.Shuffle = true
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"shuffle"}, "Shuffle: on\n"},
+		{[]string{"shuffle", "OFF"}, "Shuffle: on\n"},
+		{[]string{"mono"}, "Mono: off\n"},
+		{[]string{"mute", "toggle"}, "Mute: off\n"},
+	} {
+		stdout, _, err := runCLI(t, tc.args...)
+		if err != nil {
+			t.Fatalf("cliamp %v: %v", tc.args, err)
+		}
+		if stdout != tc.want {
+			t.Errorf("cliamp %v printed %q, want %q", tc.args, stdout, tc.want)
+		}
+	}
+}
+
+// An error of the running cliamp reaches the user with its message, and the
+// command exits with code 1. A cliamp that does not run gives code 3.
+func TestCLIReportsCallErrors(t *testing.T) {
+	fake := startFakeModel(t, false, func(call ipc.Call) (any, *ipc.Error) {
+		if call.Method == "player.next" {
+			return nil, ipc.Errorf(ipc.CodeConflict, "the queue is empty")
+		}
+		return nil, nil
+	})
+	_, _, err := runCLI(t, "next")
+	if err == nil || !strings.Contains(err.Error(), "the queue is empty") || exitCode(err) != exitFailed {
+		t.Fatalf("cliamp next = %v (exit %d), want the error of cliamp with exit 1", err, exitCode(err))
+	}
+	if got := fake.methods(t); !slices.Equal(got, []string{"player.next {}"}) {
+		t.Fatalf("calls = %q", got)
+	}
+
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	_, _, err = runCLI(t, "next")
+	if err == nil || !strings.Contains(err.Error(), "cliamp is not running") || exitCode(err) != exitNotRunning {
+		t.Fatalf("cliamp next with no cliamp = %v (exit %d), want exit %d", err, exitCode(err), exitNotRunning)
+	}
+}
+
+// cliamp status prints the state, one line with --format, or the state as
+// JSON with --json. The JSON keeps zero values, so a script can read them.
+func TestStatusCommand(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	fake.state.Settings.Volume = 0
+
+	stdout, _, err := runCLI(t, "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"State:    playing", "Track:    Song", "Artist:   Artist", "Position: 0:30 / 3:00", "Queue:    1 of 2", "Volume:   0.0 dB"} {
+		if !strings.Contains(stdout, line+"\n") {
+			t.Errorf("status = %q, want the line %q", stdout, line)
+		}
+	}
+
+	stdout, _, err = runCLI(t, "status", "--format", "{artist} - {title} [{position}/{duration}] {index}/{length}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Artist - Song [0:30/3:00] 1/2\n"; stdout != want {
+		t.Errorf("status --format = %q, want %q", stdout, want)
+	}
+
+	stdout, _, err = runCLI(t, "status", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw struct {
+		Settings map[string]any `json:"settings"`
+		Queue    map[string]any `json:"queue"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
+		t.Fatalf("status --json = %q: %v", stdout, err)
+	}
+	for _, key := range []string{"volume", "muted", "speed", "mono"} {
+		if _, ok := raw.Settings[key]; !ok {
+			t.Errorf("status --json settings = %v, want the key %q", raw.Settings, key)
+		}
+	}
+	for _, key := range []string{"index", "length", "shuffle"} {
+		if _, ok := raw.Queue[key]; !ok {
+			t.Errorf("status --json queue = %v, want the key %q", raw.Queue, key)
+		}
+	}
+}
+
+// A runtime with no plugins answers a plugin command with the reason.
+func TestPluginCommandsWithoutPlugins(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	for _, args := range [][]string{{"plugins", "reload"}, {"plugins", "commands"}, {"plugins", "call", "p", "c"}} {
+		_, _, err := runCLI(t, args...)
+		if err == nil || !strings.Contains(err.Error(), "the plugins did not start") || exitCode(err) != exitFailed {
+			t.Errorf("cliamp %v = %v (exit %d), want the reason with exit %d", args, err, exitCode(err), exitFailed)
+		}
+	}
+	if got := fake.methods(t); len(got) != 0 {
+		t.Errorf("calls = %q, want none: the server answers", got)
+	}
+}
+
+// cliamp status --watch prints the state at once and again on each change.
+// It stops when its context ends.
+func TestStatusWatchFollowsTheEvents(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
+	broker := ipc.NewBroker()
+	stop, err := startIPC(func(tea.Msg) {}, broker, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	publish := func(title string) {
+		state := newFakeState()
+		state.Track.Title = title
+		data, err := json.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := broker.Publish(ipc.TopicState, data, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish("One")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	read := captureLines(t)
+	done := make(chan error, 1)
+	go func() {
+		done <- watchStatus(ctx, false, func(state ipc.State) (string, error) {
+			return state.Track.Title, nil
+		}, "offline")
+	}()
+	waitForLine(t, read, "One")
+	publish("Two")
+	waitForLine(t, read, "Two")
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("watchStatus = %v, want nil after the cancel", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("watchStatus did not stop after the cancel")
+	}
+}
+
+// captureLines sends os.Stdout to a pipe until the test ends and returns a
+// channel with each line.
+func captureLines(t *testing.T) <-chan string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stdout
+	os.Stdout = w
+	lines := make(chan string, 64)
+	go func() {
+		defer close(lines)
+		buf := make([]byte, 4096)
+		var pending string
+		for {
+			n, err := r.Read(buf)
+			pending += string(buf[:n])
+			for {
+				i := strings.IndexByte(pending, '\n')
+				if i < 0 {
+					break
+				}
+				lines <- pending[:i]
+				pending = pending[i+1:]
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		os.Stdout = orig
+		_ = w.Close()
+	})
+	return lines
+}
+
+func waitForLine(t *testing.T, lines <-chan string, want string) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case line := <-lines:
+			if line == want {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("no line %q", want)
+		}
+	}
+}
+
+func TestParseSwitch(t *testing.T) {
+	for _, tc := range []struct {
+		args    []string
+		want    *bool
+		wantErr bool
+	}{
+		{args: nil},
+		{args: []string{"on"}, want: ipc.Bool(true)},
+		{args: []string{"ON"}, want: ipc.Bool(true)},
+		{args: []string{"off"}, want: ipc.Bool(false)},
+		{args: []string{"toggle"}},
+		{args: []string{"yes"}, wantErr: true},
+	} {
+		got, err := parseSwitch(tc.args)
+		if (err != nil) != tc.wantErr || (err != nil && exitCode(err) != exitUsage) {
+			t.Fatalf("parseSwitch(%q) error = %v, want error %v with exit %d", tc.args, err, tc.wantErr, exitUsage)
+		}
+		if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+			t.Fatalf("parseSwitch(%q) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
+
+func TestParsePositionAndClock(t *testing.T) {
+	for _, tc := range []struct {
+		arg     string
+		want    int
+		wantErr bool
+	}{
+		{arg: "1", want: 0},
+		{arg: "12", want: 11},
+		{arg: "0", wantErr: true},
+		{arg: "-1", wantErr: true},
+		{arg: "x", wantErr: true},
+	} {
+		got, err := parsePosition(tc.arg, "position")
+		if (err != nil) != tc.wantErr || !tc.wantErr && got != tc.want {
+			t.Errorf("parsePosition(%q) = %d, %v; want %d, error %v", tc.arg, got, err, tc.want, tc.wantErr)
+		}
+	}
+	for _, tc := range []struct {
+		arg     string
+		want    float64
+		wantErr bool
+	}{
+		{arg: "90", want: 90},
+		{arg: "1:30", want: 90},
+		{arg: "1:02:03", want: 3723},
+		{arg: "0:05.5", want: 5.5},
+		{arg: "1:60", wantErr: true},
+		{arg: "1:2:3:4", wantErr: true},
+		{arg: "-1", wantErr: true},
+		{arg: "NaN", wantErr: true},
+		{arg: "a:b", wantErr: true},
+	} {
+		got, err := parseClock(tc.arg)
+		if (err != nil) != tc.wantErr || !tc.wantErr && got != tc.want {
+			t.Errorf("parseClock(%q) = %v, %v; want %v, error %v", tc.arg, got, err, tc.want, tc.wantErr)
+		}
+	}
+	for _, tc := range []struct {
+		seconds float64
+		want    string
+	}{
+		{0, "0:00"}, {59.9, "0:59"}, {61, "1:01"}, {3723, "1:02:03"}, {-5, "0:00"}, {math.NaN(), "0:00"}, {math.Inf(1), "0:00"},
+	} {
+		if got := clock(tc.seconds); got != tc.want {
+			t.Errorf("clock(%v) = %q, want %q", tc.seconds, got, tc.want)
+		}
+	}
+}
+
+func TestTrackName(t *testing.T) {
+	for _, tc := range []struct {
+		track ipc.Track
+		want  string
+	}{
+		{ipc.Track{Path: "/music/a.flac", Title: "Song", Artist: "Artist"}, "Artist - Song"},
+		{ipc.Track{Path: "/music/a.flac", Title: "Song"}, "Song"},
+		{ipc.Track{Path: "/music/a.flac"}, "a.flac"},
+		{ipc.Track{Path: "/music/a.flac", Artist: "Artist"}, "Artist - a.flac"},
+	} {
+		if got := trackName(tc.track); got != tc.want {
+			t.Errorf("trackName(%+v) = %q, want %q", tc.track, got, tc.want)
+		}
+	}
+}
+
+func TestExpandStatus(t *testing.T) {
+	state := newFakeState()
+	fields := statusFields(state)
+	for _, tc := range []struct {
+		format  string
+		want    string
+		wantErr bool
+	}{
+		{format: "{artist} - {title}", want: "Artist - Song"},
+		{format: "{state} {volume} dB", want: "playing -6.0 dB"},
+		{format: "{index}/{length} {shuffle} {repeat}", want: "1/2 off off"},
+		{format: "no fields", want: "no fields"},
+		{format: "an open { brace", want: "an open { brace"},
+		{format: "{nope}", wantErr: true},
+	} {
+		got, err := expandStatus(tc.format, fields)
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("expandStatus(%q) = %q, %v; want %q, error %v", tc.format, got, err, tc.want, tc.wantErr)
+		}
+	}
+
+	state.Track, state.Queue.Index, state.Player.Duration = nil, -1, 0
+	fields = statusFields(state)
+	if fields["title"] != "" || fields["index"] != "" || fields["duration"] != "" {
+		t.Errorf("fields without a track = %v, want no title, index or duration", fields)
+	}
+}
+
+// A watched status moves the clock of a state that plays between events, at
+// the speed of the player, and stops at the end of the track.
+func TestAdvanceClock(t *testing.T) {
+	at := time.Unix(1000, 0)
+	for _, tc := range []struct {
+		name  string
+		state func(*ipc.State)
+		after time.Duration
+		want  float64
+	}{
+		{name: "playing", after: 2 * time.Second, want: 32},
+		{name: "double speed", state: func(s *ipc.State) { s.Settings.Speed = 2 }, after: 2 * time.Second, want: 34},
+		{name: "paused", state: func(s *ipc.State) { s.Player.State = "paused" }, after: 2 * time.Second, want: 30},
+		{name: "buffering", state: func(s *ipc.State) { s.Player.Buffering = true }, after: 2 * time.Second, want: 30},
+		{name: "end of the track", after: time.Hour, want: 180},
+		{name: "live stream", state: func(s *ipc.State) { s.Player.Duration = 0 }, after: time.Hour, want: 3630},
+	} {
+		state := newFakeState()
+		if tc.state != nil {
+			tc.state(&state)
+		}
+		if got := advanceClock(state, at, at.Add(tc.after)).Player.Position; got != tc.want {
+			t.Errorf("%s: position = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestExitCodesAndCallErrors(t *testing.T) {
+	if got := exitCode(usageErrorf("bad")); got != exitUsage {
+		t.Errorf("exitCode(usage) = %d, want %d", got, exitUsage)
+	}
+	if got := exitCode(userIPCError(fmt.Errorf("dial: %w", ipc.ErrNotRunning))); got != exitNotRunning {
+		t.Errorf("exitCode(not running) = %d, want %d", got, exitNotRunning)
+	}
+	if got := exitCode(errors.New("other")); got != exitFailed {
+		t.Errorf("exitCode(other) = %d, want %d", got, exitFailed)
+	}
+
+	failure := ipc.Errorf(ipc.CodeNotFound, "no theme named %q", "x")
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "no error"},
+		{name: "deadline", err: fmt.Errorf("call: %w", context.DeadlineExceeded), want: "player.next did not finish within 10s"},
+		{name: "error of cliamp", err: failure, want: failure.Error()},
+		{name: "closed", err: ipc.ErrClientClosed, want: "cliamp closed the connection"},
+		{name: "end of file", err: io.EOF, want: "cliamp closed the connection"},
+	} {
+		got := callError("player.next", callTimeout, tc.err)
+		if (got == nil) != (tc.want == "") || got != nil && got.Error() != tc.want {
+			t.Errorf("%s: callError = %v, want %q", tc.name, got, tc.want)
+		}
+	}
+	var asFailure *ipc.Error
+	if err := callError("theme.set", callTimeout, failure); !errors.As(err, &asFailure) || asFailure.Code != ipc.CodeNotFound {
+		t.Errorf("callError keeps the code of cliamp: %v", err)
+	}
+}
+
+// A call that resolves or loads a list gets the long time limit.
+func TestCallTimeoutFor(t *testing.T) {
+	for method, want := range map[string]time.Duration{
+		"player.next":     callTimeout,
+		"state.get":       callTimeout,
+		"queue.add":       longCallTimeout,
+		"queue.load":      longCallTimeout,
+		"provider.search": longCallTimeout,
+		"plugin.call":     pluginCallTimeout,
+	} {
+		if got := callTimeoutFor(method); got != want {
+			t.Errorf("callTimeoutFor(%s) = %v, want %v", method, got, want)
+		}
+	}
+}
+
+func TestQueuePaths(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "song.mp3"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, tc := range []struct {
+		arg     string
+		want    string
+		wantErr bool
+	}{
+		{arg: "song.mp3", want: filepath.Join(dir, "song.mp3")},
+		{arg: "*.mp3", want: filepath.Join(dir, "*.mp3")},
+		{arg: "https://example.com/a.mp3", want: "https://example.com/a.mp3"},
+		{arg: "spotify:track:abc", want: "spotify:track:abc"},
+		{arg: "missing.mp3", wantErr: true},
+	} {
+		got, err := queuePaths([]string{tc.arg})
+		if (err != nil) != tc.wantErr || !tc.wantErr && (len(got) != 1 || got[0] != tc.want) {
+			t.Errorf("queuePaths(%q) = %q, %v; want %q, error %v", tc.arg, got, err, tc.want, tc.wantErr)
+		}
+	}
+}
