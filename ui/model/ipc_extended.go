@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"strings"
 	"time"
@@ -435,6 +436,9 @@ func (m *Model) ipcTrackCall(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		lookups := lyricsLookups(track, m.trackLyricsSources())
 		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
 			lines, err := lyrics.Lookup(ctx, track.EmbeddedLyrics, artist, title, lookups...)
+			if errors.Is(err, lyrics.ErrNotFound) {
+				return nil, ipc.Errorf(ipc.CodeNotFound, "%v", err)
+			}
 			if err != nil {
 				return nil, failed(err)
 			}

@@ -86,12 +86,16 @@ func ipcResult[T any](t *testing.T, o ipcOutcome) T {
 }
 
 // handleIPC runs method in the IPC handler of m without the rest of Update,
-// for a test model that is too small for Update. It runs no commands, so
-// the job of a call that works off the event loop has not ended.
+// for a test model that is too small for Update. It runs the commands of the
+// call and applies their results to m.
 func handleIPC(t *testing.T, m *Model, method string, params ipc.Params) ipcOutcome {
 	t.Helper()
 	msg := ipcCall(t, method, params)
-	m.handleIPCCall(msg)
+	for _, result := range runCmd(m.handleIPCCall(msg)) {
+		if done, ok := result.(ipcDoneMsg); ok && done.job.active() {
+			done.apply(m)
+		}
+	}
 	job, _ := msg.Call.Jobs.Get(msg.Call.JobID)
 	return ipcOutcome{method: method, job: job}
 }
