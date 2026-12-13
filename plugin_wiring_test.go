@@ -48,7 +48,7 @@ func TestPluginControlProviderSendsMessages(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []tea.Msg
-			tt.call(pluginControlProvider(func(msg tea.Msg) { got = append(got, msg) }))
+			tt.call(pluginControlProvider(func(msg tea.Msg) { got = append(got, msg) }, nil))
 			if want := []tea.Msg{tt.want}; !reflect.DeepEqual(got, want) {
 				t.Fatalf("sent %#v, want %#v", got, want)
 			}
@@ -79,7 +79,7 @@ func TestPluginSenderDoesNotBlockAndKeepsOrder(t *testing.T) {
 	sink := newBlockingSend(3)
 	queue, stop := newOrderedSender(sink.send)
 	defer stop()
-	ctrl := pluginControlProvider(queue)
+	ctrl := pluginControlProvider(queue, nil)
 	ui := pluginUIProvider(queue, false)
 
 	done := make(chan struct{})
@@ -192,5 +192,14 @@ func TestPluginStateProviderReadsPublishedState(t *testing.T) {
 	empty := pluginStateProvider(fakeClock{}, func() model.PluginState { return model.PluginState{} })
 	if got := empty.QueueList(); got != nil {
 		t.Errorf("queue of a state with no Queue = %#v, want nil", got)
+	}
+}
+
+func TestPluginStreamFormatPath(t *testing.T) {
+	var got tea.Msg
+	state := func() model.PluginState { return model.PluginState{Track: plugin.Track{Path: "plugin://wiim/7"}} }
+	pluginControlProvider(func(msg tea.Msg) { got = msg }, state).SetStreamFormat(plugin.StreamFormat{SampleRate: 96000})
+	if msg, ok := got.(model.PluginStreamFormatMsg); !ok || msg.Path != "plugin://wiim/7" || msg.SampleRate != 96000 {
+		t.Fatalf("message = %#v", got)
 	}
 }

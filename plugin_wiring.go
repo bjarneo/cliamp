@@ -57,7 +57,8 @@ type engineClock interface {
 // pluginControlProvider gives Wasm plugins control of playback. Each control
 // sends a message to the Model through send, so the Update loop makes every
 // player change, tells the media controls and saves the settings.
-func pluginControlProvider(send func(tea.Msg)) plugin.ControlProvider {
+// state, when set, names the playing track of a format report.
+func pluginControlProvider(send func(tea.Msg), state func() model.PluginState) plugin.ControlProvider {
 	return plugin.ControlProvider{
 		Operation:   pluginOperation(send),
 		SetVolume:   func(db float64) { send(playback.SetVolumeMsg{VolumeDB: db}) },
@@ -103,7 +104,11 @@ func pluginControlProvider(send func(tea.Msg)) plugin.ControlProvider {
 			send(model.PluginStreamTitleMsg{Title: title})
 		},
 		SetStreamFormat: func(f plugin.StreamFormat) {
-			send(model.PluginStreamFormatMsg{Codec: f.Codec, SampleRate: f.SampleRate, BitDepth: f.BitDepth, Bitrate: f.Bitrate})
+			var path string
+			if state != nil {
+				path = state().Track.Path
+			}
+			send(model.PluginStreamFormatMsg{Codec: f.Codec, SampleRate: f.SampleRate, BitDepth: f.BitDepth, Bitrate: f.Bitrate, Path: path})
 		},
 	}
 }

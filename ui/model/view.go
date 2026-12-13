@@ -750,7 +750,9 @@ func (m Model) nowPlayingRows() (string, string) {
 		}
 		return first, alignedRow(line, clock, w)
 	}
-	if quality := m.audioDetail(track); quality != "" {
+	// A plugin report that did not fit still replaces the decoder's format,
+	// which describes a stream that the plugin does not play.
+	if quality := m.audioDetail(track); quality != "" && m.pluginFormat == (PluginStreamFormatMsg{}) {
 		if detail != "" {
 			detail += " · "
 		}
