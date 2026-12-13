@@ -7,7 +7,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 STATICCHECK_VERSION ?= v0.6.1
 GOVULNCHECK_VERSION ?= v1.1.4
 
-.PHONY: build run test vet lint staticcheck tools fmt fmt-check tidy-check coverage security ci check clean install
+.PHONY: build run test e2e vet lint staticcheck tools fmt fmt-check tidy-check coverage security ci check clean install
 
 build:
 	go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY) .
@@ -17,6 +17,11 @@ run: build
 
 test:
 	go test ./...
+
+# e2e builds cliamp and runs it end to end. It needs Linux and ALSA.
+# ffmpeg and dbus-daemon are optional. Add CLIAMP_E2E_RACE=1 for a race build.
+e2e:
+	CLIAMP_E2E=1 go test -count=1 -timeout 20m ./e2e/
 
 vet:
 	go vet ./...

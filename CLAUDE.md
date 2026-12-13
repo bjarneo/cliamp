@@ -60,6 +60,7 @@ Each directory below is a Go package:
 | `cmd/` | The bodies of the `setup`, `playlist`, `history`, `radio` and `protocol` subcommands |
 | `applog/` | The log file `cliamp.log` in the config directory |
 | `upgrade/` | Self-update for `cliamp upgrade` |
+| `e2e/` | The end-to-end suite. It builds cliamp and runs the binary in an isolated home: headless mode, the TUI in a pseudo-terminal, IPC, MPRIS, Wasm plugins and HTTP sources. ALSA writes the audio output to a FIFO that the tests read at the real-time rate, so the tests check the samples. It is Linux only. `make e2e` runs it |
 | `internal/` | Private helpers: `appdir` for the config, data and plugin directories, `appmeta` for the version, `authurl` for sign-in URLs, `browser`, `credstore` for provider credential files, `deeplink` for `cliamp://` parsing, `embyapi` for the shared Emby and Jellyfin client, `subsonicapi` for the shared Navidrome and Bandcamp client, `fileutil`, `fuzzy`, `globe` and `worldmap` for `cliamp radio --globe`, `httpclient` for the stream client and `NewAPI`, `netdiag`, `playback` for the shared messages and `Notifier`, `plugintrust`, `resume`, `sshurl`, `tomlutil` for `[[section]]` files, and `ytdlcookies` |
 
 Other directories: `docs/` holds the user docs, one `.md` per feature. `site/` is the static website for cliamp.stream. **Keep it synced with `docs/` on user-facing changes.** `nix/package.nix` and `flake.nix` build the Nix package. `.github/workflows/` holds CI, release, AUR, Nix and Pages.
@@ -156,6 +157,7 @@ Wasm plugins run in isolated `wazero` VMs. A crash stays in its plugin. Each plu
 |--------|--------------|
 | `make build` | `go build -trimpath` with the version ldflags into `./cliamp` |
 | `make test` | `go test ./...` |
+| `make e2e` | The end-to-end suite in `e2e/`. It builds cliamp first. Add `CLIAMP_E2E_RACE=1` to build cliamp with the race detector |
 | `make vet` | `go vet ./...` |
 | `make lint` | `vet`, then `staticcheck` when it is installed |
 | `make staticcheck` | `staticcheck ./...`. It fails when staticcheck is missing |
@@ -179,6 +181,8 @@ Keep these versions in step:
 On Linux the build needs the ALSA, FLAC, Vorbis, Ogg and mpg123 headers: `libasound2-dev libflac-dev libvorbis-dev libogg-dev libmpg123-dev` on Debian and Ubuntu. For audio on PipeWire or PulseAudio, install `pipewire-alsa` or `pulseaudio-alsa`. The README troubleshooting section has the details. Optional runtime tools are `ffmpeg` for AAC, ALAC, Opus and WMA, and `yt-dlp` for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili and NetEase.
 
 Tests are colocated with sources (`*_test.go`). Favor table-driven tests — the codebase already uses them heavily in `player/`, `playlist/`, `config/`, `ui/model/`, and `plugin/`. Tests read `site/src/components/FeatureList.astro` and `PluginAPI.astro` to check the counts of visualizers, EQ presets, themes and plugin events. `config/config_golden_test.go` loads every setting of `config.toml.example`. Other tests check the lists and defaults that `docs/*.md` and `config.toml.example` name, and the anchor links of `docs/*.md` and `README.md`. A docs edit can therefore fail `make test`.
+
+`make e2e` runs the binary end to end. `go test ./...` skips `e2e/` unless `CLIAMP_E2E=1` is set. The suite needs ALSA. ffmpeg enables the encoded-format and ICY tests, and dbus-daemon enables the MPRIS tests. Set `CLIAMP_E2E_BIN` to test a built binary, and `CLIAMP_E2E_KEEP=1` to keep the directory of a failed test. A data race in a race build of cliamp fails the test that started the process. Run `make e2e` after a change to playback, IPC, MPRIS, plugins or the TUI.
 
 The Astro website starts at `site/src/pages/index.astro`. See `site/README.md` for the local commands. The Pages workflow publishes `site/dist/`.
 
