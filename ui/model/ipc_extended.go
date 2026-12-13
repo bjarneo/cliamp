@@ -131,7 +131,8 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 				limit = defaultSearchLimit
 			}
 			// One more match than the page tells whether a next page exists.
-			fetch := min(p.Offset+limit+1, maxSearchLimit)
+			// The cap on the offset stops an overflow of the sum.
+			fetch := min(min(p.Offset, maxSearchLimit)+limit+1, maxSearchLimit)
 			tracks, err := searchProvider(ctx, entry, p.Query, fetch)
 			if err != nil {
 				return nil, err
