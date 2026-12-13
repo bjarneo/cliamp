@@ -358,12 +358,3 @@ type Params struct {
 	Timeout    *float64  `json:"timeout,omitempty"`
 	Topics     []string  `json:"topics,omitempty"`
 }
-
-// Float returns a pointer to v, for an optional number parameter.
-func Float(v float64) *float64 { return &v }
-
-// Int returns a pointer to v, for an optional integer parameter.
-func Int(v int) *int { return &v }
-
-// Bool returns a pointer to v, for an optional switch parameter.
-func Bool(v bool) *bool { return &v }

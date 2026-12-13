@@ -225,82 +225,11 @@ func (c *Client) Call(ctx context.Context, method string, params, result any) er
 	return decodeResponse(response, result)
 }
 
-// Start calls method as an async call and returns its job.
-func (c *Client) Start(ctx context.Context, method string, params any) (Job, error) {
-	response, err := c.Do(ctx, method, params, true)
-	if err != nil {
-		return Job{}, err
-	}
-	var result JobResult
-	if err := decodeResponse(response, &result); err != nil {
-		return Job{}, err
-	}
-	return result.Job, nil
-}
-
-// Wait waits until a job ends or ctx ends.
-func (c *Client) Wait(ctx context.Context, id string) (Job, error) {
-	for {
-		var result JobResult
-		if err := c.Call(ctx, "job.wait", Params{ID: id}, &result); err != nil {
-			return Job{}, err
-		}
-		if result.Job.State.Done() {
-			return result.Job, nil
-		}
-		if err := ctx.Err(); err != nil {
-			return result.Job, err
-		}
-	}
-}
-
-// Cancel cancels a job.
-func (c *Client) Cancel(ctx context.Context, id string) (Job, error) {
-	var result JobResult
-	err := c.Call(ctx, "job.cancel", Params{ID: id}, &result)
-	return result.Job, err
-}
-
-// Run calls method as an async call and waits for its job. When ctx ends
-// first, Run cancels the job, so an interrupt stops the work. The result of
-// the job is decoded into result when result is not nil.
-func (c *Client) Run(ctx context.Context, method string, params, result any) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// The start does not stop when ctx ends. A start that stops early can
-	// leave a job that the client has no ID for.
-	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
-	started, err := c.Start(startCtx, method, params)
-	cancel()
-	if err != nil {
-		return err
-	}
-	job, err := c.Wait(ctx, started.ID)
-	if err != nil {
-		if ctx.Err() != nil {
-			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
-			_, _ = c.Cancel(cancelCtx, started.ID)
-			cancel()
-		}
-		return err
-	}
-	return decodeResponse(jobResponse(nil, job), result)
-}
-
 // Subscribe adds topics to the event stream of the client and returns all
 // its topics. Read the events from Events.
 func (c *Client) Subscribe(ctx context.Context, topics ...string) ([]string, error) {
 	var result TopicList
 	err := c.Call(ctx, "events.subscribe", Params{Topics: topics}, &result)
-	return result.Topics, err
-}
-
-// Unsubscribe removes topics from the event stream. Without topics it
-// removes all of them.
-func (c *Client) Unsubscribe(ctx context.Context, topics ...string) ([]string, error) {
-	var result TopicList
-	err := c.Call(ctx, "events.unsubscribe", Params{Topics: topics}, &result)
 	return result.Topics, err
 }
 

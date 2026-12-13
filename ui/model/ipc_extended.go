@@ -51,7 +51,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		for _, entry := range m.providers {
 			items = append(items, providerInfo(entry))
 		}
-		j.finish(ipc.Page[ipc.Provider]{Items: items, Total: ipc.Int(len(items))}, nil)
+		j.finish(ipc.Page[ipc.Provider]{Items: items, Total: new(len(items))}, nil)
 		return nil
 	}
 	key := p.Provider

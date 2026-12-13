@@ -622,7 +622,7 @@ func TestNewServerServesItsRegistry(t *testing.T) {
 	if !result["pong"] {
 		t.Fatalf("result = %v", result)
 	}
-	if err := client.Call(context.Background(), "state.get", nil, nil); AsError(err).Code != CodeUnknownMethod {
+	if err := client.Call(context.Background(), "state.get", nil, nil); asError(err).Code != CodeUnknownMethod {
 		t.Fatalf("state.get error = %v, want unknown_method", err)
 	}
 }

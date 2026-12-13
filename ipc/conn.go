@@ -112,7 +112,9 @@ func (c *connection) readLoop() {
 		case <-c.ctx.Done():
 			return
 		}
-		c.handle(line)
+		if !c.handle(line) {
+			c.release()
+		}
 	}
 }
 
@@ -196,12 +198,14 @@ func (c *connection) send(frame []byte) {
 }
 
 func (c *connection) reply(response Response) {
-	data, err := json.Marshal(response)
+	// Call MarshalJSON directly. json.Marshal compacts the output a second
+	// time.
+	data, err := response.MarshalJSON()
 	switch {
 	case err != nil:
-		data, _ = json.Marshal(Response{ID: response.ID, Error: Errorf(CodeInternal, "encode the response: %v", err)})
+		data, _ = Response{ID: response.ID, Error: Errorf(CodeInternal, "encode the response: %v", err)}.MarshalJSON()
 	case len(data) >= maxIPCFrameSize:
-		data, _ = json.Marshal(Response{ID: response.ID, Error: Errorf(CodeInternal, "the result exceeds 1 MiB: request a smaller page")})
+		data, _ = Response{ID: response.ID, Error: Errorf(CodeInternal, "the result exceeds 1 MiB: request a smaller page")}.MarshalJSON()
 	}
 	c.send(append(data, '\n'))
 }
@@ -215,48 +219,39 @@ func (c *connection) replyResult(id json.RawMessage, result any) {
 	c.reply(Response{ID: id, OK: true, Result: data})
 }
 
-func (c *connection) handle(line []byte) {
+// handle answers one request line. It reports whether a goroutine took
+// the call slot of the line. That goroutine releases the slot when it ends,
+// and readLoop releases every other slot.
+func (c *connection) handle(line []byte) bool {
 	req, err := decodeRequest(line)
 	if err != nil {
 		c.reply(Response{ID: req.ID, Error: err})
-		c.release()
-		return
+		return false
 	}
-	method, err := c.s.registry.Check(req.Method, req.Params)
+	method, params, err := c.s.registry.Decode(req.Method, req.Params)
 	if err != nil {
 		c.reply(Response{ID: req.ID, Error: err})
-		c.release()
-		return
-	}
-	var params Params
-	if values, _ := paramValues(req.Params); len(values) > 0 {
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			c.reply(Response{ID: req.ID, Error: Errorf(CodeInvalidParams, "decode the params: %v", err)})
-			c.release()
-			return
-		}
+		return false
 	}
 	if method.Server {
 		if req.Async {
 			c.reply(Response{ID: req.ID, Error: Errorf(CodeInvalidRequest, "%s cannot run as a job", method.Name)})
-			c.release()
-			return
+			return false
 		}
-		c.serve(req.ID, method.Name, params)
-		return
+		return c.serve(req.ID, method.Name, params)
 	}
-	c.call(req, method.Name, params)
+	return c.call(req, method.Name, params)
 }
 
 // call hands a call to the runtime as a job. A sync call waits for the job
 // and ends it when the connection ends first. An async call answers with
-// the job at once and keeps running after the connection ends.
-func (c *connection) call(req Request, method string, params Params) {
+// the job at once and keeps running after the connection ends. call reports
+// whether its goroutine took the call slot.
+func (c *connection) call(req Request, method string, params Params) bool {
 	s := c.s
 	if s.dispatcher == nil {
 		c.reply(Response{ID: req.ID, Error: Errorf(CodeUnavailable, "the runtime is not ready")})
-		c.release()
-		return
+		return false
 	}
 	parent := c.ctx
 	if req.Async {
@@ -265,26 +260,23 @@ func (c *connection) call(req Request, method string, params Params) {
 	job, err := s.jobs.Create(parent, method, req.Async)
 	if err != nil {
 		c.reply(Response{ID: req.ID, Error: Errorf(CodeUnavailable, "too many calls in flight: wait for a job to end")})
-		c.release()
-		return
+		return false
 	}
 	wait, err := s.jobs.Watch(job.ID)
 	if err != nil {
 		c.reply(Response{ID: req.ID, Error: Errorf(CodeInternal, "watch the job: %v", err)})
-		c.release()
-		return
+		return false
 	}
 	if failure := s.dispatcher.Dispatch(Call{Method: method, Params: params, Jobs: s.jobs, JobID: job.ID}); failure != nil {
 		_ = s.jobs.Cancel(job.ID)
 		c.reply(Response{ID: req.ID, Error: failure})
-		c.release()
-		return
+		return false
 	}
 	if req.Async {
 		c.replyResult(req.ID, JobResult{Job: job})
-		c.release()
-		return
+		return false
 	}
+	id := req.ID
 	c.track(1)
 	c.wg.Add(1)
 	go func() {
@@ -297,8 +289,9 @@ func (c *connection) call(req Request, method string, params Params) {
 			_ = s.jobs.Cancel(job.ID)
 			return
 		}
-		c.reply(jobResponse(req.ID, final))
+		c.reply(jobResponse(id, final))
 	}()
+	return true
 }
 
 // jobResponse turns a job that has ended into the response of its call.
@@ -315,11 +308,17 @@ func jobResponse(id json.RawMessage, job Job) Response {
 			return Response{ID: id, Error: job.Error}
 		}
 	}
-	return Response{ID: id, Error: Errorf(CodeCanceled, "the call was canceled")}
+	return Response{ID: id, Error: errCallCanceled()}
 }
 
-// serve answers a method of the server itself.
-func (c *connection) serve(id json.RawMessage, method string, params Params) {
+// noJob is the error for a job ID that the store does not hold.
+func noJob(id string) *Error {
+	return Errorf(CodeNotFound, "no job with ID %s", id)
+}
+
+// serve answers a method of the server itself. It reports whether its
+// goroutine took the call slot.
+func (c *connection) serve(id json.RawMessage, method string, params Params) bool {
 	s := c.s
 	switch method {
 	case "capabilities":
@@ -334,14 +333,14 @@ func (c *connection) serve(id json.RawMessage, method string, params Params) {
 	case "job.get":
 		job, ok := s.jobs.Get(params.ID)
 		if !ok {
-			c.reply(Response{ID: id, Error: Errorf(CodeNotFound, "no job with ID %s", params.ID)})
+			c.reply(Response{ID: id, Error: noJob(params.ID)})
 			break
 		}
 		c.replyResult(id, JobResult{Job: job})
 	case "job.cancel":
 		wait, err := s.jobs.Watch(params.ID)
 		if err != nil {
-			c.reply(Response{ID: id, Error: Errorf(CodeNotFound, "no job with ID %s", params.ID)})
+			c.reply(Response{ID: id, Error: noJob(params.ID)})
 			break
 		}
 		if err := s.jobs.Cancel(params.ID); err != nil {
@@ -354,7 +353,7 @@ func (c *connection) serve(id json.RawMessage, method string, params Params) {
 	case "job.wait":
 		wait, err := s.jobs.Watch(params.ID)
 		if err != nil {
-			c.reply(Response{ID: id, Error: Errorf(CodeNotFound, "no job with ID %s", params.ID)})
+			c.reply(Response{ID: id, Error: noJob(params.ID)})
 			break
 		}
 		timeout := defaultWaitTimeout
@@ -374,7 +373,7 @@ func (c *connection) serve(id json.RawMessage, method string, params Params) {
 				c.replyResult(id, JobResult{Job: job})
 			}
 		}()
-		return
+		return true
 	case "events.subscribe":
 		c.subscribe(id, params.Topics)
 	case "events.unsubscribe":
@@ -382,7 +381,7 @@ func (c *connection) serve(id json.RawMessage, method string, params Params) {
 	default:
 		c.reply(Response{ID: id, Error: Errorf(CodeInternal, "the server has no handler for %s", method)})
 	}
-	c.release()
+	return false
 }
 
 func (c *connection) subscribe(id json.RawMessage, topics []string) {

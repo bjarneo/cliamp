@@ -103,18 +103,6 @@ func Errorf(code, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
-// AsError returns err as an *Error. Any other error becomes CodeFailed with
-// the text of err, and nil stays nil.
-func AsError(err error) *Error {
-	if err == nil {
-		return nil
-	}
-	if e, ok := err.(*Error); ok {
-		return e
-	}
-	return &Error{Code: CodeFailed, Message: err.Error()}
-}
-
 func (e *Error) clone() *Error {
 	if e == nil {
 		return nil

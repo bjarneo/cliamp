@@ -188,9 +188,9 @@ func parseSwitch(args []string) (*bool, error) {
 	}
 	switch strings.ToLower(args[0]) {
 	case "on":
-		return ipc.Bool(true), nil
+		return new(true), nil
 	case "off":
-		return ipc.Bool(false), nil
+		return new(false), nil
 	case "toggle":
 		return nil, nil
 	}

@@ -163,6 +163,22 @@ func (r *Registry) Check(name string, params json.RawMessage) (Method, *Error) {
 	return m, m.Check(params)
 }
 
+// Decode checks params against the schema of the method name, then decodes
+// them into Params.
+func (r *Registry) Decode(name string, params json.RawMessage) (Method, Params, *Error) {
+	m, failure := r.Check(name, params)
+	if failure != nil {
+		return Method{}, Params{}, failure
+	}
+	var p Params
+	if len(bytes.TrimSpace(params)) > 0 {
+		if err := json.Unmarshal(params, &p); err != nil {
+			return Method{}, Params{}, Errorf(CodeInvalidParams, "decode the params: %v", err)
+		}
+	}
+	return m, p, nil
+}
+
 // unknownMethod names the method of version 3 that replaces a version 2
 // name, so an old script tells its author what to change.
 func unknownMethod(name string) *Error {
@@ -495,8 +511,6 @@ const HeadlessReason = "headless mode has no theme or visualizer to change"
 // PluginMethods lists the methods that need the plugin manager.
 var PluginMethods = []string{"plugin.list", "plugin.call", "plugin.reload"}
 
-func num(v float64) *float64 { return &v }
-
 func param(name string, typ ParamType, description string) Param {
 	return Param{Name: name, Type: typ, Description: description}
 }
@@ -507,12 +521,12 @@ func required(p Param) Param {
 }
 
 func between(p Param, low, high float64) Param {
-	p.Min, p.Max = num(low), num(high)
+	p.Min, p.Max = new(low), new(high)
 	return p
 }
 
 func atLeast(p Param, low float64) Param {
-	p.Min = num(low)
+	p.Min = new(low)
 	return p
 }
 

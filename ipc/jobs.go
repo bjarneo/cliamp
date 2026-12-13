@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -85,7 +86,6 @@ type JobStoreOption func(*jobStoreConfig)
 
 type jobStoreConfig struct {
 	capacity int
-	ttl      time.Duration
 }
 
 // WithJobStoreCapacity sets the most jobs that the store holds.
@@ -93,15 +93,6 @@ func WithJobStoreCapacity(capacity int) JobStoreOption {
 	return func(config *jobStoreConfig) {
 		if capacity > 0 {
 			config.capacity = capacity
-		}
-	}
-}
-
-// WithJobTTL sets how long the store keeps a job after it ends.
-func WithJobTTL(ttl time.Duration) JobStoreOption {
-	return func(config *jobStoreConfig) {
-		if ttl > 0 {
-			config.ttl = ttl
 		}
 	}
 }
@@ -120,7 +111,7 @@ type JobStore struct {
 
 // NewJobStore returns an empty job store.
 func NewJobStore(options ...JobStoreOption) *JobStore {
-	config := jobStoreConfig{capacity: DefaultJobStoreCapacity, ttl: DefaultJobTTL}
+	config := jobStoreConfig{capacity: DefaultJobStoreCapacity}
 	for _, option := range options {
 		if option != nil {
 			option(&config)
@@ -129,7 +120,7 @@ func NewJobStore(options ...JobStoreOption) *JobStore {
 	return &JobStore{
 		jobs:     make(map[string]*storedJob),
 		capacity: config.capacity,
-		ttl:      config.ttl,
+		ttl:      DefaultJobTTL,
 		events:   make(chan JobEvent, config.capacity),
 	}
 }
@@ -181,12 +172,16 @@ func (s *JobStore) Start(id string) (context.Context, error) {
 	return stored.ctx, nil
 }
 
-// Succeed ends a running job with a JSON result.
+// Succeed ends a running job with a JSON result. The store keeps a compact
+// copy, so the result stays on one line of the NDJSON stream.
 func (s *JobStore) Succeed(id string, result json.RawMessage) error {
-	if len(result) > 0 && !json.Valid(result) {
-		return ErrInvalidJobResult
+	var compact bytes.Buffer
+	if len(result) > 0 {
+		if err := json.Compact(&compact, result); err != nil {
+			return ErrInvalidJobResult
+		}
 	}
-	return s.finish(id, JobSucceeded, cloneRaw(result), nil)
+	return s.finish(id, JobSucceeded, compact.Bytes(), nil)
 }
 
 // Fail ends a running job with an error.
@@ -199,7 +194,13 @@ func (s *JobStore) Fail(id string, failure *Error) error {
 
 // Cancel ends a queued or running job and ends its context.
 func (s *JobStore) Cancel(id string) error {
-	return s.finish(id, JobCanceled, nil, Errorf(CodeCanceled, "the call was canceled"))
+	return s.finish(id, JobCanceled, nil, errCallCanceled())
+}
+
+// errCallCanceled is the error of a call that a client or a shutdown
+// canceled.
+func errCallCanceled() *Error {
+	return Errorf(CodeCanceled, "the call was canceled")
 }
 
 // CancelAll cancels every job that has not ended.
@@ -304,18 +305,16 @@ func (s *JobStore) finish(id string, state JobState, result json.RawMessage, fai
 	stored.job.Error = failure
 	stored.cancel()
 	close(stored.done)
-	keep := stored.keep
-	if !keep {
+	if !stored.keep {
 		delete(s.jobs, id)
+		s.mu.Unlock()
+		return nil
 	}
 	event := JobEvent{Job: cloneJob(stored.job)}
 	s.mu.Unlock()
-
-	if keep {
-		select {
-		case s.events <- event:
-		default:
-		}
+	select {
+	case s.events <- event:
+	default:
 	}
 	return nil
 }

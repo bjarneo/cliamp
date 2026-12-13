@@ -127,7 +127,8 @@ func TestJobStoreParentContextEndsTheJobContext(t *testing.T) {
 }
 
 func TestJobStorePrunesAndEvicts(t *testing.T) {
-	store := NewJobStore(WithJobStoreCapacity(2), WithJobTTL(time.Hour))
+	store := NewJobStore(WithJobStoreCapacity(2))
+	store.ttl = time.Hour
 	first, _ := store.Create(context.Background(), "queue.add", true)
 	second, _ := store.Create(context.Background(), "queue.add", true)
 	if _, err := store.Create(context.Background(), "queue.add", true); !errors.Is(err, ErrJobStoreFull) {
@@ -146,7 +147,8 @@ func TestJobStorePrunesAndEvicts(t *testing.T) {
 		t.Fatalf("List = %+v, want the newest first", list)
 	}
 
-	short := NewJobStore(WithJobTTL(time.Millisecond))
+	short := NewJobStore()
+	short.ttl = time.Millisecond
 	job, _ := short.Create(context.Background(), "queue.add", true)
 	_ = short.Cancel(job.ID)
 	time.Sleep(5 * time.Millisecond)

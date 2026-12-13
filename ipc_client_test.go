@@ -104,9 +104,9 @@ func (f *fakeModel) defaultResult(call ipc.Call) any {
 	case "queue.add", "queue.load":
 		return ipc.AddResult{Added: 1, Items: tracks[:1], State: state}
 	case "queue.list":
-		return ipc.QueuePage{Page: ipc.Page[ipc.Track]{Items: tracks, Total: ipc.Int(len(tracks))}, Revision: 1}
+		return ipc.QueuePage{Page: ipc.Page[ipc.Track]{Items: tracks, Total: new(len(tracks))}, Revision: 1}
 	case "playnext.list", "provider.tracks", "provider.album_tracks", "provider.search":
-		return ipc.Page[ipc.Track]{Items: tracks[1:], Total: ipc.Int(1)}
+		return ipc.Page[ipc.Track]{Items: tracks[1:], Total: new(1)}
 	case "eq.get":
 		return ipc.EQInfo{Preset: "Flat", Bands: make([]float64, 10), Frequencies: make([]float64, 10), Presets: []string{"Flat", "Rock", "Custom"}}
 	case "device.list", "theme.list", "visualizer.list":
@@ -118,13 +118,13 @@ func (f *fakeModel) defaultResult(call ipc.Call) any {
 	case "lyrics.get":
 		return ipc.Lyrics{Synced: true, Lines: []ipc.LyricLine{{Start: 1, Text: "line"}}}
 	case "provider.list":
-		return ipc.Page[ipc.Provider]{Items: []ipc.Provider{{Key: "local", Name: "Local", Search: true}}, Total: ipc.Int(1)}
+		return ipc.Page[ipc.Provider]{Items: []ipc.Provider{{Key: "local", Name: "Local", Search: true}}, Total: new(1)}
 	case "provider.playlists":
-		return ipc.PlaylistPage{Page: ipc.Page[ipc.Playlist]{Items: []ipc.Playlist{{ID: "mix", Name: "Mix", Provider: "local"}}, Total: ipc.Int(1)}}
+		return ipc.PlaylistPage{Page: ipc.Page[ipc.Playlist]{Items: []ipc.Playlist{{ID: "mix", Name: "Mix", Provider: "local"}}, Total: new(1)}}
 	case "provider.artists":
-		return ipc.Page[ipc.Artist]{Items: []ipc.Artist{{ID: "a1", Name: "Artist"}}, Total: ipc.Int(1)}
+		return ipc.Page[ipc.Artist]{Items: []ipc.Artist{{ID: "a1", Name: "Artist"}}, Total: new(1)}
 	case "provider.albums", "provider.artist_albums":
-		return ipc.AlbumPage{Page: ipc.Page[ipc.Album]{Items: []ipc.Album{{ID: "al1", Name: "Album", Artist: "Artist"}}, Total: ipc.Int(1)}}
+		return ipc.AlbumPage{Page: ipc.Page[ipc.Album]{Items: []ipc.Album{{ID: "al1", Name: "Album", Artist: "Artist"}}, Total: new(1)}}
 	case "provider.catalog":
 		return ipc.CatalogResult{Added: 1, Total: 1}
 	case "plugin.list":
@@ -531,9 +531,9 @@ func TestParseSwitch(t *testing.T) {
 		wantErr bool
 	}{
 		{args: nil},
-		{args: []string{"on"}, want: ipc.Bool(true)},
-		{args: []string{"ON"}, want: ipc.Bool(true)},
-		{args: []string{"off"}, want: ipc.Bool(false)},
+		{args: []string{"on"}, want: new(true)},
+		{args: []string{"ON"}, want: new(true)},
+		{args: []string{"off"}, want: new(false)},
 		{args: []string{"toggle"}},
 		{args: []string{"yes"}, wantErr: true},
 	} {

@@ -267,7 +267,7 @@ func TestDispatchFailureAndJobFailureReachTheCaller(t *testing.T) {
 	refuse := DispatcherFunc(func(Call) *Error { return Errorf(CodeUnavailable, "busy") })
 	sock, _ := startTestServer(t, WithDispatcher(refuse))
 	err := dialTest(t, sock).Call(context.Background(), "player.next", nil, nil)
-	if failure := AsError(err); failure.Code != CodeUnavailable || failure.Message != "busy" {
+	if failure := asError(err); failure.Code != CodeUnavailable || failure.Message != "busy" {
 		t.Fatalf("error = %v, want unavailable busy", err)
 	}
 
@@ -275,7 +275,7 @@ func TestDispatchFailureAndJobFailureReachTheCaller(t *testing.T) {
 		return nil, Errorf(CodeNotFound, "no theme named %q", "x")
 	})))
 	err = dialTest(t, sock).Call(context.Background(), "theme.set", map[string]any{"name": "x"}, nil)
-	if failure := AsError(err); failure.Code != CodeNotFound || failure.Message != `no theme named "x"` {
+	if failure := asError(err); failure.Code != CodeNotFound || failure.Message != `no theme named "x"` {
 		t.Fatalf("error = %v, want not_found", err)
 	}
 }
@@ -284,10 +284,7 @@ func TestAsyncCallReturnsAJobThatOutlivesTheConnection(t *testing.T) {
 	h := newHeld()
 	sock, server := startTestServer(t, WithDispatcher(h))
 	client := dialTest(t, sock)
-	job, err := client.Start(context.Background(), "queue.add", map[string]any{"paths": []string{"/a.flac"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	job := startJob(t, client, "queue.add", map[string]any{"paths": []string{"/a.flac"}})
 	if job.ID == "" || job.Method != "queue.add" {
 		t.Fatalf("job = %+v", job)
 	}
@@ -305,11 +302,11 @@ func TestAsyncCallReturnsAJobThatOutlivesTheConnection(t *testing.T) {
 	}
 
 	other := dialTest(t, sock)
-	final, err := other.Wait(context.Background(), job.ID)
-	if err != nil {
+	var waited JobResult
+	if err := other.Call(context.Background(), "job.wait", map[string]any{"id": job.ID}, &waited); err != nil {
 		t.Fatal(err)
 	}
-	if final.State != JobSucceeded || string(final.Result) != `{"added":1}` {
+	if final := waited.Job; final.State != JobSucceeded || string(final.Result) != `{"added":1}` {
 		t.Fatalf("job = %+v", final)
 	}
 	var got JobResult
@@ -475,7 +472,7 @@ func TestCapabilitiesDescribeTheServer(t *testing.T) {
 		t.Fatalf("topics = %v, want %v", caps.Topics, RuntimeTopics)
 	}
 	err := client.Call(context.Background(), "theme.set", map[string]any{"name": "nord"}, nil)
-	if failure := AsError(err); failure.Code != CodeUnavailable || !strings.Contains(failure.Message, "headless mode") {
+	if failure := asError(err); failure.Code != CodeUnavailable || !strings.Contains(failure.Message, "headless mode") {
 		t.Fatalf("theme.set error = %v, want unavailable in headless mode", err)
 	}
 }
@@ -484,10 +481,7 @@ func TestJobCancelAndWait(t *testing.T) {
 	h := newHeld()
 	sock, _ := startTestServer(t, WithDispatcher(h))
 	client := dialTest(t, sock)
-	job, err := client.Start(context.Background(), "queue.add", map[string]any{"paths": []string{"/a"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	job := startJob(t, client, "queue.add", map[string]any{"paths": []string{"/a"}})
 	h.wait(t, 1)
 
 	var waited JobResult
@@ -498,45 +492,20 @@ func TestJobCancelAndWait(t *testing.T) {
 		t.Fatalf("job.wait after its timeout = %s, want running", waited.Job.State)
 	}
 
-	canceled, err := client.Cancel(context.Background(), job.ID)
-	if err != nil {
+	var result JobResult
+	if err := client.Call(context.Background(), "job.cancel", map[string]any{"id": job.ID}, &result); err != nil {
 		t.Fatal(err)
 	}
-	if canceled.State != JobCanceled || canceled.Error == nil || canceled.Error.Code != CodeCanceled {
+	if canceled := result.Job; canceled.State != JobCanceled || canceled.Error == nil || canceled.Error.Code != CodeCanceled {
 		t.Fatalf("job.cancel = %+v", canceled)
 	}
-	_, err = client.Cancel(context.Background(), job.ID)
-	if failure := AsError(err); failure.Code != CodeConflict {
+	err := client.Call(context.Background(), "job.cancel", map[string]any{"id": job.ID}, nil)
+	if failure := asError(err); failure.Code != CodeConflict {
 		t.Fatalf("second job.cancel error = %v, want conflict", err)
 	}
 	err = client.Call(context.Background(), "job.get", map[string]any{"id": "missing"}, nil)
-	if failure := AsError(err); failure.Code != CodeNotFound {
+	if failure := asError(err); failure.Code != CodeNotFound {
 		t.Fatalf("job.get error = %v, want not_found", err)
-	}
-}
-
-func TestClientRunCancelsTheJobWhenItsContextEnds(t *testing.T) {
-	h := newHeld()
-	sock, server := startTestServer(t, WithDispatcher(h))
-	client := dialTest(t, sock)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- client.Run(ctx, "queue.add", map[string]any{"paths": []string{"/a"}}, nil) }()
-	call := h.wait(t, 1)[0]
-	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("Run error = %v, want context.Canceled", err)
-	}
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		job, ok := server.JobStore().Get(call.JobID)
-		if ok && job.State == JobCanceled {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("job = %+v, want canceled", job)
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -607,7 +576,7 @@ func TestClientSubscribeDeliversEvents(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("no event")
 	}
-	if _, err := client.Subscribe(context.Background(), "bad topic"); AsError(err).Code != CodeInvalidParams {
+	if _, err := client.Subscribe(context.Background(), "bad topic"); asError(err).Code != CodeInvalidParams {
 		t.Fatalf("Subscribe with a bad topic error = %v, want invalid_params", err)
 	}
 }
@@ -633,7 +602,7 @@ func TestSubscribeRefusesUnknownTopics(t *testing.T) {
 		switch {
 		case tc.want == "" && err != nil:
 			t.Errorf("Subscribe(%q) = %v, want no error", tc.topics, err)
-		case tc.want != "" && (AsError(err).Code != CodeInvalidParams || !strings.Contains(err.Error(), tc.want)):
+		case tc.want != "" && (asError(err).Code != CodeInvalidParams || !strings.Contains(err.Error(), tc.want)):
 			t.Errorf("Subscribe(%q) = %v, want invalid_params with %q", tc.topics, err, tc.want)
 		}
 	}
@@ -645,7 +614,7 @@ func TestOversizedResultIsAnError(t *testing.T) {
 		return json.RawMessage(big), nil
 	})))
 	err := dialTest(t, sock).Call(context.Background(), "lyrics.get", nil, nil)
-	if failure := AsError(err); failure.Code != CodeInternal || !strings.Contains(failure.Message, "1 MiB") {
+	if failure := asError(err); failure.Code != CodeInternal || !strings.Contains(failure.Message, "1 MiB") {
 		t.Fatalf("error = %v, want an internal error about 1 MiB", err)
 	}
 }
@@ -684,4 +653,30 @@ func TestClientCloseEndsPendingCalls(t *testing.T) {
 	if err := client.Call(context.Background(), "player.next", nil, nil); !errors.Is(err, ErrClientClosed) {
 		t.Fatalf("call after Close error = %v, want ErrClientClosed", err)
 	}
+}
+
+// startJob calls method as an async call and returns its job.
+func startJob(t *testing.T, client *Client, method string, params any) Job {
+	t.Helper()
+	response, err := client.Do(context.Background(), method, params, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result JobResult
+	if err := decodeResponse(response, &result); err != nil {
+		t.Fatal(err)
+	}
+	return result.Job
+}
+
+// asError returns err as an *Error. Any other error becomes CodeFailed with
+// the text of err, and nil stays nil.
+func asError(err error) *Error {
+	if err == nil {
+		return nil
+	}
+	if e, ok := err.(*Error); ok {
+		return e
+	}
+	return &Error{Code: CodeFailed, Message: err.Error()}
 }

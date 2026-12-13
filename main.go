@@ -605,7 +605,7 @@ func runPluginCall(call ipc.Call, plugins *plugin.Manager) {
 			id, command, _ := strings.Cut(entry, " ")
 			commands = append(commands, ipc.PluginCommand{Plugin: id, Command: command})
 		}
-		result = ipc.Page[ipc.PluginCommand]{Items: commands, Total: ipc.Int(len(commands))}
+		result = ipc.Page[ipc.PluginCommand]{Items: commands, Total: new(len(commands))}
 	case "plugin.reload":
 		if err := plugins.Reload(ctx, call.Params.Plugin); err != nil {
 			fail(err)

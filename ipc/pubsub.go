@@ -232,7 +232,7 @@ func (b *Broker) deliverLocked(id uint64, sub *subscriber, event Event) bool {
 }
 
 // Subscribe starts a subscription to topics. The retained events of the
-// topics come first, in topic order. An empty list starts a subscription
+// topics come first, in the order of publication. An empty list starts a subscription
 // that gets no events until Add.
 func (b *Broker) Subscribe(topics []string) (*Subscription, error) {
 	if len(topics) > 0 {

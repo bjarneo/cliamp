@@ -56,13 +56,7 @@ type serverConfig struct {
 	broker     *Broker
 	dispatcher Dispatcher
 	registry   *Registry
-	jobs       *JobStore
 	info       ServerInfo
-}
-
-// WithJobStore sets the job store of the server.
-func WithJobStore(jobs *JobStore) ServerOption {
-	return func(cfg *serverConfig) { cfg.jobs = jobs }
 }
 
 // WithBroker sets the event broker of the server. The caller keeps
@@ -166,9 +160,6 @@ func NewServer(sockPath string, options ...ServerOption) (*Server, error) {
 	if cfg.registry == nil {
 		cfg.registry = DefaultRegistry()
 	}
-	if cfg.jobs == nil {
-		cfg.jobs = NewJobStore()
-	}
 	brokerOwned := false
 	if cfg.broker == nil {
 		cfg.broker = NewBroker()
@@ -242,7 +233,7 @@ func newServer(sockPath string, cfg serverConfig, brokerOwned bool) (*Server, er
 		brokerOwned: brokerOwned,
 		dispatcher:  cfg.dispatcher,
 		registry:    cfg.registry,
-		jobs:        cfg.jobs,
+		jobs:        NewJobStore(),
 		info:        cfg.info,
 		context:     ctx,
 		cancel:      cancel,
