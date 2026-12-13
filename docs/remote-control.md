@@ -372,7 +372,7 @@ mode, so read `active` to find the mode in use.
 | `provider.list` | none | `{"items":[{"key","name","search","artists","albums","catalog","favorites","writable"}]}` |
 | `provider.playlists` | `provider`, `offset`, `limit` | A page of playlists. `warning` is set when the provider returned part of its list. |
 | `provider.tracks` | `provider`, `playlist`, `offset`, `limit` | A page of tracks |
-| `provider.search` | `provider`, `query`, `offset`, `limit` with default 25 | A page of tracks |
+| `provider.search` | `provider`, `query`, `offset`, `limit` from 1 to 100 with default 25 | A page of tracks |
 | `provider.artists` | `provider`, `offset`, `limit` | A page of `{"id","name","album_count"}` |
 | `provider.artist_albums` | `provider`, `artist`, `offset`, `limit` | A page of albums |
 | `provider.albums` | `provider`, `sort`, `offset`, `limit` | A page of albums with `sort` and the `sorts` of the provider |

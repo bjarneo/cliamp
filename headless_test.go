@@ -580,9 +580,11 @@ func TestIPCCallsReachTheModelInOrder(t *testing.T) {
 	}
 }
 
+// The CLI checks a value against the schema of the method before it looks
+// for a running cliamp.
 func TestEQCommandRejectsNegativeBand(t *testing.T) {
-	_, _, err := runCLI(t, "eq", "--band", "-1", "Rock")
-	if err == nil || !strings.Contains(err.Error(), "invalid band index") {
-		t.Fatalf("cliamp eq --band -1 Rock error = %v, want invalid band index", err)
+	_, _, err := runCLI(t, "eq", "--band", "-1", "4")
+	if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), `parameter "band" must be from 0 to 9`) {
+		t.Fatalf("cliamp eq --band -1 4 error = %v (exit %d), want a usage error for the band", err, exitCode(err))
 	}
 }

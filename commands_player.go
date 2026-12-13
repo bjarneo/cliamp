@@ -90,15 +90,8 @@ func addToQueue(ctx context.Context, args []string, next, play, asJSON bool) err
 	if err != nil {
 		return err
 	}
-	params := map[string]any{"paths": paths}
-	if next {
-		params["next"] = true
-	}
-	if play {
-		params["play"] = true
-	}
 	var result ipc.AddResult
-	if err := callIPC(ctx, "queue.add", params, &result); err != nil {
+	if err := callIPC(ctx, "queue.add", &ipc.Params{Paths: paths, Next: next, Play: play}, &result); err != nil {
 		return err
 	}
 	if asJSON {
@@ -215,16 +208,13 @@ func volumeCommand() *cli.Command {
 				if strings.EqualFold(args[0], "down") {
 					step = -step
 				}
-				state, err = stateCall(ctx, "player.volume", map[string]any{"delta": step})
+				state, err = stateCall(ctx, "player.volume", &ipc.Params{Delta: &step})
 			default:
 				db, perr := parseNumber(args[0], "volume")
 				if perr != nil {
 					return perr
 				}
-				if db < -90 || db > 6 {
-					return usageErrorf("the volume must be from -90 to +6 dB, not %s", args[0])
-				}
-				state, err = stateCall(ctx, "player.volume", map[string]any{"db": db})
+				state, err = stateCall(ctx, "player.volume", &ipc.Params{DB: &db})
 			}
 			if err != nil {
 				return err
@@ -251,11 +241,7 @@ func switchCommand(name, usage, label, method string, value func(ipc.State) bool
 			if err != nil {
 				return err
 			}
-			params := map[string]any{}
-			if enabled != nil {
-				params["enabled"] = *enabled
-			}
-			state, err := stateCall(ctx, method, params)
+			state, err := stateCall(ctx, method, &ipc.Params{Enabled: enabled})
 			if err != nil {
 				return err
 			}
@@ -285,28 +271,28 @@ func seekCommand() *cli.Command {
 			if c.IsSet("to") == (c.Args().Len() > 0) {
 				return usageErrorf("usage: cliamp seek <seconds> | cliamp seek --to <time>")
 			}
-			params := map[string]any{}
+			var params ipc.Params
 			switch {
 			case strings.HasSuffix(to, "%"):
 				percent, err := parseNumber(strings.TrimSuffix(to, "%"), "percentage")
 				if err != nil {
 					return err
 				}
-				params["percent"] = percent
+				params.Percent = &percent
 			case to != "":
 				position, err := parseClock(to)
 				if err != nil {
 					return err
 				}
-				params["position"] = position
+				params.Position = &position
 			default:
 				delta, err := parseNumber(c.Args().First(), "seek value")
 				if err != nil {
 					return err
 				}
-				params["delta"] = delta
+				params.Delta = &delta
 			}
-			state, err := stateCall(ctx, "player.seek", params)
+			state, err := stateCall(ctx, "player.seek", &params)
 			if err != nil {
 				return err
 			}
@@ -340,16 +326,13 @@ func speedCommand() *cli.Command {
 				if arg == "down" {
 					delta = -delta
 				}
-				state, err = stateCall(ctx, "player.speed", map[string]any{"delta": delta})
+				state, err = stateCall(ctx, "player.speed", &ipc.Params{Delta: &delta})
 			default:
 				ratio, perr := parseNumber(arg, "speed")
 				if perr != nil {
 					return perr
 				}
-				if ratio < 0.25 || ratio > 2 {
-					return usageErrorf("the speed must be from 0.25 to 2, not %s", arg)
-				}
-				state, err = stateCall(ctx, "player.speed", map[string]any{"ratio": ratio})
+				state, err = stateCall(ctx, "player.speed", &ipc.Params{Ratio: &ratio})
 			}
 			if err != nil {
 				return err
@@ -366,15 +349,15 @@ func repeatCommand() *cli.Command {
 		Usage:     "set or cycle the repeat mode",
 		ArgsUsage: "[off | all | one | cycle]",
 		Action: func(ctx context.Context, c *cli.Command) error {
-			params := map[string]any{}
+			var params ipc.Params
 			switch mode := strings.ToLower(c.Args().First()); mode {
 			case "", "cycle":
 			case "off", "all", "one":
-				params["mode"] = mode
+				params.Mode = mode
 			default:
 				return usageErrorf("use off, all, one or cycle, not %q", c.Args().First())
 			}
-			state, err := stateCall(ctx, "queue.repeat", params)
+			state, err := stateCall(ctx, "queue.repeat", &params)
 			if err != nil {
 				return err
 			}
@@ -406,9 +389,6 @@ func eqCommand() *cli.Command {
 				return usageErrorf("use --band or --bands, not both")
 			case c.IsSet("band"):
 				band := int(c.Int("band"))
-				if band < 0 || band > 9 {
-					return usageErrorf("invalid band index %d (must be 0-9)", band)
-				}
 				if c.Args().Len() == 0 {
 					return usageErrorf("usage: cliamp eq --band <0-9> <dB>")
 				}
@@ -416,15 +396,12 @@ func eqCommand() *cli.Command {
 				if err != nil {
 					return err
 				}
-				if _, err := stateCall(ctx, "eq.band", map[string]any{"band": band, "gain": gain}); err != nil {
+				if _, err := stateCall(ctx, "eq.band", &ipc.Params{Band: &band, Gain: &gain}); err != nil {
 					return err
 				}
 				return printEQ(ctx)
 			case c.IsSet("bands"):
 				parts := strings.Split(c.String("bands"), ",")
-				if len(parts) != 10 {
-					return usageErrorf("--bands needs 10 values, not %d", len(parts))
-				}
 				bands := make([]float64, len(parts))
 				for i, part := range parts {
 					gain, err := parseNumber(strings.TrimSpace(part), "dB value")
@@ -433,7 +410,7 @@ func eqCommand() *cli.Command {
 					}
 					bands[i] = gain
 				}
-				if _, err := stateCall(ctx, "eq.set", map[string]any{"bands": bands}); err != nil {
+				if _, err := stateCall(ctx, "eq.set", &ipc.Params{Bands: bands}); err != nil {
 					return err
 				}
 				return printEQ(ctx)
@@ -446,16 +423,14 @@ func eqCommand() *cli.Command {
 				if err := callIPC(ctx, "eq.get", nil, &info); err != nil {
 					return err
 				}
-				for _, preset := range info.Presets {
-					marker := "  "
-					if strings.EqualFold(preset, info.Preset) {
-						marker = "* "
-					}
-					fmt.Println(marker + preset)
+				presets := make([]ipc.Choice, len(info.Presets))
+				for i, preset := range info.Presets {
+					presets[i] = ipc.Choice{Name: preset, Active: strings.EqualFold(preset, info.Preset)}
 				}
+				printChoices(presets)
 				return nil
 			default:
-				state, err := stateCall(ctx, "eq.set", map[string]any{"preset": arg})
+				state, err := stateCall(ctx, "eq.set", &ipc.Params{Preset: arg})
 				if err != nil {
 					return withHint(err, ipc.CodeNotFound, "Run cliamp eq list for the presets.")
 				}
@@ -526,7 +501,7 @@ func deviceCommand() *cli.Command {
 				printChoices(list.Items)
 				return nil
 			default:
-				if _, err := stateCall(ctx, "device.set", map[string]any{"name": arg}); err != nil {
+				if _, err := stateCall(ctx, "device.set", &ipc.Params{Name: arg}); err != nil {
 					return withHint(err, ipc.CodeFailed, "Run cliamp device list for the devices.")
 				}
 				fmt.Printf("Audio device: %s\n", arg)
@@ -583,13 +558,14 @@ func themeCommand() *cli.Command {
 				for _, err := range errs {
 					fmt.Fprintln(os.Stderr, err)
 				}
-				fmt.Printf("  %s\n", theme.DefaultName)
+				names := []ipc.Choice{{Name: theme.DefaultName}}
 				for _, t := range themes {
-					fmt.Printf("  %s\n", t.Name)
+					names = append(names, ipc.Choice{Name: t.Name})
 				}
+				printChoices(names)
 				return nil
 			default:
-				state, err := stateCall(ctx, "theme.set", map[string]any{"name": arg})
+				state, err := stateCall(ctx, "theme.set", &ipc.Params{Name: arg})
 				if err != nil {
 					return withHint(err, ipc.CodeNotFound, "Run cliamp theme list for the themes.")
 				}
@@ -625,7 +601,7 @@ func visCommand() *cli.Command {
 			case strings.EqualFold(arg, "next"):
 				state, err = stateCall(ctx, "visualizer.next", nil)
 			default:
-				state, err = stateCall(ctx, "visualizer.set", map[string]any{"name": arg})
+				state, err = stateCall(ctx, "visualizer.set", &ipc.Params{Name: arg})
 				err = withHint(err, ipc.CodeNotFound, "Run cliamp vis list for the modes.")
 			}
 			if err != nil {
@@ -682,13 +658,13 @@ func sleepCommand() *cli.Command {
 			case "":
 				state, err = getState(ctx)
 			case "off":
-				state, err = stateCall(ctx, "sleep.set", map[string]any{"minutes": 0})
+				state, err = stateCall(ctx, "sleep.set", &ipc.Params{Minutes: new(0)})
 			default:
 				minutes, perr := strconv.Atoi(arg)
-				if perr != nil || minutes < 0 {
+				if perr != nil {
 					return usageErrorf("invalid minutes %q", c.Args().First())
 				}
-				state, err = stateCall(ctx, "sleep.set", map[string]any{"minutes": minutes})
+				state, err = stateCall(ctx, "sleep.set", &ipc.Params{Minutes: &minutes})
 			}
 			if err != nil {
 				return err
@@ -756,7 +732,7 @@ func queueCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					state, err := stateCall(ctx, "queue.play", map[string]any{"index": index})
+					state, err := stateCall(ctx, "queue.play", &ipc.Params{Index: &index})
 					if err != nil {
 						return positionError(err)
 					}
@@ -789,20 +765,23 @@ func queueEditCommand(name, usage, argsUsage, method string) *cli.Command {
 				}
 				return usageErrorf("usage: %s %s", c.FullName(), argsUsage)
 			}
-			params := map[string]any{}
+			var params ipc.Params
 			for i, arg := range c.Args().Slice() {
 				label := strings.Trim(positions[i], "<>")
 				index, err := parsePosition(arg, label)
 				if err != nil {
 					return err
 				}
-				key := label
-				if label == "position" {
-					key = "index"
+				switch label {
+				case "position":
+					params.Index = &index
+				case "from":
+					params.From = &index
+				case "to":
+					params.To = &index
 				}
-				params[key] = index
 			}
-			_, err := stateCall(ctx, method, params)
+			_, err := stateCall(ctx, method, &params)
 			return positionError(err)
 		},
 	}
@@ -829,26 +808,9 @@ func listQueue(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	all := ipc.QueuePage{Page: ipc.Page[ipc.Track]{Items: []ipc.Track{}, Offset: offset}}
-	for {
-		var page ipc.QueuePage
-		params := map[string]any{"offset": offset}
-		if limit > 0 {
-			params["limit"] = limit
-		}
-		if err := callIPC(ctx, "queue.list", params, &page); err != nil {
-			return err
-		}
-		all.Items = append(all.Items, page.Items...)
-		all.Total, all.Index, all.Revision = page.Total, page.Index, page.Revision
-		if limit > 0 {
-			all.NextOffset = page.NextOffset
-			break
-		}
-		if page.NextOffset == nil || len(page.Items) == 0 {
-			break
-		}
-		offset = *page.NextOffset
+	all, err := fetchPages(ctx, "queue.list", ipc.Params{}, offset, limit, func(page *ipc.QueuePage) *ipc.Page[ipc.Track] { return &page.Page })
+	if err != nil {
+		return err
 	}
 	if c.Bool("json") {
 		return printJSON(all)
@@ -888,7 +850,7 @@ func listPlayNext(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	page, err := fetchPages[ipc.Track](ctx, "playnext.list", map[string]any{}, offset, limit)
+	page, err := fetchPages(ctx, "playnext.list", ipc.Params{}, offset, limit, samePage[ipc.Track])
 	if err != nil {
 		return err
 	}
@@ -926,24 +888,21 @@ func loadCommand() *cli.Command {
 			if err := needArgs(c, 1); err != nil {
 				return err
 			}
-			params := map[string]any{}
-			if c.IsSet("provider") {
-				params["provider"] = c.String("provider")
-			}
+			params := ipc.Params{Provider: c.String("provider")}
 			if c.Bool("album") {
-				params["album"] = c.Args().First()
+				params.Album = c.Args().First()
 			} else {
-				params["playlist"] = c.Args().First()
+				params.Playlist = c.Args().First()
 			}
 			if c.IsSet("track") {
 				index, err := parsePosition(strconv.Itoa(int(c.Int("track"))), "track")
 				if err != nil {
 					return err
 				}
-				params["index"] = index
+				params.Index = &index
 			}
 			var result ipc.AddResult
-			if err := callIPC(ctx, "queue.load", params, &result); err != nil {
+			if err := callIPC(ctx, "queue.load", &params, &result); err != nil {
 				return err
 			}
 			fmt.Printf("Loaded %d %s.\n", result.Added, plural(result.Added, "track", "tracks"))
@@ -966,12 +925,8 @@ func favoriteCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			params := map[string]any{}
-			if enabled != nil {
-				params["enabled"] = *enabled
-			}
 			var result ipc.FavoriteResult
-			if err := callIPC(ctx, "track.favorite", params, &result); err != nil {
+			if err := callIPC(ctx, "track.favorite", &ipc.Params{Enabled: enabled}, &result); err != nil {
 				return err
 			}
 			fmt.Printf("Favorite: %s\n", onOff(result.Favorite))
@@ -992,10 +947,10 @@ func rateCommand() *cli.Command {
 				return err
 			}
 			rating, err := strconv.Atoi(c.Args().First())
-			if err != nil || rating < 0 || rating > 5 {
+			if err != nil {
 				return usageErrorf("invalid rating %q: use 0 to 5", c.Args().First())
 			}
-			if err := callIPC(ctx, "track.rate", map[string]any{"rating": rating}, nil); err != nil {
+			if err := callIPC(ctx, "track.rate", &ipc.Params{Rating: &rating}, nil); err != nil {
 				return err
 			}
 			fmt.Printf("Rating: %d\n", rating)
@@ -1045,18 +1000,12 @@ func lyricsCommand() *cli.Command {
 }
 
 func quitCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "quit",
-		Usage: "quit the running cliamp",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			return callIPC(ctx, "app.quit", nil, nil)
-		},
-	}
+	return simpleCommand("quit", "quit the running cliamp", "app.quit")
 }
 
 func providerCommand() *cli.Command {
-	providerArg := func(c *cli.Command) map[string]any {
-		return map[string]any{"provider": c.Args().First()}
+	providerArg := func(c *cli.Command) ipc.Params {
+		return ipc.Params{Provider: c.Args().First()}
 	}
 	return &cli.Command{
 		Name:  "provider",
@@ -1100,7 +1049,7 @@ func providerCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					page, err := fetchPages[ipc.Playlist](ctx, "provider.playlists", providerArg(c), offset, limit)
+					page, err := fetchPages(ctx, "provider.playlists", providerArg(c), offset, limit, samePage[ipc.Playlist])
 					if err != nil {
 						return err
 					}
@@ -1134,7 +1083,7 @@ func providerCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					page, err := fetchPages[ipc.Artist](ctx, "provider.artists", providerArg(c), offset, limit)
+					page, err := fetchPages(ctx, "provider.artists", providerArg(c), offset, limit, samePage[ipc.Artist])
 					if err != nil {
 						return err
 					}
@@ -1175,16 +1124,16 @@ func providerCommand() *cli.Command {
 							return usageErrorf("use --artist or --sort, not both")
 						}
 						method = "provider.artist_albums"
-						params["artist"] = c.String("artist")
+						params.Artist = c.String("artist")
 					} else if c.IsSet("sort") {
-						params["sort"] = c.String("sort")
+						params.Sort = c.String("sort")
 					}
 					if method == "provider.albums" && limit == 0 {
 						// A server library can hold thousands of albums, so
 						// one page prints unless --limit asks for a size.
 						limit = 100
 					}
-					page, err := fetchPages[ipc.Album](ctx, method, params, offset, limit)
+					page, err := fetchPages(ctx, method, params, offset, limit, samePage[ipc.Album])
 					if err != nil {
 						return err
 					}
@@ -1217,9 +1166,9 @@ func providerCommand() *cli.Command {
 						return err
 					}
 					params := providerArg(c)
-					params["playlist"] = c.Args().Get(1)
+					params.Playlist = c.Args().Get(1)
 					var result ipc.FavoriteResult
-					if err := callIPC(ctx, "provider.favorite", params, &result); err != nil {
+					if err := callIPC(ctx, "provider.favorite", &params, &result); err != nil {
 						return err
 					}
 					fmt.Printf("Favorite: %s\n", onOff(result.Favorite))
@@ -1243,12 +1192,9 @@ func providerCommand() *cli.Command {
 						return err
 					}
 					params := providerArg(c)
-					params["offset"] = offset
-					if limit > 0 {
-						params["limit"] = limit
-					}
+					params.Offset, params.Limit = offset, limit
 					var result ipc.CatalogResult
-					if err := callIPC(ctx, "provider.catalog", params, &result); err != nil {
+					if err := callIPC(ctx, "provider.catalog", &params, &result); err != nil {
 						return err
 					}
 					fmt.Printf("Loaded %d %s. The provider lists %d.\n", result.Added, plural(result.Added, "entry", "entries"), result.Total)
@@ -1290,8 +1236,13 @@ func providerTracksCommand(name, usage, argsUsage, method, key string) *cli.Comm
 			if err != nil {
 				return err
 			}
-			params := map[string]any{"provider": c.Args().First(), key: c.Args().Get(1)}
-			page, err := fetchPages[ipc.Track](ctx, method, params, offset, limit)
+			params := ipc.Params{Provider: c.Args().First()}
+			if key == "album" {
+				params.Album = c.Args().Get(1)
+			} else {
+				params.Playlist = c.Args().Get(1)
+			}
+			page, err := fetchPages(ctx, method, params, offset, limit, samePage[ipc.Track])
 			if err != nil {
 				return err
 			}
@@ -1336,14 +1287,12 @@ func providerSearchCommand() *cli.Command {
 				return usageErrorf("use one of --play, --next and --add")
 			}
 			provider, query := c.Args().First(), strings.Join(c.Args().Slice()[1:], " ")
-			params := map[string]any{"provider": provider, "query": query, "offset": offset}
+			params := ipc.Params{Provider: provider, Query: query, Offset: offset, Limit: limit}
 			if actions > 0 {
-				params["limit"] = 1
-			} else if limit > 0 {
-				params["limit"] = limit
+				params.Limit = 1
 			}
 			var page ipc.Page[ipc.Track]
-			if err := callIPC(ctx, "provider.search", params, &page); err != nil {
+			if err := callIPC(ctx, "provider.search", &params, &page); err != nil {
 				return err
 			}
 			if actions == 0 {
@@ -1359,7 +1308,7 @@ func providerSearchCommand() *cli.Command {
 			if len(page.Items) == 0 {
 				return fmt.Errorf("%s has no match for %q", provider, query)
 			}
-			add := map[string]any{"tracks": page.Items[:1], "play": c.Bool("play"), "next": c.Bool("next")}
+			add := &ipc.Params{Tracks: page.Items[:1], Play: c.Bool("play"), Next: c.Bool("next")}
 			var result ipc.AddResult
 			if err := callIPC(ctx, "queue.add", add, &result); err != nil {
 				return err
@@ -1446,7 +1395,7 @@ func remoteCommand() *cli.Command {
 					if err := needArgs(c, 1); err != nil {
 						return err
 					}
-					return remotePrint(ctx, "job.get", map[string]any{"id": c.Args().First()})
+					return remotePrint(ctx, "job.get", &ipc.Params{ID: c.Args().First()})
 				},
 			},
 			{
@@ -1471,16 +1420,11 @@ func remoteCommand() *cli.Command {
 					if timeout <= 0 || timeout > 10*time.Minute {
 						return usageErrorf("--timeout must be more than 0 and at most 10m")
 					}
+					// The call waits up to timeout on the server, so its own
+					// time limit is longer.
 					var result ipc.JobResult
-					ctx, cancel := context.WithTimeout(ctx, timeout+callTimeout)
-					defer cancel()
-					client, err := dial(ctx)
-					if err != nil {
-						return err
-					}
-					defer client.Close()
-					params := map[string]any{"id": c.Args().First(), "timeout": timeout.Seconds()}
-					if err := callError("job.wait", timeout, client.Call(ctx, "job.wait", params, &result)); err != nil {
+					params := &ipc.Params{ID: c.Args().First(), Timeout: new(timeout.Seconds())}
+					if err := callWithin(ctx, timeout+callTimeout, "job.wait", params, &result); err != nil {
 						return err
 					}
 					if err := printJSON(result); err != nil {
@@ -1500,7 +1444,7 @@ func remoteCommand() *cli.Command {
 					if err := needArgs(c, 1); err != nil {
 						return err
 					}
-					return remotePrint(ctx, "job.cancel", map[string]any{"id": c.Args().First()})
+					return remotePrint(ctx, "job.cancel", &ipc.Params{ID: c.Args().First()})
 				},
 			},
 			{
@@ -1535,7 +1479,7 @@ func methodParams(m ipc.Method) string {
 }
 
 // remotePrint calls method and prints its result as JSON.
-func remotePrint(ctx context.Context, method string, params any) error {
+func remotePrint(ctx context.Context, method string, params *ipc.Params) error {
 	var result json.RawMessage
 	if err := callIPC(ctx, method, params, &result); err != nil {
 		return err

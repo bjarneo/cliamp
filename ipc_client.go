@@ -95,7 +95,8 @@ func userIPCError(err error) error {
 	return err
 }
 
-// cliRegistry is the method catalog that the CLI uses for the time limits.
+// cliRegistry is the method catalog that the CLI uses for the time limits
+// and the params check.
 var cliRegistry = sync.OnceValue(ipc.DefaultRegistry)
 
 // callTimeoutFor returns the time limit of a call to method.
@@ -119,11 +120,20 @@ func dial(ctx context.Context) (*ipc.Client, error) {
 }
 
 // callIPC calls method in the running cliamp and decodes its result into
-// result. A nil result drops the result. The call ends at its time limit.
-// The connection then closes. On Linux and macOS, cliamp then cancels the
-// work of the call.
-func callIPC(ctx context.Context, method string, params, result any) error {
-	timeout := callTimeoutFor(method)
+// result. A nil result drops the result. Params that break the schema of
+// the method are a usage error, and then the call does not start. The call
+// ends at its time limit. The connection then closes. On Linux and macOS,
+// cliamp then cancels the work of the call.
+func callIPC(ctx context.Context, method string, params *ipc.Params, result any) error {
+	return callWithin(ctx, callTimeoutFor(method), method, params, result)
+}
+
+// callWithin is callIPC with the time limit timeout.
+func callWithin(ctx context.Context, timeout time.Duration, method string, params *ipc.Params, result any) error {
+	raw, err := checkParams(method, params)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	client, err := dial(ctx)
@@ -131,7 +141,28 @@ func callIPC(ctx context.Context, method string, params, result any) error {
 		return err
 	}
 	defer client.Close()
-	return callError(method, timeout, client.Call(ctx, method, params, result))
+	return callError(method, timeout, client.Call(ctx, method, raw, result))
+}
+
+// checkParams encodes params and checks them against the schema of method.
+// The check needs no running cliamp, so a value out of range is a usage
+// error that no call sends.
+func checkParams(method string, params *ipc.Params) (json.RawMessage, error) {
+	var raw json.RawMessage
+	if params != nil {
+		data, err := json.Marshal(params)
+		if err != nil {
+			return nil, err
+		}
+		raw = data
+	}
+	if _, failure := cliRegistry().Check(method, raw); failure != nil {
+		if failure.Code == ipc.CodeInvalidParams {
+			return nil, &exitError{err: failure, code: exitUsage}
+		}
+		return nil, failure
+	}
+	return raw, nil
 }
 
 // callError returns the error that the CLI shows for a failed call.
@@ -159,7 +190,7 @@ func getState(ctx context.Context) (ipc.State, error) {
 
 // stateCall calls a method whose result holds the new state, and returns the
 // state.
-func stateCall(ctx context.Context, method string, params any) (ipc.State, error) {
+func stateCall(ctx context.Context, method string, params *ipc.Params) (ipc.State, error) {
 	var result ipc.StateResult
 	err := callIPC(ctx, method, params, &result)
 	return result.State, err
@@ -245,17 +276,21 @@ func clock(seconds float64) string {
 	return fmt.Sprintf("%d:%02d", total/60, total%60)
 }
 
-// trackName names a track as "Artist - Title". A track without tags uses the
-// base name of its path.
+// trackTitle returns the title of a track. A track without a title tag
+// uses the base name of its path.
+func trackTitle(t ipc.Track) string {
+	if t.Title != "" {
+		return t.Title
+	}
+	return filepath.Base(t.Path)
+}
+
+// trackName names a track as "Artist - Title".
 func trackName(t ipc.Track) string {
-	title := t.Title
-	if title == "" {
-		title = filepath.Base(t.Path)
-	}
 	if t.Artist != "" {
-		return t.Artist + " - " + title
+		return t.Artist + " - " + trackTitle(t)
 	}
-	return title
+	return trackTitle(t)
 }
 
 // queuePaths prepares the paths of cliamp play and cliamp queue add. A local
@@ -334,31 +369,44 @@ func printTracks(tracks []ipc.Track, current int) error {
 	return w.print()
 }
 
+// maxPageLimit is the largest page that the protocol serves. A listing of
+// all pages asks for pages of this size, so it needs fewer calls.
+const maxPageLimit = 500
+
 // fetchPages calls a paged method from offset. A limit above 0 fetches one
-// page of that size. Else it fetches every page.
-func fetchPages[T any](ctx context.Context, method string, params map[string]any, offset, limit int) (ipc.Page[T], error) {
-	all := ipc.Page[T]{Items: []T{}, Offset: offset}
-	for {
-		var page ipc.Page[T]
-		params["offset"] = offset
-		if limit > 0 {
-			params["limit"] = limit
-		}
-		if err := callIPC(ctx, method, params, &page); err != nil {
-			return all, err
-		}
-		all.Items = append(all.Items, page.Items...)
-		all.Total = page.Total
-		if limit > 0 {
-			all.NextOffset = page.NextOffset
-			return all, nil
-		}
-		if page.NextOffset == nil || len(page.Items) == 0 {
-			return all, nil
-		}
-		offset = *page.NextOffset
+// page of that size. Else it fetches every page. It returns the response of
+// the last call, and the page of that response holds the items of all the
+// pages. page returns the page of a response.
+func fetchPages[R, T any](ctx context.Context, method string, params ipc.Params, offset, limit int, page func(*R) *ipc.Page[T]) (R, error) {
+	params.Offset, params.Limit = offset, limit
+	if limit <= 0 {
+		params.Limit = maxPageLimit
 	}
+	items := []T{}
+	var last R
+	for {
+		var response R
+		if err := callIPC(ctx, method, &params, &response); err != nil {
+			return last, err
+		}
+		got := page(&response)
+		items = append(items, got.Items...)
+		last = response
+		if limit > 0 || got.NextOffset == nil || len(got.Items) == 0 {
+			break
+		}
+		params.Offset = *got.NextOffset
+	}
+	all := page(&last)
+	all.Items, all.Offset = items, offset
+	if limit <= 0 {
+		all.NextOffset = nil
+	}
+	return last, nil
 }
+
+// samePage returns a page result as its own page, for fetchPages.
+func samePage[T any](page *ipc.Page[T]) *ipc.Page[T] { return page }
 
 // statusFields returns the fields of cliamp status --format.
 func statusFields(state ipc.State) map[string]string {
@@ -390,10 +438,7 @@ func statusFields(state ipc.State) map[string]string {
 		fields["index"] = strconv.Itoa(state.Queue.Index + 1)
 	}
 	if t := state.Track; t != nil {
-		fields["title"] = t.Title
-		if t.Title == "" {
-			fields["title"] = filepath.Base(t.Path)
-		}
+		fields["title"] = trackTitle(*t)
 		fields["artist"] = t.Artist
 		fields["album"] = t.Album
 		fields["path"] = t.Path
@@ -444,11 +489,7 @@ func renderStatus(state ipc.State) string {
 	}
 	line("State", state.Player.State)
 	if t := state.Track; t != nil {
-		title := t.Title
-		if title == "" {
-			title = filepath.Base(t.Path)
-		}
-		line("Track", title)
+		line("Track", trackTitle(*t))
 		line("Artist", t.Artist)
 		line("Album", t.Album)
 		line("Station", t.Station)

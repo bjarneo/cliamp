@@ -48,44 +48,44 @@ func TestDispatchDeepLink(t *testing.T) {
 			name:   "queue url while a track plays",
 			uri:    "cliamp://queue?url=https://example.com/stream.mp3",
 			player: "playing",
-			want:   []sentCall{state, {"queue.add", `{"next":true,` + url + `,"play":false}`}},
+			want:   []sentCall{state, {"queue.add", `{` + url + `,"next":true}`}},
 		},
 		{
 			name:   "queue url while paused",
 			uri:    "cliamp://queue?url=https://example.com/stream.mp3",
 			player: "paused",
-			want:   []sentCall{state, {"queue.add", `{"next":true,` + url + `,"play":false}`}},
+			want:   []sentCall{state, {"queue.add", `{` + url + `,"next":true}`}},
 		},
 		{
 			name:   "queue url while stopped",
 			uri:    "cliamp://queue?url=https://example.com/stream.mp3",
 			player: "stopped",
-			want:   []sentCall{state, {"queue.add", `{"next":false,` + url + `,"play":true}`}},
+			want:   []sentCall{state, {"queue.add", `{` + url + `,"play":true}`}},
 		},
 		{
 			name: "play album",
 			uri:  "cliamp://play?provider=navidrome&album=a1b2c3",
-			want: []sentCall{{"queue.load", `{"album":"a1b2c3","provider":"navidrome"}`}},
+			want: []sentCall{{"queue.load", `{"provider":"navidrome","album":"a1b2c3"}`}},
 		},
 		{name: "queue album", uri: "cliamp://queue?provider=navidrome&album=a1b2c3", wantErr: "queueing a provider album is not supported"},
 		{
 			name: "play playlist",
 			uri:  "cliamp://play?provider=jellyfin&playlist=xyz789",
-			want: []sentCall{{"queue.load", `{"playlist":"xyz789","provider":"jellyfin"}`}},
+			want: []sentCall{{"queue.load", `{"provider":"jellyfin","playlist":"xyz789"}`}},
 		},
 		{name: "queue playlist", uri: "cliamp://queue?provider=jellyfin&playlist=xyz789", wantErr: "queueing a provider playlist is not supported"},
 		{
 			name:   "play search",
 			uri:    "cliamp://play?provider=ytmusic&q=aphex+twin",
 			search: []ipc.Track{track},
-			want:   []sentCall{search, {"queue.add", `{"play":true,"tracks":` + string(trackJSON) + `}`}},
+			want:   []sentCall{search, {"queue.add", `{"tracks":` + string(trackJSON) + `,"play":true}`}},
 		},
 		{
 			name:   "queue search",
 			uri:    "cliamp://queue?provider=ytmusic&q=aphex+twin",
 			player: "playing",
 			search: []ipc.Track{track},
-			want:   []sentCall{search, state, {"queue.add", `{"next":true,"play":false,"tracks":` + string(trackJSON) + `}`}},
+			want:   []sentCall{search, state, {"queue.add", `{"tracks":` + string(trackJSON) + `,"next":true}`}},
 		},
 		{
 			name:    "search without a match",
@@ -107,7 +107,7 @@ func TestDispatchDeepLink(t *testing.T) {
 				t.Fatal(err)
 			}
 			var sent []sentCall
-			call := func(_ context.Context, method string, params, result any) error {
+			call := func(_ context.Context, method string, params *ipc.Params, result any) error {
 				data, err := json.Marshal(params)
 				if err != nil {
 					return err
@@ -151,7 +151,7 @@ func TestDispatchDeepLinkReturnsCallError(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := errors.New("queue.add did not finish within 5m0s")
-	call := func(context.Context, string, any, any) error { return want }
+	call := func(context.Context, string, *ipc.Params, any) error { return want }
 	if err := dispatchDeepLink(t.Context(), action, call); !errors.Is(err, want) {
 		t.Fatalf("error = %v, want %v", err, want)
 	}
@@ -186,7 +186,7 @@ func TestDeepLinkCallsPassTheRegistry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		call := func(_ context.Context, method string, params, result any) error {
+		call := func(_ context.Context, method string, params *ipc.Params, result any) error {
 			data, err := json.Marshal(params)
 			if err != nil {
 				return err

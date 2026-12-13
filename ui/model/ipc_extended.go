@@ -128,7 +128,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		})
 	case "provider.search":
 		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
-			limit := min(p.Limit, maxSearchLimit)
+			limit := p.Limit
 			if limit <= 0 {
 				limit = defaultSearchLimit
 			}

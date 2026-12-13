@@ -236,7 +236,7 @@ func TestCLICommandsSendTheirMethod(t *testing.T) {
 		{[]string{"vis", "Bars"}, []string{`visualizer.set {"name":"Bars"}`}},
 		{[]string{"sleep", "30"}, []string{`sleep.set {"minutes":30}`}},
 		{[]string{"sleep", "off"}, []string{`sleep.set {"minutes":0}`}},
-		{[]string{"queue", "list"}, []string{"queue.list {}"}},
+		{[]string{"queue", "list"}, []string{`queue.list {"limit":500}`}},
 		{[]string{"queue", "add", song}, []string{`queue.add {"paths":` + string(paths) + `}`}},
 		{[]string{"queue", "add", "--next", "--play", song}, []string{`queue.add {"paths":` + string(paths) + `,"next":true,"play":true}`}},
 		{[]string{"queue", "play", "2"}, []string{`queue.play {"index":1}`}},
@@ -244,7 +244,7 @@ func TestCLICommandsSendTheirMethod(t *testing.T) {
 		{[]string{"queue", "move", "1", "3"}, []string{`queue.move {"from":0,"to":2}`}},
 		{[]string{"queue", "clear"}, []string{"queue.clear {}"}},
 		{[]string{"queue", "reverse"}, []string{"queue.reverse {}"}},
-		{[]string{"playnext", "list"}, []string{"playnext.list {}"}},
+		{[]string{"playnext", "list"}, []string{`playnext.list {"limit":500}`}},
 		{[]string{"playnext", "add", "2"}, []string{`playnext.add {"index":1}`}},
 		{[]string{"playnext", "remove", "1"}, []string{`playnext.remove {"index":0}`}},
 		{[]string{"playnext", "move", "2", "1"}, []string{`playnext.move {"from":1,"to":0}`}},
@@ -258,12 +258,12 @@ func TestCLICommandsSendTheirMethod(t *testing.T) {
 		{[]string{"save"}, []string{"track.save {}"}},
 		{[]string{"lyrics"}, []string{"lyrics.get {}"}},
 		{[]string{"provider", "list"}, []string{"provider.list {}"}},
-		{[]string{"provider", "playlists", "local"}, []string{`provider.playlists {"provider":"local"}`}},
-		{[]string{"provider", "tracks", "local", "Mix"}, []string{`provider.tracks {"provider":"local","playlist":"Mix"}`}},
-		{[]string{"provider", "album", "navidrome", "7"}, []string{`provider.album_tracks {"provider":"navidrome","album":"7"}`}},
-		{[]string{"provider", "artists", "navidrome"}, []string{`provider.artists {"provider":"navidrome"}`}},
+		{[]string{"provider", "playlists", "local"}, []string{`provider.playlists {"limit":500,"provider":"local"}`}},
+		{[]string{"provider", "tracks", "local", "Mix"}, []string{`provider.tracks {"limit":500,"provider":"local","playlist":"Mix"}`}},
+		{[]string{"provider", "album", "navidrome", "7"}, []string{`provider.album_tracks {"limit":500,"provider":"navidrome","album":"7"}`}},
+		{[]string{"provider", "artists", "navidrome"}, []string{`provider.artists {"limit":500,"provider":"navidrome"}`}},
 		{[]string{"provider", "albums", "navidrome"}, []string{`provider.albums {"limit":100,"provider":"navidrome"}`}},
-		{[]string{"provider", "albums", "--artist", "a1", "navidrome"}, []string{`provider.artist_albums {"provider":"navidrome","artist":"a1"}`}},
+		{[]string{"provider", "albums", "--artist", "a1", "navidrome"}, []string{`provider.artist_albums {"limit":500,"provider":"navidrome","artist":"a1"}`}},
 		{[]string{"provider", "favorite", "radio", "c:station"}, []string{`provider.favorite {"provider":"radio","playlist":"c:station"}`}},
 		{[]string{"provider", "search", "local", "aphex twin"}, []string{`provider.search {"provider":"local","query":"aphex twin"}`}},
 		{[]string{"remote", "call", "player.volume", "db=-3"}, []string{`player.volume {"db":-3}`}},
@@ -283,6 +283,7 @@ func TestCLICommandsSendTheirMethod(t *testing.T) {
 }
 
 // A usage error never reaches the running cliamp, and it exits with code 2.
+// A value outside the schema of the method is a usage error too.
 func TestCLIUsageErrorsSendNothing(t *testing.T) {
 	fake := startFakeModel(t, false, nil)
 	for _, args := range [][]string{
@@ -298,6 +299,12 @@ func TestCLIUsageErrorsSendNothing(t *testing.T) {
 		{"eq", "--band", "-1", "Rock"},
 		{"eq", "--bands", "1,2,3"},
 		{"sleep", "-5"},
+		{"sleep", "2000"},
+		{"eq", "--band", "0", "20"},
+		{"volume", "up", "200"},
+		{"seek", "--to", "150%"},
+		{"queue", "list", "--limit", "600"},
+		{"provider", "search", "--limit", "200", "local", "x"},
 		{"queue", "play", "0"},
 		{"queue", "move", "1"},
 		{"playnext", "remove", "x"},

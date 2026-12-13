@@ -421,7 +421,7 @@ they print the whole list. `provider search` prints 25 matches by default.
 | --- | --- |
 | 0 | The command succeeded. |
 | 1 | The running cliamp refused or failed the call. The message gives the reason. |
-| 2 | The arguments are not valid. The command sent nothing. |
+| 2 | An argument or a value is not valid. The command checks each value against the protocol before it connects, and it sends nothing. |
 | 3 | cliamp is not running. |
 
 A command waits up to 10 seconds for its result. A command that uses the

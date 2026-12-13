@@ -336,11 +336,7 @@ func pluginsCommand() *cli.Command {
 			pluginTool("disable", "disable a plugin at the next start"),
 			pluginTool("logs", "show recent plugin log lines"),
 			{Name: "reload", Usage: "reload approved code for active plugins", ArgsUsage: "[id]", Action: func(ctx context.Context, c *cli.Command) error {
-				params := map[string]any{}
-				if id := c.Args().First(); id != "" {
-					params["plugin"] = id
-				}
-				return callIPC(ctx, "plugin.reload", params, nil)
+				return callIPC(ctx, "plugin.reload", &ipc.Params{Plugin: c.Args().First()}, nil)
 			}},
 			{Name: "dev", Usage: "rebuild and test a project on source changes", ArgsUsage: "[directory]", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Develop(ctx, c.Args().First()) }},
 			{Name: "test", Usage: "test a module with isolated host calls", ArgsUsage: "<file.wasm>", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Test(ctx, c.Args().First()) }},
@@ -431,7 +427,7 @@ func pluginsCommand() *cli.Command {
 						return usageErrorf("usage: cliamp plugins call <plugin> <command> [args...]")
 					}
 					var result ipc.PluginOutput
-					params := map[string]any{"plugin": args[0], "command": args[1], "args": args[2:]}
+					params := &ipc.Params{Plugin: args[0], Command: args[1], Args: args[2:]}
 					if err := callIPC(ctx, "plugin.call", params, &result); err != nil {
 						return err
 					}
