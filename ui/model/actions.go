@@ -8,7 +8,7 @@ import (
 
 // This file holds one action verb for each user intent that more than one
 // entry point starts. The keys, the full-screen visualizer keys, the
-// playback messages from media controls and Plugin, the Plugin queue calls and V2
+// playback messages from media controls and Plugin, the Plugin queue calls and
 // IPC call the same verb. So each intent gets the same config save and
 // preload rearm, whatever starts it. The scrobble of a track that is left
 // comes from playTrack and stopPlayback, and Update tells the media controls

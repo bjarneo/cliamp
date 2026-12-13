@@ -273,7 +273,14 @@ func URL(rawURL string) ([]playlist.Track, error) {
 // sniff of a URL that no resolver claims, and the fetch of a feed, a remote
 // playlist or a video page. The sniff also keeps its own 5 s limit.
 func URLContext(ctx context.Context, rawURL string) ([]playlist.Track, error) {
-	result, err := argsContext(ctx, []string{rawURL})
+	return PathsContext(ctx, []string{rawURL})
+}
+
+// PathsContext resolves paths as Args does and then resolves the remote
+// entries, so the result holds only tracks. ctx covers the feed sniff and
+// the remote fetches.
+func PathsContext(ctx context.Context, paths []string) ([]playlist.Track, error) {
+	result, err := argsContext(ctx, paths)
 	if err != nil {
 		return nil, err
 	}

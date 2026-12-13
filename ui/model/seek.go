@@ -94,7 +94,6 @@ func (m *Model) seekInPlace(delta time.Duration) error {
 }
 
 func (m *Model) queueSeekTarget(target time.Duration, debounceTicks int) tea.Cmd {
-	m.supersedeV2Seek()
 	m.seek.active = true
 	m.seek.reconnectGen++
 	m.seek.targetPos = m.clampPosition(target)
@@ -173,7 +172,7 @@ func (m *Model) seekCmd(target time.Duration, resume bool) tea.Cmd {
 // new track or a stop. The seek generation moves on, so a seek that lands
 // later is ignored.
 func (m *Model) resetSeek() {
-	m.supersedeV2Seek()
+	m.abandonIPCSeek()
 	m.seek.active = false
 	m.seek.inFlight = false
 	m.seek.pending = false

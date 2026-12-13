@@ -2,6 +2,7 @@ package playlist
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -148,12 +149,14 @@ func TestQueuePositionsStayCoherentAcrossMutations(t *testing.T) {
 	p.Queue(4)
 	assertQueuePositions(t, p, map[int]int{1: 1, 3: 2, 4: 4})
 
+	// MoveQueue moves an entry: the entries between the two positions
+	// move by one. The order becomes 4 1 3 1.
 	if !p.MoveQueue(3, 0) {
 		t.Fatal("MoveQueue(3, 0) = false, want true")
 	}
-	assertQueuePositions(t, p, map[int]int{1: 3, 3: 2, 4: 1})
+	assertQueuePositions(t, p, map[int]int{1: 2, 3: 3, 4: 1})
 
-	p.RemoveQueueAt(1)
+	p.RemoveQueueAt(2)
 	assertQueuePositions(t, p, map[int]int{1: 2, 4: 1})
 
 	if !p.Dequeue(1) {
@@ -268,4 +271,60 @@ func TestQueueBoundsCheck(t *testing.T) {
 	if p.QueueLen() != 0 {
 		t.Fatalf("QueueLen() = %d, want 0 (invalid indices ignored)", p.QueueLen())
 	}
+}
+
+// Move and MoveQueue move one entry. The entries between the two positions
+// move by one, as in a list that a user drags. The current track and the
+// play-next order follow their tracks.
+func TestMoveShiftsTheEntriesBetween(t *testing.T) {
+	p := makePlaylist(5, false)
+	p.SetIndex(1)
+	p.Queue(3)
+	p.Queue(0)
+
+	if !p.Move(0, 3) {
+		t.Fatal("Move(0, 3) = false, want true")
+	}
+	if got := strings.Join(titles(p), ""); got != "BCDAE" {
+		t.Fatalf("tracks = %s, want BCDAE", got)
+	}
+	if track, idx := p.Current(); track.Title != "B" || idx != 0 {
+		t.Fatalf("current = %s at %d, want B at 0", track.Title, idx)
+	}
+	if got := queueTitles(p); got != "DA" {
+		t.Fatalf("play-next = %s, want DA", got)
+	}
+
+	if !p.Move(4, 1) {
+		t.Fatal("Move(4, 1) = false, want true")
+	}
+	if got := strings.Join(titles(p), ""); got != "BECDA" {
+		t.Fatalf("tracks = %s, want BECDA", got)
+	}
+	if got := queueTitles(p); got != "DA" {
+		t.Fatalf("play-next = %s, want DA", got)
+	}
+
+	p.Queue(1)
+	if !p.MoveQueue(0, 2) {
+		t.Fatal("MoveQueue(0, 2) = false, want true")
+	}
+	if got := queueTitles(p); got != "AED" {
+		t.Fatalf("play-next = %s, want AED", got)
+	}
+	if !p.MoveQueue(2, 0) {
+		t.Fatal("MoveQueue(2, 0) = false, want true")
+	}
+	if got := queueTitles(p); got != "DAE" {
+		t.Fatalf("play-next = %s, want DAE", got)
+	}
+	assertQueuePositions(t, p, map[int]int{3: 1, 4: 2, 1: 3})
+}
+
+func queueTitles(p *Playlist) string {
+	var out strings.Builder
+	for _, track := range p.QueueTracks() {
+		out.WriteString(track.Title)
+	}
+	return out.String()
 }

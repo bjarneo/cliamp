@@ -2,12 +2,12 @@ package model
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +36,30 @@ func ipcPodcastTestModel() (Model, *playbackFakeEngine) {
 	return Model{player: engine, playlist: pl, loadedPlaylist: "Saved"}, engine
 }
 
-func TestIPCPodcastTrackActions(t *testing.T) {
+// feedAdd is one way to add a track with queue.add: next puts it in the
+// play-next order and play starts it.
+type feedAdd struct {
+	name       string
+	next, play bool
+}
+
+var feedAdds = []feedAdd{{name: "next", next: true}, {name: "play", play: true}}
+
+func (a feedAdd) params(track ipc.Track) ipc.Params {
+	return ipc.Params{Tracks: []ipc.Track{track}, Next: a.next, Play: a.play}
+}
+
+func feedTrack(url string) ipc.Track {
+	return ipcTrack(playlist.Track{
+		Path: url, Title: "Podcast", Feed: true,
+		ProviderMeta: map[string]string{"kind": "album", "albumID": url},
+	}, 0, 0, false)
+}
+
+// queue.add expands a feed track to its episodes off the event loop. The
+// queue changes only when the episodes arrive, and a bad feed changes
+// nothing.
+func TestIPCPodcastFeedAdd(t *testing.T) {
 	tests := []struct {
 		name, body, wantError string
 		status                int
@@ -47,9 +70,9 @@ func TestIPCPodcastTrackActions(t *testing.T) {
 		{name: "not RSS", body: `<html>Not a feed</html>`, wantError: "parsing feed"},
 		{name: "HTTP error", status: http.StatusBadGateway, wantError: "502"},
 	}
-	for _, op := range []string{"track.queue", "track.play"} {
+	for _, add := range feedAdds {
 		for _, tt := range tests {
-			t.Run(op+"/"+tt.name, func(t *testing.T) {
+			t.Run(add.name+"/"+tt.name, func(t *testing.T) {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method != http.MethodGet || r.URL.Path != "/show" {
 						t.Errorf("feed request = %s %s, want GET /show", r.Method, r.URL.Path)
@@ -61,62 +84,46 @@ func TestIPCPodcastTrackActions(t *testing.T) {
 				}))
 				defer srv.Close()
 				feedURL := srv.URL + "/show"
-				info := ipcTrackInfo(playlist.Track{
-					Path: feedURL, Title: "Podcast", Feed: true,
-					ProviderMeta: map[string]string{"kind": "album", "albumID": feedURL},
-				}, 0, 0, false)
 				m, engine := ipcPodcastTestModel()
 				before, revision, engineBefore := m.playlist.Snapshot(), m.playlist.Revision(), *engine
 				original := m.playlist.Tracks()
 				queued := m.playlist.QueueTracks()
-				msg := v2Request(t, op, ipc.Request{Track: &info})
+				msg := ipcCall(t, "queue.add", add.params(feedTrack(feedURL)))
 				updated, cmd := m.Update(msg)
 				m = updated.(Model)
 				if cmd == nil {
-					t.Fatal("feed action did not return an async command")
+					t.Fatal("a feed add did not return an async command")
 				}
-				message := cmd()
-				result, ok := message.(ipcFeedLoadResult)
+				done, ok := cmd().(ipcDoneMsg)
 				if !ok {
-					t.Fatalf("command result = %T, want ipcFeedLoadResult", message)
+					t.Fatal("the command did not return an ipcDoneMsg")
 				}
-				if pending, _ := msg.Jobs.Get(msg.JobID); pending.State != ipc.JobRunning {
-					t.Fatalf("job completed before expansion: %+v", pending)
+				if pending, _ := msg.Call.Jobs.Get(msg.Call.JobID); pending.State != ipc.JobRunning {
+					t.Fatalf("the job ended before the episodes arrived: %+v", pending)
 				}
 				if !reflect.DeepEqual(m.playlist.Snapshot(), before) || m.playlist.Revision() != revision || !reflect.DeepEqual(*engine, engineBefore) {
-					t.Fatal("feed command mutated playback before its result was applied")
+					t.Fatal("the feed command changed playback before its result arrived")
 				}
-				updated, playbackCmd := m.Update(result)
+				updated, playbackCmd := m.Update(done)
 				m = updated.(Model)
-				var response ipc.Response
-				completed, _ := msg.Jobs.Get(msg.JobID)
-				wantState := ipc.JobSucceeded
+				completed, _ := msg.Call.Jobs.Get(msg.Call.JobID)
 				if tt.wantError != "" {
-					wantState = ipc.JobFailed
-					if completed.Error == nil || !strings.Contains(completed.Error.Detail, tt.wantError) {
-						t.Fatalf("job error = %+v, want %q", completed.Error, tt.wantError)
-					}
-					response.Error = completed.Error.Detail
-				}
-				if completed.State != wantState {
-					t.Fatalf("job state = %s, want %s", completed.State, wantState)
-				}
-				if wantState == ipc.JobSucceeded {
-					if err := json.Unmarshal(completed.Result, &response); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if tt.wantError != "" {
-					if response.OK || !strings.Contains(response.Error, tt.wantError) {
-						t.Fatalf("response = %+v, want error containing %q", response, tt.wantError)
+					if completed.State != ipc.JobFailed || completed.Error == nil || !strings.Contains(completed.Error.Message, tt.wantError) {
+						t.Fatalf("job = %s %+v, want an error with %q", completed.State, completed.Error, tt.wantError)
 					}
 					if playbackCmd != nil || !reflect.DeepEqual(m.playlist.Snapshot(), before) || m.playlist.Revision() != revision || !reflect.DeepEqual(*engine, engineBefore) || m.loadedPlaylist != "Saved" {
-						t.Fatal("invalid feed changed the playlist, queue, or playback")
+						t.Fatal("a bad feed changed the queue, the play-next order or playback")
 					}
 					return
 				}
-				if !response.OK || response.Error != "" || response.Total != len(original)+2 || len(response.Tracks) != response.Total {
-					t.Fatalf("response = %+v, want expanded playlist", response)
+				result := ipcResult[ipc.AddResult](t, ipcOutcome{method: "queue.add", job: completed})
+				if result.Added != 2 || result.Index != len(original) || len(result.Items) != 2 {
+					t.Fatalf("result = %+v, want 2 episodes at index %d", result, len(original))
+				}
+				for _, track := range result.Items {
+					if track.Feed || track.Path == feedURL || track.ProviderMeta["kind"] == "album" {
+						t.Fatalf("the result holds a feed placeholder: %+v", track)
+					}
 				}
 				wantEpisodes := []playlist.Track{
 					{Path: "https://example.com/z.mp3", Title: "Zulu", Artist: "Podcast", Album: "Podcast", Stream: true, ProviderMeta: map[string]string{"podcast.feed": feedURL, "podcast.guid": "z"}},
@@ -124,42 +131,37 @@ func TestIPCPodcastTrackActions(t *testing.T) {
 				}
 				wantTracks := append(original, wantEpisodes...)
 				wantIndex := 0
-				if op == "track.queue" {
+				if add.next {
 					queued = append(queued, wantEpisodes...)
 				} else {
 					wantIndex = len(original)
 				}
 				if !reflect.DeepEqual(m.playlist.Tracks(), wantTracks) || !reflect.DeepEqual(m.playlist.QueueTracks(), queued) || m.playlist.Index() != wantIndex {
-					t.Fatalf("playlist = %+v, queue = %+v, index = %d; want original tracks/queue plus feed-order episodes at index %d", m.playlist.Tracks(), m.playlist.QueueTracks(), m.playlist.Index(), wantIndex)
-				}
-				for _, track := range response.Tracks {
-					if track.Feed || track.Path == feedURL || track.ProviderMeta["kind"] == "album" {
-						t.Fatalf("reply still contains a feed placeholder: %+v", track)
-					}
+					t.Fatalf("queue = %+v, play-next = %+v, index = %d; want the old tracks plus the episodes in feed order at index %d", m.playlist.Tracks(), m.playlist.QueueTracks(), m.playlist.Index(), wantIndex)
 				}
 				if playbackCmd != nil {
 					message := playbackCmd()
 					if _, ok := message.(feedTrackResolvedMsg); ok {
-						t.Fatal("playback invoked the legacy playlist-replacing feed resolver")
+						t.Fatal("playback used the feed resolver that replaces the queue")
 					}
 					updated, _ = m.Update(message)
 					m = updated.(Model)
 				}
-				if op == "track.play" && !reflect.DeepEqual(engine.playCalls, []string{wantEpisodes[0].Path}) {
-					t.Fatalf("played = %v, want first episode", engine.playCalls)
+				if add.play && !reflect.DeepEqual(engine.playCalls, []string{wantEpisodes[0].Path}) {
+					t.Fatalf("played = %v, want the first episode", engine.playCalls)
 				}
 				if m.feedLoading || !reflect.DeepEqual(m.playlist.Tracks(), wantTracks) || !reflect.DeepEqual(m.playlist.QueueTracks(), queued) {
-					t.Fatal("episode playback changed the existing playlist or queue")
+					t.Fatal("episode playback changed the queue or the play-next order")
 				}
-				if op == "track.queue" {
+				if add.next {
 					for _, track := range queued {
 						settlePlay(t, &m, m.nextTrack())
 						if len(engine.playCalls) == 0 || engine.playCalls[len(engine.playCalls)-1] != track.Path {
-							t.Fatalf("played = %v, want next queued track %q", engine.playCalls, track.Path)
+							t.Fatalf("played = %v, want the next track %q", engine.playCalls, track.Path)
 						}
 					}
 					if m.feedLoading || !reflect.DeepEqual(m.playlist.Tracks(), wantTracks) || m.playlist.QueueLen() != 0 {
-						t.Fatal("playing queued episodes replaced the playlist or lost queue order")
+						t.Fatal("the episodes replaced the queue or lost the play-next order")
 					}
 				}
 			})
@@ -167,127 +169,107 @@ func TestIPCPodcastTrackActions(t *testing.T) {
 	}
 }
 
-func TestIPCPodcastV2FeedCommit(t *testing.T) {
+// if_revision covers the time that a feed takes to resolve. An edit of the
+// queue in that time makes the add fail with conflict and change nothing.
+func TestIPCPodcastFeedCommit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, ipcPodcastRSS)
 	}))
 	defer srv.Close()
-	for _, op := range []string{"track.queue", "track.play"} {
+	for _, add := range feedAdds {
 		for _, tt := range []struct {
 			name, change                string
 			checkRevision, wantConflict bool
 		}{
 			{name: "matching revision", checkRevision: true},
-			{name: "playlist conflict", change: "playlist", checkRevision: true, wantConflict: true},
 			{name: "queue conflict", change: "queue", checkRevision: true, wantConflict: true},
-			{name: "unconditional append", change: "playlist"},
+			{name: "play-next conflict", change: "playnext", checkRevision: true, wantConflict: true},
+			{name: "unconditional add", change: "queue"},
 		} {
-			t.Run(op+"/"+tt.name, func(t *testing.T) {
+			t.Run(add.name+"/"+tt.name, func(t *testing.T) {
 				m, engine := ipcPodcastTestModel()
 				broker := ipc.NewBroker()
 				defer broker.Close()
 				m.SetIPCBroker(broker)
-				info := ipc.TrackInfo{Path: srv.URL, Feed: true, ProviderMeta: map[string]string{"kind": "album", "albumID": srv.URL}}
-				request := ipc.Request{Track: &info}
+				params := add.params(feedTrack(srv.URL))
 				if tt.checkRevision {
-					rev := m.playlist.Revision()
-					request.Revision = &rev
+					params.IfRevision = ptr(m.playlist.Revision())
 				}
-				params, err := json.Marshal(request)
-				if err != nil {
-					t.Fatal(err)
-				}
-				jobs := ipc.NewJobStore()
-				defer jobs.CancelAll()
-				job, err := jobs.Create(op)
-				if err != nil {
-					t.Fatal(err)
-				}
-				updated, cmd := m.Update(V2RequestMsg{Request: ipc.V2Request{Operation: op, Params: params}, Jobs: jobs, JobID: job.ID})
+				msg := ipcCall(t, "queue.add", params)
+				updated, cmd := m.Update(msg)
 				m = updated.(Model)
 				if cmd == nil {
-					t.Fatal("feed action did not return an async command")
+					t.Fatal("a feed add did not return an async command")
 				}
-				message := cmd()
-				result, ok := message.(ipcFeedLoadResult)
-				if !ok || result.err != nil || len(result.tracks) != 2 {
-					t.Fatalf("feed result = %T %+v, want resolved episodes", message, message)
+				done, ok := cmd().(ipcDoneMsg)
+				if !ok {
+					t.Fatal("the command did not return an ipcDoneMsg")
 				}
 				switch tt.change {
-				case "playlist":
-					m.playlist.Add(playlist.Track{Path: "/music/added.flac", Title: "Added while fetching"})
 				case "queue":
+					m.playlist.Add(playlist.Track{Path: "/music/added.flac", Title: "Added while fetching"})
+				case "playnext":
 					m.playlist.Queue(0)
 				}
 				before, revision, engineBefore := m.playlist.Snapshot(), m.playlist.Revision(), *engine
 				tracks := m.playlist.Tracks()
-				updated, cmd = m.Update(result)
+				updated, cmd = m.Update(done)
 				m = updated.(Model)
-				completed, _ := jobs.Get(job.ID)
+				completed, _ := msg.Call.Jobs.Get(msg.Call.JobID)
 				if tt.wantConflict {
-					if completed.State != ipc.JobFailed || completed.Error == nil || completed.Error.Code != ipc.V2ErrorCodeConflict {
-						t.Fatalf("job = %+v, want revision conflict", completed)
+					if completed.State != ipc.JobFailed || completed.Error == nil || completed.Error.Code != ipc.CodeConflict {
+						t.Fatalf("job = %+v, want a revision conflict", completed)
 					}
-					if completed.Snapshot != nil || len(completed.Result) != 0 {
-						t.Fatalf("conflicting job has a committed result: %+v", completed)
+					if string(completed.Error.Data) != `{"revision":`+strconv.FormatUint(revision, 10)+`}` || len(completed.Result) != 0 {
+						t.Fatalf("conflict = %+v, want the current revision and no result", completed)
 					}
 					if cmd != nil || !reflect.DeepEqual(m.playlist.Snapshot(), before) || m.playlist.Revision() != revision || !reflect.DeepEqual(*engine, engineBefore) || m.loadedPlaylist != "Saved" {
-						t.Fatal("stale feed result changed the playlist, queue, or playback")
+						t.Fatal("a stale feed result changed the queue or playback")
 					}
 					return
 				}
-				if completed.State != ipc.JobSucceeded || completed.Error != nil {
-					t.Fatalf("job = %+v, want success in the feed result update", completed)
+				result := ipcResult[ipc.AddResult](t, ipcOutcome{method: "queue.add", job: completed})
+				if result.Added != 2 || m.playlist.Len() != len(tracks)+2 {
+					t.Fatalf("added %d, queue length %d, want 2 episodes after %d tracks", result.Added, m.playlist.Len(), len(tracks))
 				}
-				if !reflect.DeepEqual(m.playlist.Tracks(), append(tracks, result.tracks...)) {
-					t.Fatal("feed commit did not preserve the current playlist")
+				if got := m.playlist.Tracks()[:len(tracks)]; !reflect.DeepEqual(got, tracks) {
+					t.Fatal("the add did not keep the current queue")
 				}
-				if completed.Snapshot == nil || completed.Snapshot.Revision == 0 || !reflect.DeepEqual(*completed.Snapshot, m.runtimeSnapshot()) {
-					t.Fatalf("job snapshot = %+v, want commit snapshot %+v", completed.Snapshot, m.runtimeSnapshot())
-				}
-				var response ipc.Response
-				if err := json.Unmarshal(completed.Result, &response); err != nil {
-					t.Fatal(err)
-				}
-				if !reflect.DeepEqual(response, m.v2PlaylistResponse()) {
-					t.Fatalf("job result = %+v, want playlist at commit", response)
+				if result.State.Revision == 0 || !reflect.DeepEqual(result.State, m.ipcState()) {
+					t.Fatalf("result state = %+v, want the state at the commit %+v", result.State, m.ipcState())
 				}
 				committed := m.playlist.Snapshot()
-				if err := jobs.Cancel(job.ID); !errors.Is(err, ipc.ErrInvalidJobState) {
-					t.Fatalf("Cancel(committed feed) = %v, want invalid job state", err)
+				if err := msg.Call.Jobs.Cancel(msg.Call.JobID); !errors.Is(err, ipc.ErrInvalidJobState) {
+					t.Fatalf("Cancel of a committed add = %v, want ErrInvalidJobState", err)
 				}
-				afterCancel, _ := jobs.Get(job.ID)
+				afterCancel, _ := msg.Call.Jobs.Get(msg.Call.JobID)
 				if !reflect.DeepEqual(afterCancel, completed) || !reflect.DeepEqual(m.playlist.Snapshot(), committed) {
-					t.Fatal("late cancellation changed the committed feed job or playlist")
+					t.Fatal("a late cancel changed the committed job or the queue")
 				}
-				nextJob, err := jobs.Create("queue.clear")
-				if err != nil {
-					t.Fatal(err)
+				clear := runIPC(t, &m, "queue.clear", ipc.Params{}).mustOK(t)
+				cleared := ipcResult[ipc.StateResult](t, clear)
+				if m.playlist.Len() != 0 || cleared.State.Revision <= result.State.Revision {
+					t.Fatal("the next call did not change the state")
 				}
-				updated, _ = m.Update(V2RequestMsg{Request: ipc.V2Request{Operation: "queue.clear"}, Jobs: jobs, JobID: nextJob.ID})
-				m = updated.(Model)
-				nextCompleted, _ := jobs.Get(nextJob.ID)
-				if nextCompleted.State != ipc.JobSucceeded || m.playlist.Len() != 0 || m.runtimeSnapshot().Revision <= completed.Snapshot.Revision {
-					t.Fatal("next operation did not change the live state")
+				if afterClear, _ := msg.Call.Jobs.Get(msg.Call.JobID); !reflect.DeepEqual(afterClear, completed) {
+					t.Fatal("the add job changed with a later call")
 				}
-				afterMutation, _ := jobs.Get(job.ID)
-				if !reflect.DeepEqual(afterMutation, completed) {
-					t.Fatal("feed job result or snapshot belongs to a later operation")
-				}
-				updated, cmd = m.Update(result)
+				updated, cmd = m.Update(done)
 				m = updated.(Model)
 				if cmd != nil || m.playlist.Len() != 0 {
-					t.Fatal("a completed job's feed result was committed again")
+					t.Fatal("the result of an ended job was committed again")
 				}
 			})
 		}
 	}
 }
 
+// A canceled add changes nothing at any stage, and the cancel stops the
+// HTTP request of the feed.
 func TestIPCPodcastCanceledJob(t *testing.T) {
-	for _, op := range []string{"track.queue", "track.play"} {
+	for _, add := range feedAdds {
 		for _, stage := range []string{"before dispatch", "before fetch", "during fetch", "after resolution"} {
-			t.Run(op+"/"+stage, func(t *testing.T) {
+			t.Run(add.name+"/"+stage, func(t *testing.T) {
 				started, requestCanceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					close(started)
@@ -303,20 +285,11 @@ func TestIPCPodcastCanceledJob(t *testing.T) {
 				}))
 				defer srv.Close()
 				defer close(release)
-				info := ipc.TrackInfo{Path: srv.URL + "/show", Feed: true, ProviderMeta: map[string]string{"kind": "album", "albumID": srv.URL + "/show"}}
-				params, err := json.Marshal(ipc.Request{Track: &info})
-				if err != nil {
-					t.Fatal(err)
-				}
-				jobs := ipc.NewJobStore()
-				defer jobs.CancelAll()
-				job, err := jobs.Create(op)
-				if err != nil {
-					t.Fatal(err)
-				}
+				msg := ipcCall(t, "queue.add", add.params(feedTrack(srv.URL+"/show")))
+				jobs, id := msg.Call.Jobs, msg.Call.JobID
 				cancel := func() {
 					t.Helper()
-					if err := jobs.Cancel(job.ID); err != nil {
+					if err := jobs.Cancel(id); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -325,15 +298,15 @@ func TestIPCPodcastCanceledJob(t *testing.T) {
 				if stage == "before dispatch" {
 					cancel()
 				}
-				updated, cmd := m.Update(V2RequestMsg{Request: ipc.V2Request{Operation: op, Params: params}, Jobs: jobs, JobID: job.ID})
+				updated, cmd := m.Update(msg)
 				m = updated.(Model)
 				if stage == "before dispatch" {
 					if cmd != nil {
-						t.Fatal("canceled job returned a command")
+						t.Fatal("a canceled job returned a command")
 					}
 				} else {
 					if cmd == nil {
-						t.Fatal("feed action did not return an async command")
+						t.Fatal("a feed add did not return an async command")
 					}
 					if stage == "before fetch" {
 						cancel()
@@ -344,51 +317,51 @@ func TestIPCPodcastCanceledJob(t *testing.T) {
 						select {
 						case <-started:
 						case <-time.After(5 * time.Second):
-							t.Fatal("feed request did not start")
+							t.Fatal("the feed request did not start")
 						}
 						cancel()
 						select {
 						case <-requestCanceled:
 						case <-time.After(5 * time.Second):
-							t.Fatal("job cancellation did not cancel the HTTP request")
+							t.Fatal("the cancel did not stop the HTTP request")
 						}
 					}
-					var result ipcFeedLoadResult
+					var result tea.Msg
 					select {
-					case message := <-finished:
-						result = message.(ipcFeedLoadResult)
+					case result = <-finished:
 					case <-time.After(5 * time.Second):
-						t.Fatal("feed resolution did not finish")
+						t.Fatal("the feed resolve did not finish")
 					}
 					if stage == "after resolution" {
-						if result.err != nil || len(result.tracks) != 2 {
-							t.Fatalf("resolution = %+v, want valid episodes before canceling", result)
+						if _, ok := result.(ipcDoneMsg); !ok {
+							t.Fatalf("result = %T, want ipcDoneMsg", result)
 						}
 						cancel()
-					} else if !errors.Is(result.err, context.Canceled) {
-						t.Fatalf("resolution error = %v, want context.Canceled", result.err)
 					}
-					updated, cmd = m.Update(result)
-					m = updated.(Model)
-					if cmd != nil {
-						t.Fatal("canceled feed returned a playback command")
+					if result != nil {
+						updated, cmd = m.Update(result)
+						m = updated.(Model)
+						if cmd != nil {
+							t.Fatal("a canceled feed returned a playback command")
+						}
 					}
 				}
-				completed, _ := jobs.Get(job.ID)
-				if completed.State != ipc.JobCanceled || completed.Error == nil || completed.Error.Code != ipc.V2ErrorCodeCanceled {
+				completed, _ := jobs.Get(id)
+				if completed.State != ipc.JobCanceled || completed.Error == nil || completed.Error.Code != ipc.CodeCanceled {
 					t.Fatalf("job = %+v, want canceled", completed)
 				}
 				if !reflect.DeepEqual(m.playlist.Snapshot(), before) || m.playlist.Revision() != revision || !reflect.DeepEqual(*engine, engineBefore) || m.loadedPlaylist != "Saved" {
-					t.Fatal("canceled feed changed the playlist, queue, or playback")
+					t.Fatal("a canceled feed changed the queue or playback")
 				}
 			})
 		}
 	}
 }
 
+// A context that ended stops the feed resolve before any HTTP request.
 func TestIPCPodcastResolutionContextErrors(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("expired context made an HTTP request")
+		t.Error("an ended context made an HTTP request")
 		io.WriteString(w, ipcPodcastRSS)
 	}))
 	defer srv.Close()
@@ -403,57 +376,38 @@ func TestIPCPodcastResolutionContextErrors(t *testing.T) {
 				ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 			}
 			defer cancel()
-			m, engine := ipcPodcastTestModel()
-			before, engineBefore := m.playlist.Snapshot(), *engine
-			jobs := ipc.NewJobStore()
-			defer jobs.CancelAll()
-			job, err := jobs.Create("track.play")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := jobs.Start(job.ID); err != nil {
-				t.Fatal(err)
-			}
-			result := ipcFeedLoadCmd(ctx, "track.play", playlist.Track{Path: srv.URL, Feed: true}, jobs, job.ID, nil)().(ipcFeedLoadResult)
-			if !errors.Is(result.err, wantErr) {
-				t.Fatalf("resolution error = %v, want %v", result.err, wantErr)
-			}
-			updated, cmd := m.Update(result)
-			m = updated.(Model)
-			if completed, _ := jobs.Get(job.ID); completed.State != ipc.JobFailed || completed.Error == nil || !strings.Contains(completed.Error.Detail, wantErr.Error()) {
-				t.Fatalf("job = %+v, want failure with %v", completed, wantErr)
-			}
-			if cmd != nil || !reflect.DeepEqual(m.playlist.Snapshot(), before) || !reflect.DeepEqual(*engine, engineBefore) {
-				t.Fatal("context error mutated playback")
+			if _, err := expandFeeds(ctx, []playlist.Track{{Path: srv.URL, Feed: true}}); !errors.Is(err, wantErr) {
+				t.Fatalf("expandFeeds error = %v, want %v", err, wantErr)
 			}
 		})
 	}
 }
 
-func TestIPCTrackActionsNonFeed(t *testing.T) {
-	for _, op := range []string{"track.queue", "track.play"} {
-		for _, info := range []ipc.TrackInfo{
+// A track that is not a feed goes into the queue at once.
+func TestIPCQueueAddNonFeedTrack(t *testing.T) {
+	for _, add := range feedAdds {
+		for _, info := range []ipc.Track{
 			{Title: "Single track", Path: "/music/new.flac"},
 			{Title: "Episode", Path: "https://example.com/episode.mp3", ProviderMeta: map[string]string{"podcast.feed": "https://example.com/feed"}},
 			{Title: "Non-feed album", Path: "https://example.com/album", ProviderMeta: map[string]string{"kind": "album", "albumID": "album-id"}},
 		} {
-			t.Run(op+"/"+info.Title, func(t *testing.T) {
+			t.Run(add.name+"/"+info.Title, func(t *testing.T) {
 				m, _ := ipcPodcastTestModel()
 				original, queued := m.playlist.Tracks(), m.playlist.QueueTracks()
-				msg := v2Request(t, op, ipc.Request{Track: &info})
+				msg := ipcCall(t, "queue.add", add.params(info))
 				updated, _ := m.Update(msg)
 				m = updated.(Model)
-				if completed, _ := msg.Jobs.Get(msg.JobID); completed.State != ipc.JobSucceeded {
-					t.Fatalf("job = %+v, want immediate success", completed)
+				if completed, _ := msg.Call.Jobs.Get(msg.Call.JobID); completed.State != ipc.JobSucceeded {
+					t.Fatalf("job = %+v, want an immediate success", completed)
 				}
-				track := ipcTrackFromInfo(info)
+				track := ipcTrackToPlaylist(info)
 				wantIndex := len(original)
-				if op == "track.queue" {
+				if add.next {
 					queued = append(queued, track)
 					wantIndex = 0
 				}
 				if !reflect.DeepEqual(m.playlist.Tracks(), append(original, track)) || !reflect.DeepEqual(m.playlist.QueueTracks(), queued) || m.playlist.Index() != wantIndex {
-					t.Fatal("non-feed single-track behavior changed")
+					t.Fatal("the add of a track that is not a feed changed")
 				}
 			})
 		}

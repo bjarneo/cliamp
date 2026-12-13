@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -98,7 +99,7 @@ func TestSocketPathTooLong(t *testing.T) {
 			return err
 		}},
 		{name: "client", run: func() error {
-			_, err := SendV2(long, V2Request{Method: "state.get"})
+			_, err := Dial(context.Background(), long)
 			return err
 		}},
 	} {

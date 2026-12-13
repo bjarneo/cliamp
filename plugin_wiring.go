@@ -3,8 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"strings"
+	"fmt"
 	"sync"
 	"time"
 
@@ -113,41 +112,58 @@ func pluginControlProvider(send func(tea.Msg), state func() model.PluginState) p
 	}
 }
 
-// A private job store keeps replies local to the caller. The Model applies
-// the same operation and revision checks as for a remote client.
+// pluginOperation runs an IPC method for a plugin. The group of the plugin
+// call must match the permission of the method: ipc needs control and
+// library needs library. A private job store keeps the result local to the
+// caller. The Model runs the same checks as for a socket client.
 func pluginOperation(send func(tea.Msg)) func(context.Context, string, string, json.RawMessage) (any, error) {
-	registry := ipc.DefaultOperationRegistry()
+	registry := ipc.DefaultRegistry()
 	return func(ctx context.Context, group, op string, params json.RawMessage) (any, error) {
-		library := strings.HasPrefix(op, "provider.") || strings.HasPrefix(op, "playlist.") || op == "lyrics" || op == "history" || op == "history.clear" || op == "load"
-		if library != (group == "library") || strings.HasPrefix(op, "plugin.") || strings.HasPrefix(op, "runtime.") || op == "save" {
-			return nil, errors.New("operation unavailable")
+		want := "control"
+		if group == "library" {
+			want = "library"
 		}
-		if failure := registry.Validate(op, params); failure != nil {
-			return nil, errors.New(failure.Message)
+		method, failure := registry.Check(op, params)
+		if failure != nil {
+			return nil, failure
+		}
+		if method.Plugin != want {
+			return nil, fmt.Errorf("%s.%s is not available to plugins", group, op)
+		}
+		var p ipc.Params
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, fmt.Errorf("decode the params: %w", err)
+			}
 		}
 		jobs := ipc.NewJobStore(ipc.WithJobStoreCapacity(1))
-		job, err := jobs.CreateWithContext(ctx, op)
+		job, err := jobs.Create(ctx, op, false)
 		if err != nil {
 			return nil, err
 		}
-		send(model.V2RequestMsg{Request: ipc.V2Request{Operation: op, Params: params}, Jobs: jobs, JobID: job.ID})
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case e := <-jobs.Events():
-			if e.Job.Error != nil {
-				return nil, errors.New(e.Job.Error.Message)
-			}
-			if len(e.Job.Result) == 0 {
-				return true, nil
-			}
-			return e.Job.Result, nil
+		wait, err := jobs.Watch(job.ID)
+		if err != nil {
+			return nil, err
 		}
+		send(model.IPCCallMsg{Call: ipc.Call{Method: op, Params: p, Jobs: jobs, JobID: job.ID}})
+		final := wait(ctx)
+		switch {
+		case final.State == ipc.JobSucceeded && len(final.Result) == 0:
+			return true, nil
+		case final.State == ipc.JobSucceeded:
+			return final.Result, nil
+		case final.Error != nil:
+			return nil, final.Error
+		case !final.State.Done():
+			_ = jobs.Cancel(job.ID)
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%s %s", op, final.State)
 	}
 }
 
-// newOrderedSender returns a send func for the Plugin providers and the V2 jobs
-// of the socket, and a stop func. A plugin calls a control or cliamp.message
+// newOrderedSender returns a send func for the Plugin providers and the IPC
+// calls of the socket, and a stop func. A plugin calls a control or cliamp.message
 // while it holds its own lock, and the socket acknowledges a job before the
 // Model runs it. send, which is prog.Send, waits until the event loop reads
 // the message. The returned func only queues the message and returns at

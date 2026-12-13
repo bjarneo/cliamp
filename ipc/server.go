@@ -1,9 +1,7 @@
 package ipc
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -18,52 +16,78 @@ import (
 	"github.com/bjarneo/cliamp/internal/fileutil"
 )
 
-const (
-	ipcRequestReadTimeout = 60 * time.Second
-	ipcWriteTimeout       = 5 * time.Second
-	maxConcurrentConns    = 64
-	maxConsecutiveEmpty   = 16
-)
+const maxConcurrentConns = 64
+
+// Call is one call that the server hands to the runtime. The runtime starts
+// the job with Jobs.Start and ends it with Jobs.Succeed, Jobs.Fail or
+// Jobs.Cancel.
+type Call struct {
+	Method string
+	Params Params
+	Jobs   *JobStore
+	JobID  string
+}
+
+// Dispatcher runs the calls that the server does not answer itself.
+// Dispatch must return at once and must keep the order of the calls, so
+// that the calls of one connection reach the runtime in the order they
+// came. An error means that the runtime did not take the call.
+type Dispatcher interface {
+	Dispatch(call Call) *Error
+}
+
+// DispatcherFunc adapts a function to Dispatcher.
+type DispatcherFunc func(Call) *Error
+
+// Dispatch implements Dispatcher.
+func (f DispatcherFunc) Dispatch(call Call) *Error { return f(call) }
+
+// ServerInfo describes the runtime in the result of capabilities. Mode is
+// tui or headless.
+type ServerInfo struct {
+	Version string
+	Mode    string
+}
 
 // ServerOption configures a Server before it accepts connections.
 type ServerOption func(*serverConfig)
 
 type serverConfig struct {
 	broker     *Broker
-	dispatcher V2Dispatcher
-	operations *OperationRegistry
+	dispatcher Dispatcher
+	registry   *Registry
 	jobs       *JobStore
+	info       ServerInfo
 }
 
-// WithJobStore configures the JobStore before the server accepts connections.
+// WithJobStore sets the job store of the server.
 func WithJobStore(jobs *JobStore) ServerOption {
-	return func(cfg *serverConfig) {
-		cfg.jobs = jobs
-	}
+	return func(cfg *serverConfig) { cfg.jobs = jobs }
 }
 
-// WithBroker configures the Server to use broker. The caller keeps ownership of broker.
+// WithBroker sets the event broker of the server. The caller keeps
+// ownership of broker and closes it.
 func WithBroker(broker *Broker) ServerOption {
-	return func(cfg *serverConfig) {
-		cfg.broker = broker
-	}
+	return func(cfg *serverConfig) { cfg.broker = broker }
 }
 
-// WithV2Dispatcher configures the V2Dispatcher before the server accepts connections.
-func WithV2Dispatcher(dispatcher V2Dispatcher) ServerOption {
-	return func(cfg *serverConfig) {
-		cfg.dispatcher = dispatcher
-	}
+// WithDispatcher sets the runtime that runs the calls.
+func WithDispatcher(dispatcher Dispatcher) ServerOption {
+	return func(cfg *serverConfig) { cfg.dispatcher = dispatcher }
 }
 
-// WithOperationRegistry configures the OperationRegistry before the server accepts connections.
-func WithOperationRegistry(registry *OperationRegistry) ServerOption {
-	return func(cfg *serverConfig) {
-		cfg.operations = registry
-	}
+// WithRegistry sets the methods that the server serves. The default is
+// DefaultRegistry.
+func WithRegistry(registry *Registry) ServerOption {
+	return func(cfg *serverConfig) { cfg.registry = registry }
 }
 
-// Server listens on a Unix socket and dispatches IPC commands.
+// WithServerInfo sets the version and the mode that capabilities reports.
+func WithServerInfo(info ServerInfo) ServerOption {
+	return func(cfg *serverConfig) { cfg.info = info }
+}
+
+// Server listens on a Unix socket and serves protocol version 3.
 type Server struct {
 	listener    net.Listener
 	sockPath    string
@@ -72,10 +96,10 @@ type Server struct {
 	broker      *Broker
 	brokerOwned bool
 
-	v2Mu       sync.RWMutex
-	v2         V2Dispatcher
-	operations *OperationRegistry
+	dispatcher Dispatcher
+	registry   *Registry
 	jobs       *JobStore
+	info       ServerInfo
 	context    context.Context
 	cancel     context.CancelFunc
 
@@ -119,23 +143,7 @@ func (s *Server) closeConns() {
 	s.connMu.Unlock()
 }
 
-// SetV2Dispatcher wires the runtime owner for version 2 requests. V2 remains
-// available for capability discovery and subscriptions when it is nil.
-func (s *Server) SetV2Dispatcher(dispatcher V2Dispatcher) {
-	s.v2Mu.Lock()
-	s.v2 = dispatcher
-	s.v2Mu.Unlock()
-}
-
-// SetOperationRegistry replaces the advertised V2 capability set. It should
-// be called during runtime setup before accepting client traffic.
-func (s *Server) SetOperationRegistry(registry *OperationRegistry) {
-	s.v2Mu.Lock()
-	s.operations = registry
-	s.v2Mu.Unlock()
-}
-
-// JobStore returns the server's in-memory V2 job store.
+// JobStore returns the job store of the server.
 func (s *Server) JobStore() *JobStore {
 	return s.jobs
 }
@@ -145,27 +153,21 @@ func (s *Server) Done() <-chan struct{} {
 	return s.done
 }
 
-// NewServer creates and starts the IPC server with a new event broker.
-func NewServer(sockPath string) (*Server, error) {
-	return NewServerWithOptions(sockPath)
-}
-
-// NewServerWithBroker creates and starts the IPC server using broker. The
-// caller retains ownership of a supplied broker and it is not closed by Server.
-func NewServerWithBroker(sockPath string, broker *Broker) (*Server, error) {
-	return NewServerWithOptions(sockPath, WithBroker(broker))
-}
-
-// NewServerWithOptions creates and starts the IPC server with options applied
-// before the server accepts connections.
-func NewServerWithOptions(sockPath string, options ...ServerOption) (*Server, error) {
-	cfg := serverConfig{
-		operations: DefaultOperationRegistry(),
-	}
+// NewServer starts a server on sockPath with options applied before the
+// server accepts connections. Without WithBroker the server owns a new
+// broker.
+func NewServer(sockPath string, options ...ServerOption) (*Server, error) {
+	cfg := serverConfig{}
 	for _, option := range options {
 		if option != nil {
 			option(&cfg)
 		}
+	}
+	if cfg.registry == nil {
+		cfg.registry = DefaultRegistry()
+	}
+	if cfg.jobs == nil {
+		cfg.jobs = NewJobStore()
 	}
 	brokerOwned := false
 	if cfg.broker == nil {
@@ -231,10 +233,6 @@ func newServer(sockPath string, cfg serverConfig, brokerOwned bool) (*Server, er
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	jobs := cfg.jobs
-	if jobs == nil {
-		jobs = NewJobStore()
-	}
 	s := &Server{
 		listener:    ln,
 		sockPath:    sockPath,
@@ -242,9 +240,10 @@ func newServer(sockPath string, cfg serverConfig, brokerOwned bool) (*Server, er
 		pidInfo:     pidInfo,
 		broker:      cfg.broker,
 		brokerOwned: brokerOwned,
-		v2:          cfg.dispatcher,
-		operations:  cfg.operations,
-		jobs:        jobs,
+		dispatcher:  cfg.dispatcher,
+		registry:    cfg.registry,
+		jobs:        cfg.jobs,
+		info:        cfg.info,
 		context:     ctx,
 		cancel:      cancel,
 		done:        make(chan struct{}),
@@ -394,371 +393,6 @@ func (s *Server) acceptLoop() {
 		s.wg.Add(1)
 		go s.handleConn(conn)
 	}
-}
-
-// handleConn reads newline-delimited JSON requests from a single connection,
-// dispatches them, and writes JSON responses.
-func (s *Server) handleConn(conn net.Conn) {
-	defer s.wg.Done()
-	defer conn.Close()
-	defer s.removeConn(conn)
-
-	if err := verifyPeerCred(conn); err != nil {
-		applog.Warn("ipc: reject peer: %v", err)
-		return
-	}
-
-	scanner := newFrameScanner(conn)
-	emptyLines := 0
-
-	for {
-		conn.SetReadDeadline(time.Now().Add(ipcRequestReadTimeout))
-		if !scanner.Scan() {
-			return
-		}
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			emptyLines++
-			if emptyLines >= maxConsecutiveEmpty {
-				return
-			}
-			continue
-		}
-		emptyLines = 0
-
-		req, protoErr := decodeV2Request(line)
-		if protoErr != nil {
-			conn.SetWriteDeadline(time.Now().Add(ipcWriteTimeout))
-			_ = writeJSONLine(conn, V2Response{ID: req.ID, OK: false, Error: protoErr})
-			continue
-		}
-		if isV2Subscribe(req) {
-			s.streamV2Subscription(conn, req)
-			return
-		}
-
-		resp := s.dispatchV2(req)
-		conn.SetWriteDeadline(time.Now().Add(ipcWriteTimeout))
-		_ = writeV2Response(conn, resp)
-	}
-}
-
-func (s *Server) streamV2Subscription(conn net.Conn, req V2Request) {
-	s.streamSubscription(conn, req.Topics, V2Response{ID: req.ID, OK: true})
-}
-
-func (s *Server) streamSubscription(conn net.Conn, topics []string, acknowledgement V2Response) {
-	// Clear the per-request read deadline so idle subscriptions stay open.
-	if err := conn.SetReadDeadline(time.Time{}); err != nil {
-		s.writeSubscriptionError(conn, acknowledgement)
-		return
-	}
-
-	if s.broker == nil {
-		s.writeSubscriptionError(conn, acknowledgement)
-		return
-	}
-	sub, err := s.broker.Subscribe(topics)
-	if err != nil {
-		s.writeSubscriptionError(conn, acknowledgement)
-		return
-	}
-	defer sub.Close()
-	conn.SetWriteDeadline(time.Now().Add(ipcWriteTimeout))
-	if !writeJSONLine(conn, acknowledgement) {
-		return
-	}
-
-	// Keep a pending read to detect peer disconnects when no events publish.
-	peerClosed := make(chan struct{})
-	go func() {
-		defer close(peerClosed)
-		var one [1]byte
-		_, _ = conn.Read(one[:])
-	}()
-	defer func() {
-		_ = conn.SetReadDeadline(time.Now())
-		_ = conn.Close()
-		<-peerClosed
-	}()
-
-	for {
-		select {
-		case <-s.done:
-			return
-		case <-peerClosed:
-			return
-		case event, ok := <-sub.Events():
-			if !ok {
-				return
-			}
-			conn.SetWriteDeadline(time.Now().Add(ipcWriteTimeout))
-			if !writeEventLine(conn, event) {
-				return
-			}
-		}
-	}
-}
-
-func (s *Server) writeSubscriptionError(conn net.Conn, response V2Response) {
-	response.OK = false
-	response.Error = invalidV2Params()
-	_ = conn.SetWriteDeadline(time.Now().Add(ipcWriteTimeout))
-	_ = writeJSONLine(conn, response)
-}
-
-type v2RequestEnvelope struct {
-	Version   json.RawMessage `json:"version"`
-	ID        json.RawMessage `json:"id,omitempty"`
-	Method    string          `json:"method,omitempty"`
-	Operation string          `json:"operation,omitempty"`
-	Params    json.RawMessage `json:"params,omitempty"`
-	JobID     string          `json:"job_id,omitempty"`
-	Topics    []string        `json:"topics,omitempty"`
-}
-
-// decodeV2Request decodes one incoming frame in a single pass and validates
-// the protocol version field.
-func decodeV2Request(line []byte) (V2Request, *V2Error) {
-	var env v2RequestEnvelope
-	if err := json.Unmarshal(line, &env); err != nil {
-		if len(env.Version) > 0 && !isProtocolVersion2(env.Version) {
-			return V2Request{ID: env.ID}, v2Error(V2ErrorCodeInvalidVersion, V2MessageInvalidVersion)
-		}
-		return V2Request{ID: env.ID}, invalidV2Request()
-	}
-	if len(env.Version) == 0 || !isProtocolVersion2(env.Version) {
-		return V2Request{ID: env.ID}, v2Error(V2ErrorCodeInvalidVersion, V2MessageInvalidVersion)
-	}
-	return V2Request{
-		Version:   protocolVersion2,
-		ID:        env.ID,
-		Method:    env.Method,
-		Operation: env.Operation,
-		Params:    env.Params,
-		JobID:     env.JobID,
-		Topics:    env.Topics,
-	}, nil
-}
-
-func isProtocolVersion2(raw json.RawMessage) bool {
-	return bytes.Equal(bytes.TrimSpace(raw), []byte("2"))
-}
-
-func isV2Subscribe(req V2Request) bool {
-	return strings.EqualFold(req.Method, "subscribe") || strings.EqualFold(req.Operation, "subscribe")
-}
-
-func (s *Server) dispatchV2(req V2Request) V2Response {
-	response := V2Response{ID: req.ID}
-	method := strings.ToLower(strings.TrimSpace(req.Method))
-	s.v2Mu.RLock()
-	operations := s.operations
-	s.v2Mu.RUnlock()
-	operation := strings.TrimSpace(req.Operation)
-	if operation == "" && (method == "state.get" || method == "spectrum.get") {
-		// The owner matches the canonical read method exactly.
-		req.Method = method
-		return s.dispatchV2ToOwner(response, req)
-	}
-	if operation == "" && operations != nil {
-		if _, ok := operations.Lookup(req.Method); ok {
-			operation = req.Method
-		}
-	}
-
-	switch method {
-	case "capabilities":
-		if operation != "" {
-			response.Error = invalidV2Request()
-			return response
-		}
-		return s.v2Capabilities(response)
-	case "job.get":
-		return s.v2GetJob(response, req.JobID)
-	case "job.wait":
-		// A terminal transition closes the job context. Bound each wait so
-		// an idle client can use the normal five-second exchange deadline.
-		if s.jobs != nil {
-			if ctx, ok := s.jobs.Context(req.JobID); ok {
-				select {
-				case <-ctx.Done():
-				case <-s.done:
-				case <-time.After(2 * time.Second):
-				}
-			}
-		}
-		return s.v2GetJob(response, req.JobID)
-	case "job.cancel":
-		return s.v2CancelJob(response, req.JobID)
-	case "state.get", "spectrum.get":
-		// A read method with an operation. The branch above serves the rest.
-		response.Error = invalidV2Request()
-		return response
-	}
-	if operation == "capabilities" {
-		return s.v2Capabilities(response)
-	}
-	if operation == "runtime.snapshot" || operation == "runtime.status" {
-		req.Method = "state.get"
-		req.Operation = ""
-		return s.dispatchV2ToOwner(response, req)
-	}
-	if operation == "" {
-		response.Error = invalidV2Request()
-		return response
-	}
-	if operations == nil {
-		response.Error = v2Error(V2ErrorCodeUnavailable, V2MessageUnavailable)
-		return response
-	}
-	if err := operations.Validate(operation, req.Params); err != nil {
-		response.Error = err
-		return response
-	}
-	// A method alias is normalized at the server boundary so runtime owners only
-	// need to dispatch the canonical operation name.
-	req.Operation = operation
-
-	return s.dispatchV2ToOwner(response, req)
-}
-
-func (s *Server) dispatchV2ToOwner(response V2Response, req V2Request) V2Response {
-	s.v2Mu.RLock()
-	dispatcher := s.v2
-	s.v2Mu.RUnlock()
-	if dispatcher == nil {
-		response.Error = v2Error(V2ErrorCodeUnavailable, V2MessageUnavailable)
-		return response
-	}
-	ctx := s.context
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	result, err := dispatcher.DispatchV2(ctx, req)
-	if err != nil {
-		if err.Code == "" || err.Message == "" {
-			response.Error = v2Error(V2ErrorCodeInternal, V2MessageInternal)
-		} else {
-			response.Error = err
-		}
-		return response
-	}
-	response.OK = true
-	response.Result = result.Result
-	response.Snapshot = result.Snapshot
-	response.Job = result.Job
-	return response
-}
-
-func (s *Server) v2Capabilities(response V2Response) V2Response {
-	s.v2Mu.RLock()
-	operations := s.operations
-	s.v2Mu.RUnlock()
-	if operations == nil {
-		response.Error = v2Error(V2ErrorCodeUnavailable, V2MessageUnavailable)
-		return response
-	}
-	result, err := json.Marshal(operations.Operations())
-	if err != nil {
-		response.Error = v2Error(V2ErrorCodeInternal, V2MessageInternal)
-		return response
-	}
-	response.OK = true
-	response.Result = result
-	return response
-}
-
-func (s *Server) v2GetJob(response V2Response, jobID string) V2Response {
-	if jobID == "" {
-		response.Error = invalidV2Params()
-		return response
-	}
-	if s.jobs == nil {
-		response.Error = v2Error(V2ErrorCodeUnavailable, V2MessageUnavailable)
-		return response
-	}
-	job, ok := s.jobs.Get(jobID)
-	if !ok {
-		response.Error = v2Error(V2ErrorCodeNotFound, V2MessageNotFound)
-		return response
-	}
-	response.OK = true
-	response.Job = &job
-	return response
-}
-
-func (s *Server) v2CancelJob(response V2Response, jobID string) V2Response {
-	if jobID == "" {
-		response.Error = invalidV2Params()
-		return response
-	}
-	if s.jobs == nil {
-		response.Error = v2Error(V2ErrorCodeUnavailable, V2MessageUnavailable)
-		return response
-	}
-	if err := s.jobs.Cancel(jobID); err != nil {
-		switch {
-		case errors.Is(err, ErrJobNotFound):
-			response.Error = v2Error(V2ErrorCodeNotFound, V2MessageNotFound)
-		case errors.Is(err, ErrInvalidJobState):
-			response.Error = v2Error(V2ErrorCodeConflict, V2MessageConflict)
-		default:
-			response.Error = v2Error(V2ErrorCodeInternal, V2MessageInternal)
-		}
-		return response
-	}
-	job, _ := s.jobs.Get(jobID)
-	response.OK = true
-	response.Job = &job
-	return response
-}
-
-func writeV2Response(conn net.Conn, response V2Response) bool {
-	data, err := json.Marshal(response)
-	if len(data) >= maxIPCFrameSize {
-		return writeJSONLine(conn, V2Response{ID: response.ID, Error: &V2Error{
-			Code: V2ErrorCodeInternal, Message: V2MessageInternal, Detail: "Response exceeds 1 MiB. Request a smaller page.",
-		}})
-	}
-	if err != nil {
-		fallback := V2Response{
-			ID:    response.ID,
-			OK:    false,
-			Error: v2Error(V2ErrorCodeInternal, V2MessageInternal),
-		}
-		return writeJSONLine(conn, fallback)
-	}
-	data = append(data, '\n')
-	if _, err := conn.Write(data); err != nil {
-		applog.Warn("ipc: write response: %v", err)
-		return false
-	}
-	return true
-}
-
-func writeEventLine(conn net.Conn, event Event) bool {
-	if len(event.encoded) > 0 {
-		if _, err := conn.Write(event.encoded); err != nil {
-			applog.Warn("ipc: write response: %v", err)
-			return false
-		}
-		return true
-	}
-	return writeJSONLine(conn, event)
-}
-
-func writeJSONLine(conn net.Conn, value any) bool {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return false
-	}
-	data = append(data, '\n')
-	if _, err := conn.Write(data); err != nil {
-		applog.Warn("ipc: write response: %v", err)
-		return false
-	}
-	return true
 }
 
 // secureSocketDir creates dir when missing, rejects symlinks and foreign owners,

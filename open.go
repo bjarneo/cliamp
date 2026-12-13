@@ -8,14 +8,13 @@ package main
 //
 //   - Every URI goes through deeplink.Parse first, which validates the whole
 //     grammar and returns a closed struct. Nothing from the URI is ever used
-//     as an IPC operation name.
-//   - dispatch maps the parsed action onto a fixed set of operations written
-//     out longhand below. Adding a reachable operation requires editing this
+//     as an IPC method name.
+//   - dispatch maps the parsed action onto a fixed set of methods written
+//     out longhand below. Adding a reachable method requires editing this
 //     file, which is the point.
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -65,8 +64,8 @@ func openDeepLink(ctx context.Context, uri string) error {
 	if err := validateDeepLink(action); err != nil {
 		return err
 	}
-	if ipcRunning() {
-		return dispatchDeepLink(action, ipcSendWithin)
+	if ipcRunning(ctx) {
+		return dispatchDeepLink(ctx, action, callIPC)
 	}
 	return coldStartDeepLink(action)
 }
@@ -84,14 +83,17 @@ func validateDeepLink(action deeplink.Action) error {
 }
 
 // ipcRunning reports whether an instance is listening. It probes rather than
-// inferring from a failed dispatch, so a genuine operation error is never
+// inferring from a failed dispatch, so a genuine call error is never
 // mistaken for "not running" and answered by starting a second player.
-func ipcRunning() bool {
-	_, err := ipc.SendV2(ipc.DefaultSocketPath(), ipc.V2Request{
-		ID:     json.RawMessage(cliRequestID),
-		Method: "capabilities",
-	})
-	return !errors.Is(err, ipc.ErrNotRunning)
+func ipcRunning(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	client, err := ipc.Dial(ctx, ipc.DefaultSocketPath())
+	if err != nil {
+		return !errors.Is(err, ipc.ErrNotRunning)
+	}
+	_ = client.Close()
+	return true
 }
 
 // coldStartDeepLink runs the player in this process and performs the action
@@ -110,7 +112,7 @@ func coldStartDeepLink(action deeplink.Action) error {
 			applog.UserError("cliamp:// %s timed out waiting for the player to start", action.Verb)
 			return
 		}
-		if err := dispatchDeepLink(action, ipcSendWithin); err != nil {
+		if err := dispatchDeepLink(context.Background(), action, callIPC); err != nil {
 			applog.UserError("cliamp:// %s failed: %v", action.Verb, err)
 		}
 	}()
@@ -121,7 +123,7 @@ func coldStartDeepLink(action deeplink.Action) error {
 func waitForIPC(timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if ipcRunning() {
+		if ipcRunning(context.Background()) {
 			return true
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -129,81 +131,83 @@ func waitForIPC(timeout time.Duration) bool {
 	return false
 }
 
-// ipcSender submits one operation and waits up to timeout for its result.
-// ipcSendWithin is the production sender. Tests pass a recorder.
-type ipcSender func(operation string, params ipc.Request, timeout time.Duration) (ipc.Response, error)
+// ipcCaller calls one method and decodes its result into result. callIPC is
+// the production caller. Tests pass a recorder.
+type ipcCaller func(ctx context.Context, method string, params, result any) error
 
-// dispatchDeepLink maps a validated action onto IPC operations. The operation
+// dispatchDeepLink maps a validated action onto IPC methods. The method
 // names are literals here and never come from the URI.
-func dispatchDeepLink(action deeplink.Action, send ipcSender) error {
+func dispatchDeepLink(ctx context.Context, action deeplink.Action, call ipcCaller) error {
 	play := action.Verb == deeplink.Play
 
 	switch action.Target {
 	case deeplink.TargetURL:
-		// url.load routes through resolve, which admits only http and https
-		// and drops non-http entries from remote playlists. That is the same
-		// path `cliamp queue` uses, so a link cannot reach anything typing a
-		// URL could not.
-		_, err := send("url.load", ipc.Request{Path: action.URL, Play: play}, ipcLoadWait)
-		return err
+		// queue.add resolves the URL as the command line does. deeplink.Parse
+		// admits only http and https, and the resolver drops non-http entries
+		// from remote playlists. So a link cannot reach anything typing a URL
+		// could not.
+		return addDeepLinkTracks(ctx, call, map[string]any{"paths": []string{action.URL}}, play)
 
 	case deeplink.TargetAlbum:
 		if !play {
 			return errors.New("queueing a provider album is not supported; use cliamp://play")
 		}
-		_, err := send("provider.load_album", ipc.Request{
-			Provider: action.Provider,
-			Album:    action.Album,
-		}, ipcLoadWait)
-		return err
+		return call(ctx, "queue.load", map[string]any{"provider": action.Provider, "album": action.Album}, nil)
 
 	case deeplink.TargetPlaylist:
 		if !play {
 			return errors.New("queueing a provider playlist is not supported; use cliamp://play")
 		}
-		_, err := send("provider.load", ipc.Request{
-			Provider: action.Provider,
-			Playlist: action.Playlist,
-		}, ipcLoadWait)
-		return err
+		return call(ctx, "queue.load", map[string]any{"provider": action.Provider, "playlist": action.Playlist}, nil)
 
 	case deeplink.TargetSearch:
-		return dispatchDeepLinkSearch(action, play, send)
+		return dispatchDeepLinkSearch(ctx, action, play, call)
 	}
 	return fmt.Errorf("unsupported cliamp:// target")
 }
 
+// addDeepLinkTracks adds the tracks of a link. A play link plays the first
+// track now. A queue link puts the tracks in the play-next order, as the q
+// key does, and plays the first one when nothing plays.
+func addDeepLinkTracks(ctx context.Context, call ipcCaller, params map[string]any, play bool) error {
+	if !play {
+		var state ipc.State
+		if err := call(ctx, "state.get", nil, &state); err != nil {
+			return err
+		}
+		play = state.Player.State == "stopped" && !state.Player.Buffering
+		params["next"] = !play
+	}
+	params["play"] = play
+	return call(ctx, "queue.add", params, nil)
+}
+
 // dispatchDeepLinkSearch plays or queues a provider's top match for the query.
 //
-// The track handed to track.play comes from the provider's own search
+// The track handed to queue.add comes from the provider's own search
 // response, not from the URI. Providers are services the user configured and
 // authenticated against, so their results carry the same trust as browsing
 // them in the TUI; only the query text originates with the link, and it is
 // used solely as a search term.
-func dispatchDeepLinkSearch(action deeplink.Action, play bool, send ipcSender) error {
-	response, err := send("provider.search", ipc.Request{
-		Provider: action.Provider,
-		Query:    action.Query,
-		Limit:    1,
-	}, 60*time.Second)
+func dispatchDeepLinkSearch(ctx context.Context, action deeplink.Action, play bool, call ipcCaller) error {
+	var page ipc.Page[ipc.Track]
+	err := call(ctx, "provider.search", map[string]any{
+		"provider": action.Provider,
+		"query":    action.Query,
+		"limit":    1,
+	}, &page)
 	if err != nil {
 		return err
 	}
-	if len(response.Tracks) == 0 {
+	if len(page.Items) == 0 {
 		return fmt.Errorf("%s has no match for %q", action.Provider, action.Query)
 	}
-	// track.play hands the path straight to playback, bypassing resolve, so
+	// A track in queue.add goes straight to playback, bypassing resolve, so
 	// the allowlist is applied here instead. The radio directory is public and
 	// its entries are filtered at ingest; this keeps the guarantee even for a
 	// provider added later that forwards a URL it did not construct.
-	if path := response.Tracks[0].Path; !deeplink.AllowsTrackPath(path) {
+	if path := page.Items[0].Path; !deeplink.AllowsTrackPath(path) {
 		return fmt.Errorf("%s returned a result a cliamp:// link may not play: %q", action.Provider, path)
 	}
-
-	operation := "track.queue"
-	if play {
-		operation = "track.play"
-	}
-	_, err = send(operation, ipc.Request{Track: &response.Tracks[0]}, ipcWait)
-	return err
+	return addDeepLinkTracks(ctx, call, map[string]any{"tracks": page.Items[:1]}, play)
 }

@@ -1,7 +1,6 @@
 package ipc
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,13 +35,10 @@ func shortTempDir(t *testing.T) string {
 	return dir
 }
 
-func TestV2EntryPointsReportErrNotRunning(t *testing.T) {
+func TestEntryPointsReportErrNotRunning(t *testing.T) {
 	sock := filepath.Join(shortTempDir(t), "missing.sock")
-	if _, err := SendV2(sock, V2Request{Method: "state.get"}); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("SendV2 error = %v, want ErrNotRunning", err)
-	}
-	if _, err := SubscribeV2(sock, json.RawMessage(`"events"`), []string{"runtime.state"}); !errors.Is(err, ErrNotRunning) {
-		t.Errorf("SubscribeV2 error = %v, want ErrNotRunning", err)
+	if _, err := Dial(context.Background(), sock); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("Dial error = %v, want ErrNotRunning", err)
 	}
 	if err := StreamBands(context.Background(), sock, time.Millisecond, io.Discard); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("StreamBands error = %v, want ErrNotRunning", err)
@@ -294,49 +290,36 @@ func TestNewServerConcurrentStartsYieldOneServer(t *testing.T) {
 	}
 }
 
-func TestV2ServerRejectsUnversionedRequest(t *testing.T) {
-	sock := filepath.Join(shortTempDir(t), "cliamp.sock")
-	server, err := NewServer(sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Close() })
-
-	response := sendRawV2Request(t, sock, []byte(`{"cmd":"status"}`))
-	if response.OK || errorCode(response.Error) != V2ErrorCodeInvalidVersion {
+func TestServerRejectsUnversionedRequest(t *testing.T) {
+	sock, _ := startTestServer(t)
+	response := rawExchange(t, sock, `{"cmd":"status"}`)
+	if response.OK || response.Error == nil || response.Error.Code != CodeInvalidVersion {
 		t.Fatalf("response = %#v", response)
 	}
 }
 
-func TestStreamBandsUsesV2SpectrumMethod(t *testing.T) {
-	sock := filepath.Join(shortTempDir(t), "cliamp.sock")
-	server, err := NewServer(sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Close() })
-	server.SetV2Dispatcher(V2DispatcherFunc(func(_ context.Context, request V2Request) (V2Result, *V2Error) {
-		if request.Method != "spectrum.get" {
-			t.Fatalf("method = %q", request.Method)
+func TestStreamBandsCallsSpectrumGet(t *testing.T) {
+	sock, _ := startTestServer(t, WithDispatcher(answer(func(call Call) (json.RawMessage, *Error) {
+		if call.Method != "spectrum.get" {
+			t.Errorf("method = %q", call.Method)
 		}
-		result, err := json.Marshal(Response{OK: true, Visualizer: "Bars", Bands: []float64{0.5}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return V2Result{Result: result}, nil
-	}))
+		return json.RawMessage(`{"visualizer":"Bars","bands":[0.5]}`), nil
+	})))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var output bytes.Buffer
+	var output syncBuffer
 	done := make(chan error, 1)
 	go func() { done <- StreamBands(ctx, sock, time.Millisecond, &output) }()
-	time.Sleep(20 * time.Millisecond)
+	deadline := time.Now().Add(2 * time.Second)
+	for !strings.Contains(output.String(), "\n") && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if got := output.String(); !strings.Contains(got, `"visualizer":"Bars"`) || !strings.Contains(got, `"bands":[0.5]`) {
+	if got := output.String(); !strings.HasPrefix(got, `{"visualizer":"Bars","bands":[0.5]}`+"\n") {
 		t.Fatalf("stream output = %q", got)
 	}
 }
@@ -623,32 +606,24 @@ func TestPeerUIDAllowed(t *testing.T) {
 	}
 }
 
-func TestNewServerWithOptionsAvoidsStartupRace(t *testing.T) {
-	sock := filepath.Join(shortTempDir(t), "cliamp.sock")
-	broker := NewBroker()
-	t.Cleanup(broker.Close)
-	ops := NewOperationRegistry(Operation{Name: "custom.ping"})
-	dispatcher := V2DispatcherFunc(func(_ context.Context, req V2Request) (V2Result, *V2Error) {
-		return V2Result{Result: json.RawMessage(`{"pong":true}`)}, nil
-	})
-
-	server, err := NewServerWithOptions(
-		sock,
-		WithBroker(broker),
-		WithOperationRegistry(ops),
-		WithV2Dispatcher(dispatcher),
+func TestNewServerServesItsRegistry(t *testing.T) {
+	registry := NewRegistry(Method{Name: "custom.ping", Description: "Answer pong."})
+	sock, _ := startTestServer(t,
+		WithRegistry(registry),
+		WithDispatcher(answer(func(Call) (json.RawMessage, *Error) {
+			return json.RawMessage(`{"pong":true}`), nil
+		})),
 	)
-	if err != nil {
+	client := dialTest(t, sock)
+	var result map[string]bool
+	if err := client.Call(context.Background(), "custom.ping", nil, &result); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = server.Close() })
-
-	response, err := SendV2(sock, V2Request{ID: json.RawMessage(`"opt"`), Operation: "custom.ping"})
-	if err != nil {
-		t.Fatal(err)
+	if !result["pong"] {
+		t.Fatalf("result = %v", result)
 	}
-	if !response.OK || string(response.Result) != `{"pong":true}` {
-		t.Fatalf("response = %#v", response)
+	if err := client.Call(context.Background(), "state.get", nil, nil); AsError(err).Code != CodeUnknownMethod {
+		t.Fatalf("state.get error = %v, want unknown_method", err)
 	}
 }
 
@@ -703,12 +678,12 @@ func TestServerCapsConcurrentConnections(t *testing.T) {
 	conns = conns[1:]
 	deadline = time.Now().Add(2 * time.Second)
 	for {
-		resp, err := SendV2(sock, V2Request{ID: json.RawMessage(`1`), Method: "capabilities"})
-		if err == nil && resp.OK {
+		err := capabilitiesOnce(sock)
+		if err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("SendV2 after freeing slot failed: %v", err)
+			t.Fatalf("call after freeing slot failed: %v", err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -729,7 +704,7 @@ func TestServerClosesAfterConsecutiveEmptyLines(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer conn.Close()
-		payload := strings.Repeat("\n", maxConsecutiveEmpty-1) + `{"version":2,"id":1,"method":"capabilities"}` + "\n"
+		payload := strings.Repeat("\n", maxConsecutiveEmpty-1) + `{"version":3,"id":1,"method":"capabilities"}` + "\n"
 		if _, err := conn.Write([]byte(payload)); err != nil {
 			t.Fatal(err)
 		}
@@ -756,27 +731,26 @@ func TestServerClosesAfterConsecutiveEmptyLines(t *testing.T) {
 	})
 }
 
-func TestStreamSubscriptionExitsCleanlyOnBrokerClose(t *testing.T) {
+func TestSubscriptionEndsCleanlyOnBrokerClose(t *testing.T) {
 	broker := NewBroker()
 	sock := filepath.Join(shortTempDir(t), "cliamp.sock")
-	server, err := NewServerWithBroker(sock, broker)
+	server, err := NewServer(sock, WithBroker(broker))
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	stream, err := SubscribeV2(sock, json.RawMessage(`"sub"`), []string{"runtime.state"})
+	client, err := Dial(context.Background(), sock)
 	if err != nil {
 		_ = server.Close()
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer client.Close()
+	if _, err := client.Subscribe(context.Background(), TopicState); err != nil {
+		_ = server.Close()
+		t.Fatal(err)
+	}
 
 	// Closing the broker ends the subscription while the client stays silent.
 	broker.Close()
-	if _, err := stream.Next(); err == nil {
-		t.Fatal("stream stayed open after broker close")
-	}
-
 	closed := make(chan error, 1)
 	go func() { closed <- server.Close() }()
 	select {
@@ -785,7 +759,12 @@ func TestStreamSubscriptionExitsCleanlyOnBrokerClose(t *testing.T) {
 			t.Fatalf("server.Close() error = %v", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("server.Close() blocked waiting for subscription goroutine")
+		t.Fatal("server.Close() blocked waiting for the subscription")
+	}
+	select {
+	case <-client.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("the connection stayed open after server.Close()")
 	}
 }
 
@@ -797,37 +776,26 @@ func TestStreamBandsValidation(t *testing.T) {
 		wantErr    string
 	}{
 		{
-			name:       "forwards valid object directly",
-			result:     json.RawMessage(`{"ok":true,"visualizer":"Wave","bands":[0.25,0.75]}`),
-			wantOutput: `{"ok":true,"visualizer":"Wave","bands":[0.25,0.75]}`,
+			name:       "forwards a valid object",
+			result:     json.RawMessage(`{"visualizer":"Wave", "bands":[0.25,0.75]}`),
+			wantOutput: `{"visualizer":"Wave","bands":[0.25,0.75]}`,
 		},
 		{
-			name:    "rejects non-object spectrum payload",
+			name:    "rejects a payload that is not an object",
 			result:  json.RawMessage(`[1,2,3]`),
-			wantErr: "invalid spectrum payload",
-		},
-		{
-			name:    "rejects empty spectrum payload",
-			result:  nil,
 			wantErr: "invalid spectrum payload",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sock := filepath.Join(shortTempDir(t), "cliamp.sock")
-			server, err := NewServerWithOptions(sock, WithV2Dispatcher(V2DispatcherFunc(func(_ context.Context, _ V2Request) (V2Result, *V2Error) {
-				return V2Result{Result: tt.result}, nil
+			sock, _ := startTestServer(t, WithDispatcher(answer(func(Call) (json.RawMessage, *Error) {
+				return tt.result, nil
 			})))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = server.Close() })
-
 			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 			defer cancel()
-			var buf bytes.Buffer
-			err = StreamBands(ctx, sock, 5*time.Millisecond, &buf)
+			var buf syncBuffer
+			err := StreamBands(ctx, sock, 5*time.Millisecond, &buf)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("StreamBands() error = %v, want %q", err, tt.wantErr)

@@ -357,79 +357,95 @@ type fixedTracksProvider struct {
 
 func (p fixedTracksProvider) Tracks(string) ([]playlist.Track, error) { return p.tracks, nil }
 
-// The bookmark field of IPC track info keeps its JSON name and reports the ♥
-// favorite state, so cliamp status --json matches the playlist rows.
-func TestIPCTrackInfoBookmarkReportsFavorite(t *testing.T) {
+// The favorite field of an IPC track reports the ♥ favorite state, so
+// cliamp status --json matches the playlist rows.
+func TestIPCTrackReportsFavorite(t *testing.T) {
 	m, _ := favoriteKeyTestModel(t)
 	legacy := playlist.Track{Path: "/legacy.mp3", Title: "Legacy", Bookmark: true}
 	m.playlist.Add(legacy)
 	m.favSet = map[string]struct{}{"/playlist.mp3": {}}
 	m.playlist.SetIndex(0)
 
-	snapshot := m.runtimeSnapshot()
-	if snapshot.LogicalTrack == nil || !snapshot.LogicalTrack.Bookmark {
-		t.Fatalf("snapshot logical track = %+v, want bookmark true", snapshot.LogicalTrack)
+	if current := m.ipcState().Queue.Current; current == nil || !current.Favorite {
+		t.Fatalf("current track = %+v, want favorite true", current)
 	}
-	queue := runV2(t, &m, "queue.list", ipc.Request{}).Tracks
-	if !queue[0].Bookmark || queue[1].Bookmark {
-		t.Fatalf("queue bookmarks = %v, %v; want true, false", queue[0].Bookmark, queue[1].Bookmark)
+	queue := ipcResult[ipc.QueuePage](t, runIPC(t, &m, "queue.list", ipc.Params{})).Items
+	if !queue[0].Favorite || queue[1].Favorite {
+		t.Fatalf("queue favorites = %v, %v; want true, false", queue[0].Favorite, queue[1].Favorite)
 	}
-	page := m.v2PlaylistResponsePage(0, 0).Tracks
-	if !page[0].Bookmark || page[1].Bookmark {
-		t.Fatalf("playlist page bookmarks = %v, %v; want true, false", page[0].Bookmark, page[1].Bookmark)
-	}
-	if ipcTrackFromInfo(ipc.TrackInfo{Path: "/x.mp3", Bookmark: true}).Bookmark {
+	if ipcTrackToPlaylist(ipc.Track{Path: "/x.mp3", Favorite: true}).Bookmark {
 		t.Fatal("a favorite from IPC must not set the legacy bookmark flag")
 	}
 
 	// A command that runs later uses the favorites captured when it was made.
 	prov := fixedTracksProvider{commandsTestProvider{name: "Fixed"}, []playlist.Track{{Path: "/playlist.mp3"}, legacy}}
 	m.providers = append(m.providers, provider.Entry{Key: "fixed", Name: "Fixed", Provider: prov})
-	reply := make(chan ipc.Response, 1)
-	cmd := m.handleIPCLibrary(ipcLibraryRequest{Op: "provider.tracks", Provider: "fixed", Playlist: "any", Reply: reply})
+	msg := ipcCall(t, "provider.tracks", ipc.Params{Provider: "fixed", Playlist: "any"})
+	updated, cmd := m.Update(msg)
+	m = updated.(Model)
 	m.favSet = nil
-	runCmd(cmd)
-	tracks := (<-reply).Tracks
-	if len(tracks) != 2 || !tracks[0].Bookmark || tracks[1].Bookmark {
+	for _, result := range runCmd(cmd) {
+		updated, _ = m.Update(result)
+		m = updated.(Model)
+	}
+	job, _ := msg.Call.Jobs.Get(msg.Call.JobID)
+	tracks := ipcResult[ipc.Page[ipc.Track]](t, ipcOutcome{method: "provider.tracks", job: job}).Items
+	if len(tracks) != 2 || !tracks[0].Favorite || tracks[1].Favorite {
 		t.Fatalf("provider tracks = %+v", tracks)
 	}
 }
 
-// playlist.bookmark is a legacy IPC alias: it toggles the ♥ favorite.
-func TestIPCBookmarkAliasTogglesFavorite(t *testing.T) {
+// track.favorite adds a track to the ♥ favorites or removes it. Without
+// enabled it toggles.
+func TestIPCTrackFavorite(t *testing.T) {
+	song := &ipc.Track{Path: "/song.mp3", Title: "Song"}
 	for _, tc := range []struct {
-		name    string
-		track   *ipc.TrackInfo
-		noStore bool
-		wantOK  bool
+		name     string
+		track    *ipc.Track
+		enabled  []*bool
+		want     []bool
+		noStore  bool
+		noTrack  bool
+		wantCode string
 	}{
-		{name: "toggles the favorite", track: &ipc.TrackInfo{Path: "/song.mp3", Title: "Song"}, wantOK: true},
-		{name: "track is required", wantOK: false},
-		{name: "no favorites store", track: &ipc.TrackInfo{Path: "/song.mp3"}, noStore: true},
+		{name: "toggles", track: song, enabled: []*bool{nil, nil}, want: []bool{true, false}},
+		{name: "enabled is idempotent", track: song, enabled: []*bool{ptr(true), ptr(true), ptr(false), ptr(false)}, want: []bool{true, true, false, false}},
+		{name: "the current track by default", enabled: []*bool{nil, nil}, want: []bool{true, false}},
+		{name: "no current track", enabled: []*bool{nil}, noTrack: true, wantCode: ipc.CodeConflict},
+		{name: "no favorites store", track: song, enabled: []*bool{nil}, noStore: true, wantCode: ipc.CodeFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, store := favoriteKeyTestModel(t)
 			if tc.noStore {
 				m.favStore = nil
 			}
-			for _, want := range []bool{true, false} {
-				reply := make(chan ipc.Response, 1)
-				runCmd(m.handleIPCLibrary(ipcLibraryRequest{Op: "playlist.bookmark", Provider: "local", Playlist: "Mix", Track: tc.track, Reply: reply}))
-				response := <-reply
-				if response.OK != tc.wantOK {
-					t.Fatalf("response = %+v, want OK=%v", response, tc.wantOK)
-				}
-				if !tc.wantOK {
+			if tc.noTrack {
+				m.playlist.Replace(nil)
+			}
+			path := "/playlist.mp3"
+			if tc.track != nil {
+				path = tc.track.Path
+			}
+			for i, enabled := range tc.enabled {
+				outcome := runIPC(t, &m, "track.favorite", ipc.Params{Track: tc.track, Enabled: enabled})
+				if tc.wantCode != "" {
+					if outcome.code() != tc.wantCode {
+						t.Fatalf("code = %q (%s), want %s", outcome.code(), outcome.message(), tc.wantCode)
+					}
 					if store.Count() != 0 {
-						t.Fatal("a failed request changed favorites")
+						t.Fatal("a failed call changed the favorites")
 					}
 					return
 				}
-				if got := store.IsFavorited(tc.track.Path); got != want {
-					t.Fatalf("favorited = %v, want %v", got, want)
+				result := ipcResult[ipc.FavoriteResult](t, outcome)
+				if result.Favorite != tc.want[i] || store.IsFavorited(path) != tc.want[i] {
+					t.Fatalf("call %d: favorite = %v, store = %v, want %v", i, result.Favorite, store.IsFavorited(path), tc.want[i])
 				}
-				if _, ok := m.favSet[tc.track.Path]; ok != want {
+				if _, ok := m.favSet[path]; ok != tc.want[i] {
 					t.Fatal("favSet does not match the store")
+				}
+				if result.State == nil {
+					t.Fatal("the result has no state")
 				}
 			}
 		})

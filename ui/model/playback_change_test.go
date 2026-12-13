@@ -58,6 +58,10 @@ func (e *changeEngine) Seek(d time.Duration) error {
 	return nil
 }
 
+// ipcUntilDone is a test message: send the call, then run its commands until
+// its job ends.
+type ipcUntilDone struct{ call IPCCallMsg }
+
 // playbackChange is the Model and fakes that one playback-changing message
 // runs against.
 type playbackChange struct {
@@ -120,32 +124,29 @@ func TestPlaybackChangesNotifyAndScrobbleOnce(t *testing.T) {
 	}{
 		{name: "next key", msg: func(*testing.T) tea.Msg { return key(">") }, notify: true, scrobble: true},
 		{name: "next message", msg: func(*testing.T) tea.Msg { return playback.NextMsg{} }, notify: true, scrobble: true},
-		{name: "V2 next", msg: func(t *testing.T) tea.Msg { return v2Request(t, "next", ipc.Request{}) }, notify: true, scrobble: true},
+		{name: "IPC next", msg: func(t *testing.T) tea.Msg { return ipcCall(t, "player.next", ipc.Params{}) }, notify: true, scrobble: true},
 		{name: "prev key restarts a stream", msg: func(*testing.T) tea.Msg { return key("<") }, notify: true, scrobble: true},
 		{name: "prev key rewinds a file", setup: func(c *playbackChange) { c.engine.seekable = true },
 			msg: func(*testing.T) tea.Msg { return key("<") }, notify: true, scrobble: true},
 		{name: "prev message", msg: func(*testing.T) tea.Msg { return playback.PrevMsg{} }, notify: true, scrobble: true},
 		{name: "stop key", msg: func(*testing.T) tea.Msg { return key("s") }, notify: true, scrobble: true},
 		{name: "stop message", msg: func(*testing.T) tea.Msg { return playback.StopMsg{} }, notify: true, scrobble: true},
-		{name: "V2 stop", msg: func(t *testing.T) tea.Msg { return v2Request(t, "stop", ipc.Request{}) }, notify: true, scrobble: true},
+		{name: "IPC stop", msg: func(t *testing.T) tea.Msg { return ipcCall(t, "player.stop", ipc.Params{}) }, notify: true, scrobble: true},
 		{name: "quit key", msg: func(*testing.T) tea.Msg { return key("q") }, scrobble: true},
 		{name: "quit message", msg: func(*testing.T) tea.Msg { return playback.QuitMsg{} }, scrobble: true},
-		{name: "V2 queue.play", msg: func(t *testing.T) tea.Msg { return v2Request(t, "queue.play", ipc.Request{Index: 2}) }, notify: true, scrobble: true},
-		{name: "V2 queue.clear", msg: func(t *testing.T) tea.Msg { return v2Request(t, "queue.clear", ipc.Request{}) }, notify: true, scrobble: true},
+		{name: "IPC queue.play", msg: func(t *testing.T) tea.Msg { return ipcCall(t, "queue.play", ipc.Params{Index: ptr(2)}) }, notify: true, scrobble: true},
+		{name: "IPC queue.clear", msg: func(t *testing.T) tea.Msg { return ipcCall(t, "queue.clear", ipc.Params{}) }, notify: true, scrobble: true},
 		{name: "plugin jump", msg: func(*testing.T) tea.Msg { return PluginQueueMsg{Op: "jump", Index: 2} }, notify: true, scrobble: true},
 		{name: "enter on a row", setup: func(c *playbackChange) { c.m.plCursor = 2 },
 			msg: func(*testing.T) tea.Msg { return tea.KeyPressMsg{Code: tea.KeyEnter} }, notify: true, scrobble: true},
-		{name: "url.load with play", msg: func(*testing.T) tea.Msg {
-			return ipcURLLoadResult{
-				request: ipcURLRequest{Play: true, Reply: make(chan ipc.Response, 1)},
-				tracks:  []playlist.Track{{Title: "D", Path: "d.mp3"}},
-			}
+		{name: "IPC queue.add with play", msg: func(t *testing.T) tea.Msg {
+			return ipcCall(t, "queue.add", ipc.Params{Tracks: []ipc.Track{{Title: "D", Path: "d.mp3"}}, Play: true})
 		}, notify: true, scrobble: true},
-		{name: "provider.load", msg: func(*testing.T) tea.Msg {
-			return ipcProviderLoadResult{
-				request: ipcLibraryRequest{Reply: make(chan ipc.Response, 1)},
-				tracks:  []playlist.Track{{Title: "D", Path: "d.mp3"}},
-			}
+		{name: "IPC queue.load", setup: func(c *playbackChange) {
+			load := fixedTracksProvider{commandsTestProvider{name: "Load"}, []playlist.Track{{Title: "D", Path: "d.mp3"}}}
+			c.m.providers = append(c.m.providers, provider.Entry{Key: "load", Name: "Load", Provider: load})
+		}, msg: func(t *testing.T) tea.Msg {
+			return ipcUntilDone{ipcCall(t, "queue.load", ipc.Params{Provider: "load", Playlist: "any"})}
 		}, notify: true, scrobble: true},
 		{name: "a file browser replace", msg: func(*testing.T) tea.Msg {
 			return fbTracksResolvedMsg{tracks: []playlist.Track{{Title: "D", Path: "d.mp3"}}, replace: true}
@@ -153,9 +154,6 @@ func TestPlaybackChangesNotifyAndScrobbleOnce(t *testing.T) {
 		{name: "search play now", setup: func(c *playbackChange) {
 			c.m.netSearch = netSearchState{active: true, screen: netSearchResults, results: []playlist.Track{{Title: "D", Path: "d.mp3"}}}
 		}, msg: func(*testing.T) tea.Msg { return tea.KeyPressMsg{Code: tea.KeyEnter} }, notify: true, scrobble: true},
-		{name: "V2 track.play", msg: func(t *testing.T) tea.Msg {
-			return v2Request(t, "track.play", ipc.Request{Track: &ipc.TrackInfo{Path: "d.mp3"}})
-		}, notify: true, scrobble: true},
 		{name: "album play now", setup: func(c *playbackChange) { c.m.requests.searchOverlayAlbum = 1 },
 			msg: func(*testing.T) tea.Msg {
 				return searchOverlayAlbumTracksMsg{gen: 1, action: searchOverlayAlbumPlay, album: playlist.Track{Title: "Album"},
@@ -178,8 +176,8 @@ func TestPlaybackChangesNotifyAndScrobbleOnce(t *testing.T) {
 		}, msg: func(*testing.T) tea.Msg { return tea.KeyPressMsg{Code: tea.KeyEnter} }, notify: true, scrobble: true},
 		{name: "remove key on the playing row", setup: func(c *playbackChange) { c.m.focus = focusPlaylist },
 			msg: func(*testing.T) tea.Msg { return key("x") }, notify: true, scrobble: true},
-		{name: "V2 queue.remove of the playing row", msg: func(t *testing.T) tea.Msg {
-			return v2Request(t, "queue.remove", ipc.Request{Index: 0})
+		{name: "IPC queue.remove of the playing row", msg: func(t *testing.T) tea.Msg {
+			return ipcCall(t, "queue.remove", ipc.Params{Index: ptr(0)})
 		}, notify: true, scrobble: true},
 		{name: "plugin remove of the playing row", msg: func(*testing.T) tea.Msg {
 			return PluginQueueMsg{Op: "remove", Index: 0}
@@ -196,7 +194,7 @@ func TestPlaybackChangesNotifyAndScrobbleOnce(t *testing.T) {
 		}, msg: func(*testing.T) tea.Msg { return tickMsg(time.Now()) }, notify: true, scrobble: true},
 		{name: "pause message", msg: func(*testing.T) tea.Msg { return playback.PauseMsg{} }, notify: true},
 		{name: "pause key", msg: func(*testing.T) tea.Msg { return key("space") }, notify: true},
-		{name: "V2 toggle", msg: func(t *testing.T) tea.Msg { return v2Request(t, "toggle", ipc.Request{}) }, notify: true},
+		{name: "IPC toggle", msg: func(t *testing.T) tea.Msg { return ipcCall(t, "player.toggle", ipc.Params{}) }, notify: true},
 		{name: "seek", setup: func(c *playbackChange) { c.engine.seekable = true },
 			msg: func(*testing.T) tea.Msg { return playback.SetPositionMsg{Position: 10 * time.Second} }, notify: true},
 		{name: "a seek within the second", setup: func(c *playbackChange) { c.engine.seekable = true },
@@ -227,8 +225,15 @@ func TestPlaybackChangesNotifyAndScrobbleOnce(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(&c)
 			}
-			next, _ := c.m.Update(tt.msg(t))
-			m := next.(Model)
+			m := c.m
+			if msg := tt.msg(t); msg != nil {
+				if run, ok := msg.(ipcUntilDone); ok {
+					finishIPC(t, &m, run.call).mustOK(t)
+				} else {
+					next, _ := m.Update(msg)
+					m = next.(Model)
+				}
+			}
 			if m.reports != nil {
 				m.reports.waitIdle(t)
 			}

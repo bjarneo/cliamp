@@ -98,7 +98,7 @@ type provSearchState struct {
 
 // seekState holds debounce state for yt-dlp seek-by-restart.
 type seekState struct {
-	ipcJob       *ipcSeekJob
+	ipcJobs      []ipcJob      // jobs of the IPC seeks that wait for the seek in flight
 	revision     uint64        // Each successful seek updates the IPC playback clock.
 	active       bool          // true from first keypress until seek completes
 	inFlight     bool          // a decoder-restarting seek command is running

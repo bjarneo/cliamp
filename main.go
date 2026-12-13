@@ -423,21 +423,24 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 	}
 }
 
-// startIPC serves the socket and sends its requests to the program through
+// startIPC serves the socket and sends its calls to the program through
 // send. Headless mode is controlled only through the socket, so there a
 // failure is an error. The TUI reports the failure and runs without the
 // socket.
 func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, headless bool) (stop func(), err error) {
-	// Program.Send may wait for the update loop, so the requests go through
-	// an ordered queue and the socket can acknowledge a job at once.
+	// Program.Send may wait for the update loop, so the calls go through an
+	// ordered queue and the socket never waits for the Model.
 	queue, stopQueue := newOrderedTrySender(send)
-	jobs := ipc.NewJobStore()
-	srv, err := ipc.NewServerWithOptions(
+	mode := "tui"
+	if headless {
+		mode = "headless"
+	}
+	srv, err := ipc.NewServer(
 		ipc.DefaultSocketPath(),
 		ipc.WithBroker(broker),
-		ipc.WithJobStore(jobs),
-		ipc.WithV2Dispatcher(newV2DispatcherWithSend(queue, jobs, plugins)),
-		ipc.WithOperationRegistry(v2Operations(headless, plugins != nil)),
+		ipc.WithDispatcher(newIPCDispatcher(queue, plugins)),
+		ipc.WithRegistry(ipcMethods(headless, plugins != nil)),
+		ipc.WithServerInfo(ipc.ServerInfo{Version: appmeta.Version(), Mode: mode}),
 	)
 	if err != nil {
 		stopQueue()
@@ -448,7 +451,7 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, h
 		fmt.Fprintln(os.Stderr, err)
 		return func() {}, nil
 	}
-	go publishV2JobEvents(srv.Done(), srv.JobStore(), broker)
+	go publishJobEvents(srv.Done(), srv.JobStore(), broker)
 	return sync.OnceFunc(func() {
 		_ = srv.Close()
 		stopQueue()
@@ -545,114 +548,91 @@ func quitOnSignal(signals chan os.Signal, send func(tea.Msg)) {
 	}
 }
 
-// v2Operations returns the V2 operations that this runtime serves. Headless
-// mode has no theme or visualizer to change. The plugin operations need the
-// plugin manager.
-func v2Operations(headless, plugins bool) *ipc.OperationRegistry {
-	operations := ipc.DefaultOperationRegistry()
+// ipcMethods returns the methods that this runtime serves. Headless mode has
+// no theme or visualizer to change. The plugin methods need the plugin
+// manager.
+func ipcMethods(headless, plugins bool) *ipc.Registry {
+	methods := ipc.DefaultRegistry()
 	if headless {
-		operations.Unregister("theme", "vis")
+		methods.Disable("headless mode has no theme or visualizer to change", ipc.HeadlessUnavailable...)
 	}
 	if !plugins {
-		operations.Unregister("plugin.call", "plugin.commands", "plugin.reload")
+		methods.Disable("the plugins did not start", ipc.PluginMethods...)
 	}
-	return operations
+	return methods
 }
 
-// v2ReplyTimeout bounds the wait for the Model to answer state.get and
-// spectrum.get.
-var v2ReplyTimeout = 3 * time.Second
-
-// newV2DispatcherWithSend answers the V2 requests of the TUI and of headless
-// mode. trySend delivers a request to the Model and reports false when the
-// Model cannot take it. It must return at once and keep the order of the
-// requests, as the queue of newOrderedSender does, so a job is acknowledged
-// before the Model reads it and jobs run in the order they came in. The
-// plugin jobs run against plugins.
-func newV2DispatcherWithSend(trySend func(tea.Msg) bool, jobs *ipc.JobStore, plugins *plugin.Manager) ipc.V2Dispatcher {
-	return ipc.V2DispatcherFunc(func(ctx context.Context, request ipc.V2Request) (ipc.V2Result, *ipc.V2Error) {
-		switch request.Method {
-		case "state.get", "spectrum.get":
-			reply := make(chan model.V2RequestResult, 1)
-			if !trySend(model.V2RequestMsg{Request: request, Reply: reply}) {
-				return ipc.V2Result{}, &ipc.V2Error{Code: ipc.V2ErrorCodeUnavailable, Message: ipc.V2MessageUnavailable}
-			}
-			select {
-			case result := <-reply:
-				return result.Result, result.Error
-			case <-ctx.Done():
-				return ipc.V2Result{}, &ipc.V2Error{Code: ipc.V2ErrorCodeCanceled, Message: ipc.V2MessageCanceled}
-			case <-time.After(v2ReplyTimeout):
-				return ipc.V2Result{}, &ipc.V2Error{Code: ipc.V2ErrorCodeUnavailable, Message: ipc.V2MessageUnavailable}
-			}
+// newIPCDispatcher sends each call to the Model, or runs a plugin method
+// against plugins. trySend must return at once and keep the order of the
+// calls, as the queue of newOrderedTrySender does. Then the calls run in the
+// order that they came in.
+func newIPCDispatcher(trySend func(tea.Msg) bool, plugins *plugin.Manager) ipc.Dispatcher {
+	return ipc.DispatcherFunc(func(call ipc.Call) *ipc.Error {
+		if strings.HasPrefix(call.Method, "plugin.") {
+			go runPluginCall(call, plugins)
+			return nil
 		}
-
-		job, err := jobs.CreateWithContext(ctx, request.Operation)
-		if err != nil {
-			return ipc.V2Result{}, &ipc.V2Error{Code: ipc.V2ErrorCodeConflict, Message: ipc.V2MessageConflict}
+		if !trySend(model.IPCCallMsg{Call: call}) {
+			return ipc.Errorf(ipc.CodeUnavailable, "cliamp is busy: try again")
 		}
-		if request.Operation == "plugin.call" || request.Operation == "plugin.commands" || request.Operation == "plugin.reload" {
-			go runV2PluginJob(jobs, job.ID, request, plugins)
-			return ipc.V2Result{Job: &job}, nil
-		}
-		if !trySend(model.V2RequestMsg{Request: request, Jobs: jobs, JobID: job.ID}) {
-			_ = jobs.Cancel(job.ID)
-			return ipc.V2Result{}, &ipc.V2Error{Code: ipc.V2ErrorCodeUnavailable, Message: ipc.V2MessageUnavailable}
-		}
-		return ipc.V2Result{Job: &job}, nil
+		return nil
 	})
 }
 
-func runV2PluginJob(jobs *ipc.JobStore, jobID string, request ipc.V2Request, plugins *plugin.Manager) {
-	ctx, err := jobs.Start(jobID)
+// runPluginCall runs plugin.list, plugin.call or plugin.reload and ends its
+// job.
+func runPluginCall(call ipc.Call, plugins *plugin.Manager) {
+	ctx, err := call.Jobs.Start(call.JobID)
 	if err != nil || ctx.Err() != nil {
 		return
 	}
+	fail := func(err error) {
+		code := ipc.CodeFailed
+		if errors.Is(err, plugin.ErrNotFound) {
+			code = ipc.CodeNotFound
+		}
+		_ = call.Jobs.Fail(call.JobID, ipc.Errorf(code, "%v", err))
+	}
 	if plugins == nil {
-		_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeUnavailable, Message: ipc.V2MessageUnavailable})
+		_ = call.Jobs.Fail(call.JobID, ipc.Errorf(ipc.CodeUnavailable, "this runtime has no plugins"))
 		return
 	}
-	if request.Operation == "plugin.commands" {
-		data, err := json.Marshal(ipc.Response{OK: true, Items: plugins.CommandList()})
+	var result any
+	switch call.Method {
+	case "plugin.list":
+		commands := []ipc.PluginCommand{}
+		for _, entry := range plugins.CommandList() {
+			id, command, _ := strings.Cut(entry, " ")
+			commands = append(commands, ipc.PluginCommand{Plugin: id, Command: command})
+		}
+		result = ipc.Page[ipc.PluginCommand]{Items: commands, Total: ipc.Int(len(commands))}
+	case "plugin.reload":
+		if err := plugins.Reload(ctx, call.Params.Plugin); err != nil {
+			fail(err)
+			return
+		}
+		result = struct{}{}
+	case "plugin.call":
+		output, err := plugins.EmitCommand(ctx, call.Params.Plugin, call.Params.Command, call.Params.Args)
 		if err != nil {
-			_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeInternal, Message: ipc.V2MessageInternal})
+			fail(err)
 			return
 		}
-		_ = jobs.Succeed(jobID, data)
+		result = ipc.PluginOutput{Output: output}
+	default:
+		_ = call.Jobs.Fail(call.JobID, ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", call.Method))
 		return
 	}
-
-	var params ipc.Request
-	if request.Operation == "plugin.reload" {
-		if len(request.Params) > 0 && json.Unmarshal(request.Params, &params) != nil {
-			_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeInvalidParams, Message: ipc.V2MessageInvalidParams})
-			return
-		}
-		if err := plugins.Reload(ctx, params.Name); err != nil {
-			_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeInternal, Message: ipc.V2MessageInternal, Detail: err.Error()})
-			return
-		}
-		_ = jobs.Succeed(jobID, json.RawMessage(`{"ok":true}`))
-		return
-	}
-	if err := json.Unmarshal(request.Params, &params); err != nil || params.Name == "" || params.Sub == "" {
-		_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeInvalidParams, Message: ipc.V2MessageInvalidParams})
-		return
-	}
-	output, err := plugins.EmitCommand(ctx, params.Name, params.Sub, params.Args)
+	data, err := json.Marshal(result)
 	if err != nil {
-		_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeInternal, Message: ipc.V2MessageInternal, Detail: err.Error()})
+		_ = call.Jobs.Fail(call.JobID, ipc.Errorf(ipc.CodeInternal, "encode the result: %v", err))
 		return
 	}
-	data, err := json.Marshal(ipc.Response{OK: true, Output: output})
-	if err != nil {
-		_ = jobs.Fail(jobID, ipc.V2Error{Code: ipc.V2ErrorCodeInternal, Message: ipc.V2MessageInternal})
-		return
-	}
-	_ = jobs.Succeed(jobID, data)
+	_ = call.Jobs.Succeed(call.JobID, data)
 }
 
-func publishV2JobEvents(done <-chan struct{}, jobs *ipc.JobStore, broker *ipc.Broker) {
+// publishJobEvents publishes the end of each async job on the job topic.
+func publishJobEvents(done <-chan struct{}, jobs *ipc.JobStore, broker *ipc.Broker) {
 	for {
 		select {
 		case <-done:
@@ -660,7 +640,7 @@ func publishV2JobEvents(done <-chan struct{}, jobs *ipc.JobStore, broker *ipc.Br
 		case event := <-jobs.Events():
 			data, err := event.Payload()
 			if err == nil {
-				err = broker.Publish("runtime.job", data, false)
+				err = broker.Publish(ipc.TopicJob, data, false)
 			}
 			if err != nil {
 				applog.Warn("ipc: publish job event: %v", err)
@@ -703,7 +683,9 @@ func main() {
 	appmeta.SetVersion(buildVersion())
 	app := buildApp()
 	if err := app.Run(context.Background(), os.Args); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		if !errors.As(err, new(*reportedError)) {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		os.Exit(exitCode(err))
 	}
 }

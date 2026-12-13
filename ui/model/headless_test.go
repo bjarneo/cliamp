@@ -1,7 +1,6 @@
 package model
 
 import (
-	"encoding/json"
 	"errors"
 	"math"
 	"os"
@@ -150,12 +149,8 @@ func TestHeadlessZeroSizePlayNextDrain(t *testing.T) {
 				m = updated.(Model)
 			}
 
-			if response := runV2(t, &m, "play", ipc.Request{}); !response.OK {
-				t.Fatalf("play = %+v", response)
-			}
-			if response := runV2(t, &m, "next", ipc.Request{}); !response.OK {
-				t.Fatalf("next = %+v", response)
-			}
+			runIPC(t, &m, "player.play", ipc.Params{}).mustOK(t)
+			runIPC(t, &m, "player.next", ipc.Params{}).mustOK(t)
 			if got := m.tickInterval(); got != ui.TickLowPowerPlaying {
 				t.Fatalf("tick interval while playing = %v, want %v", got, ui.TickLowPowerPlaying)
 			}
@@ -173,8 +168,8 @@ func TestHeadlessZeroSizePlayNextDrain(t *testing.T) {
 			engine.drained = true
 			updated, _ = m.Update(tickMsg(time.Now()))
 			m = updated.(Model)
-			if engine.playing || m.runtimeSnapshot().State != "stopped" {
-				t.Fatalf("playing = %v, state %q after the queue ended", engine.playing, m.runtimeSnapshot().State)
+			if engine.playing || m.ipcState().Player.State != "stopped" {
+				t.Fatalf("playing = %v, state %q after the queue ended", engine.playing, m.ipcState().Player.State)
 			}
 
 			entries, err := history.New().Recent(0)
@@ -196,7 +191,7 @@ func TestHeadlessZeroSizePlayNextDrain(t *testing.T) {
 }
 
 // No screen ticks the visualizer at the frame rate, so a headless Model
-// analyzes the audio on each spectrum.get request. A TUI Model reports the
+// analyzes the audio on each spectrum.get call. A TUI Model reports the
 // bands of its last tick.
 func TestHeadlessSpectrumAnalyzesOnRequest(t *testing.T) {
 	for _, tc := range []struct {
@@ -223,18 +218,8 @@ func TestHeadlessSpectrumAnalyzesOnRequest(t *testing.T) {
 			}
 			m.headless = tc.headless
 
-			reply := make(chan V2RequestResult, 1)
-			updated, _ := m.Update(V2RequestMsg{Request: ipc.V2Request{Method: "spectrum.get"}, Reply: reply})
-			m = updated.(Model)
-			result := <-reply
-			if result.Error != nil {
-				t.Fatal(result.Error)
-			}
-			var response ipc.Response
-			if err := json.Unmarshal(result.Result.Result, &response); err != nil {
-				t.Fatal(err)
-			}
-			if !response.OK || response.Visualizer == "" || len(response.Bands) == 0 {
+			response := ipcResult[ipc.Spectrum](t, runIPC(t, &m, "spectrum.get", ipc.Params{}))
+			if response.Visualizer == "" || len(response.Bands) == 0 {
 				t.Fatalf("spectrum = %+v", response)
 			}
 			if got := slices.Max(response.Bands) > 0; got != tc.wantBands {

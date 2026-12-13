@@ -252,6 +252,10 @@ func (p *guest) release() {
 
 // Reload swaps code on the owner's worker. The UI and player retain the same
 // immutable registrations. A failed validation leaves the active module intact.
+// ErrNotFound marks the error of a plugin or a plugin command that does not
+// exist.
+var ErrNotFound = errors.New("not found")
+
 func (m *Manager) Reload(ctx context.Context, id string) error {
 	dir, err := appdir.PluginDir()
 	if err != nil {
@@ -274,7 +278,7 @@ func (m *Manager) Reload(ctx context.Context, id string) error {
 		}
 	}
 	if id != "" && !found {
-		return fmt.Errorf("plugin %q is not running", id)
+		return fmt.Errorf("plugin %q is not running: %w", id, ErrNotFound)
 	}
 	return errors.Join(failures...)
 }
@@ -533,5 +537,5 @@ func (m *Manager) EmitCommand(ctx context.Context, id, cmd string, args []string
 			return s, nil
 		}
 	}
-	return "", fmt.Errorf("unknown plugin command %s %s", id, cmd)
+	return "", fmt.Errorf("unknown plugin command %s %s: %w", id, cmd, ErrNotFound)
 }

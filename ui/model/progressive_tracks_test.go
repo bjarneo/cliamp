@@ -8,6 +8,7 @@ import (
 
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 var errStubLoad = errors.New("stub load failure")
@@ -280,7 +281,7 @@ func TestTickDoesNotArmPreloadWhilePaging(t *testing.T) {
 	}
 }
 
-// An external provider.load replaces the queue wholesale. A paged load still in
+// An IPC queue.load replaces the queue wholesale. A paged load still in
 // flight would otherwise keep passing the generation guard and append its
 // remaining pages onto the list the IPC client just installed.
 func TestIPCProviderLoadRetiresAnInFlightPagedLoad(t *testing.T) {
@@ -297,12 +298,9 @@ func TestIPCProviderLoadRetiresAnInFlightPagedLoad(t *testing.T) {
 		t.Fatal("setup: expected a paged load in flight")
 	}
 
-	reply := make(chan ipc.Response, 1)
-	m.handleIPCProviderLoad(ipcProviderLoadResult{
-		request: ipcLibraryRequest{Reply: reply},
-		tracks:  pageOf("ipc-1", "ipc-2"),
-		loaded:  "other",
-	})
+	other := fixedTracksProvider{commandsTestProvider{name: "Other"}, pageOf("ipc-1", "ipc-2")}
+	m.providers = append(m.providers, provider.Entry{Key: "other", Name: "Other", Provider: other})
+	runIPC(t, &m, "queue.load", ipc.Params{Provider: "other", Playlist: "other"}).mustOK(t)
 
 	if m.tracksPaging {
 		t.Error("an IPC load left the paged load marked in flight")

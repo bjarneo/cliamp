@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -22,7 +23,7 @@ var (
 	ErrInvalidJobResult = errors.New("invalid job result")
 )
 
-// JobState describes a job's lifecycle.
+// JobState describes the lifecycle of a job.
 type JobState string
 
 const (
@@ -33,27 +34,33 @@ const (
 	JobCanceled  JobState = "canceled"
 )
 
-// Job contains immutable-at-the-boundary state for an asynchronous operation.
+// Done reports whether the job has ended.
+func (s JobState) Done() bool {
+	return s == JobSucceeded || s == JobFailed || s == JobCanceled
+}
+
+// Job is one call that the runtime runs. Result is set when the job
+// succeeds and Error when it fails or a client cancels it.
 type Job struct {
-	ID         string           `json:"id"`
-	Operation  string           `json:"operation"`
-	State      JobState         `json:"state"`
-	CreatedAt  time.Time        `json:"created_at"`
-	StartedAt  *time.Time       `json:"started_at,omitempty"`
-	FinishedAt *time.Time       `json:"finished_at,omitempty"`
-	Result     json.RawMessage  `json:"result,omitempty"`
-	Snapshot   *RuntimeSnapshot `json:"snapshot,omitempty"`
-	Error      *V2Error         `json:"error,omitempty"`
+	ID         string          `json:"id"`
+	Method     string          `json:"method"`
+	State      JobState        `json:"state"`
+	CreatedAt  time.Time       `json:"created_at"`
+	StartedAt  *time.Time      `json:"started_at,omitempty"`
+	FinishedAt *time.Time      `json:"finished_at,omitempty"`
+	Result     json.RawMessage `json:"result,omitempty"`
+	Error      *Error          `json:"error,omitempty"`
 }
 
-// JobEvent is emitted once for every terminal job transition.
+// JobEvent is the data of a job event. Truncated is true when the result
+// did not fit in an event. Read the job with job.get to get the result.
 type JobEvent struct {
-	Type      string `json:"type"`
-	Job       Job    `json:"job"`
-	Truncated bool   `json:"truncated,omitempty"`
+	Job       Job  `json:"job"`
+	Truncated bool `json:"truncated,omitempty"`
 }
 
-// Payload keeps the job ID and state when a full result exceeds the event limit.
+// Payload encodes the event. A result over the event size limit is left
+// out, so the event still names the job and its state.
 func (event JobEvent) Payload() ([]byte, error) {
 	data, err := json.Marshal(event)
 	if err != nil || len(data) <= maxEventPayloadSize {
@@ -61,15 +68,16 @@ func (event JobEvent) Payload() ([]byte, error) {
 	}
 	event.Truncated = true
 	event.Job.Result = nil
-	event.Job.Snapshot = nil
 	event.Job.Error = nil
 	return json.Marshal(event)
 }
 
 type storedJob struct {
-	ctx    context.Context
 	job    Job
+	ctx    context.Context
 	cancel context.CancelFunc
+	done   chan struct{}
+	keep   bool
 }
 
 // JobStoreOption configures a JobStore.
@@ -80,7 +88,7 @@ type jobStoreConfig struct {
 	ttl      time.Duration
 }
 
-// WithJobStoreCapacity sets the maximum number of retained jobs.
+// WithJobStoreCapacity sets the most jobs that the store holds.
 func WithJobStoreCapacity(capacity int) JobStoreOption {
 	return func(config *jobStoreConfig) {
 		if capacity > 0 {
@@ -89,8 +97,19 @@ func WithJobStoreCapacity(capacity int) JobStoreOption {
 	}
 }
 
-// JobStore retains a bounded set of jobs. All returned jobs are copies, so
-// callers cannot mutate store-owned state.
+// WithJobTTL sets how long the store keeps a job after it ends.
+func WithJobTTL(ttl time.Duration) JobStoreOption {
+	return func(config *jobStoreConfig) {
+		if ttl > 0 {
+			config.ttl = ttl
+		}
+	}
+}
+
+// JobStore holds the jobs of the calls. A job of an async call stays in the
+// store for the TTL after it ends, so a client can read its result later.
+// The job of a sync call leaves the store when it ends, because its
+// response carries the result. All returned jobs are copies.
 type JobStore struct {
 	mu       sync.Mutex
 	jobs     map[string]*storedJob
@@ -99,12 +118,9 @@ type JobStore struct {
 	events   chan JobEvent
 }
 
-// NewJobStore creates an in-memory job store with sensible bounded defaults.
+// NewJobStore returns an empty job store.
 func NewJobStore(options ...JobStoreOption) *JobStore {
-	config := jobStoreConfig{
-		capacity: DefaultJobStoreCapacity,
-		ttl:      DefaultJobTTL,
-	}
+	config := jobStoreConfig{capacity: DefaultJobStoreCapacity, ttl: DefaultJobTTL}
 	for _, option := range options {
 		if option != nil {
 			option(&config)
@@ -118,49 +134,40 @@ func NewJobStore(options ...JobStoreOption) *JobStore {
 	}
 }
 
-// Create adds a queued job with a context derived from Background.
-func (s *JobStore) Create(operation string) (Job, error) {
-	return s.CreateWithContext(context.Background(), operation)
-}
-
-// CreateWithContext adds a queued job whose execution context inherits parent.
-func (s *JobStore) CreateWithContext(parent context.Context, operation string) (Job, error) {
-	if operation == "" {
+// Create adds a queued job for method. The job context ends when parent
+// ends or the job ends. With keep, the store keeps the job after it ends
+// and sends its terminal event on Events.
+func (s *JobStore) Create(parent context.Context, method string, keep bool) (Job, error) {
+	if method == "" {
 		return Job{}, ErrInvalidJobState
 	}
 	if parent == nil {
 		parent = context.Background()
 	}
-
 	id, err := newJobID()
 	if err != nil {
 		return Job{}, err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	job := Job{
-		ID:        id,
-		Operation: operation,
-		State:     JobQueued,
-		CreatedAt: time.Now().UTC(),
-	}
+	job := Job{ID: id, Method: method, State: JobQueued, CreatedAt: time.Now().UTC()}
 
 	s.mu.Lock()
-	s.pruneExpiredLocked(time.Now())
-	if len(s.jobs) >= s.capacity && !s.evictTerminalLocked() {
+	s.pruneLocked(time.Now())
+	if len(s.jobs) >= s.capacity && !s.evictLocked() {
 		s.mu.Unlock()
 		cancel()
 		return Job{}, ErrJobStoreFull
 	}
-	s.jobs[id] = &storedJob{ctx: ctx, job: job, cancel: cancel}
+	s.jobs[id] = &storedJob{job: job, ctx: ctx, cancel: cancel, done: make(chan struct{}), keep: keep}
 	s.mu.Unlock()
 	return job, nil
 }
 
-// Start marks a queued job as running and returns its cancellation context.
+// Start marks a queued job as running and returns its context. The runtime
+// stops the work when the context ends.
 func (s *JobStore) Start(id string) (context.Context, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pruneExpiredLocked(time.Now())
 	stored, ok := s.jobs[id]
 	if !ok {
 		return nil, ErrJobNotFound
@@ -171,86 +178,36 @@ func (s *JobStore) Start(id string) (context.Context, error) {
 	now := time.Now().UTC()
 	stored.job.State = JobRunning
 	stored.job.StartedAt = &now
-
 	return stored.ctx, nil
 }
 
-// Succeed stores a JSON result and marks a running job complete.
+// Succeed ends a running job with a JSON result.
 func (s *JobStore) Succeed(id string, result json.RawMessage) error {
-	if err := validV2Result(result); err != nil {
+	if len(result) > 0 && !json.Valid(result) {
 		return ErrInvalidJobResult
 	}
-	return s.finish(id, JobSucceeded, cloneRawMessage(result), nil, nil)
+	return s.finish(id, JobSucceeded, cloneRaw(result), nil)
 }
 
-// SucceedSnapshot stores a runtime snapshot and marks a running job complete.
-func (s *JobStore) SucceedSnapshot(id string, snapshot RuntimeSnapshot) error {
-	return s.finish(id, JobSucceeded, nil, cloneSnapshot(&snapshot), nil)
-}
-
-// SucceedWithSnapshot stores a JSON result and the state committed by the
-// operation. GUI clients can use the result for operation-specific data and
-// the snapshot to advance their local runtime view without another round trip.
-func (s *JobStore) SucceedWithSnapshot(id string, result json.RawMessage, snapshot RuntimeSnapshot) error {
-	if err := validV2Result(result); err != nil {
+// Fail ends a running job with an error.
+func (s *JobStore) Fail(id string, failure *Error) error {
+	if failure == nil || failure.Code == "" || failure.Message == "" {
 		return ErrInvalidJobResult
 	}
-	return s.finish(id, JobSucceeded, cloneRawMessage(result), cloneSnapshot(&snapshot), nil)
+	return s.finish(id, JobFailed, nil, failure.clone())
 }
 
-// Fail records a structured failure and marks a running job complete.
-func (s *JobStore) Fail(id string, failure V2Error) error {
-	if failure.Code == "" || failure.Message == "" {
-		return ErrInvalidJobResult
-	}
-	return s.finish(id, JobFailed, nil, nil, &failure)
-}
-
-// Cancel cancels the execution context and marks a queued or running job as
-// canceled. The terminal event is emitted after the state is durable.
+// Cancel ends a queued or running job and ends its context.
 func (s *JobStore) Cancel(id string) error {
-	return s.finish(id, JobCanceled, nil, nil, v2Error(V2ErrorCodeCanceled, V2MessageCanceled))
+	return s.finish(id, JobCanceled, nil, Errorf(CodeCanceled, "the call was canceled"))
 }
 
-// Get returns a copy of a job if it has not expired.
-func (s *JobStore) Get(id string) (Job, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruneExpiredLocked(time.Now())
-	stored, ok := s.jobs[id]
-	if !ok {
-		return Job{}, false
-	}
-	return cloneJob(stored.job), true
-}
-
-// Context returns the cancellation context for an active job. It is intended
-// for owner-side workers so cancellation prevents late results from committing.
-func (s *JobStore) Context(id string) (context.Context, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruneExpiredLocked(time.Now())
-	stored, ok := s.jobs[id]
-	if !ok {
-		return nil, false
-	}
-	return stored.ctx, true
-}
-
-// Events returns structured terminal transitions. The channel is bounded; if a
-// caller falls behind, newer terminal events are dropped rather than blocking
-// runtime work.
-func (s *JobStore) Events() <-chan JobEvent {
-	return s.events
-}
-
-// CancelAll cancels every queued or running job. Terminal jobs stay available
-// until their normal expiry so clients can observe shutdown cancellation.
+// CancelAll cancels every job that has not ended.
 func (s *JobStore) CancelAll() {
 	s.mu.Lock()
 	ids := make([]string, 0, len(s.jobs))
 	for id, stored := range s.jobs {
-		if !terminalJobState(stored.job.State) {
+		if !stored.job.State.Done() {
 			ids = append(ids, id)
 		}
 	}
@@ -260,20 +217,83 @@ func (s *JobStore) CancelAll() {
 	}
 }
 
-func (s *JobStore) finish(id string, state JobState, result json.RawMessage, snapshot *RuntimeSnapshot, failure *V2Error) error {
+// Get returns a copy of a job.
+func (s *JobStore) Get(id string) (Job, bool) {
 	s.mu.Lock()
-	s.pruneExpiredLocked(time.Now())
+	defer s.mu.Unlock()
+	s.pruneLocked(time.Now())
+	stored, ok := s.jobs[id]
+	if !ok {
+		return Job{}, false
+	}
+	return cloneJob(stored.job), true
+}
+
+// List returns copies of all jobs, the newest first.
+func (s *JobStore) List() []Job {
+	s.mu.Lock()
+	s.pruneLocked(time.Now())
+	jobs := make([]Job, 0, len(s.jobs))
+	for _, stored := range s.jobs {
+		jobs = append(jobs, cloneJob(stored.job))
+	}
+	s.mu.Unlock()
+	slices.SortFunc(jobs, func(a, b Job) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return jobs
+}
+
+// Context returns the context of a job that the store holds.
+func (s *JobStore) Context(id string) (context.Context, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, ok := s.jobs[id]
+	if !ok {
+		return nil, false
+	}
+	return stored.ctx, true
+}
+
+// Watch returns a function that waits until the job ends or ctx ends and
+// then returns a copy of the job. The job has not ended when ctx ended
+// first. Call Watch before the job can end, because the store drops a job
+// that it does not keep when the job ends.
+func (s *JobStore) Watch(id string) (func(ctx context.Context) Job, error) {
+	s.mu.Lock()
+	stored, ok := s.jobs[id]
+	s.mu.Unlock()
+	if !ok {
+		return nil, ErrJobNotFound
+	}
+	return func(ctx context.Context) Job {
+		select {
+		case <-stored.done:
+		case <-ctx.Done():
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return cloneJob(stored.job)
+	}, nil
+}
+
+// Events returns the terminal events of the jobs that the store keeps. The
+// channel has a bound. When a reader falls behind, the store drops new
+// events and does not block the runtime.
+func (s *JobStore) Events() <-chan JobEvent {
+	return s.events
+}
+
+func (s *JobStore) finish(id string, state JobState, result json.RawMessage, failure *Error) error {
+	s.mu.Lock()
 	stored, ok := s.jobs[id]
 	if !ok {
 		s.mu.Unlock()
 		return ErrJobNotFound
 	}
-	if state == JobCanceled {
-		if stored.job.State != JobQueued && stored.job.State != JobRunning {
-			s.mu.Unlock()
-			return ErrInvalidJobState
-		}
-	} else if stored.job.State != JobRunning {
+	switch {
+	case stored.job.State.Done():
+		s.mu.Unlock()
+		return ErrInvalidJobState
+	case state != JobCanceled && stored.job.State != JobRunning:
 		s.mu.Unlock()
 		return ErrInvalidJobState
 	}
@@ -281,59 +301,55 @@ func (s *JobStore) finish(id string, state JobState, result json.RawMessage, sna
 	stored.job.State = state
 	stored.job.FinishedAt = &now
 	stored.job.Result = result
-	stored.job.Snapshot = snapshot
-	stored.job.Error = cloneV2Error(failure)
+	stored.job.Error = failure
 	stored.cancel()
-	event := JobEvent{Type: "job." + string(state), Job: cloneJob(stored.job)}
+	close(stored.done)
+	keep := stored.keep
+	if !keep {
+		delete(s.jobs, id)
+	}
+	event := JobEvent{Job: cloneJob(stored.job)}
 	s.mu.Unlock()
 
-	select {
-	case s.events <- event:
-	default:
+	if keep {
+		select {
+		case s.events <- event:
+		default:
+		}
 	}
 	return nil
 }
 
-func (s *JobStore) pruneExpiredLocked(now time.Time) {
+func (s *JobStore) pruneLocked(now time.Time) {
 	for id, stored := range s.jobs {
-		if !terminalJobState(stored.job.State) || stored.job.FinishedAt == nil {
-			continue
-		}
-		if now.Sub(*stored.job.FinishedAt) >= s.ttl {
-			stored.cancel()
+		if stored.job.FinishedAt != nil && now.Sub(*stored.job.FinishedAt) >= s.ttl {
 			delete(s.jobs, id)
 		}
 	}
 }
 
-func (s *JobStore) evictTerminalLocked() bool {
+// evictLocked removes the job that ended first, to make room for a new one.
+func (s *JobStore) evictLocked() bool {
 	var oldestID string
 	var oldest time.Time
 	for id, stored := range s.jobs {
-		if !terminalJobState(stored.job.State) || stored.job.FinishedAt == nil {
+		if stored.job.FinishedAt == nil {
 			continue
 		}
 		if oldestID == "" || stored.job.FinishedAt.Before(oldest) {
-			oldestID = id
-			oldest = *stored.job.FinishedAt
+			oldestID, oldest = id, *stored.job.FinishedAt
 		}
 	}
 	if oldestID == "" {
 		return false
 	}
-	s.jobs[oldestID].cancel()
 	delete(s.jobs, oldestID)
 	return true
 }
 
-func terminalJobState(state JobState) bool {
-	return state == JobSucceeded || state == JobFailed || state == JobCanceled
-}
-
 func cloneJob(job Job) Job {
-	job.Result = cloneRawMessage(job.Result)
-	job.Snapshot = cloneSnapshot(job.Snapshot)
-	job.Error = cloneV2Error(job.Error)
+	job.Result = cloneRaw(job.Result)
+	job.Error = job.Error.clone()
 	if job.StartedAt != nil {
 		started := *job.StartedAt
 		job.StartedAt = &started

@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/favorites"
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -40,8 +41,19 @@ func (m *Model) rateSelectedTrack(rating int) tea.Cmd {
 	if !ok {
 		return nil
 	}
+	return m.rateTrack(track, rating, nil)
+}
+
+// rateTrack sends the rating of track to the provider that rates it. job,
+// when set, is the IPC job of track.rate, which ends when the provider
+// answers.
+func (m *Model) rateTrack(track playlist.Track, rating int, job *ipcJob) tea.Cmd {
 	rater, name := m.findTrackRater(track)
 	if rater == nil {
+		if job != nil {
+			job.fail(ipc.Errorf(ipc.CodeUnsupported, "no provider rates %s", track.DisplayName()))
+			return nil
+		}
 		m.status.Warningf(statusTTLMedium, "Rating is not available for %s", track.DisplayName())
 		return nil
 	}
@@ -63,6 +75,16 @@ func (m *Model) rateSelectedTrack(rating int) tea.Cmd {
 	})
 	return func() tea.Msg {
 		ran, err := run()
+		if job != nil {
+			switch {
+			case !ran:
+				job.fail(ipc.Errorf(ipc.CodeConflict, "a newer rating of the track replaced this one"))
+			case err != nil:
+				job.fail(ipc.Errorf(ipc.CodeFailed, "%s did not save the rating: %v", name, err))
+			default:
+				job.finish(map[string]int{"rating": rating}, nil)
+			}
+		}
 		if !ran {
 			return nil
 		}
