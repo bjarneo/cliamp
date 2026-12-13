@@ -166,20 +166,6 @@ func buildApp() *cli.Command {
 	return app
 }
 
-// Keep command help focused on the options that the command uses. The root
-// help lists all startup options, most of which do not apply to IPC calls.
-const commandHelp = `{{template "helpNameTemplate" .}}
-
-USAGE:
-   {{template "usageTemplate" .}}{{if .Description}}
-
-{{template "descriptionTemplate" .}}{{end}}{{if .VisibleCommands}}
-
-COMMANDS:{{template "visibleCommandTemplate" .}}{{end}}{{if .VisibleFlags}}
-
-OPTIONS:{{template "visibleFlagTemplate" .}}{{end}}
-`
-
 func configureHelp(c *cli.Command) {
 	c.OnUsageError = func(_ context.Context, cmd *cli.Command, err error, _ bool) error {
 		if name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -"); ok && len(name) > 1 {
@@ -193,7 +179,6 @@ func configureHelp(c *cli.Command) {
 		return &exitError{err: fmt.Errorf("%s: %w\nRun %s --help for usage", cmd.FullName(), err, cmd.FullName()), code: exitUsage}
 	}
 	for _, sub := range c.Commands {
-		sub.CustomHelpTemplate = commandHelp
 		configureHelp(sub)
 	}
 }
