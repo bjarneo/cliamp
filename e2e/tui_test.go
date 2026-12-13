@@ -1,0 +1,235 @@
+//go:build linux
+
+package e2e
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// tui is cliamp in a pseudo-terminal.
+type tui struct {
+	*proc
+	master *os.File
+	screen *syncBuffer
+}
+
+// openPTY returns the master and the slave of a new pseudo-terminal with the
+// given size.
+func openPTY(rows, cols uint16) (*os.File, *os.File, error) {
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	fd := int(master.Fd())
+	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
+		master.Close()
+		return nil, nil, err
+	}
+	n, err := unix.IoctlGetUint32(fd, unix.TIOCGPTN)
+	if err != nil {
+		master.Close()
+		return nil, nil, err
+	}
+	slave, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		master.Close()
+		return nil, nil, err
+	}
+	if err := unix.IoctlSetWinsize(int(slave.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: rows, Col: cols}); err != nil {
+		master.Close()
+		slave.Close()
+		return nil, nil, err
+	}
+	return master, slave, nil
+}
+
+// startTUI starts cliamp in a 120x36 pseudo-terminal.
+func (e *env) startTUI(args ...string) *tui {
+	e.t.Helper()
+	master, slave, err := openPTY(36, 120)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	tu := &tui{proc: &proc{t: e.t, out: &syncBuffer{}, done: make(chan struct{})}, master: master, screen: &syncBuffer{}}
+	tu.cmd = exec.Command(cliampBin, args...)
+	tu.cmd.Dir, tu.cmd.Env = e.root, e.vars
+	tu.cmd.Stdin, tu.cmd.Stdout, tu.cmd.Stderr = slave, slave, slave
+	tu.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := tu.cmd.Start(); err != nil {
+		e.t.Fatal(err)
+	}
+	slave.Close()
+	// The read ends with EIO when the process closes the terminal.
+	go func() {
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := master.Read(buf)
+			tu.screen.Write(buf[:n])
+			if err != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		tu.cmd.Wait()
+		close(tu.done)
+	}()
+	e.t.Cleanup(func() {
+		if !tu.exited() {
+			tu.cmd.Process.Kill()
+			<-tu.done
+		}
+		master.Close()
+		if e.t.Failed() {
+			e.t.Logf("screen of cliamp %s:\n%s", strings.Join(args, " "), tail(tu.text(), 3000))
+		}
+	})
+	return tu
+}
+
+var ansiSequence = regexp.MustCompile(`\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[PX^_][^\x1b]*\x1b\\|[()][0-9A-Za-z]|.)`)
+
+// text returns the terminal output without escape sequences.
+func (tu *tui) text() string {
+	return ansiSequence.ReplaceAllString(tu.screen.String(), "")
+}
+
+// press writes keys to the terminal.
+func (tu *tui) press(keys string) {
+	tu.t.Helper()
+	if _, err := tu.master.Write([]byte(keys)); err != nil {
+		tu.t.Fatal(err)
+	}
+}
+
+// waitText waits until the output after mark contains s. It returns the new
+// mark.
+func (tu *tui) waitText(mark int, s string) int {
+	tu.t.Helper()
+	waitFor(tu.t, 15*time.Second, fmt.Sprintf("%q on the screen", s), func() (bool, string) {
+		text := tu.text()
+		if mark > len(text) {
+			mark = len(text)
+		}
+		return strings.Contains(text[mark:], s), tail(text, 600)
+	})
+	return len(tu.text())
+}
+
+func (tu *tui) mark() int { return len(tu.text()) }
+
+// TestTUI drives the terminal UI with keys and with IPC.
+func TestTUI(t *testing.T) {
+	e := newEnv(t)
+	lib := fx.library
+	tu := e.startTUI("--auto-play", lib[0].path, lib[1].path)
+	tu.waitText(0, lib[0].title)
+	e.waitSocket(tu.proc)
+	e.waitState("auto-play in the TUI", func(s snapshot) bool { return s.State == "playing" && s.title() == lib[0].title })
+	e.sink.waitTone(t, 0, lib[0].freq, 10*time.Second)
+
+	t.Log("the TUI serves the appearance operations")
+	ops := capabilities(t, e)
+	if !slices.Contains(ops, "theme") || !slices.Contains(ops, "vis") {
+		t.Fatalf("TUI capabilities lack theme or vis: %v", ops)
+	}
+	e.ok("vis", "Wave")
+	if s := e.state(); s.Visualizer != "Wave" {
+		t.Fatalf("visualizer = %q after vis Wave", s.Visualizer)
+	}
+	e.ok("theme", "nord")
+	if s := e.state(); s.Theme.Name != "nord" {
+		t.Fatalf("theme = %q after theme nord", s.Theme.Name)
+	}
+	e.fails("theme", "no-such-theme")
+
+	t.Log("keys control playback")
+	tu.press(" ")
+	e.waitState("Space pauses", func(s snapshot) bool { return s.State == "paused" })
+	tu.press(" ")
+	e.waitState("Space plays", func(s snapshot) bool { return s.State == "playing" })
+	mark := tu.mark()
+	sink := e.sink.mark()
+	tu.press(">")
+	e.waitState("> plays the next track", func(s snapshot) bool { return s.Index == 1 })
+	tu.waitText(mark, lib[1].title)
+	e.sink.waitTone(t, sink, lib[1].freq, 5*time.Second)
+	tu.press("-")
+	e.waitState("- lowers the volume", func(s snapshot) bool { return s.Volume < 0 })
+	tu.press("m")
+	e.waitState("m sets mono", func(s snapshot) bool { return s.Mono })
+	tu.press("s")
+	e.waitState("s stops", func(s snapshot) bool { return s.State == "stopped" })
+
+	t.Log("the keymap opens and closes")
+	mark = tu.mark()
+	tu.press("?")
+	tu.waitText(mark, "Play / Pause")
+	tu.press("\x1b")
+	time.Sleep(300 * time.Millisecond)
+
+	t.Log("a resize redraws the screen")
+	mark = tu.mark()
+	if err := unix.IoctlSetWinsize(int(tu.master.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 20, Col: 70}); err != nil {
+		t.Fatal(err)
+	}
+	tu.waitText(mark, lib[1].title)
+
+	t.Log("q quits with status 0")
+	tu.press("q")
+	if code := tu.wait(15 * time.Second); code != 0 {
+		t.Fatalf("exit status after q = %d", code)
+	}
+}
+
+// TestTUIStartModes starts the TUI with the view flags, and the setup
+// wizard, and quits each one.
+func TestTUIStartModes(t *testing.T) {
+	track := fx.library[0]
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+		quit string
+	}{
+		{"simplified", []string{"--simplified", track.path}, track.title, "q"},
+		{"low power", []string{"--low-power", track.path}, track.title, "q"},
+		{"expanded", []string{"--expanded", "--visualizer", "None", track.path}, track.title, "q"},
+		{"no help bar", []string{"--no-help-bar", "--start-theme", "dracula", track.path}, track.title, "q"},
+		{"setup", []string{"setup"}, "Startup", "q"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			tu := e.startTUI(tc.args...)
+			tu.waitText(0, tc.want)
+			time.Sleep(300 * time.Millisecond)
+			tu.press(tc.quit)
+			if code := tu.wait(15 * time.Second); code != 0 {
+				t.Fatalf("exit status = %d", code)
+			}
+		})
+	}
+	t.Run("SIGHUP", func(t *testing.T) {
+		e := newEnv(t)
+		tu := e.startTUI("--auto-play", track.path)
+		tu.waitText(0, track.title)
+		e.waitSocket(tu.proc)
+		e.waitState("playing", func(s snapshot) bool { return s.State == "playing" && s.Position >= 1 })
+		if code := tu.stop(syscall.SIGHUP); code != 0 {
+			t.Fatalf("exit status after SIGHUP = %d", code)
+		}
+		if !strings.Contains(e.readFile("resume.json"), track.path) {
+			t.Fatal("SIGHUP did not save the resume position")
+		}
+	})
+}

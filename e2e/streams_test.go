@@ -1,0 +1,291 @@
+//go:build linux
+
+package e2e
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// mediaServer serves audio files, playlists, a podcast feed and an ICY radio
+// stream on 127.0.0.1, so the tests need no internet.
+type mediaServer struct {
+	*httptest.Server
+	radioMP3 []byte // a loop of MP3 frames with no tags, or nil without ffmpeg
+}
+
+const (
+	icyMetaInt   = 8000
+	icyStation   = "E2E Radio"
+	icyFirst     = "E2E Artist - Live Song"
+	icySecond    = "Second Artist - Next Song"
+	icySwitchSec = 3
+	radioFreq    = 500
+)
+
+func newMediaServer(t *testing.T) *mediaServer {
+	t.Helper()
+	ms := &mediaServer{}
+	if haveFFmpeg {
+		dir := t.TempDir()
+		src := tone{path: filepath.Join(dir, "radio.wav"), freq: radioFreq, secs: 3}
+		if err := writeTone(src); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(dir, "radio.mp3")
+		cmd := exec.Command("ffmpeg", "-loglevel", "error", "-y", "-i", src.path, "-c:a", "libmp3lame", "-b:a", "128k", "-write_xing", "0", "-id3v2_version", "0", out)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("ffmpeg: %v: %s", err, b)
+		}
+		var err error
+		if ms.radioMP3, err = os.ReadFile(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	files := map[string]string{
+		"/tone.wav": fx.library[2].path,
+		"/ep1.wav":  fx.short[0].path,
+		"/ep2.wav":  fx.short[1].path,
+	}
+	for route, path := range files {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "audio/wav")
+			http.ServeFile(w, r, path)
+		})
+	}
+	text := func(route, contentType string, body func(base string) string) {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", contentType)
+			fmt.Fprint(w, body("http://"+r.Host))
+		})
+	}
+	text("/list.m3u", "audio/x-mpegurl", func(base string) string {
+		return "#EXTM3U\n#EXTINF:12,Remote Charlie\n" + base + "/tone.wav\n#EXTINF:3,Remote Echo\n" + base + "/ep1.wav\n"
+	})
+	text("/list.pls", "audio/x-scpls", func(base string) string {
+		return "[playlist]\nFile1=" + base + "/ep2.wav\nTitle1=Remote Foxtrot\nLength1=3\nNumberOfEntries=1\nVersion=2\n"
+	})
+	text("/feed.xml", "application/rss+xml", func(base string) string {
+		item := func(title, file, date string) string {
+			return `<item><title>` + title + `</title><pubDate>` + date + `</pubDate><guid>` + file + `</guid>` +
+				`<enclosure url="` + base + file + `" type="audio/wav" length="100000"/></item>`
+		}
+		return `<?xml version="1.0"?><rss version="2.0"><channel><title>E2E Podcast</title>` +
+			item("Episode Two", "/ep2.wav", "Tue, 02 Jan 2024 10:00:00 GMT") +
+			item("Episode One", "/ep1.wav", "Mon, 01 Jan 2024 10:00:00 GMT") +
+			`</channel></rss>`
+	})
+	mux.HandleFunc("/radio", ms.serveRadio)
+	ms.Server = httptest.NewServer(mux)
+	t.Cleanup(ms.Close)
+	return ms
+}
+
+// serveRadio sends the MP3 loop at 2.5 times its bit rate. When the client
+// asks for ICY metadata, it adds a metadata block every icyMetaInt bytes. The
+// title changes after icySwitchSec seconds.
+func (ms *mediaServer) serveRadio(w http.ResponseWriter, r *http.Request) {
+	if ms.radioMP3 == nil {
+		http.NotFound(w, r)
+		return
+	}
+	icy := r.Header.Get("Icy-MetaData") == "1"
+	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Header().Set("icy-name", icyStation)
+	if icy {
+		w.Header().Set("icy-metaint", fmt.Sprint(icyMetaInt))
+	}
+	w.WriteHeader(http.StatusOK)
+	start := time.Now()
+	pos, sinceMeta := 0, 0
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
+		}
+		var chunk []byte
+		for budget := 4000; budget > 0; {
+			n := min(budget, len(ms.radioMP3)-pos)
+			if icy {
+				n = min(n, icyMetaInt-sinceMeta)
+			}
+			chunk = append(chunk, ms.radioMP3[pos:pos+n]...)
+			pos, sinceMeta, budget = (pos+n)%len(ms.radioMP3), sinceMeta+n, budget-n
+			if icy && sinceMeta == icyMetaInt {
+				title := icyFirst
+				if time.Since(start) > icySwitchSec*time.Second {
+					title = icySecond
+				}
+				meta := []byte("StreamTitle='" + title + "';")
+				blocks := (len(meta) + 15) / 16
+				chunk = append(chunk, byte(blocks))
+				chunk = append(chunk, meta...)
+				chunk = append(chunk, make([]byte, blocks*16-len(meta))...)
+				sinceMeta = 0
+			}
+		}
+		if _, err := w.Write(chunk); err != nil {
+			return
+		}
+		w.(http.Flusher).Flush()
+	}
+}
+
+// TestHTTPSources plays HTTP files and loads M3U, PLS and podcast feeds from
+// URLs, from files and from cliamp:// links.
+func TestHTTPSources(t *testing.T) {
+	srv := newMediaServer(t)
+	base := srv.URL
+	e := newEnv(t)
+	e.writeConfig("provider = \"local\"\n")
+	e.startDaemon()
+	if s := e.state(); s.Total != 0 || s.State != "stopped" {
+		t.Fatalf("start snapshot = %s, want an empty playlist", s)
+	}
+
+	t.Log("an HTTP file plays")
+	e.ok("queue", base+"/tone.wav")
+	mark := e.sink.mark()
+	e.do("queue.play", map[string]any{"index": 0})
+	s := e.waitState("HTTP playback", func(s snapshot) bool { return s.State == "playing" })
+	if s.Track == nil || s.Track.Path != base+"/tone.wav" {
+		t.Fatalf("snapshot = %s, want the HTTP track", s)
+	}
+	e.sink.waitTone(t, mark, fx.library[2].freq, 10*time.Second)
+
+	t.Log("save refuses a stream")
+	if reply := e.remote("save", nil); reply.Job == nil || reply.Job.State != "failed" {
+		t.Fatalf("save of an HTTP track = %s", describeReply(reply))
+	}
+
+	t.Log("url.load appends M3U, PLS and feed entries")
+	e.do("url.load", map[string]any{"path": base + "/list.m3u"})
+	e.do("url.load", map[string]any{"path": base + "/list.pls"})
+	e.do("url.load", map[string]any{"path": base + "/feed.xml"})
+	want := []string{"tone", "Remote Charlie", "Remote Echo", "Remote Foxtrot", "Episode Two", "Episode One"}
+	got := e.queueTitles()
+	if len(got) != len(want) || !sameList(got[1:], want[1:]) {
+		t.Fatalf("queue after url.load = %v, want %v", got, want)
+	}
+	if s := e.state(); s.title() != got[0] || s.State != "playing" {
+		t.Fatalf("url.load without play changed the playback: %s", s)
+	}
+	mark = e.sink.mark()
+	e.do("queue.play", map[string]any{"index": 4})
+	e.waitState("the episode", func(s snapshot) bool { return s.title() == "Episode Two" })
+	e.sink.waitTone(t, mark, fx.short[1].freq, 10*time.Second)
+	if code := e.reject("url.load", map[string]any{"path": base + "/missing.m3u"}); code == "" {
+		t.Fatal("url.load of a missing playlist succeeded")
+	}
+
+	t.Log("cliamp open performs play and queue links")
+	mark = e.sink.mark()
+	e.ok("open", "cliamp://play?url="+url.QueryEscape(base+"/tone.wav"))
+	e.waitState("the play link", func(s snapshot) bool {
+		return s.State == "playing" && s.Track != nil && s.Track.Path == base+"/tone.wav" && s.Position < 3
+	})
+	e.sink.waitTone(t, mark, fx.library[2].freq, 10*time.Second)
+	total := e.state().Total
+	e.ok("open", "cliamp://queue?url="+url.QueryEscape(base+"/ep2.wav"))
+	s = e.waitState("the queue link", func(s snapshot) bool { return s.Total == total+1 || s.PlayNextTotal == 1 })
+	if s.Track == nil || s.Track.Path != base+"/tone.wav" {
+		t.Fatalf("the queue link interrupted playback: %s", s)
+	}
+	e.fails("open", "cliamp://play")
+	e.fails("open", "https://example.com/not-a-cliamp-link.mp3")
+}
+
+// TestStartupSources passes local M3U and PLS files and a feed URL as
+// arguments.
+func TestStartupSources(t *testing.T) {
+	srv := newMediaServer(t)
+	e := newEnv(t)
+	lib := fx.library
+	m3u := filepath.Join(e.music, "local.m3u")
+	if err := os.WriteFile(m3u, []byte("#EXTM3U\n#EXTINF:12,First Entry\n"+lib[0].path+"\n"+lib[1].path+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pls := filepath.Join(e.music, "local.pls")
+	if err := os.WriteFile(pls, []byte("[playlist]\nFile1="+lib[2].path+"\nTitle1=PLS Entry\nNumberOfEntries=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.startDaemon("--auto-play", m3u, pls, srv.URL+"/feed.xml")
+	e.waitState("the M3U plays", func(s snapshot) bool { return s.State == "playing" && s.title() == "First Entry" })
+	e.sink.waitTone(t, 0, lib[0].freq, 10*time.Second)
+	// The feed resolves in the background after the start.
+	s := e.waitState("the feed entries", func(s snapshot) bool { return s.Total == 5 })
+	got := e.queueTitles()
+	if want := []string{"First Entry", lib[1].title, "PLS Entry", "Episode Two", "Episode One"}; !sameList(got, want) {
+		t.Fatalf("queue = %v, want %v (snapshot %s)", got, want, s)
+	}
+}
+
+// TestICYRadio plays a live MP3 stream with ICY metadata.
+func TestICYRadio(t *testing.T) {
+	requireFFmpeg(t)
+	srv := newMediaServer(t)
+	e := newEnv(t)
+	e.writeConfig("provider = \"local\"\n")
+	e.startDaemon()
+	mark := e.sink.mark()
+	e.do("url.load", map[string]any{"path": srv.URL + "/radio", "play": true})
+	e.sink.waitTone(t, mark, radioFreq, 15*time.Second)
+	s := e.waitState("the first ICY title", func(s snapshot) bool { return s.Track != nil && s.Track.StreamTitle == icyFirst })
+	if s.Track.Title != "Live Song" || s.Track.Artist != "E2E Artist" || !s.Track.Stream {
+		t.Fatalf("track = %+v, want the split ICY title", *s.Track)
+	}
+	if s.Seekable {
+		t.Errorf("a live stream reports seekable")
+	}
+	e.waitState("the second ICY title", func(s snapshot) bool {
+		return s.Track != nil && s.Track.Title == "Next Song" && s.Track.Artist == "Second Artist"
+	})
+	status := e.ok("status")
+	if !strings.Contains(status, "Track: Next Song") || !strings.Contains(status, "Artist: Second Artist") {
+		t.Fatalf("status:\n%s", status)
+	}
+	if reply := e.remote("seek", map[string]any{"value": 5}); reply.Job == nil || reply.Job.State == "succeeded" {
+		t.Fatalf("seek in a live stream = %s", describeReply(reply))
+	}
+	e.ok("pause")
+	e.waitState("pause", func(s snapshot) bool { return s.State == "paused" })
+	mark = e.sink.mark()
+	e.ok("play")
+	e.sink.waitTone(t, mark, radioFreq, 15*time.Second)
+}
+
+// TestEncodedFormats plays each encoded format and checks its tags.
+func TestEncodedFormats(t *testing.T) {
+	requireFFmpeg(t)
+	for _, ext := range []string{"mp3", "flac", "ogg", "opus", "m4a"} {
+		tn, ok := fx.encoded[ext]
+		if !ok {
+			continue
+		}
+		t.Run(ext, func(t *testing.T) {
+			e := newEnv(t)
+			e.startDaemon("--auto-play", tn.path)
+			s := e.waitState("playing", func(s snapshot) bool { return s.State == "playing" })
+			if s.Track == nil || s.Track.Title != tn.title || s.Track.Artist != "E2E Artist" || s.Track.Album != "E2E Album" {
+				t.Fatalf("tags = %+v, want %q by E2E Artist on E2E Album", s.Track, tn.title)
+			}
+			if !near(s.Duration, tn.secs, 0.3) {
+				t.Errorf("duration = %.2f, want %.0f", s.Duration, tn.secs)
+			}
+			e.sink.waitTone(t, 0, tn.freq, 10*time.Second)
+			e.waitState("the end of the track", func(s snapshot) bool { return s.State == "stopped" })
+		})
+	}
+}
