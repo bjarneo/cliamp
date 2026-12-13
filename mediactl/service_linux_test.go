@@ -376,7 +376,6 @@ func TestServicePublishAfterConnectionLoss(t *testing.T) {
 // probed length mid-track, and a client SetPosition with the id it read
 // earlier must still apply. Metadata still publishes the new values.
 func TestServiceTrackIDFollowsTrackIdentity(t *testing.T) {
-	const playerName = "org.mpris.MediaPlayer2.Player"
 	first := playback.Track{Title: "Song", Artist: "Artist", URL: "https://example.com/song", Duration: 3 * time.Minute}
 	tests := []struct {
 		name      string
@@ -393,12 +392,12 @@ func TestServiceTrackIDFollowsTrackIdentity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newTestService(t, func(tea.Msg) {})
 			svc.Update(playback.State{Track: first})
-			firstID := svc.props.GetMust(playerName, "Metadata").(map[string]dbus.Variant)["mpris:trackid"].Value()
+			firstID := svc.currentMetadata()["mpris:trackid"].Value()
 
 			next := first
 			tt.change(&next)
 			svc.Update(playback.State{Track: next})
-			metadata := svc.props.GetMust(playerName, "Metadata").(map[string]dbus.Variant)
+			metadata := svc.currentMetadata()
 			if id := metadata["mpris:trackid"].Value(); (id != firstID) != tt.wantNewID {
 				t.Fatalf("mpris:trackid = %v after the %s change, first id %v, want new id %v", id, tt.name, firstID, tt.wantNewID)
 			}
@@ -413,16 +412,15 @@ func TestServiceTrackIDFollowsTrackIdentity(t *testing.T) {
 }
 
 func TestSameTrackUserRatingPreservesIdentity(t *testing.T) {
-	const playerName = "org.mpris.MediaPlayer2.Player"
 	first := playback.Track{Title: "Song", Artist: "Artist", URL: "https://example.com/song", Duration: 3 * time.Minute}
 	svc := newTestService(t, func(tea.Msg) {})
 	svc.Update(playback.State{Track: first})
-	firstID := svc.props.GetMust(playerName, "Metadata").(map[string]dbus.Variant)["mpris:trackid"].Value()
+	firstID := svc.currentMetadata()["mpris:trackid"].Value()
 
 	next := first
 	next.UserRating = 4
 	svc.Update(playback.State{Track: next})
-	metadata := svc.props.GetMust(playerName, "Metadata").(map[string]dbus.Variant)
+	metadata := svc.currentMetadata()
 	if id := metadata["mpris:trackid"].Value(); id != firstID {
 		t.Fatalf("mpris:trackid changed on rating-only update: got %v, want %v", id, firstID)
 	}
@@ -431,6 +429,85 @@ func TestSameTrackUserRatingPreservesIdentity(t *testing.T) {
 	}
 	if !sameTrack(first, next) {
 		t.Fatal("sameTrack returned false for rating-only change")
+	}
+}
+
+// TestServiceMetadataDropsOldTags checks that the metadata of a new track
+// holds only its own keys. godbus merged a new map into the old one, so an
+// untagged track kept the artist and the album of the track before it.
+func TestServiceMetadataDropsOldTags(t *testing.T) {
+	svc := newTestService(t, func(tea.Msg) {})
+	handler := propsHandler{svc.props, svc}
+	svc.Update(playback.State{Track: playback.Track{Title: "Tagged", Artist: "Artist", Album: "Album", Genre: "Rock", TrackNumber: 3, ArtURL: "file:///tmp/a.jpg"}})
+	svc.Update(playback.State{Track: playback.Track{Title: "Plain"}})
+
+	all, err := handler.GetAll(playerInterface)
+	if err != nil {
+		t.Fatalf("GetAll() error = %v", err)
+	}
+	one, err := handler.Get(playerInterface, "Metadata")
+	if err != nil {
+		t.Fatalf("Get(Metadata) error = %v", err)
+	}
+	for name, v := range map[string]dbus.Variant{"current": dbus.MakeVariant(svc.currentMetadata()), "GetAll": all["Metadata"], "Get": one} {
+		m, ok := v.Value().(map[string]dbus.Variant)
+		if !ok {
+			t.Fatalf("%s Metadata = %#v, want a map", name, v.Value())
+		}
+		if got := m["xesam:title"].Value(); got != "Plain" {
+			t.Errorf("%s xesam:title = %v, want Plain", name, got)
+		}
+		for _, key := range []string{"xesam:artist", "xesam:album", "xesam:genre", "xesam:trackNumber", "mpris:artUrl"} {
+			if _, ok := m[key]; ok {
+				t.Errorf("%s Metadata keeps %s of the old track: %v", name, key, m)
+			}
+		}
+	}
+	if err := handler.Set(playerInterface, "Metadata", dbus.MakeVariant(map[string]dbus.Variant{})); err == nil || err.Name != prop.ErrReadOnly.Name {
+		t.Errorf("Set(Metadata) error = %v, want %s", err, prop.ErrReadOnly.Name)
+	}
+}
+
+// TestServiceMetadataReadDuringUpdate encodes GetAll and Get replies, as
+// godbus does after it releases its lock, while Update changes the track.
+// With -race it fails when an Update writes a map that a reply still reads.
+func TestServiceMetadataReadDuringUpdate(t *testing.T) {
+	svc := newTestService(t, func(tea.Msg) {})
+	handler := propsHandler{svc.props, svc}
+	stop := make(chan struct{})
+	done := make(chan error)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+			}
+			all, _ := handler.GetAll(playerInterface)
+			one, _ := handler.Get(playerInterface, "Metadata")
+			reply := &dbus.Message{
+				Type:    dbus.TypeMethodReply,
+				Headers: map[dbus.HeaderField]dbus.Variant{dbus.FieldReplySerial: dbus.MakeVariant(uint32(1))},
+				Body:    []any{all, one},
+			}
+			reply.Headers[dbus.FieldSignature] = dbus.MakeVariant(dbus.SignatureOf(reply.Body...))
+			if err := reply.EncodeTo(io.Discard, binary.LittleEndian); err != nil {
+				done <- err
+				return
+			}
+		}
+	}()
+	tracks := []playback.Track{
+		{Title: "A", Artist: "Artist", Album: "Album", Duration: time.Minute},
+		{Title: "B", Genre: "Jazz", ArtURL: "file:///tmp/b.jpg"},
+	}
+	for i := range 500 {
+		svc.Update(playback.State{Track: tracks[i%2], Position: time.Duration(i) * time.Millisecond})
+	}
+	close(stop)
+	if err := <-done; err != nil {
+		t.Fatalf("encode reply: %v", err)
 	}
 }
 
