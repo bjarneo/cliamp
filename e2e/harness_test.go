@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"syscall"
@@ -509,99 +510,128 @@ func waitFor(t *testing.T, timeout time.Duration, desc string, cond func() (bool
 	}
 }
 
-// V2 types. They hold the fields that the tests read.
+// Protocol 3 types. They hold the fields that the tests read, with the
+// names of the wire format.
 
-type v2Error struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Detail  string `json:"detail"`
+// protoError is the error object of a response or of a job.
+type protoError struct {
+	Code    string          `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data"`
 }
 
-type v2Job struct {
-	ID        string          `json:"id"`
-	Operation string          `json:"operation"`
-	State     string          `json:"state"`
-	Result    json.RawMessage `json:"result"`
-	Error     *v2Error        `json:"error"`
-	Snapshot  *snapshot       `json:"snapshot"`
-}
-
-type v2Reply struct {
-	Version  int             `json:"version"`
-	ID       string          `json:"id"`
-	OK       bool            `json:"ok"`
-	Error    *v2Error        `json:"error"`
-	Job      *v2Job          `json:"job"`
-	Snapshot *snapshot       `json:"snapshot"`
-	Result   json.RawMessage `json:"result"`
+// jobInfo is a job of an async call.
+type jobInfo struct {
+	ID     string          `json:"id"`
+	Method string          `json:"method"`
+	State  string          `json:"state"`
+	Result json.RawMessage `json:"result"`
+	Error  *protoError     `json:"error"`
 }
 
 type trackInfo struct {
-	Title         string `json:"title"`
-	Artist        string `json:"artist"`
-	Album         string `json:"album"`
-	Path          string `json:"path"`
-	Index         int    `json:"index"`
-	QueuePosition int    `json:"queue_position"`
-	Stream        bool   `json:"stream"`
-	StreamTitle   string `json:"stream_title"`
-	Station       string `json:"station"`
-	DurationSecs  int    `json:"duration_secs"`
-	Bookmark      bool   `json:"bookmark"`
+	Path        string `json:"path"`
+	Title       string `json:"title"`
+	Artist      string `json:"artist"`
+	Album       string `json:"album"`
+	Duration    int    `json:"duration"`
+	Index       int    `json:"index"`
+	PlayNext    int    `json:"play_next"`
+	Stream      bool   `json:"stream"`
+	Live        bool   `json:"live"`
+	Favorite    bool   `json:"favorite"`
+	StreamTitle string `json:"stream_title"`
+	Station     string `json:"station"`
 }
 
-type snapshot struct {
-	Revision         uint64     `json:"revision"`
-	PlaylistRevision uint64     `json:"playlist_revision"`
-	State            string     `json:"state"`
-	Track            *trackInfo `json:"track"`
-	Position         float64    `json:"position"`
-	Duration         float64    `json:"duration"`
-	Seekable         bool       `json:"seekable"`
-	Volume           float64    `json:"volume"`
-	Index            int        `json:"index"`
-	Total            int        `json:"total"`
-	PlayNextTotal    int        `json:"play_next_total"`
-	Shuffle          bool       `json:"shuffle"`
-	Repeat           string     `json:"repeat"`
-	Mono             bool       `json:"mono"`
-	Speed            float64    `json:"speed"`
-	EQPreset         string     `json:"eq_preset"`
-	EQBands          []float64  `json:"eq_bands"`
-	Visualizer       string     `json:"visualizer"`
-	Playlist         string     `json:"playlist"`
-	Theme            struct {
+type playerState struct {
+	State     string  `json:"state"`
+	Position  float64 `json:"position"`
+	Duration  float64 `json:"duration"`
+	Seekable  bool    `json:"seekable"`
+	Buffering bool    `json:"buffering"`
+	Detached  bool    `json:"detached"`
+}
+
+type queueState struct {
+	Revision uint64 `json:"revision"`
+	Index    int    `json:"index"`
+	Length   int    `json:"length"`
+	PlayNext int    `json:"play_next"`
+	Shuffle  bool   `json:"shuffle"`
+	Repeat   string `json:"repeat"`
+	Source   string `json:"source"`
+}
+
+type settingsState struct {
+	Volume float64 `json:"volume"`
+	Muted  bool    `json:"muted"`
+	Speed  float64 `json:"speed"`
+	Mono   bool    `json:"mono"`
+	EQ     struct {
+		Preset string    `json:"preset"`
+		Bands  []float64 `json:"bands"`
+	} `json:"eq"`
+	Visualizer string `json:"visualizer"`
+	Theme      *struct {
 		Name string `json:"name"`
 	} `json:"theme"`
 }
 
-func (s snapshot) title() string {
+// state is the runtime state. state.get returns it, each runtime event
+// carries it, and each method that changes the runtime returns it.
+type state struct {
+	Revision uint64        `json:"revision"`
+	Player   playerState   `json:"player"`
+	Track    *trackInfo    `json:"track"`
+	Queue    queueState    `json:"queue"`
+	Settings settingsState `json:"settings"`
+}
+
+func (s state) title() string {
 	if s.Track == nil {
 		return ""
 	}
 	return s.Track.Title
 }
 
-func (s snapshot) String() string {
+func (s state) String() string {
 	return fmt.Sprintf("{state:%s title:%q index:%d/%d pos:%.2f/%.2f vol:%.1f speed:%.2f shuffle:%v repeat:%s mono:%v eq:%s next:%d}",
-		s.State, s.title(), s.Index, s.Total, s.Position, s.Duration, s.Volume, s.Speed, s.Shuffle, s.Repeat, s.Mono, s.EQPreset, s.PlayNextTotal)
+		s.Player.State, s.title(), s.Queue.Index, s.Queue.Length, s.Player.Position, s.Player.Duration, s.Settings.Volume,
+		s.Settings.Speed, s.Queue.Shuffle, s.Queue.Repeat, s.Settings.Mono, s.Settings.EQ.Preset, s.Queue.PlayNext)
 }
 
-// state reads the runtime snapshot with `cliamp remote state`.
-func (e *env) state() snapshot {
+// page is one page of a list method. NextOffset is nil on the last page.
+type page[T any] struct {
+	Items      []T  `json:"items"`
+	Offset     int  `json:"offset"`
+	Total      *int `json:"total"`
+	NextOffset *int `json:"next_offset"`
+}
+
+// total returns the length of the list, or -1 when the page has none.
+func (p page[T]) total() int {
+	if p.Total == nil {
+		return -1
+	}
+	return *p.Total
+}
+
+// state reads the runtime state with `cliamp remote state`.
+func (e *env) state() state {
 	e.t.Helper()
 	out := e.ok("remote", "state")
-	var reply v2Reply
-	if err := json.Unmarshal([]byte(out), &reply); err != nil || reply.Snapshot == nil {
+	var s state
+	if err := json.Unmarshal([]byte(out), &s); err != nil || s.Player.State == "" {
 		e.t.Fatalf("remote state: %v: %s", err, out)
 	}
-	return *reply.Snapshot
+	return s
 }
 
-// waitState polls the snapshot until cond reports true.
-func (e *env) waitState(desc string, cond func(snapshot) bool) snapshot {
+// waitState polls the state until cond reports true.
+func (e *env) waitState(desc string, cond func(state) bool) state {
 	e.t.Helper()
-	var last snapshot
+	var last state
 	waitFor(e.t, 15*time.Second, desc, func() (bool, string) {
 		last = e.state()
 		return cond(last), last.String()
@@ -609,11 +639,12 @@ func (e *env) waitState(desc string, cond func(snapshot) bool) snapshot {
 	return last
 }
 
-// remote submits an operation with `cliamp remote call --wait` and returns
-// the V2 reply. The command prints the reply when the operation fails too.
-func (e *env) remote(op string, params any) v2Reply {
+// call runs `cliamp remote call` with params as a JSON object. It returns
+// the result that the command prints on stdout, or the error object that
+// it prints on stderr when the call fails.
+func (e *env) call(method string, params any) (json.RawMessage, *protoError) {
 	e.t.Helper()
-	args := []string{"remote", "call", op, "--wait"}
+	args := []string{"remote", "call", method}
 	if params != nil {
 		b, err := json.Marshal(params)
 		if err != nil {
@@ -622,74 +653,72 @@ func (e *env) remote(op string, params any) v2Reply {
 		args = append(args, "--params", string(b))
 	}
 	r := e.run(args...)
-	var reply v2Reply
-	if err := json.Unmarshal([]byte(r.stdout), &reply); err != nil {
-		e.t.Fatalf("parse the reply of %s: %v\n%s", op, err, r)
+	if r.code == 0 {
+		if !json.Valid([]byte(r.stdout)) {
+			e.t.Fatalf("the result of %s is not JSON\n%s", method, r)
+		}
+		return json.RawMessage(r.stdout), nil
 	}
-	failed := !reply.OK || reply.Job == nil || reply.Job.State != "succeeded"
-	if failed == (r.code == 0) {
-		e.t.Fatalf("exit status does not match the reply of %s\n%s", op, r)
+	var failure protoError
+	if err := json.Unmarshal([]byte(r.stderr), &failure); err != nil || failure.Code == "" {
+		e.t.Fatalf("%s failed with no error object: %v\n%s", method, err, r)
 	}
-	return reply
+	return nil, &failure
 }
 
-// do submits an operation and fails the test unless the job succeeds.
-func (e *env) do(op string, params any) v2Job {
+// do calls a method and fails the test unless the call succeeds. It returns
+// the result.
+func (e *env) do(method string, params any) json.RawMessage {
 	e.t.Helper()
-	reply := e.remote(op, params)
-	if !reply.OK || reply.Job == nil || reply.Job.State != "succeeded" {
-		e.t.Fatalf("%s %v: want success, got %s", op, params, describeReply(reply))
+	result, failure := e.call(method, params)
+	if failure != nil {
+		e.t.Fatalf("%s %s: want success, got %s: %s", method, toJSON(params), failure.Code, failure.Message)
 	}
-	return *reply.Job
+	return result
 }
 
-// doInto runs do and decodes the job result into out.
-func (e *env) doInto(op string, params, out any) {
+// doInto runs do and decodes the result into out. It zeroes out first, so
+// a field that the result does not hold does not keep an older value.
+func (e *env) doInto(method string, params, out any) {
 	e.t.Helper()
-	job := e.do(op, params)
-	if err := json.Unmarshal(job.Result, out); err != nil {
-		e.t.Fatalf("%s result: %v: %s", op, err, job.Result)
+	result := e.do(method, params)
+	if v := reflect.ValueOf(out); v.Kind() == reflect.Pointer && !v.IsNil() {
+		v.Elem().SetZero()
+	}
+	if err := json.Unmarshal(result, out); err != nil {
+		e.t.Fatalf("%s result: %v: %s", method, err, result)
 	}
 }
 
-// reject submits an operation, fails the test if it succeeds, and returns the
-// error code of the reply or of the job.
-func (e *env) reject(op string, params any) string {
+// reject calls a method, fails the test if the call succeeds, and returns
+// the error.
+func (e *env) reject(method string, params any) protoError {
 	e.t.Helper()
-	reply := e.remote(op, params)
-	switch {
-	case !reply.OK && reply.Error != nil:
-		return reply.Error.Code
-	case reply.Job != nil && reply.Job.State != "succeeded" && reply.Job.Error != nil:
-		return reply.Job.Error.Code
+	result, failure := e.call(method, params)
+	if failure == nil {
+		e.t.Fatalf("%s %s: want an error, got %s", method, toJSON(params), tail(string(result), 1500))
 	}
-	e.t.Fatalf("%s %v: want an error, got %s", op, params, describeReply(reply))
-	return ""
+	return *failure
 }
 
-func describeReply(r v2Reply) string {
-	b, _ := json.Marshal(r)
-	return tail(string(b), 1500)
-}
-
-// v2Conn is a raw connection to the socket.
-type v2Conn struct {
+// conn is a raw connection to the socket.
+type conn struct {
 	t *testing.T
 	c net.Conn
 	r *bufio.Reader
 }
 
-func (e *env) dial() *v2Conn {
+func (e *env) dial() *conn {
 	e.t.Helper()
 	c, err := net.Dial("unix", filepath.Join(e.config, "cliamp.sock"))
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	e.t.Cleanup(func() { c.Close() })
-	return &v2Conn{t: e.t, c: c, r: bufio.NewReaderSize(c, 1<<20)}
+	return &conn{t: e.t, c: c, r: bufio.NewReaderSize(c, 1<<20)}
 }
 
-func (c *v2Conn) send(v any) {
+func (c *conn) send(v any) {
 	c.t.Helper()
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -701,7 +730,7 @@ func (c *v2Conn) send(v any) {
 }
 
 // recv reads one line. It returns nil when no line arrives within timeout.
-func (c *v2Conn) recv(timeout time.Duration) map[string]any {
+func (c *conn) recv(timeout time.Duration) map[string]any {
 	c.t.Helper()
 	c.c.SetReadDeadline(time.Now().Add(timeout))
 	line, err := c.r.ReadBytes('\n')
@@ -719,38 +748,39 @@ func (c *v2Conn) recv(timeout time.Duration) map[string]any {
 	return m
 }
 
-// call sends one request and returns the reply.
-func (c *v2Conn) call(req map[string]any) map[string]any {
+// call sends one request and returns the response. The connection must
+// have no subscription, so the next line is the response.
+func (c *conn) call(req map[string]any) map[string]any {
 	c.t.Helper()
 	c.send(req)
 	m := c.recv(10 * time.Second)
 	if m == nil {
-		c.t.Fatalf("no reply to %v", req)
+		c.t.Fatalf("no response to %v", req)
 	}
 	return m
 }
 
-// snapshot reads the runtime snapshot over the connection. It takes
+// state reads the runtime state over the connection. It takes
 // milliseconds, while `cliamp remote state` starts a process.
-func (c *v2Conn) snapshot() snapshot {
+func (c *conn) state() state {
 	c.t.Helper()
-	reply := c.call(map[string]any{"version": 2, "id": "state", "method": "state.get"})
+	response := c.call(map[string]any{"version": 3, "id": "state", "method": "state.get"})
 	var out struct {
-		Snapshot *snapshot `json:"snapshot"`
+		OK     bool   `json:"ok"`
+		Result *state `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(toJSON(reply)), &out); err != nil || out.Snapshot == nil {
-		c.t.Fatalf("state.get reply = %v", reply)
+	if err := json.Unmarshal([]byte(toJSON(response)), &out); err != nil || !out.OK || out.Result == nil {
+		c.t.Fatalf("state.get response = %v", response)
 	}
-	return *out.Snapshot
+	return *out.Result
 }
 
-// submit submits an operation with no parameters and does not wait for its
-// job.
-func (c *v2Conn) submit(op string) {
+// do calls a method with no params and fails the test unless the call
+// succeeds.
+func (c *conn) do(method string) {
 	c.t.Helper()
-	reply := c.call(map[string]any{"version": 2, "id": op, "method": "operation.submit", "operation": op})
-	if reply["ok"] != true {
-		c.t.Fatalf("submit %s: %v", op, reply)
+	if response := c.call(map[string]any{"version": 3, "id": method, "method": method}); response["ok"] != true {
+		c.t.Fatalf("%s: %v", method, response)
 	}
 }
 

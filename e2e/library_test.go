@@ -175,7 +175,7 @@ type playlistInfo struct {
 }
 
 // TestLibraryOverIPC loads saved playlists at start and over IPC, and edits
-// them with the provider and playlist operations.
+// them with the provider and playlist methods.
 func TestLibraryOverIPC(t *testing.T) {
 	e := newEnv(t)
 	lib := fx.library
@@ -184,71 +184,74 @@ func TestLibraryOverIPC(t *testing.T) {
 
 	t.Log("--playlist with --auto-play plays the saved playlist")
 	e.startDaemon("--playlist", "Mix", "--auto-play")
-	s := e.waitState("auto-play of Mix", func(s snapshot) bool { return s.State == "playing" })
-	if s.Playlist != "Mix" || s.Total != 3 || s.title() != lib[0].title {
-		t.Fatalf("snapshot = %s playlist %q, want Mix", s, s.Playlist)
+	s := e.waitState("auto-play of Mix", func(s state) bool { return s.Player.State == "playing" })
+	if s.Queue.Source != "Mix" || s.Queue.Length != 3 || s.title() != lib[0].title {
+		t.Fatalf("state = %s source %q, want Mix", s, s.Queue.Source)
 	}
 	e.sink.waitTone(t, 0, lib[0].freq, 10*time.Second)
 
-	t.Log("cliamp load replaces the live playlist")
+	t.Log("cliamp load replaces the queue")
 	e.ok("load", "Other")
-	s = e.waitState("load Other", func(s snapshot) bool { return s.Playlist == "Other" && s.Total == 1 })
+	s = e.waitState("load Other", func(s state) bool { return s.Queue.Source == "Other" && s.Queue.Length == 1 })
 	e.fails("load", "No Such List")
 
-	t.Log("provider operations list and load the local playlists")
-	var providers struct {
-		Providers []struct {
-			Key string `json:"key"`
-		} `json:"providers"`
-	}
+	t.Log("provider methods list and load the local playlists")
+	var providers page[struct {
+		Key      string `json:"key"`
+		Writable bool   `json:"writable"`
+	}]
 	e.doInto("provider.list", nil, &providers)
 	var keys []string
-	for _, p := range providers.Providers {
+	for _, p := range providers.Items {
 		keys = append(keys, p.Key)
+		if p.Key == "local" && !p.Writable {
+			t.Errorf("provider.list: local is not writable")
+		}
 	}
 	for _, want := range []string{"local", "radio", "podcast", "cliamp"} {
 		if !slices.Contains(keys, want) {
 			t.Fatalf("provider.list = %v, want %s", keys, want)
 		}
 	}
-	var lists struct {
-		Playlists []playlistInfo `json:"playlists"`
-	}
+	var lists page[playlistInfo]
 	e.doInto("provider.playlists", map[string]any{"provider": "local"}, &lists)
 	counts := map[string]int{}
-	for _, pl := range lists.Playlists {
+	for _, pl := range lists.Items {
 		counts[pl.ID] = pl.TrackCount
 	}
 	if counts["Mix"] != 3 || counts["Other"] != 1 {
-		t.Fatalf("provider.playlists = %+v", lists.Playlists)
+		t.Fatalf("provider.playlists = %+v", lists.Items)
 	}
 	if _, ok := counts["Recently Played"]; !ok {
-		t.Fatalf("provider.playlists lacks Recently Played: %+v", lists.Playlists)
+		t.Fatalf("provider.playlists lacks Recently Played: %+v", lists.Items)
 	}
-	var page trackPage
-	e.doInto("provider.tracks", map[string]any{"provider": "local", "playlist": "Mix", "limit": 2}, &page)
-	if page.Total != 3 || !page.HasMore || len(page.Tracks) != 2 || page.Tracks[1].Title != lib[1].title {
-		t.Fatalf("provider.tracks = %+v", page)
+	var tracks page[trackInfo]
+	e.doInto("provider.tracks", map[string]any{"provider": "local", "playlist": "Mix", "limit": 2}, &tracks)
+	if tracks.total() != 3 || tracks.NextOffset == nil || *tracks.NextOffset != 2 || len(tracks.Items) != 2 || tracks.Items[1].Title != lib[1].title {
+		t.Fatalf("provider.tracks = %+v", tracks)
 	}
 	mark := e.sink.mark()
-	e.do("provider.load", map[string]any{"provider": "local", "playlist": "Mix", "index": 1})
-	e.waitState("provider.load", func(s snapshot) bool {
-		return s.State == "playing" && s.Total == 3 && s.title() == lib[1].title
+	e.do("queue.load", map[string]any{"provider": "local", "playlist": "Mix", "index": 1})
+	e.waitState("queue.load", func(s state) bool {
+		return s.Player.State == "playing" && s.Queue.Length == 3 && s.title() == lib[1].title
 	})
 	e.sink.waitTone(t, mark, lib[1].freq, 5*time.Second)
-	if code := e.reject("provider.load", map[string]any{"provider": "local", "playlist": "Mix", "index": 3}); code == "" {
-		t.Fatal("provider.load past the last track succeeded")
+	if f := e.reject("queue.load", map[string]any{"provider": "local", "playlist": "Mix", "index": 3}); f.Code != "invalid_params" {
+		t.Fatalf("queue.load past the last track error = %s, want invalid_params", f.Code)
 	}
-	e.doInto("provider.search", map[string]any{"provider": "local", "query": lib[2].title}, &page)
-	if len(page.Tracks) == 0 || page.Tracks[0].Title != lib[2].title {
-		t.Fatalf("provider.search = %+v", page)
+	if f := e.reject("queue.load", map[string]any{"provider": "nope", "playlist": "Mix"}); f.Code != "not_found" {
+		t.Fatalf("queue.load of an unknown provider error = %s, want not_found", f.Code)
+	}
+	e.doInto("provider.search", map[string]any{"provider": "local", "query": lib[2].title}, &tracks)
+	if len(tracks.Items) == 0 || tracks.Items[0].Title != lib[2].title {
+		t.Fatalf("provider.search = %+v", tracks)
 	}
 
-	t.Log("queue.remove of a mirrored playlist saves the playlist")
+	t.Log("queue.remove of a loaded playlist saves the playlist")
 	e.do("queue.remove", map[string]any{"index": 2})
 	e.wantPlaylist("Mix", lib[0].path, lib[1].path)
 
-	t.Log("playlist operations edit saved playlists")
+	t.Log("playlist methods edit saved playlists")
 	local := func(extra map[string]any) map[string]any {
 		params := map[string]any{"provider": "local", "playlist": "Made"}
 		for k, v := range extra {
@@ -256,36 +259,64 @@ func TestLibraryOverIPC(t *testing.T) {
 		}
 		return params
 	}
-	e.do("playlist.create", local(nil))
-	e.do("playlist.add", local(map[string]any{"track": map[string]any{"path": lib[0].path}}))
-	e.do("playlist.add_many", local(map[string]any{"tracks": []map[string]any{{"path": lib[1].path}, {"path": lib[2].path}}}))
+	var created playlistInfo
+	e.doInto("playlist.create", map[string]any{"name": "Made"}, &created)
+	if created.ID != "Made" || created.Name != "Made" {
+		t.Fatalf("playlist.create = %+v", created)
+	}
+	var addResult struct {
+		Added   int `json:"added"`
+		Skipped int `json:"skipped"`
+	}
+	e.doInto("playlist.add", local(map[string]any{"tracks": []map[string]any{{"path": lib[0].path}}}), &addResult)
+	if addResult.Added != 1 || addResult.Skipped != 0 {
+		t.Fatalf("playlist.add = %+v, want 1 added", addResult)
+	}
+	e.doInto("playlist.add", local(map[string]any{"tracks": []map[string]any{{"path": lib[1].path}, {"path": lib[2].path}, {"path": lib[0].path}}}), &addResult)
+	if addResult.Added != 2 || addResult.Skipped != 1 {
+		t.Fatalf("playlist.add with a track the playlist has = %+v, want 2 added and 1 skipped", addResult)
+	}
 	e.wantPlaylist("Made", lib[0].path, lib[1].path, lib[2].path)
 	e.do("playlist.replace", local(map[string]any{"tracks": []map[string]any{{"path": lib[2].path}, {"path": lib[0].path}}}))
 	e.wantPlaylist("Made", lib[2].path, lib[0].path)
-	if code := e.reject("playlist.replace", local(map[string]any{"tracks": []map[string]any{}})); code != "invalid_params" {
-		t.Fatalf("replace with no tracks error = %q, want invalid_params", code)
+	if f := e.reject("playlist.replace", local(map[string]any{"tracks": []map[string]any{}})); f.Code != "invalid_params" {
+		t.Fatalf("replace with no tracks error = %s, want invalid_params", f.Code)
 	}
 	e.do("playlist.remove", local(map[string]any{"index": 0}))
 	e.wantPlaylist("Made", lib[0].path)
-	e.do("playlist.rename", local(map[string]any{"new_name": "Made Two"}))
+	e.do("playlist.rename", local(map[string]any{"name": "Made Two"}))
 	e.wantPlaylist("Made Two", lib[0].path)
-	e.do("playlist.delete", map[string]any{"provider": "local", "playlist": "Made Two"})
+	e.do("playlist.delete", map[string]any{"playlist": "Made Two"})
 	e.fails("playlist", "show", "Made Two")
 
-	t.Log("playlist.bookmark toggles a favorite")
-	fav := map[string]any{"provider": "local", "track": map[string]any{"path": lib[1].path, "title": lib[1].title}}
-	e.do("playlist.bookmark", fav)
+	t.Log("track.favorite turns a favorite on and off")
+	fav := map[string]any{"track": map[string]any{"path": lib[1].path, "title": lib[1].title}}
+	var favorite struct {
+		Favorite bool `json:"favorite"`
+	}
+	e.doInto("track.favorite", fav, &favorite)
+	if !favorite.Favorite {
+		t.Fatalf("track.favorite = %+v, want the favorite on", favorite)
+	}
 	if out := e.ok("playlist", "favorites"); !strings.Contains(out, lib[1].title) {
-		t.Fatalf("favorites after bookmark:\n%s", out)
+		t.Fatalf("favorites after track.favorite:\n%s", out)
 	}
-	var live trackPage
+	var live queuePage
 	e.doInto("queue.list", nil, &live)
-	if !live.Tracks[1].Bookmark || live.Tracks[0].Bookmark {
-		t.Fatalf("queue.list bookmarks = %+v", live.Tracks)
+	if len(live.Items) != 2 || !live.Items[1].Favorite || live.Items[0].Favorite {
+		t.Fatalf("queue.list favorites = %+v", live.Items)
 	}
-	e.do("playlist.bookmark", fav)
+	e.doInto("track.favorite", fav, &favorite)
+	if favorite.Favorite {
+		t.Fatalf("a second track.favorite = %+v, want the favorite off", favorite)
+	}
 	if out := e.ok("playlist", "favorites"); strings.Contains(out, lib[1].title) {
-		t.Fatalf("favorites after a second bookmark:\n%s", out)
+		t.Fatalf("favorites after a second track.favorite:\n%s", out)
+	}
+	fav["enabled"] = false
+	e.doInto("track.favorite", fav, &favorite)
+	if favorite.Favorite {
+		t.Fatalf("track.favorite with enabled false = %+v, want the favorite off", favorite)
 	}
 }
 
@@ -301,38 +332,41 @@ func TestSaveAndLyrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.startDaemon("--auto-play", download, song)
-	e.waitState("playing", func(s snapshot) bool { return s.State == "playing" && s.title() == "Download" })
+	e.waitState("playing", func(s state) bool { return s.Player.State == "playing" && s.title() == "Download" })
 
-	t.Log("save copies the download to ~/Music/cliamp")
+	t.Log("track.save copies the download to ~/Music/cliamp")
 	var saved struct {
-		Output string `json:"output"`
+		Path string `json:"path"`
 	}
-	e.doInto("save", nil, &saved)
+	e.doInto("track.save", nil, &saved)
 	want := filepath.Join(e.home, "Music", "cliamp", "Download.wav")
-	if saved.Output != want {
-		t.Fatalf("save output = %q, want %q", saved.Output, want)
+	if saved.Path != want {
+		t.Fatalf("track.save path = %q, want %q", saved.Path, want)
 	}
 	if b, err := os.ReadFile(want); err != nil || len(b) < 1000 {
 		t.Fatalf("saved file: %v, %d bytes", err, len(b))
 	}
 
-	t.Log("lyrics reads the .lrc file next to the track")
+	t.Log("lyrics.get reads the .lrc file next to the track")
 	e.ok("next")
-	e.waitState("the second track", func(s snapshot) bool { return s.title() == "Song" })
+	e.waitState("the second track", func(s state) bool { return s.title() == "Song" })
 	var lyrics struct {
-		Lyrics []struct {
+		Synced bool `json:"synced"`
+		Lines  []struct {
 			Start float64 `json:"start"`
 			Text  string  `json:"text"`
-		} `json:"lyrics"`
+		} `json:"lines"`
 	}
-	e.doInto("lyrics", nil, &lyrics)
-	if len(lyrics.Lyrics) != 2 || lyrics.Lyrics[0].Text != "First line" || lyrics.Lyrics[1].Start != 2 {
-		t.Fatalf("lyrics = %+v", lyrics)
+	e.doInto("lyrics.get", nil, &lyrics)
+	if !lyrics.Synced || len(lyrics.Lines) != 2 || lyrics.Lines[0].Text != "First line" || lyrics.Lines[1].Start != 2 {
+		t.Fatalf("lyrics.get = %+v", lyrics)
+	}
+	if out := e.ok("lyrics"); !strings.Contains(out, "First line") || !strings.Contains(out, "Second line") {
+		t.Fatalf("cliamp lyrics:\n%s", out)
 	}
 
-	t.Log("save refuses a track that is not a download")
-	reply := e.remote("save", nil)
-	if reply.Job == nil || reply.Job.State != "failed" || !strings.Contains(reply.Job.Error.Detail, "only downloaded tracks") {
-		t.Fatalf("save of a local track = %s", describeReply(reply))
+	t.Log("track.save refuses a track that is not a download")
+	if f := e.reject("track.save", nil); f.Code != "failed" || !strings.Contains(f.Message, "only downloaded tracks") {
+		t.Fatalf("track.save of a local track = %s: %s", f.Code, f.Message)
 	}
 }

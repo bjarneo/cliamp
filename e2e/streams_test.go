@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -151,55 +150,55 @@ func TestHTTPSources(t *testing.T) {
 	e := newEnv(t)
 	e.writeConfig("provider = \"local\"\n")
 	e.startDaemon()
-	if s := e.state(); s.Total != 0 || s.State != "stopped" {
-		t.Fatalf("start snapshot = %s, want an empty playlist", s)
+	if s := e.state(); s.Queue.Length != 0 || s.Player.State != "stopped" {
+		t.Fatalf("start state = %s, want an empty queue", s)
 	}
 
 	t.Log("an HTTP file plays")
-	e.ok("queue", base+"/tone.wav")
+	e.ok("queue", "add", base+"/tone.wav")
 	mark := e.sink.mark()
 	e.do("queue.play", map[string]any{"index": 0})
-	s := e.waitState("HTTP playback", func(s snapshot) bool { return s.State == "playing" })
+	s := e.waitState("HTTP playback", func(s state) bool { return s.Player.State == "playing" })
 	if s.Track == nil || s.Track.Path != base+"/tone.wav" {
-		t.Fatalf("snapshot = %s, want the HTTP track", s)
+		t.Fatalf("state = %s, want the HTTP track", s)
 	}
 	e.sink.waitTone(t, mark, fx.library[2].freq, 10*time.Second)
 
-	t.Log("save refuses a stream")
-	if reply := e.remote("save", nil); reply.Job == nil || reply.Job.State != "failed" {
-		t.Fatalf("save of an HTTP track = %s", describeReply(reply))
+	t.Log("track.save refuses a stream")
+	if f := e.reject("track.save", nil); f.Code != "failed" {
+		t.Fatalf("track.save of an HTTP track error = %s, want failed", f.Code)
 	}
 
-	t.Log("url.load appends M3U, PLS and feed entries")
-	e.do("url.load", map[string]any{"path": base + "/list.m3u"})
-	e.do("url.load", map[string]any{"path": base + "/list.pls"})
-	e.do("url.load", map[string]any{"path": base + "/feed.xml"})
+	t.Log("queue.add appends M3U, PLS and feed entries")
+	e.do("queue.add", map[string]any{"paths": []string{base + "/list.m3u"}})
+	e.do("queue.add", map[string]any{"paths": []string{base + "/list.pls"}})
+	e.do("queue.add", map[string]any{"paths": []string{base + "/feed.xml"}})
 	want := []string{"tone", "Remote Charlie", "Remote Echo", "Remote Foxtrot", "Episode Two", "Episode One"}
 	got := e.queueTitles()
 	if len(got) != len(want) || !sameList(got[1:], want[1:]) {
-		t.Fatalf("queue after url.load = %v, want %v", got, want)
+		t.Fatalf("queue after queue.add = %v, want %v", got, want)
 	}
-	if s := e.state(); s.title() != got[0] || s.State != "playing" {
-		t.Fatalf("url.load without play changed the playback: %s", s)
+	if s := e.state(); s.title() != got[0] || s.Player.State != "playing" {
+		t.Fatalf("queue.add without play changed the playback: %s", s)
 	}
 	mark = e.sink.mark()
 	e.do("queue.play", map[string]any{"index": 4})
-	e.waitState("the episode", func(s snapshot) bool { return s.title() == "Episode Two" })
+	e.waitState("the episode", func(s state) bool { return s.title() == "Episode Two" })
 	e.sink.waitTone(t, mark, fx.short[1].freq, 10*time.Second)
-	if code := e.reject("url.load", map[string]any{"path": base + "/missing.m3u"}); code == "" {
-		t.Fatal("url.load of a missing playlist succeeded")
+	if f := e.reject("queue.add", map[string]any{"paths": []string{base + "/missing.m3u"}}); f.Code != "failed" {
+		t.Fatalf("queue.add of a missing playlist error = %s, want failed", f.Code)
 	}
 
 	t.Log("cliamp open performs play and queue links")
 	mark = e.sink.mark()
 	e.ok("open", "cliamp://play?url="+url.QueryEscape(base+"/tone.wav"))
-	e.waitState("the play link", func(s snapshot) bool {
-		return s.State == "playing" && s.Track != nil && s.Track.Path == base+"/tone.wav" && s.Position < 3
+	e.waitState("the play link", func(s state) bool {
+		return s.Player.State == "playing" && s.Track != nil && s.Track.Path == base+"/tone.wav" && s.Player.Position < 3
 	})
 	e.sink.waitTone(t, mark, fx.library[2].freq, 10*time.Second)
-	total := e.state().Total
+	total := e.state().Queue.Length
 	e.ok("open", "cliamp://queue?url="+url.QueryEscape(base+"/ep2.wav"))
-	s = e.waitState("the queue link", func(s snapshot) bool { return s.Total == total+1 || s.PlayNextTotal == 1 })
+	s = e.waitState("the queue link", func(s state) bool { return s.Queue.Length == total+1 || s.Queue.PlayNext == 1 })
 	if s.Track == nil || s.Track.Path != base+"/tone.wav" {
 		t.Fatalf("the queue link interrupted playback: %s", s)
 	}
@@ -222,13 +221,13 @@ func TestStartupSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.startDaemon("--auto-play", m3u, pls, srv.URL+"/feed.xml")
-	e.waitState("the M3U plays", func(s snapshot) bool { return s.State == "playing" && s.title() == "First Entry" })
+	e.waitState("the M3U plays", func(s state) bool { return s.Player.State == "playing" && s.title() == "First Entry" })
 	e.sink.waitTone(t, 0, lib[0].freq, 10*time.Second)
 	// The feed resolves in the background after the start.
-	s := e.waitState("the feed entries", func(s snapshot) bool { return s.Total == 5 })
+	s := e.waitState("the feed entries", func(s state) bool { return s.Queue.Length == 5 })
 	got := e.queueTitles()
 	if want := []string{"First Entry", lib[1].title, "PLS Entry", "Episode Two", "Episode One"}; !sameList(got, want) {
-		t.Fatalf("queue = %v, want %v (snapshot %s)", got, want, s)
+		t.Fatalf("queue = %v, want %v (state %s)", got, want, s)
 	}
 }
 
@@ -240,27 +239,27 @@ func TestICYRadio(t *testing.T) {
 	e.writeConfig("provider = \"local\"\n")
 	e.startDaemon()
 	mark := e.sink.mark()
-	e.do("url.load", map[string]any{"path": srv.URL + "/radio", "play": true})
+	e.do("queue.add", map[string]any{"paths": []string{srv.URL + "/radio"}, "play": true})
 	e.sink.waitTone(t, mark, radioFreq, 15*time.Second)
-	s := e.waitState("the first ICY title", func(s snapshot) bool { return s.Track != nil && s.Track.StreamTitle == icyFirst })
+	s := e.waitState("the first ICY title", func(s state) bool { return s.Track != nil && s.Track.StreamTitle == icyFirst })
 	if s.Track.Title != "Live Song" || s.Track.Artist != "E2E Artist" || !s.Track.Stream {
 		t.Fatalf("track = %+v, want the split ICY title", *s.Track)
 	}
-	if s.Seekable {
+	if s.Player.Seekable {
 		t.Errorf("a live stream reports seekable")
 	}
-	e.waitState("the second ICY title", func(s snapshot) bool {
+	e.waitState("the second ICY title", func(s state) bool {
 		return s.Track != nil && s.Track.Title == "Next Song" && s.Track.Artist == "Second Artist"
 	})
 	status := e.ok("status")
-	if !strings.Contains(status, "Track: Next Song") || !strings.Contains(status, "Artist: Second Artist") {
+	if fields := statusFields(status); fields["Track"] != "Next Song" || fields["Artist"] != "Second Artist" {
 		t.Fatalf("status:\n%s", status)
 	}
-	if reply := e.remote("seek", map[string]any{"value": 5}); reply.Job == nil || reply.Job.State == "succeeded" {
-		t.Fatalf("seek in a live stream = %s", describeReply(reply))
+	if f := e.reject("player.seek", map[string]any{"delta": 5}); f.Code != "conflict" {
+		t.Fatalf("seek in a live stream error = %s, want conflict", f.Code)
 	}
 	e.ok("pause")
-	e.waitState("pause", func(s snapshot) bool { return s.State == "paused" })
+	e.waitState("pause", func(s state) bool { return s.Player.State == "paused" })
 	mark = e.sink.mark()
 	e.ok("play")
 	e.sink.waitTone(t, mark, radioFreq, 15*time.Second)
@@ -277,15 +276,15 @@ func TestEncodedFormats(t *testing.T) {
 		t.Run(ext, func(t *testing.T) {
 			e := newEnv(t)
 			e.startDaemon("--auto-play", tn.path)
-			s := e.waitState("playing", func(s snapshot) bool { return s.State == "playing" })
+			s := e.waitState("playing", func(s state) bool { return s.Player.State == "playing" })
 			if s.Track == nil || s.Track.Title != tn.title || s.Track.Artist != "E2E Artist" || s.Track.Album != "E2E Album" {
 				t.Fatalf("tags = %+v, want %q by E2E Artist on E2E Album", s.Track, tn.title)
 			}
-			if !near(s.Duration, tn.secs, 0.3) {
-				t.Errorf("duration = %.2f, want %.0f", s.Duration, tn.secs)
+			if !near(s.Player.Duration, tn.secs, 0.3) {
+				t.Errorf("duration = %.2f, want %.0f", s.Player.Duration, tn.secs)
 			}
 			e.sink.waitTone(t, 0, tn.freq, 10*time.Second)
-			e.waitState("the end of the track", func(s snapshot) bool { return s.State == "stopped" })
+			e.waitState("the end of the track", func(s state) bool { return s.Player.State == "stopped" })
 		})
 	}
 }

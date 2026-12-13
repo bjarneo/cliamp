@@ -95,29 +95,29 @@ func TestMPRIS(t *testing.T) {
 
 	t.Log("MPRIS calls control the player")
 	call("Play")
-	e.waitState("play over MPRIS", func(s snapshot) bool { return s.State == "playing" })
+	e.waitState("play over MPRIS", func(s state) bool { return s.Player.State == "playing" })
 	waitProp(mprisPlayer+".PlaybackStatus", "Playing")
 	if got := title(); got != lib[0].title {
 		t.Errorf("xesam:title = %q, want %q", got, lib[0].title)
 	}
 	call("Next")
-	e.waitState("next over MPRIS", func(s snapshot) bool { return s.Index == 1 })
+	e.waitState("next over MPRIS", func(s state) bool { return s.Queue.Index == 1 })
 	waitFor(t, 5*time.Second, "the next title", func() (bool, string) { return title() == lib[1].title, title() })
 	call("Pause")
-	e.waitState("pause over MPRIS", func(s snapshot) bool { return s.State == "paused" })
+	e.waitState("pause over MPRIS", func(s state) bool { return s.Player.State == "paused" })
 	call("PlayPause")
-	e.waitState("PlayPause over MPRIS", func(s snapshot) bool { return s.State == "playing" })
-	before := e.state().Position
+	e.waitState("PlayPause over MPRIS", func(s state) bool { return s.Player.State == "playing" })
+	before := e.state().Player.Position
 	call("Seek", int64(4*time.Second/time.Microsecond))
-	e.waitState("seek over MPRIS", func(s snapshot) bool { return s.Position >= before+3.5 })
+	e.waitState("seek over MPRIS", func(s state) bool { return s.Player.Position >= before+3.5 })
 
 	t.Log("Volume maps to the dB volume")
 	if err := obj.SetProperty(mprisPlayer+".Volume", dbus.MakeVariant(0.25)); err != nil {
 		t.Fatal(err)
 	}
-	s := e.waitState("the MPRIS volume", func(s snapshot) bool { return s.Volume < -3 })
+	s := e.waitState("the MPRIS volume", func(s state) bool { return s.Settings.Volume < -3 })
 	if v, _ := prop(mprisPlayer + ".Volume").(float64); !near(v, 0.25, 0.01) {
-		t.Errorf("Volume = %v after a set to 0.25 (dB %v)", v, s.Volume)
+		t.Errorf("Volume = %v after a set to 0.25 (dB %v)", v, s.Settings.Volume)
 	}
 	e.ok("volume", "0")
 
@@ -151,7 +151,7 @@ func TestMPRIS(t *testing.T) {
 	}
 
 	call("Stop")
-	e.waitState("stop over MPRIS", func(s snapshot) bool { return s.State == "stopped" })
+	e.waitState("stop over MPRIS", func(s state) bool { return s.Player.State == "stopped" })
 	if code := p.stop(syscall.SIGTERM); code != 0 {
 		t.Fatalf("exit status = %d", code)
 	}
@@ -243,7 +243,7 @@ func TestMPRISMetadata(t *testing.T) {
 		} else if i > 0 {
 			e.ok("prev")
 		}
-		e.waitState(want.title, func(s snapshot) bool { return s.title() == want.title })
+		e.waitState(want.title, func(s state) bool { return s.title() == want.title })
 		// The first track started before the subscription.
 		if i > 0 {
 			if sig := signalled(want.title); want == plain {
