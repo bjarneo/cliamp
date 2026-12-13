@@ -3,9 +3,12 @@
 package mediactl
 
 import (
+	"bufio"
+	"encoding/binary"
 	"errors"
 	"io"
 	"math"
+	"net"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -606,21 +609,93 @@ func TestServiceForwardMessagesStopsMidDrainOnClose(t *testing.T) {
 	}
 }
 
-// TestServicePropertiesUnknownInterfaceHasMessage checks that a Properties
-// call for an interface that cliamp does not implement fails with the
-// standard UnknownInterface error and a message body, which playerctld needs.
-func TestServicePropertiesUnknownInterfaceHasMessage(t *testing.T) {
-	svc := newTestService(t, func(tea.Msg) {})
-	for _, iface := range []string{"org.mpris.MediaPlayer2.TrackList", "org.mpris.MediaPlayer2.Playlists"} {
-		_, err := svc.props.GetAll(iface)
-		if err == nil {
-			t.Fatalf("GetAll(%q) error = nil", iface)
+// serveAuth plays the bus side of the D-Bus handshake on r and w, so a
+// connection can run peer to peer without a bus daemon.
+func serveAuth(t *testing.T, r *bufio.Reader, w io.Writer) {
+	t.Helper()
+	if _, err := r.ReadByte(); err != nil { // the leading NUL byte
+		t.Fatalf("read auth start: %v", err)
+	}
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read auth line: %v", err)
 		}
-		if err.Name != "org.freedesktop.DBus.Error.UnknownInterface" {
-			t.Errorf("GetAll(%q) error name = %q", iface, err.Name)
+		switch {
+		case strings.TrimSpace(line) == "AUTH":
+			if _, err := io.WriteString(w, "REJECTED EXTERNAL\r\n"); err != nil {
+				t.Fatalf("write auth rejection: %v", err)
+			}
+		case strings.HasPrefix(line, "AUTH EXTERNAL"):
+			if _, err := io.WriteString(w, "OK 00112233445566778899aabbccddeeff\r\n"); err != nil {
+				t.Fatalf("write auth reply: %v", err)
+			}
+		case strings.HasPrefix(line, "BEGIN"):
+			return
+		default:
+			t.Fatalf("unexpected auth line %q", line)
 		}
-		if len(err.Body) == 0 {
-			t.Errorf("GetAll(%q) error has an empty body", iface)
+	}
+}
+
+// TestServicePropertiesGetAllUnknownInterfaceOverBus sends GetAll through the
+// connection's message dispatch, as playerctld does. An interface that cliamp
+// does not implement must fail with UnknownInterface and a message body,
+// because playerctld crashes on an error reply with an empty body.
+func TestServicePropertiesGetAllUnknownInterfaceOverBus(t *testing.T) {
+	serverSide, peer := net.Pipe()
+	t.Cleanup(func() { peer.Close() })
+
+	conn, err := dbus.NewConn(serverSide)
+	if err != nil {
+		t.Fatalf("dbus.NewConn() error = %v", err)
+	}
+	go func() { // answers the handshake that conn.Auth starts
+		serveAuth(t, bufio.NewReader(peer), peer)
+	}()
+	if err := conn.Auth(nil); err != nil {
+		t.Fatalf("conn.Auth() error = %v", err)
+	}
+	svc, err := newService(conn, func(tea.Msg) {})
+	if err != nil {
+		t.Fatalf("newService() error = %v", err)
+	}
+	t.Cleanup(svc.Close)
+
+	replies := bufio.NewReader(peer)
+	for i, tc := range []struct {
+		iface    string
+		wantName string
+	}{
+		{"org.mpris.MediaPlayer2.TrackList", "org.freedesktop.DBus.Error.UnknownInterface"},
+		{"org.mpris.MediaPlayer2.Playlists", "org.freedesktop.DBus.Error.UnknownInterface"},
+	} {
+		call := &dbus.Message{
+			Type: dbus.TypeMethodCall,
+			Headers: map[dbus.HeaderField]dbus.Variant{
+				dbus.FieldPath:      dbus.MakeVariant(dbus.ObjectPath("/org/mpris/MediaPlayer2")),
+				dbus.FieldInterface: dbus.MakeVariant("org.freedesktop.DBus.Properties"),
+				dbus.FieldMember:    dbus.MakeVariant("GetAll"),
+				dbus.FieldSignature: dbus.MakeVariant(dbus.SignatureOf("")),
+			},
+			Body: []any{tc.iface},
+		}
+		if err := call.EncodeTo(peer, binary.LittleEndian); err != nil {
+			t.Fatalf("encode call %d: %v", i, err)
+		}
+		peer.SetReadDeadline(time.Now().Add(2 * time.Second))
+		reply, err := dbus.DecodeMessage(replies)
+		if err != nil {
+			t.Fatalf("decode reply %d: %v", i, err)
+		}
+		if reply.Type != dbus.TypeError {
+			t.Fatalf("GetAll(%q) reply type = %v, want error", tc.iface, reply.Type)
+		}
+		if got, _ := reply.Headers[dbus.FieldErrorName].Value().(string); got != tc.wantName {
+			t.Errorf("GetAll(%q) error name = %q, want %q", tc.iface, got, tc.wantName)
+		}
+		if len(reply.Body) == 0 {
+			t.Errorf("GetAll(%q) error has an empty body", tc.iface)
 		}
 	}
 }
