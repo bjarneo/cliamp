@@ -913,7 +913,9 @@ func TestIPCStateNamesTheQueueSource(t *testing.T) {
 
 // A rename of the loaded playlist, by the manager key or by IPC, moves the
 // loaded list to the new name. Ctrl+Z and later queue edits then write to
-// the renamed file and create no file under the old name.
+// the renamed file and create no file under the old name. An IPC client
+// that leaves after the file moved does not stop the loaded list from
+// following the file.
 func TestRenameMovesTheLoadedPlaylist(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -927,6 +929,14 @@ func TestRenameMovesTheLoadedPlaylist(t *testing.T) {
 		}},
 		{name: "IPC", rename: func(t *testing.T, m *Model) {
 			runIPC(t, m, "playlist.rename", ipc.Params{Provider: "local", Playlist: "Mix", Name: "New"}).mustOK(t)
+		}},
+		{name: "IPC canceled after the rename", rename: func(t *testing.T, m *Model) {
+			msg := ipcCall(t, "playlist.rename", ipc.Params{Provider: "local", Playlist: "Mix", Name: "New"})
+			for _, result := range runCmd(m.handleIPCCall(msg)) {
+				_ = msg.Call.Jobs.Cancel(msg.Call.JobID)
+				next, _ := m.Update(result)
+				*m = next.(Model)
+			}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

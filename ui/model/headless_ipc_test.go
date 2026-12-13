@@ -490,7 +490,7 @@ func TestIPCSaveUsesTheJobContext(t *testing.T) {
 				time.AfterFunc(100*time.Millisecond, func() { _ = msg.Call.Jobs.Cancel(msg.Call.JobID) })
 			}
 			for _, result := range runCmd(cmd) {
-				if done, ok := result.(ipcDoneMsg); ok && done.job.active() {
+				if done, ok := result.(ipcDoneMsg); ok {
 					done.apply(&m)
 				}
 			}

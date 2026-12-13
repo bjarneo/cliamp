@@ -497,9 +497,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case ipcDoneMsg:
-		if !msg.job.active() {
-			return m, nil
-		}
 		cmd := msg.apply(&m)
 		return m, cmd
 

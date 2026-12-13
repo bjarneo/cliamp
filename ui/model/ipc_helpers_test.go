@@ -92,7 +92,7 @@ func handleIPC(t *testing.T, m *Model, method string, params ipc.Params) ipcOutc
 	t.Helper()
 	msg := ipcCall(t, method, params)
 	for _, result := range runCmd(m.handleIPCCall(msg)) {
-		if done, ok := result.(ipcDoneMsg); ok && done.job.active() {
+		if done, ok := result.(ipcDoneMsg); ok {
 			done.apply(m)
 		}
 	}

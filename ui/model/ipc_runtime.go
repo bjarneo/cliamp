@@ -103,7 +103,6 @@ func (j ipcJob) fail(failure *ipc.Error) {
 // ipcDoneMsg brings the result of IPC work back to Update, where apply
 // changes the Model and ends the job.
 type ipcDoneMsg struct {
-	job   ipcJob
 	apply func(*Model) tea.Cmd
 }
 
@@ -121,14 +120,17 @@ func ipcWork(j ipcJob, work func(context.Context) (any, *ipc.Error)) tea.Cmd {
 }
 
 // ipcApply runs work off the Update loop and gives its result to apply in
-// Update. Use it for work whose result changes the Model.
+// Update. Use it for work whose result changes the Model. apply runs also
+// when the job ended during work. Work can change a file or the audio
+// device, and the Model must follow that change. An apply that only uses
+// the result of work checks j.active() first.
 func ipcApply[T any](j ipcJob, work func(context.Context) (T, error), apply func(*Model, T, error) tea.Cmd) tea.Cmd {
 	return func() tea.Msg {
 		if !j.active() {
 			return nil
 		}
 		result, err := work(j.ctx)
-		return ipcDoneMsg{job: j, apply: func(m *Model) tea.Cmd { return apply(m, result, err) }}
+		return ipcDoneMsg{apply: func(m *Model) tea.Cmd { return apply(m, result, err) }}
 	}
 }
 

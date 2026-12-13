@@ -334,6 +334,9 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 	}
 	return ipcApply(j, fetch, func(m *Model, tracks []playlist.Track, err error) tea.Cmd {
 		switch {
+		case !j.active():
+			// The client canceled the load, so the queue stays.
+			return nil
 		case gen != m.ipcProviderLoadGen:
 			j.fail(ipc.Errorf(ipc.CodeConflict, "a newer queue.load replaced this one"))
 			return nil
