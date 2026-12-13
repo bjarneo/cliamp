@@ -605,3 +605,22 @@ func TestServiceForwardMessagesStopsMidDrainOnClose(t *testing.T) {
 		t.Fatalf("sent count after Close = %d, want 1", got)
 	}
 }
+
+// TestServicePropertiesUnknownInterfaceHasMessage checks that a Properties
+// call for an interface that cliamp does not implement fails with the
+// standard UnknownInterface error and a message body, which playerctld needs.
+func TestServicePropertiesUnknownInterfaceHasMessage(t *testing.T) {
+	svc := newTestService(t, func(tea.Msg) {})
+	for _, iface := range []string{"org.mpris.MediaPlayer2.TrackList", "org.mpris.MediaPlayer2.Playlists"} {
+		_, err := svc.props.GetAll(iface)
+		if err == nil {
+			t.Fatalf("GetAll(%q) error = nil", iface)
+		}
+		if err.Name != "org.freedesktop.DBus.Error.UnknownInterface" {
+			t.Errorf("GetAll(%q) error name = %q", iface, err.Name)
+		}
+		if len(err.Body) == 0 {
+			t.Errorf("GetAll(%q) error has an empty body", iface)
+		}
+	}
+}

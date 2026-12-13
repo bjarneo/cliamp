@@ -25,7 +25,7 @@ func Run(prog *tea.Program, svc *Service) (tea.Model, error) {
 
 type Service struct {
 	conn  *dbus.Conn
-	props *prop.Properties
+	props propsHandler
 	send  func(tea.Msg)
 	mu    sync.Mutex
 
@@ -300,7 +300,10 @@ func newService(conn *dbus.Conn, send func(tea.Msg)) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mpris: export props: %w", err)
 	}
-	svc.props = props
+	svc.props = propsHandler{props}
+	if err := conn.Export(svc.props, path, "org.freedesktop.DBus.Properties"); err != nil {
+		return nil, fmt.Errorf("mpris: export props handler: %w", err)
+	}
 
 	go svc.forwardMessages()
 	return svc, nil
@@ -382,7 +385,7 @@ func (s *Service) Update(state playback.State) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A dropped bus connection does not come back, so every emit would fail.
-	if s.props == nil || s.conn == nil || !s.conn.Connected() {
+	if s.props.Properties == nil || s.conn == nil || !s.conn.Connected() {
 		return
 	}
 
@@ -456,4 +459,50 @@ func (s *Service) Close() {
 		}
 		s.mu.Unlock()
 	})
+}
+
+// propsHandler answers the org.freedesktop.DBus.Properties calls for the
+// embedded properties. godbus reports an unknown interface or property with
+// an error that has no body, and some clients (playerctld) crash on such a
+// reply. It answers with the standard UnknownInterface error and a message.
+type propsHandler struct {
+	*prop.Properties
+}
+
+func unknownInterface(iface string) *dbus.Error {
+	return dbus.NewError("org.freedesktop.DBus.Error.UnknownInterface",
+		[]any{"no such interface: " + iface})
+}
+
+// Get implements org.freedesktop.DBus.Properties.Get.
+func (h propsHandler) Get(iface, property string) (dbus.Variant, *dbus.Error) {
+	v, err := h.Properties.Get(iface, property)
+	switch err {
+	case prop.ErrIfaceNotFound:
+		return v, unknownInterface(iface)
+	case prop.ErrPropNotFound:
+		return v, dbus.NewError(err.Name, []any{"no such property: " + property})
+	}
+	return v, err
+}
+
+// GetAll implements org.freedesktop.DBus.Properties.GetAll.
+func (h propsHandler) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
+	m, err := h.Properties.GetAll(iface)
+	if err == prop.ErrIfaceNotFound {
+		return m, unknownInterface(iface)
+	}
+	return m, err
+}
+
+// Set implements org.freedesktop.DBus.Properties.Set.
+func (h propsHandler) Set(iface, property string, value dbus.Variant) *dbus.Error {
+	err := h.Properties.Set(iface, property, value)
+	switch err {
+	case prop.ErrIfaceNotFound:
+		return unknownInterface(iface)
+	case prop.ErrPropNotFound:
+		return dbus.NewError(err.Name, []any{"no such property: " + property})
+	}
+	return err
 }
