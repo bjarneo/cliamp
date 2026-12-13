@@ -44,10 +44,17 @@ func TestCLIWithoutPlayer(t *testing.T) {
 	}
 
 	t.Log("remote commands fail with a clear message when no player runs")
-	for _, args := range [][]string{{"status"}, {"play"}, {"next"}, {"volume", "-3"}, {"remote", "state"}} {
+	for _, args := range [][]string{{"status"}, {"play"}, {"next"}, {"volume", "-3"}, {"remote", "state"}, {"remote", "call", "state.get"}} {
 		r := e.fails(args...)
-		if !strings.Contains(strings.ToLower(r.stderr), "running") {
-			t.Errorf("cliamp %s with no player:\n%s", strings.Join(args, " "), r)
+		if !strings.Contains(r.stderr, "cliamp is not running") || r.code != 3 {
+			t.Errorf("cliamp %s with no player, want exit 3:\n%s", strings.Join(args, " "), r)
+		}
+	}
+
+	t.Log("a usage error exits with code 2 and calls nothing")
+	for _, args := range [][]string{{"volume", "loud"}, {"seek"}, {"queue", "play", "0"}, {"remote", "call", "player.volume", "db"}} {
+		if r := e.fails(args...); r.code != 2 {
+			t.Errorf("cliamp %s, want exit 2:\n%s", strings.Join(args, " "), r)
 		}
 	}
 
@@ -68,65 +75,103 @@ func TestCLIWithoutPlayer(t *testing.T) {
 }
 
 // TestProtocolAndEvents talks to the socket directly: version checks,
-// parameter checks, jobs, events and the spectrum.
+// parameter checks, async jobs, events and the spectrum.
 func TestProtocolAndEvents(t *testing.T) {
 	e := newEnv(t)
 	lib := fx.library
 	e.startDaemon("--auto-play", fx.libraryDir)
-	e.waitState("playing", func(s snapshot) bool { return s.State == "playing" })
+	e.waitState("playing", func(s state) bool { return s.Player.State == "playing" })
 	c := e.dial()
 
-	t.Log("the server rejects requests that are not V2")
+	t.Log("the server refuses requests that are not version 3 or do not match a method")
 	for _, tc := range []struct {
 		req  map[string]any
 		code string
 	}{
-		{map[string]any{"version": 1, "id": "a", "method": "state.get"}, "invalid_version"},
+		{map[string]any{"version": 2, "id": "a", "method": "state.get"}, "invalid_version"},
 		{map[string]any{"id": "b", "method": "state.get"}, "invalid_version"},
-		{map[string]any{"version": 2, "id": "c", "method": "no.such.method"}, "invalid_request"},
-		{map[string]any{"version": 2, "id": "d", "method": "operation.submit", "operation": "no.such.op"}, "unknown_operation"},
-		{map[string]any{"version": 2, "id": "e", "method": "operation.submit", "operation": "queue.play", "params": map[string]any{}}, "invalid_params"},
-		{map[string]any{"version": 2, "id": "f", "method": "operation.submit", "operation": "volume", "params": map[string]any{"value": "loud"}}, "invalid_params"},
-		{map[string]any{"version": 2, "id": "g", "method": "job.get", "job_id": "missing"}, "not_found"},
+		{map[string]any{"version": 3, "id": "c", "method": "no.such.method"}, "unknown_method"},
+		{map[string]any{"version": 3, "id": "d", "method": "queue.play", "params": map[string]any{}}, "invalid_params"},
+		{map[string]any{"version": 3, "id": "e", "method": "player.volume", "params": map[string]any{"db": "loud"}}, "invalid_params"},
+		{map[string]any{"version": 3, "id": "f", "method": "player.volume", "params": map[string]any{"db": -3, "delta": 1}}, "invalid_params"},
+		{map[string]any{"version": 3, "id": "g", "method": "player.volume", "params": map[string]any{"value": -3}}, "invalid_params"},
+		{map[string]any{"version": 3, "id": "h", "method": "job.get", "params": map[string]any{"id": "missing"}}, "not_found"},
+		{map[string]any{"version": 3, "id": "i", "method": "capabilities", "async": true}, "invalid_request"},
 	} {
 		reply := c.call(tc.req)
-		if reply["ok"] != false || field(reply, "error.code") != tc.code || reply["version"] != float64(2) {
+		if reply["ok"] != false || field(reply, "error.code") != tc.code || reply["version"] != float64(3) {
 			t.Errorf("%v: reply %v, want error %s", tc.req, reply, tc.code)
 		}
 		if id, ok := tc.req["id"]; ok && reply["id"] != id {
 			t.Errorf("%v: reply id %v", tc.req, reply["id"])
 		}
 	}
+	// The error for a method name of version 2 gives the name of version 3.
+	reply := c.call(map[string]any{"version": 3, "id": 7, "method": "seek.absolute"})
+	if msg, _ := field(reply, "error.message").(string); field(reply, "error.code") != "unknown_method" || !strings.Contains(msg, "player.seek") || reply["id"] != float64(7) {
+		t.Errorf("a version 2 method: reply %v, want unknown_method that names player.seek", reply)
+	}
 	// A line that is not JSON gets an error, and the connection stays usable.
 	if _, err := c.c.Write([]byte("not json\n")); err != nil {
 		t.Fatal(err)
 	}
-	if reply := c.recv(5 * time.Second); reply == nil || reply["ok"] != false {
+	if reply := c.recv(5 * time.Second); reply == nil || reply["ok"] != false || field(reply, "error.code") != "invalid_request" {
 		t.Fatalf("reply to a bad line = %v", reply)
 	}
-
-	t.Log("a submitted job can be read with job.get and job.wait")
-	reply := c.call(map[string]any{"version": 2, "id": "v", "method": "operation.submit", "operation": "volume", "params": map[string]any{"value": -4}})
-	jobID, _ := field(reply, "job.id").(string)
-	if reply["ok"] != true || jobID == "" {
-		t.Fatalf("submit reply = %v", reply)
+	if s := c.state(); s.Player.State != "playing" {
+		t.Fatalf("state after a bad line = %s", s)
 	}
-	reply = c.call(map[string]any{"version": 2, "id": "w", "method": "job.wait", "job_id": jobID})
-	if field(reply, "job.state") != "succeeded" || field(reply, "job.snapshot.volume") != float64(-4) {
+
+	t.Log("a sync call returns the new state")
+	reply = c.call(map[string]any{"version": 3, "id": "v", "method": "player.volume", "params": map[string]any{"db": -2}})
+	if reply["ok"] != true || field(reply, "result.state.settings.volume") != float64(-2) {
+		t.Fatalf("player.volume reply = %v", reply)
+	}
+
+	t.Log("an async call returns a job, and job.wait and job.get read it")
+	reply = c.call(map[string]any{"version": 3, "id": "w", "method": "player.volume", "params": map[string]any{"db": -4}, "async": true})
+	jobID, _ := field(reply, "result.job.id").(string)
+	if reply["ok"] != true || jobID == "" || field(reply, "result.job.method") != "player.volume" {
+		t.Fatalf("async reply = %v", reply)
+	}
+	reply = c.call(map[string]any{"version": 3, "id": "x", "method": "job.wait", "params": map[string]any{"id": jobID, "timeout": 10}})
+	if field(reply, "result.job.state") != "succeeded" || field(reply, "result.job.result.state.settings.volume") != float64(-4) {
 		t.Fatalf("job.wait reply = %v", reply)
 	}
-	out := e.ok("remote", "job", jobID)
-	if !strings.Contains(out, `"succeeded"`) {
-		t.Fatalf("remote job:\n%s", out)
+	var got struct {
+		Job jobInfo `json:"job"`
 	}
-	reply = c.call(map[string]any{"version": 2, "id": "x", "method": "job.cancel", "job_id": jobID})
-	if reply["version"] != float64(2) {
-		t.Fatalf("job.cancel of a finished job = %v", reply)
+	if err := json.Unmarshal([]byte(e.ok("remote", "job", jobID)), &got); err != nil || got.Job.State != "succeeded" || got.Job.ID != jobID {
+		t.Fatalf("remote job = %+v, %v", got, err)
+	}
+	if out := e.ok("remote", "jobs"); !strings.Contains(out, jobID) {
+		t.Fatalf("remote jobs lacks job %s:\n%s", jobID, out)
+	}
+	reply = c.call(map[string]any{"version": 3, "id": "y", "method": "job.cancel", "params": map[string]any{"id": jobID}})
+	if reply["ok"] != false || field(reply, "error.code") != "conflict" {
+		t.Fatalf("job.cancel of a finished job = %v, want conflict", reply)
+	}
+
+	t.Log("pipelined calls on one connection all get a response")
+	for i := range 5 {
+		c.send(map[string]any{"version": 3, "id": i, "method": "state.get"})
+	}
+	seen := map[float64]bool{}
+	for range 5 {
+		reply := c.recv(10 * time.Second)
+		if reply == nil || reply["ok"] != true {
+			t.Fatalf("pipelined reply = %v", reply)
+		}
+		id, _ := reply["id"].(float64)
+		seen[id] = true
+	}
+	if len(seen) != 5 {
+		t.Fatalf("pipelined replies for ids %v, want 0 to 4", seen)
 	}
 
 	t.Log("spectrum.get has bands while a tone plays")
 	waitFor(t, 5*time.Second, "spectrum bands", func() (bool, string) {
-		reply := c.call(map[string]any{"version": 2, "id": "s", "method": "spectrum.get"})
+		reply := c.call(map[string]any{"version": 3, "id": "s", "method": "spectrum.get"})
 		bands, _ := field(reply, "result.bands").([]any)
 		for _, b := range bands {
 			if v, _ := b.(float64); v > 0.05 {
@@ -164,13 +209,18 @@ func TestProtocolAndEvents(t *testing.T) {
 		t.Fatalf("visstream printed %d frames", frames)
 	}
 
-	t.Log("a subscriber gets the state events of a change")
+	t.Log("a subscriber gets the retained state, the state of a change and the job event of an async call")
 	sub := e.dial()
-	ack := sub.call(map[string]any{"version": 2, "id": "sub", "method": "subscribe", "topics": []string{"runtime.state", "runtime.job"}})
-	if ack["ok"] != true {
+	sub.send(map[string]any{"version": 3, "id": "sub", "method": "events.subscribe", "params": map[string]any{"topics": []string{"state", "job"}}})
+	if ack := sub.recv(5 * time.Second); ack == nil || ack["ok"] != true || ack["id"] != "sub" {
 		t.Fatalf("subscribe ack = %v", ack)
 	}
+	retained := sub.recv(5 * time.Second)
+	if retained == nil || retained["event"] != "state" || retained["retained"] != true || field(retained, "data.player.state") != "playing" {
+		t.Fatalf("first event = %v, want the retained state", retained)
+	}
 	e.ok("pause")
+	e.ok("remote", "call", "--async", "player.play")
 	sawPaused, sawJob := false, false
 	deadline = time.Now().Add(5 * time.Second)
 	for (!sawPaused || !sawJob) && time.Now().Before(deadline) {
@@ -178,19 +228,30 @@ func TestProtocolAndEvents(t *testing.T) {
 		if ev == nil {
 			break
 		}
+		if ev["version"] != float64(3) {
+			t.Fatalf("event %v, want version 3", ev)
+		}
 		switch ev["event"] {
-		case "runtime.state":
-			sawPaused = sawPaused || field(ev, "data.state") == "paused"
-		case "runtime.job":
-			sawJob = sawJob || (field(ev, "data.job.operation") == "pause" && field(ev, "data.job.state") == "succeeded")
+		case "state":
+			sawPaused = sawPaused || field(ev, "data.player.state") == "paused"
+		case "job":
+			sawJob = sawJob || (field(ev, "data.job.method") == "player.play" && field(ev, "data.job.state") == "succeeded")
 		}
 	}
 	if !sawPaused || !sawJob {
-		t.Fatalf("events: paused state %v, pause job %v", sawPaused, sawJob)
+		t.Fatalf("events: paused state %v, player.play job %v", sawPaused, sawJob)
+	}
+	reply = sub.call(map[string]any{"version": 3, "id": "unsub", "method": "events.unsubscribe"})
+	for reply != nil && reply["id"] != "unsub" {
+		// Events that came before the response.
+		reply = sub.recv(5 * time.Second)
+	}
+	if reply == nil || reply["ok"] != true {
+		t.Fatalf("unsubscribe reply = %v", reply)
 	}
 
 	t.Log("the remote events command streams events")
-	cmd = exec.Command(cliampBin, "remote", "events", "runtime.playback")
+	cmd = exec.Command(cliampBin, "remote", "events", "player")
 	cmd.Env, cmd.Dir = e.vars, e.root
 	stdout, err = cmd.StdoutPipe()
 	if err != nil {
@@ -208,19 +269,27 @@ func TestProtocolAndEvents(t *testing.T) {
 		}
 		close(lines)
 	}()
-	time.Sleep(300 * time.Millisecond)
+	// The first line is the retained event of the topic.
+	select {
+	case line, ok := <-lines:
+		if !ok || !strings.Contains(line, `"event":"player"`) || !strings.Contains(line, lib[0].title) {
+			t.Fatalf("first line of remote events = %q, want the retained player event", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("remote events printed no retained event")
+	}
 	e.ok("next")
-	got := false
+	found := false
 	timeout := time.After(5 * time.Second)
-	for !got {
+	for !found {
 		select {
 		case line, ok := <-lines:
 			if !ok {
 				t.Fatal("remote events ended")
 			}
-			got = strings.Contains(line, "runtime.playback") && strings.Contains(line, lib[1].title)
+			found = strings.Contains(line, `"event":"player"`) && strings.Contains(line, lib[1].title)
 		case <-timeout:
-			t.Fatal("remote events printed no playback event for next")
+			t.Fatal("remote events printed no player event for next")
 		}
 	}
 }

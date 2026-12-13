@@ -93,7 +93,7 @@ func TestWasmPlugins(t *testing.T) {
 	})
 
 	t.Log("plugin commands run in the player")
-	if out := e.ok("plugins", "commands"); !strings.Contains(out, "ping") || !strings.Contains(out, "toggle") {
+	if out := e.ok("plugins", "commands"); !strings.Contains(out, "e2e ping") || !strings.Contains(out, "e2e toggle") || !strings.Contains(out, "e2e call") {
 		t.Fatalf("plugins commands:\n%s", out)
 	}
 	if out := e.ok("plugins", "call", "e2e", "ping", "a", "b"); strings.TrimSpace(out) != "pong a b" {
@@ -102,13 +102,39 @@ func TestWasmPlugins(t *testing.T) {
 	e.fails("plugins", "call", "e2e", "missing")
 	e.fails("plugins", "call", "nobody", "ping")
 	e.ok("play")
-	e.waitState("playing", func(s snapshot) bool { return s.State == "playing" })
+	e.waitState("playing", func(s state) bool { return s.Player.State == "playing" })
 	e.ok("plugins", "call", "e2e", "toggle")
-	e.waitState("paused by the plugin", func(s snapshot) bool { return s.State == "paused" })
+	e.waitState("paused by the plugin", func(s state) bool { return s.Player.State == "paused" })
 	e.ok("plugins", "reload")
 	if out := e.ok("plugins", "call", "e2e", "ping", "again"); strings.TrimSpace(out) != "pong again" {
 		t.Fatalf("ping after reload = %q", out)
 	}
+
+	t.Log("a plugin calls the protocol methods as ipc.<method> and library.<method>")
+	if out := e.ok("plugins", "call", "e2e", "call", "ipc.player.volume", `{"db":-7}`); !strings.Contains(out, `"volume":-7`) {
+		t.Fatalf("ipc.player.volume from a plugin = %q, want the new state", out)
+	}
+	if v := e.state().Settings.Volume; v != -7 {
+		t.Fatalf("volume after ipc.player.volume from a plugin = %v, want -7", v)
+	}
+	if out := e.ok("plugins", "call", "e2e", "call", "library.provider.list", `{}`); !strings.Contains(out, `"key":"local"`) {
+		t.Fatalf("library.provider.list from a plugin = %q", out)
+	}
+	for _, tc := range []struct {
+		method, params, want string
+	}{
+		// A method of the other group is refused.
+		{"ipc.provider.list", `{}`, "not available to plugins"},
+		// The registry checks the params, as for a socket client.
+		{"ipc.player.volume", `{"db":"loud"}`, "db"},
+		// Headless mode refuses the appearance methods for a plugin too.
+		{"ipc.theme.set", `{"name":"nord"}`, "headless mode has no theme or visualizer"},
+	} {
+		if r := e.fails("plugins", "call", "e2e", "call", tc.method, tc.params); !strings.Contains(r.stderr, tc.want) {
+			t.Errorf("%s %s from a plugin, want %q:\n%s", tc.method, tc.params, tc.want, r)
+		}
+	}
+	e.ok("volume", "0")
 
 	t.Log("app.quit removes the status file")
 	e.ok("play")
