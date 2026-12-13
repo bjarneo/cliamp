@@ -386,7 +386,11 @@ func (c *connection) serve(id json.RawMessage, method string, params Params) {
 }
 
 func (c *connection) subscribe(id json.RawMessage, topics []string) {
-	if err := checkTopics(topics); err != nil {
+	err := checkTopics(topics)
+	if err == nil {
+		err = checkKnownTopics(topics)
+	}
+	if err != nil {
 		c.reply(Response{ID: id, Error: Errorf(CodeInvalidParams, "%v", err)})
 		return
 	}

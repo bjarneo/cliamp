@@ -608,6 +608,33 @@ func TestClientSubscribeDeliversEvents(t *testing.T) {
 	}
 }
 
+// A subscription to a topic that nothing publishes fails, so a client with a
+// typo or a topic of protocol 2 does not wait for events that never come.
+func TestSubscribeRefusesUnknownTopics(t *testing.T) {
+	broker := NewBroker()
+	t.Cleanup(broker.Close)
+	sock, _ := startTestServer(t, WithBroker(broker))
+	client := dialTest(t, sock)
+	for _, tc := range []struct {
+		topics []string
+		want   string
+	}{
+		{[]string{"State"}, `unknown topic "State": the topics are state, player, queue, settings, job and plugin.<id>.<event>`},
+		{[]string{"state", "runtime.playback"}, `unknown topic "runtime.playback": cliamp 3 uses player`},
+		{[]string{"plugin.lastfm"}, `unknown topic "plugin.lastfm"`},
+		{[]string{"plugin.lastfm.scrobble", "plugin.lastfm.error"}, ""},
+		{RuntimeTopics, ""},
+	} {
+		_, err := client.Subscribe(context.Background(), tc.topics...)
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("Subscribe(%q) = %v, want no error", tc.topics, err)
+		case tc.want != "" && (AsError(err).Code != CodeInvalidParams || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("Subscribe(%q) = %v, want invalid_params with %q", tc.topics, err, tc.want)
+		}
+	}
+}
+
 func TestOversizedResultIsAnError(t *testing.T) {
 	big := `{"text":"` + strings.Repeat("a", maxIPCFrameSize) + `"}`
 	sock, _ := startTestServer(t, WithDispatcher(answer(func(Call) (json.RawMessage, *Error) {

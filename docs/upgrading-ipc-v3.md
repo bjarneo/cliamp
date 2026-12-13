@@ -126,6 +126,9 @@ from the result of a method that returns it.
 | `system.overflow` with `resync_required` | `events.overflow` with `resubscribe` |
 | `plugin.<id>.<event>` | The same name |
 
+A subscription to a version 2 topic fails with `invalid_params`, and the
+message names the topic that replaces it.
+
 ## CLI Changes
 
 - `cliamp queue <path>` still adds the paths to the end of the queue, and

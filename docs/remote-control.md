@@ -458,7 +458,8 @@ A `job` event larger than 64 KiB has no `result` and no `error`, and
 `truncated` is `true`. Read the job with `job.get`.
 
 A connection holds one subscription with at most 32 topics. To add topics,
-call `events.subscribe` again. When a client reads its events too slowly, the
+call `events.subscribe` again. A topic that is not in this table fails with
+`invalid_params`. When a client reads its events too slowly, the
 server sends `events.overflow` with `{"resubscribe":true}` and ends the
 subscription. Subscribe again to get the retained state. The subscription
 also ends when the client closes its write side.

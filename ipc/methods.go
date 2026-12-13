@@ -457,6 +457,34 @@ const (
 // RuntimeTopics lists the topics that the runtime publishes.
 var RuntimeTopics = []string{TopicState, TopicPlayer, TopicQueue, TopicSettings, TopicJob}
 
+// renamedTopics maps each topic of protocol 2 to its topic in protocol 3.
+var renamedTopics = map[string]string{
+	"runtime.state":    TopicState,
+	"runtime.playback": TopicPlayer,
+	"runtime.playlist": TopicQueue,
+	"runtime.settings": TopicSettings,
+	"runtime.job":      TopicJob,
+}
+
+// checkKnownTopics returns an error for a topic that nothing publishes. A
+// subscription to such a topic would wait for events that never come. The
+// known topics are RuntimeTopics and plugin.<id>.<event>.
+func checkKnownTopics(topics []string) error {
+	for _, topic := range topics {
+		if slices.Contains(RuntimeTopics, topic) {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(topic, pluginTopicPrefix); ok && strings.Contains(rest, ".") {
+			continue
+		}
+		if renamed, ok := renamedTopics[topic]; ok {
+			return fmt.Errorf("unknown topic %q: cliamp 3 uses %s", topic, renamed)
+		}
+		return fmt.Errorf("unknown topic %q: the topics are %s and plugin.<id>.<event>", topic, strings.Join(RuntimeTopics, ", "))
+	}
+	return nil
+}
+
 // HeadlessUnavailable lists the methods that headless mode does not serve,
 // because it has no theme and no visualizer to show. HeadlessReason is the
 // reason in the error of these methods.
