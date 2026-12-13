@@ -113,7 +113,8 @@ func dial(ctx context.Context) (*ipc.Client, error) {
 
 // callIPC calls method in the running cliamp and decodes its result into
 // result. A nil result drops the result. The call ends at its time limit.
-// The connection then closes, and cliamp cancels the work of the call.
+// The connection then closes. On Linux and macOS, cliamp then cancels the
+// work of the call.
 func callIPC(ctx context.Context, method string, params, result any) error {
 	timeout := callTimeoutFor(method)
 	ctx, cancel := context.WithTimeout(ctx, timeout)

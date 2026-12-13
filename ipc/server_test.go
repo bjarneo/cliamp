@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -328,6 +329,9 @@ func TestAsyncCallReturnsAJobThatOutlivesTheConnection(t *testing.T) {
 }
 
 func TestClosingTheConnectionCancelsSyncCalls(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot tell a closed connection from a closed write side")
+	}
 	h := newHeld()
 	sock, _ := startTestServer(t, WithDispatcher(h))
 	conn := dialRaw(t, sock)

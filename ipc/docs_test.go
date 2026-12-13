@@ -16,7 +16,8 @@ func TestRemoteControlDocMatchesTheRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := string(data)
+	// A Windows checkout can have CRLF line ends.
+	doc := strings.ReplaceAll(string(data), "\r\n", "\n")
 	var names []string
 	for _, m := range DefaultRegistry().Methods() {
 		names = append(names, m.Name)
