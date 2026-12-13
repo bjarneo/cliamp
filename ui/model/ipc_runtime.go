@@ -346,7 +346,9 @@ func (m *Model) ipcEQ(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			name := p.Preset
 			if preset, ok := EQPresetByName(name); ok {
 				name = preset.Name
-			} else if !strings.EqualFold(name, "Custom") {
+			} else if strings.EqualFold(name, "Custom") {
+				name = "Custom"
+			} else {
 				// Only plugins may name a curve. A call names a built-in
 				// preset or Custom.
 				j.fail(ipc.Errorf(ipc.CodeNotFound, "no EQ preset named %q", p.Preset))
