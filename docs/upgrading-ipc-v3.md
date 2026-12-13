@@ -129,6 +129,19 @@ from the result of a method that returns it.
 A subscription to a version 2 topic fails with `invalid_params`, and the
 message names the topic that replaces it.
 
+## Wasm Plugins
+
+The `ipc.<method>` and `library.<method>` host calls take the version 3
+method names and parameters. Use the method map above. For example,
+`ipc.shuffle` is now `ipc.queue.shuffle`, and `library.provider.load` is now
+`library.queue.load`. A call with a version 2 name fails with
+`unknown_method`, and the message names the method that replaces it.
+
+The `control` permission covers the playback, queue and settings methods.
+The `library` permission covers `provider.*`, `playlist.*`, `queue.load`,
+`lyrics.get` and `history.*`. [Plugins](plugins.md) lists the methods of each
+permission.
+
 ## CLI Changes
 
 - `cliamp queue <path>` still adds the paths to the end of the queue, and
