@@ -270,6 +270,40 @@ func TestCommandHelpAndUsageErrors(t *testing.T) {
 	}
 }
 
+// A usage error exits with code 2: an unknown option, a bad option value, a
+// player option after a command, and a help topic that does not exist.
+func TestUsageErrorsExitWithCode2(t *testing.T) {
+	for _, args := range [][]string{
+		{"--shufle"},
+		{"--vol", "loud"},
+		{"eq", "--band", "x", "3"},
+		{"next", "--vol", "3"},
+		{"queue", "--start-theme", "Nord"},
+		{"help", "nosuch"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			app := buildApp()
+			var out strings.Builder
+			app.Writer, app.ErrWriter = &out, &out
+			err := app.Run(t.Context(), append([]string{"cliamp"}, args...))
+			if err == nil || exitCode(err) != exitUsage {
+				t.Fatalf("cliamp %v = %v (exit %d), want exit %d", args, err, exitCode(err), exitUsage)
+			}
+		})
+	}
+}
+
+// The player options apply to cliamp itself. A command neither lists nor
+// takes them, so each one must be local to the root command.
+func TestRootFlagsAreLocal(t *testing.T) {
+	for _, flag := range buildApp().Flags {
+		local, ok := flag.(cli.LocalFlag)
+		if !ok || !local.IsLocal() {
+			t.Errorf("root flag %v is not local", flag.Names())
+		}
+	}
+}
+
 func TestRadioCommandFlags(t *testing.T) {
 	app := buildApp()
 	radioCmd := app.Command("radio")

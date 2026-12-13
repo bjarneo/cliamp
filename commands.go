@@ -55,6 +55,23 @@ func buildApp() *cli.Command {
 		&cli.BoolWithInverseFlag{Name: "low-power", Usage: "reduce redraws and disable the visualizer", HideDefault: true},
 		&cli.BoolFlag{Name: "daemon", Aliases: []string{"d"}, Usage: "start the player without the terminal UI", HideDefault: true},
 	}
+	// The root flags set up the player that cliamp starts. The commands do
+	// not use them, so the help of a command does not list them, and a
+	// command refuses them.
+	for _, flag := range rootFlags {
+		switch flag := flag.(type) {
+		case *cli.BoolWithInverseFlag:
+			flag.Local = true
+		case *cli.BoolFlag:
+			flag.Local = true
+		case *cli.StringFlag:
+			flag.Local = true
+		case *cli.IntFlag:
+			flag.Local = true
+		case *cli.Float64Flag:
+			flag.Local = true
+		}
+	}
 
 	app := &cli.Command{
 		Name:  "cliamp",
@@ -73,6 +90,10 @@ func buildApp() *cli.Command {
 		Version:               buildVersion(),
 		EnableShellCompletion: true,
 		Flags:                 rootFlags,
+		// Return every error to main, which prints it and picks the exit
+		// code. The default handler exits at once, with the code that the
+		// library chose.
+		ExitErrHandler: func(context.Context, *cli.Command, error) {},
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if strings.EqualFold(c.String("audio-device"), "list") {
 				return listAudioDevices()
@@ -169,7 +190,7 @@ func configureHelp(c *cli.Command) {
 				err = fmt.Errorf("%w. Did you mean %s?", err, guess)
 			}
 		}
-		return fmt.Errorf("%s: %w\nRun %s --help for usage", cmd.FullName(), err, cmd.FullName())
+		return &exitError{err: fmt.Errorf("%s: %w\nRun %s --help for usage", cmd.FullName(), err, cmd.FullName()), code: exitUsage}
 	}
 	for _, sub := range c.Commands {
 		sub.CustomHelpTemplate = commandHelp

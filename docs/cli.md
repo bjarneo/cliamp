@@ -144,6 +144,11 @@ cliamp --shuffle track.mp3 --vol -5
 cliamp track.mp3 --repeat all --mono ~/Music
 ```
 
+These flags set up the player that `cliamp` starts. A command such as
+`cliamp queue` does not take them, and exits with code 2. To start the setup
+wizard with a theme, put the flag before the command:
+`cliamp --start-theme dracula setup`.
+
 ## Flag reference
 
 | Flag | Type | Default | Range / Values |

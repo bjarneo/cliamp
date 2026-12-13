@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/term"
+	"github.com/urfave/cli/v3"
 
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
@@ -69,11 +70,17 @@ func usageErrorf(format string, args ...any) error {
 	return &exitError{err: fmt.Errorf(format, args...), code: exitUsage}
 }
 
-// exitCode returns the exit code of the CLI for err.
+// exitCode returns the exit code of the CLI for err. The command library
+// returns an ExitCoder for a usage error, such as a help topic that does not
+// exist.
 func exitCode(err error) int {
 	var exit *exitError
 	if errors.As(err, &exit) {
 		return exit.code
+	}
+	var coder cli.ExitCoder
+	if errors.As(err, &coder) {
+		return exitUsage
 	}
 	return exitFailed
 }
