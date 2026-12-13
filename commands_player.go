@@ -1469,7 +1469,7 @@ func remoteCommand() *cli.Command {
 					}
 					timeout := c.Duration("timeout")
 					if timeout <= 0 || timeout > 10*time.Minute {
-						return usageErrorf("--timeout must be from 1s to 10m")
+						return usageErrorf("--timeout must be more than 0 and at most 10m")
 					}
 					var result ipc.JobResult
 					ctx, cancel := context.WithTimeout(ctx, timeout+callTimeout)
