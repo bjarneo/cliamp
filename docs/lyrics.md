@@ -4,7 +4,7 @@ Press `y` to show lyrics for the current track. For a local file, cliamp first u
 
 For Spotify tracks, cliamp asks Spotify directly for synced lyrics first (requires being signed in to the Spotify provider); if that fails it falls back to the same lookup as every other source.
 
-The `lyrics` remote operation uses the same order, and the same artist and title as the overlay. For a radio stream, that is the current song from the stream title.
+`cliamp lyrics` and the `lyrics.get` method use the same order, and the same artist and title as the overlay. For a radio stream, that is the current song from the stream title.
 
 When LRCLIB or NetEase fails and no step finds lyrics, cliamp shows the error, for example a network error, instead of "No lyrics found".
 

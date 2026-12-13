@@ -415,7 +415,7 @@ provider implements to do the following:
 - Route multiple `BrowseGenres` pane entries to separate catalogues when the
   provider implements `GenreBrowseRouter`
 - Show the search overlay (`Ctrl+F`) when the active provider implements
-  `Searcher`, and serve the `provider.search` IPC operation. Without
+  `Searcher`, and serve the `provider.search` IPC method. Without
   `Searcher`, `Ctrl+F` searches YouTube
 - Enable add-to-playlist in search results when the searched provider implements `PlaylistWriter`
 - Report playback at track start and finish when `PlaybackReporter` is

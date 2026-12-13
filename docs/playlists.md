@@ -20,7 +20,7 @@ In the playlist (`p`):
 
 `A` starts playback only when the playlist was empty to begin with.
 
-`[Auto-save: Mix]` means a move or removal in playback also changes the saved playlist `Mix`. An append makes the playback list temporary. If you edit the same file in the manager or through a saved playlist IPC operation, playback continues on a temporary copy. Open the saved playlist again to use its new order.
+`[Auto-save: Mix]` means a move or removal in playback also changes the saved playlist `Mix`. An append makes the playback list temporary. If you edit the same file in the manager or through a `playlist.*` IPC method, playback continues on a temporary copy. Open the saved playlist again to use its new order.
 
 ## Saving the Current List
 

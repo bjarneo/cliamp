@@ -12,4 +12,4 @@ Declare only supported features. `search` receives `query` and `limit`. `artists
 
 Declare `auth` and return `auth_required` to request sign-in. `provider.authenticate` receives a code when `provider.code_prompt` is set. Use `browser` permission for a verification page. Keep account data in `credentials`. Set up a local fixture server and allow only its exact IP and port in `[plugins] allowed_private_addresses`.
 
-Verify provider list, search, tracks, playback, saved track resolution and restart. Confirm that an undeclared operation has no UI control. Use `cliamp remote call provider.list --wait` or `cliamp remote call provider.tracks --params '{"provider":"streambox","playlist":"stations"}' --wait`.
+Verify provider list, search, tracks, playback, saved track resolution and restart. Confirm that an undeclared operation has no UI control. Use `cliamp provider list` or `cliamp remote call provider.tracks provider=streambox playlist=stations`.

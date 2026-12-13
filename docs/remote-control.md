@@ -1,298 +1,516 @@
 # Remote Control (IPC)
 
-Control cliamp locally from a terminal, script, status bar, or GUI.
+Control a running cliamp from a terminal, a script, a status bar or a GUI.
 
-cliamp listens on `~/.config/cliamp/cliamp.sock` with `0600` permissions. It
-uses newline-delimited JSON over a local Unix socket. To use SSH, run the client
-command on the host that owns the socket.
+cliamp listens on the Unix socket `~/.config/cliamp/cliamp.sock` with `0600`
+permissions. The protocol is version 3: one JSON object on each line in both
+directions. To control cliamp over SSH, run the client on the host that owns
+the socket.
 
 The socket path can have at most 107 bytes on Linux and Windows and 103 bytes
 on macOS. When the path is longer, cliamp and its client commands stop with
 `socket path is too long`. Set `CLIAMP_CONFIG_DIR` to a shorter directory.
 
+To move a client from the version 2 protocol, read
+[Upgrading IPC clients to version 3](upgrading-ipc-v3.md).
+
 ## Quick Start
 
+The named commands cover the common tasks. The [CLI reference](cli.md) lists
+them.
+
 ```sh
-cliamp status --json
+cliamp status
 cliamp next
-cliamp remote state
-cliamp remote events runtime.state runtime.job
+cliamp volume -6
+cliamp queue add --play ~/Music/album
 ```
 
-`cliamp status --json` always includes `position`, `volume` and `index`,
-because 0 is a valid value of each. It leaves out other fields that have no
-value. `index` is `-1` when the playlist is empty.
-
-IPC supports version 2 only. Clients must send a V2 envelope with each request.
-See [Upgrading IPC Clients To V2](upgrading-ipc-v2.md) when you migrate a raw
-socket integration.
-
-## Version 2
-
-V2 responses use the request `id` and always include `"version":2`.
-
-```json
-{"version":2,"id":"state","method":"state.get"}
-{"version":2,"id":"play","method":"operation.submit","operation":"play","params":{}}
-{"version":2,"id":"queue","method":"operation.submit","operation":"queue.enqueue","params":{"index":4,"if_revision":18}}
-```
-
-Use these methods:
-
-| Method | Purpose |
-| --- | --- |
-| `capabilities` | List operations, accepted parameters and required parameters |
-| `state.get` | Read the runtime snapshot |
-| `spectrum.get` | Read current visualizer bands |
-| `operation.submit` | Start a runtime or library operation |
-| `job.get` | Read an operation job by `job_id` |
-| `job.wait` | Wait up to two seconds for a job to finish and return its current record |
-| `job.cancel` | Request cancellation of an active job |
-| `subscribe` | Start a server-to-client event stream |
-
-`operation.submit` returns a job immediately. A job can become `queued`,
-`running`, `succeeded`, `failed`, or `canceled`. Its final record contains the
-operation result and the snapshot from the committed operation.
-
-```json
-{
-  "version": 2,
-  "id": "play",
-  "ok": true,
-  "job": {
-    "id": "8f0d...",
-    "operation": "play",
-    "state": "queued"
-  }
-}
-```
-
-Fast operations can finish before the client requests `job.get`. Slow work,
-such as provider access, URL resolution, downloads, lyrics, and saved playlist
-writes, remains asynchronous.
-
-Send `job.wait` again if the job is still `queued` or `running`. Each request
-uses the same `job_id`. A wait does not resubmit the operation.
-
-```json
-{"version":2,"id":"wait","method":"job.wait","job_id":"8f0d..."}
-```
-
-## Runtime Snapshot
-
-`state.get` returns a snapshot with the active audio track, logical playlist
-track, playback state, position, duration, seekability, modes, EQ, visualizer,
-theme, stream error, and two revisions. `playlist` names the loaded saved
-playlist. After `provider.load` or `provider.load_album` of another list,
-`playlist` holds the provider key and the ID, for example `navidrome:42` or
-`navidrome:album:7`. `device` names the output device that the last `device`
-operation reported.
-
-```json
-{
-  "version": 2,
-  "id": "state",
-  "ok": true,
-  "snapshot": {
-    "revision": 18,
-    "playlist_revision": 7,
-    "state": "playing",
-    "track": {"title":"Song","path":"/music/song.flac"},
-    "logical_track": {"title":"Song","path":"/music/song.flac"},
-    "position": 42.5,
-    "duration": 183,
-    "seekable": true,
-    "play_next_total": 2
-  }
-}
-```
-
-`revision` changes when meaningful runtime state changes. `playlist_revision`
-changes when the live playlist or play-next list changes. Position-only playback
-ticks do not create events. Send `if_revision` with destructive live-playlist or
-play-next operations to reject stale GUI actions with the `conflict` error code.
-
-Snapshots include `position`, `volume`, `index`, `total` and `play_next_total`
-even when they are zero. A successful seek updates `runtime.playback` and
-`runtime.state`. The job finishes after the decoder completes the seek.
-If `seekable` is false or a newer target replaces the seek, the job fails
-with `conflict`.
-
-`track` keeps `provider_meta`, embedded playback flags, and directory-source
-state. A GUI can send a provider result through `track.play`,
-`track.queue`, `playlist.add`, `playlist.add_many`, or `playlist.replace`
-without losing provider identity. When cliamp saves such a track to a local
-playlist, Favorites or Recently Played, it keeps only the `provider_meta` keys
-that hold letters, digits, `.`, `_` and `-`.
-
-`playlist.replace` keeps the directory sources of the destination playlist. A track from another directory becomes an explicit entry unless the destination already supplies it.
-
-If a saved playlist operation changes the list in use, playback continues on a temporary copy. A rename keeps the link to the new name. Use `provider.load` to load the edited playlist again.
-
-The `bookmark` field of `track` keeps its name for existing scripts. It reports
-the favorite ♥ state of the track, the same state as the playlist row marker.
-`cliamp status --json` shows it for the current track. cliamp ignores the field
-when a client sends a track, so use `playlist.bookmark` to change a favorite.
-
-## Operations
-
-Run `cliamp remote capabilities` to get the current machine-readable list.
-Each `required` list names the parameters that you must supply. Send an
-explicit `0` for the first index, the first EQ band or a zero value.
-`playlist.replace` requires a nonempty `tracks` array. Each track requires
-a `path`. The server rejects missing parameters with `invalid_params` before
-it starts a job.
-
-| Group | Operations |
-| --- | --- |
-| Playback | `play`, `pause`, `toggle`, `stop`, `next`, `prev`, `volume`, `volume.adjust`, `seek`, `seek.absolute`, `speed`, `speed.adjust`, `shuffle`, `repeat`, `mono`, `eq`, `device` |
-| Appearance | `theme`, `vis` |
-| Live playlist | `queue`, `queue.list`, `queue.play`, `queue.enqueue`, `queue.remove`, `queue.move`, `queue.clear`, `track.play`, `track.queue` |
-| Play-next | `playnext.list`, `playnext.remove`, `playnext.move`, `playnext.clear` |
-| Sources | `load`, `url.load`, `save`, `lyrics`, `history`, `history.clear` |
-| Providers | `provider.list`, `provider.playlists`, `provider.tracks`, `provider.load`, `provider.search`, `provider.artists`, `provider.artist_albums`, `provider.albums`, `provider.album_tracks`, `provider.load_album`, `provider.favorite`, `provider.catalog` |
-| Saved playlists | `playlist.create`, `playlist.rename`, `playlist.delete`, `playlist.add`, `playlist.add_many`, `playlist.replace`, `playlist.remove`, `playlist.bookmark` |
-| Plugins | `plugin.call`, `plugin.commands`, `plugin.reload` with optional `name` |
-
-`queue.*` applies to the live playlist. `playnext.*` applies only to the
-play-next list. They use separate zero-based indexes.
-
-`queue`, `queue.move`, and `queue.remove` follow the rules of the
-`Shift+Up`, `Shift+Down`, and `x` keys. The Wasm `queue` functions
-follow the same rules:
-
-- `queue.move` swaps the tracks at `index` and `to`. While shuffle is on,
-  it fails with `conflict` and changes nothing.
-- When the live playlist mirrors a saved local playlist, `queue.move` saves
-  the new order to that playlist. `queue.remove` removes the track from it
-  too. When that save fails, the edit fails with `internal_error` and
-  changes nothing. Favorites is not a playlist file, so an edit of a loaded
-  Favorites list changes only the live playlist.
-- `queue`, `queue.move`, and `queue.remove` record no undo. After one of
-  them, `Ctrl+Z` does not undo the last TUI edit, because that undo would
-  drop the new change.
-- While the live playlist mirrors a saved local playlist, `queue.remove` and `queue.move`
-  fails with `conflict` for a track that a directory source of that playlist
-  supplies. A removal of the playing track stops playback.
-- `queue` appends a track. The live playlist then mirrors no saved playlist.
-- `queue.clear` discards pending startup results. A late radio list cannot
-  refill the queue after you clear it.
-- When an edit changes the next track, cliamp re-arms the gapless preload.
-
-`vis` with the name `list` returns every mode in the order of the `v` key
-cycle: the built-in modes, then the visualizers of Wasm plugins. `cliamp vis
-list` prints the same list when cliamp runs.
-
-The `list` result also names the active mode in `visualizer` and gives its
-zero-based position in `items` as `index`. The result leaves out `index` when
-it is 0. A Wasm visualizer can have the name of a built-in mode, so use `index`
-to find the active mode. `cliamp vis list` marks only that row.
+`cliamp remote` sends any method of the protocol:
 
 ```sh
-cliamp remote call vis --params '{"name":"list"}' --wait
+cliamp remote methods
+cliamp remote call player.seek delta=30
+cliamp remote call queue.add --params '{"paths":["/music/a.flac"],"next":true}'
+cliamp remote events state job
 ```
 
-`theme list` and `cliamp theme list` return `Default - Terminal colors` as
-the first item. `theme` accepts that name or `default` to select the terminal
-colors.
+A raw client needs only a socket and a JSON encoder:
 
-`eq` takes a built-in preset name, such as `Rock`, or a `band` and a `value`.
-It also accepts `Custom` to restore the saved custom curve. An unknown
-preset name fails the job and does not change the EQ.
+```sh
+printf '%s\n' '{"version":3,"id":1,"method":"state.get"}' | nc -NU ~/.config/cliamp/cliamp.sock
+```
 
-`shuffle` and `mono` take the `name` `on`, `off` or `toggle`. `repeat` takes
-`off`, `all`, `one` or `cycle`. With no `name`, they toggle or cycle. Any
-other name fails the job with `invalid_params` and changes nothing.
+## Requests And Responses
 
-`playlist.bookmark` keeps its name for existing scripts. It toggles the favorite
-♥ of `track`, as `f` does in the TUI. It needs a known `provider` key, but it
-does not change the playlist. A radio station toggles its station favorite,
-and its `bookmark` field in provider lists changes too. A station
-that is a row of a loaded saved playlist toggles the favorites store instead.
-The `bookmark` field of that row in `queue.list` changes. cliamp matches the
-row by path.
+Each request is one JSON object on one line:
 
-Use IDs returned by `provider.playlists` for subsequent provider operations.
-Radio favorite IDs are stable `f:<station URL>` values, not positional
-`f:<index>` values.
+```json
+{"version":3,"id":7,"method":"player.volume","params":{"db":-6}}
+```
 
-Use `offset` and `limit` to request a page. The `queue.list`, `playnext.list`,
-`provider.tracks`, `provider.album_tracks` and `provider.search` results include
-`has_more`. If it is true, use `next_offset` as the next `offset`. A search
-returns up to 100 matches across all pages. The provider can report a partial
-`total` until the last page.
+| Field | Description |
+| --- | --- |
+| `version` | Always `3`. Any other value fails with `invalid_version`. |
+| `id` | Any string, number or `null`. The response returns it with its type unchanged. |
+| `method` | The name of the method, for example `queue.add`. |
+| `params` | An object with the parameters of the method. Leave it out when the method has none. |
+| `async` | `true` starts the call as a job and returns the job at once. See [Jobs](#jobs). |
 
-Each track includes its zero-based `index`, including zero. Provider indexes
-start at the page offset. For `playnext.list`, `index` identifies the live
-playlist track. To edit the play-next list, subtract one from `queue_position`.
+The server sends one response for each request:
 
-Use `playlist.replace` to save a GUI-created order, sort, or
-deduplication result as one operation when the provider supports playlist saving.
+```json
+{"version":3,"id":7,"ok":true,"result":{"state":{"revision":42,"player":{"state":"playing"}}}}
+{"version":3,"id":8,"ok":false,"error":{"code":"invalid_params","message":"player.volume needs exactly one of \"db\" or \"delta\""}}
+```
 
-`provider.load` takes an optional zero-based `index` into the `provider.tracks`
-order. Playback starts on that track. While shuffle is on, that track plays
-first and the others follow in shuffled order. An `index` past the last track
-fails the job and does not change the live playlist. `load` takes no `index`.
+`ok` tells which of `result` and `error` the response holds. A method with no
+result returns `{}`.
+
+A client can send more requests before the responses arrive. Each connection
+runs up to 32 calls at the same time. The server stops reading a connection
+that has 32 calls in flight until one of them ends. Responses come in the
+order that the calls end, so match each response to its request by `id`.
+
+A frame is at most 1 MiB. A larger frame fails with `invalid_request` and
+ends the connection. Use `offset` and `limit` to read a long list in pages.
+
+### Parameters
+
+The server checks the parameters against the schema of the method before the
+call starts. These calls fail with `invalid_params` and change nothing:
+
+- A call with a parameter that the method does not have.
+- A call without a required parameter.
+- A value with the wrong type, out of range or not in the list of the parameter.
+
+Indexes count from 0. Send an explicit `0` for the first index. Some methods
+take exactly one parameter of a set, for example `db` or `delta` of
+`player.volume`. Their schema lists the set in `one_of`.
+
+`capabilities` returns the schema of each method: the name, the type, the
+range, the allowed values and the description of each parameter. `cliamp
+remote methods` prints the same list as a table.
+
+### Errors
+
+Clients branch on `error.code`. The `message` is for people and can change.
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_version` | The request has no version, or a version that is not 3. |
+| `invalid_request` | The frame is not a valid request object, or it exceeds 1 MiB. |
+| `unknown_method` | The server has no method with this name. A version 2 name gets a message that names its replacement. |
+| `invalid_params` | The parameters do not match the method, or an index is out of range. |
+| `not_found` | The named provider, playlist, theme, device, plugin or job does not exist. |
+| `unsupported` | The provider cannot do this operation. |
+| `conflict` | The current state does not allow the call, or the queue changed after the revision that the call names. |
+| `unavailable` | This runtime does not serve the method, or cliamp is busy or shutting down. |
+| `canceled` | A client or a shutdown canceled the call. |
+| `failed` | The call ran and failed for an external reason, such as a network error. |
+| `internal_error` | An unexpected error in cliamp. |
+
+`error.data` holds details for 2 errors:
+
+- An index out of range has `{"index":9,"length":4}`.
+- A stale `if_revision` has `{"revision":43}`, the current queue revision.
+
+## Jobs
+
+Each call to the runtime runs as a job. Without `async`, the server answers
+when the job ends. With `"async":true`, the server answers at once with the
+job:
+
+```json
+{"version":3,"id":3,"method":"provider.search","params":{"provider":"spotify","query":"lofi"},"async":true}
+{"version":3,"id":3,"ok":true,"result":{"job":{"id":"8f0d…","method":"provider.search","state":"queued","created_at":"2026-12-13T20:21:28Z"}}}
+```
+
+A job is `queued`, `running`, `succeeded`, `failed` or `canceled`. A job that
+ends keeps its `result` or its `error`. Read or control a job with these
+methods:
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `job.get` | `id` | `{"job":{…}}` |
+| `job.wait` | `id`, `timeout` in seconds from 0 to 600, default 30 | `{"job":{…}}` when the job ends or the timeout passes |
+| `job.cancel` | `id` | `{"job":{…}}` |
+| `job.list` | none | `{"jobs":[…]}`, the newest first |
+
+An async job keeps running when its connection ends. The server keeps it for
+15 minutes after it ends, then removes it. The server keeps at most 256 jobs.
+When all of them are active, a new call fails with `unavailable`.
+
+A call without `async` ends with its connection. When the client closes the
+connection, cliamp cancels the call. When the client closes only its write
+side, cliamp still answers the calls in flight, then closes the connection.
+So a one-shot client such as `nc -N` gets its response.
+
+`capabilities`, `job.*` and `events.*` are methods of the server itself. They
+answer at once and fail with `invalid_request` when the call sets `async`.
+
+A method that is `long` in its schema can take seconds, because it uses the
+network or the disk. In a GUI, call these methods with `async`, or give the
+call a time limit in the client.
+
+## State
+
+`state.get` returns the runtime state. Each runtime event carries the same
+object. Each method that changes the runtime returns it in the `state` field
+of its result.
+
+```json
+{
+  "revision": 42,
+  "player": {"state":"playing","position":42.5,"duration":183,"seekable":true,"buffering":false,"detached":false},
+  "track": {"path":"/music/song.flac","title":"Song","artist":"Artist","index":3},
+  "queue": {"revision":7,"index":3,"length":12,"play_next":1,"shuffle":false,"repeat":"off","source":"navidrome:42"},
+  "settings": {"volume":-6,"muted":false,"speed":1,"mono":false,"eq":{"preset":"Flat","bands":[0,0,0,0,0,0,0,0,0,0]},"visualizer":"Bars","theme":{"name":"Nord"}}
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `revision` | Increases each time the state changes. A change of the position alone does not count. |
+| `player.state` | `playing`, `paused` or `stopped`. |
+| `player.position`, `player.duration` | Seconds. `duration` is 0 for a live stream. |
+| `player.seekable` | `false` for a stream that cannot seek. |
+| `player.buffering` | `true` while a stream fills its buffer. |
+| `player.detached` | `true` when the track that plays is not the current track of the queue, for example after a `queue.load` while the old track plays. |
+| `player.stream_error` | The last error of a stream, when it has one. |
+| `track` | The track that plays, or `null`. |
+| `queue.revision` | Changes with each change to the queue or to the play-next order. |
+| `queue.index` | The current track of the queue, or `-1` when the queue has none. |
+| `queue.length`, `queue.play_next` | The number of tracks in the queue and in the play-next order. |
+| `queue.repeat` | `off`, `all` or `one`. |
+| `queue.source` | The loaded saved playlist, or `<provider>:<id>` and `<provider>:album:<id>` after a `queue.load`. |
+| `queue.current` | The current track of the queue while the player is detached. |
+| `settings.volume` | The volume in dB. |
+| `settings.eq` | The preset and the gain of the 10 bands in dB. |
+| `settings.device`, `settings.visualizer`, `settings.theme` | The output device, the visualizer, and the theme with its colors. |
+| `settings.sleep_until` | The RFC 3339 time at which the sleep timer stops playback. |
+
+The state always has every number and every `true` or `false` value, also when
+it is 0 or `false`. A text field with no value is left out.
+
+### Tracks
+
+A track has a `path` and the metadata that its source knows: `title`,
+`artist`, `album`, `genre`, `year`, `track_number`, `duration` in seconds and
+`album_art_url`. These fields describe it further:
+
+| Field | Description |
+| --- | --- |
+| `index` | The position in the list that the track came from. Provider lists count from the page offset. |
+| `play_next` | The position in the play-next order, from 1. It is left out when the track is not in that order. |
+| `stream`, `live`, `feed` | The track is a network stream, a live stream or a podcast feed. |
+| `favorite` | The track is a ♥ favorite. |
+| `dir_sourced` | A directory source of the loaded saved playlist supplies the track. |
+| `stream_title`, `station` | The ICY title and the station name of a radio stream. |
+| `provider_meta` | The provider identity of the track. |
+
+Send a track that a provider list returned to `queue.add`, `playlist.add` or
+`playlist.replace` without a change. cliamp keeps its provider identity. When
+cliamp saves such a track to a local playlist, the favorites or the history,
+it keeps only the `provider_meta` keys that hold letters, digits, `.`, `_` and
+`-`. cliamp ignores `favorite` in a track that a client sends. Use
+`track.favorite` to change a favorite.
+
+## Methods
+
+Run `cliamp remote methods` for the full schema of the running cliamp. A
+method with ✓ in the State column returns `{"state":{…}}`. List methods take
+`offset` and `limit` from 1 to 500, and return a page:
+
+```json
+{"items":[…],"offset":0,"total":120,"next_offset":100}
+```
+
+The default `limit` is 100. `total` is left out when the source does not know
+the length of the list. `next_offset` is left out on the last page.
+
+### Player
+
+| Method | Parameters | State |
+| --- | --- | --- |
+| `player.play` | none | ✓ |
+| `player.pause` | none | ✓ |
+| `player.toggle` | none | ✓ |
+| `player.stop` | none | ✓ |
+| `player.next` | none | ✓ |
+| `player.prev` | none. After the first seconds of a track, it restarts the track. | ✓ |
+| `player.seek` | one of `position` in seconds, `delta` in seconds or `percent` from 0 to 100 | ✓ |
+| `player.volume` | one of `db` from -90 to 6 or `delta` in dB. It also unmutes. | ✓ |
+| `player.mute` | `enabled`. Without it, the method toggles. | ✓ |
+| `player.speed` | one of `ratio` from 0.25 to 2 or `delta` | ✓ |
+| `player.mono` | `enabled`. Without it, the method toggles. | ✓ |
+| `state.get` | none. It returns the state itself. | |
+| `spectrum.get` | none. It returns `{"visualizer":"Bars","bands":[…]}` with bands from 0 to 1. | |
+
+A seek ends after the decoder completes it. When `seekable` is `false`, or a
+newer seek replaces it, the seek fails with `conflict`. The player keeps the
+volume from the configured floor to +6 dB.
+
+### Queue
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `queue.list` | `offset`, `limit` | A page of tracks with the queue `index` and `revision` |
+| `queue.add` | one of `paths` or `tracks`, `next`, `play`, `if_revision` | `{"added","index","items","state"}` |
+| `queue.load` | `provider`, one of `playlist` or `album`, `index` | `{"added","index","items","state"}` |
+| `queue.play` | `index`, `if_revision` | State |
+| `queue.remove` | `index`, `if_revision` | State |
+| `queue.move` | `from`, `to`, `if_revision` | State |
+| `queue.reverse` | `if_revision` | State |
+| `queue.clear` | `if_revision` | State |
+| `queue.shuffle` | `enabled`. Without it, the method toggles. | State |
+| `queue.repeat` | `mode`: `off`, `all` or `one`. Without it, the method goes to the next mode. | State |
+| `playnext.list` | `offset`, `limit` | A page of tracks in the play-next order |
+| `playnext.add` | `index` of a queue track, `if_revision` | State |
+| `playnext.remove` | `index` in the play-next order, `if_revision` | State |
+| `playnext.move` | `from`, `to` in the play-next order, `if_revision` | State |
+| `playnext.clear` | `if_revision` | State |
+
+`queue.add` resolves `paths` as the command line does: files, folders, globs,
+M3U and PLS files, podcast feeds, URLs, `ytsearch:` searches and plugin URIs.
+Give absolute paths, because cliamp has its own working directory. `tracks`
+takes tracks as a provider list returns them. `next` adds the tracks after the
+current track. `play` plays the first new track. `items` holds the first 200
+new tracks, and `index` is the queue index of the first one.
+
+`queue.load` replaces the queue with a playlist or an album of a provider and
+plays it. The default provider is `local`. `index` selects the first track to
+play. While shuffle is on, that track plays first and the others follow in
+shuffled order. An `index` past the last track fails with `invalid_params`,
+and the queue does not change. When a newer `queue.load` starts, an older one
+that still loads fails with `conflict`.
+
+`queue.*` methods use queue indexes. `playnext.*` methods use positions in the
+play-next order. Both count from 0. In `playnext.list`, the `index` of each
+track is its queue index.
+
+To refuse an edit when another client changed the queue first, send
+`if_revision` with the edit. The edit then fails with `conflict`, and
+`error.data.revision` holds the current revision.
+
+The queue edits follow the same rules as the keys and the Wasm `queue`
+functions:
+
+- `queue.move` moves the track at `from` to `to`. The tracks between them
+  move by one place. While shuffle is on, the move fails with `conflict`,
+  because the rows show the play order.
+- When the queue mirrors a saved local playlist, `queue.move`,
+  `queue.reverse` and `queue.remove` save the change to that playlist. When
+  the save fails, the edit fails with `failed` and changes nothing. The
+  favorites list is not a playlist file, so an edit of a loaded favorites list
+  changes only the queue.
+- A track that a directory source of the loaded playlist supplies cannot move
+  or go away. The edit fails with `conflict`.
+- `queue.remove` of the track that plays stops playback.
+- `queue.add` ends the link between the queue and a saved playlist.
+- `queue.clear` stops playback and discards the results of a load that is
+  still in progress.
+- An edit records no undo, so `Ctrl+Z` in the TUI does not undo it.
+- When an edit changes the next track, cliamp prepares the gapless preload
+  again.
+
+### Tracks And History
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `track.favorite` | `track`, `enabled`. The default track is the one that plays. | `{"favorite","state"}` |
+| `track.rate` | `rating` from 0 to 5, `track` | State |
+| `track.save` | none | `{"path"}` of the saved file |
+| `lyrics.get` | none | `{"synced","lines":[{"start","text"}]}` |
+| `history.list` | `limit` from 1 to 500, default 50 | A page of `{"track","played_at"}`, the newest first |
+| `history.clear` | none | `{}` |
+
+`track.favorite` toggles the ♥ favorite, as the `f` key does. A radio station
+changes its station favorite. A provider that keeps favorites gets the change
+too. `track.rate` needs a provider that keeps ratings. Otherwise it fails with
+`unsupported`. A `track.*` call with no track while no track plays fails with
+`conflict`. `lyrics.get` fails with `not_found` when no source has lyrics for
+the track.
+
+### Settings
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `eq.get` | none | `{"preset","bands","frequencies","presets"}` |
+| `eq.set` | one of `preset` or `bands` with 10 gains from -12 to 12 | State |
+| `eq.band` | `band` from 0 to 9, `gain` from -12 to 12 | State |
+| `device.list` | none | `{"items":[{"name","active"}]}` |
+| `device.set` | `name` from `device.list` | State |
+| `theme.list` | none | `{"items":[{"name","active"}]}` |
+| `theme.set` | `name` from `theme.list` | State |
+| `visualizer.list` | none | `{"items":[{"name","active"}]}` |
+| `visualizer.set` | `name` from `visualizer.list` | State |
+| `visualizer.next` | none | State |
+| `sleep.set` | `minutes` from 0 to 1440. `0` turns the timer off. | State |
+| `app.quit` | none | `{}`. Then cliamp saves the resume position and quits. |
+
+`eq.set` accepts the presets that `eq.get` lists, and `Custom` for the saved
+custom curve. An unknown preset fails with `not_found`, and the EQ does not
+change. `eq.band` and `eq.set` with `bands` select the `Custom` preset.
+
+`theme.list` returns `Default - Terminal colors` first. `visualizer.list`
+returns the built-in modes and then the visualizers of the Wasm plugins, in
+the order of the `v` key. A Wasm visualizer can have the name of a built-in
+mode, so read `active` to find the mode in use.
+
+`device.set`, `theme.set` and `visualizer.set` save the choice in
+`config.toml`. cliamp saves the speed and the EQ too.
+
+### Providers
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `provider.list` | none | `{"items":[{"key","name","search","artists","albums","catalog","favorites","writable"}]}` |
+| `provider.playlists` | `provider`, `offset`, `limit` | A page of playlists. `warning` is set when the provider returned part of its list. |
+| `provider.tracks` | `provider`, `playlist`, `offset`, `limit` | A page of tracks |
+| `provider.search` | `provider`, `query`, `offset`, `limit` with default 25 | A page of tracks |
+| `provider.artists` | `provider`, `offset`, `limit` | A page of `{"id","name","album_count"}` |
+| `provider.artist_albums` | `provider`, `artist`, `offset`, `limit` | A page of albums |
+| `provider.albums` | `provider`, `sort`, `offset`, `limit` | A page of albums with `sort` and the `sorts` of the provider |
+| `provider.album_tracks` | `provider`, `album`, `offset`, `limit` | A page of tracks |
+| `provider.catalog` | `provider`, `offset`, `limit` | `{"added","total"}`. List the result with `provider.playlists`. |
+| `provider.favorite` | `provider`, `playlist` | `{"favorite","state"}` |
+
+The flags of `provider.list` tell which methods each provider serves. A method
+that the provider cannot serve fails with `unsupported`. Use the IDs that
+`provider.playlists` returns in the other calls. Radio favorite IDs have the
+form `f:<station URL>`, so they stay the same when the list changes.
+
+`provider.search` returns up to 100 matches across all pages. A provider can
+report a partial `total` until the last page.
+
+### Saved Playlists
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `playlist.create` | `provider`, `name` | `{}` |
+| `playlist.rename` | `provider`, `playlist`, `name` | `{}` |
+| `playlist.delete` | `provider`, `playlist` | `{}` |
+| `playlist.add` | `provider`, `playlist`, `tracks` | `{"added","skipped"}` |
+| `playlist.remove` | `provider`, `playlist`, `index` | `{}` |
+| `playlist.replace` | `provider`, `playlist`, `tracks` | `{}` |
+
+The default `provider` is `local`. Another provider needs `writable` in
+`provider.list`. `playlist.add` skips a track that the playlist has.
+`playlist.replace` saves a new order, a sort or a deduplication in one call.
+It keeps the directory sources of the playlist. A track from another
+directory becomes an explicit entry, unless the playlist already supplies it.
+
+When an edit changes the playlist in the queue, playback continues on a copy.
+A rename keeps the link to the new name. Use `queue.load` to load the edited
+playlist again.
+
+### Plugins
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `plugin.list` | none | A page of `{"plugin","command"}` |
+| `plugin.call` | `plugin`, `command`, `args` | `{"output"}` |
+| `plugin.reload` | `plugin`. Without it, all plugins reload. | `{}` |
+
+An unknown plugin or command fails with `not_found`. When the plugins did not
+start, these methods fail with `unavailable`.
+
+### Server
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `capabilities` | none | `{"protocol":3,"app","version","mode","methods","topics"}` |
+| `events.subscribe` | `topics` | `{"topics"}`, the topics of the connection |
+| `events.unsubscribe` | `topics`. Without it, all topics go. | `{"topics"}` |
+
+`mode` is `tui` or `headless`. `methods` holds the schema of each method that
+this runtime serves.
 
 ## Events
 
-Subscribe with an exact topic list. The acknowledgement is V2. Later lines use
-the shared event envelope, so plugin and runtime events use the same form.
+A connection that subscribes gets event frames between its responses:
 
 ```json
-{"version":2,"id":"events","method":"subscribe","topics":["runtime.state","runtime.job"]}
+{"version":3,"id":"sub","method":"events.subscribe","params":{"topics":["state","job"]}}
+{"version":3,"id":"sub","ok":true,"result":{"topics":["job","state"]}}
+{"version":3,"event":"state","seq":118,"time_ms":1765657288992,"retained":true,"data":{"revision":42,…}}
 ```
 
-Core retained topics are `runtime.state`, `runtime.playback`,
-`runtime.playlist`, and `runtime.settings`. `runtime.job` is temporary and
-contains final job records. If a record exceeds 64 KiB, `data.truncated` is
-`true`. The event keeps the job ID and state. Use `job.get` with `data.job.id`
-to read the result, snapshot or error. Plugin topics keep their `plugin.*` names.
+An event frame has no `id`. `seq` increases with each event of the server.
+After the subscribe response, the server sends the last event of each topic
+that keeps one, with `retained` set. So a client gets the current state at once
+and then each change.
 
-If a client cannot keep up, it receives `system.overflow` with
-`{"resync_required":true}` before the stream closes. Reconnect and request
-`state.get` before you accept more changes.
+| Topic | When | Data |
+| --- | --- | --- |
+| `state` | Any change of the state | The state |
+| `player` | A change of `player` or `track` | The state |
+| `queue` | A change of `queue` | The state |
+| `settings` | A change of `settings` | The state |
+| `job` | An async job ends | `{"job":{…},"truncated":false}` |
+| `plugin.<id>.<event>` | A Wasm plugin publishes an event | The data of the plugin |
+
+A change of the position alone sends no event. While `player.state` is
+`playing`, a GUI moves its clock from the last `player` event.
+
+A `job` event larger than 64 KiB has no `result` and no `error`, and
+`truncated` is `true`. Read the job with `job.get`.
+
+A connection holds one subscription with at most 32 topics. To add topics,
+call `events.subscribe` again. When a client reads its events too slowly, the
+server sends `events.overflow` with `{"resubscribe":true}` and ends the
+subscription. Subscribe again to get the retained state. The subscription
+also ends when the client closes its write side.
+
+An idle connection closes after 60 seconds. A connection with a call in flight
+or a subscription stays open.
+
+## CLI Client
+
+`cliamp remote` sends raw protocol calls:
+
+| Command | Description |
+| --- | --- |
+| `cliamp remote call <method> [key=value ...]` | Calls a method and prints its result as JSON |
+| `cliamp remote state` | Prints the state as JSON |
+| `cliamp remote capabilities` | Prints the result of `capabilities` |
+| `cliamp remote methods [prefix]` | Lists the methods and their parameters |
+| `cliamp remote job <job-id>` | Prints a job |
+| `cliamp remote jobs` | Lists the jobs, the newest first |
+| `cliamp remote wait <job-id>` | Waits until a job ends and prints it |
+| `cliamp remote cancel <job-id>` | Cancels a job |
+| `cliamp remote events [topic ...]` | Prints events as NDJSON. The default topic is `state`. |
+
+`remote call` takes the parameters in one of these forms:
+
+```sh
+cliamp remote call player.volume db=-6
+cliamp remote call queue.add --params '{"paths":["/music/a.flac"],"play":true}'
+cliamp remote call playlist.replace --params-file order.json
+printf '{"query":"lofi","provider":"spotify"}' | cliamp remote call provider.search --params-stdin
+```
+
+A `key=value` value that is valid JSON keeps its type, so `db=-6` sends a
+number and `play=true` sends a boolean. Any other value is a string. Use
+`--params-file` or `--params-stdin` for parameters that must not show in the
+process list.
+
+`--async` starts the call as a job and prints the job. `--timeout` sets the
+time limit of the call. The default is 10 seconds, or 5 minutes for a `long`
+method. When the limit passes, the command stops the wait and exits with
+code 1. An async job continues, so check it with `cliamp remote job`.
+
+On success, `remote call` prints the result on stdout and exits with 0. When
+the call fails, it prints the error object as JSON on stderr and exits with 1.
+A usage error exits with 2. When cliamp does not run, the command exits
+with 3.
 
 ## Spectrum Stream
 
-`cliamp visstream` uses V2 `spectrum.get` internally. It outputs one plain
-NDJSON frame at 30 FPS by default for status-bar and visualizer integrations.
-Use `--fps` to set a rate from 1 through 60. GUI clients can request one current
-frame with `spectrum.get`.
-
-## CLI V2 Client
-
-```sh
-cliamp remote state
-cliamp remote capabilities
-cliamp remote call queue.enqueue --params '{"index":4,"if_revision":18}' --wait
-cliamp remote call provider.search --params-file params.json --wait --timeout 2m
-printf '{"index":4,"if_revision":18}\n' | cliamp remote call queue.enqueue --params-stdin --wait
-cliamp remote job JOB_ID
-cliamp remote cancel JOB_ID
-cliamp remote events runtime.state runtime.job
-```
-
-`remote call` prints the V2 response as JSON and can submit every listed
-operation. Use it in scripts and to validate a GUI integration. Pass parameters
-via `--params '<json>'`, from a file via `--params-file <path>`, or via stdin
-using `--params-file -` or `--params-stdin` to avoid exposing sensitive
-parameters in process argument lists (`ps` / `/proc`).
-
-`--wait` has a 30-second limit. To change it, add `--timeout` with a positive
-duration such as `10s` or `2m`. A timeout ends the wait. The job continues.
-Use `cliamp remote job JOB_ID` to check the job.
-
-The command prints the V2 JSON response on stdout even when the server
-rejects a request or a job fails. It also returns a nonzero exit status.
-Read `error.code` for a rejected request or `job.error.code` for a failed
-or canceled job. A client timeout sets `error.code` to `timeout` and includes
-the last job record if the server acknowledged the request.
-
-Named CLI commands such as `cliamp volume`, `cliamp seek`, `cliamp load`, and
-`cliamp plugins call` use V2 jobs internally. `volume` sets an absolute dB
-value. `seek` is relative to the current position. V2 subscriptions read
-`plugin.*` topics and runtime events.
+`cliamp visstream` prints one NDJSON frame of visualizer bands for each tick,
+30 times each second by default. Use `--fps` to set a rate from 1 to 60. It
+reads `spectrum.get`, for status bars and external visualizers.
 
 ## Headless Mode
 
@@ -300,21 +518,8 @@ value. `seek` is relative to the current position. V2 subscriptions read
 cliamp --daemon --auto-play --playlist Lofi
 ```
 
-Headless mode runs the same player as the TUI with no screen. It exposes the
-same playback, queue, provider, saved-playlist, plugin, job, snapshot, and event
-APIs. It loads Wasm plugins, reports plays to the providers, and records Recently
-Played when a track starts. It has no theme or visualizer selection, so `theme`
-and `vis` are not in `capabilities`. Use `capabilities` instead of assuming that
-each interactive-only operation is available.
-
-## Errors And Limits
-
-V2 errors use stable codes: `invalid_version`, `invalid_request`,
-`invalid_params`, `unknown_operation`, `not_found`, `conflict`, `unavailable`,
-`canceled`, and `internal_error`. Runtime failures can include a `detail` string
-with a provider, device, or plugin diagnostic.
-
-Frames are limited to 1 MiB. Use paging for large provider or playlist results.
-Jobs are process-local, bounded, and retained for 15 minutes after completion.
-cliamp cancels them during an orderly server shutdown. They are not available
-after a restart.
+Headless mode runs the same player with no screen and serves the same
+protocol. It has no theme and no visualizer to change. So `theme.list`,
+`theme.set`, `visualizer.list`, `visualizer.set` and `visualizer.next` fail
+with `unavailable`, and `capabilities` leaves them out of `methods`.
+`capabilities` returns `"mode":"headless"`. See [Headless mode](headless.md).
