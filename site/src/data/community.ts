@@ -107,4 +107,10 @@ export const community = [
     desc: 'Flight through a city of glass towers in Braille dots that pulses on the beat',
     author: 'konstantindenerz',
   },
+  {
+    name: 'cliamp-plugin-wiim',
+    url: 'https://github.com/espentrydal/cliamp-plugin-wiim',
+    desc: 'Plays Qobuz on a WiiM streamer from the cliamp browser, queue and keys',
+    author: 'espentrydal',
+  },
 ];
