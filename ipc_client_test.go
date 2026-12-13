@@ -166,7 +166,7 @@ func startFakeModel(t *testing.T, headless bool, answer func(ipc.Call) (any, *ip
 	t.Helper()
 	t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
 	f := &fakeModel{state: newFakeState(), answer: answer}
-	stop, err := startIPC(f.send, ipc.NewBroker(), nil, headless)
+	stop, err := startIPC(f.send, ipc.NewBroker(), nil, ipcMethods(headless, false), headless)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +430,7 @@ func TestPluginCommandsWithoutPlugins(t *testing.T) {
 func TestStatusWatchFollowsTheEvents(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
 	broker := ipc.NewBroker()
-	stop, err := startIPC(func(tea.Msg) {}, broker, nil, true)
+	stop, err := startIPC(func(tea.Msg) {}, broker, nil, ipcMethods(true, false), true)
 	if err != nil {
 		t.Fatal(err)
 	}

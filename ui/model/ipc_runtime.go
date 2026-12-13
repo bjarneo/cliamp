@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -79,33 +78,22 @@ type IPCCallMsg struct {
 
 // ipcJob is the job of a call that the Model runs.
 type ipcJob struct {
-	jobs *ipc.JobStore
-	id   string
+	call ipc.Call
 	ctx  context.Context
 }
 
 // active reports whether the job still waits for its result. The job context
 // ends when the job ends and when its caller goes away.
 func (j ipcJob) active() bool {
-	return j.jobs != nil && j.ctx != nil && j.ctx.Err() == nil
+	return j.call.Jobs != nil && j.ctx != nil && j.ctx.Err() == nil
 }
 
 // finish ends the job with result, or with failure when it is set. It is
 // safe to call from any goroutine.
 func (j ipcJob) finish(result any, failure *ipc.Error) {
-	if !j.active() {
-		return
+	if j.active() {
+		j.call.Finish(result, failure)
 	}
-	if failure != nil {
-		_ = j.jobs.Fail(j.id, failure)
-		return
-	}
-	data, err := json.Marshal(result)
-	if err != nil {
-		_ = j.jobs.Fail(j.id, ipc.Errorf(ipc.CodeInternal, "encode the result: %v", err))
-		return
-	}
-	_ = j.jobs.Succeed(j.id, data)
 }
 
 func (j ipcJob) fail(failure *ipc.Error) {
@@ -157,21 +145,11 @@ var ipcReadOnly = map[string]bool{
 // from there.
 func (m *Model) handleIPCCall(msg IPCCallMsg) tea.Cmd {
 	call := msg.Call
-	if call.Jobs == nil || call.JobID == "" {
+	ctx := call.Start()
+	if ctx == nil {
 		return nil
 	}
-	ctx, err := call.Jobs.Start(call.JobID)
-	if err != nil || ctx.Err() != nil {
-		return nil
-	}
-	j := ipcJob{jobs: call.Jobs, id: call.JobID, ctx: ctx}
-	// The socket of headless mode does not offer these methods. A plugin
-	// reaches the Model through its own registry, so the Model refuses
-	// them too.
-	if m.headless && slices.Contains(ipc.HeadlessUnavailable, call.Method) {
-		j.fail(ipc.Errorf(ipc.CodeUnavailable, "%s is not available: %s", call.Method, ipc.HeadlessReason))
-		return nil
-	}
+	j := ipcJob{call: call, ctx: ctx}
 	p := call.Params
 	if p.IfRevision != nil && m.playlist != nil && *p.IfRevision != m.playlist.Revision() {
 		j.fail(revisionConflict(m.playlist.Revision()))

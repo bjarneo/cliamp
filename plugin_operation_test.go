@@ -14,9 +14,9 @@ import (
 )
 
 // A plugin calls a protocol method as ipc.<method> or library.<method>. The
-// host checks the method and its params as the socket does, and the group
-// must match the permission of the method. The Model gets the call and the
-// plugin gets its result.
+// host checks the method and its params against the registry of the
+// socket, and the group must match the permission of the method. The Model
+// gets the call and the plugin gets its result.
 func TestPluginOperation(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -35,6 +35,7 @@ func TestPluginOperation(t *testing.T) {
 		{name: "method for no plugin", group: "ipc", method: "app.quit", text: "ipc.app.quit is not available to plugins"},
 		{name: "server method", group: "ipc", method: "job.list", text: "ipc.job.list is not available to plugins"},
 		{name: "unknown method", group: "ipc", method: "shuffle", code: ipc.CodeUnknownMethod},
+		{name: "method that headless mode does not serve", group: "ipc", method: "theme.set", params: `{"name":"nord"}`, code: ipc.CodeUnavailable},
 		{name: "bad params", group: "ipc", method: "player.volume", params: `{"db":"loud"}`, code: ipc.CodeInvalidParams},
 		{name: "failed call", group: "ipc", method: "player.next", answer: ipc.Errorf(ipc.CodeConflict, "the queue is empty"), code: ipc.CodeConflict},
 		{name: "empty result", group: "ipc", method: "player.play", result: ""},
@@ -54,7 +55,7 @@ func TestPluginOperation(t *testing.T) {
 				}
 				_ = call.Jobs.Succeed(call.JobID, json.RawMessage(tc.result))
 			}
-			out, err := pluginOperation(send)(t.Context(), tc.group, tc.method, json.RawMessage(tc.params))
+			out, err := pluginOperation(send, ipcMethods(true, true))(t.Context(), tc.group, tc.method, json.RawMessage(tc.params))
 			switch {
 			case tc.text != "":
 				if err == nil || err.Error() != tc.text || len(got) != 0 {
@@ -94,7 +95,7 @@ func TestPluginOperationParamsAndCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		_, err := pluginOperation(send)(ctx, "ipc", "player.volume", json.RawMessage(`{"db":-6}`))
+		_, err := pluginOperation(send, ipc.DefaultRegistry())(ctx, "ipc", "player.volume", json.RawMessage(`{"db":-6}`))
 		done <- err
 	}()
 	var call ipc.Call

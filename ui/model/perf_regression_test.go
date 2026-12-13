@@ -1657,7 +1657,7 @@ func TestSucceedWithStateComputesOneState(t *testing.T) {
 
 	m.tickSampleClock()
 	beforePosDur := engine.posDurCalls
-	m.succeedWithState(ipcJob{jobs: jobs, id: job.ID, ctx: ctx})
+	m.succeedWithState(ipcJob{call: ipc.Call{Jobs: jobs, JobID: job.ID}, ctx: ctx})
 
 	// The state reads the clock once. A second state would read it twice.
 	if got := engine.posDurCalls - beforePosDur; got != 1 {

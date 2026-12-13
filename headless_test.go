@@ -377,7 +377,7 @@ func TestStartIPCWithTheSocketInUse(t *testing.T) {
 			var stop func()
 			var err error
 			printed := captureStderr(t, func() {
-				stop, err = startIPC(func(tea.Msg) {}, ipc.NewBroker(), nil, tt.headless)
+				stop, err = startIPC(func(tea.Msg) {}, ipc.NewBroker(), nil, ipcMethods(tt.headless, false), tt.headless)
 			})
 			message := printed
 			if tt.headless {

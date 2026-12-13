@@ -2,6 +2,7 @@ package ipc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -26,6 +27,35 @@ type Call struct {
 	Params Params
 	Jobs   *JobStore
 	JobID  string
+}
+
+// Start starts the job of the call and returns the job context. It returns
+// nil when the job ended before it started, for example when its client
+// canceled it.
+func (c Call) Start() context.Context {
+	if c.Jobs == nil || c.JobID == "" {
+		return nil
+	}
+	ctx, err := c.Jobs.Start(c.JobID)
+	if err != nil || ctx.Err() != nil {
+		return nil
+	}
+	return ctx
+}
+
+// Finish ends the job of the call with failure when it is set. Otherwise it
+// ends the job with result, encoded as JSON.
+func (c Call) Finish(result any, failure *Error) {
+	if failure != nil {
+		_ = c.Jobs.Fail(c.JobID, failure)
+		return
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		_ = c.Jobs.Fail(c.JobID, Errorf(CodeInternal, "encode the result: %v", err))
+		return
+	}
+	_ = c.Jobs.Succeed(c.JobID, data)
 }
 
 // Dispatcher runs the calls that the server does not answer itself.

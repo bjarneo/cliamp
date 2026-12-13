@@ -2,6 +2,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -501,20 +502,31 @@ func (m *Manager) EmitKey(key string) bool {
 	}
 	return found
 }
-func (m *Manager) CommandList() []string {
-	var list []string
+
+// Command is one command that a plugin offers to `cliamp plugins call`.
+type Command struct {
+	Plugin string
+	Name   string
+}
+
+// CommandList returns the commands of all plugins, sorted by plugin and
+// then by name.
+func (m *Manager) CommandList() []Command {
+	var list []Command
 	for _, p := range m.plugins {
 		for _, cmd := range p.Commands {
-			list = append(list, p.ID+" "+cmd)
+			list = append(list, Command{Plugin: p.ID, Name: cmd})
 		}
 		if p.supports("playlist") {
-			list = append(list, p.ID+" export")
+			list = append(list, Command{Plugin: p.ID, Name: "export"})
 			if p.require("control") == nil {
-				list = append(list, p.ID+" import")
+				list = append(list, Command{Plugin: p.ID, Name: "import"})
 			}
 		}
 	}
-	slices.Sort(list)
+	slices.SortFunc(list, func(a, b Command) int {
+		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Name, b.Name))
+	})
 	return list
 }
 func (m *Manager) EmitCommand(ctx context.Context, id, cmd string, args []string) (string, error) {

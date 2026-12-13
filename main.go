@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -262,7 +261,10 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 
 	prog := tea.NewProgram(m, programOptions(headless, cfg.LowPower)...)
 
-	stopIPC, err := startIPC(prog.Send, pluginBroker, pluginMgr, headless)
+	// The socket and the plugin bridge share one registry, so a plugin
+	// reaches the same methods as a socket client.
+	methods := ipcMethods(headless, pluginMgr != nil)
+	stopIPC, err := startIPC(prog.Send, pluginBroker, pluginMgr, methods, headless)
 	if err != nil {
 		return err
 	}
@@ -282,7 +284,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if pluginMgr != nil {
 		pluginSend, stopPluginSend := newOrderedSender(prog.Send)
 		defer stopPluginSend()
-		pluginMgr.SetControlProvider(pluginControlProvider(pluginSend, m.PluginStateLoader()))
+		pluginMgr.SetControlProvider(pluginControlProvider(pluginSend, methods, m.PluginStateLoader()))
 		pluginMgr.SetUIProvider(pluginUIProvider(pluginSend, headless))
 	}
 
@@ -423,11 +425,11 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 	}
 }
 
-// startIPC serves the socket and sends its calls to the program through
-// send. Headless mode is controlled only through the socket, so there a
-// failure is an error. The TUI reports the failure and runs without the
-// socket.
-func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, headless bool) (stop func(), err error) {
+// startIPC serves the methods of the socket and sends their calls to the
+// program through send. Headless mode is controlled only through the
+// socket, so there a failure is an error. The TUI reports the failure and
+// runs without the socket.
+func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, methods *ipc.Registry, headless bool) (stop func(), err error) {
 	// Program.Send may wait for the update loop, so the calls go through an
 	// ordered queue and the socket never waits for the Model.
 	queue, stopQueue := newOrderedTrySender(send)
@@ -439,7 +441,7 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, h
 		ipc.DefaultSocketPath(),
 		ipc.WithBroker(broker),
 		ipc.WithDispatcher(newIPCDispatcher(queue, plugins)),
-		ipc.WithRegistry(ipcMethods(headless, plugins != nil)),
+		ipc.WithRegistry(methods),
 		ipc.WithServerInfo(ipc.ServerInfo{Version: appmeta.Version(), Mode: mode}),
 	)
 	if err != nil {
@@ -582,53 +584,41 @@ func newIPCDispatcher(trySend func(tea.Msg) bool, plugins *plugin.Manager) ipc.D
 // runPluginCall runs plugin.list, plugin.call or plugin.reload and ends its
 // job.
 func runPluginCall(call ipc.Call, plugins *plugin.Manager) {
-	ctx, err := call.Jobs.Start(call.JobID)
-	if err != nil || ctx.Err() != nil {
-		return
+	if ctx := call.Start(); ctx != nil {
+		call.Finish(pluginCallResult(ctx, call, plugins))
 	}
-	fail := func(err error) {
-		code := ipc.CodeFailed
-		if errors.Is(err, plugin.ErrNotFound) {
-			code = ipc.CodeNotFound
-		}
-		_ = call.Jobs.Fail(call.JobID, ipc.Errorf(code, "%v", err))
-	}
+}
+
+// pluginCallResult returns the result of a plugin method, or its failure.
+func pluginCallResult(ctx context.Context, call ipc.Call, plugins *plugin.Manager) (any, *ipc.Error) {
 	if plugins == nil {
-		_ = call.Jobs.Fail(call.JobID, ipc.Errorf(ipc.CodeUnavailable, "this runtime has no plugins"))
-		return
+		return nil, ipc.Errorf(ipc.CodeUnavailable, "this runtime has no plugins")
 	}
-	var result any
+	var err error
 	switch call.Method {
 	case "plugin.list":
 		commands := []ipc.PluginCommand{}
-		for _, entry := range plugins.CommandList() {
-			id, command, _ := strings.Cut(entry, " ")
-			commands = append(commands, ipc.PluginCommand{Plugin: id, Command: command})
+		for _, command := range plugins.CommandList() {
+			commands = append(commands, ipc.PluginCommand{Plugin: command.Plugin, Command: command.Name})
 		}
-		result = ipc.Page[ipc.PluginCommand]{Items: commands, Total: new(len(commands))}
+		return ipc.Page[ipc.PluginCommand]{Items: commands, Total: new(len(commands))}, nil
 	case "plugin.reload":
-		if err := plugins.Reload(ctx, call.Params.Plugin); err != nil {
-			fail(err)
-			return
+		if err = plugins.Reload(ctx, call.Params.Plugin); err == nil {
+			return struct{}{}, nil
 		}
-		result = struct{}{}
 	case "plugin.call":
-		output, err := plugins.EmitCommand(ctx, call.Params.Plugin, call.Params.Command, call.Params.Args)
-		if err != nil {
-			fail(err)
-			return
+		var output string
+		if output, err = plugins.EmitCommand(ctx, call.Params.Plugin, call.Params.Command, call.Params.Args); err == nil {
+			return ipc.PluginOutput{Output: output}, nil
 		}
-		result = ipc.PluginOutput{Output: output}
 	default:
-		_ = call.Jobs.Fail(call.JobID, ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", call.Method))
-		return
+		return nil, ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", call.Method)
 	}
-	data, err := json.Marshal(result)
-	if err != nil {
-		_ = call.Jobs.Fail(call.JobID, ipc.Errorf(ipc.CodeInternal, "encode the result: %v", err))
-		return
+	code := ipc.CodeFailed
+	if errors.Is(err, plugin.ErrNotFound) {
+		code = ipc.CodeNotFound
 	}
-	_ = call.Jobs.Succeed(call.JobID, data)
+	return nil, ipc.Errorf(code, "%v", err)
 }
 
 // publishJobEvents publishes the end of each async job on the job topic.

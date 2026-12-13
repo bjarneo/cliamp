@@ -182,7 +182,7 @@ func TestMethodParams(t *testing.T) {
 func TestRemoteEvents(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
 	broker := ipc.NewBroker()
-	stop, err := startIPC(func(tea.Msg) {}, broker, nil, true)
+	stop, err := startIPC(func(tea.Msg) {}, broker, nil, ipcMethods(true, false), true)
 	if err != nil {
 		t.Fatal(err)
 	}
