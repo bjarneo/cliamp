@@ -509,6 +509,10 @@ type Model struct {
 	// cliamp.player.set_stream_title. It takes precedence over streamTitle
 	// when set. Inline ICY metadata ends it, as does the track ending.
 	pluginStreamTitle string
+	// pluginFormat is the source format a Wasm plugin reported with
+	// cliamp.player.set_stream_format. It replaces the decoder's format in
+	// the now-playing line until the track ends.
+	pluginFormat PluginStreamFormatMsg
 
 	// playingTrack is the track currently owned by the audio engine. It can differ
 	// from playlist.Current() after browsing loads a new provider playlist while

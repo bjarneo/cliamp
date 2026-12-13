@@ -102,6 +102,9 @@ func pluginControlProvider(send func(tea.Msg)) plugin.ControlProvider {
 		SetStreamTitle: func(title string) {
 			send(model.PluginStreamTitleMsg{Title: title})
 		},
+		SetStreamFormat: func(f plugin.StreamFormat) {
+			send(model.PluginStreamFormatMsg{Codec: f.Codec, SampleRate: f.SampleRate, BitDepth: f.BitDepth, Bitrate: f.Bitrate})
+		},
 	}
 }
 

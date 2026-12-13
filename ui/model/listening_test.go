@@ -236,3 +236,51 @@ func TestLongListRuleAndMatchedCharacters(t *testing.T) {
 		t.Fatalf("lost highlighted characters: %q", line)
 	}
 }
+
+func TestPluginStreamFormat(t *testing.T) {
+	m := newLayoutTestModel(100, 24)
+	m.listening.decodedRate = 44100
+	m.player.(*playbackFakeEngine).playing = true
+	m.playlist.Replace([]playlist.Track{{Title: "Blue in Green", Artist: "Miles Davis", Path: "plugin://wiim/1", Stream: true, DurationSecs: 341}})
+
+	m.handlePluginStreamFormat(PluginStreamFormatMsg{SampleRate: 48000, BitDepth: 24, Bitrate: 1499})
+	if m.pluginFormat != (PluginStreamFormatMsg{}) {
+		t.Fatal("format kept without a playing track")
+	}
+	m.playingTrackActive = true
+	m.handlePluginStreamFormat(PluginStreamFormatMsg{SampleRate: 48000, BitDepth: 24, Bitrate: 1499})
+	_, second := m.nowPlayingRows()
+	line := ansi.Strip(second)
+	if !strings.Contains(line, "24-bit · 48 kHz · 1499 kbps") || strings.Contains(line, "44.1 kHz") {
+		t.Errorf("now playing = %q", line)
+	}
+	m.buffering = true
+	if _, second := m.nowPlayingRows(); strings.Contains(second, "48 kHz") {
+		t.Error("format visible during buffering")
+	}
+	m.buffering = false
+	m.clearPlaybackTrack()
+	if m.pluginFormat != (PluginStreamFormatMsg{}) {
+		t.Error("format kept after the track ended")
+	}
+}
+
+func TestPluginFormatLabel(t *testing.T) {
+	f := PluginStreamFormatMsg{Codec: "flac", SampleRate: 44100, BitDepth: 16, Bitrate: 1411}
+	for _, tt := range []struct {
+		room int
+		want string
+	}{
+		{80, "FLAC · 16-bit · 44.1 kHz · 1411 kbps"},
+		{25, "FLAC · 16-bit · 44.1 kHz"},
+		{6, "FLAC"},
+		{3, ""},
+	} {
+		if got := pluginFormatLabel(f, tt.room); got != tt.want {
+			t.Errorf("room %d: %q, want %q", tt.room, got, tt.want)
+		}
+	}
+	if got := pluginFormatLabel(PluginStreamFormatMsg{SampleRate: 96000}, 80); got != "96 kHz" {
+		t.Errorf("rate only: %q", got)
+	}
+}

@@ -261,8 +261,14 @@ func (m *Model) transportClock(pos, dur time.Duration, live bool) string {
 // Prefer the decoder report over the capture device's sample rate. Only show
 // complete fields, with the codec and lossless label first in tight spaces.
 func (m *Model) sourceFormat(t playlist.Track, room int) string {
+	if m.buffering || !m.isPlaying() {
+		return ""
+	}
+	if m.pluginFormat != (PluginStreamFormatMsg{}) {
+		return pluginFormatLabel(m.pluginFormat, room)
+	}
 	key, _, ok := strings.Cut(t.Path, ":")
-	if !ok || m.buffering || !m.isPlaying() {
+	if !ok {
 		return ""
 	}
 	for _, entry := range m.providers {
@@ -296,6 +302,30 @@ func (m *Model) sourceFormat(t playlist.Track, room int) string {
 			}
 		}
 		return label
+	}
+	return ""
+}
+
+// pluginFormatLabel joins the known fields of a plugin's format report and
+// drops fields from the end until the label fits in room.
+func pluginFormatLabel(f PluginStreamFormatMsg, room int) string {
+	var parts []string
+	if codec := strings.ToUpper(terminalText(f.Codec)); codec != "" {
+		parts = append(parts, codec)
+	}
+	if f.BitDepth > 0 {
+		parts = append(parts, fmt.Sprintf("%d-bit", f.BitDepth))
+	}
+	if f.SampleRate > 0 {
+		parts = append(parts, fmt.Sprintf("%g kHz", float64(f.SampleRate)/1000))
+	}
+	if f.Bitrate > 0 {
+		parts = append(parts, fmt.Sprintf("%d kbps", f.Bitrate))
+	}
+	for ; len(parts) > 0; parts = parts[:len(parts)-1] {
+		if label := strings.Join(parts, " · "); lipgloss.Width(label) <= room {
+			return label
+		}
 	}
 	return ""
 }

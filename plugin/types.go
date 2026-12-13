@@ -86,6 +86,18 @@ type ControlProvider struct {
 	QueueRemove    func(index int)    // remove track at index
 	QueueMove      func(from, to int) // reorder
 	SetStreamTitle func(title string) // override the stream title; "" clears it
+	// SetStreamFormat shows the format that the source really plays, for a
+	// stream that cliamp does not decode itself. The zero value clears it.
+	SetStreamFormat func(StreamFormat)
+}
+
+// StreamFormat is the audio format of the playing track as a plugin reports
+// it. Zero fields are unknown.
+type StreamFormat struct {
+	Codec      string `json:"codec"`       // e.g. "FLAC"
+	SampleRate int    `json:"sample_rate"` // Hz
+	BitDepth   int    `json:"bit_depth"`   // bits per sample
+	Bitrate    int    `json:"bitrate"`     // kbps
 }
 
 // UIProvider supplies callbacks that surface plugin output in the TUI.

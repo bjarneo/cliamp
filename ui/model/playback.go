@@ -714,6 +714,7 @@ func (m *Model) beginPlaybackTrack(track playlist.Track) (playlist.Track, tea.Cm
 	m.reconnect = reconnectState{}
 	m.streamTitle = ""
 	m.pluginStreamTitle = ""
+	m.pluginFormat = PluginStreamFormatMsg{}
 	m.lyrics.lines = nil
 	m.lyrics.err = nil
 	m.lyrics.query = ""
