@@ -128,3 +128,22 @@ func TestEQBandRange(t *testing.T) {
 		t.Fatalf("band %d: %f %v", band, db, err)
 	}
 }
+
+func TestSetStreamFormat(t *testing.T) {
+	var got StreamFormat
+	c := ControlProvider{SetStreamFormat: func(f StreamFormat) { got = f }}
+	if err := control(&c, "player.set_stream_format", json.RawMessage(`{"codec":"FLAC","sample_rate":48000,"bit_depth":24,"bitrate":1499}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got != (StreamFormat{Codec: "FLAC", SampleRate: 48000, BitDepth: 24, Bitrate: 1499}) {
+		t.Errorf("format = %+v", got)
+	}
+	for _, bad := range []string{`{"sample_rate":-1}`, `{"bit_depth":65}`, `{"bitrate":100001}`, `{"codec":"a-very-long-codec-name"}`} {
+		if err := control(&c, "player.set_stream_format", json.RawMessage(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	if err := control(&c, "player.set_stream_format", json.RawMessage(`{}`)); err != nil || got != (StreamFormat{}) {
+		t.Errorf("clear: %+v %v", got, err)
+	}
+}

@@ -28,6 +28,20 @@ type PluginStreamTitleMsg struct {
 	Title string // new stream title; "" clears any plugin override
 }
 
+// PluginStreamFormatMsg is sent by Wasm plugins
+// (cliamp.player.set_stream_format) to show the format that the source of the
+// playing track really plays, such as a network streamer that cliamp drives.
+// Zero fields are unknown; the zero value clears the override.
+type PluginStreamFormatMsg struct {
+	Codec      string
+	SampleRate int // Hz
+	BitDepth   int
+	Bitrate    int // kbps
+	// Path is the track that played when the plugin reported. A report that
+	// arrives after another track started is dropped.
+	Path string
+}
+
 // pluginQueueAddedMsg carries tracks resolved for a cliamp.queue.add() call
 // back to the Update loop, which appends them.
 type pluginQueueAddedMsg struct{ tracks []playlist.Track }
@@ -137,4 +151,15 @@ func resolvePluginAddCmd(path string) tea.Cmd {
 		}
 		return pluginQueueAddedMsg{tracks: tracks}
 	}
+}
+
+// handlePluginStreamFormat applies a plugin's format report to the playing
+// track. Without a playing track there is nothing to describe. Track start
+// and stop clear the report.
+func (m *Model) handlePluginStreamFormat(msg PluginStreamFormatMsg) {
+	if !m.playingTrackActive || msg.Path != m.playingTrack.Path {
+		return
+	}
+	msg.Path = ""
+	m.pluginFormat = msg
 }

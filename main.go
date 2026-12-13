@@ -282,7 +282,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if pluginMgr != nil {
 		pluginSend, stopPluginSend := newOrderedSender(prog.Send)
 		defer stopPluginSend()
-		pluginMgr.SetControlProvider(pluginControlProvider(pluginSend))
+		pluginMgr.SetControlProvider(pluginControlProvider(pluginSend, m.PluginStateLoader()))
 		pluginMgr.SetUIProvider(pluginUIProvider(pluginSend, headless))
 	}
 

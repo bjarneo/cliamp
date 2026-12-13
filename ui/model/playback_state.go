@@ -62,6 +62,7 @@ func (m *Model) clearPlaybackTrack() {
 	m.playbackDetached = false
 	m.playingProvider = ""
 	m.pluginStreamTitle = ""
+	m.pluginFormat = PluginStreamFormatMsg{}
 	m.streamTitle = ""
 }
 

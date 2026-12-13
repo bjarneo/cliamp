@@ -257,6 +257,15 @@ func control(c *ControlProvider, method string, params json.RawMessage) error {
 		c.Seek(a.Seconds)
 	case "player.set_stream_title":
 		c.SetStreamTitle(a.Title)
+	case "player.set_stream_format":
+		var f StreamFormat
+		if err := json.Unmarshal(params, &f); err != nil {
+			return err
+		}
+		if len(f.Codec) > 16 || f.SampleRate < 0 || f.SampleRate > 1_536_000 || f.BitDepth < 0 || f.BitDepth > 64 || f.Bitrate < 0 || f.Bitrate > 100_000 {
+			return errors.New("invalid stream format")
+		}
+		c.SetStreamFormat(f)
 	case "player.set_eq_band":
 		if a.Band < 1 || a.Band > 10 {
 			return errors.New("band must be 1 to 10")

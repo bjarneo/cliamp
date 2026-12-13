@@ -229,6 +229,7 @@ The host queues player controls in order. Read the next event for the new state.
 | `player.set_volume`, `player.seek`, `player.set_speed` | `db`, `seconds` or `ratio` respectively | `control` |
 | `player.set_eq_preset`, `player.set_eq_band` | `name` and optional 10 `bands`, or `band` from 1 to 10 and `db` | `control` |
 | `player.set_stream_title` | `title` for streams without inline metadata | `control` |
+| `player.set_stream_format` | `codec`, `sample_rate` in Hz, `bit_depth` and `bitrate` in kbps: the format that the source really plays, for a stream that cliamp does not decode itself. Zero fields are unknown; `{}` clears it. Track start and stop clear it too | `control` |
 | `queue.add`, `queue.jump`, `queue.remove`, `queue.move` | `path` or `track` for add. Otherwise `index`, plus `to` for move | `control` |
 | `ipc.<operation>` | V2 playback, device, mode and queue operations, such as `ipc.shuffle` | `control` |
 | `library.<operation>` | V2 `provider.*`, `playlist.*`, `lyrics`, `history`, `history.clear`, `load` | `library` |

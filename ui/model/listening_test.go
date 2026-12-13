@@ -236,3 +236,67 @@ func TestLongListRuleAndMatchedCharacters(t *testing.T) {
 		t.Fatalf("lost highlighted characters: %q", line)
 	}
 }
+
+func TestPluginStreamFormat(t *testing.T) {
+	m := newLayoutTestModel(100, 24)
+	m.listening.decodedRate = 44100
+	m.player.(*playbackFakeEngine).playing = true
+	track := playlist.Track{Title: "Blue in Green", Artist: "Miles Davis", Path: "plugin://wiim/1", Stream: true, DurationSecs: 341}
+	m.playlist.Replace([]playlist.Track{track})
+	report := PluginStreamFormatMsg{SampleRate: 48000, BitDepth: 24, Bitrate: 1499, Path: track.Path}
+
+	m.handlePluginStreamFormat(report)
+	if m.pluginFormat != (PluginStreamFormatMsg{}) {
+		t.Fatal("format kept without a playing track")
+	}
+	m.playingTrack, m.playingTrackActive = track, true
+	stale := report
+	stale.Path = "plugin://wiim/0"
+	m.handlePluginStreamFormat(stale)
+	if m.pluginFormat != (PluginStreamFormatMsg{}) {
+		t.Fatal("format of an earlier track kept")
+	}
+	m.handlePluginStreamFormat(report)
+	_, second := m.nowPlayingRows()
+	line := ansi.Strip(second)
+	if !strings.Contains(line, "24-bit · 48 kHz · 1499 kbps") || strings.Contains(line, "44.1 kHz") {
+		t.Errorf("now playing = %q", line)
+	}
+	m.buffering = true
+	if _, second := m.nowPlayingRows(); strings.Contains(second, "48 kHz") {
+		t.Error("format visible during buffering")
+	}
+	m.buffering = false
+	// A report too long for the line must not bring back the decoder's rate.
+	m.pluginFormat = PluginStreamFormatMsg{Codec: strings.Repeat("X", 16), SampleRate: 48000}
+	narrow := m
+	narrow.layout.panelWidth = 28
+	narrow.playingTrack.Artist = ""
+	if _, second := narrow.nowPlayingRows(); strings.Contains(ansi.Strip(second), "44.1") {
+		t.Errorf("decoder rate shown with a report that did not fit: %q", ansi.Strip(second))
+	}
+	m.clearPlaybackTrack()
+	if m.pluginFormat != (PluginStreamFormatMsg{}) {
+		t.Error("format kept after the track ended")
+	}
+}
+
+func TestPluginFormatLabel(t *testing.T) {
+	f := PluginStreamFormatMsg{Codec: "flac", SampleRate: 44100, BitDepth: 16, Bitrate: 1411}
+	for _, tt := range []struct {
+		room int
+		want string
+	}{
+		{80, "FLAC · 16-bit · 44.1 kHz · 1411 kbps"},
+		{25, "FLAC · 16-bit · 44.1 kHz"},
+		{6, "FLAC"},
+		{3, ""},
+	} {
+		if got := pluginFormatLabel(f, tt.room); got != tt.want {
+			t.Errorf("room %d: %q, want %q", tt.room, got, tt.want)
+		}
+	}
+	if got := pluginFormatLabel(PluginStreamFormatMsg{SampleRate: 96000}, 80); got != "96 kHz" {
+		t.Errorf("rate only: %q", got)
+	}
+}
