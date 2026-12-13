@@ -68,10 +68,17 @@ func (m *Model) ipcQueue(j ipcJob, method string, p ipc.Params) tea.Cmd {
 	var cmd tea.Cmd
 	switch method {
 	case "queue.list":
+		// Only the page is copied. A copy of a long queue would hold up
+		// the Update loop on each page.
+		total := m.playlist.Len()
+		start, end := pageWindow(total, p.Offset, p.Limit, defaultPageLimit)
+		tracks, playNext := m.playlist.TrackWindow(start, end-start)
 		favorite := m.trackFavoriteLookup(true)
-		page := pageSlice(m.playlist.Tracks(), p.Offset, p.Limit, defaultPageLimit, func(i int, track playlist.Track) ipc.Track {
-			return ipcTrack(track, i, m.playlist.QueuePosition(i), favorite(track))
-		})
+		items := make([]ipc.Track, len(tracks))
+		for i, track := range tracks {
+			items[i] = ipcTrack(track, start+i, playNext[i], favorite(track))
+		}
+		page := makePage(items, start, total, false)
 		j.finish(ipc.QueuePage{Page: page, Index: m.playlist.Index(), Revision: m.playlist.Revision()}, nil)
 		return nil
 	case "queue.add":

@@ -877,6 +877,24 @@ func (p *Playlist) QueueWindow(start, limit int) []Track {
 	return p.cloneTracksAt(p.queue[start:end])
 }
 
+// TrackWindow returns copies of at most limit tracks starting at start, and
+// the play-next position of each one. A track outside the play-next order
+// has position 0. It copies only the window, so a page of a long playlist
+// stays cheap.
+func (p *Playlist) TrackWindow(start, limit int) ([]Track, []int) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	start, end := windowBounds(len(p.tracks), start, limit)
+	if start == end {
+		return nil, nil
+	}
+	positions := make([]int, end-start)
+	for i := range positions {
+		positions[i] = p.queuePositions[start+i]
+	}
+	return cloneTracks(p.tracks[start:end]), positions
+}
+
 // ClearQueue removes all entries from the play-next queue.
 func (p *Playlist) ClearQueue() {
 	p.mu.Lock()

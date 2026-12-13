@@ -87,6 +87,46 @@ func TestTracksAndQueue(t *testing.T) {
 	}
 }
 
+// TrackWindow returns copies of a part of the playlist and the play-next
+// position of each track in it.
+func TestTrackWindow(t *testing.T) {
+	p := makePlaylist(5, false)
+	p.Queue(3)
+	p.Queue(1)
+
+	tests := []struct {
+		name       string
+		start      int
+		limit      int
+		wantTitles string
+		wantNext   []int
+	}{
+		{name: "middle", start: 1, limit: 3, wantTitles: "BCD", wantNext: []int{2, 0, 1}},
+		{name: "negative start", start: -1, limit: 2, wantTitles: "AB", wantNext: []int{0, 2}},
+		{name: "limit past end", start: 3, limit: 10, wantTitles: "DE", wantNext: []int{1, 0}},
+		{name: "start at end", start: 5, limit: 1},
+		{name: "zero limit", start: 0, limit: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tracks, next := p.TrackWindow(tt.start, tt.limit)
+			got := ""
+			for _, track := range tracks {
+				got += track.Title
+			}
+			if got != tt.wantTitles || !slices.Equal(next, tt.wantNext) {
+				t.Fatalf("TrackWindow(%d, %d) = %q %v, want %q %v", tt.start, tt.limit, got, next, tt.wantTitles, tt.wantNext)
+			}
+		})
+	}
+
+	window, _ := p.TrackWindow(0, 1)
+	window[0].Title = "changed"
+	if tracks, _ := p.TrackWindow(0, 1); tracks[0].Title != "A" {
+		t.Fatalf("a change to the TrackWindow result changed the playlist title to %q", tracks[0].Title)
+	}
+}
+
 func TestQueueWindow(t *testing.T) {
 	p := makePlaylist(5, false)
 	for i := range 5 {
