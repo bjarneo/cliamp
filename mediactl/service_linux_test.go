@@ -611,38 +611,38 @@ func TestServiceForwardMessagesStopsMidDrainOnClose(t *testing.T) {
 
 // serveAuth plays the bus side of the D-Bus handshake on r and w, so a
 // connection can run peer to peer without a bus daemon.
-func serveAuth(t *testing.T, r *bufio.Reader, w io.Writer) {
-	t.Helper()
+func serveAuth(r *bufio.Reader, w io.Writer) error {
 	if _, err := r.ReadByte(); err != nil { // the leading NUL byte
-		t.Fatalf("read auth start: %v", err)
+		return err
 	}
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
-			t.Fatalf("read auth line: %v", err)
+			return err
 		}
 		switch {
 		case strings.TrimSpace(line) == "AUTH":
 			if _, err := io.WriteString(w, "REJECTED EXTERNAL\r\n"); err != nil {
-				t.Fatalf("write auth rejection: %v", err)
+				return err
 			}
 		case strings.HasPrefix(line, "AUTH EXTERNAL"):
 			if _, err := io.WriteString(w, "OK 00112233445566778899aabbccddeeff\r\n"); err != nil {
-				t.Fatalf("write auth reply: %v", err)
+				return err
 			}
 		case strings.HasPrefix(line, "BEGIN"):
-			return
+			return nil
 		default:
-			t.Fatalf("unexpected auth line %q", line)
+			return errors.New("unexpected auth line " + line)
 		}
 	}
 }
 
-// TestServicePropertiesGetAllUnknownInterfaceOverBus sends GetAll through the
-// connection's message dispatch, as playerctld does. An interface that cliamp
-// does not implement must fail with UnknownInterface and a message body,
-// because playerctld crashes on an error reply with an empty body.
-func TestServicePropertiesGetAllUnknownInterfaceOverBus(t *testing.T) {
+// TestServicePropertiesUnknownInterfaceOverBus sends Properties calls through
+// the connection's message dispatch, as playerctld does. An interface that
+// cliamp does not implement must fail with UnknownInterface and a message
+// body, because playerctld crashes on an error reply with an empty body. A
+// known interface must still answer normally.
+func TestServicePropertiesUnknownInterfaceOverBus(t *testing.T) {
 	serverSide, peer := net.Pipe()
 	t.Cleanup(func() { peer.Close() })
 
@@ -650,11 +650,15 @@ func TestServicePropertiesGetAllUnknownInterfaceOverBus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dbus.NewConn() error = %v", err)
 	}
+	authErr := make(chan error, 1)
 	go func() { // answers the handshake that conn.Auth starts
-		serveAuth(t, bufio.NewReader(peer), peer)
+		authErr <- serveAuth(bufio.NewReader(peer), peer)
 	}()
 	if err := conn.Auth(nil); err != nil {
 		t.Fatalf("conn.Auth() error = %v", err)
+	}
+	if err := <-authErr; err != nil {
+		t.Fatalf("auth server: %v", err)
 	}
 	svc, err := newService(conn, func(tea.Msg) {})
 	if err != nil {
@@ -663,39 +667,60 @@ func TestServicePropertiesGetAllUnknownInterfaceOverBus(t *testing.T) {
 	t.Cleanup(svc.Close)
 
 	replies := bufio.NewReader(peer)
-	for i, tc := range []struct {
-		iface    string
-		wantName string
-	}{
-		{"org.mpris.MediaPlayer2.TrackList", "org.freedesktop.DBus.Error.UnknownInterface"},
-		{"org.mpris.MediaPlayer2.Playlists", "org.freedesktop.DBus.Error.UnknownInterface"},
-	} {
-		call := &dbus.Message{
+	call := func(member string, body ...any) *dbus.Message {
+		t.Helper()
+		m := &dbus.Message{
 			Type: dbus.TypeMethodCall,
 			Headers: map[dbus.HeaderField]dbus.Variant{
 				dbus.FieldPath:      dbus.MakeVariant(dbus.ObjectPath("/org/mpris/MediaPlayer2")),
 				dbus.FieldInterface: dbus.MakeVariant("org.freedesktop.DBus.Properties"),
-				dbus.FieldMember:    dbus.MakeVariant("GetAll"),
-				dbus.FieldSignature: dbus.MakeVariant(dbus.SignatureOf("")),
+				dbus.FieldMember:    dbus.MakeVariant(member),
+				dbus.FieldSignature: dbus.MakeVariant(dbus.SignatureOf(body...)),
 			},
-			Body: []any{tc.iface},
+			Body: body,
 		}
-		if err := call.EncodeTo(peer, binary.LittleEndian); err != nil {
-			t.Fatalf("encode call %d: %v", i, err)
+		if err := m.EncodeTo(peer, binary.LittleEndian); err != nil {
+			t.Fatalf("encode %s: %v", member, err)
 		}
 		peer.SetReadDeadline(time.Now().Add(2 * time.Second))
 		reply, err := dbus.DecodeMessage(replies)
 		if err != nil {
-			t.Fatalf("decode reply %d: %v", i, err)
+			t.Fatalf("decode %s reply: %v", member, err)
 		}
-		if reply.Type != dbus.TypeError {
-			t.Fatalf("GetAll(%q) reply type = %v, want error", tc.iface, reply.Type)
+		return reply
+	}
+
+	const wantName = "org.freedesktop.DBus.Error.UnknownInterface"
+	for _, iface := range []string{"org.mpris.MediaPlayer2.TrackList", "org.mpris.MediaPlayer2.Playlists"} {
+		for _, tc := range []struct {
+			member string
+			body   []any
+		}{
+			{"GetAll", []any{iface}},
+			{"Get", []any{iface, "Tracks"}},
+		} {
+			reply := call(tc.member, tc.body...)
+			if reply.Type != dbus.TypeError {
+				t.Fatalf("%s(%q) reply type = %v, want error", tc.member, iface, reply.Type)
+			}
+			if got, _ := reply.Headers[dbus.FieldErrorName].Value().(string); got != wantName {
+				t.Errorf("%s(%q) error name = %q, want %q", tc.member, iface, got, wantName)
+			}
+			if len(reply.Body) != 1 || reply.Body[0] != "no such interface: "+iface {
+				t.Errorf("%s(%q) error body = %v, want the no-such-interface message", tc.member, iface, reply.Body)
+			}
 		}
-		if got, _ := reply.Headers[dbus.FieldErrorName].Value().(string); got != tc.wantName {
-			t.Errorf("GetAll(%q) error name = %q, want %q", tc.iface, got, tc.wantName)
-		}
-		if len(reply.Body) == 0 {
-			t.Errorf("GetAll(%q) error has an empty body", tc.iface)
-		}
+	}
+
+	reply := call("GetAll", "org.mpris.MediaPlayer2")
+	if reply.Type != dbus.TypeMethodReply {
+		t.Fatalf("GetAll(known) reply type = %v, want method return", reply.Type)
+	}
+	reply = call("Get", "org.mpris.MediaPlayer2", "Identity")
+	if reply.Type != dbus.TypeMethodReply || len(reply.Body) != 1 {
+		t.Fatalf("Get(Identity) reply = %+v, want one value", reply)
+	}
+	if v, _ := reply.Body[0].(dbus.Variant); v.Value() != "Cliamp" {
+		t.Errorf("Get(Identity) = %v, want Cliamp", reply.Body[0])
 	}
 }
