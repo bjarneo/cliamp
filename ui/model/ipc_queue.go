@@ -131,7 +131,7 @@ func (m *Model) ipcQueue(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		}
 		cmd = m.setRepeat(mode)
 	default:
-		j.fail(ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", method))
+		j.fail(unserved(method))
 		return nil
 	}
 	m.succeedWithState(j)
@@ -190,13 +190,12 @@ func checkQueuePath(path string) *ipc.Error {
 // episodes first, because a feed placeholder in the queue would make the
 // player replace the queue when it plays.
 func (m *Model) ipcQueueAdd(j ipcJob, p ipc.Params) tea.Cmd {
-	next, play, revision := p.Next, p.Play, p.IfRevision
 	apply := func(m *Model, tracks []playlist.Track, err error) tea.Cmd {
 		if err != nil {
-			j.fail(ipc.Errorf(ipc.CodeFailed, "%v", err))
+			j.fail(failed(err))
 			return nil
 		}
-		return m.ipcInsert(j, tracks, next, play, revision)
+		return m.ipcInsert(j, tracks, p.Next, p.Play, p.IfRevision)
 	}
 	if len(p.Tracks) > 0 {
 		tracks := make([]playlist.Track, len(p.Tracks))
@@ -218,9 +217,8 @@ func (m *Model) ipcQueueAdd(j ipcJob, p ipc.Params) tea.Cmd {
 			return nil
 		}
 	}
-	paths := p.Paths
 	return ipcApply(j, func(ctx context.Context) ([]playlist.Track, error) {
-		return resolvePaths(ctx, paths)
+		return resolvePaths(ctx, p.Paths)
 	}, apply)
 }
 
@@ -284,34 +282,32 @@ func (m *Model) ipcInsert(j ipcJob, tracks []playlist.Track, next, play bool, re
 	var cmd tea.Cmd
 	if play {
 		m.stopPlayback()
-		m.clearPreload()
-		m.playlist.SetIndex(first)
-		m.plCursor = first
-		m.adjustScroll()
-		cmd = m.playCurrentTrack()
+		cmd = m.playIndex(first)
 	} else {
 		cmd = m.rearmStalePreload()
 	}
-	favorite := m.trackFavoriteLookup(true)
-	shown := tracks[:min(len(tracks), maxIPCAddedItems)]
-	items := make([]ipc.Track, len(shown))
-	for i, track := range shown {
-		items[i] = ipcTrack(track, first+i, m.playlist.QueuePosition(first+i), favorite(track))
-	}
-	j.finish(ipc.AddResult{Added: len(tracks), Index: first, Items: items, State: m.ipcState()}, nil)
+	j.finish(m.ipcAddResult(tracks, first), nil)
 	return cmd
+}
+
+// ipcAddResult returns the result of queue.add and queue.load for tracks
+// that the queue holds from index first. It lists at most maxIPCAddedItems
+// of them.
+func (m *Model) ipcAddResult(tracks []playlist.Track, first int) ipc.AddResult {
+	favorite := m.trackFavoriteLookup(true)
+	items := make([]ipc.Track, min(len(tracks), maxIPCAddedItems))
+	for i := range items {
+		items[i] = ipcTrack(tracks[i], first+i, m.playlist.QueuePosition(first+i), favorite(tracks[i]))
+	}
+	return ipc.AddResult{Added: len(tracks), Index: first, Items: items, State: m.ipcState()}
 }
 
 // ipcQueueLoad replaces the queue with a playlist or an album of a provider
 // and plays it. A newer load makes an older one fail with conflict.
 func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
-	key := p.Provider
-	if key == "" {
-		key = providerKeyLocal
-	}
-	entry, ok := m.ipcProvider(key)
-	if !ok {
-		j.fail(unknownProvider(key))
+	entry, failure := m.ipcProvider(p.Provider)
+	if failure != nil {
+		j.fail(failure)
 		return nil
 	}
 	start := 0
@@ -328,9 +324,8 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 			j.fail(unsupported(entry, "albums"))
 			return nil
 		}
-		album := p.Album
-		loaded, source = "album:"+album, entry.Key+":album:"+album
-		fetch = func(context.Context) ([]playlist.Track, error) { return loader.AlbumTracks(album) }
+		loaded, source = "album:"+p.Album, entry.Key+":album:"+p.Album
+		fetch = func(context.Context) ([]playlist.Track, error) { return loader.AlbumTracks(p.Album) }
 	}
 	return ipcApply(j, fetch, func(m *Model, tracks []playlist.Track, err error) tea.Cmd {
 		switch {
@@ -361,13 +356,7 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 		m.setHeaderStateFromTracks(tracks)
 		m.plCursor = start
 		cmd := m.playCurrentTrack()
-		favorite := m.trackFavoriteLookup(true)
-		shown := tracks[:min(len(tracks), maxIPCAddedItems)]
-		items := make([]ipc.Track, len(shown))
-		for i, track := range shown {
-			items[i] = ipcTrack(track, i, 0, favorite(track))
-		}
-		j.finish(ipc.AddResult{Added: len(tracks), Index: 0, Items: items, State: m.ipcState()}, nil)
+		j.finish(m.ipcAddResult(tracks, 0), nil)
 		return cmd
 	})
 }

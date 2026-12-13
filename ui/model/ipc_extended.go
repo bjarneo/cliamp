@@ -23,8 +23,9 @@ const (
 	providerCallTimeout = 30 * time.Second
 )
 
-func unknownProvider(key string) *ipc.Error {
-	return ipc.Errorf(ipc.CodeNotFound, "no provider %q", key)
+// unserved is the error of a method that this runtime does not serve.
+func unserved(method string) *ipc.Error {
+	return ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", method)
 }
 
 func unsupported(entry provider.Entry, what string) *ipc.Error {
@@ -35,13 +36,18 @@ func failed(err error) *ipc.Error {
 	return ipc.Errorf(ipc.CodeFailed, "%v", err)
 }
 
-func (m *Model) ipcProvider(key string) (provider.Entry, bool) {
+// ipcProvider returns the provider with key. An empty key names the local
+// provider.
+func (m *Model) ipcProvider(key string) (provider.Entry, *ipc.Error) {
+	if key == "" {
+		key = providerKeyLocal
+	}
 	for _, entry := range m.providers {
 		if strings.EqualFold(entry.Key, key) {
-			return entry, true
+			return entry, nil
 		}
 	}
-	return provider.Entry{}, false
+	return provider.Entry{}, ipc.Errorf(ipc.CodeNotFound, "no provider %q", key)
 }
 
 // ipcLibrary runs the provider and saved playlist methods.
@@ -54,13 +60,9 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		j.finish(ipc.Page[ipc.Provider]{Items: items, Total: new(len(items))}, nil)
 		return nil
 	}
-	key := p.Provider
-	if key == "" {
-		key = providerKeyLocal
-	}
-	entry, ok := m.ipcProvider(key)
-	if !ok {
-		j.fail(unknownProvider(key))
+	entry, failure := m.ipcProvider(p.Provider)
+	if failure != nil {
+		j.fail(failure)
 		return nil
 	}
 	if strings.HasPrefix(method, "playlist.") {
@@ -225,7 +227,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			return ipc.FavoriteResult{Favorite: added}, nil
 		})
 	}
-	j.fail(ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", method))
+	j.fail(unserved(method))
 	return nil
 }
 
@@ -323,7 +325,6 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 		j.finish(result, nil)
 		return nil
 	}
-	write := func(m *Model, _ struct{}, err error) tea.Cmd { return written(m, struct{}{}, err) }
 	tracks := make([]playlist.Track, len(p.Tracks))
 	for i, info := range p.Tracks {
 		tracks[i] = ipcTrackToPlaylist(info)
@@ -369,30 +370,28 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 			j.fail(unsupported(entry, "deleting playlists and tracks"))
 			return nil
 		}
-		return ipcApply(j, func(context.Context) (struct{}, error) {
+		return ipcApply(j, func(context.Context) (any, error) {
 			if method == "playlist.delete" {
 				return struct{}{}, deleter.DeletePlaylist(p.Playlist)
 			}
 			return struct{}{}, deleter.RemoveTrack(p.Playlist, *p.Index)
-		}, write)
+		}, written)
 	case "playlist.add":
-		return ipcApply(j, func(ctx context.Context) (ipc.PlaylistAddResult, error) {
+		return ipcApply(j, func(ctx context.Context) (any, error) {
 			added, skipped, err := provider.AddTracks(ctx, entry.Provider, p.Playlist, tracks)
 			return ipc.PlaylistAddResult{Added: added, Skipped: skipped}, err
-		}, func(m *Model, result ipc.PlaylistAddResult, err error) tea.Cmd {
-			return written(m, result, err)
-		})
+		}, written)
 	case "playlist.replace":
 		saver, ok := provider.As[provider.PlaylistSaver](entry.Provider)
 		if !ok {
 			j.fail(unsupported(entry, "replacing playlists"))
 			return nil
 		}
-		return ipcApply(j, func(context.Context) (struct{}, error) {
+		return ipcApply(j, func(context.Context) (any, error) {
 			return struct{}{}, saver.SavePlaylist(p.Playlist, tracks)
-		}, write)
+		}, written)
 	}
-	j.fail(ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", method))
+	j.fail(unserved(method))
 	return nil
 }
 
@@ -451,7 +450,7 @@ func (m *Model) ipcTrackCall(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			return result, nil
 		})
 	}
-	j.fail(ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", method))
+	j.fail(unserved(method))
 	return nil
 }
 

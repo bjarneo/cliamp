@@ -178,7 +178,7 @@ func (m *Model) handleIPCCall(msg IPCCallMsg) tea.Cmd {
 	case "history":
 		return m.ipcHistory(j, call.Method, p)
 	}
-	j.fail(ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", call.Method))
+	j.fail(unserved(call.Method))
 	return nil
 }
 
@@ -203,13 +203,9 @@ func (m *Model) ipcPlayer(j ipcJob, method string, p ipc.Params) tea.Cmd {
 	var cmd tea.Cmd
 	switch method {
 	case "player.play":
-		if !m.player.IsPlaying() || m.player.IsPaused() {
-			cmd = m.togglePlayPause()
-		}
+		cmd = m.play()
 	case "player.pause":
-		if m.player.IsPlaying() && !m.player.IsPaused() {
-			m.togglePlayerPause()
-		}
+		m.pause()
 	case "player.toggle":
 		cmd = m.togglePlayPause()
 	case "player.stop":
@@ -239,7 +235,7 @@ func (m *Model) ipcPlayer(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			m.player.ToggleMono()
 		}
 	default:
-		j.fail(ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", method))
+		j.fail(unserved(method))
 		return nil
 	}
 	m.succeedWithState(j)
@@ -367,16 +363,15 @@ func (m *Model) ipcSettings(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			return ipc.ChoiceList{Items: items}, nil
 		})
 	case "device.set":
-		name := p.Name
 		return ipcApply(j, func(context.Context) (struct{}, error) {
-			return struct{}{}, player.SwitchAudioDevice(name)
+			return struct{}{}, player.SwitchAudioDevice(p.Name)
 		}, func(m *Model, _ struct{}, err error) tea.Cmd {
 			if err != nil {
-				_ = m.deviceSwitched(name, err)
+				_ = m.deviceSwitched(p.Name, err)
 				j.fail(ipc.Errorf(ipc.CodeFailed, "switch the audio device: %v", err))
 				return nil
 			}
-			if err := m.deviceSwitched(name, nil); err != nil {
+			if err := m.deviceSwitched(p.Name, nil); err != nil {
 				j.fail(ipc.Errorf(ipc.CodeFailed, "save the audio device: %v", err))
 				return nil
 			}
@@ -436,7 +431,7 @@ func (m *Model) ipcSettings(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		// program ends and closes the socket.
 		return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return playback.QuitMsg{} })
 	default:
-		j.fail(ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", method))
+		j.fail(unserved(method))
 		return nil
 	}
 	m.succeedWithState(j)
@@ -522,12 +517,7 @@ func (m *Model) ipcStateSnapshot() ipc.State {
 	if m.player == nil {
 		return state
 	}
-	switch {
-	case m.player.IsPlaying() && !m.player.IsPaused():
-		state.Player.State = "playing"
-	case m.player.IsPaused():
-		state.Player.State = "paused"
-	}
+	state.Player.State = m.playerStatus()
 	if track, _ := m.currentPlaybackTrack(); track.Path != "" {
 		index, playNext := state.Queue.Index, 0
 		if m.playlist != nil && index >= 0 {
@@ -701,14 +691,7 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 	_, duration := m.cachedClock()
 	fingerprint.durationSecs = int64(duration / time.Second)
 	fingerprint.seekable = m.playerSeekable()
-	switch {
-	case m.player.IsPlaying() && !m.player.IsPaused():
-		fingerprint.state = "playing"
-	case m.player.IsPaused():
-		fingerprint.state = "paused"
-	default:
-		fingerprint.state = "stopped"
-	}
+	fingerprint.state = m.playerStatus()
 	if track, _ := m.currentPlaybackTrack(); track.Path != "" {
 		fingerprint.trackPath = track.Path
 		fingerprint.favorite = m.playlistTrackFavorited(track)

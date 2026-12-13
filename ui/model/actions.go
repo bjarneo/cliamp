@@ -26,6 +26,21 @@ func (m *Model) skipPrev() tea.Cmd {
 	return m.prevTrack()
 }
 
+// play starts or resumes playback. It does nothing while a track plays.
+func (m *Model) play() tea.Cmd {
+	if m.playerStatus() == "playing" {
+		return nil
+	}
+	return m.togglePlayPause()
+}
+
+// pause pauses the track that plays. It does nothing when no track plays.
+func (m *Model) pause() {
+	if m.playerStatus() == "playing" {
+		m.togglePlayerPause()
+	}
+}
+
 // playIndex starts the track at idx. An unplayable track is skipped forward.
 func (m *Model) playIndex(idx int) tea.Cmd {
 	m.playlist.SetIndex(idx)

@@ -401,16 +401,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case playback.PlayMsg:
-		if !m.player.IsPlaying() || m.player.IsPaused() {
-			cmd := m.togglePlayPause()
-			return m, cmd
-		}
-		return m, nil
+		cmd := m.play()
+		return m, cmd
 
 	case playback.PauseMsg:
-		if m.player.IsPlaying() && !m.player.IsPaused() {
-			m.togglePlayerPause()
-		}
+		m.pause()
 		return m, nil
 
 	case playback.NextMsg:
