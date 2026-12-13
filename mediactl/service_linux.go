@@ -301,6 +301,9 @@ func newService(conn *dbus.Conn, send func(tea.Msg)) (*Service, error) {
 		return nil, fmt.Errorf("mpris: export props: %w", err)
 	}
 	svc.props = props
+	if err := conn.Export(propsHandler{props}, path, "org.freedesktop.DBus.Properties"); err != nil {
+		return nil, fmt.Errorf("mpris: export props handler: %w", err)
+	}
 
 	go svc.forwardMessages()
 	return svc, nil
@@ -456,4 +459,40 @@ func (s *Service) Close() {
 		}
 		s.mu.Unlock()
 	})
+}
+
+// propsHandler replaces the exported Properties object so that a call on an
+// interface cliamp does not implement (TrackList, Playlists) fails with the
+// standard UnknownInterface error and a message. godbus answers with an error
+// that has no body, and playerctld crashes on such a reply. Everything else is
+// promoted from the embedded properties unchanged.
+type propsHandler struct {
+	*prop.Properties
+}
+
+// unknownInterface maps godbus's body-less InterfaceNotFound to UnknownInterface
+// with a message. Other errors pass through.
+func unknownInterface(err *dbus.Error, iface string) *dbus.Error {
+	if err != nil && err.Name == prop.ErrIfaceNotFound.Name {
+		return dbus.NewError("org.freedesktop.DBus.Error.UnknownInterface",
+			[]any{"no such interface: " + iface})
+	}
+	return err
+}
+
+// Get implements org.freedesktop.DBus.Properties.Get.
+func (h propsHandler) Get(iface, property string) (dbus.Variant, *dbus.Error) {
+	v, err := h.Properties.Get(iface, property)
+	return v, unknownInterface(err, iface)
+}
+
+// GetAll implements org.freedesktop.DBus.Properties.GetAll.
+func (h propsHandler) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
+	m, err := h.Properties.GetAll(iface)
+	return m, unknownInterface(err, iface)
+}
+
+// Set implements org.freedesktop.DBus.Properties.Set.
+func (h propsHandler) Set(iface, property string, v dbus.Variant) *dbus.Error {
+	return unknownInterface(h.Properties.Set(iface, property, v), iface)
 }
