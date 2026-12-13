@@ -850,3 +850,19 @@ func TestIPCHistoryClearRefreshesTheManager(t *testing.T) {
 		}
 	}
 }
+
+// A headless Model refuses the theme and visualizer methods, so a plugin
+// cannot change or save the theme where a socket client cannot.
+func TestHeadlessModelRefusesAppearanceMethods(t *testing.T) {
+	m := newHeadlessModel(t, &headlessEngine{}, nil)
+	for _, method := range ipc.HeadlessUnavailable {
+		var params ipc.Params
+		if strings.HasSuffix(method, ".set") {
+			params.Name = "Bars"
+		}
+		out := runIPC(t, &m, method, params)
+		if out.ok() || out.code() != ipc.CodeUnavailable || !strings.Contains(out.message(), ipc.HeadlessReason) {
+			t.Errorf("%s = %s %q, want unavailable with the headless reason", method, out.code(), out.message())
+		}
+	}
+}

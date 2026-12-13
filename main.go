@@ -554,7 +554,7 @@ func quitOnSignal(signals chan os.Signal, send func(tea.Msg)) {
 func ipcMethods(headless, plugins bool) *ipc.Registry {
 	methods := ipc.DefaultRegistry()
 	if headless {
-		methods.Disable("headless mode has no theme or visualizer to change", ipc.HeadlessUnavailable...)
+		methods.Disable(ipc.HeadlessReason, ipc.HeadlessUnavailable...)
 	}
 	if !plugins {
 		methods.Disable("the plugins did not start", ipc.PluginMethods...)

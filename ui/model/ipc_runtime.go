@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -164,6 +165,13 @@ func (m *Model) handleIPCCall(msg IPCCallMsg) tea.Cmd {
 		return nil
 	}
 	j := ipcJob{jobs: call.Jobs, id: call.JobID, ctx: ctx}
+	// The socket of headless mode does not offer these methods. A plugin
+	// reaches the Model through its own registry, so the Model refuses
+	// them too.
+	if m.headless && slices.Contains(ipc.HeadlessUnavailable, call.Method) {
+		j.fail(ipc.Errorf(ipc.CodeUnavailable, "%s is not available: %s", call.Method, ipc.HeadlessReason))
+		return nil
+	}
 	p := call.Params
 	if p.IfRevision != nil && m.playlist != nil && *p.IfRevision != m.playlist.Revision() {
 		j.fail(revisionConflict(m.playlist.Revision()))

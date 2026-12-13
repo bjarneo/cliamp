@@ -458,8 +458,11 @@ const (
 var RuntimeTopics = []string{TopicState, TopicPlayer, TopicQueue, TopicSettings, TopicJob}
 
 // HeadlessUnavailable lists the methods that headless mode does not serve,
-// because it has no theme and no visualizer to show.
+// because it has no theme and no visualizer to show. HeadlessReason is the
+// reason in the error of these methods.
 var HeadlessUnavailable = []string{"theme.list", "theme.set", "visualizer.list", "visualizer.set", "visualizer.next"}
+
+const HeadlessReason = "headless mode has no theme or visualizer to change"
 
 // PluginMethods lists the methods that need the plugin manager.
 var PluginMethods = []string{"plugin.list", "plugin.call", "plugin.reload"}
