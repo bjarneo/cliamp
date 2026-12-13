@@ -920,7 +920,7 @@ func loadCommand() *cli.Command {
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "provider", Usage: "provider key (default: local)"},
 			&cli.BoolFlag{Name: "album", Usage: "the argument is an album ID"},
-			&cli.IntFlag{Name: "track", Usage: "start at this track of the list (1-based)"},
+			&cli.IntFlag{Name: "track", Usage: "start at this track of the list, from 1", HideDefault: true},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if err := needArgs(c, 1); err != nil {
@@ -1311,7 +1311,7 @@ func providerSearchCommand() *cli.Command {
 		Description: "Prints the matches. --play plays the first match now. --next plays it\n" +
 			"after the track that plays. --add adds it to the end of the queue.",
 		Flags: []cli.Flag{
-			&cli.IntFlag{Name: "limit", Usage: "print at most this many matches (default 25, at most 100)"},
+			&cli.IntFlag{Name: "limit", Usage: "print at most this many matches, from 1 to 100. The default is 25.", HideDefault: true},
 			&cli.IntFlag{Name: "offset", Usage: "skip this many matches"},
 			&cli.BoolFlag{Name: "play", Usage: "play the first match now"},
 			&cli.BoolFlag{Name: "next", Usage: "play the first match after the track that plays"},
