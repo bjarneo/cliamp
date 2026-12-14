@@ -20,6 +20,7 @@ import (
 	cli "github.com/urfave/cli/v3"
 
 	"github.com/bjarneo/cliamp/ipc"
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -397,10 +398,11 @@ func eqCommand() *cli.Command {
 				if err != nil {
 					return err
 				}
-				if _, err := stateCall(ctx, "eq.band", &ipc.Params{Band: &band, Gain: &gain}); err != nil {
+				state, err := stateCall(ctx, "eq.band", &ipc.Params{Band: &band, Gain: &gain})
+				if err != nil {
 					return err
 				}
-				return printEQ(ctx)
+				return printEQ(state.Settings.EQ)
 			case c.IsSet("bands"):
 				parts := strings.Split(c.String("bands"), ",")
 				bands := make([]float64, len(parts))
@@ -411,14 +413,19 @@ func eqCommand() *cli.Command {
 					}
 					bands[i] = gain
 				}
-				if _, err := stateCall(ctx, "eq.set", &ipc.Params{Bands: bands}); err != nil {
+				state, err := stateCall(ctx, "eq.set", &ipc.Params{Bands: bands})
+				if err != nil {
 					return err
 				}
-				return printEQ(ctx)
+				return printEQ(state.Settings.EQ)
 			}
 			switch arg := c.Args().First(); {
 			case arg == "":
-				return printEQ(ctx)
+				var info ipc.EQInfo
+				if err := callIPC(ctx, "eq.get", nil, &info); err != nil {
+					return err
+				}
+				return printEQBands(info.Preset, info.Bands, info.Frequencies)
 			case strings.EqualFold(arg, "list"):
 				var info ipc.EQInfo
 				if err := callIPC(ctx, "eq.get", nil, &info); err != nil {
@@ -443,17 +450,18 @@ func eqCommand() *cli.Command {
 }
 
 // printEQ prints the preset and the gain of each band.
-func printEQ(ctx context.Context) error {
-	var info ipc.EQInfo
-	if err := callIPC(ctx, "eq.get", nil, &info); err != nil {
-		return err
-	}
-	fmt.Printf("EQ: %s\n", info.Preset)
+func printEQ(eq ipc.EQState) error {
+	frequencies := player.EQFrequencies()
+	return printEQBands(eq.Preset, eq.Bands, frequencies[:])
+}
+
+func printEQBands(preset string, bands, frequencies []float64) error {
+	fmt.Printf("EQ: %s\n", preset)
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', tabwriter.AlignRight)
-	for i, gain := range info.Bands {
+	for i, gain := range bands {
 		freq := ""
-		if i < len(info.Frequencies) {
-			freq = formatFrequency(info.Frequencies[i])
+		if i < len(frequencies) {
+			freq = formatFrequency(frequencies[i])
 		}
 		fmt.Fprintf(w, "%d\t%s\t%+.1f dB\t\n", i, freq, gain)
 	}
