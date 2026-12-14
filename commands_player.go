@@ -601,7 +601,10 @@ func visCommand() *cli.Command {
 			case arg == "":
 				state, err = getState(ctx)
 			case strings.EqualFold(arg, "list"):
-				items, running := visModes(ctx)
+				items, running, err := visModes(ctx)
+				if err != nil {
+					return err
+				}
 				if !running {
 					fmt.Fprintln(os.Stderr, "cliamp is not running: the list has no active mode")
 				}
@@ -625,16 +628,21 @@ func visCommand() *cli.Command {
 // visModes returns the modes that cliamp vis list prints. A running cliamp
 // lists its plugin visualizers too and marks the active mode. With no
 // running cliamp, or in headless mode, it lists the built-in modes.
-func visModes(ctx context.Context) (items []ipc.Choice, running bool) {
+func visModes(ctx context.Context) (items []ipc.Choice, running bool, err error) {
 	var list ipc.ChoiceList
-	err := callIPC(ctx, "visualizer.list", nil, &list)
-	if err == nil && len(list.Items) > 0 {
-		return list.Items, true
+	err = callIPC(ctx, "visualizer.list", nil, &list)
+	if err == nil {
+		return list.Items, true, nil
+	}
+	var failure *ipc.Error
+	running = exitCode(err) != exitNotRunning
+	if running && (!errors.As(err, &failure) || failure.Code != ipc.CodeUnavailable) {
+		return nil, true, err
 	}
 	for _, name := range ui.VisModeNames() {
 		items = append(items, ipc.Choice{Name: name})
 	}
-	return items, exitCode(err) != exitNotRunning
+	return items, running, nil
 }
 
 func visStreamCommand() *cli.Command {
