@@ -782,6 +782,14 @@ func TestSubscriptionEndsCleanlyOnBrokerClose(t *testing.T) {
 	}
 }
 
+func TestStreamBandsCanceledBeforeDial(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := StreamBands(ctx, filepath.Join(shortTempDir(t), "missing"), time.Second, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStreamBandsValidation(t *testing.T) {
 	tests := []struct {
 		name       string

@@ -14,11 +14,17 @@ import (
 // visualizer bands of spectrum.get. It uses one connection and returns nil
 // when ctx ends or the server closes the connection.
 func StreamBands(ctx context.Context, sockPath string, interval time.Duration, out io.Writer) error {
+	if ctx.Err() != nil {
+		return nil
+	}
 	if interval <= 0 {
 		interval = 33 * time.Millisecond
 	}
 	client, err := Dial(ctx, sockPath)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	defer client.Close()
