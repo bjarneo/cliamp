@@ -292,10 +292,10 @@ func TestLibraryOverIPC(t *testing.T) {
 	t.Log("track.favorite turns a favorite on and off")
 	fav := map[string]any{"track": map[string]any{"path": lib[1].path, "title": lib[1].title}}
 	var favorite struct {
-		Favorite bool `json:"favorite"`
+		Favorite *bool `json:"favorite"`
 	}
 	e.doInto("track.favorite", fav, &favorite)
-	if !favorite.Favorite {
+	if favorite.Favorite == nil || !*favorite.Favorite {
 		t.Fatalf("track.favorite = %+v, want the favorite on", favorite)
 	}
 	if out := e.ok("playlist", "favorites"); !strings.Contains(out, lib[1].title) {
@@ -307,7 +307,7 @@ func TestLibraryOverIPC(t *testing.T) {
 		t.Fatalf("queue.list favorites = %+v", live.Items)
 	}
 	e.doInto("track.favorite", fav, &favorite)
-	if favorite.Favorite {
+	if favorite.Favorite == nil || *favorite.Favorite {
 		t.Fatalf("a second track.favorite = %+v, want the favorite off", favorite)
 	}
 	if out := e.ok("playlist", "favorites"); strings.Contains(out, lib[1].title) {
@@ -315,7 +315,7 @@ func TestLibraryOverIPC(t *testing.T) {
 	}
 	fav["enabled"] = false
 	e.doInto("track.favorite", fav, &favorite)
-	if favorite.Favorite {
+	if favorite.Favorite == nil || *favorite.Favorite {
 		t.Fatalf("track.favorite with enabled false = %+v, want the favorite off", favorite)
 	}
 }
