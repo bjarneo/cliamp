@@ -96,6 +96,20 @@ func TestRatingChordReturnsAsyncCommandWithoutBlockingSeekDigits(t *testing.T) {
 // track.rate ends with the state, as the registry and the docs promise. The
 // job ends after the queue holds the new rating. An error of the provider
 // fails the job.
+func TestCanceledRatingSkipsProviderWrite(t *testing.T) {
+	p := &ratingTestProvider{name: "Navidrome", accept: true}
+	track := ratingTrack("one", 1)
+	m := ratingTestModel(p, track)
+	msg := ipcCall(t, "track.rate", ipc.Params{Rating: new(3), Track: &ipc.Track{Path: track.Path, ProviderMeta: track.ProviderMeta}})
+	cmd := m.handleIPCCall(msg)
+	if err := msg.Call.Jobs.Cancel(msg.Call.JobID); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != nil || p.calls != 0 {
+		t.Fatal("the canceled rating reached the provider")
+	}
+}
+
 func TestIPCTrackRateEndsWithTheState(t *testing.T) {
 	for _, tc := range []struct {
 		name string

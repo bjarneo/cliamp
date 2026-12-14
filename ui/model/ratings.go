@@ -71,12 +71,19 @@ func (m *Model) rateTrack(track playlist.Track, rating int, job *ipcJob) tea.Cmd
 	request := m.ratingRequest
 	m.ratingLatest[syncKey] = request
 	run := m.ratingSync.Enqueue(syncKey, func() error {
+		// A canceled call can still have waited behind another write.
+		if job != nil && !job.active() {
+			return context.Canceled
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), trackRatingTimeout)
 		defer cancel()
 		return rater.SetTrackRating(ctx, track, rating)
 	})
 	return func() tea.Msg {
 		ran, err := run()
+		if job != nil && !job.active() && err != nil {
+			return nil
+		}
 		if !ran {
 			if job != nil {
 				job.fail(ipc.Errorf(ipc.CodeConflict, "a newer rating of the track replaced this one"))
