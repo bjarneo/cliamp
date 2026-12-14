@@ -331,10 +331,10 @@ func (p Param) check(raw json.RawMessage) *Error {
 		}
 		for _, item := range items {
 			var s string
-			if json.Unmarshal(item, &s) != nil {
+			if isNull(item) || json.Unmarshal(item, &s) != nil {
 				return bad("must be a list of strings")
 			}
-			if strings.TrimSpace(s) == "" {
+			if p.Name != "args" && strings.TrimSpace(s) == "" {
 				return bad("must not hold an empty string")
 			}
 			if err := p.checkString(s, bad); err != nil {

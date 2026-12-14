@@ -426,7 +426,7 @@ playlist again.
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `plugin.list` | none | A page of `{"plugin","command"}` |
-| `plugin.call` | `plugin`, `command`, `args` | `{"output"}` |
+| `plugin.call` | `plugin`, `command`, `args` including empty strings | `{"output"}` |
 | `plugin.reload` | `plugin`. Without it, all plugins reload. | `{}` |
 
 An unknown plugin or command fails with `not_found`. When the plugins did not

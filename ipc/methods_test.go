@@ -43,6 +43,8 @@ func TestRegistryCheck(t *testing.T) {
 		{"long string", "theme.set", long, CodeInvalidParams, `parameter "name" is longer than 8192 bytes`},
 		{"string list with a number", "queue.add", `{"paths":["/a",3]}`, CodeInvalidParams, `parameter "paths" must be a list of strings`},
 		{"string list with a blank", "queue.add", `{"paths":["/a",""]}`, CodeInvalidParams, `parameter "paths" must not hold an empty string`},
+		{"empty plugin argument", "plugin.call", `{"plugin":"test","command":"echo","args":[""," "]}`, "", ""},
+		{"null plugin argument", "plugin.call", `{"plugin":"test","command":"echo","args":[null]}`, CodeInvalidParams, `parameter "args" must be a list of strings`},
 		{"list too long", "events.subscribe", topics, CodeInvalidParams, `parameter "topics" must hold 32 items or less`},
 		{"empty required list", "events.subscribe", `{"topics":[]}`, CodeInvalidParams, `parameter "topics" must not be empty`},
 		{"number list of the wrong length", "eq.set", `{"bands":[1,2]}`, CodeInvalidParams, `parameter "bands" must hold 10 items`},
