@@ -30,9 +30,9 @@ var ErrClientClosed = errors.New("the connection to cliamp is closed")
 // use. Calls from many goroutines share the connection, and their responses
 // can arrive in any order.
 type Client struct {
-	conn    net.Conn
-	writeMu sync.Mutex
-	nextID  atomic.Uint64
+	conn   net.Conn
+	writer chan struct{}
+	nextID atomic.Uint64
 
 	mu      sync.Mutex
 	pending map[string]chan Response
@@ -59,6 +59,7 @@ func Dial(ctx context.Context, sockPath string) (*Client, error) {
 	}
 	c := &Client{
 		conn:    conn,
+		writer:  make(chan struct{}, 1),
 		pending: make(map[string]chan Response),
 		events:  make(chan Event, clientEventBuffer),
 		done:    make(chan struct{}),
@@ -195,14 +196,9 @@ func (c *Client) Do(ctx context.Context, method string, params any, async bool) 
 		c.mu.Unlock()
 	}
 
-	c.writeMu.Lock()
-	_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-	_, err = c.conn.Write(append(frame, '\n'))
-	c.writeMu.Unlock()
-	if err != nil {
+	if err := c.writeRequest(ctx, append(frame, '\n')); err != nil {
 		forget()
-		c.shutdown(fmt.Errorf("send the request: %w", err))
-		return Response{}, c.Err()
+		return Response{}, err
 	}
 	select {
 	case response := <-reply:
@@ -220,6 +216,45 @@ func (c *Client) Do(ctx context.Context, method string, params any, async bool) 
 			return Response{}, c.Err()
 		}
 	}
+}
+
+// writeRequest lets a canceled caller leave the writer queue without
+// sending its command. A partial frame makes the connection unusable.
+func (c *Client) writeRequest(ctx context.Context, frame []byte) error {
+	select {
+	case c.writer <- struct{}{}:
+		defer func() { <-c.writer }()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		return c.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(writeTimeout)
+	if until, ok := ctx.Deadline(); ok && until.Before(deadline) {
+		deadline = until
+	}
+	_ = c.conn.SetWriteDeadline(deadline)
+	interrupted := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = c.conn.SetWriteDeadline(time.Now())
+		close(interrupted)
+	})
+	n, err := c.conn.Write(frame)
+	if !stop() {
+		// The callback must finish before the next writer sets its deadline.
+		<-interrupted
+	}
+	if err != nil {
+		if n == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		c.shutdown(fmt.Errorf("send the request: %w", err))
+		return c.Err()
+	}
+	return nil
 }
 
 // Call calls method and decodes its result into result, when result is not

@@ -195,6 +195,23 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+func TestClientCanceledBeforeWrite(t *testing.T) {
+	h := newHeld()
+	sock, _ := startTestServer(t, WithDispatcher(h))
+	client := dialTest(t, sock)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := client.Call(ctx, "player.next", nil, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled call = %v", err)
+	}
+	if err := client.Call(t.Context(), "capabilities", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if h.count() != 0 {
+		t.Fatal("the canceled command reached the player")
+	}
+}
+
 func TestDecodeRequest(t *testing.T) {
 	tests := []struct {
 		name     string
