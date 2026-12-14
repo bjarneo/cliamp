@@ -364,7 +364,7 @@ func TestCLIReportsCallErrors(t *testing.T) {
 		t.Fatalf("calls = %q", got)
 	}
 
-	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
 	_, _, err = runCLI(t, "next")
 	if err == nil || !strings.Contains(err.Error(), "cliamp is not running") || exitCode(err) != exitNotRunning {
 		t.Fatalf("cliamp next with no cliamp = %v (exit %d), want exit %d", err, exitCode(err), exitNotRunning)
