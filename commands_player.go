@@ -1066,12 +1066,22 @@ func providerCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					page, err := fetchPages(ctx, "provider.playlists", providerArg(c), offset, limit, samePage[ipc.Playlist])
+					var warnings []string
+					page, err := fetchPages(ctx, "provider.playlists", providerArg(c), offset, limit, func(p *ipc.PlaylistPage) *ipc.Page[ipc.Playlist] {
+						if p.Warning != "" && !slices.Contains(warnings, p.Warning) {
+							warnings = append(warnings, p.Warning)
+						}
+						return &p.Page
+					})
 					if err != nil {
 						return err
 					}
+					page.Warning = strings.Join(warnings, "\n")
 					if c.Bool("json") {
 						return printJSON(page)
+					}
+					if page.Warning != "" {
+						fmt.Fprintln(os.Stderr, page.Warning)
 					}
 					w := newTable()
 					for _, p := range page.Items {

@@ -351,6 +351,26 @@ func TestSwitchCommandsPrintTheNewState(t *testing.T) {
 	}
 }
 
+func TestProviderPlaylistWarningAcrossPages(t *testing.T) {
+	startFakeModel(t, false, func(call ipc.Call) (any, *ipc.Error) {
+		page := ipc.PlaylistPage{}
+		page.Items = []ipc.Playlist{{Name: "Mix"}}
+		if call.Params.Offset == 0 {
+			page.NextOffset, page.Warning = new(1), "partial library"
+		}
+		return page, nil
+	})
+	out, stderr, err := runCLI(t, "provider", "playlists", "local")
+	if err != nil || !strings.Contains(out, "Mix") || !strings.Contains(stderr, "partial library") {
+		t.Fatalf("text = %q, stderr = %q, err = %v", out, stderr, err)
+	}
+	out, _, err = runCLI(t, "provider", "playlists", "--json", "local")
+	var page ipc.PlaylistPage
+	if err != nil || json.Unmarshal([]byte(out), &page) != nil || page.Warning != "partial library" || len(page.Items) != 2 {
+		t.Fatalf("JSON = %q, err = %v", out, err)
+	}
+}
+
 // An error of the running cliamp reaches the user with its message, and the
 // command exits with code 1. A cliamp that does not run gives code 3.
 func TestCLIReportsCallErrors(t *testing.T) {
