@@ -100,6 +100,17 @@ func TestJobStoreRejectsBadResults(t *testing.T) {
 	}
 }
 
+func TestFinishRejectsIncompleteFailure(t *testing.T) {
+	store := NewJobStore()
+	job, _ := store.Create(t.Context(), "state.get", true)
+	call := Call{Jobs: store, JobID: job.ID}
+	call.Start()
+	call.Finish(nil, &Error{Code: CodeFailed})
+	if got, _ := store.Get(job.ID); got.State != JobFailed || got.Error == nil || got.Error.Code != CodeInternal {
+		t.Fatalf("job after invalid failure = %+v", got)
+	}
+}
+
 func TestJobStoreCancelEndsAQueuedJob(t *testing.T) {
 	store := NewJobStore()
 	job, _ := store.Create(context.Background(), "queue.add", true)

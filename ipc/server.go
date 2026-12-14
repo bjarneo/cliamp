@@ -50,7 +50,9 @@ func (c Call) Start() context.Context {
 // ends the job with result, encoded as JSON.
 func (c Call) Finish(result any, failure *Error) {
 	if failure != nil {
-		_ = c.Jobs.Fail(c.JobID, failure)
+		if err := c.Jobs.Fail(c.JobID, failure); errors.Is(err, ErrInvalidJobResult) {
+			_ = c.Jobs.Fail(c.JobID, Errorf(CodeInternal, "the runtime returned an invalid error"))
+		}
 		return
 	}
 	data, err := json.Marshal(result)
