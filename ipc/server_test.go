@@ -294,7 +294,19 @@ func TestAsyncCallReturnsAJobThatOutlivesTheConnection(t *testing.T) {
 	_ = client.Close()
 
 	// The job of an async call keeps running after its connection ends.
-	time.Sleep(50 * time.Millisecond)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		server.connMu.RLock()
+		closed := len(server.conns) == 0
+		server.connMu.RUnlock()
+		if closed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the server did not release the connection")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	ctx, ok := server.JobStore().Context(call.JobID)
 	if !ok || ctx.Err() != nil {
 		t.Fatal("closing the connection ended the async job")
