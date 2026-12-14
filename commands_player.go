@@ -1523,14 +1523,15 @@ func remoteCall(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	method := c.Args().First()
+	pairs := c.Args().Slice()[1:]
+	if len(pairs) > 0 && (c.IsSet("params") || c.IsSet("params-file") || c.Bool("params-stdin")) {
+		return usageErrorf("use key=value arguments or a params flag, not both")
+	}
 	params, err := readRemoteCallParams(c)
 	if err != nil {
 		return usageErrorf("%v", err)
 	}
-	if pairs := c.Args().Slice()[1:]; len(pairs) > 0 {
-		if c.IsSet("params") || c.IsSet("params-file") || c.Bool("params-stdin") {
-			return usageErrorf("use key=value arguments or a params flag, not both")
-		}
+	if len(pairs) > 0 {
 		if params, err = paramsFromPairs(pairs); err != nil {
 			return err
 		}
