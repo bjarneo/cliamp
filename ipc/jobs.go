@@ -269,6 +269,7 @@ func (s *JobStore) Context(id string) (context.Context, bool) {
 // that it does not keep when the job ends.
 func (s *JobStore) Watch(id string) (func(ctx context.Context) Job, error) {
 	s.mu.Lock()
+	s.pruneLocked(time.Now())
 	stored, ok := s.jobs[id]
 	s.mu.Unlock()
 	if !ok {

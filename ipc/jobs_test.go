@@ -164,10 +164,12 @@ func TestJobStorePrunesAndEvicts(t *testing.T) {
 	}
 
 	short := NewJobStore()
-	short.ttl = time.Millisecond
+	short.ttl = 0
 	job, _ := short.Create(context.Background(), "queue.add", true)
 	_ = short.Cancel(job.ID)
-	time.Sleep(5 * time.Millisecond)
+	if _, err := short.Watch(job.ID); !errors.Is(err, ErrJobNotFound) {
+		t.Fatalf("Watch of an expired job = %v", err)
+	}
 	if _, ok := short.Get(job.ID); ok {
 		t.Fatal("the store keeps a job past its TTL")
 	}
