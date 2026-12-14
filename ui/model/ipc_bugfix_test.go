@@ -131,6 +131,26 @@ func TestIPCQueueLoadEmptyStopsPlayback(t *testing.T) {
 	}
 }
 
+func TestIPCMetadataRefreshPublishesPlayerState(t *testing.T) {
+	engine := &headlessEngine{}
+	engine.playing = true
+	track := playlist.Track{Path: "/track.mp3"}
+	m := newHeadlessModel(t, engine, nil, track)
+	startedPlaybackTrack(&m, track)
+	b := ipc.NewBroker()
+	defer b.Close()
+	m.SetIPCBroker(b)
+	before := m.ipcState()
+	m.handleEmbeddedMetaRefreshed(embeddedMetaRefreshedMsg{path: track.Path, gen: m.requests.stream, track: playlist.Track{Album: "New album"}})
+	after, changed := m.publishIPCState()
+	if !changed || after.Revision <= before.Revision || after.Track == nil || after.Track.Album != "New album" {
+		t.Fatalf("state after metadata refresh = %+v", after)
+	}
+	if _, changed := m.publishIPCState(); changed {
+		t.Fatal("duplicate event for unchanged metadata")
+	}
+}
+
 func TestIPCThemeUnknownKeepsTheActiveTheme(t *testing.T) {
 	m := Model{
 		playlist: playlist.New(),

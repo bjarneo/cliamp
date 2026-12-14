@@ -28,6 +28,7 @@ type ipcRuntimeState struct {
 }
 
 type ipcRuntimeFingerprint struct {
+	metadata         ipcTrackMetadata
 	seekRevision     uint64
 	playlistRevision uint64
 	state            string
@@ -58,6 +59,12 @@ type ipcRuntimeFingerprint struct {
 	buffering    bool
 	durationSecs int64
 	seekable     bool
+}
+
+// These fields can arrive after playback starts without a queue edit.
+type ipcTrackMetadata struct {
+	title, artist, album, genre, artwork string
+	year, number, duration               int
 }
 
 // SetIPCBroker turns on the runtime events. Call it before the Bubble Tea
@@ -633,6 +640,7 @@ func playbackFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
 		a.state != b.state ||
 		a.detached != b.detached ||
 		a.trackPath != b.trackPath ||
+		a.metadata != b.metadata ||
 		a.favorite != b.favorite ||
 		a.streamTitle != b.streamTitle ||
 		a.streamError != b.streamError ||
@@ -695,6 +703,10 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 	fingerprint.state = m.playerStatus()
 	if track, _ := m.currentPlaybackTrack(); track.Path != "" {
 		fingerprint.trackPath = track.Path
+		fingerprint.metadata = ipcTrackMetadata{
+			title: track.Title, artist: track.Artist, album: track.Album, genre: track.Genre,
+			artwork: track.AlbumArtURL, year: track.Year, number: track.TrackNumber, duration: track.DurationSecs,
+		}
 		fingerprint.favorite = m.playlistTrackFavorited(track)
 	}
 	if m.vis != nil {
