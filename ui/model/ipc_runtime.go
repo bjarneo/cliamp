@@ -318,7 +318,11 @@ func (m *Model) ipcEQ(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			presets = append(presets, preset.Name)
 		}
 		presets = append(presets, "Custom")
-		j.finish(ipc.EQInfo{Preset: m.EQPresetName(), Bands: bands[:], Frequencies: freqs[:], Presets: presets}, nil)
+		active := "Custom"
+		if m.eqPresetIdx >= 0 && m.eqPresetIdx < len(eqPresets) {
+			active = eqPresets[m.eqPresetIdx].Name
+		}
+		j.finish(ipc.EQInfo{Preset: active, Bands: bands[:], Frequencies: freqs[:], Presets: presets}, nil)
 		return nil
 	case "eq.set":
 		if p.Bands != nil {

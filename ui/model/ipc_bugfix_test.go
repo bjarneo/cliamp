@@ -13,6 +13,15 @@ import (
 	"github.com/bjarneo/cliamp/theme"
 )
 
+func TestIPCEQMarksPluginCurveAsCustom(t *testing.T) {
+	m := newHeadlessModel(t, &headlessEngine{}, nil)
+	m.SetEQPreset("Studio", &[10]float64{3})
+	result := ipcResult[ipc.EQInfo](t, runIPC(t, &m, "eq.get", ipc.Params{}))
+	if result.Preset != "Custom" || result.Bands[0] != 3 || m.EQPresetName() != "Studio" {
+		t.Fatalf("EQ = %+v, label = %q", result, m.EQPresetName())
+	}
+}
+
 func TestIPCProviderTrackPageIndexes(t *testing.T) {
 	tracks := []playlist.Track{{Path: "a.mp3"}, {Path: "b.mp3"}, {Path: "c.mp3"}}
 	local := fixedTracksProvider{commandsTestProvider{name: "Local"}, tracks}

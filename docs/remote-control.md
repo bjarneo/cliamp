@@ -371,6 +371,8 @@ the track.
 `eq.set` accepts the presets that `eq.get` lists, and `Custom` for the saved
 custom curve. An unknown preset fails with `not_found`, and the EQ does not
 change. `eq.band` and `eq.set` with `bands` select the `Custom` preset.
+For a plugin curve, `eq.get` identifies the preset as `Custom`.
+The state keeps the plugin label in `settings.eq.preset`.
 
 `theme.list` returns `Default - Terminal colors` first. `visualizer.list`
 returns the built-in modes and then the visualizers of the Wasm plugins, in
