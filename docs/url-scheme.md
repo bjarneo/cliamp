@@ -64,9 +64,10 @@ performs the action once the player is up. The desktop entry sets
 `Terminal=true` so a link clicked from a browser has somewhere to draw.
 
 Each call of a link waits up to 5 minutes for a URL, an album or a playlist
-to load, or for the search of a `q` link. After that time the link reports an
-error, and cliamp continues the work. On a cold start, the error shows in the footer and
-goes to the log.
+to load, or for the search of a `q` link. After that time the client reports
+an error and closes the connection. On Linux and macOS the server cancels
+the pending call. On Windows the call can still finish. On a cold start,
+the error appears in the footer and the log.
 
 ## Registration
 
