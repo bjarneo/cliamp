@@ -121,8 +121,14 @@ func (m *Model) handleTrackRatingSynced(msg trackRatingSyncedMsg) {
 		return
 	}
 	syncKey := msg.provider + "\x00" + identity
-	if msg.request != 0 && m.ratingLatest[syncKey] > msg.request {
+	if msg.request != 0 && m.ratingSaved[syncKey] > msg.request {
 		return
+	}
+	if msg.err == nil && msg.request != 0 {
+		if m.ratingSaved == nil {
+			m.ratingSaved = make(map[string]uint64)
+		}
+		m.ratingSaved[syncKey] = msg.request
 	}
 	var matched []int
 	var displayTrack playlist.Track
@@ -139,7 +145,9 @@ func (m *Model) handleTrackRatingSynced(msg trackRatingSyncedMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.status.Warningf(statusTTLMedium, "%s did not save rating: %s", msg.provider, msg.err)
+		if msg.request == 0 || msg.request == m.ratingLatest[syncKey] {
+			m.status.Warningf(statusTTLMedium, "%s did not save rating: %s", msg.provider, msg.err)
+		}
 		return
 	}
 	for _, index := range matched {
@@ -149,6 +157,9 @@ func (m *Model) handleTrackRatingSynced(msg trackRatingSyncedMsg) {
 	}
 	if m.playingTrackActive && !m.playbackDetached && ratingTrackIdentity(m.playingTrack) == identity {
 		m.playingTrack.UserRating = msg.rating
+	}
+	if msg.request != 0 && m.ratingLatest[syncKey] > msg.request {
+		return
 	}
 	if msg.rating == 0 {
 		m.status.Showf(statusTTLMedium, "Cleared rating: %s", displayTrack.DisplayName())

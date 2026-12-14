@@ -347,6 +347,7 @@ type Model struct {
 	ratingSync             *favorites.SyncQueue
 	ratingRequest          uint64
 	ratingLatest           map[string]uint64
+	ratingSaved            map[string]uint64
 
 	// UI navigation
 	focus           focusArea

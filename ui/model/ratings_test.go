@@ -309,6 +309,19 @@ func TestRatingReplyMatchesTrackByPathWithoutNavidromeID(t *testing.T) {
 	}
 }
 
+func TestRatingKeepsLastSuccessAfterNewerFailure(t *testing.T) {
+	p := &ratingTestProvider{name: "Navidrome", accept: true}
+	m := ratingTestModel(p, ratingTrack("one", 1))
+	older := m.rateSelectedTrack(3)().(trackRatingSyncedMsg)
+	p.err = errors.New("offline")
+	newer := m.rateSelectedTrack(5)().(trackRatingSyncedMsg)
+	m.handleTrackRatingSynced(newer)
+	m.handleTrackRatingSynced(older)
+	if got, _ := m.playlist.Track(0); got.UserRating != 3 || !strings.Contains(m.status.text, "offline") {
+		t.Fatalf("rating = %d, status = %q", got.UserRating, m.status.text)
+	}
+}
+
 func TestRatingReplyIgnoresOlderRequestForSameSong(t *testing.T) {
 	p := &ratingTestProvider{name: "Navidrome", accept: true}
 	m := ratingTestModel(p, ratingTrack("one", 1))
