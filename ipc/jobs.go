@@ -197,14 +197,17 @@ func (s *JobStore) Cancel(id string) error {
 	return s.finish(id, JobCanceled, nil, errCallCanceled())
 }
 
-// errCallCanceled is the error of a call that a client or a shutdown
-// canceled.
+// errCallCanceled is the error of a call that a client canceled.
 func errCallCanceled() *Error {
 	return Errorf(CodeCanceled, "the call was canceled")
 }
 
 // CancelAll cancels every job that has not ended.
 func (s *JobStore) CancelAll() {
+	s.cancelAll(errCallCanceled())
+}
+
+func (s *JobStore) cancelAll(reason *Error) {
 	s.mu.Lock()
 	ids := make([]string, 0, len(s.jobs))
 	for id, stored := range s.jobs {
@@ -214,7 +217,7 @@ func (s *JobStore) CancelAll() {
 	}
 	s.mu.Unlock()
 	for _, id := range ids {
-		_ = s.Cancel(id)
+		_ = s.finish(id, JobCanceled, nil, reason)
 	}
 }
 

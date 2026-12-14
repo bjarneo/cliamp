@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -427,9 +426,7 @@ func (m *Model) ipcSettings(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		m.setSleep(*p.Minutes, time.Now())
 	case "app.quit":
 		j.finish(struct{}{}, nil)
-		// The short delay lets the server send the response before the
-		// program ends and closes the socket.
-		return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return playback.QuitMsg{} })
+		return m.quit()
 	default:
 		j.fail(unserved(method))
 		return nil

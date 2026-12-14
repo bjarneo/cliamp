@@ -17,7 +17,10 @@ import (
 	"github.com/bjarneo/cliamp/internal/fileutil"
 )
 
-const maxConcurrentConns = 64
+const (
+	maxConcurrentConns = 64
+	drainTimeout       = time.Second
+)
 
 // Call is one call that the server hands to the runtime. The runtime starts
 // the job with Jobs.Start and ends it with Jobs.Succeed, Jobs.Fail or
@@ -132,7 +135,8 @@ type Server struct {
 	closeOnce sync.Once
 	closeErr  error
 
-	connMu sync.Mutex
+	// Close takes the write lock to stop new jobs and expire all reads.
+	connMu sync.RWMutex
 	conns  map[net.Conn]struct{} // live connections, closed on shutdown
 }
 
@@ -141,12 +145,7 @@ type Server struct {
 func (s *Server) addConn(c net.Conn) bool {
 	s.connMu.Lock()
 	defer s.connMu.Unlock()
-	select {
-	case <-s.done:
-		return false
-	default:
-	}
-	if len(s.conns) >= maxConcurrentConns {
+	if s.closing() || len(s.conns) >= maxConcurrentConns {
 		return false
 	}
 	s.conns[c] = struct{}{}
@@ -157,6 +156,26 @@ func (s *Server) removeConn(c net.Conn) {
 	s.connMu.Lock()
 	delete(s.conns, c)
 	s.connMu.Unlock()
+}
+
+func (s *Server) closing() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// stopReads waits for dispatch to finish before Close cancels the jobs.
+// A connection can still write its last replies after its read expires.
+func (s *Server) stopReads() {
+	s.connMu.Lock()
+	defer s.connMu.Unlock()
+	now := time.Now()
+	for c := range s.conns {
+		_ = c.SetReadDeadline(now)
+	}
 }
 
 func (s *Server) closeConns() {
@@ -279,21 +298,33 @@ func newServer(sockPath string, cfg serverConfig, brokerOwned bool) (*Server, er
 // Close shuts down the server and removes only its own socket and PID file.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
-		if s.cancel != nil {
-			s.cancel()
-		}
-		if s.jobs != nil {
-			s.jobs.CancelAll()
-		}
 		if s.done != nil {
 			close(s.done)
 		}
 		if s.listener != nil {
 			s.closeErr = s.listener.Close()
 		}
-		// Close active connections so read loops exit without waiting for deadlines.
-		s.closeConns()
-		s.wg.Wait()
+		s.stopReads()
+		if s.jobs != nil {
+			s.jobs.cancelAll(errQuitting())
+		}
+
+		// Keep the writers alive until they drain. One slow client must not
+		// hold up shutdown past the shared deadline.
+		drained := make(chan struct{})
+		go func() {
+			s.wg.Wait()
+			close(drained)
+		}()
+		select {
+		case <-drained:
+		case <-time.After(drainTimeout):
+			s.closeConns()
+		}
+		if s.cancel != nil {
+			s.cancel()
+		}
+		<-drained
 		if s.brokerOwned && s.broker != nil {
 			s.broker.Close()
 		}

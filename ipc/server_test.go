@@ -346,6 +346,61 @@ func TestClosingTheConnectionCancelsSyncCalls(t *testing.T) {
 	}
 }
 
+func TestServerCloseDrainsQuitAndCancelsPendingCalls(t *testing.T) {
+	h := newHeld()
+	sock, server := startTestServer(t, WithDispatcher(h))
+	conn := dialRaw(t, sock)
+	conn.write(`{"version":3,"id":1,"method":"queue.add","params":{"paths":["/a.flac"]}}`,
+		`{"version":3,"id":2,"method":"app.quit"}`)
+	calls := h.wait(t, 2)
+	calls[1].Finish(struct{}{}, nil)
+	if err := server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Both replies must reach the socket before Close returns, in either order.
+	pending, quit := conn.response(), conn.response()
+	if string(pending.ID) == "2" {
+		pending, quit = quit, pending
+	}
+	if string(quit.ID) != "2" || !quit.OK || string(quit.Result) != "{}" {
+		t.Fatalf("app.quit response = %+v", quit)
+	}
+	if string(pending.ID) != "1" || pending.Error == nil || pending.Error.Code != CodeCanceled || pending.Error.Message != "cliamp is quitting" {
+		t.Fatalf("pending response = %+v", pending)
+	}
+}
+
+func TestServerCloseBoundsTheDrainForANonReader(t *testing.T) {
+	h := newHeld()
+	sock, server := startTestServer(t, WithDispatcher(h))
+	blocked := dialRaw(t, sock)
+	blocked.write(`{"version":3,"id":1,"method":"queue.list"}`)
+	call := h.wait(t, 1)[0]
+	// Make the response larger than the socket buffer. The client never reads.
+	server.connMu.Lock()
+	for nc := range server.conns {
+		if err := nc.(*net.UnixConn).SetWriteBuffer(4096); err != nil {
+			server.connMu.Unlock()
+			t.Fatal(err)
+		}
+	}
+	server.connMu.Unlock()
+	call.Finish(strings.Repeat("x", maxIPCFrameSize/2), nil)
+	other := dialRaw(t, sock)
+	other.write(`{"version":3,"id":2,"method":"player.next"}`)
+	h.wait(t, 2)
+	start := time.Now()
+	if err := server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed < drainTimeout || elapsed > drainTimeout+2*time.Second {
+		t.Fatalf("Close took %v, want a drain of %v", elapsed, drainTimeout)
+	}
+	if response := other.response(); response.Error == nil || response.Error.Code != CodeCanceled {
+		t.Fatalf("the other client lost its reply: %+v", response)
+	}
+}
+
 func TestHalfClosedConnectionGetsItsResponses(t *testing.T) {
 	h := newHeld()
 	sock, _ := startTestServer(t, WithDispatcher(h))

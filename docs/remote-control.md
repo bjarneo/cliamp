@@ -144,11 +144,16 @@ When all of them are active, a new call fails with `unavailable`.
 A call without `async` ends with its connection. When the client closes the
 connection, cliamp cancels the call. When the client closes only its write
 side, cliamp still answers the calls in flight, then closes the connection.
+This lets a one-shot client such as `nc -N` receive its response.
+
 Windows cannot tell these 2 cases apart, so on Windows a closed connection
 does not cancel its calls. They run to the end, and cliamp drops the
 responses. To stop a long call on Windows, make it async and call
 `job.cancel`.
-So a one-shot client such as `nc -N` gets its response.
+
+When cliamp quits, the server stops accepting calls. It cancels unfinished
+calls with `canceled` and the message `cliamp is quitting`. It allows up to
+one second to send pending responses, including the response to `app.quit`.
 
 `capabilities`, `job.*` and `events.*` are methods of the server itself. They
 answer at once and fail with `invalid_request` when the call sets `async`.

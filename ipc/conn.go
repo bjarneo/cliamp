@@ -109,7 +109,14 @@ func (c *connection) readLoop() {
 		empty = 0
 		select {
 		case c.slots <- struct{}{}:
+		case <-c.s.done:
+			return
 		case <-c.ctx.Done():
+			return
+		}
+		// The scanner can still have complete frames after stopReads.
+		if c.s.closing() {
+			c.release()
 			return
 		}
 		if !c.handle(line) {
@@ -168,6 +175,12 @@ func (c *connection) watchPeer() func() {
 // refreshDeadline applies the idle timeout only while the connection waits
 // for nothing.
 func (c *connection) refreshDeadline() {
+	// A call can finish during shutdown. Keep the expired read deadline.
+	c.s.connMu.RLock()
+	defer c.s.connMu.RUnlock()
+	if c.s.closing() {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.inflight > 0 || c.sub != nil {
@@ -248,27 +261,8 @@ func (c *connection) handle(line []byte) bool {
 // the job at once and keeps running after the connection ends. call reports
 // whether its goroutine took the call slot.
 func (c *connection) call(req Request, method string, params Params) bool {
-	s := c.s
-	if s.dispatcher == nil {
-		c.reply(Response{ID: req.ID, Error: Errorf(CodeUnavailable, "the runtime is not ready")})
-		return false
-	}
-	parent := c.ctx
-	if req.Async {
-		parent = s.context
-	}
-	job, err := s.jobs.Create(parent, method, req.Async)
-	if err != nil {
-		c.reply(Response{ID: req.ID, Error: Errorf(CodeUnavailable, "too many calls in flight: wait for a job to end")})
-		return false
-	}
-	wait, err := s.jobs.Watch(job.ID)
-	if err != nil {
-		c.reply(Response{ID: req.ID, Error: Errorf(CodeInternal, "watch the job: %v", err)})
-		return false
-	}
-	if failure := s.dispatcher.Dispatch(Call{Method: method, Params: params, Jobs: s.jobs, JobID: job.ID}); failure != nil {
-		_ = s.jobs.Cancel(job.ID)
+	job, wait, failure := c.dispatch(method, params, req.Async)
+	if failure != nil {
 		c.reply(Response{ID: req.ID, Error: failure})
 		return false
 	}
@@ -285,13 +279,47 @@ func (c *connection) call(req Request, method string, params Params) bool {
 		defer c.track(-1)
 		final := wait(c.ctx)
 		if !final.State.Done() {
-			// The connection or the server ended before the job.
-			_ = s.jobs.Cancel(job.ID)
+			_ = c.s.jobs.Cancel(job.ID)
 			return
 		}
 		c.reply(jobResponse(id, final))
 	}()
 	return true
+}
+
+func errQuitting() *Error {
+	return Errorf(CodeCanceled, "cliamp is quitting")
+}
+
+// Register the job and its waiter together. Close must not cancel a sync
+// job between Create and Watch, since the store then drops the job.
+func (c *connection) dispatch(method string, params Params, async bool) (Job, func(context.Context) Job, *Error) {
+	s := c.s
+	s.connMu.RLock()
+	defer s.connMu.RUnlock()
+	if s.closing() {
+		return Job{}, nil, errQuitting()
+	}
+	if s.dispatcher == nil {
+		return Job{}, nil, Errorf(CodeUnavailable, "the runtime is not ready")
+	}
+	parent := c.ctx
+	if async {
+		parent = s.context
+	}
+	job, err := s.jobs.Create(parent, method, async)
+	if err != nil {
+		return Job{}, nil, Errorf(CodeUnavailable, "too many calls in flight: wait for a job to end")
+	}
+	wait, err := s.jobs.Watch(job.ID)
+	if err != nil {
+		return Job{}, nil, Errorf(CodeInternal, "watch the job: %v", err)
+	}
+	if failure := s.dispatcher.Dispatch(Call{Method: method, Params: params, Jobs: s.jobs, JobID: job.ID}); failure != nil {
+		_ = s.jobs.Cancel(job.ID)
+		return Job{}, nil, failure
+	}
+	return job, wait, nil
 }
 
 // jobResponse turns a job that has ended into the response of its call.
@@ -303,7 +331,7 @@ func jobResponse(id json.RawMessage, job Job) Response {
 			result = json.RawMessage(`{}`)
 		}
 		return Response{ID: id, OK: true, Result: result}
-	case JobFailed:
+	case JobFailed, JobCanceled:
 		if job.Error != nil {
 			return Response{ID: id, Error: job.Error}
 		}

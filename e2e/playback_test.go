@@ -384,7 +384,8 @@ func TestSettingsPersist(t *testing.T) {
 	e.ok("repeat", "all")
 	e.ok("eq", "Rock")
 	e.ok("speed", "1.5")
-	if code := p.stop(syscall.SIGTERM); code != 0 {
+	e.ok("quit")
+	if code := p.wait(15 * time.Second); code != 0 {
 		t.Fatalf("exit status = %d", code)
 	}
 	config := e.readFile("config.toml")

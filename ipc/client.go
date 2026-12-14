@@ -211,7 +211,14 @@ func (c *Client) Do(ctx context.Context, method string, params any, async bool) 
 		forget()
 		return Response{}, ctx.Err()
 	case <-c.done:
-		return Response{}, c.Err()
+		// The server can close right after its last response. Prefer the
+		// response if the reader already delivered it before EOF.
+		select {
+		case response := <-reply:
+			return response, nil
+		default:
+			return Response{}, c.Err()
+		}
 	}
 }
 
