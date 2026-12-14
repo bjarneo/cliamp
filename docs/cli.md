@@ -416,6 +416,15 @@ cliamp lyrics                                # print the lyrics of the track tha
 The `playlists`, `tracks`, `artists`, `albums`, `album` and `search` subcommands
 accept `--offset`, `--limit` and `--json`. Search returns 25 matches by default.
 
+`cliamp provider albums navidrome` returns the first 100 albums by default.
+Use `cliamp provider albums navidrome --offset 100` for the next page.
+Use `cliamp provider albums navidrome --limit 0` for all albums.
+The other paged commands except search return all items by default, including
+`provider albums` with `--artist`.
+
+`provider playlists` prints partial results and sends the provider warning to
+stderr. With `--json`, the response includes the `warning` field instead.
+
 ### Exit codes and time limits
 
 | Code | Meaning |
