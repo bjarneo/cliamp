@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -89,6 +90,49 @@ func TestRatingChordReturnsAsyncCommandWithoutBlockingSeekDigits(t *testing.T) {
 	}
 	if !plain.pendingSeekActive || plain.pendingSeekPct != 3 {
 		t.Fatalf("plain digit seek state = active %v pct %d", plain.pendingSeekActive, plain.pendingSeekPct)
+	}
+}
+
+// track.rate ends with the state, as the registry and the docs promise. The
+// job ends after the queue holds the new rating. An error of the provider
+// fails the job.
+func TestIPCTrackRateEndsWithTheState(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		code string
+	}{
+		{name: "saved"},
+		{name: "provider error", err: errors.New("offline"), code: ipc.CodeFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &ratingTestProvider{name: "Navidrome", accept: true, err: tc.err}
+			track := ratingTrack("one", 1)
+			m := ratingTestModel(p, track)
+			msg := ipcCall(t, "track.rate", ipc.Params{Rating: new(4), Track: &ipc.Track{Path: track.Path, ProviderMeta: track.ProviderMeta}})
+			for _, result := range runCmd(m.handleIPCCall(msg)) {
+				synced, ok := result.(trackRatingSyncedMsg)
+				if !ok {
+					t.Fatalf("result = %T, want trackRatingSyncedMsg", result)
+				}
+				m.handleTrackRatingSynced(synced)
+			}
+			job, _ := msg.Call.Jobs.Get(msg.Call.JobID)
+			outcome := ipcOutcome{method: "track.rate", job: job}
+			if tc.code != "" {
+				if outcome.code() != tc.code {
+					t.Fatalf("track.rate = %s, want %s", outcome.code(), tc.code)
+				}
+				return
+			}
+			result := ipcResult[ipc.StateResult](t, outcome)
+			if result.State.Queue.Length != 1 {
+				t.Fatalf("state = %+v, want the state of a queue of 1 track", result.State)
+			}
+			if got, _ := m.playlist.Track(0); got.UserRating != 4 {
+				t.Fatalf("queue rating = %d, want 4", got.UserRating)
+			}
+		})
 	}
 }
 

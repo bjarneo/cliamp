@@ -114,14 +114,8 @@ func TestLyricsOverlayAndIPCAgree(t *testing.T) {
 				t.Fatalf("overlay = %+v, %v, want %q", overlay.lines, overlay.err, tt.wantText)
 			}
 
-			reply := make(chan ipc.Response, 1)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if cmd := m.handleIPCLyrics(ipcLyricsRequest{Context: ctx, Reply: reply}); cmd != nil {
-				cmd()
-			}
-			got := <-reply
-			if !got.OK || len(got.Lyrics) != 1 || got.Lyrics[0].Text != tt.wantText {
+			got := ipcResult[ipc.Lyrics](t, handleIPC(t, &m, "lyrics.get", ipc.Params{}))
+			if len(got.Lines) != 1 || got.Lines[0].Text != tt.wantText {
 				t.Fatalf("IPC lyrics = %+v, want %q", got, tt.wantText)
 			}
 		})
@@ -215,20 +209,15 @@ func TestIPCLyricsOfUntaggedLocalFile(t *testing.T) {
 			pl.SetIndex(0)
 			m := Model{player: &playbackFakeEngine{playing: true}, playlist: pl}
 
-			reply := make(chan ipc.Response, 1)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if cmd := m.handleIPCLyrics(ipcLyricsRequest{Context: ctx, Reply: reply}); cmd != nil {
-				cmd()
-			}
-			got := <-reply
+			outcome := handleIPC(t, &m, "lyrics.get", ipc.Params{})
 			if tt.wantText == "" {
-				if got.OK || got.Error != lyrics.ErrNotFound.Error() {
-					t.Fatalf("IPC lyrics = %+v, want %q", got, lyrics.ErrNotFound)
+				if outcome.code() != ipc.CodeNotFound || outcome.message() != lyrics.ErrNotFound.Error() {
+					t.Fatalf("IPC lyrics = %s: %s, want not_found: %s", outcome.code(), outcome.message(), lyrics.ErrNotFound)
 				}
 				return
 			}
-			if !got.OK || len(got.Lyrics) != 1 || got.Lyrics[0].Text != tt.wantText {
+			got := ipcResult[ipc.Lyrics](t, outcome)
+			if len(got.Lines) != 1 || got.Lines[0].Text != tt.wantText {
 				t.Fatalf("IPC lyrics = %+v, want %q", got, tt.wantText)
 			}
 		})

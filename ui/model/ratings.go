@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/favorites"
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -19,6 +20,8 @@ type trackRatingSyncedMsg struct {
 	request  uint64
 	rating   int
 	err      error
+	// job is the IPC job of track.rate, or nil for a rating key.
+	job *ipcJob
 }
 
 func ratingTrackIdentity(track playlist.Track) string {
@@ -40,8 +43,19 @@ func (m *Model) rateSelectedTrack(rating int) tea.Cmd {
 	if !ok {
 		return nil
 	}
+	return m.rateTrack(track, rating, nil)
+}
+
+// rateTrack sends the rating of track to the provider that rates it. job,
+// when set, is the IPC job of track.rate. It ends in Update with the state
+// after the rating, or with the error of the provider.
+func (m *Model) rateTrack(track playlist.Track, rating int, job *ipcJob) tea.Cmd {
 	rater, name := m.findTrackRater(track)
 	if rater == nil {
+		if job != nil {
+			job.fail(ipc.Errorf(ipc.CodeUnsupported, "no provider rates %s", track.DisplayName()))
+			return nil
+		}
 		m.status.Warningf(statusTTLMedium, "Rating is not available for %s", track.DisplayName())
 		return nil
 	}
@@ -64,6 +78,9 @@ func (m *Model) rateSelectedTrack(rating int) tea.Cmd {
 	return func() tea.Msg {
 		ran, err := run()
 		if !ran {
+			if job != nil {
+				job.fail(ipc.Errorf(ipc.CodeConflict, "a newer rating of the track replaced this one"))
+			}
 			return nil
 		}
 		return trackRatingSyncedMsg{
@@ -72,11 +89,23 @@ func (m *Model) rateSelectedTrack(rating int) tea.Cmd {
 			request:  request,
 			rating:   rating,
 			err:      err,
+			job:      job,
 		}
 	}
 }
 
 func (m *Model) handleTrackRatingSynced(msg trackRatingSyncedMsg) {
+	if msg.job != nil {
+		// The job ends after the queue holds the new rating, so its state
+		// shows the rating.
+		defer func() {
+			if msg.err != nil {
+				msg.job.fail(ipc.Errorf(ipc.CodeFailed, "%s did not save the rating: %v", msg.provider, msg.err))
+				return
+			}
+			m.succeedWithState(*msg.job)
+		}()
+	}
 	if m.playlist == nil {
 		return
 	}

@@ -176,8 +176,13 @@ Control a running cliamp from a script, a status bar, or a key binding:
 ```sh
 cliamp toggle
 cliamp next
-cliamp status --json
+cliamp queue add --play ~/Music/album
+cliamp status --watch --format '{artist} - {title}'
 ```
+
+Apps and scripts call the version 3 protocol over a Unix socket. A client of
+the version 2 protocol needs changes. See
+[docs/upgrading-ipc-v3.md](docs/upgrading-ipc-v3.md).
 
 Media keys work through MPRIS on Linux, Now Playing on macOS, and global
 hotkeys on Windows.

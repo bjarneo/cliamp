@@ -64,12 +64,7 @@ func TestExplicitStopEmitsPlaybackStop(t *testing.T) {
 		}},
 		{"stop key", func(m *Model) { m.handleKey(tea.KeyPressMsg{Text: "s"}) }},
 		{"IPC", func(m *Model) {
-			jobs := ipc.NewJobStore()
-			job, err := jobs.Create("stop")
-			if err != nil {
-				t.Fatal(err)
-			}
-			updated, _ := m.Update(V2RequestMsg{Request: ipc.V2Request{Operation: "stop"}, Jobs: jobs, JobID: job.ID})
+			updated, _ := m.Update(ipcCall(t, "player.stop", ipc.Params{}))
 			*m = updated.(Model)
 		}},
 	}

@@ -4,93 +4,54 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
 )
 
-type spectrumResponse struct {
-	Version int             `json:"version"`
-	OK      bool            `json:"ok"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   *V2Error        `json:"error,omitempty"`
-}
-
-// StreamBands holds one IPC connection open and writes one NDJSON line per
-// tick containing the current visualizer bands and mode. It exits cleanly
-// when ctx is cancelled or the server closes the socket.
+// StreamBands writes one JSON line for each tick of interval, with the
+// visualizer bands of spectrum.get. It uses one connection and returns nil
+// when ctx ends or the server closes the connection.
 func StreamBands(ctx context.Context, sockPath string, interval time.Duration, out io.Writer) error {
 	if interval <= 0 {
 		interval = 33 * time.Millisecond
 	}
-
-	conn, err := dialSocket(sockPath, 3*time.Second)
+	client, err := Dial(ctx, sockPath)
 	if err != nil {
-		if isSocketUnavailable(err) {
-			return fmt.Errorf("no socket at %s: %w", sockPath, ErrNotRunning)
-		}
-		return fmt.Errorf("connect: %w", err)
+		return err
 	}
-	defer conn.Close()
-
-	reqLine, err := json.Marshal(V2Request{ID: json.RawMessage(`"visstream"`), Method: "spectrum.get"})
-	if err != nil {
-		return fmt.Errorf("marshal request: %w", err)
-	}
-	reqLine = append(reqLine, '\n')
-
-	scanner := newFrameScanner(conn)
-	var frameBuf bytes.Buffer
+	defer client.Close()
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-
+	var line bytes.Buffer
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-client.Done():
+			return nil
 		case <-ticker.C:
 		}
-
-		conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if _, err := conn.Write(reqLine); err != nil {
-			return fmt.Errorf("write: %w", err)
-		}
-		conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-		if !scanner.Scan() {
-			if err := scanner.Err(); err != nil {
-				return fmt.Errorf("read: %w", err)
+		callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		response, err := client.Do(callCtx, "spectrum.get", nil, false)
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, ErrClientClosed) {
+				return nil
 			}
-			return nil
-		}
-
-		var response spectrumResponse
-		if err := json.Unmarshal(scanner.Bytes(), &response); err != nil {
-			return fmt.Errorf("decode response: %w", err)
-		}
-		if response.Version != protocolVersion2 {
-			return fmt.Errorf("unexpected protocol version %d", response.Version)
+			return err
 		}
 		if !response.OK {
-			if response.Error == nil {
-				return fmt.Errorf("spectrum request failed")
-			}
-			return response.Error
+			return decodeResponse(response, nil)
 		}
-		result := bytes.TrimSpace(response.Result)
-		if len(result) < 2 || result[0] != '{' || result[len(result)-1] != '}' {
-			return fmt.Errorf("decode spectrum: invalid spectrum payload")
+		line.Reset()
+		if err := json.Compact(&line, response.Result); err != nil || line.Len() == 0 || line.Bytes()[0] != '{' {
+			return fmt.Errorf("invalid spectrum payload: %s", response.Result)
 		}
-		frameBuf.Reset()
-		if bytes.IndexByte(result, '\r') >= 0 {
-			if err := json.Compact(&frameBuf, result); err != nil {
-				return fmt.Errorf("decode spectrum: %w", err)
-			}
-		} else {
-			frameBuf.Write(result)
-		}
-		frameBuf.WriteByte('\n')
-		if _, err := out.Write(frameBuf.Bytes()); err != nil {
+		line.WriteByte('\n')
+		if _, err := out.Write(line.Bytes()); err != nil {
 			return err
 		}
 	}

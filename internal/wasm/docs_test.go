@@ -17,7 +17,8 @@ func TestGuidePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, section, ok := strings.Cut(string(data), "\n## Request permissions\n")
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	_, section, ok := strings.Cut(text, "\n## Request permissions\n")
 	if !ok {
 		t.Fatalf("%s has no permission section", path)
 	}

@@ -80,7 +80,7 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		// A failed rewind plays on as the same play.
-		m.finishV2Seek(msg.err)
+		m.finishIPCSeek(msg.err)
 		m.seek.rewind = false
 		if msg.resume {
 			m.status.Warningf(statusTTLLong, "Couldn't resume this track; playing from the previous position: %s", msg.err)
@@ -93,7 +93,7 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 		m.status.Showf(statusTTLDefault, "Resumed at %s", formatJumpClock(msg.target))
 	}
 	m.finishSeek()
-	m.finishV2Seek(nil)
+	m.finishIPCSeek(nil)
 	return m.preloadNext()
 }
 

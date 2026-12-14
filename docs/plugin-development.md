@@ -266,7 +266,7 @@ Declare each other capability in `permissions`. The user sees the list before th
 | `exec` | Run `yt-dlp`, `ffmpeg` and the programs in `allowed_binaries` |
 | `notify` | Send desktop notifications |
 | `credentials` | Save and read secrets in the credential store of the plugin |
-| `library` | Call the provider, playlist, lyrics and history operations of the player |
+| `library` | Call the `provider.*`, `playlist.*`, `queue.load`, `lyrics.get` and `history.*` methods of the protocol |
 | `provider` | Register a music provider or a stream resolver |
 | `browser` | Open a sign-in page in the browser |
 | `catalog` | Resolve a media URL or search with yt-dlp |

@@ -26,9 +26,16 @@ import (
 	"github.com/bjarneo/cliamp/ui/model"
 )
 
-func TestV2Operations(t *testing.T) {
-	appearance := []string{"theme", "vis"}
-	plugins := []string{"plugin.call", "plugin.commands", "plugin.reload"}
+// Headless mode does not serve the theme and visualizer methods. A runtime
+// with no plugins does not serve the plugin methods. A disabled method
+// answers unavailable with the reason.
+func TestIPCMethods(t *testing.T) {
+	params := map[string]string{
+		"theme.set":      `{"name":"Nord"}`,
+		"visualizer.set": `{"name":"Bars"}`,
+		"plugin.call":    `{"plugin":"p","command":"c"}`,
+	}
+	names := append(append([]string{"player.play", "queue.list", "provider.search"}, ipc.HeadlessUnavailable...), ipc.PluginMethods...)
 	for _, tc := range []struct {
 		name     string
 		headless bool
@@ -36,16 +43,25 @@ func TestV2Operations(t *testing.T) {
 		missing  []string
 	}{
 		{name: "TUI with plugins", plugins: true},
-		{name: "TUI without plugins", missing: plugins},
-		{name: "headless with plugins", headless: true, plugins: true, missing: appearance},
-		{name: "headless without plugins", headless: true, missing: append(slices.Clone(appearance), plugins...)},
+		{name: "TUI without plugins", missing: ipc.PluginMethods},
+		{name: "headless with plugins", headless: true, plugins: true, missing: ipc.HeadlessUnavailable},
+		{name: "headless without plugins", headless: true, missing: append(slices.Clone(ipc.HeadlessUnavailable), ipc.PluginMethods...)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			operations := v2Operations(tc.headless, tc.plugins)
-			for _, name := range append(append([]string{"play", "queue.list", "provider.search"}, appearance...), plugins...) {
-				_, ok := operations.Lookup(name)
-				if want := !slices.Contains(tc.missing, name); ok != want {
-					t.Errorf("%s registered = %v, want %v", name, ok, want)
+			methods := ipcMethods(tc.headless, tc.plugins)
+			for _, name := range names {
+				raw := json.RawMessage(params[name])
+				if name == "provider.search" {
+					raw = json.RawMessage(`{"provider":"local","query":"x"}`)
+				}
+				_, failure := methods.Check(name, raw)
+				switch {
+				case slices.Contains(tc.missing, name):
+					if failure == nil || failure.Code != ipc.CodeUnavailable {
+						t.Errorf("%s = %v, want unavailable", name, failure)
+					}
+				case failure != nil:
+					t.Errorf("%s = %v, want it served", name, failure)
 				}
 			}
 		})
@@ -70,47 +86,61 @@ func newTestPlugins(t *testing.T, sources map[string][]string) *plugin.Manager {
 	return mgr
 }
 
-// A plugin job lists the plugin commands or runs one. It fails with no
-// plugin manager, with bad parameters and when the command fails. A canceled
-// job does not run.
-func TestRunV2PluginJob(t *testing.T) {
+// newCall creates the job of one call, as the server does before it
+// dispatches the call.
+func newCall(t *testing.T, jobs *ipc.JobStore, method, params string) ipc.Call {
+	t.Helper()
+	var p ipc.Params
+	if params != "" {
+		if err := json.Unmarshal([]byte(params), &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job, err := jobs.Create(context.Background(), method, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ipc.Call{Method: method, Params: p, Jobs: jobs, JobID: job.ID}
+}
+
+// A plugin call lists the plugin commands, reloads a plugin or runs a
+// command. It fails with no plugin manager and when the command fails. A
+// canceled job does not run.
+func TestRunPluginCall(t *testing.T) {
 	empty := newTestPlugins(t, nil)
 	echo := newTestPlugins(t, map[string][]string{"echo": {"say"}})
 	for _, tt := range []struct {
-		name      string
-		plugins   *plugin.Manager
-		operation string
-		params    string
-		cancel    bool
-		want      ipc.JobState
-		result    ipc.Response
-		code      string
+		name    string
+		plugins *plugin.Manager
+		method  string
+		params  string
+		cancel  bool
+		want    ipc.JobState
+		result  string
+		code    string
 	}{
-		{name: "no plugin manager", operation: "plugin.commands", want: ipc.JobFailed, code: ipc.V2ErrorCodeUnavailable},
-		{name: "no plugins", plugins: empty, operation: "plugin.commands", want: ipc.JobSucceeded, result: ipc.Response{OK: true}},
-		{name: "commands", plugins: echo, operation: "plugin.commands", want: ipc.JobSucceeded, result: ipc.Response{OK: true, Items: []string{"echo say"}}},
-		{name: "reload", plugins: echo, operation: "plugin.reload", params: `{"name":"echo"}`, want: ipc.JobSucceeded, result: ipc.Response{OK: true}},
-		{name: "call", plugins: echo, operation: "plugin.call", params: `{"name":"echo","sub":"say","args":["hi"]}`, want: ipc.JobSucceeded, result: ipc.Response{OK: true, Output: "said hi"}},
-		{name: "unknown command", plugins: echo, operation: "plugin.call", params: `{"name":"echo","sub":"shout"}`, want: ipc.JobFailed, code: ipc.V2ErrorCodeInternal},
-		{name: "call without plugins", plugins: empty, operation: "plugin.call", params: `{"name":"echo","sub":"say"}`, want: ipc.JobFailed, code: ipc.V2ErrorCodeInternal},
-		{name: "no command name", plugins: echo, operation: "plugin.call", params: `{"name":"echo"}`, want: ipc.JobFailed, code: ipc.V2ErrorCodeInvalidParams},
-		{name: "bad params", plugins: echo, operation: "plugin.call", params: `[1]`, want: ipc.JobFailed, code: ipc.V2ErrorCodeInvalidParams},
-		{name: "canceled", plugins: echo, operation: "plugin.commands", cancel: true, want: ipc.JobCanceled, code: ipc.V2ErrorCodeCanceled},
+		{name: "no plugin manager", method: "plugin.list", want: ipc.JobFailed, code: ipc.CodeUnavailable},
+		{name: "no plugins", plugins: empty, method: "plugin.list", want: ipc.JobSucceeded, result: `{"items":[],"offset":0,"total":0}`},
+		{name: "list", plugins: echo, method: "plugin.list", want: ipc.JobSucceeded, result: `{"items":[{"plugin":"echo","command":"say"}],"offset":0,"total":1}`},
+		{name: "reload one", plugins: echo, method: "plugin.reload", params: `{"plugin":"echo"}`, want: ipc.JobSucceeded, result: `{}`},
+		{name: "reload all", plugins: echo, method: "plugin.reload", want: ipc.JobSucceeded, result: `{}`},
+		{name: "reload unknown", plugins: echo, method: "plugin.reload", params: `{"plugin":"nope"}`, want: ipc.JobFailed, code: ipc.CodeNotFound},
+		{name: "call", plugins: echo, method: "plugin.call", params: `{"plugin":"echo","command":"say","args":["hi"]}`, want: ipc.JobSucceeded, result: `{"output":"said hi"}`},
+		{name: "unknown command", plugins: echo, method: "plugin.call", params: `{"plugin":"echo","command":"shout"}`, want: ipc.JobFailed, code: ipc.CodeNotFound},
+		{name: "call without plugins", plugins: empty, method: "plugin.call", params: `{"plugin":"echo","command":"say"}`, want: ipc.JobFailed, code: ipc.CodeNotFound},
+		{name: "canceled", plugins: echo, method: "plugin.list", cancel: true, want: ipc.JobCanceled, code: ipc.CodeCanceled},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			jobs := ipc.NewJobStore()
-			job, err := jobs.Create(tt.operation)
-			if err != nil {
-				t.Fatal(err)
-			}
+			call := newCall(t, jobs, tt.method, tt.params)
 			if tt.cancel {
-				if err := jobs.Cancel(job.ID); err != nil {
+				if err := jobs.Cancel(call.JobID); err != nil {
 					t.Fatal(err)
 				}
 			}
-			runV2PluginJob(jobs, job.ID, ipc.V2Request{Operation: tt.operation, Params: json.RawMessage(tt.params)}, tt.plugins)
+			runPluginCall(call, tt.plugins)
 
-			got, ok := jobs.Get(job.ID)
+			got, ok := jobs.Get(call.JobID)
 			if !ok {
 				t.Fatal("the job is gone")
 			}
@@ -123,48 +153,48 @@ func TestRunV2PluginJob(t *testing.T) {
 				}
 				return
 			}
-			var result ipc.Response
-			if err := json.Unmarshal(got.Result, &result); err != nil {
+			var gotResult, wantResult any
+			if err := json.Unmarshal(got.Result, &gotResult); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(result, tt.result) {
-				t.Fatalf("result = %+v, want %+v", result, tt.result)
+			if err := json.Unmarshal([]byte(tt.result), &wantResult); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(gotResult, wantResult) {
+				t.Fatalf("result = %s, want %s", got.Result, tt.result)
 			}
 		})
 	}
 }
 
-// A job that is canceled while its plugin command runs stops the command.
-// Before, the command kept the plugin lock for up to 5 minutes.
-func TestRunV2PluginJobCancelStopsCommand(t *testing.T) {
+// A job that is canceled while its plugin command runs stops the command,
+// so the command does not keep the plugin lock.
+func TestRunPluginCallCancelStopsCommand(t *testing.T) {
 	plugins := newTestPlugins(t, map[string][]string{"spin": {"run", "ping"}})
 	jobs := ipc.NewJobStore()
-	job, err := jobs.Create("plugin.call")
-	if err != nil {
-		t.Fatal(err)
-	}
+	call := newCall(t, jobs, "plugin.call", `{"plugin":"spin","command":"run"}`)
 	done := make(chan struct{})
 	go func() {
-		runV2PluginJob(jobs, job.ID, ipc.V2Request{Operation: "plugin.call", Params: json.RawMessage(`{"name":"spin","sub":"run"}`)}, plugins)
+		runPluginCall(call, plugins)
 		close(done)
 	}()
 	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
-		if got, _ := jobs.Get(job.ID); got.State == ipc.JobRunning {
+		if got, _ := jobs.Get(call.JobID); got.State == ipc.JobRunning {
 			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("the job did not start")
 		}
 	}
-	if err := jobs.Cancel(job.ID); err != nil {
+	if err := jobs.Cancel(call.JobID); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("runV2PluginJob did not return after the cancel")
+		t.Fatal("runPluginCall did not return after the cancel")
 	}
-	if got, _ := jobs.Get(job.ID); got.State != ipc.JobCanceled {
+	if got, _ := jobs.Get(call.JobID); got.State != ipc.JobCanceled {
 		t.Fatalf("state = %s, want %s", got.State, ipc.JobCanceled)
 	}
 	// The command stopped, so the next command of the plugin runs at once.
@@ -175,133 +205,78 @@ func TestRunV2PluginJobCancelStopsCommand(t *testing.T) {
 	}
 }
 
-// The dispatcher sends state.get and spectrum.get to the Model and returns
-// its reply. It stops the wait when the request ends or the Model does not
-// answer in time.
-func TestV2DispatcherReads(t *testing.T) {
-	timeout := v2ReplyTimeout
-	v2ReplyTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { v2ReplyTimeout = timeout })
-
-	snapshot := ipc.RuntimeSnapshot{State: "playing"}
-	answer := func(msg tea.Msg) {
-		if request, ok := msg.(model.V2RequestMsg); ok && request.Reply != nil {
-			request.Reply <- model.V2RequestResult{Result: ipc.V2Result{Snapshot: &snapshot}}
-		}
-	}
+// The dispatcher sends each call to the Model, except the plugin methods,
+// which run against the plugin manager. A full queue refuses the call.
+func TestIPCDispatcher(t *testing.T) {
 	for _, tt := range []struct {
-		name     string
-		method   string
-		send     func(tea.Msg)
-		canceled bool
-		code     string
+		name    string
+		method  string
+		full    bool
+		toModel bool
+		failure string
 	}{
-		{name: "state", method: "state.get", send: answer},
-		{name: "spectrum", method: "spectrum.get", send: answer},
-		{name: "no answer", method: "state.get", send: func(tea.Msg) {}, code: ipc.V2ErrorCodeUnavailable},
-		{name: "canceled", method: "spectrum.get", send: func(tea.Msg) {}, canceled: true, code: ipc.V2ErrorCodeCanceled},
+		{name: "Model call", method: "player.next", toModel: true},
+		{name: "plugin call", method: "plugin.list", failure: ipc.CodeUnavailable},
+		{name: "full queue", method: "player.next", full: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			if tt.canceled {
-				cancel()
-			}
-			dispatcher := newV2Dispatcher(tt.send, ipc.NewJobStore(), nil)
-			result, v2Err := dispatcher.DispatchV2(ctx, ipc.V2Request{Method: tt.method})
-			if tt.code != "" {
-				if v2Err == nil || v2Err.Code != tt.code {
-					t.Fatalf("error = %+v, want code %s", v2Err, tt.code)
+			jobs := ipc.NewJobStore()
+			sent := make(chan model.IPCCallMsg, 1)
+			trySend := func(msg tea.Msg) bool {
+				if tt.full {
+					return false
 				}
-				return
+				if call, ok := msg.(model.IPCCallMsg); ok {
+					sent <- call
+				}
+				return true
 			}
-			if v2Err != nil {
-				t.Fatalf("error = %+v", v2Err)
-			}
-			if result.Snapshot == nil || result.Snapshot.State != "playing" {
-				t.Fatalf("snapshot = %+v, want the reply of the Model", result.Snapshot)
-			}
-		})
-	}
-}
-
-// Every other operation becomes a queued job. The Model runs it, except
-// plugin.call and plugin.commands, which run against the plugin manager. A
-// full job store refuses the job.
-func TestV2DispatcherJobs(t *testing.T) {
-	for _, tt := range []struct {
-		name      string
-		operation string
-		full      bool
-		code      string
-		toModel   bool
-		failure   string
-	}{
-		{name: "Model job", operation: "next", toModel: true},
-		{name: "plugin job", operation: "plugin.commands", failure: ipc.V2ErrorCodeUnavailable},
-		{name: "full job store", operation: "next", full: true, code: ipc.V2ErrorCodeConflict},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			jobs := ipc.NewJobStore(ipc.WithJobStoreCapacity(1))
+			call := newCall(t, jobs, tt.method, "")
+			failure := newIPCDispatcher(trySend, nil).Dispatch(call)
 			if tt.full {
-				if _, err := jobs.Create("pause"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			sent := make(chan model.V2RequestMsg, 1)
-			send := func(msg tea.Msg) {
-				if request, ok := msg.(model.V2RequestMsg); ok {
-					sent <- request
-				}
-			}
-			result, v2Err := newV2Dispatcher(send, jobs, nil).DispatchV2(context.Background(), ipc.V2Request{Operation: tt.operation})
-			if tt.code != "" {
-				if v2Err == nil || v2Err.Code != tt.code {
-					t.Fatalf("error = %+v, want code %s", v2Err, tt.code)
+				if failure == nil || failure.Code != ipc.CodeUnavailable || !strings.Contains(failure.Message, "busy") {
+					t.Fatalf("error = %+v, want unavailable: busy", failure)
 				}
 				return
 			}
-			if v2Err != nil {
-				t.Fatalf("error = %+v", v2Err)
+			if failure != nil {
+				t.Fatalf("error = %+v", failure)
 			}
-			if result.Job == nil || result.Job.State != ipc.JobQueued || result.Job.Operation != tt.operation {
-				t.Fatalf("job = %+v, want a queued %s job", result.Job, tt.operation)
-			}
-
 			if tt.toModel {
 				select {
-				case request := <-sent:
-					if request.Jobs != jobs || request.JobID != result.Job.ID || request.Request.Operation != tt.operation {
-						t.Fatalf("the Model got %+v, want job %s", request, result.Job.ID)
+				case got := <-sent:
+					if got.Call.Jobs != jobs || got.Call.JobID != call.JobID || got.Call.Method != tt.method {
+						t.Fatalf("the Model got %+v, want job %s", got.Call, call.JobID)
 					}
 				case <-time.After(5 * time.Second):
-					t.Fatal("the Model got no job")
+					t.Fatal("the Model got no call")
 				}
 				return
 			}
 			select {
 			case event := <-jobs.Events():
-				if event.Job.ID != result.Job.ID || event.Job.Error == nil || event.Job.Error.Code != tt.failure {
-					t.Fatalf("job event = %+v, want job %s to fail with %s", event, result.Job.ID, tt.failure)
+				if event.Job.ID != call.JobID || event.Job.Error == nil || event.Job.Error.Code != tt.failure {
+					t.Fatalf("job event = %+v, want job %s to fail with %s", event, call.JobID, tt.failure)
 				}
 			case <-time.After(5 * time.Second):
-				t.Fatal("the plugin job did not finish")
+				t.Fatal("the plugin call did not finish")
 			}
 			select {
-			case request := <-sent:
-				t.Fatalf("the Model got the plugin job %+v", request)
+			case got := <-sent:
+				t.Fatalf("the Model got the plugin call %+v", got)
 			default:
 			}
 		})
 	}
 }
 
-// Each finished job reaches the subscribers of runtime.job until the server
-// shuts down.
-func TestPublishV2JobEvents(t *testing.T) {
+// Each async job that ends reaches the subscribers of the job topic until
+// the server shuts down. An event with a large result leaves the result out
+// and keeps it in the store.
+func TestPublishJobEvents(t *testing.T) {
 	broker := ipc.NewBroker()
 	t.Cleanup(broker.Close)
-	subscription, err := broker.Subscribe([]string{"runtime.job"})
+	subscription, err := broker.Subscribe([]string{ipc.TopicJob})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,58 +285,53 @@ func TestPublishV2JobEvents(t *testing.T) {
 	done := make(chan struct{})
 	stopped := make(chan struct{})
 	go func() {
-		publishV2JobEvents(done, jobs, broker)
+		publishJobEvents(done, jobs, broker)
 		close(stopped)
 	}()
 
-	job, err := jobs.Create("next")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := jobs.Start(job.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := jobs.Succeed(job.ID, json.RawMessage(`{"ok":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case event := <-subscription.Events():
-		var got ipc.JobEvent
-		if err := json.Unmarshal(event.Data, &got); err != nil {
+	finish := func(method string, result json.RawMessage) ipc.Job {
+		job, err := jobs.Create(context.Background(), method, true)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if event.Event != "runtime.job" || got.Job.ID != job.ID || got.Job.State != ipc.JobSucceeded {
-			t.Fatalf("event %s = %+v, want job %s succeeded", event.Event, got, job.ID)
+		if _, err := jobs.Start(job.ID); err != nil {
+			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no runtime.job event")
+		if err := jobs.Succeed(job.ID, result); err != nil {
+			t.Fatal(err)
+		}
+		return job
+	}
+	next := func() ipc.JobEvent {
+		t.Helper()
+		select {
+		case event := <-subscription.Events():
+			if event.Event != ipc.TopicJob {
+				t.Fatalf("event topic = %s, want %s", event.Event, ipc.TopicJob)
+			}
+			var got ipc.JobEvent
+			if err := json.Unmarshal(event.Data, &got); err != nil {
+				t.Fatal(err)
+			}
+			return got
+		case <-time.After(5 * time.Second):
+			t.Fatal("no job event")
+		}
+		return ipc.JobEvent{}
 	}
 
-	large, err := jobs.Create("provider.tracks")
-	if err != nil {
-		t.Fatal(err)
+	job := finish("player.next", json.RawMessage(`{}`))
+	if got := next(); got.Job.ID != job.ID || got.Job.State != ipc.JobSucceeded || got.Truncated {
+		t.Fatalf("event = %+v, want job %s succeeded", got, job.ID)
 	}
-	if _, err := jobs.Start(large.ID); err != nil {
-		t.Fatal(err)
-	}
+
 	result := json.RawMessage(`{"title":"` + strings.Repeat("a", 70<<10) + `"}`)
-	if err := jobs.SucceedWithSnapshot(large.ID, result, ipc.RuntimeSnapshot{}); err != nil {
-		t.Fatal(err)
+	large := finish("provider.tracks", result)
+	if got := next(); !got.Truncated || got.Job.ID != large.ID || got.Job.State != ipc.JobSucceeded || got.Job.Result != nil {
+		t.Fatalf("event = %+v, want a truncated event of job %s", got, large.ID)
 	}
-	select {
-	case event := <-subscription.Events():
-		var got ipc.JobEvent
-		if err := json.Unmarshal(event.Data, &got); err != nil {
-			t.Fatal(err)
-		}
-		if !got.Truncated || got.Job.ID != large.ID || got.Job.State != ipc.JobSucceeded || got.Job.Result != nil || got.Job.Snapshot != nil {
-			t.Fatalf("unexpected compact job event: %s", event.Data)
-		}
-		if full, ok := jobs.Get(large.ID); !ok || string(full.Result) != string(result) || full.Snapshot == nil {
-			t.Fatal("compact event changed the stored job")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no event for the large job")
+	if full, ok := jobs.Get(large.ID); !ok || string(full.Result) != string(result) {
+		t.Fatal("the truncated event changed the stored job")
 	}
 
 	close(done)
@@ -403,11 +373,11 @@ func TestStartIPCWithTheSocketInUse(t *testing.T) {
 		{name: "TUI"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			startTestIPC(t, ipc.RuntimeSnapshot{}, func(*ipc.JobStore, string, ipc.V2Request) {})
+			startFakeModel(t, true, nil)
 			var stop func()
 			var err error
 			printed := captureStderr(t, func() {
-				stop, err = startIPC(func(tea.Msg) {}, ipc.NewBroker(), nil, tt.headless)
+				stop, err = startIPC(func(tea.Msg) {}, ipc.NewBroker(), nil, ipcMethods(tt.headless, false), tt.headless)
 			})
 			message := printed
 			if tt.headless {
@@ -431,49 +401,44 @@ func TestStartIPCWithTheSocketInUse(t *testing.T) {
 	}
 }
 
-// startIPC serves the V2 requests through send and the operations of the
-// mode. stop removes the socket.
+// startIPC serves the calls through send with the methods of the mode, and
+// capabilities names the mode. stop removes the socket.
 func TestStartIPCServesTheModel(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
 		headless bool
+		mode     string
 	}{
-		{name: "headless", headless: true},
-		{name: "TUI"},
+		{name: "headless", headless: true, mode: "headless"},
+		{name: "TUI", mode: "tui"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
-			send := func(msg tea.Msg) {
-				if request, ok := msg.(model.V2RequestMsg); ok && request.Reply != nil {
-					request.Reply <- model.V2RequestResult{Result: ipc.V2Result{Snapshot: &ipc.RuntimeSnapshot{State: "paused"}}}
-				}
-			}
-			stop, err := startIPC(send, ipc.NewBroker(), nil, tt.headless)
-			if err != nil {
-				t.Fatal(err)
-			}
+			fake := startFakeModel(t, tt.headless, nil)
+			fake.state.Player.State = "paused"
 			socket := ipc.DefaultSocketPath()
-
-			response, err := ipc.SendV2(socket, ipc.V2Request{ID: json.RawMessage(`1`), Method: "state.get"})
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			client, err := ipc.Dial(ctx, socket)
 			if err != nil {
-				stop()
 				t.Fatal(err)
 			}
-			if response.Snapshot == nil || response.Snapshot.State != "paused" {
-				stop()
-				t.Fatalf("state.get = %+v, want the snapshot of the Model", response)
+			defer client.Close()
+
+			var state ipc.State
+			if err := client.Call(ctx, "state.get", nil, &state); err != nil || state.Player.State != "paused" {
+				t.Fatalf("state.get = %+v, %v, want the state of the Model", state, err)
 			}
-			response, err = ipc.SendV2(socket, ipc.V2Request{ID: json.RawMessage(`2`), Operation: "theme", Params: json.RawMessage(`{"name":"x"}`)})
-			if err != nil {
-				stop()
-				t.Fatal(err)
+			var caps ipc.Capabilities
+			if err := client.Call(ctx, "capabilities", nil, &caps); err != nil || caps.Mode != tt.mode {
+				t.Fatalf("capabilities = %+v, %v, want mode %s", caps, err, tt.mode)
 			}
-			if unknown := response.Error != nil && response.Error.Code == ipc.V2ErrorCodeUnknownOperation; unknown != tt.headless {
-				stop()
-				t.Fatalf("theme error = %+v, want unknown operation %v", response.Error, tt.headless)
+			err = client.Call(ctx, "theme.set", map[string]any{"name": "Nord"}, nil)
+			var failure *ipc.Error
+			if unavailable := errors.As(err, &failure) && failure.Code == ipc.CodeUnavailable; unavailable != tt.headless {
+				t.Fatalf("theme.set = %v, want unavailable %v", err, tt.headless)
 			}
 
-			stop()
+			fake.stop()
 			if _, err := os.Stat(socket); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("socket after stop: %v, want it removed", err)
 			}
@@ -482,20 +447,10 @@ func TestStartIPCServesTheModel(t *testing.T) {
 }
 
 // A headless cliamp fails cliamp theme <name> and cliamp vis <name|next>.
-// The list forms still work, as headless.md says.
+// The list forms still work from the files and the built-in modes, as
+// headless.md says.
 func TestHeadlessAppearanceCommands(t *testing.T) {
-	t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
-	send := func(msg tea.Msg) {
-		if request, ok := msg.(model.V2RequestMsg); ok && request.Reply != nil {
-			request.Reply <- model.V2RequestResult{Result: ipc.V2Result{Snapshot: &ipc.RuntimeSnapshot{State: "paused", Visualizer: "Wave"}}}
-		}
-	}
-	stop, err := startIPC(send, ipc.NewBroker(), nil, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(stop)
-
+	startFakeModel(t, true, nil)
 	for _, tt := range []struct {
 		args    []string
 		wantErr bool
@@ -503,20 +458,17 @@ func TestHeadlessAppearanceCommands(t *testing.T) {
 	}{
 		{args: []string{"theme", "list"}, want: "  " + theme.DefaultName},
 		{args: []string{"theme", "Nord"}, wantErr: true},
-		{args: []string{"vis", "list"}, want: "* Wave"},
+		{args: []string{"vis", "list"}, want: "  Bars"},
 		{args: []string{"vis", "Bars"}, wantErr: true},
 		{args: []string{"vis", "next"}, wantErr: true},
 	} {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
-			var runErr error
-			stdout, _ := captureOutput(t, func() {
-				runErr = buildApp().Run(t.Context(), append([]string{"cliamp"}, tt.args...))
-			})
+			stdout, _, err := runCLI(t, tt.args...)
 			switch {
-			case tt.wantErr && (runErr == nil || !strings.Contains(runErr.Error(), "unknown operation")):
-				t.Fatalf("error = %v, want unknown operation", runErr)
-			case !tt.wantErr && runErr != nil:
-				t.Fatal(runErr)
+			case tt.wantErr && (err == nil || !strings.Contains(err.Error(), "headless mode has no theme or visualizer")):
+				t.Fatalf("error = %v, want the reason of headless mode", err)
+			case !tt.wantErr && err != nil:
+				t.Fatal(err)
 			}
 			if tt.want != "" && !slices.Contains(strings.Split(stdout, "\n"), tt.want) {
 				t.Errorf("output = %q, want the line %q", stdout, tt.want)
@@ -550,7 +502,7 @@ func TestConfigureModel(t *testing.T) {
 // the audio device or loads the plugins. The app.quit hook of a plugin
 // would otherwise change the files of the running instance.
 func TestHeadlessSecondInstance(t *testing.T) {
-	startTestIPC(t, ipc.RuntimeSnapshot{}, func(*ipc.JobStore, string, ipc.V2Request) {})
+	startFakeModel(t, true, nil)
 	dir := os.Getenv("CLIAMP_CONFIG_DIR")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -585,41 +537,42 @@ func TestHeadlessSecondInstance(t *testing.T) {
 	}
 }
 
-// A client can send jobs back to back without a wait for each result. The
-// dispatcher acknowledges each job while the event loop is busy, and the
-// Model gets the jobs in the order that they came in.
-func TestV2JobsReachTheModelInOrder(t *testing.T) {
+// A client can send calls back to back without a wait for each result.
+// The dispatcher takes each call while the event loop is busy, and the
+// Model gets the calls in the order that they came in.
+func TestIPCCallsReachTheModelInOrder(t *testing.T) {
 	const n = 50
 	sink := newBlockingSend(n)
-	queue, stop := newOrderedSender(sink.send)
+	queue, stop := newOrderedTrySender(sink.send)
 	defer stop()
-	dispatcher := newV2Dispatcher(queue, ipc.NewJobStore(), nil)
+	dispatcher := newIPCDispatcher(queue, nil)
+	jobs := ipc.NewJobStore()
 
 	ids := make([]string, n)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for i := range n {
-			result, v2Err := dispatcher.DispatchV2(context.Background(), ipc.V2Request{Operation: "queue.move"})
-			if v2Err != nil || result.Job == nil {
-				t.Errorf("job %d = %+v, %+v", i, result, v2Err)
+			call := newCall(t, jobs, "queue.move", "")
+			if failure := dispatcher.Dispatch(call); failure != nil {
+				t.Errorf("call %d = %+v", i, failure)
 				return
 			}
-			ids[i] = result.Job.ID
+			ids[i] = call.JobID
 		}
 	}()
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("a job waited for the event loop")
+		t.Fatal("a call waited for the event loop")
 	}
 
 	close(sink.release)
 	for i := range n {
 		select {
 		case msg := <-sink.got:
-			if request := msg.(model.V2RequestMsg); request.JobID != ids[i] {
-				t.Fatalf("message %d is job %s, want %s", i, request.JobID, ids[i])
+			if call := msg.(model.IPCCallMsg).Call; call.JobID != ids[i] {
+				t.Fatalf("message %d is job %s, want %s", i, call.JobID, ids[i])
 			}
 		case <-time.After(time.Second):
 			t.Fatalf("message %d did not arrive", i)
@@ -627,38 +580,11 @@ func TestV2JobsReachTheModelInOrder(t *testing.T) {
 	}
 }
 
-func TestV2DispatcherCancelsJobWhenQueueDropsMessage(t *testing.T) {
-	jobs := ipc.NewJobStore()
-	defer jobs.CancelAll()
-	dispatcher := newV2DispatcherWithSend(func(tea.Msg) bool { return false }, jobs, nil)
-
-	if _, v2Err := dispatcher.DispatchV2(context.Background(), ipc.V2Request{Method: "state.get"}); v2Err == nil || v2Err.Code != ipc.V2ErrorCodeUnavailable {
-		t.Fatalf("state.get err = %+v, want unavailable", v2Err)
-	}
-	res, v2Err := dispatcher.DispatchV2(context.Background(), ipc.V2Request{Operation: "play"})
-	if v2Err == nil || v2Err.Code != ipc.V2ErrorCodeUnavailable || res.Job != nil {
-		t.Fatalf("job dispatch = (%+v, %+v), want unavailable error", res, v2Err)
-	}
-	// Verify no JobQueued slot leaked by creating jobs up to capacity.
-	for i := range 5 {
-		if _, err := jobs.Create("play"); err != nil {
-			t.Fatalf("Create %d failed: %v", i, err)
-		}
-	}
-}
-
+// The CLI checks a value against the schema of the method before it looks
+// for a running cliamp.
 func TestEQCommandRejectsNegativeBand(t *testing.T) {
-	app := buildApp()
-	err := app.Run(context.Background(), []string{"cliamp", "eq", "--band", "-1", "Rock"})
-	if err == nil || !strings.Contains(err.Error(), "invalid band index") {
-		t.Fatalf("cliamp eq --band -1 Rock error = %v, want invalid band index", err)
+	_, _, err := runCLI(t, "eq", "--band", "-1", "4")
+	if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), `parameter "band" must be from 0 to 9`) {
+		t.Fatalf("cliamp eq --band -1 4 error = %v (exit %d), want a usage error for the band", err, exitCode(err))
 	}
-}
-
-// newV2Dispatcher builds the dispatcher for a send that always succeeds.
-func newV2Dispatcher(send func(tea.Msg), jobs *ipc.JobStore, plugins *plugin.Manager) ipc.V2Dispatcher {
-	return newV2DispatcherWithSend(func(msg tea.Msg) bool {
-		send(msg)
-		return true
-	}, jobs, plugins)
 }

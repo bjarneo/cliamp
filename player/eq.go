@@ -11,6 +11,11 @@ import (
 // eqFreqs are the center frequencies for the 10-band parametric equalizer.
 var eqFreqs = [10]float64{70, 180, 320, 600, 1000, 3000, 6000, 12000, 14000, 16000}
 
+// EQFrequencies returns the center frequency of each equalizer band in Hz.
+func EQFrequencies() [10]float64 {
+	return eqFreqs
+}
+
 const (
 	eqBandCount = 10
 	eqBlockSize = 256

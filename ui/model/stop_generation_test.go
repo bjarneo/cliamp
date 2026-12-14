@@ -34,9 +34,7 @@ func TestStopRefusesPendingStreamStart(t *testing.T) {
 			return updated.(Model)
 		}},
 		{name: "IPC queue.clear", stop: func(t *testing.T, m Model) Model {
-			if response := runV2(t, &m, "queue.clear", ipc.Request{}); !response.OK {
-				t.Fatalf("queue.clear response = %+v", response)
-			}
+			runIPC(t, &m, "queue.clear", ipc.Params{}).mustOK(t)
 			return m
 		}},
 	}

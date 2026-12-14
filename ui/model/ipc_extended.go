@@ -3,7 +3,6 @@ package model
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"strings"
 	"time"
@@ -14,626 +13,267 @@ import (
 	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
-	"github.com/bjarneo/cliamp/resolve"
 	"github.com/bjarneo/cliamp/tracksave"
 )
 
-// maxIPCResponseTracks caps the number of rows returned in one IPC response
-// so large playlists stay inside the frame size limit.
-const maxIPCResponseTracks = 200
+const (
+	defaultSearchLimit  = 25
+	maxSearchLimit      = 100
+	defaultHistoryLimit = 50
+	providerCallTimeout = 30 * time.Second
+)
 
-func capIPCItems[T any](items []T) []T {
-	if len(items) > maxIPCResponseTracks {
-		return items[:maxIPCResponseTracks]
+// unserved is the error of a method that this runtime does not serve.
+func unserved(method string) *ipc.Error {
+	return ipc.Errorf(ipc.CodeUnavailable, "this runtime does not serve %s", method)
+}
+
+func unsupported(entry provider.Entry, what string) *ipc.Error {
+	return ipc.Errorf(ipc.CodeUnsupported, "%s does not support %s", entry.Name, what)
+}
+
+func failed(err error) *ipc.Error {
+	return ipc.Errorf(ipc.CodeFailed, "%v", err)
+}
+
+// ipcProvider returns the provider with key. An empty key names the local
+// provider.
+func (m *Model) ipcProvider(key string) (provider.Entry, *ipc.Error) {
+	if key == "" {
+		key = providerKeyLocal
 	}
-	return items
-}
-
-// ipcLibraryRequest carries a provider or saved-playlist operation to
-// handleIPCLibrary. Reply receives the result of the job.
-type ipcLibraryRequest struct {
-	Op       string
-	Provider string
-	Playlist string
-	Query    string
-	Artist   string
-	Album    string
-	Sort     string
-	Offset   int
-	Limit    int
-	Index    int
-	NewName  string
-	Track    *ipc.TrackInfo
-	Tracks   []ipc.TrackInfo
-	Context  context.Context
-	Reply    chan ipc.Response
-	Jobs     *ipc.JobStore
-	JobID    string
-}
-
-// ipcURLRequest carries url.load to handleIPCURL. Play starts the first
-// added track even when something already plays. Without it the URL is
-// appended and plays only when the player was idle.
-type ipcURLRequest struct {
-	URL     string
-	Play    bool
-	Context context.Context
-	Reply   chan ipc.Response
-	Jobs    *ipc.JobStore
-	JobID   string
-}
-
-// ipcSaveRequest, ipcLyricsRequest and ipcHistoryRequest carry the save,
-// lyrics, history and history.clear operations.
-type ipcSaveRequest struct {
-	Context context.Context
-	Reply   chan ipc.Response
-}
-
-type ipcLyricsRequest struct {
-	Context context.Context
-	Reply   chan ipc.Response
-}
-
-type ipcHistoryRequest struct {
-	Op    string
-	Limit int
-	Reply chan ipc.Response
-}
-
-type ipcProviderLoadResult struct {
-	request  ipcLibraryRequest
-	gen      uint64
-	tracks   []playlist.Track
-	provider string // Name of the provider that served the tracks
-	loaded   string
-	source   string // Provider key and ID for the runtime snapshot
-	start    int    // Index of the track that playback starts on
-	err      error
-}
-
-// ipcPlaylistRenamedMsg tells Update that an IPC rename of a playlist of the
-// named provider succeeded. Update follows the rename, then replies.
-type ipcPlaylistRenamedMsg struct {
-	provider         string
-	oldName, newName string
-	reply            chan ipc.Response
-}
-
-// ipcHistoryClearedMsg tells Update that IPC history.clear emptied the
-// history. Update refreshes the views of it, then replies.
-type ipcHistoryClearedMsg struct {
-	reply chan ipc.Response
-}
-
-type ipcURLLoadResult struct {
-	request ipcURLRequest
-	tracks  []playlist.Track
-	err     error
-}
-
-type ipcFeedLoadResult struct {
-	op       string
-	feed     playlist.Track
-	jobs     *ipc.JobStore
-	jobID    string
-	revision *uint64
-	tracks   []playlist.Track
-	err      error
-}
-
-// handleIPCURL resolves the URL of request in a command. A job.cancel request
-// or an IPC server shutdown cancels the request context, which stops the
-// resolve.
-func (m *Model) handleIPCURL(request ipcURLRequest) tea.Cmd {
-	return func() tea.Msg {
-		tracks, err := resolve.URLContext(requestContext(request.Context), request.URL)
-		return ipcURLLoadResult{request: request, tracks: tracks, err: err}
-	}
-}
-
-func (m *Model) finishIPCJob(jobs *ipc.JobStore, jobID string, reply chan ipc.Response, resp ipc.Response) {
-	if jobs != nil && jobID != "" {
-		m.completeV2Job(jobs, jobID, resp)
-		return
-	}
-	if reply != nil {
-		reply <- resp
-	}
-}
-
-func (m *Model) failIPCJob(jobs *ipc.JobStore, jobID string, reply chan ipc.Response, v2Err *ipc.V2Error, detail string) {
-	if jobs != nil && jobID != "" {
-		v2Err.Detail = detail
-		m.failV2Job(jobs, jobID, v2Err)
-		return
-	}
-	if reply != nil {
-		reply <- ipc.Response{OK: false, Error: detail}
-	}
-}
-
-func (m *Model) handleIPCURLResult(result ipcURLLoadResult) tea.Cmd {
-	if result.request.Jobs != nil && result.request.JobID != "" {
-		ctx, ok := result.request.Jobs.Context(result.request.JobID)
-		if !ok || ctx.Err() != nil {
-			return nil
-		}
-	} else if result.request.Context != nil && result.request.Context.Err() != nil {
-		return nil
-	}
-	if result.err != nil {
-		m.failIPCJob(result.request.Jobs, result.request.JobID, result.request.Reply, v2InternalError(), result.err.Error())
-		return nil
-	}
-	if len(result.tracks) == 0 {
-		m.failIPCJob(result.request.Jobs, result.request.JobID, result.request.Reply, v2InternalError(), "no tracks found at URL")
-		return nil
-	}
-	// A Play request jumps to the first newly added track, so a caller that
-	// asked to play a URL hears it even when something is already playing.
-	// Without it the tracks are appended and only start when the player is
-	// idle, which is the right default for a plain append.
-	wasIdle := m.idleForNewTrack()
-	start := m.appendTracks(result.tracks...)
-	var cmd tea.Cmd
-	if result.request.Play {
-		m.stopPlayback()
-		m.clearPreload()
-		m.playlist.SetIndex(start)
-		m.plCursor = start
-		m.adjustScroll()
-		cmd = m.playCurrentTrack()
-	} else if wasIdle {
-		m.playlist.SetIndex(start)
-		m.plCursor = start
-		m.adjustScroll()
-		cmd = m.playCurrentTrack()
-	}
-	resp := ipc.Response{
-		OK:     true,
-		Tracks: ipcTrackInfos(capIPCItems(result.tracks), 0, m.trackFavoriteLookup(true)),
-		Total:  len(result.tracks),
-	}
-	m.finishIPCJob(result.request.Jobs, result.request.JobID, result.request.Reply, resp)
-	return cmd
-}
-
-func (m *Model) handleIPCSave(request ipcSaveRequest) tea.Cmd {
-	track, index := m.currentPlaybackTrack()
-	if index < 0 {
-		request.Reply <- ipc.Response{OK: false, Error: "nothing to save"}
-		return nil
-	}
-	directory := m.downloadsDirectory
-	return func() tea.Msg {
-		path, err := tracksave.SaveTo(requestContext(request.Context), track, directory)
-		if err != nil {
-			request.Reply <- ipc.Response{OK: false, Error: err.Error()}
-		} else {
-			request.Reply <- ipc.Response{OK: true, Output: path}
-		}
-		return nil
-	}
-}
-
-func ipcFeedLoadCmd(ctx context.Context, op string, feed playlist.Track, jobs *ipc.JobStore, jobID string, revision *uint64) tea.Cmd {
-	return func() tea.Msg {
-		resolveCtx, cancel := context.WithTimeout(requestContext(ctx), 30*time.Second)
-		defer cancel()
-		tracks, err := resolve.Feed(resolveCtx, feed.Path)
-		// A deadline past the first episodes still returns them; only a cancellation drops them.
-		if err == nil && errors.Is(resolveCtx.Err(), context.Canceled) {
-			err = resolveCtx.Err()
-		}
-		return ipcFeedLoadResult{
-			op: op, feed: feed, jobs: jobs, jobID: jobID, revision: revision,
-			tracks: tracks, err: err,
+	for _, entry := range m.providers {
+		if strings.EqualFold(entry.Key, key) {
+			return entry, nil
 		}
 	}
+	return provider.Entry{}, ipc.Errorf(ipc.CodeNotFound, "no provider %q", key)
 }
 
-func (m *Model) handleIPCFeedLoad(result ipcFeedLoadResult) tea.Cmd {
-	ctx, ok := result.jobs.Context(result.jobID)
-	if !ok || ctx.Err() != nil {
-		return nil
-	}
-	if result.err == nil && len(result.tracks) == 0 {
-		result.err = fmt.Errorf("no playable episodes found in feed")
-	}
-	if result.err != nil {
-		err := v2InternalError()
-		err.Detail = result.err.Error()
-		m.failV2Job(result.jobs, result.jobID, err)
-		return nil
-	}
-	if result.revision != nil && *result.revision != m.playlist.Revision() {
-		m.failV2Job(result.jobs, result.jobID, v2ConflictError())
-		return nil
-	}
-	// Expand before touching the playlist: playing a feed placeholder would
-	// invoke the legacy feed resolver, which replaces the entire playlist.
-	var cmd tea.Cmd
-	if result.op == "track.play" {
-		cmd = m.playAlbumImmediate(result.feed, result.tracks)
-	} else {
-		cmd = m.queueAlbumNext(result.feed, result.tracks)
-	}
-	// Capture completion with this mutation, not in a later waiter update.
-	m.completeV2Job(result.jobs, result.jobID, m.v2PlaylistResponse())
-	return cmd
-}
-
-func (m *Model) handleIPCLibrary(request ipcLibraryRequest) tea.Cmd {
-	if request.Context != nil && request.Context.Err() != nil {
-		return nil
-	}
-	if request.Op == "provider.list" {
-		items := make([]ipc.ProviderInfo, 0, len(m.providers))
+// ipcLibrary runs the provider and saved playlist methods.
+func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
+	if method == "provider.list" {
+		items := make([]ipc.Provider, 0, len(m.providers))
 		for _, entry := range m.providers {
-			_, searchable := provider.As[provider.Searcher](entry.Provider)
-			if _, ok := entry.Provider.(stationSearcher); ok {
-				searchable = true
-			}
-			_, browseArtists := provider.As[provider.ArtistBrowser](entry.Provider)
-			_, browseAlbums := provider.As[provider.AlbumBrowser](entry.Provider)
-			_, catalog := entry.Provider.(provider.CatalogLoader)
-			items = append(items, ipc.ProviderInfo{Key: entry.Key, Name: entry.Name, Searchable: searchable, BrowseArtists: browseArtists, BrowseAlbums: browseAlbums, Catalog: catalog})
+			items = append(items, providerInfo(entry))
 		}
-		request.Reply <- ipc.Response{OK: true, Providers: items}
+		j.finish(ipc.Page[ipc.Provider]{Items: items, Total: new(len(items))}, nil)
 		return nil
 	}
-
-	entry, ok := m.ipcProvider(request.Provider)
-	if !ok {
-		m.failIPCJob(request.Jobs, request.JobID, request.Reply, v2InternalError(), fmt.Sprintf("unknown provider %q", request.Provider))
+	entry, failure := m.ipcProvider(p.Provider)
+	if failure != nil {
+		j.fail(failure)
 		return nil
 	}
-
-	switch request.Op {
-	case "playlist.create":
-		creator, ok := provider.As[provider.PlaylistCreator](entry.Provider)
-		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support playlist creation"}
-			return nil
-		}
-		return func() tea.Msg {
-			if request.Context != nil && request.Context.Err() != nil {
-				return nil
-			}
-			_, err := creator.CreatePlaylist(requestContext(request.Context), request.Playlist)
-			request.Reply <- ipcResponseError(err)
-			return nil
-		}
-	case "playlist.rename":
-		renamer, ok := provider.As[provider.PlaylistRenamer](entry.Provider)
-		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support playlist renaming"}
-			return nil
-		}
-		return func() tea.Msg {
-			if request.Context != nil && request.Context.Err() != nil {
-				return nil
-			}
-			if err := renamer.RenamePlaylist(request.Playlist, request.NewName); err != nil {
-				request.Reply <- ipcResponseError(err)
-				return nil
-			}
-			return ipcPlaylistRenamedMsg{provider: entry.Provider.Name(), oldName: request.Playlist, newName: request.NewName, reply: request.Reply}
-		}
-	case "playlist.delete":
-		deleter, ok := provider.As[provider.PlaylistDeleter](entry.Provider)
-		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support playlist deletion"}
-			return nil
-		}
-		return ipcMutationCmd(request.Context, request.Reply, func() error { return deleter.DeletePlaylist(request.Playlist) })
-	case "playlist.remove":
-		deleter, ok := provider.As[provider.PlaylistDeleter](entry.Provider)
-		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support removing tracks"}
-			return nil
-		}
-		return ipcMutationCmd(request.Context, request.Reply, func() error { return deleter.RemoveTrack(request.Playlist, request.Index) })
-	case "playlist.add":
-		writer, ok := provider.As[provider.PlaylistWriter](entry.Provider)
-		if !ok || request.Track == nil {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support adding this track"}
-			return nil
-		}
-		track := ipcTrackFromInfo(*request.Track)
-		return ipcMutationCmd(request.Context, request.Reply, func() error {
-			return writer.AddTrackToPlaylist(requestContext(request.Context), request.Playlist, track)
-		})
-	case "playlist.add_many":
-		if len(request.Tracks) == 0 {
-			request.Reply <- ipc.Response{OK: false, Error: "tracks are required"}
-			return nil
-		}
-		tracks := make([]playlist.Track, len(request.Tracks))
-		for i, info := range request.Tracks {
-			tracks[i] = ipcTrackFromInfo(info)
-		}
-		return func() tea.Msg {
-			if request.Context != nil && request.Context.Err() != nil {
-				return nil
-			}
-			added, skipped, err := provider.AddTracks(requestContext(request.Context), entry.Provider, request.Playlist, tracks)
-			if err != nil {
-				request.Reply <- ipcResponseError(err)
-			} else {
-				request.Reply <- ipc.Response{OK: true, Total: added, Items: []string{fmt.Sprintf("skipped:%d", skipped)}}
-			}
-			return nil
-		}
-	case "playlist.replace":
-		if len(request.Tracks) == 0 {
-			request.Reply <- ipc.Response{OK: false, Error: "tracks are required"}
-			return nil
-		}
-		saver, ok := provider.As[provider.PlaylistSaver](entry.Provider)
-		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support replacing playlists"}
-			return nil
-		}
-		tracks := make([]playlist.Track, len(request.Tracks))
-		for i, info := range request.Tracks {
-			tracks[i] = ipcTrackFromInfo(info)
-		}
-		return ipcMutationCmd(request.Context, request.Reply, func() error { return saver.SavePlaylist(request.Playlist, tracks) })
-	case "playlist.bookmark":
-		// playlist.bookmark keeps its name for old scripts. It toggles the ♥
-		// favorite of the track, as f does. The track can come from the queue
-		// or from a provider list, so the saved rule applies only to a queue row.
-		if request.Track == nil {
-			request.Reply <- ipc.Response{OK: false, Error: "track is required"}
-			return nil
-		}
-		track := ipcTrackFromInfo(*request.Track)
-		cmd, err := m.togglePlaylistTrackFavorite(track, m.savedPlaylistRow(track))
-		request.Reply <- ipcResponseError(err)
-		return cmd
+	if strings.HasPrefix(method, "playlist.") {
+		return m.ipcSavedPlaylist(j, method, p, entry)
+	}
+	favorite := m.trackFavoriteLookup(false)
+	switch method {
 	case "provider.playlists":
-		return func() tea.Msg {
-			items, err := ipcProviderPlaylistInfos(entry)
+		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+			items, err := providerPlaylists(entry)
 			if err != nil && len(items) == 0 {
-				request.Reply <- ipc.Response{OK: false, Error: err.Error()}
-				return nil
+				return nil, failed(err)
 			}
-			page, total := ipcPage(items, request.Offset, request.Limit, 200)
-			// Rows with an error means a partial list: send the rows, and
-			// carry the reason so a client can tell it is not the whole set.
-			resp := ipc.Response{OK: true, Playlists: page, Total: total}
+			result := ipc.PlaylistPage{Page: pageSlice(items, p.Offset, p.Limit, defaultPageLimit, keep[ipc.Playlist])}
+			// Rows with an error are a part of the list. Send the rows and
+			// the reason, so a client knows that the list is not whole.
 			if err != nil {
-				resp.Error = err.Error()
+				result.Warning = err.Error()
 			}
-			request.Reply <- resp
-			return nil
-		}
+			return result, nil
+		})
 	case "provider.catalog":
 		loader, ok := entry.Provider.(provider.CatalogLoader)
 		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support catalog paging"}
+			j.fail(unsupported(entry, "a catalog"))
 			return nil
 		}
-		return func() tea.Msg {
-			limit := request.Limit
-			if limit <= 0 || limit > 200 {
+		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+			limit := p.Limit
+			if limit <= 0 {
 				limit = 50
 			}
-			added, err := loader.LoadCatalogPage(request.Offset, limit)
+			added, err := loader.LoadCatalogPage(p.Offset, limit)
 			if err != nil {
-				request.Reply <- ipcResponseError(err)
-				return nil
+				return nil, failed(err)
 			}
-			items, err := ipcProviderPlaylistInfos(entry)
-			if err != nil {
-				request.Reply <- ipcResponseError(err)
-				return nil
+			items, err := providerPlaylists(entry)
+			if err != nil && len(items) == 0 {
+				return nil, failed(err)
 			}
-			request.Reply <- ipc.Response{OK: true, Playlists: capIPCItems(items), Total: added}
-			return nil
-		}
+			return ipc.CatalogResult{Added: added, Total: len(items)}, nil
+		})
 	case "provider.tracks":
-		favorite := m.trackFavoriteLookup(false)
 		if window, ok := provider.As[provider.TrackWindow](entry.Provider); ok {
-			return func() tea.Msg {
-				limit := request.Limit
-				if limit <= 0 || limit > 200 {
-					limit = 100
+			return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+				limit := p.Limit
+				if limit <= 0 {
+					limit = defaultPageLimit
 				}
-				tracks, more, err := window.TracksWindow(request.Playlist, request.Offset, limit)
+				tracks, more, err := window.TracksWindow(p.Playlist, p.Offset, limit)
 				if err != nil {
-					request.Reply <- ipc.Response{OK: false, Error: err.Error()}
-					return nil
+					return nil, failed(err)
 				}
-				total := request.Offset + len(tracks)
-				if more {
-					total++
-				}
-				request.Reply <- trackPage(ipc.Response{OK: true, Tracks: ipcTrackInfos(tracks, request.Offset, favorite), Playlist: request.Playlist, Total: total}, request.Offset)
-				return nil
-			}
+				return makePage(ipcTracks(tracks, p.Offset, favorite), p.Offset, -1, more), nil
+			})
 		}
-		return func() tea.Msg {
-			tracks, err := entry.Provider.Tracks(request.Playlist)
+		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+			tracks, err := entry.Provider.Tracks(p.Playlist)
 			if err != nil {
-				request.Reply <- ipc.Response{OK: false, Error: err.Error()}
-			} else {
-				page, total := ipcPage(tracks, request.Offset, request.Limit, 200)
-				request.Reply <- trackPage(ipc.Response{OK: true, Tracks: ipcTrackInfos(page, request.Offset, favorite), Playlist: request.Playlist, Total: total}, request.Offset)
+				return nil, failed(err)
 			}
-			return nil
-		}
-	case "provider.load":
-		name := entry.Provider.Name()
-		gen := nextRequest(&m.ipcProviderLoadGen)
-		return func() tea.Msg {
-			tracks, err := entry.Provider.Tracks(request.Playlist)
-			return ipcProviderLoadResult{request: request, gen: gen, tracks: tracks, provider: name, loaded: request.Playlist, source: entry.Key + ":" + request.Playlist, start: request.Index, err: err}
-		}
+			return pageSlice(tracks, p.Offset, p.Limit, defaultPageLimit, trackConverter(favorite)), nil
+		})
 	case "provider.search":
-		favorite := m.trackFavoriteLookup(false)
-		return func() tea.Msg {
-			limit := request.Limit
-			if limit <= 0 || limit > 100 {
-				limit = 25
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			limit := p.Limit
+			if limit <= 0 {
+				limit = defaultSearchLimit
 			}
-			fetchLimit := 100
-			if request.Offset < 100 && request.Offset+limit < 100 {
-				// Request one extra match so the client can tell if another page exists.
-				fetchLimit = request.Offset + limit + 1
-			}
-			tracks, err := ipcSearchProvider(requestContext(request.Context), entry.Provider, request.Query, fetchLimit)
+			// One more match than the page tells whether a next page exists.
+			// The cap on the offset stops an overflow of the sum.
+			fetch := min(min(p.Offset, maxSearchLimit)+limit+1, maxSearchLimit)
+			tracks, err := searchProvider(ctx, entry, p.Query, fetch)
 			if err != nil {
-				request.Reply <- ipc.Response{OK: false, Error: err.Error()}
-			} else {
-				page, total := ipcPage(tracks, request.Offset, limit, 100)
-				request.Reply <- trackPage(ipc.Response{OK: true, Tracks: ipcTrackInfos(page, request.Offset, favorite), Total: total}, request.Offset)
+				return nil, err
 			}
-			return nil
-		}
-	case "provider.artists":
+			start, end := pageWindow(len(tracks), p.Offset, limit, limit)
+			page := makePage(ipcTracks(tracks[start:end], start, favorite), start, -1, end < len(tracks))
+			return page, nil
+		})
+	case "provider.artists", "provider.artist_albums":
 		browser, ok := provider.As[provider.ArtistBrowser](entry.Provider)
 		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support artist browsing"}
+			j.fail(unsupported(entry, "artists"))
 			return nil
 		}
-		return func() tea.Msg {
+		if method == "provider.artist_albums" {
+			return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+				albums, err := browser.ArtistAlbums(p.Artist)
+				if err != nil {
+					return nil, failed(err)
+				}
+				return pageSlice(albums, p.Offset, p.Limit, defaultPageLimit, albumInfo), nil
+			})
+		}
+		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
 			artists, err := browser.Artists()
 			if err != nil {
-				request.Reply <- ipcResponseError(err)
-				return nil
+				return nil, failed(err)
 			}
-			items := make([]ipc.ArtistInfo, len(artists))
-			for i, artist := range artists {
-				items[i] = ipc.ArtistInfo{ID: artist.ID, Name: artist.Name, AlbumCount: artist.AlbumCount}
-			}
-			page, total := ipcPage(items, request.Offset, request.Limit, 200)
-			request.Reply <- ipc.Response{OK: true, Artists: page, Total: total}
-			return nil
-		}
-	case "provider.artist_albums":
-		browser, ok := provider.As[provider.ArtistBrowser](entry.Provider)
-		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support artist browsing"}
-			return nil
-		}
-		return func() tea.Msg {
-			albums, err := browser.ArtistAlbums(request.Artist)
-			if err != nil {
-				request.Reply <- ipcResponseError(err)
-			} else {
-				page, total := ipcPage(albums, request.Offset, request.Limit, 200)
-				request.Reply <- ipc.Response{OK: true, Albums: ipcAlbumInfos(page), Total: total}
-			}
-			return nil
-		}
+			return pageSlice(artists, p.Offset, p.Limit, defaultPageLimit, func(_ int, a provider.ArtistInfo) ipc.Artist {
+				return ipc.Artist{ID: a.ID, Name: a.Name, AlbumCount: a.AlbumCount}
+			}), nil
+		})
 	case "provider.albums":
 		browser, ok := provider.As[provider.AlbumBrowser](entry.Provider)
 		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support album browsing"}
+			j.fail(unsupported(entry, "albums"))
 			return nil
 		}
-		return func() tea.Msg {
-			sortType := request.Sort
-			if sortType == "" {
-				sortType = browser.DefaultAlbumSort()
+		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+			sort := p.Sort
+			if sort == "" {
+				sort = browser.DefaultAlbumSort()
 			}
-			limit := request.Limit
-			if limit <= 0 || limit > 200 {
-				limit = 100
+			limit := p.Limit
+			if limit <= 0 {
+				limit = defaultPageLimit
 			}
-			albums, err := browser.AlbumList(sortType, request.Offset, limit)
+			// One more album than the page tells whether a next page exists.
+			albums, err := browser.AlbumList(sort, p.Offset, limit+1)
 			if err != nil {
-				request.Reply <- ipcResponseError(err)
-				return nil
+				return nil, failed(err)
+			}
+			more := len(albums) > limit
+			albums = albums[:min(len(albums), limit)]
+			items := make([]ipc.Album, len(albums))
+			for i, album := range albums {
+				items[i] = albumInfo(i, album)
 			}
 			sorts := browser.AlbumSortTypes()
-			sortItems := make([]ipc.SortInfo, len(sorts))
-			for i, item := range sorts {
-				sortItems[i] = ipc.SortInfo{ID: item.ID, Label: item.Label}
+			sortItems := make([]ipc.Sort, len(sorts))
+			for i, s := range sorts {
+				sortItems[i] = ipc.Sort{ID: s.ID, Label: s.Label}
 			}
-			request.Reply <- ipc.Response{OK: true, Albums: ipcAlbumInfos(albums), Sorts: sortItems, Total: len(albums)}
-			return nil
-		}
-	case "provider.album_tracks", "provider.load_album":
+			return ipc.AlbumPage{Page: makePage(items, p.Offset, -1, more), Sort: sort, Sorts: sortItems}, nil
+		})
+	case "provider.album_tracks":
 		loader, ok := provider.As[provider.AlbumTrackLoader](entry.Provider)
 		if !ok {
-			m.failIPCJob(request.Jobs, request.JobID, request.Reply, v2InternalError(), "provider does not support album tracks")
+			j.fail(unsupported(entry, "albums"))
 			return nil
 		}
-		favorite := m.trackFavoriteLookup(false)
-		name := entry.Provider.Name()
-		var gen uint64
-		if request.Op == "provider.load_album" {
-			gen = nextRequest(&m.ipcProviderLoadGen)
-		}
-		return func() tea.Msg {
-			tracks, err := loader.AlbumTracks(request.Album)
-			if request.Op == "provider.load_album" {
-				return ipcProviderLoadResult{request: request, gen: gen, tracks: tracks, provider: name, loaded: "album:" + request.Album, source: entry.Key + ":album:" + request.Album, err: err}
-			}
+		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+			tracks, err := loader.AlbumTracks(p.Album)
 			if err != nil {
-				request.Reply <- ipcResponseError(err)
-			} else {
-				page, total := ipcPage(tracks, request.Offset, request.Limit, maxIPCResponseTracks)
-				request.Reply <- trackPage(ipc.Response{OK: true, Tracks: ipcTrackInfos(page, request.Offset, favorite), Total: total}, request.Offset)
+				return nil, failed(err)
 			}
-			return nil
-		}
+			return pageSlice(tracks, p.Offset, p.Limit, defaultPageLimit, trackConverter(favorite)), nil
+		})
 	case "provider.favorite":
-		favorites, ok := entry.Provider.(provider.FavoriteToggler)
+		toggler, ok := entry.Provider.(provider.FavoriteToggler)
 		if !ok {
-			request.Reply <- ipc.Response{OK: false, Error: "provider does not support favorites"}
+			j.fail(unsupported(entry, "favorites"))
 			return nil
 		}
-		return func() tea.Msg {
-			_, _, err := favorites.ToggleFavorite(request.Playlist)
-			request.Reply <- ipcResponseError(err)
-			return nil
-		}
-	default:
-		request.Reply <- ipc.Response{OK: false, Error: "unknown provider operation"}
-		return nil
+		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+			added, _, err := toggler.ToggleFavorite(p.Playlist)
+			if err != nil {
+				return nil, failed(err)
+			}
+			return ipc.FavoriteResult{Favorite: added}, nil
+		})
+	}
+	j.fail(unserved(method))
+	return nil
+}
+
+func keep[T any](_ int, item T) T { return item }
+
+func trackConverter(favorite func(playlist.Track) bool) func(int, playlist.Track) ipc.Track {
+	return func(i int, track playlist.Track) ipc.Track {
+		return ipcTrack(track, i, 0, favorite(track))
 	}
 }
 
-// ipcProviderPlaylistInfos lists a provider's playlists in IPC form.
-func ipcProviderPlaylistInfos(entry provider.Entry) ([]ipc.PlaylistInfo, error) {
+func providerInfo(entry provider.Entry) ipc.Provider {
+	_, search := provider.As[provider.Searcher](entry.Provider)
+	if _, ok := entry.Provider.(stationSearcher); ok {
+		search = true
+	}
+	_, artists := provider.As[provider.ArtistBrowser](entry.Provider)
+	_, albums := provider.As[provider.AlbumBrowser](entry.Provider)
+	_, catalog := entry.Provider.(provider.CatalogLoader)
+	_, favorites := entry.Provider.(provider.FavoriteToggler)
+	_, creator := provider.As[provider.PlaylistCreator](entry.Provider)
+	_, writer := provider.As[provider.PlaylistWriter](entry.Provider)
+	_, saver := provider.As[provider.PlaylistSaver](entry.Provider)
+	return ipc.Provider{
+		Key: entry.Key, Name: entry.Name, Search: search, Artists: artists, Albums: albums,
+		Catalog: catalog, Favorites: favorites, Writable: creator || writer || saver,
+	}
+}
+
+// providerPlaylists lists the playlists of a provider. A provider can return
+// part of its list and an error, as Bandcamp does when only its library
+// loads. Then both come back, and the caller sends the rows with a warning.
+func providerPlaylists(entry provider.Entry) ([]ipc.Playlist, error) {
 	lists, err := entry.Provider.Playlists()
-	// A provider may degrade to a usable subset (Bandcamp's Library rows
-	// when the playlist endpoint is down) by returning rows and an error
-	// together. Hand back both: callers give the rows to the client and
-	// report the error as a warning, the way the TUI renders them.
 	if err != nil && len(lists) == 0 {
 		return nil, err
 	}
-	items := make([]ipc.PlaylistInfo, len(lists))
+	sectioned, _ := entry.Provider.(provider.SectionedList)
+	items := make([]ipc.Playlist, len(lists))
 	for i, list := range lists {
-		items[i] = ipc.PlaylistInfo{ID: list.ID, Name: list.Name, Provider: entry.Key, Section: list.Section, TrackCount: list.TrackCount, DurationSecs: list.DurationSecs, Favorite: list.Favorite}
-		if sectioned, ok := entry.Provider.(provider.SectionedList); ok {
+		items[i] = ipc.Playlist{ID: list.ID, Name: list.Name, Provider: entry.Key, Section: list.Section, TrackCount: list.TrackCount, Duration: list.DurationSecs, Favorite: list.Favorite}
+		if sectioned != nil {
 			items[i].Favoritable = sectioned.IsFavoritableID(list.ID)
 		}
 	}
 	return items, err
-}
-
-func ipcMutationCmd(ctx context.Context, reply chan ipc.Response, mutate func() error) tea.Cmd {
-	return func() tea.Msg {
-		if ctx != nil && ctx.Err() != nil {
-			return nil
-		}
-		reply <- ipcResponseError(mutate())
-		return nil
-	}
-}
-
-func ipcResponseError(err error) ipc.Response {
-	if err != nil {
-		return ipc.Response{OK: false, Error: err.Error()}
-	}
-	return ipc.Response{OK: true}
 }
 
 // stationSearcher is a station catalog that can search without the search
@@ -642,217 +282,265 @@ type stationSearcher interface {
 	SearchStations(ctx context.Context, query string, limit int) ([]playlist.Track, error)
 }
 
-// ipcSearchProvider runs an IPC search on source with SearchTracks or
-// SearchStations. Neither one changes the search of the pane. A provider with
-// only a catalog search gets an error, because that search replaces the pane
-// search.
-func ipcSearchProvider(ctx context.Context, source playlist.Provider, query string, limit int) ([]playlist.Track, error) {
-	ctx, cancel := context.WithTimeout(requestContext(ctx), 30*time.Second)
+// searchProvider searches with SearchTracks or SearchStations. Neither one
+// changes the search of the pane. A provider with only a catalog search is
+// unsupported, because that search replaces the search of the pane.
+func searchProvider(ctx context.Context, entry provider.Entry, query string, limit int) ([]playlist.Track, *ipc.Error) {
+	ctx, cancel := context.WithTimeout(ctx, providerCallTimeout)
 	defer cancel()
-	if searcher, ok := provider.As[provider.Searcher](source); ok {
-		return searcher.SearchTracks(ctx, query, limit)
+	var tracks []playlist.Track
+	var err error
+	if searcher, ok := provider.As[provider.Searcher](entry.Provider); ok {
+		tracks, err = searcher.SearchTracks(ctx, query, limit)
+	} else if stations, ok := entry.Provider.(stationSearcher); ok {
+		tracks, err = stations.SearchStations(ctx, query, limit)
+	} else {
+		return nil, unsupported(entry, "search")
 	}
-	if stations, ok := source.(stationSearcher); ok {
-		return stations.SearchStations(ctx, query, limit)
+	if err != nil {
+		return nil, failed(err)
 	}
-	return nil, fmt.Errorf("provider does not support search")
+	return tracks, nil
 }
 
-func (m *Model) handleIPCProviderLoad(result ipcProviderLoadResult) tea.Cmd {
-	if result.request.Jobs != nil && result.request.JobID != "" {
-		ctx, ok := result.request.Jobs.Context(result.request.JobID)
-		if !ok || ctx.Err() != nil {
-			return nil
-		}
-	} else if result.request.Context != nil && result.request.Context.Err() != nil {
-		return nil
-	}
-	if result.gen != m.ipcProviderLoadGen {
-		m.failIPCJob(result.request.Jobs, result.request.JobID, result.request.Reply, v2ConflictError(), "superseded by newer load")
-		return nil
-	}
-	if result.err != nil {
-		m.failIPCJob(result.request.Jobs, result.request.JobID, result.request.Reply, v2InternalError(), result.err.Error())
-		return nil
-	}
-	// Index 0 still loads an empty list.
-	if result.start > 0 && result.start >= len(result.tracks) {
-		m.failIPCJob(result.request.Jobs, result.request.JobID, result.request.Reply, v2InternalError(), "track index out of range")
-		return nil
-	}
-	// This replaces the queue wholesale, so retire any in-flight paged load:
-	// its later pages would otherwise still pass the generation guard and
-	// append onto the list loaded here.
-	m.retireTracksPaging()
-	if len(result.tracks) == 0 {
-		m.stopPlayback()
-	}
-	m.replacePlaylistAt(result.tracks, result.start)
-	m.setLoadedLocalPlaylist(result.provider, result.loaded)
-	if m.loadedPlaylist == "" {
-		m.playlistSource = result.source
-	}
-	m.setHeaderStateFromTracks(result.tracks)
-	m.plCursor = result.start
-	cmd := m.playCurrentTrack()
-	resp := ipc.Response{
-		OK:       true,
-		Tracks:   ipcTrackInfos(capIPCItems(result.tracks), 0, m.trackFavoriteLookup(true)),
-		Playlist: result.request.Playlist,
-		Total:    len(result.tracks),
-	}
-	m.finishIPCJob(result.request.Jobs, result.request.JobID, result.request.Reply, resp)
-	return cmd
+func albumInfo(_ int, album provider.AlbumInfo) ipc.Album {
+	return ipc.Album{ID: album.ID, Name: album.Name, Artist: album.Artist, ArtistID: album.ArtistID, Year: album.Year, TrackCount: album.TrackCount, Genre: album.Genre}
 }
 
-// handleIPCPlaylistRenamed moves the loaded playlist to the new name when
-// the local provider renamed it, as the manager rename key does.
-func (m *Model) handleIPCPlaylistRenamed(msg ipcPlaylistRenamedMsg) {
-	if m.localProvider != nil && msg.provider == m.localProvider.Name() {
-		m.renameLoadedPlaylist(msg.oldName, msg.newName)
-	}
-	msg.reply <- ipc.Response{OK: true}
-}
-
-func requestContext(ctx context.Context) context.Context {
-	if ctx == nil {
-		return context.Background()
-	}
-	return ctx
-}
-
-func ipcPage[T any](items []T, offset, limit, max int) ([]T, int) {
-	total := len(items)
-	if offset < 0 || offset >= total {
-		return nil, total
-	}
-	if limit <= 0 || limit > max {
-		limit = max
-	}
-	end := min(total, offset+limit)
-	return items[offset:end], total
-}
-
-// handleIPCLyrics looks up the lyrics of the track that plays in the same
-// order and with the same artist and title as the lyrics overlay.
-func (m *Model) handleIPCLyrics(request ipcLyricsRequest) tea.Cmd {
-	track, idx := m.currentPlaybackTrack()
-	if idx < 0 {
-		request.Reply <- ipc.Response{OK: false, Error: "no current track"}
-		return nil
-	}
-	artist, title := lyricsSearch(m.lyricsArtistTitle())
-	lookups := lyricsLookups(track, m.trackLyricsSources())
-	ctx := requestContext(request.Context)
-	return func() tea.Msg {
-		lines, err := lyrics.Lookup(ctx, track.EmbeddedLyrics, artist, title, lookups...)
+// ipcSavedPlaylist runs the playlist methods. An edit of the loaded local
+// playlist comes back to Update, which detaches the queue from the changed
+// file and refreshes the playlist manager.
+func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry provider.Entry) tea.Cmd {
+	local := entry.Key == providerKeyLocal
+	// written ends the job of a write with result, after the queue has
+	// left the changed local file.
+	written := func(m *Model, result any, err error) tea.Cmd {
 		if err != nil {
-			request.Reply <- ipc.Response{OK: false, Error: err.Error()}
+			j.fail(failed(err))
 			return nil
 		}
-		items := make([]ipc.LyricLine, len(lines))
-		for i, line := range lines {
-			items[i] = ipc.LyricLine{Start: line.Start.Seconds(), Text: line.Text}
+		if local {
+			m.afterPlaylistWrite(p.Playlist, method == "playlist.delete")
 		}
-		request.Reply <- ipc.Response{OK: true, Lyrics: items}
+		j.finish(result, nil)
 		return nil
 	}
-}
-
-func (m *Model) handleIPCHistory(request ipcHistoryRequest) tea.Cmd {
-	favorite := m.trackFavoriteLookup(false)
-	store := m.historyStore
-	return func() tea.Msg {
-		if store == nil {
-			request.Reply <- ipc.Response{OK: true}
+	tracks := make([]playlist.Track, len(p.Tracks))
+	for i, info := range p.Tracks {
+		tracks[i] = ipcTrackToPlaylist(info)
+	}
+	switch method {
+	case "playlist.create":
+		creator, ok := provider.As[provider.PlaylistCreator](entry.Provider)
+		if !ok {
+			j.fail(unsupported(entry, "new playlists"))
 			return nil
 		}
-		if request.Op == "history.clear" {
-			if err := store.Clear(); err != nil {
-				request.Reply <- ipcResponseError(err)
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			id, err := creator.CreatePlaylist(ctx, p.Name)
+			if err != nil {
+				return nil, failed(err)
+			}
+			return ipc.Playlist{ID: id, Name: p.Name, Provider: entry.Key}, nil
+		})
+	case "playlist.rename":
+		renamer, ok := provider.As[provider.PlaylistRenamer](entry.Provider)
+		if !ok {
+			j.fail(unsupported(entry, "renaming playlists"))
+			return nil
+		}
+		name := entry.Provider.Name()
+		return ipcApply(j, func(context.Context) (struct{}, error) {
+			return struct{}{}, renamer.RenamePlaylist(p.Playlist, p.Name)
+		}, func(m *Model, _ struct{}, err error) tea.Cmd {
+			if err != nil {
+				j.fail(failed(err))
 				return nil
 			}
-			return ipcHistoryClearedMsg{reply: request.Reply}
-		}
-		entries, err := store.Recent(request.Limit)
-		if err != nil {
-			request.Reply <- ipc.Response{OK: false, Error: err.Error()}
+			// The loaded playlist follows the rename, as the rename key does.
+			if m.localProvider != nil && name == m.localProvider.Name() {
+				m.renameLoadedPlaylist(p.Playlist, p.Name)
+			}
+			j.finish(struct{}{}, nil)
+			return nil
+		})
+	case "playlist.delete", "playlist.remove":
+		deleter, ok := provider.As[provider.PlaylistDeleter](entry.Provider)
+		if !ok {
+			j.fail(unsupported(entry, "deleting playlists and tracks"))
 			return nil
 		}
-		items := make([]ipc.HistoryInfo, len(entries))
-		for i, entry := range entries {
-			items[i] = ipc.HistoryInfo{Track: ipcTrackInfo(entry.Track, i, 0, favorite(entry.Track)), PlayedAt: entry.PlayedAt.Format(time.RFC3339)}
+		return ipcApply(j, func(context.Context) (any, error) {
+			if method == "playlist.delete" {
+				return struct{}{}, deleter.DeletePlaylist(p.Playlist)
+			}
+			return struct{}{}, deleter.RemoveTrack(p.Playlist, *p.Index)
+		}, written)
+	case "playlist.add":
+		return ipcApply(j, func(ctx context.Context) (any, error) {
+			added, skipped, err := provider.AddTracks(ctx, entry.Provider, p.Playlist, tracks)
+			return ipc.PlaylistAddResult{Added: added, Skipped: skipped}, err
+		}, written)
+	case "playlist.replace":
+		saver, ok := provider.As[provider.PlaylistSaver](entry.Provider)
+		if !ok {
+			j.fail(unsupported(entry, "replacing playlists"))
+			return nil
 		}
-		request.Reply <- ipc.Response{OK: true, History: items}
+		return ipcApply(j, func(context.Context) (any, error) {
+			return struct{}{}, saver.SavePlaylist(p.Playlist, tracks)
+		}, written)
+	}
+	j.fail(unserved(method))
+	return nil
+}
+
+// ipcTrackCall runs the methods on one track: favorite, rate, save and
+// lyrics. Without a track in the call, they use the track that plays.
+func (m *Model) ipcTrackCall(j ipcJob, method string, p ipc.Params) tea.Cmd {
+	track, _ := m.currentPlaybackTrack()
+	if p.Track != nil {
+		track = ipcTrackToPlaylist(*p.Track)
+	}
+	if track.Path == "" {
+		j.fail(ipc.Errorf(ipc.CodeConflict, "no track plays"))
 		return nil
 	}
-}
-
-// handleIPCHistoryCleared refreshes the views of the emptied history, as a
-// history write does, then replies to history.clear.
-func (m *Model) handleIPCHistoryCleared(msg ipcHistoryClearedMsg) tea.Cmd {
-	cmd := m.refreshHistoryViews()
-	msg.reply <- ipc.Response{OK: true}
-	return cmd
-}
-
-func (m *Model) ipcProvider(key string) (provider.Entry, bool) {
-	for _, entry := range m.providers {
-		if strings.EqualFold(entry.Key, key) {
-			return entry, true
+	switch method {
+	case "track.favorite":
+		favorite := m.playlistTrackFavorited(track)
+		var cmd tea.Cmd
+		if want := switchTo(p.Enabled, favorite); want != favorite {
+			var err error
+			if cmd, err = m.togglePlaylistTrackFavorite(track, m.savedPlaylistRow(track)); err != nil {
+				j.fail(failed(err))
+				return nil
+			}
 		}
+		state := m.ipcState()
+		j.finish(ipc.FavoriteResult{Favorite: m.playlistTrackFavorited(track), State: &state}, nil)
+		return cmd
+	case "track.rate":
+		return m.rateTrack(track, *p.Rating, &j)
+	case "track.save":
+		directory := m.downloadsDirectory
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			path, err := tracksave.SaveTo(ctx, track, directory)
+			if err != nil {
+				return nil, failed(err)
+			}
+			return ipc.SaveResult{Path: path}, nil
+		})
+	case "lyrics.get":
+		artist, title := lyricsSearch(m.lyricsArtistTitle())
+		lookups := lyricsLookups(track, m.trackLyricsSources())
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			lines, err := lyrics.Lookup(ctx, track.EmbeddedLyrics, artist, title, lookups...)
+			if errors.Is(err, lyrics.ErrNotFound) {
+				return nil, ipc.Errorf(ipc.CodeNotFound, "%v", err)
+			}
+			if err != nil {
+				return nil, failed(err)
+			}
+			result := ipc.Lyrics{Lines: make([]ipc.LyricLine, len(lines))}
+			for i, line := range lines {
+				result.Lines[i] = ipc.LyricLine{Start: line.Start.Seconds(), Text: line.Text}
+				result.Synced = result.Synced || line.Start > 0
+			}
+			return result, nil
+		})
 	}
-	return provider.Entry{}, false
+	j.fail(unserved(method))
+	return nil
 }
 
-func trackPage(response ipc.Response, offset int) ipc.Response {
-	next := offset + len(response.Tracks)
-	more := len(response.Tracks) > 0 && next < response.Total
-	response.HasMore = &more
-	if more {
-		response.NextOffset = next
+// ipcHistory lists or clears the history.
+func (m *Model) ipcHistory(j ipcJob, method string, p ipc.Params) tea.Cmd {
+	store := m.historyStore
+	if store == nil {
+		if method == "history.list" {
+			j.finish(makePage([]ipc.HistoryEntry{}, 0, 0, false), nil)
+		} else {
+			j.finish(struct{}{}, nil)
+		}
+		return nil
 	}
-	return response
+	if method == "history.clear" {
+		return ipcApply(j, func(context.Context) (struct{}, error) {
+			return struct{}{}, store.Clear()
+		}, func(m *Model, _ struct{}, err error) tea.Cmd {
+			if err != nil {
+				j.fail(failed(err))
+				return nil
+			}
+			cmd := m.refreshHistoryViews()
+			j.finish(struct{}{}, nil)
+			return cmd
+		})
+	}
+	favorite := m.trackFavoriteLookup(false)
+	limit := p.Limit
+	if limit <= 0 {
+		limit = defaultHistoryLimit
+	}
+	return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+		entries, err := store.Recent(limit)
+		if err != nil {
+			return nil, failed(err)
+		}
+		items := make([]ipc.HistoryEntry, len(entries))
+		for i, entry := range entries {
+			items[i] = ipc.HistoryEntry{Track: ipcTrack(entry.Track, i, 0, favorite(entry.Track)), PlayedAt: entry.PlayedAt.UTC().Format(time.RFC3339)}
+		}
+		return makePage(items, 0, -1, false), nil
+	})
 }
 
-// ipcTrackInfos converts tracks for IPC. favorite reports the ♥ state of a
+// ipcTracks converts tracks for IPC. favorite reports the ♥ state of a
 // track, see trackFavoriteLookup.
-func ipcTrackInfos(tracks []playlist.Track, offset int, favorite func(playlist.Track) bool) []ipc.TrackInfo {
-	items := make([]ipc.TrackInfo, len(tracks))
+func ipcTracks(tracks []playlist.Track, offset int, favorite func(playlist.Track) bool) []ipc.Track {
+	items := make([]ipc.Track, len(tracks))
 	for i, track := range tracks {
-		items[i] = ipcTrackInfo(track, offset+i, 0, favorite(track))
+		items[i] = ipcTrack(track, offset+i, 0, favorite(track))
 	}
 	return items
 }
 
-func ipcAlbumInfos(albums []provider.AlbumInfo) []ipc.AlbumInfo {
-	items := make([]ipc.AlbumInfo, len(albums))
-	for i, album := range albums {
-		items[i] = ipc.AlbumInfo{ID: album.ID, Name: album.Name, Artist: album.Artist, ArtistID: album.ArtistID, Year: album.Year, TrackCount: album.TrackCount, Genre: album.Genre}
-	}
-	return items
-}
-
-// ipcTrackInfo converts a track for IPC. The bookmark field keeps its JSON
-// name for old scripts and reports the ♥ favorite state.
-func ipcTrackInfo(track playlist.Track, index, queuePosition int, favorite bool) ipc.TrackInfo {
-	return ipc.TrackInfo{
-		Title: track.Title, Artist: track.Artist, Album: track.Album, Genre: track.Genre,
-		Path: track.Path, AlbumArtURL: track.AlbumArtURL, Year: track.Year,
-		TrackNumber: track.TrackNumber, DurationSecs: track.DurationSecs, Index: index,
-		QueuePosition: queuePosition, Stream: track.Stream, Realtime: track.Realtime,
-		Restricted: track.Restricted, Feed: track.Feed, Bookmark: favorite, Unplayable: track.Unplayable,
-		DirSourced: track.DirSourced, ProviderMeta: maps.Clone(track.ProviderMeta),
+// ipcTrack converts a track for IPC.
+func ipcTrack(track playlist.Track, index, playNext int, favorite bool) ipc.Track {
+	return ipc.Track{
+		Path: track.Path, Title: track.Title, Artist: track.Artist, Album: track.Album, Genre: track.Genre,
+		Year: track.Year, TrackNumber: track.TrackNumber, Duration: track.DurationSecs,
+		AlbumArtURL: track.AlbumArtURL, Index: index, PlayNext: playNext,
+		Stream: track.Stream, Live: track.Realtime, Feed: track.Feed, Favorite: favorite,
+		Restricted: track.Restricted, Unplayable: track.Unplayable, DirSourced: track.DirSourced,
+		ProviderMeta: maps.Clone(track.ProviderMeta),
 	}
 }
 
-func ipcTrackFromInfo(info ipc.TrackInfo) playlist.Track {
+// ipcTrackToPlaylist converts a track of a call. A URL path is a stream.
+func ipcTrackToPlaylist(info ipc.Track) playlist.Track {
 	return playlist.Track{
-		Title: info.Title, Artist: info.Artist, Album: info.Album, Genre: info.Genre,
-		Path: info.Path, AlbumArtURL: info.AlbumArtURL, Year: info.Year,
-		TrackNumber: info.TrackNumber, DurationSecs: info.DurationSecs,
-		Stream: info.Stream || playlist.IsURL(info.Path), Realtime: info.Realtime,
-		Restricted: info.Restricted, Feed: info.Feed, Unplayable: info.Unplayable,
-		DirSourced: info.DirSourced, ProviderMeta: maps.Clone(info.ProviderMeta),
+		Path: info.Path, Title: info.Title, Artist: info.Artist, Album: info.Album, Genre: info.Genre,
+		Year: info.Year, TrackNumber: info.TrackNumber, DurationSecs: info.Duration,
+		AlbumArtURL: info.AlbumArtURL,
+		Stream:      info.Stream || playlist.IsURL(info.Path),
+		Realtime:    info.Live, Feed: info.Feed, Restricted: info.Restricted,
+		Unplayable: info.Unplayable, DirSourced: info.DirSourced,
+		ProviderMeta: maps.Clone(info.ProviderMeta),
 	}
+}
+
+// afterPlaylistWrite detaches the queue from a local playlist that a call
+// changed, and refreshes the playlist manager when it shows the playlist.
+func (m *Model) afterPlaylistWrite(name string, deleted bool) {
+	m.detachSavedPlaylist(name)
+	if !m.plManager.visible {
+		return
+	}
+	if deleted && m.plManager.selPlaylist == name {
+		m.openPlaylistManager()
+		return
+	}
+	m.refreshPlaylistManagerAfterWrite(name)
 }

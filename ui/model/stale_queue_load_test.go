@@ -25,12 +25,8 @@ func queuePaths(m Model) []string {
 func TestIPCQueueClearDropsLateStartupTracks(t *testing.T) {
 	m := Model{player: &playbackFakeEngine{}, playlist: playlist.New()}
 	m.SetPendingURLs([]string{"https://example.com/radio.m3u"})
-	if result := runV2(t, &m, "queue.clear", ipc.Request{}); !result.OK {
-		t.Fatal(result.Error)
-	}
-	if result := runV2(t, &m, "queue", ipc.Request{Path: "chosen.mp3"}); !result.OK {
-		t.Fatal(result.Error)
-	}
+	runIPC(t, &m, "queue.clear", ipc.Params{}).mustOK(t)
+	runIPC(t, &m, "queue.add", ipc.Params{Tracks: []ipc.Track{{Path: "chosen.mp3"}}}).mustOK(t)
 	cmd := m.handleFeedsLoaded(feedsLoadedMsg{tracks: []playlist.Track{{Path: "late.mp3"}}, autoPlay: true})
 	if cmd != nil || m.feedLoading || m.player.IsPlaying() || !slices.Equal(queuePaths(m), []string{"chosen.mp3"}) {
 		t.Fatalf("late startup result changed queue: %v", queuePaths(m))

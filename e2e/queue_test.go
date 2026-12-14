@@ -11,19 +11,20 @@ import (
 	"time"
 )
 
-type trackPage struct {
-	Total      int         `json:"total"`
-	HasMore    bool        `json:"has_more"`
-	NextOffset int         `json:"next_offset"`
-	Tracks     []trackInfo `json:"tracks"`
+// queuePage is a page of queue.list. Index and Revision are those of the
+// queue.
+type queuePage struct {
+	page[trackInfo]
+	Index    int    `json:"index"`
+	Revision uint64 `json:"revision"`
 }
 
 func (e *env) queueTitles() []string {
 	e.t.Helper()
-	var page trackPage
-	e.doInto("queue.list", map[string]any{"limit": 100}, &page)
-	titles := make([]string, len(page.Tracks))
-	for i, tr := range page.Tracks {
+	var list queuePage
+	e.doInto("queue.list", map[string]any{"limit": 100}, &list)
+	titles := make([]string, len(list.Items))
+	for i, tr := range list.Items {
 		titles[i] = tr.Title
 	}
 	return titles
@@ -31,73 +32,90 @@ func (e *env) queueTitles() []string {
 
 func (e *env) playNext() []trackInfo {
 	e.t.Helper()
-	var page trackPage
-	e.doInto("playnext.list", map[string]any{"limit": 100}, &page)
-	if page.Total != len(page.Tracks) {
-		e.t.Fatalf("playnext.list total %d, %d tracks", page.Total, len(page.Tracks))
+	var list page[trackInfo]
+	e.doInto("playnext.list", map[string]any{"limit": 100}, &list)
+	if list.total() != len(list.Items) {
+		e.t.Fatalf("playnext.list total %d, %d tracks", list.total(), len(list.Items))
 	}
-	return page.Tracks
+	return list.Items
 }
 
 func sameList(a, b []string) bool {
 	return strings.Join(a, "|") == strings.Join(b, "|")
 }
 
-// TestQueueOperations edits the live playlist and the play-next list.
+// TestQueueOperations edits the queue and the play-next order.
 func TestQueueOperations(t *testing.T) {
 	e := newEnv(t)
 	lib := fx.library
 	e.startDaemon(fx.libraryDir)
-	if s := e.state(); s.State != "stopped" || s.Total != 4 {
-		t.Fatalf("start snapshot = %s, want 4 stopped tracks", s)
+	if s := e.state(); s.Player.State != "stopped" || s.Queue.Length != 4 {
+		t.Fatalf("start state = %s, want 4 stopped tracks", s)
 	}
 
-	t.Log("queue.list pages the live playlist")
-	var page trackPage
-	e.doInto("queue.list", map[string]any{"offset": 0, "limit": 3}, &page)
-	if page.Total != 4 || !page.HasMore || page.NextOffset != 3 || len(page.Tracks) != 3 {
-		t.Fatalf("first page = %+v", page)
+	t.Log("queue.list pages the queue")
+	var list queuePage
+	e.doInto("queue.list", map[string]any{"offset": 0, "limit": 3}, &list)
+	if list.total() != 4 || list.NextOffset == nil || *list.NextOffset != 3 || len(list.Items) != 3 || list.Index != 0 {
+		t.Fatalf("first page = %+v", list)
 	}
-	for i, tr := range page.Tracks {
+	for i, tr := range list.Items {
 		if tr.Index != i || tr.Title != lib[i].title || tr.Path != lib[i].path {
 			t.Fatalf("track %d = %+v, want %s", i, tr, lib[i].title)
 		}
 	}
-	e.doInto("queue.list", map[string]any{"offset": 3, "limit": 3}, &page)
-	if page.HasMore || len(page.Tracks) != 1 || page.Tracks[0].Index != 3 {
-		t.Fatalf("last page = %+v", page)
+	e.doInto("queue.list", map[string]any{"offset": 3, "limit": 3}, &list)
+	if list.NextOffset != nil || len(list.Items) != 1 || list.Items[0].Index != 3 || list.Offset != 3 {
+		t.Fatalf("last page = %+v", list)
 	}
 
-	t.Log("cliamp queue sends the absolute path of a relative file")
+	t.Log("cliamp queue add sends the absolute path of a relative file")
 	copyFile(t, fx.stereo.path, filepath.Join(e.root, "rel", "Stereo.wav"))
-	e.ok("queue", "rel/Stereo.wav")
-	e.doInto("queue.list", map[string]any{"offset": 4, "limit": 1}, &page)
-	if page.Total != 5 || page.Tracks[0].Path != filepath.Join(e.root, "rel", "Stereo.wav") {
-		t.Fatalf("queued track = %+v", page)
+	if out := e.ok("queue", "add", "rel/Stereo.wav"); !strings.Contains(out, "Added 1 track.") {
+		t.Fatalf("queue add printed %q", out)
 	}
-	e.fails("queue", "rel/missing.wav")
-	e.fails("queue", "rel")
-	if s := e.state(); s.Total != 5 {
-		t.Fatalf("a failed queue changed the playlist: %s", s)
+	e.doInto("queue.list", map[string]any{"offset": 4, "limit": 1}, &list)
+	if list.total() != 5 || list.Items[0].Path != filepath.Join(e.root, "rel", "Stereo.wav") {
+		t.Fatalf("queued track = %+v", list)
+	}
+	if err := os.Mkdir(filepath.Join(e.root, "empty"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.fails("queue", "add", "rel/missing.wav")
+	e.fails("queue", "add", "empty")
+	if f := e.reject("queue.add", map[string]any{"paths": []string{"relative.wav"}}); f.Code != "invalid_params" {
+		t.Fatalf("queue.add of a relative path error = %s, want invalid_params", f.Code)
+	}
+	if s := e.state(); s.Queue.Length != 5 {
+		t.Fatalf("a failed queue add changed the queue: %s", s)
 	}
 
-	t.Log("queue.move swaps tracks, and a stale revision fails with conflict")
-	rev := e.state().PlaylistRevision
-	e.do("queue.move", map[string]any{"index": 0, "to": 1, "if_revision": rev})
+	t.Log("queue.move moves a track, and a stale revision fails with conflict")
+	rev := e.state().Queue.Revision
+	e.do("queue.move", map[string]any{"from": 0, "to": 1, "if_revision": rev})
 	want := []string{lib[1].title, lib[0].title, lib[2].title, lib[3].title, "Stereo"}
 	if got := e.queueTitles(); !sameList(got, want) {
 		t.Fatalf("order after move = %v, want %v", got, want)
 	}
-	if code := e.reject("queue.move", map[string]any{"index": 0, "to": 1, "if_revision": rev}); code != "conflict" {
-		t.Fatalf("stale move error = %q, want conflict", code)
+	if f := e.reject("queue.move", map[string]any{"from": 0, "to": 1, "if_revision": rev}); f.Code != "conflict" {
+		t.Fatalf("stale move error = %s, want conflict", f.Code)
+	}
+	// A move to a far index shifts the tracks between the two indexes.
+	e.do("queue.move", map[string]any{"from": 0, "to": 3})
+	if got, moved := e.queueTitles(), []string{lib[0].title, lib[2].title, lib[3].title, lib[1].title, "Stereo"}; !sameList(got, moved) {
+		t.Fatalf("order after a far move = %v, want %v", got, moved)
+	}
+	e.do("queue.move", map[string]any{"from": 3, "to": 0})
+	if got := e.queueTitles(); !sameList(got, want) {
+		t.Fatalf("order after the move back = %v, want %v", got, want)
 	}
 	e.ok("shuffle", "on")
-	if code := e.reject("queue.move", map[string]any{"index": 0, "to": 1}); code != "conflict" {
-		t.Fatalf("move while shuffled error = %q, want conflict", code)
+	if f := e.reject("queue.move", map[string]any{"from": 0, "to": 1}); f.Code != "conflict" {
+		t.Fatalf("move while shuffled error = %s, want conflict", f.Code)
 	}
 	e.ok("shuffle", "off")
-	if code := e.reject("queue.move", map[string]any{"index": 0, "to": 9}); code == "" {
-		t.Fatal("move to a missing index succeeded")
+	if f := e.reject("queue.move", map[string]any{"from": 0, "to": 9}); f.Code != "invalid_params" {
+		t.Fatalf("move to a missing index error = %s, want invalid_params", f.Code)
 	}
 
 	t.Log("queue.remove removes one track")
@@ -107,23 +125,25 @@ func TestQueueOperations(t *testing.T) {
 		t.Fatalf("order after remove = %v, want %v", got, want)
 	}
 
-	t.Log("queue.play plays a track of the live playlist")
+	t.Log("queue.play plays a track of the queue")
 	mark := e.sink.mark()
 	e.do("queue.play", map[string]any{"index": 2})
-	e.waitState("queue.play", func(s snapshot) bool { return s.State == "playing" && s.Index == 2 && s.title() == lib[2].title })
+	e.waitState("queue.play", func(s state) bool {
+		return s.Player.State == "playing" && s.Queue.Index == 2 && s.title() == lib[2].title
+	})
 	e.sink.waitTone(t, mark, lib[2].freq, 5*time.Second)
 
-	t.Log("queue.enqueue builds the play-next list, and next plays it first")
-	e.do("queue.enqueue", map[string]any{"index": 0})
-	e.do("queue.enqueue", map[string]any{"index": 3})
+	t.Log("playnext.add builds the play-next order, and next plays it first")
+	e.do("playnext.add", map[string]any{"index": 0})
+	e.do("playnext.add", map[string]any{"index": 3})
 	next := e.playNext()
 	if len(next) != 2 || next[0].Title != lib[1].title || next[1].Title != lib[3].title {
 		t.Fatalf("play-next = %+v, want %s then %s", next, lib[1].title, lib[3].title)
 	}
-	if next[0].QueuePosition != 1 || next[1].QueuePosition != 2 {
-		t.Fatalf("queue positions = %d, %d, want 1, 2", next[0].QueuePosition, next[1].QueuePosition)
+	if next[0].PlayNext != 1 || next[1].PlayNext != 2 || next[0].Index != 0 || next[1].Index != 3 {
+		t.Fatalf("play-next positions = %+v, want 1 and 2 at queue indexes 0 and 3", next)
 	}
-	e.do("playnext.move", map[string]any{"index": 0, "to": 1})
+	e.do("playnext.move", map[string]any{"from": 0, "to": 1})
 	if next = e.playNext(); next[0].Title != lib[3].title {
 		t.Fatalf("play-next after move = %+v", next)
 	}
@@ -133,32 +153,41 @@ func TestQueueOperations(t *testing.T) {
 	}
 	mark = e.sink.mark()
 	e.ok("next")
-	e.waitState("next plays the play-next track", func(s snapshot) bool { return s.title() == lib[3].title && s.PlayNextTotal == 0 })
+	e.waitState("next plays the play-next track", func(s state) bool { return s.title() == lib[3].title && s.Queue.PlayNext == 0 })
 	e.sink.waitTone(t, mark, lib[3].freq, 5*time.Second)
-	e.do("queue.enqueue", map[string]any{"index": 0})
+	e.do("playnext.add", map[string]any{"index": 0})
 	e.do("playnext.clear", nil)
 	if next = e.playNext(); len(next) != 0 {
 		t.Fatalf("play-next after clear = %+v", next)
 	}
 
-	t.Log("track.play and track.queue take a track object")
+	t.Log("queue.add takes track objects, with play or next")
 	mark = e.sink.mark()
-	e.do("track.play", map[string]any{"track": map[string]any{"path": fx.stereo.path, "title": "Supplied"}})
-	e.waitState("track.play", func(s snapshot) bool { return s.State == "playing" && s.title() == "Supplied" })
+	var added struct {
+		Added int         `json:"added"`
+		Index int         `json:"index"`
+		Items []trackInfo `json:"items"`
+		State state       `json:"state"`
+	}
+	e.doInto("queue.add", map[string]any{"tracks": []map[string]any{{"path": fx.stereo.path, "title": "Supplied"}}, "play": true}, &added)
+	if added.Added != 1 || added.Index != 4 || len(added.Items) != 1 || added.Items[0].Title != "Supplied" || added.State.Queue.Length != 5 {
+		t.Fatalf("queue.add with play = %+v", added)
+	}
+	e.waitState("queue.add with play", func(s state) bool { return s.Player.State == "playing" && s.title() == "Supplied" })
 	e.sink.waitTone(t, mark, fx.stereo.freq, 5*time.Second)
-	e.do("track.queue", map[string]any{"track": map[string]any{"path": lib[0].path, "title": "Queued object"}})
+	e.do("queue.add", map[string]any{"tracks": []map[string]any{{"path": lib[0].path, "title": "Queued object"}}, "next": true})
 	if next = e.playNext(); len(next) != 1 || next[0].Title != "Queued object" {
-		t.Fatalf("play-next after track.queue = %+v", next)
+		t.Fatalf("play-next after queue.add with next = %+v", next)
 	}
 
-	t.Log("queue.clear empties the live playlist")
+	t.Log("queue.clear empties the queue")
 	e.do("queue.clear", nil)
-	s := e.waitState("clear", func(s snapshot) bool { return s.Total == 0 })
-	if s.PlayNextTotal != 0 || s.Index != -1 {
-		t.Fatalf("snapshot after clear = %s", s)
+	s := e.waitState("clear", func(s state) bool { return s.Queue.Length == 0 })
+	if s.Queue.PlayNext != 0 || s.Queue.Index != -1 || s.Player.State != "stopped" {
+		t.Fatalf("state after clear = %s", s)
 	}
-	if code := e.reject("queue.play", map[string]any{"index": 0}); code == "" {
-		t.Fatal("queue.play on an empty playlist succeeded")
+	if f := e.reject("queue.play", map[string]any{"index": 0}); f.Code != "invalid_params" {
+		t.Fatalf("queue.play on an empty queue error = %s, want invalid_params", f.Code)
 	}
 }
 
@@ -172,7 +201,7 @@ func TestAutoAdvanceGapless(t *testing.T) {
 	first := e.sink.waitTone(t, 0, short[0].freq, 10*time.Second)
 	second := e.sink.waitTone(t, first, short[1].freq, 10*time.Second)
 	third := e.sink.waitTone(t, second, short[2].freq, 10*time.Second)
-	e.waitState("the end of the playlist", func(s snapshot) bool { return s.State == "stopped" })
+	e.waitState("the end of the playlist", func(s state) bool { return s.Player.State == "stopped" })
 	e.sink.waitQuiet(t, 5*time.Second)
 
 	// The output of the 3 tracks must have no silent window between the
@@ -207,14 +236,13 @@ func TestAutoAdvanceGapless(t *testing.T) {
 	if want := []string{short[2].title, short[1].title, short[0].title}; !sameList(got, want) {
 		t.Fatalf("history = %v, want %v (newest first)", got, want)
 	}
-	var viaIPC struct {
-		History []struct {
-			Track trackInfo `json:"track"`
-		} `json:"history"`
-	}
-	e.doInto("history", map[string]any{"limit": 2}, &viaIPC)
-	if len(viaIPC.History) != 2 || viaIPC.History[0].Track.Title != short[2].title {
-		t.Fatalf("IPC history with limit 2 = %+v", viaIPC)
+	var viaIPC page[struct {
+		Track    trackInfo `json:"track"`
+		PlayedAt string    `json:"played_at"`
+	}]
+	e.doInto("history.list", map[string]any{"limit": 2}, &viaIPC)
+	if len(viaIPC.Items) != 2 || viaIPC.Items[0].Track.Title != short[2].title || viaIPC.Items[0].PlayedAt == "" {
+		t.Fatalf("history.list with limit 2 = %+v", viaIPC)
 	}
 	if out := e.ok("history", "--limit", "1"); !strings.Contains(out, "1. "+short[2].title) || strings.Contains(out, "2. ") {
 		t.Errorf("history --limit 1:\n%s", out)
@@ -240,7 +268,7 @@ func TestRepeatModes(t *testing.T) {
 		// Two loops of the first track.
 		time.Sleep(5500 * time.Millisecond)
 		s := e.state()
-		if s.Index != 0 || s.State != "playing" || s.Repeat != "One" {
+		if s.Queue.Index != 0 || s.Player.State != "playing" || s.Queue.Repeat != "one" {
 			t.Fatalf("after 2 loops: %s", s)
 		}
 		for i, w := range e.sink.since(first) {
@@ -255,15 +283,15 @@ func TestRepeatModes(t *testing.T) {
 		i := e.sink.waitTone(t, 0, short[0].freq, 10*time.Second)
 		i = e.sink.waitTone(t, i, short[2].freq, 10*time.Second)
 		e.sink.waitTone(t, i, short[0].freq, 10*time.Second)
-		if s := e.state(); s.State != "playing" || s.Repeat != "All" {
+		if s := e.state(); s.Player.State != "playing" || s.Queue.Repeat != "all" {
 			t.Fatalf("after the wrap: %s", s)
 		}
 	})
 	t.Run("shuffle flag", func(t *testing.T) {
 		e := newEnv(t)
 		e.startDaemon("--shuffle", fx.libraryDir)
-		if s := e.state(); !s.Shuffle || s.Total != 4 {
-			t.Fatalf("snapshot = %s, want shuffle on", s)
+		if s := e.state(); !s.Queue.Shuffle || s.Queue.Length != 4 {
+			t.Fatalf("state = %s, want shuffle on", s)
 		}
 	})
 }

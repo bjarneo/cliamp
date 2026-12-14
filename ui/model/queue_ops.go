@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -36,9 +37,9 @@ func (m *Model) appendTracks(tracks ...playlist.Track) int {
 	return first
 }
 
-// moveTrack swaps the track at from with the track at to and saves the new
-// order to the loaded playlist. When the save fails, the queue keeps its
-// order. The playlist cursor stays on its track.
+// moveTrack moves the track at from to the index to and saves the new order
+// to the loaded playlist. The tracks between them move by one. When the save
+// fails, the queue keeps its order. The playlist cursor stays on its track.
 func (m *Model) moveTrack(from, to int) (tea.Cmd, error) {
 	if m.playlist.Shuffled() {
 		m.status.Warning(shuffleMoveWarning, statusTTLShort)
@@ -48,22 +49,25 @@ func (m *Model) moveTrack(from, to int) (tea.Cmd, error) {
 	if from < 0 || from >= len(tracks) || to < 0 || to >= len(tracks) || from == to {
 		return nil, errQueueIndex
 	}
-	if m.writableLoadedPlaylist() != "" && (tracks[from].DirSourced || tracks[to].DirSourced) {
+	if m.writableLoadedPlaylist() != "" && slices.ContainsFunc(tracks[min(from, to):max(from, to)+1], func(t playlist.Track) bool { return t.DirSourced }) {
 		m.status.Warning("Directory tracks keep their scan order", statusTTLDefault)
 		return nil, errQueueDirTrack
 	}
 	rows := pathRowsOf(tracks)
-	rows[from], rows[to] = rows[to], rows[from]
-	tracks[from], tracks[to] = tracks[to], tracks[from]
+	row, track := rows[from], tracks[from]
+	rows = slices.Insert(slices.Delete(rows, from, from+1), to, row)
+	tracks = slices.Insert(slices.Delete(tracks, from, from+1), to, track)
 	if err := m.persistLoadedPlaylistOrder(tracks, rows); err != nil {
 		return nil, err
 	}
 	m.playlist.Move(from, to)
-	switch m.plCursor {
-	case from:
+	switch {
+	case m.plCursor == from:
 		m.plCursor = to
-	case to:
-		m.plCursor = from
+	case from < to && m.plCursor > from && m.plCursor <= to:
+		m.plCursor--
+	case to < from && m.plCursor >= to && m.plCursor < from:
+		m.plCursor++
 	}
 	m.recountHeaderState(tracks)
 	m.normalizeQueueOverlay()

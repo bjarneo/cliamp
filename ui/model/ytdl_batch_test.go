@@ -52,15 +52,11 @@ func TestQueueReplaceEndsTheRadioBatch(t *testing.T) {
 		replace func(t *testing.T, m *Model)
 		want    string
 	}{
-		{name: "IPC provider.load", want: "a b c", replace: func(t *testing.T, m *Model) {
-			if response := runV2(t, m, "provider.load", ipc.Request{Provider: "local", Playlist: "Mix"}); !response.OK {
-				t.Fatalf("provider.load = %+v", response)
-			}
+		{name: "IPC queue.load", want: "a b c", replace: func(t *testing.T, m *Model) {
+			runIPC(t, m, "queue.load", ipc.Params{Provider: "local", Playlist: "Mix"}).mustOK(t)
 		}},
 		{name: "IPC queue.clear", replace: func(t *testing.T, m *Model) {
-			if response := runV2(t, m, "queue.clear", ipc.Request{}); !response.OK {
-				t.Fatalf("queue.clear = %+v", response)
-			}
+			runIPC(t, m, "queue.clear", ipc.Params{}).mustOK(t)
 		}},
 		{name: "feed resolve", want: "e", replace: func(_ *testing.T, m *Model) {
 			next, _ := m.Update(feedTrackResolvedMsg{tracks: []playlist.Track{episode}, gen: m.requests.stream, queue: m.requests.queue})

@@ -52,22 +52,22 @@ func TestUpdateDropsStalePreload(t *testing.T) {
 		msg      tea.Msg
 		wantNext string
 	}{
-		{name: "IPC playnext.remove", setup: queueC, msg: v2Request(t, "playnext.remove", ipc.Request{Index: 0}), wantNext: "b.mp3"},
-		{name: "IPC playnext.clear", setup: queueC, msg: v2Request(t, "playnext.clear", ipc.Request{}), wantNext: "b.mp3"},
+		{name: "IPC playnext.remove", setup: queueC, msg: ipcCall(t, "playnext.remove", ipc.Params{Index: ptr(0)}), wantNext: "b.mp3"},
+		{name: "IPC playnext.clear", setup: queueC, msg: ipcCall(t, "playnext.clear", ipc.Params{}), wantNext: "b.mp3"},
 		{name: "IPC playnext.move", setup: func(m *Model, player *playbackFakeEngine) {
 			queueC(m, player)
 			m.playlist.Queue(1)
-		}, msg: v2Request(t, "playnext.move", ipc.Request{Index: 0, To: 1}), wantNext: "b.mp3"},
+		}, msg: ipcCall(t, "playnext.move", ipc.Params{From: ptr(0), To: ptr(1)}), wantNext: "b.mp3"},
 		{name: "IPC playnext.remove while paused", setup: func(m *Model, player *playbackFakeEngine) {
 			queueC(m, player)
 			player.paused = true
-		}, msg: v2Request(t, "playnext.remove", ipc.Request{Index: 0}), wantNext: "b.mp3"},
+		}, msg: ipcCall(t, "playnext.remove", ipc.Params{Index: ptr(0)}), wantNext: "b.mp3"},
 		{name: "queue overlay remove", setup: func(m *Model, player *playbackFakeEngine) {
 			queueC(m, player)
 			m.queue.visible = true
 		}, msg: tea.KeyPressMsg{Text: "x", Code: 'x'}, wantNext: "b.mp3"},
-		{name: "IPC repeat one", msg: v2Request(t, "repeat", ipc.Request{Name: "one"}), wantNext: "a.mp3"},
-		{name: "IPC enqueue a later track", msg: v2Request(t, "queue.enqueue", ipc.Request{Index: 2}), wantNext: "c.mp3"},
+		{name: "IPC repeat one", msg: ipcCall(t, "queue.repeat", ipc.Params{Mode: "one"}), wantNext: "a.mp3"},
+		{name: "IPC playnext.add a later track", msg: ipcCall(t, "playnext.add", ipc.Params{Index: ptr(2)}), wantNext: "c.mp3"},
 		{name: "plugin swap next away", msg: PluginQueueMsg{Op: "move", Index: 1, To: 2}, wantNext: "c.mp3"},
 		{name: "plugin remove next", msg: PluginQueueMsg{Op: "remove", Index: 1}, wantNext: "c.mp3"},
 		{name: "TUI move next down", cursor: 1, msg: tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift}, wantNext: "c.mp3"},
@@ -104,7 +104,7 @@ func TestRearmWaitsWhileBuffering(t *testing.T) {
 		{name: "shuffle key", msg: tea.KeyPressMsg{Text: "z", Code: 'z'}},
 		{name: "repeat key", msg: tea.KeyPressMsg{Text: "r", Code: 'r'}},
 		{name: "queue key", msg: tea.KeyPressMsg{Text: "a", Code: 'a'}},
-		{name: "IPC shuffle", msg: v2Request(t, "shuffle", ipc.Request{Name: "on"})},
+		{name: "IPC shuffle", msg: ipcCall(t, "queue.shuffle", ipc.Params{Enabled: ptr(true)})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, player := armedModel()
@@ -139,9 +139,7 @@ func TestUpdateDropsStalePreloadOnRepeatAllAppend(t *testing.T) {
 	m.playlist.SetRepeat(playlist.RepeatAll)
 	m.preloadFor = "a.mp3"
 
-	if response := runV2(t, &m, "queue", ipc.Request{Path: "d.mp3"}); !response.OK {
-		t.Fatalf("queue response = %+v", response)
-	}
+	runIPC(t, &m, "queue.add", ipc.Params{Tracks: []ipc.Track{{Path: "d.mp3", Title: "D", Duration: 180}}}).mustOK(t)
 	if player.clearPreloadCalls != 1 || !m.preloading || m.preloadFor != "d.mp3" {
 		t.Fatalf("ClearPreload %d, preloading %v for %q; want a.mp3 dropped and d.mp3 in flight at once", player.clearPreloadCalls, m.preloading, m.preloadFor)
 	}
@@ -167,7 +165,7 @@ func TestUpdateKeepsValidPreload(t *testing.T) {
 		{name: "tick", msg: tickMsg(time.Now())},
 		{name: "plugin add_track", msg: PluginQueueMsg{Op: "add_track", Track: d}, wantLen: 4},
 		{name: "plugin add resolved", msg: pluginQueueAddedMsg{tracks: []playlist.Track{d}}, wantLen: 4},
-		{name: "IPC queue", msg: v2Request(t, "queue", ipc.Request{Path: d.Path}), wantLen: 4},
+		{name: "IPC queue.add", msg: ipcCall(t, "queue.add", ipc.Params{Tracks: []ipc.Track{{Path: d.Path, Title: d.Title, Duration: d.DurationSecs}}}), wantLen: 4},
 		{
 			name: "playlist manager append",
 			setup: func(m *Model) {
@@ -232,20 +230,19 @@ func TestUpdateDropsStaleInFlightPreload(t *testing.T) {
 
 // A shuffle or repeat change over IPC re-arms the preload for the new next
 // track at once, and a failed config save shows in the TUI, as the keys do.
-func TestV2ModeChangeRearmsPreloadAndReportsSaveError(t *testing.T) {
+func TestIPCModeChangeRearmsPreloadAndReportsSaveError(t *testing.T) {
 	for _, tc := range []struct {
-		op, name string
+		method string
+		params ipc.Params
 	}{
-		{op: "shuffle", name: "on"},
-		{op: "repeat", name: "one"},
+		{method: "queue.shuffle", params: ipc.Params{Enabled: ptr(true)}},
+		{method: "queue.repeat", params: ipc.Params{Mode: "one"}},
 	} {
-		t.Run(tc.op, func(t *testing.T) {
+		t.Run(tc.method, func(t *testing.T) {
 			m, player := armedModel()
 			m.configSaver = &recordingSaver{err: errors.New("disk full")}
 
-			if response := runV2(t, &m, tc.op, ipc.Request{Name: tc.name}); !response.OK {
-				t.Fatalf("response = %+v", response)
-			}
+			runIPC(t, &m, tc.method, tc.params).mustOK(t)
 			// Shuffle can keep b.mp3 next, and then its preload stays.
 			next, ok := m.playlist.PeekNext()
 			if !ok || m.preloadFor != next.Path || !m.preloading && !player.hasPreload {
@@ -291,13 +288,13 @@ type verbState struct {
 
 // Each action verb reaches the same end state from each entry point: the
 // main keys, the full-screen visualizer keys, a playback message from media
-// controls or Plugin, and a V2 request.
+// controls or Plugin, and an IPC call.
 func TestVerbEntryPointsReachTheSameState(t *testing.T) {
 	key := func(text string) tea.Msg { return tea.KeyPressMsg{Text: text} }
 	fullVis := func(text string) tea.Msg {
 		return withSetup{func(m *Model) { m.fullVis = true; m.recomputeLayout() }, tea.KeyPressMsg{Text: text}}
 	}
-	v2 := func(op string, params ipc.Request) tea.Msg { return v2Request(t, op, params) }
+	call := func(method string, params ipc.Params) tea.Msg { return ipcCall(t, method, params) }
 	for _, verb := range []struct {
 		name string
 		// ref names the entry that the others must match. It is "key" when
@@ -313,36 +310,36 @@ func TestVerbEntryPointsReachTheSameState(t *testing.T) {
 	}{
 		{name: "skipNext", skips: true, notifies: true, entries: map[string]tea.Msg{
 			"key": key(">"), "full-screen key": fullVis(">"),
-			"playback message": playback.NextMsg{}, "V2": v2("next", ipc.Request{}),
+			"playback message": playback.NextMsg{}, "IPC": call("player.next", ipc.Params{}),
 		}, done: func(s verbState) bool { return s.index == 1 && s.cursor == 1 && s.scrobbled == "a.mp3" }},
 		{name: "skipPrev", skips: true, notifies: true, entries: map[string]tea.Msg{
 			"key": key("<"), "full-screen key": fullVis("<"),
-			"playback message": playback.PrevMsg{}, "V2": v2("prev", ipc.Request{}),
+			"playback message": playback.PrevMsg{}, "IPC": call("player.prev", ipc.Params{}),
 		}, done: func(s verbState) bool { return s.index == 0 && s.scrobbled == "a.mp3" }},
 		{name: "playIndex", skips: true, notifies: true, entries: map[string]tea.Msg{
 			"key":        withSetup{func(m *Model) { m.plCursor = 2 }, tea.KeyPressMsg{Code: tea.KeyEnter}},
 			"search key": withSetup{func(m *Model) { m.search = searchState{active: true, results: []int{2}} }, tea.KeyPressMsg{Code: tea.KeyEnter}},
 			"plugin":     PluginQueueMsg{Op: "jump", Index: 2},
-			"V2":         v2("queue.play", ipc.Request{Index: 2}),
+			"IPC":        call("queue.play", ipc.Params{Index: ptr(2)}),
 		}, done: func(s verbState) bool { return s.index == 2 && s.cursor == 2 && s.scrobbled == "a.mp3" }},
 		{name: "setShuffle", entries: map[string]tea.Msg{
-			"key": key("z"), "V2": v2("shuffle", ipc.Request{Name: "on"}), "V2 toggle": v2("shuffle", ipc.Request{}),
+			"key": key("z"), "IPC": call("queue.shuffle", ipc.Params{Enabled: ptr(true)}), "IPC toggle": call("queue.shuffle", ipc.Params{}),
 		}, done: func(s verbState) bool {
 			return s.shuffle && s.saved == "map[shuffle:true]" && s.preload
 		}},
 		{name: "setRepeat", entries: map[string]tea.Msg{
-			"key": key("r"), "V2": v2("repeat", ipc.Request{Name: "all"}), "V2 cycle": v2("repeat", ipc.Request{}),
+			"key": key("r"), "IPC": call("queue.repeat", ipc.Params{Mode: "all"}), "IPC cycle": call("queue.repeat", ipc.Params{}),
 		}, done: func(s verbState) bool {
 			return s.repeat == playlist.RepeatAll && s.saved == `map[repeat:"All"]` && s.preload
 		}},
 		{name: "cycleVisualizer", entries: map[string]tea.Msg{
-			"key": key("v"), "full-screen key": fullVis("v"), "V2": v2("vis", ipc.Request{Name: "next"}),
+			"key": key("v"), "full-screen key": fullVis("v"), "IPC": call("visualizer.next", ipc.Params{}),
 		}, done: func(s verbState) bool { return s.vis == "BarsDot" && s.saved == `map[visualizer:"BarsDot"]` }},
 		{name: "adjustVolume", notifies: true, entries: map[string]tea.Msg{
-			"key": key("+"), "full-screen key": fullVis("+"), "V2": v2("volume.adjust", ipc.Request{Value: 1}),
+			"key": key("+"), "full-screen key": fullVis("+"), "IPC": call("player.volume", ipc.Params{Delta: ptr(1.0)}),
 		}, done: func(s verbState) bool { return s.volume == 1 }},
-		{name: "setVolume", ref: "V2", notifies: true, entries: map[string]tea.Msg{
-			"V2": v2("volume", ipc.Request{Value: -6}), "playback message": playback.SetVolumeMsg{VolumeDB: -6},
+		{name: "setVolume", ref: "IPC", notifies: true, entries: map[string]tea.Msg{
+			"IPC": call("player.volume", ipc.Params{DB: ptr(-6.0)}), "playback message": playback.SetVolumeMsg{VolumeDB: -6},
 		}, done: func(s verbState) bool { return s.volume == -6 }},
 	} {
 		t.Run(verb.name, func(t *testing.T) {
@@ -400,11 +397,11 @@ func runVerbEntry(t *testing.T, msg tea.Msg, skips, notifies bool) verbState {
 		msg.setup(&m)
 		next, _ := m.Update(msg.msg)
 		m = next.(Model)
-	case V2RequestMsg:
+	case IPCCallMsg:
 		next, _ := m.Update(msg)
 		m = next.(Model)
-		if job, _ := msg.Jobs.Get(msg.JobID); job.State != ipc.JobSucceeded {
-			t.Fatalf("V2 job = %+v, want success", job)
+		if job, _ := msg.Call.Jobs.Get(msg.Call.JobID); job.State != ipc.JobSucceeded {
+			t.Fatalf("IPC job = %+v, want success", job)
 		}
 	default:
 		next, _ := m.Update(msg)

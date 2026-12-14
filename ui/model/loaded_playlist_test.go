@@ -154,14 +154,20 @@ func TestQueueEditKeepsDuplicateIdentityAndDirectorySlots(t *testing.T) {
 	check("D", "A2", "B")
 	m.undoPlaylistMutation()
 	check("A1", "D", "A2", "B")
-	if _, err := m.moveTrack(0, 2); err != nil {
+	// A move shifts the rows between the two positions, so a move across
+	// a directory row would move that row too.
+	if _, err := m.moveTrack(0, 2); err != errQueueDirTrack {
+		t.Fatalf("move across the directory: %v", err)
+	}
+	check("A1", "D", "A2", "B")
+	if _, err := m.moveTrack(2, 3); err != nil {
 		t.Fatal(err)
 	}
-	check("A2", "D", "A1", "B")
+	check("A1", "D", "B", "A2")
 	if _, err := m.reverseTracks(); err != nil {
 		t.Fatal(err)
 	}
-	check("B", "D", "A1", "A2")
+	check("A2", "D", "B", "A1")
 }
 
 func TestManagerMarkFollowsPrepend(t *testing.T) {
@@ -180,15 +186,25 @@ func TestManagerMarkFollowsPrepend(t *testing.T) {
 }
 
 func TestSavedPlaylistChangesDetachPlayback(t *testing.T) {
-	for _, op := range []string{"manager", "playlist.remove", "playlist.delete", "playlist.replace"} {
+	first := 0
+	for _, tc := range []struct {
+		op     string
+		params ipc.Params
+	}{
+		{op: "manager"},
+		{op: "playlist.remove", params: ipc.Params{Provider: "local", Playlist: "Mix", Index: &first}},
+		{op: "playlist.delete", params: ipc.Params{Provider: "local", Playlist: "Mix"}},
+		{op: "playlist.replace", params: ipc.Params{Provider: "local", Playlist: "Mix", Tracks: []ipc.Track{{Path: "/new.mp3"}}}},
+	} {
+		op := tc.op
 		t.Run(op, func(t *testing.T) {
 			m, p, _ := queueOpModel(t, false, "Mix", 1)
 			if op == "manager" {
 				m.openPlaylistManager()
 				m.plMgrEnterTrackList("Mix")
 				m.plMgrMoveTrack(1)
-			} else if r := runV2(t, &m, op, ipc.Request{Provider: "local", Playlist: "Mix", Tracks: []ipc.TrackInfo{{Path: "/new.mp3"}}}); !r.OK {
-				t.Fatal(r.Error)
+			} else {
+				runIPC(t, &m, op, tc.params).mustOK(t)
 			}
 			if m.loadedPlaylist != "" {
 				t.Fatalf("still linked to %q", m.loadedPlaylist)
@@ -205,7 +221,7 @@ func TestSavedPlaylistChangesDetachPlayback(t *testing.T) {
 	}
 }
 
-func TestV2ReplaceCopiesDirectoryTracks(t *testing.T) {
+func TestIPCReplaceCopiesDirectoryTracks(t *testing.T) {
 	m, lp, _ := queueOpModel(t, false, "", 0)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "song.mp3")
@@ -215,13 +231,11 @@ func TestV2ReplaceCopiesDirectoryTracks(t *testing.T) {
 	if err := lp.CreateDirPlaylist("Source", []string{dir}); err != nil {
 		t.Fatal(err)
 	}
-	source := runV2(t, &m, "provider.tracks", ipc.Request{Provider: "local", Playlist: "Source"})
-	if !source.OK || len(source.Tracks) != 1 || !source.Tracks[0].DirSourced {
+	source := ipcResult[ipc.Page[ipc.Track]](t, runIPC(t, &m, "provider.tracks", ipc.Params{Provider: "local", Playlist: "Source"}))
+	if len(source.Items) != 1 || !source.Items[0].DirSourced {
 		t.Fatalf("provider.tracks = %+v", source)
 	}
-	if r := runV2(t, &m, "playlist.replace", ipc.Request{Provider: "local", Playlist: "Mix", Tracks: source.Tracks}); !r.OK {
-		t.Fatal(r.Error)
-	}
+	runIPC(t, &m, "playlist.replace", ipc.Params{Provider: "local", Playlist: "Mix", Tracks: source.Items}).mustOK(t)
 	got, err := lp.Tracks("Mix")
 	if err != nil || len(got) != 1 || got[0].Path != path || got[0].DirSourced {
 		t.Fatalf("saved rows: %+v, %v", got, err)
@@ -261,25 +275,24 @@ func trackPaths(tracks []playlist.Track) []string {
 	return paths
 }
 
-// A V2 provider.load marks only a saved local playlist as the loaded list.
+// An IPC queue.load marks only a saved local playlist as the loaded list.
 // shift+down then writes the new order to that playlist file only. Favorites
 // stays the loaded list for the ♥ rule, but it is not a playlist file.
-func TestV2ProviderLoadKeepsWriteBacksLocal(t *testing.T) {
+func TestIPCQueueLoadKeepsWriteBacksLocal(t *testing.T) {
 	a := playlist.Track{Path: "/music/a.mp3", Title: "A"}
 	b := playlist.Track{Path: "/music/b.mp3", Title: "B"}
 	remote := []playlist.Track{{Path: "/navidrome/1.flac", Title: "One"}, {Path: "/navidrome/2.flac", Title: "Two"}}
 	for _, tc := range []struct {
 		name       string
-		op         string
-		params     ipc.Request
+		params     ipc.Params
 		wantLoaded string
 		wantMix    []string
 	}{
-		{name: "local playlist", op: "provider.load", params: ipc.Request{Provider: "local", Playlist: "Mix"}, wantLoaded: "Mix", wantMix: []string{b.Path, a.Path}},
-		{name: "local favorites", op: "provider.load", params: ipc.Request{Provider: "local", Playlist: favorites.PlaylistName}, wantLoaded: favorites.PlaylistName, wantMix: []string{a.Path, b.Path}},
-		{name: "local history", op: "provider.load", params: ipc.Request{Provider: "local", Playlist: history.PlaylistName}, wantMix: []string{a.Path, b.Path}},
-		{name: "navidrome playlist", op: "provider.load", params: ipc.Request{Provider: "navidrome", Playlist: "42"}, wantMix: []string{a.Path, b.Path}},
-		{name: "navidrome album", op: "provider.load_album", params: ipc.Request{Provider: "navidrome", Album: "7"}, wantMix: []string{a.Path, b.Path}},
+		{name: "local playlist", params: ipc.Params{Provider: "local", Playlist: "Mix"}, wantLoaded: "Mix", wantMix: []string{b.Path, a.Path}},
+		{name: "local favorites", params: ipc.Params{Provider: "local", Playlist: favorites.PlaylistName}, wantLoaded: favorites.PlaylistName, wantMix: []string{a.Path, b.Path}},
+		{name: "local history", params: ipc.Params{Provider: "local", Playlist: history.PlaylistName}, wantMix: []string{a.Path, b.Path}},
+		{name: "navidrome playlist", params: ipc.Params{Provider: "navidrome", Playlist: "42"}, wantMix: []string{a.Path, b.Path}},
+		{name: "navidrome album", params: ipc.Params{Provider: "navidrome", Album: "7"}, wantMix: []string{a.Path, b.Path}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -310,8 +323,8 @@ func TestV2ProviderLoadKeepsWriteBacksLocal(t *testing.T) {
 				},
 			}
 
-			if response := runV2(t, &m, tc.op, tc.params); !response.OK || response.Total != 2 {
-				t.Fatalf("response = %+v, want 2 loaded tracks", response)
+			if result := ipcResult[ipc.AddResult](t, runIPC(t, &m, "queue.load", tc.params)); result.Added != 2 {
+				t.Fatalf("result = %+v, want 2 loaded tracks", result)
 			}
 			if m.loadedPlaylist != tc.wantLoaded {
 				t.Fatalf("loadedPlaylist = %q, want %q", m.loadedPlaylist, tc.wantLoaded)
@@ -371,9 +384,7 @@ func TestQueueRemoveUpdatesTheLoadedPlaylistFile(t *testing.T) {
 				localProvider: lp,
 				providers:     []provider.Entry{{Key: "local", Name: "Local", Provider: lp}},
 			}
-			if response := runV2(t, &m, "provider.load", ipc.Request{Provider: "local", Playlist: "Mix"}); !response.OK {
-				t.Fatalf("provider.load = %+v", response)
-			}
+			runIPC(t, &m, "queue.load", ipc.Params{Provider: "local", Playlist: "Mix"}).mustOK(t)
 			if tc.otherAdds {
 				if _, _, err := local.New(nil, nil).AddTracks("Mix", []playlist.Track{added}); err != nil {
 					t.Fatal(err)
@@ -470,9 +481,7 @@ func TestQueueMoveKeepsOtherWriters(t *testing.T) {
 				localProvider: lp,
 				providers:     []provider.Entry{{Key: "local", Name: "Local", Provider: lp}},
 			}
-			if response := runV2(t, &m, "provider.load", ipc.Request{Provider: "local", Playlist: "Mix"}); !response.OK {
-				t.Fatalf("provider.load = %+v", response)
-			}
+			runIPC(t, &m, "queue.load", ipc.Params{Provider: "local", Playlist: "Mix"}).mustOK(t)
 			if tc.other != nil {
 				tc.other(t, local.New(nil, nil))
 			}
@@ -545,9 +554,7 @@ func TestQueueReverseSavesTheLoadedPlaylist(t *testing.T) {
 				localProvider: lp,
 				providers:     []provider.Entry{{Key: "local", Name: "Local", Provider: lp}},
 			}
-			if response := runV2(t, &m, "provider.load", ipc.Request{Provider: "local", Playlist: "Mix"}); !response.OK {
-				t.Fatalf("provider.load = %+v", response)
-			}
+			runIPC(t, &m, "queue.load", ipc.Params{Provider: "local", Playlist: "Mix"}).mustOK(t)
 			if tc.other != nil {
 				tc.other(t, local.New(nil, nil))
 			}
@@ -605,9 +612,7 @@ func TestQueueReverseRefusedWhileLoading(t *testing.T) {
 				localProvider: lp,
 				providers:     []provider.Entry{{Key: "local", Name: "Local", Provider: lp}},
 			}
-			if response := runV2(t, &m, "provider.load", ipc.Request{Provider: "local", Playlist: "Mix"}); !response.OK {
-				t.Fatalf("provider.load = %+v", response)
-			}
+			runIPC(t, &m, "queue.load", ipc.Params{Provider: "local", Playlist: "Mix"}).mustOK(t)
 			order := trackTitles(m.playlist.Tracks())
 			tc.setup(&m)
 
@@ -853,30 +858,30 @@ func TestStationRowInFavoritesTogglesTrackFavorite(t *testing.T) {
 	}
 }
 
-// The runtime snapshot names the loaded local list, or else the provider
-// list of the last IPC load as key:id. cliamp status --json shows it. A
+// The queue source in the state names the loaded local list, or else the
+// provider list of the last IPC load as key:id. cliamp status shows it. A
 // queue change that drops the loaded list drops the name too.
-func TestV2SnapshotNamesTheLoadedList(t *testing.T) {
+func TestIPCStateNamesTheQueueSource(t *testing.T) {
 	type step struct {
 		op     string
-		params ipc.Request
+		params ipc.Params
 	}
-	loadRemote := step{"provider.load", ipc.Request{Provider: "navidrome", Playlist: "42"}}
-	loadMix := step{"load", ipc.Request{Playlist: "Mix"}}
+	loadRemote := step{"queue.load", ipc.Params{Provider: "navidrome", Playlist: "42"}}
+	loadMix := step{"queue.load", ipc.Params{Playlist: "Mix"}}
 	for _, tc := range []struct {
 		name  string
 		steps []step
 		want  string
 	}{
-		{name: "load", steps: []step{loadMix}, want: "Mix"},
-		{name: "local playlist", steps: []step{{"provider.load", ipc.Request{Provider: "local", Playlist: "Mix"}}}, want: "Mix"},
-		{name: "local history", steps: []step{{"provider.load", ipc.Request{Provider: "local", Playlist: history.PlaylistName}}}, want: "local:" + history.PlaylistName},
+		{name: "default provider", steps: []step{loadMix}, want: "Mix"},
+		{name: "local playlist", steps: []step{{"queue.load", ipc.Params{Provider: "local", Playlist: "Mix"}}}, want: "Mix"},
+		{name: "local history", steps: []step{{"queue.load", ipc.Params{Provider: "local", Playlist: history.PlaylistName}}}, want: "local:" + history.PlaylistName},
 		{name: "remote playlist", steps: []step{loadRemote}, want: "navidrome:42"},
-		{name: "remote album", steps: []step{{"provider.load_album", ipc.Request{Provider: "navidrome", Album: "7"}}}, want: "navidrome:album:7"},
+		{name: "remote album", steps: []step{{"queue.load", ipc.Params{Provider: "navidrome", Album: "7"}}}, want: "navidrome:album:7"},
 		{name: "remote then local", steps: []step{loadRemote, loadMix}, want: "Mix"},
 		{name: "local then remote", steps: []step{loadMix, loadRemote}, want: "navidrome:42"},
-		{name: "remote then queue", steps: []step{loadRemote, {"queue", ipc.Request{Path: "/music/c.mp3"}}}},
-		{name: "remote then clear", steps: []step{loadRemote, {"queue.clear", ipc.Request{}}}},
+		{name: "remote then add", steps: []step{loadRemote, {"queue.add", ipc.Params{Tracks: []ipc.Track{{Path: "/music/c.mp3"}}}}}},
+		{name: "remote then clear", steps: []step{loadRemote, {"queue.clear", ipc.Params{}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tracks := []playlist.Track{{Path: "/music/a.mp3", Title: "A"}, {Path: "/music/b.mp3", Title: "B"}}
@@ -894,12 +899,10 @@ func TestV2SnapshotNamesTheLoadedList(t *testing.T) {
 			}
 
 			for _, s := range tc.steps {
-				if response := runV2(t, &m, s.op, s.params); !response.OK {
-					t.Fatalf("%s response = %+v, want OK", s.op, response)
-				}
+				runIPC(t, &m, s.op, s.params).mustOK(t)
 			}
-			if got := m.runtimeSnapshot().Playlist; got != tc.want {
-				t.Fatalf("snapshot playlist = %q, want %q", got, tc.want)
+			if got := m.ipcState().Queue.Source; got != tc.want {
+				t.Fatalf("queue source = %q, want %q", got, tc.want)
 			}
 			if got := m.runtimeFingerprint().playlist; got != tc.want {
 				t.Fatalf("fingerprint playlist = %q, want %q", got, tc.want)
@@ -910,7 +913,9 @@ func TestV2SnapshotNamesTheLoadedList(t *testing.T) {
 
 // A rename of the loaded playlist, by the manager key or by IPC, moves the
 // loaded list to the new name. Ctrl+Z and later queue edits then write to
-// the renamed file and create no file under the old name.
+// the renamed file and create no file under the old name. An IPC client
+// that leaves after the file moved does not stop the loaded list from
+// following the file.
 func TestRenameMovesTheLoadedPlaylist(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -923,8 +928,14 @@ func TestRenameMovesTheLoadedPlaylist(t *testing.T) {
 			}
 		}},
 		{name: "IPC", rename: func(t *testing.T, m *Model) {
-			if response := runV2(t, m, "playlist.rename", ipc.Request{Provider: "local", Playlist: "Mix", NewName: "New"}); !response.OK {
-				t.Fatalf("playlist.rename = %+v", response)
+			runIPC(t, m, "playlist.rename", ipc.Params{Provider: "local", Playlist: "Mix", Name: "New"}).mustOK(t)
+		}},
+		{name: "IPC canceled after the rename", rename: func(t *testing.T, m *Model) {
+			msg := ipcCall(t, "playlist.rename", ipc.Params{Provider: "local", Playlist: "Mix", Name: "New"})
+			for _, result := range runCmd(m.handleIPCCall(msg)) {
+				_ = msg.Call.Jobs.Cancel(msg.Call.JobID)
+				next, _ := m.Update(result)
+				*m = next.(Model)
 			}
 		}},
 	} {
@@ -961,8 +972,8 @@ func TestRenameMovesTheLoadedPlaylist(t *testing.T) {
 }
 
 // A load from the playlist manager marks the loaded list as the provider
-// pane and IPC provider.load do. Recently Played is no saved list, so the ♥
-// rule and the snapshot do not read it as one.
+// pane and IPC queue.load do. Recently Played is no saved list, so the ♥
+// rule and the IPC state do not read it as one.
 func TestPlaylistManagerLoadMarksTheLoadedList(t *testing.T) {
 	for _, tc := range []struct {
 		list, want string
@@ -978,8 +989,8 @@ func TestPlaylistManagerLoadMarksTheLoadedList(t *testing.T) {
 			if m.loadedPlaylist != tc.want {
 				t.Fatalf("loadedPlaylist = %q, want %q", m.loadedPlaylist, tc.want)
 			}
-			if got := m.runtimeSnapshot().Playlist; got != tc.want {
-				t.Fatalf("snapshot playlist = %q, want %q", got, tc.want)
+			if got := m.ipcState().Queue.Source; got != tc.want {
+				t.Fatalf("queue source = %q, want %q", got, tc.want)
 			}
 		})
 	}

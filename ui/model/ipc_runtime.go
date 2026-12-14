@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"strings"
 	"time"
 
@@ -17,17 +16,10 @@ import (
 	"github.com/bjarneo/cliamp/ui"
 )
 
-const (
-	ipcRuntimeEventState    = "runtime.state"
-	ipcRuntimeEventPlayback = "runtime.playback"
-	ipcRuntimeEventPlaylist = "runtime.playlist"
-	ipcRuntimeEventSettings = "runtime.settings"
-)
-
-// ipcRuntimeState is deliberately owned by the Bubble Tea update loop. Its
-// pointer survives Model's value-receiver copies and keeps event revisions
-// monotonic regardless of whether a change originated from IPC, MPRIS, Plugin, or
-// a keypress.
+// ipcRuntimeState is owned by the Update loop. Its pointer survives the
+// value copies of Model and keeps the revision of the published state
+// increasing, whatever changed the state: a call, a key, the media controls
+// or a plugin.
 type ipcRuntimeState struct {
 	broker      *ipc.Broker
 	revision    uint64
@@ -47,6 +39,7 @@ type ipcRuntimeFingerprint struct {
 	total            int
 	playNextTotal    int
 	volume           float64
+	muted            bool
 	playlist         string
 	shuffle          bool
 	repeat           string
@@ -57,6 +50,7 @@ type ipcRuntimeFingerprint struct {
 	device           string
 	visualizer       string
 	theme            string
+	sleepUntil       time.Time
 	streamTitle      string
 	streamError      string
 	// buffering, durationSecs and seekable change when a buffering track
@@ -66,8 +60,8 @@ type ipcRuntimeFingerprint struct {
 	seekable     bool
 }
 
-// SetIPCBroker enables GUI-facing V2 state events. It must be called before
-// constructing the Bubble Tea program.
+// SetIPCBroker turns on the runtime events. Call it before the Bubble Tea
+// program starts.
 func (m *Model) SetIPCBroker(broker *ipc.Broker) {
 	if broker == nil {
 		m.ipcRuntime = nil
@@ -76,643 +70,409 @@ func (m *Model) SetIPCBroker(broker *ipc.Broker) {
 	m.ipcRuntime = &ipcRuntimeState{broker: broker}
 }
 
-// V2RequestMsg is sent by the IPC server to the Bubble Tea owner. JobID is
-// empty for read-only requests that need an immediate reply.
-type V2RequestMsg struct {
-	Request ipc.V2Request
-	Jobs    *ipc.JobStore
-	JobID   string
-	Reply   chan V2RequestResult
+// IPCCallMsg carries a call of the socket or of a plugin to the Model.
+type IPCCallMsg struct {
+	Call ipc.Call
 }
 
-// V2RequestResult carries an owner-produced response back to the IPC socket.
-type V2RequestResult struct {
-	Result ipc.V2Result
-	Error  *ipc.V2Error
+// ipcJob is the job of a call that the Model runs.
+type ipcJob struct {
+	call ipc.Call
+	ctx  context.Context
 }
 
-type ipcV2ResponseMsg struct {
-	Jobs            *ipc.JobStore
-	JobID           string
-	Operation       string
-	ChangedPlaylist string
-	Response        ipc.Response
+// active reports whether the job still waits for its result. The job context
+// ends when the job ends and when its caller goes away.
+func (j ipcJob) active() bool {
+	return j.call.Jobs != nil && j.ctx != nil && j.ctx.Err() == nil
 }
 
-func (m *Model) handleReadOnlyV2Request(msg V2RequestMsg) bool {
-	switch strings.ToLower(strings.TrimSpace(msg.Request.Method)) {
-	case "state.get":
-		snapshot := m.runtimeSnapshot()
-		m.replyV2(msg.Reply, ipc.V2Result{Snapshot: &snapshot}, nil)
-		return true
-	case "spectrum.get":
-		response := m.v2BandsResponse()
-		m.replyV2(msg.Reply, ipc.V2Result{Result: marshalV2Result(response)}, nil)
-		return true
-	default:
-		return false
+// finish ends the job with result, or with failure when it is set. It is
+// safe to call from any goroutine.
+func (j ipcJob) finish(result any, failure *ipc.Error) {
+	if j.active() {
+		j.call.Finish(result, failure)
 	}
 }
 
-func (m *Model) handleV2Request(msg V2RequestMsg) tea.Cmd {
-	if m.handleReadOnlyV2Request(msg) {
-		return nil
-	}
+func (j ipcJob) fail(failure *ipc.Error) {
+	j.finish(nil, failure)
+}
 
-	if msg.Jobs == nil || msg.JobID == "" {
-		m.replyV2(msg.Reply, ipc.V2Result{}, v2InternalError())
-		return nil
-	}
-	ctx, err := msg.Jobs.Start(msg.JobID)
-	if err != nil {
-		return nil
-	}
-	if err := ctx.Err(); err != nil {
-		return nil
-	}
+// ipcDoneMsg brings the result of IPC work back to Update, where apply
+// changes the Model and ends the job.
+type ipcDoneMsg struct {
+	apply func(*Model) tea.Cmd
+}
 
-	request, protocolErr := v2OperationRequest(msg.Request)
-	if protocolErr != nil {
-		m.failV2Job(msg.Jobs, msg.JobID, protocolErr)
-		return nil
-	}
-	if request.Revision != nil && m.playlist != nil && *request.Revision != m.playlist.Revision() && v2MutatesLivePlaylist(request.Cmd) {
-		m.failV2Job(msg.Jobs, msg.JobID, v2ConflictError())
-		return nil
-	}
-
-	switch request.Cmd {
-	case "play":
-		var cmd tea.Cmd
-		if !m.player.IsPlaying() || m.player.IsPaused() {
-			cmd = m.togglePlayPause()
-		}
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true})
-		return cmd
-	case "pause":
-		if m.player.IsPlaying() && !m.player.IsPaused() {
-			m.togglePlayerPause()
-		}
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true})
-		return nil
-	case "toggle":
-		cmd := m.togglePlayPause()
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true})
-		return cmd
-	case "stop":
-		m.stopByUser()
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true})
-		return nil
-	case "next":
-		cmd := m.skipNext()
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true})
-		return cmd
-	case "prev":
-		cmd := m.skipPrev()
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true})
-		return cmd
-	case "volume":
-		m.setVolume(request.Value)
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true, Volume: m.player.Volume()})
-		return nil
-	case "volume.adjust":
-		m.adjustVolume(request.Value)
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true, Volume: m.player.Volume()})
-		return nil
-	case "seek", "seek.absolute":
-		return m.handleV2Seek(msg.Jobs, msg.JobID, request)
-	case "speed":
-		if request.Value <= 0 || math.IsNaN(request.Value) || math.IsInf(request.Value, 0) {
-			m.failV2Job(msg.Jobs, msg.JobID, v2InvalidParamsError())
+// ipcWork runs work off the Update loop and ends the job with its result.
+// Use it for work that does not change the Model.
+func ipcWork(j ipcJob, work func(context.Context) (any, *ipc.Error)) tea.Cmd {
+	return func() tea.Msg {
+		if !j.active() {
 			return nil
 		}
-		m.player.SetSpeed(request.Value)
-		m.saveSpeed()
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true, Speed: m.player.Speed()})
+		result, failure := work(j.ctx)
+		j.finish(result, failure)
 		return nil
-	case "speed.adjust":
-		m.player.SetSpeed(m.player.Speed() + request.Value)
-		m.saveSpeed()
-		m.completeV2Job(msg.Jobs, msg.JobID, ipc.Response{OK: true, Speed: m.player.Speed()})
+	}
+}
+
+// ipcApply runs work off the Update loop and gives its result to apply in
+// Update. Use it for work whose result changes the Model. apply runs also
+// when the job ended during work. Work can change a file or the audio
+// device, and the Model must follow that change. An apply that only uses
+// the result of work checks j.active() first.
+func ipcApply[T any](j ipcJob, work func(context.Context) (T, error), apply func(*Model, T, error) tea.Cmd) tea.Cmd {
+	return func() tea.Msg {
+		if !j.active() {
+			return nil
+		}
+		result, err := work(j.ctx)
+		return ipcDoneMsg{apply: func(m *Model) tea.Cmd { return apply(m, result, err) }}
+	}
+}
+
+// ipcReadOnly lists the methods that only read the Model. Update answers
+// them before its layout and its events run, because nothing changes.
+var ipcReadOnly = map[string]bool{
+	"state.get": true, "spectrum.get": true, "queue.list": true, "playnext.list": true,
+	"eq.get": true, "theme.list": true, "visualizer.list": true,
+}
+
+// handleIPCCall runs one call. It starts the job, checks the queue revision
+// of an edit that names one, and runs the method. A method that needs the
+// network, the disk or the audio system runs in a command and ends its job
+// from there.
+func (m *Model) handleIPCCall(msg IPCCallMsg) tea.Cmd {
+	call := msg.Call
+	ctx := call.Start()
+	if ctx == nil {
 		return nil
-	case "queue", "track.play", "track.queue", "queue.play", "queue.enqueue", "queue.remove", "queue.move", "queue.clear", "queue.list":
-		return m.handleV2QueueRequest(ctx, msg.Jobs, msg.JobID, request)
-	case "playnext.list", "playnext.remove", "playnext.move", "playnext.clear":
-		return m.handleV2PlayNext(msg.Jobs, msg.JobID, request)
-	case "theme":
-		return m.handleV2Theme(msg.Jobs, msg.JobID, request)
-	case "vis":
-		return m.handleV2Visualizer(msg.Jobs, msg.JobID, request)
-	case "device":
-		return m.handleV2Device(msg.Jobs, msg.JobID, request)
+	}
+	j := ipcJob{call: call, ctx: ctx}
+	p := call.Params
+	if p.IfRevision != nil && m.playlist != nil && *p.IfRevision != m.playlist.Revision() {
+		j.fail(revisionConflict(m.playlist.Revision()))
+		return nil
+	}
+	group, _, _ := strings.Cut(call.Method, ".")
+	switch group {
+	case "state", "spectrum":
+		return m.ipcRead(j, call.Method)
+	case "player":
+		return m.ipcPlayer(j, call.Method, p)
+	case "queue":
+		return m.ipcQueue(j, call.Method, p)
+	case "playnext":
+		return m.ipcPlayNext(j, call.Method, p)
 	case "eq":
-		return m.handleV2EQ(msg.Jobs, msg.JobID, request)
-	case "shuffle":
-		return m.handleV2Mode(msg.Jobs, msg.JobID, request)
-	case "repeat", "mono":
-		return m.handleV2Mode(msg.Jobs, msg.JobID, request)
-	case "load":
-		request.Cmd = "provider.load"
-		request.Provider = "local"
-		request.Index = 0 // load has no index parameter
-		return m.handleV2LibraryRequest(ctx, msg.Jobs, msg.JobID, request)
-	case "url.load", "save", "lyrics", "history", "history.clear":
-		return m.handleV2DeferredRequest(ctx, msg.Jobs, msg.JobID, request)
+		return m.ipcEQ(j, call.Method, p)
+	case "device", "theme", "visualizer", "sleep", "app":
+		return m.ipcSettings(j, call.Method, p)
+	case "track", "lyrics":
+		return m.ipcTrackCall(j, call.Method, p)
+	case "provider", "playlist":
+		return m.ipcLibrary(j, call.Method, p)
+	case "history":
+		return m.ipcHistory(j, call.Method, p)
 	}
-	if isV2LibraryOperation(request.Cmd) {
-		return m.handleV2LibraryRequest(ctx, msg.Jobs, msg.JobID, request)
-	}
-	m.failV2Job(msg.Jobs, msg.JobID, v2UnavailableError())
+	j.fail(unserved(call.Method))
 	return nil
 }
 
-type ipcSeekJob struct {
-	jobs *ipc.JobStore
-	id   string
+func (m *Model) ipcRead(j ipcJob, method string) tea.Cmd {
+	switch method {
+	case "state.get":
+		j.finish(m.ipcState(), nil)
+	case "spectrum.get":
+		j.finish(m.ipcSpectrum(), nil)
+	}
+	return nil
 }
 
-func (m *Model) handleV2Seek(jobs *ipc.JobStore, id string, request ipc.Request) tea.Cmd {
+// succeedWithState ends the job with the new state.
+func (m *Model) succeedWithState(j ipcJob) {
+	if j.active() {
+		j.finish(ipc.StateResult{State: m.ipcState()}, nil)
+	}
+}
+
+func (m *Model) ipcPlayer(j ipcJob, method string, p ipc.Params) tea.Cmd {
+	var cmd tea.Cmd
+	switch method {
+	case "player.play":
+		cmd = m.play()
+	case "player.pause":
+		m.pause()
+	case "player.toggle":
+		cmd = m.togglePlayPause()
+	case "player.stop":
+		m.stopByUser()
+	case "player.next":
+		cmd = m.skipNext()
+	case "player.prev":
+		cmd = m.skipPrev()
+	case "player.seek":
+		return m.ipcSeek(j, p)
+	case "player.volume":
+		if p.DB != nil {
+			m.setVolume(*p.DB)
+		} else {
+			m.adjustVolume(*p.Delta)
+		}
+	case "player.mute":
+		m.player.SetMuted(switchTo(p.Enabled, m.player.Muted()))
+	case "player.speed":
+		if p.Ratio != nil {
+			m.setSpeed(*p.Ratio)
+		} else {
+			m.changeSpeed(*p.Delta)
+		}
+	case "player.mono":
+		if on := switchTo(p.Enabled, m.player.Mono()); on != m.player.Mono() {
+			m.player.ToggleMono()
+		}
+	default:
+		j.fail(unserved(method))
+		return nil
+	}
+	m.succeedWithState(j)
+	return cmd
+}
+
+// switchTo returns the new state of a switch: enabled when the call gives
+// it, or the opposite of current.
+func switchTo(enabled *bool, current bool) bool {
+	if enabled != nil {
+		return *enabled
+	}
+	return !current
+}
+
+// ipcSeek seeks the track that plays. A seek that restarts the decoder ends
+// its job when the restart is done, see finishIPCSeek.
+func (m *Model) ipcSeek(j ipcJob, p ipc.Params) tea.Cmd {
 	if m.buffering || !m.player.Seekable() {
-		failure := v2ConflictError()
-		failure.Detail = "The current track does not support a seek."
-		m.failV2Job(jobs, id, failure)
+		j.fail(ipc.Errorf(ipc.CodeConflict, "the track that plays cannot seek"))
 		return nil
 	}
 	var cmd tea.Cmd
 	var err error
-	if request.Cmd == "seek.absolute" {
-		cmd, err = m.trySeekAbsolute(secondsDuration(request.Value))
-	} else {
-		cmd, err = m.trySeekRelative(secondsDuration(request.Value), 0)
+	switch {
+	case p.Position != nil:
+		cmd, err = m.trySeekAbsolute(secondsDuration(*p.Position))
+	case p.Percent != nil:
+		_, duration := m.playbackClock()
+		if duration <= 0 {
+			j.fail(ipc.Errorf(ipc.CodeConflict, "the track that plays has no known duration"))
+			return nil
+		}
+		cmd, err = m.trySeekAbsolute(time.Duration(float64(duration) * *p.Percent / 100))
+	default:
+		cmd, err = m.trySeekRelative(secondsDuration(*p.Delta), 0)
 	}
-	m.seek.ipcJob = &ipcSeekJob{jobs: jobs, id: id}
-	if !m.seek.inFlight || err != nil {
-		m.finishV2Seek(err)
+	if err != nil {
+		j.fail(ipc.Errorf(ipc.CodeFailed, "seek: %v", err))
+		return cmd
+	}
+	m.seek.ipcJobs = append(m.seek.ipcJobs, j)
+	if !m.seek.inFlight {
+		m.finishIPCSeek(nil)
 	}
 	return cmd
 }
 
-func (m *Model) finishV2Seek(err error) {
-	job := m.seek.ipcJob
-	if job == nil {
-		return
-	}
-	m.seek.ipcJob = nil
-	if err != nil {
-		failure := v2InternalError()
-		failure.Detail = err.Error()
-		m.failV2Job(job.jobs, job.id, failure)
-		return
-	}
-	m.completeV2Job(job.jobs, job.id, ipc.Response{OK: true})
-}
-
-func (m *Model) supersedeV2Seek() {
-	if job := m.seek.ipcJob; job != nil {
-		m.failV2Job(job.jobs, job.id, v2ConflictError())
-		m.seek.ipcJob = nil
-	}
-}
-
-func (m *Model) handleV2QueueRequest(ctx context.Context, jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
-	if request.Cmd == "queue" {
-		if request.Path == "" {
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
-			return nil
-		}
-		m.appendTracks(playlist.TrackFromPath(request.Path))
-		m.completeV2Job(jobs, jobID, m.v2PlaylistResponse())
-		return m.rearmStalePreload()
-	}
-	if request.Cmd == "queue.list" {
-		m.completeV2Job(jobs, jobID, m.v2PlaylistResponsePage(request.Offset, request.Limit))
-		return nil
-	}
-	if request.Cmd == "track.play" || request.Cmd == "track.queue" {
-		if request.Track == nil || request.Track.Path == "" {
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
-			return nil
-		}
-		track := ipcTrackFromInfo(*request.Track)
-		if track.Feed {
-			return ipcFeedLoadCmd(ctx, request.Cmd, track, jobs, jobID, request.Revision)
-		}
-		if request.Cmd == "track.play" {
-			cmd := m.playTrackImmediate(track)
-			m.completeV2Job(jobs, jobID, m.v2PlaylistResponse())
-			return cmd
-		}
-		cmd := m.queueTrackNext(track)
-		m.completeV2Job(jobs, jobID, m.v2PlaylistResponse())
-		return cmd
-	}
-
-	switch request.Cmd {
-	case "queue.play":
-		if request.Index < 0 || request.Index >= m.playlist.Len() {
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
-			return nil
-		}
-		cmd := m.playIndex(request.Index)
-		m.completeV2Job(jobs, jobID, m.v2PlaylistResponse())
-		return cmd
-	case "queue.enqueue":
-		if request.Index < 0 || request.Index >= m.playlist.Len() {
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
-			return nil
-		}
-		m.playlist.Queue(request.Index)
-		m.normalizeQueueOverlay()
-		m.completeV2Job(jobs, jobID, m.v2PlaylistResponse())
-		return m.rearmStalePreload()
-	case "queue.remove", "queue.move":
-		var cmd tea.Cmd
-		var err error
-		if request.Cmd == "queue.remove" {
-			cmd, err = m.removeTrack(request.Index, false)
-		} else {
-			cmd, err = m.moveTrack(request.Index, request.To)
-		}
+// finishIPCSeek ends the jobs of the IPC seeks that wait for the seek in
+// flight. A seek that arrives while another runs merges into one target, so
+// the jobs end together when that target lands.
+func (m *Model) finishIPCSeek(err error) {
+	jobs := m.seek.ipcJobs
+	m.seek.ipcJobs = nil
+	for _, j := range jobs {
 		if err != nil {
-			m.failV2Job(jobs, jobID, v2QueueEditError(err))
-			return nil
+			j.fail(ipc.Errorf(ipc.CodeFailed, "seek: %v", err))
+			continue
 		}
-		m.completeV2Job(jobs, jobID, m.v2PlaylistResponse())
-		return cmd
-	case "queue.clear":
-		m.stopPlayback()
-		m.retireTracksPaging()
-		m.replacePlaylist(nil)
-		m.clearLoadedPlaylist()
-		m.setHeaderStateFromTracks(nil)
-		m.plCursor, m.plScroll = 0, 0
+		m.succeedWithState(j)
 	}
-	m.completeV2Job(jobs, jobID, m.v2PlaylistResponse())
+}
+
+// abandonIPCSeek fails the jobs of the IPC seeks that a track change or a
+// stop dropped.
+func (m *Model) abandonIPCSeek() {
+	jobs := m.seek.ipcJobs
+	m.seek.ipcJobs = nil
+	for _, j := range jobs {
+		j.fail(ipc.Errorf(ipc.CodeConflict, "the seek did not finish: the track changed or playback stopped"))
+	}
+}
+
+func (m *Model) ipcEQ(j ipcJob, method string, p ipc.Params) tea.Cmd {
+	switch method {
+	case "eq.get":
+		bands := m.player.EQBands()
+		freqs := player.EQFrequencies()
+		presets := make([]string, 0, len(eqPresets)+1)
+		for _, preset := range eqPresets {
+			presets = append(presets, preset.Name)
+		}
+		presets = append(presets, "Custom")
+		j.finish(ipc.EQInfo{Preset: m.EQPresetName(), Bands: bands[:], Frequencies: freqs[:], Presets: presets}, nil)
+		return nil
+	case "eq.set":
+		if p.Bands != nil {
+			var bands [eqBandCount]float64
+			copy(bands[:], p.Bands)
+			m.SetEQPreset("Custom", &bands)
+		} else {
+			name := p.Preset
+			if preset, ok := EQPresetByName(name); ok {
+				name = preset.Name
+			} else if strings.EqualFold(name, "Custom") {
+				name = "Custom"
+			} else {
+				// Only plugins may name a curve. A call names a built-in
+				// preset or Custom.
+				j.fail(ipc.Errorf(ipc.CodeNotFound, "no EQ preset named %q", p.Preset))
+				return nil
+			}
+			m.SetEQPreset(name, nil)
+		}
+		m.scheduleEQSave()
+	case "eq.band":
+		m.setCustomEQBand(*p.Band, *p.Gain)
+	}
+	m.succeedWithState(j)
 	return nil
 }
 
-func (m *Model) handleV2PlayNext(jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
-	switch request.Cmd {
-	case "playnext.list":
-		m.completeV2Job(jobs, jobID, m.v2PlayNextResponsePage(request.Offset, request.Limit))
-		return nil
-	case "playnext.remove":
-		if request.Index < 0 || request.Index >= m.playlist.QueueLen() {
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
+func (m *Model) ipcSettings(j ipcJob, method string, p ipc.Params) tea.Cmd {
+	switch method {
+	case "device.list":
+		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+			devices, err := player.ListAudioDevices()
+			if err != nil {
+				return nil, ipc.Errorf(ipc.CodeFailed, "list the audio devices: %v", err)
+			}
+			items := make([]ipc.Choice, len(devices))
+			for i, device := range devices {
+				items[i] = ipc.Choice{Name: device.Name, Active: device.Active}
+			}
+			return ipc.ChoiceList{Items: items}, nil
+		})
+	case "device.set":
+		return ipcApply(j, func(context.Context) (struct{}, error) {
+			return struct{}{}, player.SwitchAudioDevice(p.Name)
+		}, func(m *Model, _ struct{}, err error) tea.Cmd {
+			if err != nil {
+				_ = m.deviceSwitched(p.Name, err)
+				j.fail(ipc.Errorf(ipc.CodeFailed, "switch the audio device: %v", err))
+				return nil
+			}
+			if err := m.deviceSwitched(p.Name, nil); err != nil {
+				j.fail(ipc.Errorf(ipc.CodeFailed, "save the audio device: %v", err))
+				return nil
+			}
+			m.succeedWithState(j)
 			return nil
-		}
-		m.playlist.RemoveQueueAt(request.Index)
-	case "playnext.move":
-		if !m.playlist.MoveQueue(request.Index, request.To) {
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
-			return nil
-		}
-	case "playnext.clear":
-		m.playlist.ClearQueue()
-	}
-	m.normalizeQueueOverlay()
-	m.completeV2Job(jobs, jobID, m.v2PlayNextResponse())
-	return m.rearmStalePreload()
-}
-
-func (m *Model) handleV2Theme(jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
-	if strings.EqualFold(request.Name, "list") {
-		items := make([]string, 0, len(m.themes)+1)
-		items = append(items, theme.DefaultName)
+		})
+	case "theme.list":
+		active := m.ThemeName()
+		items := []ipc.Choice{{Name: theme.DefaultName, Active: theme.IsDefaultName(active)}}
 		for _, entry := range m.themes {
-			items = append(items, entry.Name)
+			items = append(items, ipc.Choice{Name: entry.Name, Active: entry.Name == active})
 		}
-		m.completeV2Job(jobs, jobID, ipc.Response{OK: true, Items: items})
+		j.finish(ipc.ChoiceList{Items: items}, nil)
 		return nil
-	}
-	if !m.SetTheme(request.Name) {
-		reloaded := theme.LoadAll()
-		found := theme.IsDefaultName(request.Name)
-		if !found {
-			for _, entry := range reloaded {
-				if strings.EqualFold(entry.Name, request.Name) {
-					found = true
-					break
-				}
+	case "theme.set":
+		return m.ipcSetTheme(j, p.Name)
+	case "visualizer.list":
+		var items []ipc.Choice
+		if m.vis == nil {
+			for _, name := range ui.VisModeNames() {
+				items = append(items, ipc.Choice{Name: name})
+			}
+		} else {
+			// A plugin mode can have the name of a built-in mode, so the
+			// index marks the active row.
+			for i, name := range m.vis.AllModeNames() {
+				items = append(items, ipc.Choice{Name: name, Active: i == int(m.vis.Mode)})
 			}
 		}
+		j.finish(ipc.ChoiceList{Items: items}, nil)
+		return nil
+	case "visualizer.set", "visualizer.next":
+		if m.vis == nil {
+			j.fail(ipc.Errorf(ipc.CodeUnavailable, "this runtime has no visualizer"))
+			return nil
+		}
+		if method == "visualizer.next" {
+			if err := m.cycleVisualizer(); err != nil {
+				j.fail(ipc.Errorf(ipc.CodeFailed, "save the visualizer: %v", err))
+				return nil
+			}
+		} else {
+			if !m.SetVisualizer(p.Name) {
+				j.fail(ipc.Errorf(ipc.CodeNotFound, "no visualizer named %q", p.Name))
+				return nil
+			}
+			if err := m.saveVisualizerChoice(); err != nil {
+				j.fail(ipc.Errorf(ipc.CodeFailed, "save the visualizer: %v", err))
+				return nil
+			}
+		}
+	case "sleep.set":
+		m.setSleep(*p.Minutes, time.Now())
+	case "app.quit":
+		j.finish(struct{}{}, nil)
+		return m.quit()
+	default:
+		j.fail(unserved(method))
+		return nil
+	}
+	m.succeedWithState(j)
+	return nil
+}
+
+// ipcSetTheme selects a theme by name and saves it. A theme file added after
+// the start is found too.
+func (m *Model) ipcSetTheme(j ipcJob, name string) tea.Cmd {
+	if !m.SetTheme(name) {
+		reloaded := theme.LoadAll()
+		found := theme.IsDefaultName(name)
+		for _, entry := range reloaded {
+			found = found || strings.EqualFold(entry.Name, name)
+		}
 		if !found {
-			m.failV2Job(jobs, jobID, v2NotFoundError())
+			j.fail(ipc.Errorf(ipc.CodeNotFound, "no theme named %q", name))
 			return nil
 		}
 		m.themes = reloaded
-		if !m.SetTheme(request.Name) {
-			m.failV2Job(jobs, jobID, v2NotFoundError())
+		if !m.SetTheme(name) {
+			j.fail(ipc.Errorf(ipc.CodeNotFound, "no theme named %q", name))
 			return nil
 		}
 	}
-	themeName := request.Name
-	if theme.IsDefaultName(themeName) {
-		themeName = ""
+	saved := m.ThemeName()
+	if theme.IsDefaultName(saved) {
+		saved = ""
 	}
-	if err := m.saveConfigString("theme", themeName); err != nil {
-		m.failV2Job(jobs, jobID, v2InternalError())
+	if err := m.saveConfigString("theme", saved); err != nil {
+		j.fail(ipc.Errorf(ipc.CodeFailed, "save the theme: %v", err))
 		return nil
 	}
-	m.completeV2Job(jobs, jobID, ipc.Response{OK: true})
+	m.succeedWithState(j)
 	return nil
 }
 
-func (m *Model) handleV2Visualizer(jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
-	if strings.EqualFold(request.Name, "list") {
-		resp := ipc.Response{OK: true, Items: ui.VisModeNames()}
-		if m.vis != nil {
-			// A Plugin mode can have the name of a built-in mode, so the
-			// index names the active row.
-			resp.Items = m.vis.AllModeNames()
-			resp.Visualizer = m.vis.ModeName()
-			resp.Index = int(m.vis.Mode)
-		}
-		m.completeV2Job(jobs, jobID, resp)
-		return nil
-	}
-	if m.vis == nil {
-		m.failV2Job(jobs, jobID, v2UnavailableError())
-		return nil
-	}
-	if strings.EqualFold(request.Name, "next") {
-		if err := m.cycleVisualizer(); err != nil {
-			m.failV2Job(jobs, jobID, v2InternalError())
-			return nil
-		}
-		m.completeV2Job(jobs, jobID, ipc.Response{OK: true, Visualizer: m.vis.ModeName()})
-		return nil
-	}
-	if !m.SetVisualizer(request.Name) {
-		m.failV2Job(jobs, jobID, v2NotFoundError())
-		return nil
-	}
-	if err := m.saveVisualizerChoice(); err != nil {
-		m.failV2Job(jobs, jobID, v2InternalError())
-		return nil
-	}
-	m.completeV2Job(jobs, jobID, ipc.Response{OK: true, Visualizer: m.vis.ModeName()})
-	return nil
-}
-
-// saveVisualizerChoice persists the current visualizer, the way the picker and
-// the `v` key already do. Without it a mode set over IPC applied to the running
-// player and was then lost on the next launch, unlike the theme operation
-// beside it, which has always persisted its choice.
+// saveVisualizerChoice saves the current visualizer, as the picker and the
+// v key do.
 func (m *Model) saveVisualizerChoice() error {
 	return m.saveConfigString("visualizer", m.vis.ModeName())
 }
 
-func (m *Model) handleV2Device(jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
-	if strings.EqualFold(request.Name, "list") {
-		return func() tea.Msg {
-			devices, err := player.ListAudioDevices()
-			if err != nil {
-				return ipcV2ResponseMsg{Jobs: jobs, JobID: jobID, Operation: "device", Response: ipc.Response{OK: false, Error: err.Error()}}
-			}
-			return ipcV2ResponseMsg{Jobs: jobs, JobID: jobID, Operation: "device", Response: deviceListResponse(devices)}
-		}
-	}
-	return func() tea.Msg {
-		err := player.SwitchAudioDevice(request.Name)
-		response := ipc.Response{OK: true, Device: request.Name}
-		if err != nil {
-			response = ipc.Response{OK: false, Error: err.Error()}
-		}
-		return ipcV2ResponseMsg{Jobs: jobs, JobID: jobID, Operation: "device", Response: response}
-	}
-}
-
-// deviceListResponse lists the output devices. Device holds one line for
-// each device, with "* " before the active one, for cliamp device list.
-func deviceListResponse(devices []player.AudioDevice) ipc.Response {
-	items := make([]ipc.DeviceInfo, len(devices))
-	lines := make([]string, len(devices))
-	for i, device := range devices {
-		items[i] = ipc.DeviceInfo{Name: device.Name, Active: device.Active}
-		marker := "  "
-		if device.Active {
-			marker = "* "
-		}
-		lines[i] = marker + device.Name
-	}
-	return ipc.Response{OK: true, Device: strings.Join(lines, "\n"), Devices: items}
-}
-
-// applyV2DeviceResponse records the output device that a device job
-// reports. A switch also saves the device in the config.
-func (m *Model) applyV2DeviceResponse(response ipc.Response) {
-	if len(response.Devices) > 0 {
-		for _, device := range response.Devices {
-			if device.Active {
-				m.audioDevice = device.Name
-			}
-		}
-		return
-	}
-	if response.Device != "" {
-		m.audioDevice = response.Device
-		_ = m.saveConfigString("audio_device", response.Device)
-		m.devicePicker.devices = nil
-	}
-}
-
-func (m *Model) handleV2EQ(jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
-	if request.Band > 0 || (request.Band == 0 && request.Name == "") {
-		if request.Band >= eqBandCount {
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
-			return nil
-		}
-		m.setCustomEQBand(request.Band, request.Value)
-	} else if request.Name != "" {
-		// Only plugins may name a curve. An IPC name must be a built-in
-		// preset or Custom.
-		if _, ok := EQPresetByName(request.Name); !ok && !strings.EqualFold(request.Name, "Custom") {
-			m.failV2Job(jobs, jobID, v2NotFoundError())
-			return nil
-		}
-		m.SetEQPreset(request.Name, nil)
-		m.scheduleEQSave()
-	} else {
-		m.failV2Job(jobs, jobID, v2InvalidParamsError())
-		return nil
-	}
-	m.completeV2Job(jobs, jobID, ipc.Response{OK: true, EQPreset: m.EQPresetName()})
-	return nil
-}
-
-// handleV2Mode sets shuffle, repeat or mono. Shuffle and mono take on, off
-// or toggle, and repeat takes off, all, one or cycle. No name toggles or
-// cycles. Any other name is an error and changes nothing.
-func (m *Model) handleV2Mode(jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
-	name := strings.ToLower(request.Name)
-	switch request.Cmd {
-	case "shuffle":
-		on, ok := switchValue(name, m.playlist.Shuffled())
-		if !ok {
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
-			return nil
-		}
-		cmd := m.setShuffle(on)
-		value := m.playlist.Shuffled()
-		m.completeV2Job(jobs, jobID, ipc.Response{OK: true, Shuffle: &value})
-		return cmd
-	case "repeat":
-		var mode playlist.RepeatMode
-		switch name {
-		case "", "cycle":
-			mode = (m.playlist.Repeat() + 1) % (playlist.RepeatOne + 1)
-		case "off":
-			mode = playlist.RepeatOff
-		case "all":
-			mode = playlist.RepeatAll
-		case "one":
-			mode = playlist.RepeatOne
-		default:
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
-			return nil
-		}
-		cmd := m.setRepeat(mode)
-		m.completeV2Job(jobs, jobID, ipc.Response{OK: true, Repeat: m.playlist.Repeat().String()})
-		return cmd
-	case "mono":
-		on, ok := switchValue(name, m.player.Mono())
-		if !ok {
-			m.failV2Job(jobs, jobID, v2InvalidParamsError())
-			return nil
-		}
-		if on != m.player.Mono() {
-			m.player.ToggleMono()
-		}
-		value := m.player.Mono()
-		m.completeV2Job(jobs, jobID, ipc.Response{OK: true, Mono: &value})
-	}
-	return nil
-}
-
-// switchValue returns the new state of an on and off setting that is now
-// current. name is on, off, toggle or empty, in lower case. ok is false for
-// any other name.
-func switchValue(name string, current bool) (on, ok bool) {
-	switch name {
-	case "on":
-		return true, true
-	case "off":
-		return false, true
-	case "", "toggle":
-		return !current, true
-	}
-	return false, false
-}
-
-func (m *Model) handleV2LibraryRequest(ctx context.Context, jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
-	inline := request.Cmd == "provider.load" || request.Cmd == "provider.load_album"
-	req := ipcLibraryRequest{
-		Op: request.Cmd, Provider: request.Provider, Playlist: request.Playlist, Query: request.Query,
-		Artist: request.Artist, Album: request.Album, Sort: request.Sort, Offset: request.Offset,
-		Limit: request.Limit, Index: request.Index, NewName: request.NewName, Track: request.Track, Tracks: request.Tracks,
-		Context: ctx,
-	}
-	if inline {
-		req.Jobs = jobs
-		req.JobID = jobID
-		return m.handleIPCLibrary(req)
-	}
-	reply := make(chan ipc.Response, 1)
-	req.Reply = reply
-	cmd := m.handleIPCLibrary(req)
-	result := ipcV2ResponseMsg{Jobs: jobs, JobID: jobID, Operation: request.Cmd}
-	switch request.Cmd {
-	case "playlist.add", "playlist.add_many", "playlist.delete", "playlist.remove", "playlist.replace":
-		if entry, ok := m.ipcProvider(request.Provider); ok && entry.Key == providerKeyLocal {
-			result.ChangedPlaylist = request.Playlist
-		}
-	}
-	return tea.Batch(cmd, waitV2ResponseCmd(ctx, result, reply))
-}
-
-func (m *Model) handleV2DeferredRequest(ctx context.Context, jobs *ipc.JobStore, jobID string, request ipc.Request) tea.Cmd {
-	if request.Cmd == "url.load" {
-		return m.handleIPCURL(ipcURLRequest{URL: request.Path, Play: request.Play, Context: ctx, Jobs: jobs, JobID: jobID})
-	}
-	reply := make(chan ipc.Response, 1)
-	var cmd tea.Cmd
-	switch request.Cmd {
-	case "save":
-		cmd = m.handleIPCSave(ipcSaveRequest{Context: ctx, Reply: reply})
-	case "lyrics":
-		cmd = m.handleIPCLyrics(ipcLyricsRequest{Context: ctx, Reply: reply})
-	default:
-		cmd = m.handleIPCHistory(ipcHistoryRequest{Op: request.Cmd, Limit: request.Limit, Reply: reply})
-	}
-	return tea.Batch(cmd, waitV2ResponseCmd(ctx, ipcV2ResponseMsg{Jobs: jobs, JobID: jobID}, reply))
-}
-
-func waitV2ResponseCmd(ctx context.Context, result ipcV2ResponseMsg, reply <-chan ipc.Response) tea.Cmd {
-	return func() tea.Msg {
-		select {
-		case response := <-reply:
-			result.Response = response
-			return result
-		case <-ctx.Done():
-			return nil
-		}
-	}
-}
-
-// handleV2Response finishes a V2 job with the response of its async work.
-func (m *Model) handleV2Response(msg ipcV2ResponseMsg) {
-	if msg.Response.OK {
-		if name := msg.ChangedPlaylist; name != "" {
-			m.detachSavedPlaylist(name)
-			if m.plManager.visible {
-				if m.plManager.selPlaylist == name && msg.Operation == "playlist.delete" {
-					m.openPlaylistManager()
-				} else {
-					m.refreshPlaylistManagerAfterWrite(name)
-				}
-			}
-		}
-		if msg.Operation == "device" {
-			m.applyV2DeviceResponse(msg.Response)
-		}
-		m.completeV2Job(msg.Jobs, msg.JobID, msg.Response)
-	} else {
-		err := v2InternalError()
-		err.Detail = msg.Response.Error
-		m.failV2Job(msg.Jobs, msg.JobID, err)
-	}
-}
-
-func (m *Model) completeV2Job(jobs *ipc.JobStore, jobID string, result any) {
-	if jobs == nil || jobID == "" {
-		return
-	}
-	ctx, ok := jobs.Context(jobID)
-	if !ok || ctx.Err() != nil {
-		return
-	}
-	snapshot, published := m.publishIPCRuntimeStateWithSnapshot()
-	if !published {
-		snapshot = m.runtimeSnapshot()
-	}
-	_ = jobs.SucceedWithSnapshot(jobID, marshalV2Result(result), snapshot)
-}
-
-func (m *Model) failV2Job(jobs *ipc.JobStore, jobID string, err *ipc.V2Error) {
-	if jobs == nil || jobID == "" || err == nil {
-		return
-	}
-	_ = jobs.Fail(jobID, *err)
-}
-
-func (m *Model) replyV2(reply chan V2RequestResult, result ipc.V2Result, err *ipc.V2Error) {
-	if reply != nil {
-		reply <- V2RequestResult{Result: result, Error: err}
-	}
-}
-
-// runtimePlaylist names the list in the queue for the runtime snapshot: the
+// runtimePlaylist names the list in the queue for the runtime state: the
 // loaded local list, or else the provider list of the last IPC load.
 func (m *Model) runtimePlaylist() string {
 	if m.loadedPlaylist != "" {
@@ -721,43 +481,46 @@ func (m *Model) runtimePlaylist() string {
 	return m.playlistSource
 }
 
-func (m *Model) runtimeSnapshot() ipc.RuntimeSnapshot {
-	snapshot := ipc.RuntimeSnapshot{Playlist: m.runtimePlaylist(), Device: m.audioDevice}
+// ipcState publishes the state when it changed and returns it.
+func (m *Model) ipcState() ipc.State {
+	if state, ok := m.publishIPCState(); ok {
+		return state
+	}
+	return m.ipcStateSnapshot()
+}
+
+func (m *Model) ipcStateSnapshot() ipc.State {
+	state := ipc.State{
+		Player: ipc.PlayerState{State: "stopped"},
+		Queue:  ipc.QueueState{Index: -1, Repeat: repeatName(playlist.RepeatOff), Source: m.runtimePlaylist()},
+	}
 	if m.ipcRuntime != nil {
-		snapshot.Revision = m.ipcRuntime.revision
+		state.Revision = m.ipcRuntime.revision
 	}
 	if m.playlist != nil {
 		meta := m.playlist.Meta()
-		snapshot.PlaylistRevision = meta.Revision
-		snapshot.Index = meta.Index
-		snapshot.Total = meta.Len
-		snapshot.PlayNextTotal = meta.QueueLen
-		shuffled := meta.Shuffled
-		snapshot.Shuffle = &shuffled
-		snapshot.Repeat = meta.Repeat.String()
+		state.Queue.Revision = meta.Revision
+		state.Queue.Index = meta.Index
+		state.Queue.Length = meta.Len
+		state.Queue.PlayNext = meta.QueueLen
+		state.Queue.Shuffle = meta.Shuffled
+		state.Queue.Repeat = repeatName(meta.Repeat)
 		if track, index := m.playlist.Current(); index >= 0 {
-			info := ipcTrackInfo(track, index, m.playlist.QueuePosition(index), m.playlistTrackFavorited(track))
-			snapshot.LogicalTrack = &info
+			info := ipcTrack(track, index, m.playlist.QueuePosition(index), m.playlistTrackFavorited(track))
+			state.Queue.Current = &info
 		}
 	}
+	state.Settings = m.ipcSettingsState()
 	if m.player == nil {
-		return snapshot
+		return state
 	}
-	switch {
-	case m.player.IsPlaying() && !m.player.IsPaused():
-		snapshot.State = "playing"
-	case m.player.IsPaused():
-		snapshot.State = "paused"
-	default:
-		snapshot.State = "stopped"
-	}
+	state.Player.State = m.playerStatus()
 	if track, _ := m.currentPlaybackTrack(); track.Path != "" {
-		index := snapshot.Index
-		queuePosition := 0
+		index, playNext := state.Queue.Index, 0
 		if m.playlist != nil && index >= 0 {
-			queuePosition = m.playlist.QueuePosition(index)
+			playNext = m.playlist.QueuePosition(index)
 		}
-		info := ipcTrackInfo(track, index, queuePosition, m.playlistTrackFavorited(track))
+		info := ipcTrack(track, index, playNext, m.playlistTrackFavorited(track))
 		artist, title := m.resolveTrackDisplay(track)
 		if title != "" {
 			if track.Stream && title != track.Title {
@@ -768,68 +531,97 @@ func (m *Model) runtimeSnapshot() ipc.RuntimeSnapshot {
 		if track.Stream {
 			info.StreamTitle = m.effectiveStreamTitle()
 		}
-		snapshot.Track = &info
+		state.Track = &info
 	}
-	snapshot.PlaybackDetached = m.playbackDetached
 	position, duration := m.playbackClock()
-	snapshot.Position = position.Seconds()
-	snapshot.Duration = duration.Seconds()
-	snapshot.Seekable = !m.buffering && m.player.Seekable()
-	snapshot.Volume = m.player.Volume()
-	mono := m.player.Mono()
-	snapshot.Mono = &mono
-	snapshot.Speed = m.player.Speed()
-	snapshot.EQPreset = m.EQPresetName()
-	bands := m.player.EQBands()
-	snapshot.EQBands = append([]float64(nil), bands[:]...)
-	if m.vis != nil {
-		snapshot.Visualizer = m.vis.ModeName()
+	state.Player.Position = position.Seconds()
+	state.Player.Duration = duration.Seconds()
+	state.Player.Seekable = !m.buffering && m.player.Seekable()
+	state.Player.Buffering = m.buffering
+	state.Player.Detached = m.playbackDetached
+	if err := m.player.StreamErr(); err != nil {
+		state.Player.StreamError = err.Error()
 	}
+	return state
+}
+
+func (m *Model) ipcSettingsState() ipc.SettingsState {
+	settings := ipc.SettingsState{Device: m.audioDevice, Theme: &ipc.Theme{Name: theme.DefaultName}}
 	if m.themeIdx >= 0 && m.themeIdx < len(m.themes) {
 		entry := m.themes[m.themeIdx]
-		snapshot.Theme = &ipc.ThemeInfo{Name: entry.Name, BG: entry.BG, Accent: entry.Accent, Fg: entry.FG, BrightFg: entry.BrightFG, Green: entry.Green, Yellow: entry.Yellow, Red: entry.Red}
-	} else {
-		snapshot.Theme = &ipc.ThemeInfo{Name: theme.DefaultName}
+		settings.Theme = &ipc.Theme{Name: entry.Name, BG: entry.BG, Accent: entry.Accent, FG: entry.FG, BrightFG: entry.BrightFG, Green: entry.Green, Yellow: entry.Yellow, Red: entry.Red}
 	}
-	if err := m.player.StreamErr(); err != nil {
-		snapshot.StreamError = err.Error()
+	if m.vis != nil {
+		settings.Visualizer = m.vis.ModeName()
 	}
-	return snapshot
+	if !m.listening.sleepUntil.IsZero() {
+		settings.SleepUntil = m.listening.sleepUntil.UTC().Format(time.RFC3339)
+	}
+	settings.EQ.Preset = m.EQPresetName()
+	if m.player == nil {
+		settings.EQ.Bands = make([]float64, eqBandCount)
+		return settings
+	}
+	settings.Volume = m.player.Volume()
+	settings.Muted = m.player.Muted()
+	settings.Speed = m.player.Speed()
+	settings.Mono = m.player.Mono()
+	bands := m.player.EQBands()
+	settings.EQ.Bands = append([]float64(nil), bands[:]...)
+	return settings
+}
+
+func (m *Model) ipcSpectrum() ipc.Spectrum {
+	spectrum := ipc.Spectrum{Bands: []float64{}}
+	if m.headless {
+		// The low-power tick is too slow for a spectrum client, so each
+		// call analyzes the audio that plays now.
+		m.tickVisualizer(time.Now())
+	}
+	if m.vis != nil {
+		spectrum.Visualizer = m.vis.ModeName()
+		spectrum.Bands = append(spectrum.Bands, m.vis.SmoothedBands()...)
+	}
+	return spectrum
 }
 
 func (m *Model) publishIPCRuntimeState() {
-	_, _ = m.publishIPCRuntimeStateWithSnapshot()
+	_, _ = m.publishIPCState()
 }
 
-func (m *Model) publishIPCRuntimeStateWithSnapshot() (ipc.RuntimeSnapshot, bool) {
+// publishIPCState publishes the state when it changed since the last
+// publication. The state topic fires on each change, and the player, queue
+// and settings topics fire on a change to their part.
+func (m *Model) publishIPCState() (ipc.State, bool) {
 	if m.ipcRuntime == nil || m.ipcRuntime.broker == nil || m.player == nil || m.playlist == nil {
-		return ipc.RuntimeSnapshot{}, false
+		return ipc.State{}, false
 	}
 	fingerprint := m.runtimeFingerprint()
 	wasInit := m.ipcRuntime.initialized
 	prev := m.ipcRuntime.last
 	if wasInit && fingerprint == prev {
-		return ipc.RuntimeSnapshot{}, false
+		return ipc.State{}, false
 	}
 	m.ipcRuntime.initialized = true
 	m.ipcRuntime.last = fingerprint
 	m.ipcRuntime.revision++
-	snapshot := m.runtimeSnapshot()
-	payload, err := json.Marshal(snapshot)
+	state := m.ipcStateSnapshot()
+	payload, err := json.Marshal(state)
 	if err != nil {
-		return snapshot, true
+		return state, true
 	}
-	_ = m.ipcRuntime.broker.Publish(ipcRuntimeEventState, payload, true)
+	broker := m.ipcRuntime.broker
+	_ = broker.Publish(ipc.TopicState, payload, true)
 	if !wasInit || playbackFingerprintChanged(prev, fingerprint) {
-		_ = m.ipcRuntime.broker.Publish(ipcRuntimeEventPlayback, payload, true)
+		_ = broker.Publish(ipc.TopicPlayer, payload, true)
 	}
-	if !wasInit || playlistFingerprintChanged(prev, fingerprint) {
-		_ = m.ipcRuntime.broker.Publish(ipcRuntimeEventPlaylist, payload, true)
+	if !wasInit || queueFingerprintChanged(prev, fingerprint) {
+		_ = broker.Publish(ipc.TopicQueue, payload, true)
 	}
 	if !wasInit || settingsFingerprintChanged(prev, fingerprint) {
-		_ = m.ipcRuntime.broker.Publish(ipcRuntimeEventSettings, payload, true)
+		_ = broker.Publish(ipc.TopicSettings, payload, true)
 	}
-	return snapshot, true
+	return state, true
 }
 
 func playbackFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
@@ -845,7 +637,7 @@ func playbackFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
 		a.seekable != b.seekable
 }
 
-func playlistFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
+func queueFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
 	return a.playlist != b.playlist ||
 		a.playlistRevision != b.playlistRevision ||
 		a.index != b.index ||
@@ -858,13 +650,15 @@ func playlistFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
 
 func settingsFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
 	return a.volume != b.volume ||
+		a.muted != b.muted ||
 		a.mono != b.mono ||
 		a.speed != b.speed ||
 		a.eq != b.eq ||
 		a.eqPreset != b.eqPreset ||
 		a.device != b.device ||
 		a.visualizer != b.visualizer ||
-		a.theme != b.theme
+		a.theme != b.theme ||
+		!a.sleepUntil.Equal(b.sleepUntil)
 }
 
 func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
@@ -878,10 +672,12 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 		total:            meta.Len,
 		playNextTotal:    meta.QueueLen,
 		shuffle:          meta.Shuffled,
-		repeat:           meta.Repeat.String(),
+		repeat:           repeatName(meta.Repeat),
 		logicalPath:      meta.CurrentPath,
+		sleepUntil:       m.listening.sleepUntil,
 	}
 	fingerprint.volume = m.player.Volume()
+	fingerprint.muted = m.player.Muted()
 	fingerprint.mono = m.player.Mono()
 	fingerprint.speed = m.player.Speed()
 	fingerprint.eq = m.player.EQBands()
@@ -892,13 +688,7 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 	_, duration := m.cachedClock()
 	fingerprint.durationSecs = int64(duration / time.Second)
 	fingerprint.seekable = m.playerSeekable()
-	if m.player.IsPlaying() && !m.player.IsPaused() {
-		fingerprint.state = "playing"
-	} else if m.player.IsPaused() {
-		fingerprint.state = "paused"
-	} else {
-		fingerprint.state = "stopped"
-	}
+	fingerprint.state = m.playerStatus()
 	if track, _ := m.currentPlaybackTrack(); track.Path != "" {
 		fingerprint.trackPath = track.Path
 		fingerprint.favorite = m.playlistTrackFavorited(track)
@@ -913,170 +703,41 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 	return fingerprint
 }
 
-func (m *Model) v2BandsResponse() ipc.Response {
-	response := ipc.Response{OK: true}
-	if m.headless {
-		// The low-power tick is too slow for a spectrum client, so each
-		// request analyzes the audio that plays now.
-		m.tickVisualizer(time.Now())
-	}
-	if m.vis != nil {
-		response.Visualizer = m.vis.ModeName()
-		response.Bands = append([]float64(nil), m.vis.SmoothedBands()...)
-	}
-	return response
-}
-
-func (m *Model) v2PlaylistResponse() ipc.Response {
-	return m.v2PlaylistResponsePage(0, 0)
-}
-
-func (m *Model) v2PlaylistResponsePage(offset, limit int) ipc.Response {
-	tracks := m.playlist.Tracks()
-	total := len(tracks)
-	if offset < 0 || offset >= total {
-		return trackPage(ipc.Response{OK: true, Index: m.playlist.Index(), Total: total}, offset)
-	}
-	if limit <= 0 || limit > maxIPCResponseTracks {
-		limit = maxIPCResponseTracks
-	}
-	end := min(total, offset+limit)
-	items := make([]ipc.TrackInfo, end-offset)
-	for i, track := range tracks[offset:end] {
-		index := offset + i
-		items[i] = ipcTrackInfo(track, index, m.playlist.QueuePosition(index), m.playlistTrackFavorited(track))
-	}
-	return trackPage(ipc.Response{OK: true, Tracks: items, Index: m.playlist.Index(), Total: total}, offset)
-}
-
-func (m *Model) v2PlayNextResponse() ipc.Response {
-	return m.v2PlayNextResponsePage(0, 0)
-}
-
-func (m *Model) v2PlayNextResponsePage(offset, limit int) ipc.Response {
-	entries := m.playlist.QueueEntries()
-	total := len(entries)
-	if offset < 0 || offset >= total {
-		return trackPage(ipc.Response{OK: true, Total: total}, offset)
-	}
-	if limit <= 0 || limit > maxIPCResponseTracks {
-		limit = maxIPCResponseTracks
-	}
-	end := min(total, offset+limit)
-	items := make([]ipc.TrackInfo, end-offset)
-	for i, entry := range entries[offset:end] {
-		items[i] = ipcTrackInfo(entry.Track, entry.TrackIndex, offset+i+1, m.playlistTrackFavorited(entry.Track))
-	}
-	return trackPage(ipc.Response{OK: true, Tracks: items, Total: total}, offset)
-}
-
-func v2OperationRequest(request ipc.V2Request) (ipc.Request, *ipc.V2Error) {
-	var result ipc.Request
-	if len(request.Params) > 0 {
-		if err := json.Unmarshal(request.Params, &result); err != nil {
-			return ipc.Request{}, v2InvalidParamsError()
-		}
-	}
-	result.Cmd = normalizeV2Operation(request.Operation)
-	if result.Cmd == "" {
-		return ipc.Request{}, v2InvalidParamsError()
-	}
-	return result, nil
-}
-
-// normalizeV2Operation maps the runtime.* aliases of the operation registry
-// to the operations that handleV2Request serves. The server passes on only
-// registered names, in the case of the registry.
-func normalizeV2Operation(operation string) string {
-	switch operation {
-	case "runtime.play":
-		return "play"
-	case "runtime.pause":
-		return "pause"
-	case "runtime.toggle":
-		return "toggle"
-	case "runtime.stop":
-		return "stop"
-	case "runtime.next":
-		return "next"
-	case "runtime.prev":
-		return "prev"
-	case "runtime.volume":
-		return "volume"
-	case "runtime.seek":
-		return "seek"
-	case "runtime.speed":
-		return "speed"
-	case "runtime.queue.list", "runtime.queue.play", "runtime.queue.enqueue",
-		"runtime.queue.remove", "runtime.queue.move", "runtime.queue.clear":
-		return strings.TrimPrefix(operation, "runtime.")
-	case "runtime.library.search":
-		return "provider.search"
-	case "runtime.history":
-		return "history"
-	default:
-		return operation
-	}
-}
-
-func isV2LibraryOperation(operation string) bool {
-	return strings.HasPrefix(operation, "provider.") || strings.HasPrefix(operation, "playlist.")
-}
-
-func v2MutatesLivePlaylist(operation string) bool {
-	switch operation {
-	case "queue", "queue.play", "queue.enqueue", "queue.remove", "queue.move", "queue.clear", "track.play", "track.queue", "playnext.remove", "playnext.move", "playnext.clear":
-		return true
-	default:
-		return false
-	}
+// repeatName names a repeat mode as queue.repeat takes it: off, all or one.
+func repeatName(mode playlist.RepeatMode) string {
+	return strings.ToLower(mode.String())
 }
 
 func secondsDuration(seconds float64) time.Duration {
 	return time.Duration(seconds * float64(time.Second))
 }
 
-func marshalV2Result(value any) json.RawMessage {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return nil
-	}
-	return data
+// revisionConflict refuses an edit that names a queue revision that is not
+// the current one. The data holds the current revision.
+func revisionConflict(revision uint64) *ipc.Error {
+	failure := ipc.Errorf(ipc.CodeConflict, "the queue changed: its revision is %d", revision)
+	failure.Data, _ = json.Marshal(map[string]uint64{"revision": revision})
+	return failure
 }
 
-func v2InvalidParamsError() *ipc.V2Error {
-	return &ipc.V2Error{Code: ipc.V2ErrorCodeInvalidParams, Message: ipc.V2MessageInvalidParams}
+// indexError refuses an index that is out of range. The data holds the
+// index and the length, so a client can name the position in its own terms.
+func indexError(index, length int, what string) *ipc.Error {
+	failure := ipc.Errorf(ipc.CodeInvalidParams, "index %d is out of range: %s has %d entries", index, what, length)
+	failure.Data, _ = json.Marshal(map[string]int{"index": index, "length": length})
+	return failure
 }
 
-func v2NotFoundError() *ipc.V2Error {
-	return &ipc.V2Error{Code: ipc.V2ErrorCodeNotFound, Message: ipc.V2MessageNotFound}
-}
-
-func v2ConflictError() *ipc.V2Error {
-	return &ipc.V2Error{Code: ipc.V2ErrorCodeConflict, Message: ipc.V2MessageConflict}
-}
-
-func v2UnavailableError() *ipc.V2Error {
-	return &ipc.V2Error{Code: ipc.V2ErrorCodeUnavailable, Message: ipc.V2MessageUnavailable}
-}
-
-func v2InternalError() *ipc.V2Error {
-	return &ipc.V2Error{Code: ipc.V2ErrorCodeInternal, Message: ipc.V2MessageInternal}
-}
-
-// v2QueueEditError returns the V2 error for a refused queue edit. A bad
-// index is invalid_params. A move under shuffle and a track from a
-// directory source are a conflict. A failed save is internal_error.
-func v2QueueEditError(err error) *ipc.V2Error {
-	var v2Err *ipc.V2Error
+// queueEditError returns the protocol error for a refused queue edit. A bad
+// index is invalid_params. A move under shuffle, a track from a directory
+// source and a list that still loads are a conflict. A failed save is
+// failed.
+func queueEditError(err error) *ipc.Error {
 	switch {
 	case errors.Is(err, errQueueIndex):
-		return v2InvalidParamsError()
-	case errors.Is(err, errQueueShuffled), errors.Is(err, errQueueDirTrack):
-		v2Err = v2ConflictError()
-	default:
-		v2Err = v2InternalError()
+		return ipc.Errorf(ipc.CodeInvalidParams, "%v", err)
+	case errors.Is(err, errQueueShuffled), errors.Is(err, errQueueDirTrack), errors.Is(err, errQueuePaging):
+		return ipc.Errorf(ipc.CodeConflict, "%v", err)
 	}
-	v2Err.Detail = err.Error()
-	return v2Err
+	return ipc.Errorf(ipc.CodeFailed, "%v", err)
 }

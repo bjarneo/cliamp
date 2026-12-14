@@ -2,9 +2,9 @@
 
 Run cliamp without a TUI. Headless mode runs the same player as the TUI, but
 it does not render a terminal UI. It listens on the same Unix socket as the
-interactive player. Playback, library, and V2 remote commands work. Use this
-mode to control playback through IPC from a status bar, script, hotkey daemon,
-or cron job.
+interactive player, and the playback, queue, library and remote commands work.
+Use this mode to control playback through IPC from a status bar, a script, a
+hotkey daemon or a cron job.
 
 ```sh
 cliamp --daemon                              # no TUI, IPC only
@@ -17,24 +17,28 @@ To stop the daemon, press `Ctrl+C` or send `SIGINT`, `SIGTERM` or `SIGHUP`. The 
 
 ## What works
 
-The daemon exposes the same runtime, library, job, and event IPC interface as the TUI. See [Remote Control](remote-control.md) for the list:
+The daemon serves the same protocol as the TUI: the methods, the jobs and the
+events. See [Remote Control](remote-control.md) for the methods and
+[CLI](cli.md#remote-control-ipc) for the commands:
 
-- Playback: `play`, `pause`, `toggle`, `stop`, `next`, `prev`
-- Position: `seek`, `volume`, `speed`
-- Playback modes: `shuffle`, `repeat`, `mono`
-- Library: `load "Name"`, `queue /path/to.mp3`
-- Audio: `eq <preset>`, `eq --band N <dB>`, `device <name|list>`
-- Status: `status`, `status --json`
+- Playback: `play`, `pause`, `toggle`, `stop`, `next`, `prev`, `seek`, `quit`
+- Queue: `queue add`, `queue list`, `queue move`, `playnext add`, `load "Name"`
+- Settings: `volume`, `mute`, `speed`, `shuffle`, `repeat`, `mono`, `eq`, `device`, `sleep`
+- Library: `provider search`, `favorite`, `rate`, `save`, `lyrics`
+- Status: `status`, `status --json`, `status --watch`
 - Plugins: `plugins call`, and the hooks of the plugins in `~/.config/cliamp/plugins/`
 
 ## What doesn't
 
-These UI-only commands return an error in headless mode:
+Headless mode has no theme and no visualizer to change. These commands fail
+with `headless mode has no theme or visualizer to change`:
 
-- `cliamp theme <name>`: no UI is available for themes
-- `cliamp vis <name|next>`: headless mode has no visualizer to select
+- `cliamp theme <name>`
+- `cliamp vis <name|next>`
 
-The `cliamp theme list` and `cliamp vis list` commands still work.
+`cliamp theme list` and `cliamp vis list` still work. They read the theme files
+and the built-in modes. A Wasm plugin gets the same error from `ipc.theme.set`
+and the `ipc.visualizer.*` calls.
 
 The daemon enables MPRIS on Linux, NowPlaying on macOS, and hardware media key hotkeys on Windows when the platform service is available. You can also bind media keys directly to `cliamp` subcommands. See [Hotkeys](#hotkeys-window-manager--sxhkd--hyprland).
 
@@ -46,7 +50,7 @@ way in both modes:
 - Wasm plugins load from `~/.config/cliamp/plugins/`. Their hooks see playback events.
 - Navidrome, Jellyfin and Emby get now-playing and scrobble reports. Installed Wasm providers can also request reports.
 - A track enters Recently Played when it starts. See [Recently Played](history.md).
-- The IPC `save` operation, for example `cliamp remote call save --wait`, writes to the `[downloads]` directory. See [configuration.md](configuration.md#download-directory).
+- `cliamp save` and the `track.save` method write to the `[downloads]` directory. See [configuration.md](configuration.md#download-directory).
 - The next track preloads, so playback is gapless.
 - cliamp saves shuffle, repeat, speed, EQ, and output device changes to `config.toml`. A device switch saves `audio_device`.
 
@@ -88,29 +92,32 @@ Headless mode never offers to install yt-dlp. If you configured YouTube, install
 
 ### Waybar / Polybar / i3blocks status modules
 
-Poll `cliamp status --json` at an interval. Render the fields that you need.
+Run `cliamp status --watch` to print a line at each change, or poll
+`cliamp status --json` at an interval. Render the fields that you need.
 
 **Waybar** (`~/.config/waybar/config`):
 
 ```jsonc
 "custom/cliamp": {
-  "exec": "cliamp status --json | jq -r 'if .state == \"playing\" then \"  \" + (.track.title // \"\") else \"\" end'",
-  "interval": 2,
+  "exec": "cliamp status --watch --json | jq --unbuffered -r 'if .player.state == \"playing\" then \"  \" + (.track.title // \"\") else \"\" end'",
   "on-click": "cliamp toggle",
   "on-click-right": "cliamp next",
-  "on-scroll-up": "cliamp remote call volume.adjust --params '{\"value\":3}'",
-  "on-scroll-down": "cliamp remote call volume.adjust --params '{\"value\":-3}'"
+  "on-scroll-up": "cliamp volume up 3",
+  "on-scroll-down": "cliamp volume down 3"
 }
 ```
 
-The scroll actions submit `volume.adjust`, which changes the volume by the given number of dB. Do not use `cliamp volume +3` for a step. It sets the volume to +3 dB.
+`--watch --json` prints the state as one line of JSON at each change, and
+`null` while cliamp does not run. So the module needs no `interval`. The
+scroll actions step the volume by 3 dB. Do not use `cliamp volume +3` for a
+step, because it sets the volume to +3 dB.
 
 **Polybar**:
 
 ```ini
 [module/cliamp]
 type = custom/script
-exec = cliamp status --json | jq -r '.track.title // ""'
+exec = cliamp status --json | jq -r 'if .player.state == "playing" then .track.title // "" else "" end'
 interval = 2
 click-left = cliamp toggle
 click-right = cliamp next
@@ -145,8 +152,8 @@ Bind media keys directly to IPC subcommands.
 bind = , XF86AudioPlay,  exec, cliamp toggle
 bind = , XF86AudioNext,  exec, cliamp next
 bind = , XF86AudioPrev,  exec, cliamp prev
-bind = , XF86AudioRaiseVolume, exec, cliamp remote call volume.adjust --params '{"value":3}'
-bind = , XF86AudioLowerVolume, exec, cliamp remote call volume.adjust --params '{"value":-3}'
+bind = , XF86AudioRaiseVolume, exec, cliamp volume up 3
+bind = , XF86AudioLowerVolume, exec, cliamp volume down 3
 ```
 
 **sxhkd**:
@@ -177,11 +184,12 @@ starts only a queue that holds tracks at startup, so it does not help here.
 ```sh
 cliamp --daemon &
 sleep 1                                  # let the socket bind
-for f in $(find ~/Music/Albums/Daft\ Punk -name '*.flac' | sort); do
-  cliamp queue "$f"
-done
+find ~/Music/Albums/Daft\ Punk -name '*.flac' -print0 | sort -z | xargs -0 cliamp queue add
 cliamp play                              # start the first track
 ```
+
+To add the files in the order of the folder, pass the folder itself:
+`cliamp queue add ~/Music/Albums/Daft\ Punk`.
 
 ### Remote control over SSH
 

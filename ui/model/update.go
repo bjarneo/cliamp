@@ -20,11 +20,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, spinnerTickCmd()
 	}
-	if req, ok := msg.(V2RequestMsg); ok && req.JobID == "" {
+	// A call that only reads gets its answer before the layout and the
+	// events run, because it changes nothing.
+	if call, ok := msg.(IPCCallMsg); ok && ipcReadOnly[call.Call.Method] {
 		if m.ipcRuntime == nil || m.ipcRuntime.initialized {
-			if m.handleReadOnlyV2Request(req) {
-				return m, nil
-			}
+			return m, m.handleIPCCall(call)
 		}
 	}
 	wasScreen := m.activeScreen()
@@ -389,15 +389,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case deviceSwitchedMsg:
-		if msg.err != nil {
-			m.status.Errorf(statusTTLDefault, "Switch failed: %s", msg.err)
-		} else {
-			m.status.Showf(statusTTLDefault, "Audio output: %s", msg.name)
-			m.audioDevice = msg.name
-			_ = m.saveConfigString("audio_device", msg.name)
-		}
-		// Invalidate cached list so the next open refreshes Active markers.
-		m.devicePicker.devices = nil
+		_ = m.deviceSwitched(msg.name, msg.err)
 		return m, nil
 
 	case attachNotifierMsg:
@@ -409,16 +401,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case playback.PlayMsg:
-		if !m.player.IsPlaying() || m.player.IsPaused() {
-			cmd := m.togglePlayPause()
-			return m, cmd
-		}
-		return m, nil
+		cmd := m.play()
+		return m, cmd
 
 	case playback.PauseMsg:
-		if m.player.IsPlaying() && !m.player.IsPaused() {
-			m.togglePlayerPause()
-		}
+		m.pause()
 		return m, nil
 
 	case playback.NextMsg:
@@ -500,33 +487,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status.Show(msg.Text, ttl)
 		return m, nil
 
-	case ipcProviderLoadResult:
-		cmd := m.handleIPCProviderLoad(msg)
+	case IPCCallMsg:
+		cmd := m.handleIPCCall(msg)
 		return m, cmd
 
-	case ipcPlaylistRenamedMsg:
-		m.handleIPCPlaylistRenamed(msg)
-		return m, nil
-
-	case ipcHistoryClearedMsg:
-		cmd := m.handleIPCHistoryCleared(msg)
+	case ipcDoneMsg:
+		cmd := msg.apply(&m)
 		return m, cmd
-
-	case ipcFeedLoadResult:
-		cmd := m.handleIPCFeedLoad(msg)
-		return m, cmd
-
-	case ipcURLLoadResult:
-		cmd := m.handleIPCURLResult(msg)
-		return m, cmd
-
-	case V2RequestMsg:
-		cmd := m.handleV2Request(msg)
-		return m, cmd
-
-	case ipcV2ResponseMsg:
-		m.handleV2Response(msg)
-		return m, nil
 
 	}
 

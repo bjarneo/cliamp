@@ -431,6 +431,8 @@ type Model struct {
 	navCancel *cancelSlot
 	// ipcProviderLoadGen tracks the latest IPC provider load request.
 	ipcProviderLoadGen uint64
+	// ipcQueueLinks holds the completion signals of overlapping queue links.
+	ipcQueueLinks []<-chan struct{}
 
 	spinnerTicking bool // a spinnerTickMsg is pending
 

@@ -1,306 +1,651 @@
 package main
 
-// ipc_client.go holds the V2 IPC client of the cliamp CLI. The subcommands,
-// cliamp open and cliamp remote send their requests through it.
+// ipc_client.go holds the IPC client of the cliamp CLI. The player commands,
+// cliamp open and cliamp remote talk to the running cliamp through it.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
+	"math"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
-	"syscall"
+	"sync"
+	"text/tabwriter"
 	"time"
 
-	"github.com/bjarneo/cliamp/ipc"
-)
+	"github.com/charmbracelet/x/term"
+	"github.com/urfave/cli/v3"
 
-// cliRequestID is the V2 request ID of every CLI request.
-const cliRequestID = `"cliamp"`
+	"github.com/bjarneo/cliamp/ipc"
+	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/resolve"
+)
 
 const (
-	// ipcWait bounds how long a CLI command waits for the result of its job.
-	// A job that never finishes then cannot hang a script, such as a Waybar
-	// module that runs cliamp next.
-	ipcWait = 30 * time.Second
-	// ipcLoadWait bounds operations that load or resolve a whole list, as a
+	// callTimeout bounds a call, so a script such as a status bar module
+	// never hangs on a busy cliamp.
+	callTimeout = 10 * time.Second
+	// longCallTimeout bounds a method that resolves or loads a list. A
 	// yt-dlp playlist can take minutes to resolve.
-	ipcLoadWait = 5 * time.Minute
+	longCallTimeout = 5 * time.Minute
+	// pluginCallTimeout bounds plugin.call. The plugin host gives a command
+	// 5 minutes.
+	pluginCallTimeout = 6 * time.Minute
 )
 
-// userIPCError renders ipc.ErrNotRunning as the wording users see. The ipc
-// package returns a bare sentinel, so all CLI copy stays in the command layer.
+// The exit codes of the CLI. A script can tell a cliamp that does not run
+// from a call that failed.
+const (
+	exitFailed     = 1
+	exitUsage      = 2
+	exitNotRunning = 3
+)
+
+// exitError gives an error an exit code of the CLI.
+type exitError struct {
+	err  error
+	code int
+}
+
+func (e *exitError) Error() string { return e.err.Error() }
+func (e *exitError) Unwrap() error { return e.err }
+
+// reportedError is an error that the command printed already. main sets
+// its exit code and prints nothing more.
+type reportedError struct {
+	err error
+}
+
+func (e *reportedError) Error() string { return e.err.Error() }
+func (e *reportedError) Unwrap() error { return e.err }
+
+// usageErrorf returns an error with the exit code of a usage error.
+func usageErrorf(format string, args ...any) error {
+	return &exitError{err: fmt.Errorf(format, args...), code: exitUsage}
+}
+
+// exitCode returns the exit code of the CLI for err. The command library
+// returns an ExitCoder for a usage error, such as a help topic that does not
+// exist.
+func exitCode(err error) int {
+	var exit *exitError
+	if errors.As(err, &exit) {
+		return exit.code
+	}
+	var coder cli.ExitCoder
+	if errors.As(err, &coder) {
+		return exitUsage
+	}
+	return exitFailed
+}
+
+// userIPCError renders ipc.ErrNotRunning as the wording users see, with its
+// own exit code. The ipc package returns a bare sentinel, so all CLI copy
+// stays in the command layer.
 func userIPCError(err error) error {
 	if errors.Is(err, ipc.ErrNotRunning) {
-		return fmt.Errorf("cliamp is not running (no socket at %s)", ipc.DefaultSocketPath())
+		return &exitError{err: fmt.Errorf("cliamp is not running (no socket at %s)", ipc.DefaultSocketPath()), code: exitNotRunning}
 	}
 	return err
 }
 
-// dialV2 opens a persistent version 2 IPC connection to the running cliamp.
-func dialV2(ctx context.Context) (*ipc.V2Client, error) {
-	client, err := ipc.DialV2Context(ctx, ipc.DefaultSocketPath())
+// cliRegistry is the method catalog that the CLI uses for the time limits
+// and the params check.
+var cliRegistry = sync.OnceValue(ipc.DefaultRegistry)
+
+// callTimeoutFor returns the time limit of a call to method.
+func callTimeoutFor(method string) time.Duration {
+	if method == "plugin.call" {
+		return pluginCallTimeout
+	}
+	if m, ok := cliRegistry().Lookup(method); ok && m.Long {
+		return longCallTimeout
+	}
+	return callTimeout
+}
+
+// dial connects to the running cliamp.
+func dial(ctx context.Context) (*ipc.Client, error) {
+	client, err := ipc.Dial(ctx, ipc.DefaultSocketPath())
 	if err != nil {
 		return nil, userIPCError(err)
 	}
 	return client, nil
 }
 
-// sendV2On sends one request with the CLI request ID on an open client.
-func sendV2On(ctx context.Context, client *ipc.V2Client, request ipc.V2Request) (ipc.V2Response, error) {
-	if err := ctx.Err(); err != nil {
-		return ipc.V2Response{}, err
-	}
-	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
-	defer stop()
-	request.ID = json.RawMessage(cliRequestID)
-	response, err := client.Send(request)
+// callIPC calls method in the running cliamp and decodes its result into
+// result. A nil result drops the result. Params that break the schema of
+// the method are a usage error, and then the call does not start. The call
+// ends at its time limit. The connection then closes. On Linux and macOS,
+// cliamp then cancels the work of the call.
+func callIPC(ctx context.Context, method string, params *ipc.Params, result any) error {
+	return callWithin(ctx, callTimeoutFor(method), method, params, result)
+}
+
+// callWithin is callIPC with the time limit timeout.
+func callWithin(ctx context.Context, timeout time.Duration, method string, params *ipc.Params, result any) error {
+	raw, err := checkParams(method, params)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ipc.V2Response{}, ctx.Err()
-		}
-		return ipc.V2Response{}, userIPCError(err)
+		return err
 	}
-	return response, nil
-}
-
-// sendV2 sends one request with the CLI request ID to the running cliamp.
-func sendV2(request ipc.V2Request) (ipc.V2Response, error) {
-	request.ID = json.RawMessage(cliRequestID)
-	response, err := ipc.SendV2(ipc.DefaultSocketPath(), request)
-	if err != nil {
-		return ipc.V2Response{}, userIPCError(err)
-	}
-	return response, nil
-}
-
-// ipcSend submits operation and waits up to ipcWait for its result.
-func ipcSend(operation string, params ipc.Request) (ipc.Response, error) {
-	return ipcSendWithin(operation, params, ipcWait)
-}
-
-// ipcSendWithin submits operation and waits up to timeout for its result.
-// The job keeps running in cliamp after the timeout. Plugin commands can
-// run for minutes, for example for yt-dlp downloads.
-func ipcSendWithin(operation string, params ipc.Request, timeout time.Duration) (ipc.Response, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	response, err := ipcSendWithContext(ctx, operation, params)
-	if errors.Is(err, context.DeadlineExceeded) {
-		return response, fmt.Errorf("%s did not finish within %s", operation, timeout)
-	}
-	return response, err
-}
-
-func ipcSendWithContext(ctx context.Context, operation string, params ipc.Request) (ipc.Response, error) {
-	// The common request omits zero values. Preserve explicit zeroes for
-	// commands that require a numeric argument.
-	var body any = params
-	switch operation {
-	case "volume", "volume.adjust", "seek", "seek.absolute", "speed", "speed.adjust":
-		body = map[string]float64{"value": params.Value}
-	case "eq":
-		if params.Name == "" {
-			body = map[string]any{"band": params.Band, "value": params.Value}
-		}
-	}
-	raw, err := json.Marshal(body)
+	client, err := dial(ctx)
 	if err != nil {
-		return ipc.Response{}, fmt.Errorf("marshal %s parameters: %w", operation, err)
+		return err
 	}
-	response, err := submitV2(ctx, operation, raw, true)
-	if err != nil {
-		return ipc.Response{}, err
-	}
-	if err := v2ResponseError(response); err != nil {
-		return ipc.Response{}, err
-	}
-	if response.Job == nil {
-		return ipc.Response{}, fmt.Errorf("%s returned no job", operation)
-	}
-	if err := jobError(response.Job); err != nil {
-		return ipc.Response{}, err
-	}
-	var result ipc.Response
-	if err := json.Unmarshal(response.Job.Result, &result); err != nil {
-		return ipc.Response{}, fmt.Errorf("decode %s result: %w", operation, err)
-	}
-	if !result.OK {
-		return result, fmt.Errorf("%s", result.Error)
-	}
-	return result, nil
+	defer client.Close()
+	return callError(method, timeout, client.Call(ctx, method, raw, result))
 }
 
-// submitV2 submits once. Only the read of the job can retry on a new socket.
-func submitV2(ctx context.Context, operation string, raw json.RawMessage, wait bool) (ipc.V2Response, error) {
-	client, err := dialV2(ctx)
-	if err != nil {
-		return ipc.V2Response{}, err
-	}
-	defer func() {
-		if client != nil {
-			_ = client.Close()
-		}
-	}()
-	response, err := sendV2On(ctx, client, ipc.V2Request{Method: "operation.submit", Operation: operation, Params: raw})
-	if err != nil || !response.OK || !wait || response.Job == nil {
-		return response, err
-	}
-	return waitForV2JobWithClient(ctx, &client, response)
-}
-
-// isConnResetOrEOF reports whether the peer closed or reset the connection.
-func isConnResetOrEOF(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, io.EOF) ||
-		errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, net.ErrClosed) ||
-		errors.Is(err, syscall.ECONNRESET) ||
-		errors.Is(err, syscall.EPIPE) {
-		return true
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "broken pipe") ||
-		strings.Contains(msg, "connection reset") ||
-		strings.Contains(msg, "closed by the remote host")
-}
-
-// sendV2JobPoll redials once after EOF or reset.
-func sendV2JobPoll(ctx context.Context, client **ipc.V2Client, req ipc.V2Request) (ipc.V2Response, error) {
-	if *client != nil {
-		response, err := sendV2On(ctx, *client, req)
-		if err == nil || !isConnResetOrEOF(err) {
-			return response, err
-		}
-		_ = (*client).Close()
-		*client = nil
-	}
-	fresh, err := dialV2(ctx)
-	if err != nil {
-		return ipc.V2Response{}, err
-	}
-	*client = fresh
-	return sendV2On(ctx, fresh, req)
-}
-
-// Older V2 servers reject job.wait. Only those servers need short polls.
-func waitForV2JobWithClient(ctx context.Context, client **ipc.V2Client, last ipc.V2Response) (ipc.V2Response, error) {
-	req := ipc.V2Request{Method: "job.wait", JobID: last.Job.ID}
-	delay := 5 * time.Millisecond
-	for last.Job.State == ipc.JobQueued || last.Job.State == ipc.JobRunning {
-		response, err := sendV2JobPoll(ctx, client, req)
+// checkParams encodes params and checks them against the schema of method.
+// The check needs no running cliamp, so a value out of range is a usage
+// error that no call sends.
+func checkParams(method string, params *ipc.Params) (json.RawMessage, error) {
+	var raw json.RawMessage
+	if params != nil {
+		data, err := json.Marshal(params)
 		if err != nil {
-			return last, err
+			return nil, err
 		}
-		if req.Method == "job.wait" && response.Error != nil && response.Error.Code == ipc.V2ErrorCodeInvalidRequest {
-			req.Method = "job.get"
+		raw = data
+	}
+	if _, failure := cliRegistry().Check(method, raw); failure != nil {
+		if failure.Code == ipc.CodeInvalidParams {
+			return nil, &exitError{err: failure, code: exitUsage}
+		}
+		return nil, failure
+	}
+	return raw, nil
+}
+
+// callError returns the error that the CLI shows for a failed call.
+func callError(method string, timeout time.Duration, err error) error {
+	var failure *ipc.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%s did not finish within %s", method, timeout)
+	case errors.As(err, &failure):
+		return failure
+	case errors.Is(err, ipc.ErrClientClosed), errors.Is(err, io.EOF):
+		return errors.New("cliamp closed the connection")
+	}
+	return userIPCError(err)
+}
+
+// getState returns the state of the running cliamp.
+func getState(ctx context.Context) (ipc.State, error) {
+	var state ipc.State
+	err := callIPC(ctx, "state.get", nil, &state)
+	return state, err
+}
+
+// stateCall calls a method whose result holds the new state, and returns the
+// state.
+func stateCall(ctx context.Context, method string, params *ipc.Params) (ipc.State, error) {
+	var result ipc.StateResult
+	err := callIPC(ctx, method, params, &result)
+	return result.State, err
+}
+
+// printJSON prints v as indented JSON.
+func printJSON(v any) error {
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(v)
+}
+
+// onOff names a switch state.
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+// parseSwitch parses the argument of a switch command: on, off or toggle.
+// toggle and no argument give nil, which flips the switch.
+func parseSwitch(args []string) (*bool, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	switch strings.ToLower(args[0]) {
+	case "on":
+		return new(true), nil
+	case "off":
+		return new(false), nil
+	case "toggle":
+		return nil, nil
+	}
+	return nil, usageErrorf("use on, off or toggle, not %q", args[0])
+}
+
+// parseNumber parses a finite number.
+func parseNumber(arg, what string) (float64, error) {
+	value, err := strconv.ParseFloat(arg, 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0, usageErrorf("invalid %s %q", what, arg)
+	}
+	return value, nil
+}
+
+// parsePosition parses a 1-based position of the CLI and returns the 0-based
+// index of the protocol.
+func parsePosition(arg, what string) (int, error) {
+	n, err := strconv.Atoi(arg)
+	if err != nil || n < 1 {
+		return 0, usageErrorf("invalid %s %q: give a number from 1", what, arg)
+	}
+	return n - 1, nil
+}
+
+// parseClock parses a time in seconds, m:ss or h:mm:ss.
+func parseClock(arg string) (float64, error) {
+	parts := strings.Split(arg, ":")
+	if len(parts) > 3 {
+		return 0, usageErrorf("invalid time %q: use seconds, m:ss or h:mm:ss", arg)
+	}
+	total := 0.0
+	for i, part := range parts {
+		value, err := strconv.ParseFloat(part, 64)
+		if err != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) || (i > 0 && value >= 60) {
+			return 0, usageErrorf("invalid time %q: use seconds, m:ss or h:mm:ss", arg)
+		}
+		total = total*60 + value
+	}
+	return total, nil
+}
+
+// clock formats seconds as m:ss, or h:mm:ss from one hour.
+func clock(seconds float64) string {
+	if seconds < 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+		seconds = 0
+	}
+	total := int(seconds)
+	if total >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", total/3600, total/60%60, total%60)
+	}
+	return fmt.Sprintf("%d:%02d", total/60, total%60)
+}
+
+// trackTitle returns the title of a track. A track without a title tag
+// uses the base name of its path.
+func trackTitle(t ipc.Track) string {
+	if t.Title != "" {
+		return t.Title
+	}
+	return filepath.Base(t.Path)
+}
+
+// trackName names a track as "Artist - Title".
+func trackName(t ipc.Track) string {
+	if t.Artist != "" {
+		return t.Artist + " - " + trackTitle(t)
+	}
+	return trackTitle(t)
+}
+
+// queuePaths prepares the paths of cliamp play and cliamp queue add. A local
+// path becomes absolute, because the running cliamp has its own working
+// directory. A URL or another URI, such as spotify:track:..., goes as it is.
+// A missing file is an error unless the path is a glob.
+func queuePaths(args []string) ([]string, error) {
+	paths := make([]string, 0, len(args))
+	for _, arg := range args {
+		if playlist.IsURL(arg) || resolve.URIScheme(arg) != "" {
+			paths = append(paths, arg)
 			continue
 		}
-		if !response.OK {
-			return response, nil
+		if _, err := os.Stat(arg); err != nil && !strings.ContainsAny(arg, "*?[") {
+			return nil, err
 		}
-		if response.Job == nil || response.Job.ID != req.JobID {
-			return last, fmt.Errorf("unexpected job response for %s", req.JobID)
+		abs, err := filepath.Abs(arg)
+		if err != nil {
+			return nil, err
 		}
+		paths = append(paths, abs)
+	}
+	return paths, nil
+}
+
+// table prints rows in aligned columns, with no spaces at the end of a
+// line.
+type table struct {
+	buf bytes.Buffer
+	w   *tabwriter.Writer
+}
+
+func newTable() *table {
+	t := &table{}
+	t.w = tabwriter.NewWriter(&t.buf, 0, 0, 2, ' ', 0)
+	return t
+}
+
+// row adds one row. Each cell ends at a tab.
+func (t *table) row(cells ...string) {
+	fmt.Fprintln(t.w, strings.Join(cells, "\t"))
+}
+
+// print writes the table to stdout.
+func (t *table) print() error {
+	if err := t.w.Flush(); err != nil {
+		return err
+	}
+	for line := range strings.Lines(t.buf.String()) {
+		if _, err := fmt.Println(strings.TrimRight(line, " \n")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// printTracks prints numbered tracks. current marks the track that plays,
+// or -1. A track in the play-next order shows its place there.
+func printTracks(tracks []ipc.Track, current int) error {
+	w := newTable()
+	for _, t := range tracks {
+		marker := " "
+		if t.Index == current {
+			marker = "*"
+		}
+		duration := ""
+		if t.Duration > 0 {
+			duration = clock(float64(t.Duration))
+		}
+		next := ""
+		if t.PlayNext > 0 {
+			next = fmt.Sprintf("next %d", t.PlayNext)
+		}
+		w.row(fmt.Sprintf("%s %d", marker, t.Index+1), trackName(t), duration, next)
+	}
+	return w.print()
+}
+
+// maxPageLimit is the largest page that the protocol serves. A listing of
+// all pages asks for pages of this size, so it needs fewer calls.
+const maxPageLimit = 500
+
+// fetchPages calls a paged method from offset. A limit above 0 fetches one
+// page of that size. Else it fetches every page. It returns the response of
+// the last call, and the page of that response holds the items of all the
+// pages. page returns the page of a response.
+func fetchPages[R, T any](ctx context.Context, method string, params ipc.Params, offset, limit int, page func(*R) *ipc.Page[T]) (R, error) {
+	params.Offset, params.Limit = offset, limit
+	if limit <= 0 {
+		params.Limit = maxPageLimit
+	}
+	items := []T{}
+	var last R
+	for {
+		var response R
+		if err := callIPC(ctx, method, &params, &response); err != nil {
+			return last, err
+		}
+		got := page(&response)
+		items = append(items, got.Items...)
 		last = response
-		if req.Method == "job.get" && (last.Job.State == ipc.JobQueued || last.Job.State == ipc.JobRunning) {
-			select {
-			case <-ctx.Done():
-				return last, ctx.Err()
-			case <-time.After(delay):
-			}
-			delay = min(delay*2, 100*time.Millisecond)
+		if limit > 0 || got.NextOffset == nil || len(got.Items) == 0 {
+			break
 		}
+		params.Offset = *got.NextOffset
+	}
+	all := page(&last)
+	all.Items, all.Offset = items, offset
+	if limit <= 0 {
+		all.NextOffset = nil
 	}
 	return last, nil
 }
 
-func jobError(job *ipc.Job) error {
-	if job.State == ipc.JobSucceeded {
-		return nil
+// samePage returns a page result as its own page, for fetchPages.
+func samePage[T any](page *ipc.Page[T]) *ipc.Page[T] { return page }
+
+// statusFields returns the fields of cliamp status --format.
+func statusFields(state ipc.State) map[string]string {
+	fields := map[string]string{
+		"state":        state.Player.State,
+		"position":     clock(state.Player.Position),
+		"duration":     "",
+		"volume":       strconv.FormatFloat(state.Settings.Volume, 'f', 1, 64),
+		"muted":        onOff(state.Settings.Muted),
+		"speed":        strconv.FormatFloat(state.Settings.Speed, 'f', 2, 64),
+		"shuffle":      onOff(state.Queue.Shuffle),
+		"repeat":       state.Queue.Repeat,
+		"mono":         onOff(state.Settings.Mono),
+		"eq":           state.Settings.EQ.Preset,
+		"visualizer":   state.Settings.Visualizer,
+		"index":        "",
+		"length":       strconv.Itoa(state.Queue.Length),
+		"title":        "",
+		"artist":       "",
+		"album":        "",
+		"path":         "",
+		"station":      "",
+		"stream_title": "",
 	}
-	if job.Error == nil {
-		return fmt.Errorf("job %s", job.State)
+	if state.Player.Duration > 0 {
+		fields["duration"] = clock(state.Player.Duration)
 	}
-	if job.Error.Detail != "" {
-		return fmt.Errorf("job %s (%s): %s (%s)", job.State, job.Error.Code, job.Error.Message, job.Error.Detail)
+	if state.Queue.Index >= 0 && state.Queue.Length > 0 {
+		fields["index"] = strconv.Itoa(state.Queue.Index + 1)
 	}
-	return fmt.Errorf("job %s (%s): %s", job.State, job.Error.Code, job.Error.Message)
+	if t := state.Track; t != nil {
+		fields["title"] = trackTitle(*t)
+		fields["artist"] = t.Artist
+		fields["album"] = t.Album
+		fields["path"] = t.Path
+		fields["station"] = t.Station
+		fields["stream_title"] = t.StreamTitle
+	}
+	return fields
 }
 
-func ipcState() (ipc.RuntimeSnapshot, error) {
-	response, err := sendV2(ipc.V2Request{Method: "state.get"})
+// statusFieldNames lists the fields of cliamp status --format for its help.
+const statusFieldNames = "state, title, artist, album, path, station, stream_title, position, duration, " +
+	"index, length, volume, muted, speed, shuffle, repeat, mono, eq, visualizer"
+
+// expandStatus replaces each {name} in format with the field of that name.
+// Text in braces that is not a field name is an error.
+func expandStatus(format string, fields map[string]string) (string, error) {
+	var out strings.Builder
+	for {
+		start := strings.IndexByte(format, '{')
+		if start < 0 {
+			break
+		}
+		end := strings.IndexByte(format[start:], '}')
+		if end < 0 {
+			break
+		}
+		name := format[start+1 : start+end]
+		value, ok := fields[name]
+		if !ok {
+			return "", usageErrorf("--format has the unknown field {%s}. Use these fields: %s", name, statusFieldNames)
+		}
+		out.WriteString(format[:start])
+		out.WriteString(value)
+		format = format[start+end+1:]
+	}
+	out.WriteString(format)
+	return out.String(), nil
+}
+
+// renderStatus returns the text of cliamp status.
+func renderStatus(state ipc.State) string {
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 0, 1, ' ', 0)
+	line := func(label, value string) {
+		if value != "" {
+			fmt.Fprintf(w, "%s:\t%s\n", label, value)
+		}
+	}
+	line("State", state.Player.State)
+	if t := state.Track; t != nil {
+		line("Track", trackTitle(*t))
+		line("Artist", t.Artist)
+		line("Album", t.Album)
+		line("Station", t.Station)
+		line("Now", t.StreamTitle)
+	}
+	switch {
+	case state.Player.Duration > 0:
+		line("Position", clock(state.Player.Position)+" / "+clock(state.Player.Duration))
+	case state.Track != nil:
+		line("Position", clock(state.Player.Position))
+	}
+	if state.Queue.Length > 0 {
+		queue := strconv.Itoa(state.Queue.Length) + " tracks"
+		if state.Queue.Index >= 0 {
+			queue = fmt.Sprintf("%d of %d", state.Queue.Index+1, state.Queue.Length)
+		}
+		if state.Queue.PlayNext > 0 {
+			queue += fmt.Sprintf(", %d to play next", state.Queue.PlayNext)
+		}
+		line("Queue", queue)
+	}
+	line("Source", state.Queue.Source)
+	volume := strconv.FormatFloat(state.Settings.Volume, 'f', 1, 64) + " dB"
+	if state.Settings.Muted {
+		volume += " (muted)"
+	}
+	line("Volume", volume)
+	line("Speed", strconv.FormatFloat(state.Settings.Speed, 'f', 2, 64)+"x")
+	line("Shuffle", onOff(state.Queue.Shuffle))
+	line("Repeat", state.Queue.Repeat)
+	line("Mono", onOff(state.Settings.Mono))
+	line("EQ", state.Settings.EQ.Preset)
+	if until, err := time.Parse(time.RFC3339, state.Settings.SleepUntil); err == nil {
+		line("Sleep", "stops at "+until.Local().Format("15:04"))
+	}
+	if state.Player.StreamError != "" {
+		line("Error", state.Player.StreamError)
+	}
+	_ = w.Flush()
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// advanceClock moves the position of a state that plays forward by the time
+// since at, so a watched status shows a live clock between events.
+func advanceClock(state ipc.State, at, now time.Time) ipc.State {
+	if state.Player.State != "playing" || state.Player.Buffering {
+		return state
+	}
+	speed := state.Settings.Speed
+	if speed <= 0 {
+		speed = 1
+	}
+	state.Player.Position += now.Sub(at).Seconds() * speed
+	if state.Player.Duration > 0 && state.Player.Position > state.Player.Duration {
+		state.Player.Position = state.Player.Duration
+	}
+	return state
+}
+
+// watchRetry is the wait between two tries to reach cliamp in watch mode.
+var watchRetry = 2 * time.Second
+
+// watchStatus prints the status each time it changes, until ctx ends. When
+// live is set, a clock that moves prints each second while a track plays.
+// When cliamp is not running, it prints offline and tries again.
+func watchStatus(ctx context.Context, live bool, render func(ipc.State) (string, error), offline string) error {
+	last := ""
+	first := true
+	emit := func(text string) {
+		if text == last && !first {
+			return
+		}
+		first = false
+		last = text
+		fmt.Println(text)
+	}
+	for {
+		err := watchOnce(ctx, live, render, emit)
+		if ctx.Err() != nil {
+			return nil
+		}
+		var failure *ipc.Error
+		var exit *exitError
+		if errors.As(err, &failure) || errors.As(err, &exit) && exit.code == exitUsage {
+			return err
+		}
+		emit(offline)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(watchRetry):
+		}
+	}
+}
+
+func watchOnce(ctx context.Context, live bool, render func(ipc.State) (string, error), emit func(string)) error {
+	client, err := dial(ctx)
 	if err != nil {
-		return ipc.RuntimeSnapshot{}, err
-	}
-	if err := v2ResponseError(response); err != nil {
-		return ipc.RuntimeSnapshot{}, err
-	}
-	if response.Snapshot == nil {
-		return ipc.RuntimeSnapshot{}, fmt.Errorf("state response has no snapshot")
-	}
-	return *response.Snapshot, nil
-}
-
-// stateResult converts a snapshot to the Response shape that cliamp status
-// --json prints.
-func stateResult(snapshot ipc.RuntimeSnapshot) ipc.Response {
-	return ipc.Response{
-		OK:         true,
-		State:      snapshot.State,
-		Track:      snapshot.Track,
-		Position:   snapshot.Position,
-		Duration:   snapshot.Duration,
-		Volume:     snapshot.Volume,
-		Playlist:   snapshot.Playlist,
-		Index:      snapshot.Index,
-		Total:      snapshot.Total,
-		Visualizer: snapshot.Visualizer,
-		Shuffle:    snapshot.Shuffle,
-		Repeat:     snapshot.Repeat,
-		Mono:       snapshot.Mono,
-		Speed:      snapshot.Speed,
-		EQPreset:   snapshot.EQPreset,
-		Theme:      snapshot.Theme,
-		EQBands:    snapshot.EQBands,
-	}
-}
-
-// statusJSON is what cliamp status --json prints. It always holds the
-// position, the volume and the index, because 0 is a real value of each.
-// Its fields hide the omitempty fields of the same names in Response.
-type statusJSON struct {
-	ipc.Response
-	Position float64 `json:"position"`
-	Volume   float64 `json:"volume"`
-	Index    int     `json:"index"`
-}
-
-func newStatusJSON(resp ipc.Response) statusJSON {
-	return statusJSON{Response: resp, Position: resp.Position, Volume: resp.Volume, Index: resp.Index}
-}
-
-func printV2Response(response ipc.V2Response) error {
-	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
 		return err
 	}
-	return v2ResponseError(response)
-}
-
-func v2ResponseError(response ipc.V2Response) error {
-	if response.OK {
+	defer client.Close()
+	if _, err := client.Subscribe(ctx, ipc.TopicState); err != nil {
+		return callError("events.subscribe", callTimeout, err)
+	}
+	var state ipc.State
+	var at time.Time
+	have := false
+	show := func(now time.Time) error {
+		text, err := render(advanceClock(state, at, now))
+		if err != nil {
+			return err
+		}
+		emit(text)
 		return nil
 	}
-	if response.Error == nil {
-		return fmt.Errorf("remote operation failed")
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			if live && have {
+				if err := show(time.Now()); err != nil {
+					return err
+				}
+			}
+		case event, ok := <-client.Events():
+			if !ok {
+				return client.Err()
+			}
+			switch event.Event {
+			case ipc.TopicOverflow:
+				// The server ended the subscription. A new one starts with
+				// the current state.
+				if _, err := client.Subscribe(ctx, ipc.TopicState); err != nil {
+					return callError("events.subscribe", callTimeout, err)
+				}
+			case ipc.TopicState:
+				if err := json.Unmarshal(event.Data, &state); err != nil {
+					return fmt.Errorf("decode the state: %w", err)
+				}
+				at, have = time.Now(), true
+				if err := show(at); err != nil {
+					return err
+				}
+			}
+		}
 	}
-	if response.Error.Detail != "" {
-		return fmt.Errorf("remote operation failed (%s): %s (%s)", response.Error.Code, response.Error.Message, response.Error.Detail)
+}
+
+// clearScreen returns the escape code that clears a terminal before each
+// status of a watch. Output to a pipe gets no code.
+func clearScreen() string {
+	if term.IsTerminal(os.Stdout.Fd()) {
+		return "\033[H\033[2J"
 	}
-	return fmt.Errorf("remote operation failed (%s): %s", response.Error.Code, response.Error.Message)
+	return ""
 }

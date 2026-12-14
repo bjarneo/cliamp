@@ -3,101 +3,112 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/ipc"
-	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
 )
 
-// v2Request returns the V2RequestMsg that the TUI dispatcher in main.go sends
-// for op, with a new job in its own JobStore.
-func v2Request(t *testing.T, op string, params ipc.Request) V2RequestMsg {
-	t.Helper()
-	raw, err := json.Marshal(params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	jobs := ipc.NewJobStore()
-	t.Cleanup(jobs.CancelAll)
-	job, err := jobs.Create(op)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return V2RequestMsg{Request: ipc.V2Request{Operation: op, Params: raw}, Jobs: jobs, JobID: job.ID}
-}
-
-// runV2 sends op through the live V2 path of m and returns the job result. A
-// failed job gives OK false with the error code and detail in Error. A
-// deferred operation finishes through the messages of the commands that it
-// returns, so runV2 runs these commands and sends their messages to m.
-func runV2(t *testing.T, m *Model, op string, params ipc.Request) ipc.Response {
-	t.Helper()
-	msg := v2Request(t, op, params)
-	updated, cmd := m.Update(msg)
-	*m = updated.(Model)
-	if op == "play" || op == "next" || op == "prev" || op == "toggle" {
-		cmd = settlePlay(t, m, cmd)
-	}
-	running := func() bool {
-		job, _ := msg.Jobs.Get(msg.JobID)
-		return job.State == ipc.JobRunning
-	}
-	results := make(chan tea.Msg, 16)
-	pending := 0
-	run := func(c tea.Cmd) {
-		pending++
-		go func() { results <- c() }()
-	}
-	if cmd != nil && running() {
-		run(cmd)
-	}
-	for pending > 0 && running() {
-		select {
-		case result := <-results:
-			pending--
-			if batch, ok := result.(tea.BatchMsg); ok {
-				for _, c := range batch {
-					run(c)
-				}
-			} else if result != nil {
-				updated, _ = m.Update(result)
-				*m = updated.(Model)
+// Each method of the registry that the Model serves reaches a handler. The
+// server answers the server methods, and main.go answers the plugin
+// methods, so the Model has no case for them.
+func TestIPCModelServesEveryRuntimeMethod(t *testing.T) {
+	registry := ipc.DefaultRegistry()
+	for _, method := range registry.Methods() {
+		if method.Server || slices.Contains(ipc.PluginMethods, method.Name) {
+			continue
+		}
+		t.Run(method.Name, func(t *testing.T) {
+			raw, err := json.Marshal(sampleParams(method))
+			if err != nil {
+				t.Fatal(err)
 			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s: the job did not finish", op)
-		}
+			if _, failure := registry.Check(method.Name, raw); failure != nil {
+				t.Fatalf("sample params %s: %v", raw, failure)
+			}
+			var params ipc.Params
+			if err := json.Unmarshal(raw, &params); err != nil {
+				t.Fatal(err)
+			}
+			tracks := []playlist.Track{{Path: "/music/a.mp3", Title: "A"}, {Path: "/music/b.mp3", Title: "B"}}
+			local := fixedTracksProvider{commandsTestProvider{name: "Local"}, tracks}
+			pl := playlist.New()
+			pl.Add(tracks...)
+			m := Model{
+				player:        &playbackFakeEngine{},
+				playlist:      pl,
+				vis:           ui.NewVisualizer(44100),
+				configSaver:   &recordingSaver{},
+				localProvider: local,
+				providers:     []provider.Entry{{Key: "local", Name: "Local", Provider: local}},
+			}
+			// The commands of the call do not run, so a call that works
+			// off the event loop makes no system call.
+			msg := IPCCallMsg{Call: ipc.Call{Method: method.Name, Params: params, Jobs: ipc.NewJobStore()}}
+			defer msg.Call.Jobs.CancelAll()
+			job, err := msg.Call.Jobs.Create(t.Context(), method.Name, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			msg.Call.JobID = job.ID
+			m.handleIPCCall(msg)
+			job, _ = msg.Call.Jobs.Get(job.ID)
+			if job.Error != nil && strings.HasPrefix(job.Error.Message, "this runtime does not serve") {
+				t.Fatalf("%s reaches no handler: %s", method.Name, job.Error.Message)
+			}
+		})
 	}
-	job, _ := msg.Jobs.Get(msg.JobID)
-	switch job.State {
-	case ipc.JobSucceeded:
-		var response ipc.Response
-		if err := json.Unmarshal(job.Result, &response); err != nil {
-			t.Fatalf("%s: result %s: %v", op, job.Result, err)
-		}
-		return response
-	case ipc.JobFailed:
-		response := ipc.Response{Error: job.Error.Code}
-		if job.Error.Detail != "" {
-			response.Error += ": " + job.Error.Detail
-		}
-		return response
-	}
-	t.Fatalf("%s: job state = %s, want a finished job", op, job.State)
-	return ipc.Response{}
 }
 
-func TestV2StateRequestReturnsRetainedGUIState(t *testing.T) {
+// sampleParams returns params that pass the schema of method: each required
+// parameter and the first parameter of its one-of set, with a valid value.
+func sampleParams(method ipc.Method) map[string]any {
+	out := map[string]any{}
+	for _, p := range method.Params {
+		if !p.Required && (len(method.OneOf) == 0 || p.Name != method.OneOf[0]) {
+			continue
+		}
+		low := 0.0
+		if p.Min != nil {
+			low = *p.Min
+		}
+		switch {
+		case p.Name == "provider":
+			out[p.Name] = "local"
+		case len(p.Enum) > 0:
+			out[p.Name] = p.Enum[0]
+		case p.Type == ipc.TypeString:
+			out[p.Name] = "Mix"
+		case p.Type == ipc.TypeInteger:
+			out[p.Name] = int(low)
+		case p.Type == ipc.TypeNumber:
+			out[p.Name] = low
+		case p.Type == ipc.TypeBoolean:
+			out[p.Name] = true
+		case p.Type == ipc.TypeStrings:
+			out[p.Name] = []string{"/music/a.mp3"}
+		case p.Type == ipc.TypeNumbers:
+			out[p.Name] = make([]float64, max(p.Items, 1))
+		case p.Type == ipc.TypeTrack:
+			out[p.Name] = map[string]any{"path": "/music/a.mp3"}
+		case p.Type == ipc.TypeTracks:
+			out[p.Name] = []map[string]any{{"path": "/music/a.mp3"}}
+		}
+	}
+	return out
+}
+
+func TestIPCStateGetMatchesTheRetainedState(t *testing.T) {
 	engine := &playbackFakeEngine{playing: true}
 	pl := playlist.New()
 	pl.Add(playlist.Track{
@@ -106,44 +117,33 @@ func TestV2StateRequestReturnsRetainedGUIState(t *testing.T) {
 		ProviderMeta: map[string]string{"provider.id": "track-1"},
 	})
 	broker := ipc.NewBroker()
-	m := Model{
-		player:   engine,
-		playlist: pl,
-		vis:      ui.NewVisualizer(float64(engine.SampleRate())),
-	}
+	m := Model{player: engine, playlist: pl, vis: ui.NewVisualizer(float64(engine.SampleRate()))}
 	m.SetIPCBroker(broker)
 
-	reply := make(chan V2RequestResult, 1)
-	updated, _ := m.Update(V2RequestMsg{Request: ipc.V2Request{Method: "state.get"}, Reply: reply})
-	m = updated.(Model)
-	result := <-reply
-	if result.Error != nil || result.Result.Snapshot == nil {
-		t.Fatalf("state result = %#v", result)
-	}
-	snapshot := result.Result.Snapshot
-	if snapshot.Track == nil || snapshot.Track.ProviderMeta["provider.id"] != "track-1" || snapshot.LogicalTrack == nil {
-		t.Fatalf("snapshot tracks = %#v / %#v", snapshot.Track, snapshot.LogicalTrack)
+	state := ipcResult[ipc.State](t, runIPC(t, &m, "state.get", ipc.Params{}))
+	if state.Track == nil || state.Track.ProviderMeta["provider.id"] != "track-1" || state.Queue.Current == nil {
+		t.Fatalf("state tracks = %+v / %+v", state.Track, state.Queue.Current)
 	}
 
-	sub, err := broker.Subscribe([]string{ipcRuntimeEventState})
+	sub, err := broker.Subscribe([]string{ipc.TopicState})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sub.Close()
 	event := <-sub.Events()
 	if !event.Retained {
-		t.Fatal("runtime state was not retained")
+		t.Fatal("the broker does not retain the state")
 	}
-	var retained ipc.RuntimeSnapshot
+	var retained ipc.State
 	if err := json.Unmarshal(event.Data, &retained); err != nil {
 		t.Fatal(err)
 	}
-	if retained.Revision == 0 || retained.PlaylistRevision != pl.Revision() {
-		t.Fatalf("retained state = %#v", retained)
+	if retained.Revision == 0 || retained.Revision != state.Revision || retained.Queue.Revision != pl.Revision() {
+		t.Fatalf("retained revision %d, queue revision %d; want %d and %d", retained.Revision, retained.Queue.Revision, state.Revision, pl.Revision())
 	}
 }
 
-func TestV2QueueAndPlayNextUseSeparateIndexes(t *testing.T) {
+func TestIPCQueueAndPlayNextUseSeparateIndexes(t *testing.T) {
 	engine := &playbackFakeEngine{}
 	pl := playlist.New()
 	pl.Add(
@@ -151,63 +151,37 @@ func TestV2QueueAndPlayNextUseSeparateIndexes(t *testing.T) {
 		playlist.Track{Path: "/music/two.flac", Title: "Two"},
 	)
 	m := Model{player: engine, playlist: pl, vis: ui.NewVisualizer(float64(engine.SampleRate()))}
-	jobs := ipc.NewJobStore()
+	one, zero := 1, 0
 
-	job, err := jobs.Create("queue.enqueue")
-	if err != nil {
-		t.Fatal(err)
+	runIPC(t, &m, "playnext.add", ipc.Params{Index: &one}).mustOK(t)
+	if pl.QueueLen() != 1 || pl.Len() != 2 {
+		t.Fatalf("after playnext.add: play-next %d, queue %d; want 1 and 2", pl.QueueLen(), pl.Len())
 	}
-	updated, _ := m.Update(V2RequestMsg{
-		Request: ipc.V2Request{Operation: "queue.enqueue", Params: json.RawMessage(`{"index":1}`)},
-		Jobs:    jobs,
-		JobID:   job.ID,
-	})
-	m = updated.(Model)
-	completed, ok := jobs.Get(job.ID)
-	if !ok || completed.State != ipc.JobSucceeded || pl.QueueLen() != 1 || pl.Len() != 2 {
-		t.Fatalf("queue job=%#v queue=%d playlist=%d", completed, pl.QueueLen(), pl.Len())
-	}
-
-	job, err = jobs.Create("playnext.remove")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = m.Update(V2RequestMsg{
-		Request: ipc.V2Request{Operation: "playnext.remove", Params: json.RawMessage(`{"index":0}`)},
-		Jobs:    jobs,
-		JobID:   job.ID,
-	})
-	completed, ok = jobs.Get(job.ID)
-	if !ok || completed.State != ipc.JobSucceeded || pl.QueueLen() != 0 || pl.Len() != 2 {
-		t.Fatalf("play-next job=%#v queue=%d playlist=%d", completed, pl.QueueLen(), pl.Len())
+	runIPC(t, &m, "playnext.remove", ipc.Params{Index: &zero}).mustOK(t)
+	if pl.QueueLen() != 0 || pl.Len() != 2 {
+		t.Fatalf("after playnext.remove: play-next %d, queue %d; want 0 and 2", pl.QueueLen(), pl.Len())
 	}
 }
 
-func TestV2RevisionConflictPreventsMutation(t *testing.T) {
-	engine := &playbackFakeEngine{}
+func TestIPCRevisionConflictPreventsMutation(t *testing.T) {
 	pl := playlist.New()
 	pl.Add(playlist.Track{Path: "/music/one.flac", Title: "One"})
-	m := Model{player: engine, playlist: pl, vis: ui.NewVisualizer(float64(engine.SampleRate()))}
-	jobs := ipc.NewJobStore()
-	job, err := jobs.Create("queue.clear")
-	if err != nil {
-		t.Fatal(err)
+	m := Model{player: &playbackFakeEngine{}, playlist: pl, vis: ui.NewVisualizer(44100)}
+	stale := uint64(999)
+	outcome := runIPC(t, &m, "queue.clear", ipc.Params{IfRevision: &stale})
+	if outcome.code() != ipc.CodeConflict {
+		t.Fatalf("queue.clear = %s, want %s", outcome.code(), ipc.CodeConflict)
 	}
-	_, _ = m.Update(V2RequestMsg{
-		Request: ipc.V2Request{Operation: "queue.clear", Params: json.RawMessage(`{"if_revision":999}`)},
-		Jobs:    jobs,
-		JobID:   job.ID,
-	})
-	completed, ok := jobs.Get(job.ID)
-	if !ok || completed.State != ipc.JobFailed || completed.Error == nil || completed.Error.Code != ipc.V2ErrorCodeConflict {
-		t.Fatalf("conflict job=%#v", completed)
+	var data map[string]uint64
+	if err := json.Unmarshal(outcome.job.Error.Data, &data); err != nil || data["revision"] != pl.Revision() {
+		t.Fatalf("conflict data = %s, want the revision %d", outcome.job.Error.Data, pl.Revision())
 	}
 	if pl.Len() != 1 {
-		t.Fatalf("playlist mutated after conflict: %d tracks", pl.Len())
+		t.Fatalf("queue length = %d after a conflict, want 1", pl.Len())
 	}
 }
 
-func TestV2QueueRemoveStopsActivePlayback(t *testing.T) {
+func TestIPCQueueRemoveStopsActivePlayback(t *testing.T) {
 	engine := &playbackFakeEngine{playing: true}
 	pl := playlist.New()
 	pl.Add(
@@ -215,71 +189,53 @@ func TestV2QueueRemoveStopsActivePlayback(t *testing.T) {
 		playlist.Track{Path: "/music/two.flac", Title: "Two"},
 	)
 	m := Model{player: engine, playlist: pl, vis: ui.NewVisualizer(float64(engine.SampleRate()))}
-	jobs := ipc.NewJobStore()
-	job, err := jobs.Create("queue.remove")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, _ = m.Update(V2RequestMsg{
-		Request: ipc.V2Request{Operation: "queue.remove", Params: json.RawMessage(`{"index":0}`)},
-		Jobs:    jobs,
-		JobID:   job.ID,
-	})
-	completed, ok := jobs.Get(job.ID)
-	if !ok || completed.State != ipc.JobSucceeded {
-		t.Fatalf("queue job = %#v", completed)
-	}
+	zero := 0
+	runIPC(t, &m, "queue.remove", ipc.Params{Index: &zero}).mustOK(t)
 	if engine.stopCalls != 1 || pl.Len() != 1 || pl.Tracks()[0].Title != "Two" {
-		t.Fatalf("stops=%d tracks=%#v", engine.stopCalls, pl.Tracks())
+		t.Fatalf("stops = %d, tracks = %+v; want 1 stop and Two", engine.stopCalls, pl.Tracks())
 	}
 }
 
-// The settings operations report the new state and save it the way the
+// The settings methods return the new state and save it the way the
 // matching TUI keys do.
-func TestV2SettingsOperations(t *testing.T) {
+func TestIPCSettingsMethods(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Cleanup(func() { applyThemeAll(theme.Default()) })
 	on, off := true, false
+	num := func(v float64) *float64 { return &v }
+	band, gain := 3, 4.0
 	for _, tc := range []struct {
 		name      string
-		op        string
-		params    ipc.Request
+		method    string
+		params    ipc.Params
 		setup     func(*Model)
-		want      ipc.Response
+		check     func(ipc.State) bool
+		wantCode  string
 		wantSaved map[string]string
 	}{
-		{name: "shuffle on", op: "shuffle", params: ipc.Request{Name: "on"}, want: ipc.Response{OK: true, Shuffle: &on}, wantSaved: map[string]string{"shuffle": "true"}},
-		{name: "shuffle toggle", op: "shuffle", want: ipc.Response{OK: true, Shuffle: &on}, wantSaved: map[string]string{"shuffle": "true"}},
-		{name: "shuffle off", op: "shuffle", params: ipc.Request{Name: "off"}, setup: func(m *Model) { m.playlist.ToggleShuffle() }, want: ipc.Response{OK: true, Shuffle: &off}, wantSaved: map[string]string{"shuffle": "false"}},
-		{name: "repeat one", op: "repeat", params: ipc.Request{Name: "one"}, want: ipc.Response{OK: true, Repeat: "One"}, wantSaved: map[string]string{"repeat": `"One"`}},
-		{name: "repeat cycle", op: "repeat", want: ipc.Response{OK: true, Repeat: "All"}, wantSaved: map[string]string{"repeat": `"All"`}},
-		{name: "mono on", op: "mono", params: ipc.Request{Name: "on"}, want: ipc.Response{OK: true, Mono: &on}},
-		{name: "mono off stays off", op: "mono", params: ipc.Request{Name: "off"}, want: ipc.Response{OK: true, Mono: &off}},
-		{name: "shuffle toggle by name", op: "shuffle", params: ipc.Request{Name: "Toggle"}, want: ipc.Response{OK: true, Shuffle: &on}, wantSaved: map[string]string{"shuffle": "true"}},
-		{name: "repeat cycle by name", op: "repeat", params: ipc.Request{Name: "cycle"}, want: ipc.Response{OK: true, Repeat: "All"}, wantSaved: map[string]string{"repeat": `"All"`}},
-		{name: "mono toggle", op: "mono", params: ipc.Request{Name: "toggle"}, want: ipc.Response{OK: true, Mono: &on}},
-		{name: "mono toggle with no name", op: "mono", want: ipc.Response{OK: true, Mono: &on}},
-		{name: "shuffle unknown", op: "shuffle", params: ipc.Request{Name: "bogus"}, want: ipc.Response{Error: ipc.V2ErrorCodeInvalidParams}},
-		{name: "repeat unknown", op: "repeat", params: ipc.Request{Name: "bogus"}, want: ipc.Response{Error: ipc.V2ErrorCodeInvalidParams}},
-		{name: "repeat toggle is unknown", op: "repeat", params: ipc.Request{Name: "toggle"}, want: ipc.Response{Error: ipc.V2ErrorCodeInvalidParams}},
-		{name: "mono unknown", op: "mono", params: ipc.Request{Name: "bogus"}, want: ipc.Response{Error: ipc.V2ErrorCodeInvalidParams}},
-		{name: "volume", op: "volume", params: ipc.Request{Value: -6}, want: ipc.Response{OK: true, Volume: -6}},
-		{name: "volume adjust", op: "volume.adjust", params: ipc.Request{Value: 2}, setup: func(m *Model) { m.player.SetVolume(-6) }, want: ipc.Response{OK: true, Volume: -4}},
-		{name: "speed", op: "speed", params: ipc.Request{Value: 1.5}, want: ipc.Response{OK: true, Speed: 1.5}, wantSaved: map[string]string{"speed": "1.50"}},
-		{name: "speed zero", op: "speed", want: ipc.Response{Error: ipc.V2ErrorCodeInvalidParams}},
-		{name: "speed adjust", op: "speed.adjust", params: ipc.Request{Value: 0.25}, want: ipc.Response{OK: true, Speed: 1.25}, wantSaved: map[string]string{"speed": "1.25"}},
-		{name: "eq band", op: "eq", params: ipc.Request{Band: 3, Value: 4}, want: ipc.Response{OK: true, EQPreset: "Custom"}, wantSaved: map[string]string{"eq_preset": `"Custom"`, "eq": "[0, 0, 0, 4, 0, 0, 0, 0, 0, 0]"}},
-		{name: "eq band out of range", op: "eq", params: ipc.Request{Band: eqBandCount, Value: 4}, want: ipc.Response{Error: ipc.V2ErrorCodeInvalidParams}},
-		{name: "eq preset", op: "eq", params: ipc.Request{Name: "rock"}, want: ipc.Response{OK: true, EQPreset: "Rock"}, wantSaved: map[string]string{"eq_preset": `"Rock"`, "eq": "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"}},
-		{name: "eq custom curve", op: "eq", params: ipc.Request{Name: "custom"}, want: ipc.Response{OK: true, EQPreset: "Custom"}, wantSaved: map[string]string{"eq_preset": `"Custom"`, "eq": "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"}},
-		{name: "eq unknown preset", op: "eq", params: ipc.Request{Name: "rokc"}, want: ipc.Response{Error: ipc.V2ErrorCodeNotFound}},
-		{name: "theme", op: "theme", params: ipc.Request{Name: "dracula"}, want: ipc.Response{OK: true}, wantSaved: map[string]string{"theme": `"dracula"`}},
-		{name: "theme default", op: "theme", params: ipc.Request{Name: "default"}, want: ipc.Response{OK: true}, wantSaved: map[string]string{"theme": `""`}},
-		{name: "theme empty", op: "theme", params: ipc.Request{Name: ""}, want: ipc.Response{OK: true}, wantSaved: map[string]string{"theme": `""`}},
-		{name: "theme listed default name", op: "theme", params: ipc.Request{Name: theme.DefaultName}, want: ipc.Response{OK: true}, wantSaved: map[string]string{"theme": `""`}},
-		{name: "theme default name any case", op: "theme", params: ipc.Request{Name: strings.ToUpper(theme.DefaultName)}, want: ipc.Response{OK: true}, wantSaved: map[string]string{"theme": `""`}},
-		{name: "theme unknown", op: "theme", params: ipc.Request{Name: "no-such-theme"}, want: ipc.Response{Error: ipc.V2ErrorCodeNotFound}},
+		{name: "shuffle on", method: "queue.shuffle", params: ipc.Params{Enabled: &on}, check: func(s ipc.State) bool { return s.Queue.Shuffle }, wantSaved: map[string]string{"shuffle": "true"}},
+		{name: "shuffle toggle", method: "queue.shuffle", check: func(s ipc.State) bool { return s.Queue.Shuffle }, wantSaved: map[string]string{"shuffle": "true"}},
+		{name: "shuffle off", method: "queue.shuffle", params: ipc.Params{Enabled: &off}, setup: func(m *Model) { m.playlist.ToggleShuffle() }, check: func(s ipc.State) bool { return !s.Queue.Shuffle }, wantSaved: map[string]string{"shuffle": "false"}},
+		{name: "repeat one", method: "queue.repeat", params: ipc.Params{Mode: "one"}, check: func(s ipc.State) bool { return s.Queue.Repeat == "one" }, wantSaved: map[string]string{"repeat": `"One"`}},
+		{name: "repeat cycle", method: "queue.repeat", check: func(s ipc.State) bool { return s.Queue.Repeat == "all" }, wantSaved: map[string]string{"repeat": `"All"`}},
+		{name: "mono on", method: "player.mono", params: ipc.Params{Enabled: &on}, check: func(s ipc.State) bool { return s.Settings.Mono }},
+		{name: "mono off stays off", method: "player.mono", params: ipc.Params{Enabled: &off}, check: func(s ipc.State) bool { return !s.Settings.Mono }},
+		{name: "mono toggle", method: "player.mono", check: func(s ipc.State) bool { return s.Settings.Mono }},
+		{name: "mute toggle", method: "player.mute", check: func(s ipc.State) bool { return s.Settings.Muted }},
+		{name: "volume", method: "player.volume", params: ipc.Params{DB: num(-6)}, check: func(s ipc.State) bool { return s.Settings.Volume == -6 }},
+		{name: "volume delta", method: "player.volume", params: ipc.Params{Delta: num(2)}, setup: func(m *Model) { m.player.SetVolume(-6) }, check: func(s ipc.State) bool { return s.Settings.Volume == -4 }},
+		{name: "speed", method: "player.speed", params: ipc.Params{Ratio: num(1.5)}, check: func(s ipc.State) bool { return s.Settings.Speed == 1.5 }, wantSaved: map[string]string{"speed": "1.50"}},
+		{name: "speed delta", method: "player.speed", params: ipc.Params{Delta: num(0.25)}, check: func(s ipc.State) bool { return s.Settings.Speed == 1.25 }, wantSaved: map[string]string{"speed": "1.25"}},
+		{name: "eq band", method: "eq.band", params: ipc.Params{Band: &band, Gain: &gain}, check: func(s ipc.State) bool { return s.Settings.EQ.Preset == "Custom" && s.Settings.EQ.Bands[3] == 4 }, wantSaved: map[string]string{"eq_preset": `"Custom"`, "eq": "[0, 0, 0, 4, 0, 0, 0, 0, 0, 0]"}},
+		{name: "eq preset", method: "eq.set", params: ipc.Params{Preset: "rock"}, check: func(s ipc.State) bool { return s.Settings.EQ.Preset == "Rock" }, wantSaved: map[string]string{"eq_preset": `"Rock"`, "eq": "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"}},
+		{name: "eq custom in lower case", method: "eq.set", params: ipc.Params{Preset: "custom"}, check: func(s ipc.State) bool { return s.Settings.EQ.Preset == "Custom" }, wantSaved: map[string]string{"eq_preset": `"Custom"`, "eq": "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]"}},
+		{name: "eq bands", method: "eq.set", params: ipc.Params{Bands: []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}}, check: func(s ipc.State) bool { return s.Settings.EQ.Preset == "Custom" && s.Settings.EQ.Bands[9] == 10 }, wantSaved: map[string]string{"eq_preset": `"Custom"`, "eq": "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]"}},
+		{name: "eq unknown preset", method: "eq.set", params: ipc.Params{Preset: "rokc"}, wantCode: ipc.CodeNotFound},
+		{name: "theme", method: "theme.set", params: ipc.Params{Name: "dracula"}, wantSaved: map[string]string{"theme": `"dracula"`}},
+		{name: "theme default", method: "theme.set", params: ipc.Params{Name: "default"}, wantSaved: map[string]string{"theme": `""`}},
+		{name: "theme listed default name", method: "theme.set", params: ipc.Params{Name: theme.DefaultName}, wantSaved: map[string]string{"theme": `""`}},
+		{name: "theme default name in any case", method: "theme.set", params: ipc.Params{Name: strings.ToUpper(theme.DefaultName)}, wantSaved: map[string]string{"theme": `""`}},
+		{name: "theme unknown", method: "theme.set", params: ipc.Params{Name: "no-such-theme"}, wantCode: ipc.CodeNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pl := playlist.New()
@@ -294,10 +250,18 @@ func TestV2SettingsOperations(t *testing.T) {
 				tc.setup(&m)
 			}
 
-			if got := runV2(t, &m, tc.op, tc.params); !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("response = %+v, want %+v", got, tc.want)
+			outcome := runIPC(t, &m, tc.method, tc.params)
+			if outcome.code() != tc.wantCode {
+				t.Fatalf("%s = %s: %s, want %q", tc.method, outcome.code(), outcome.message(), tc.wantCode)
 			}
-			m.flushPendingEQSave() // The EQ save waits for a debounce.
+			if tc.check != nil {
+				if result := ipcResult[ipc.StateResult](t, outcome); !tc.check(result.State) {
+					t.Fatalf("state after %s = %+v", tc.method, result.State)
+				}
+			}
+			// The EQ and speed saves wait for a debounce.
+			m.flushPendingEQSave()
+			m.flushPendingSpeedSave()
 			if !maps.Equal(saver.saved, tc.wantSaved) {
 				t.Fatalf("saved = %v, want %v", saver.saved, tc.wantSaved)
 			}
@@ -305,9 +269,30 @@ func TestV2SettingsOperations(t *testing.T) {
 	}
 }
 
-// load is provider.load on the local provider. It replaces the playlist and
-// remembers the name of the loaded playlist.
-func TestV2LoadReadsLocalPlaylist(t *testing.T) {
+// The registry refuses the settings values that the Model cannot use, so
+// they never reach the Model.
+func TestIPCRegistryRefusesBadSettings(t *testing.T) {
+	registry := ipc.DefaultRegistry()
+	for _, tc := range []struct{ method, params string }{
+		{"queue.repeat", `{"mode":"toggle"}`},
+		{"queue.repeat", `{"mode":"bogus"}`},
+		{"queue.shuffle", `{"enabled":"on"}`},
+		{"player.speed", `{}`},
+		{"player.speed", `{"ratio":0}`},
+		{"player.volume", `{"db":-3,"delta":1}`},
+		{"eq.band", `{"band":10,"gain":4}`},
+		{"eq.set", `{"bands":[1,2,3]}`},
+		{"theme.set", `{}`},
+	} {
+		if _, failure := registry.Check(tc.method, json.RawMessage(tc.params)); failure == nil || failure.Code != ipc.CodeInvalidParams {
+			t.Errorf("%s %s = %v, want %s", tc.method, tc.params, failure, ipc.CodeInvalidParams)
+		}
+	}
+}
+
+// queue.load on the local provider replaces the queue and remembers the name
+// of the loaded playlist.
+func TestIPCQueueLoadReadsLocalPlaylist(t *testing.T) {
 	tracks := []playlist.Track{{Path: "/music/a.mp3", Title: "A"}, {Path: "/music/b.mp3", Title: "B"}}
 	local := fixedTracksProvider{commandsTestProvider{name: "Local"}, tracks}
 	pl := playlist.New()
@@ -320,37 +305,31 @@ func TestV2LoadReadsLocalPlaylist(t *testing.T) {
 		providers:     []provider.Entry{{Key: "local", Name: "Local", Provider: local}},
 	}
 
-	response := runV2(t, &m, "load", ipc.Request{Playlist: "Mix"})
-	if !response.OK || response.Playlist != "Mix" || response.Total != len(tracks) {
-		t.Fatalf("response = %+v, want the 2 tracks of Mix", response)
+	result := ipcResult[ipc.AddResult](t, runIPC(t, &m, "queue.load", ipc.Params{Playlist: "Mix"}))
+	if result.Added != len(tracks) || result.State.Queue.Source != "Mix" || len(result.Items) != len(tracks) {
+		t.Fatalf("result = %+v, want the 2 tracks of Mix", result)
 	}
 	if !reflect.DeepEqual(m.playlist.Tracks(), tracks) || m.loadedPlaylist != "Mix" {
-		t.Fatalf("playlist = %+v, loaded %q; want the tracks of Mix", m.playlist.Tracks(), m.loadedPlaylist)
+		t.Fatalf("queue = %+v, loaded %q; want the tracks of Mix", m.playlist.Tracks(), m.loadedPlaylist)
 	}
 }
 
-// provider.load starts on its index. An index past the last track fails the
-// job before the queue or the loaded playlist change. load takes no index, so
-// it ignores one.
-func TestV2ProviderLoadIndex(t *testing.T) {
+// queue.load starts on its index. An index past the last track fails the
+// call before the queue or the loaded playlist change.
+func TestIPCQueueLoadIndex(t *testing.T) {
 	tracks := []playlist.Track{{Path: "/music/a.mp3", Title: "A"}, {Path: "/music/b.mp3", Title: "B"}, {Path: "/music/c.mp3", Title: "C"}}
 	old := playlist.Track{Path: "/music/old.mp3", Title: "Old"}
 	mix := []string{tracks[0].Path, tracks[1].Path, tracks[2].Path}
 	for _, tc := range []struct {
 		name        string
-		op          string
-		params      ipc.Request
-		wantErr     string
+		index       int
+		wantCode    string
 		wantQueue   []string
 		wantLoaded  string
 		wantCurrent string
 	}{
-		{name: "last index", op: "provider.load", params: ipc.Request{Provider: "local", Playlist: "Mix", Index: 2},
-			wantQueue: mix, wantLoaded: "Mix", wantCurrent: tracks[2].Path},
-		{name: "index past the end", op: "provider.load", params: ipc.Request{Provider: "local", Playlist: "Mix", Index: 3},
-			wantErr: ipc.V2ErrorCodeInternal + ": track index out of range", wantQueue: []string{old.Path}, wantLoaded: "Old", wantCurrent: old.Path},
-		{name: "load ignores index", op: "load", params: ipc.Request{Playlist: "Mix", Index: 3},
-			wantQueue: mix, wantLoaded: "Mix", wantCurrent: tracks[0].Path},
+		{name: "last index", index: 2, wantQueue: mix, wantLoaded: "Mix", wantCurrent: tracks[2].Path},
+		{name: "index past the end", index: 3, wantCode: ipc.CodeInvalidParams, wantQueue: []string{old.Path}, wantLoaded: "Old", wantCurrent: old.Path},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			local := fixedTracksProvider{commandsTestProvider{name: "Local"}, tracks}
@@ -365,8 +344,9 @@ func TestV2ProviderLoadIndex(t *testing.T) {
 				providers:      []provider.Entry{{Key: "local", Name: "Local", Provider: local}},
 			}
 
-			if response := runV2(t, &m, tc.op, tc.params); response.Error != tc.wantErr {
-				t.Fatalf("response = %+v, want error %q", response, tc.wantErr)
+			index := tc.index
+			if outcome := runIPC(t, &m, "queue.load", ipc.Params{Provider: "local", Playlist: "Mix", Index: &index}); outcome.code() != tc.wantCode {
+				t.Fatalf("queue.load = %s: %s, want %q", outcome.code(), outcome.message(), tc.wantCode)
 			}
 			current, _ := m.currentPlaybackTrack()
 			if got := trackPaths(m.playlist.Tracks()); !reflect.DeepEqual(got, tc.wantQueue) || m.loadedPlaylist != tc.wantLoaded || current.Path != tc.wantCurrent {
@@ -376,40 +356,37 @@ func TestV2ProviderLoadIndex(t *testing.T) {
 	}
 }
 
-// A device job records the output device for the snapshot. Only a switch
-// saves the device in the config. The list text feeds cliamp device list.
-func TestV2DeviceResponseRecordsDevice(t *testing.T) {
-	devices := []player.AudioDevice{{Name: "speakers"}, {Name: "headphones", Active: true}}
+var errTestDevice = errors.New("no such device")
+
+// A device switch records the output device for the state and saves it in
+// the config. A failed switch changes neither.
+func TestIPCDeviceSwitchRecordsDevice(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		response   ipc.Response
+		err        error
 		wantDevice string
 		wantSaved  map[string]string
 	}{
-		{name: "list", response: deviceListResponse(devices), wantDevice: "headphones"},
-		{name: "switch", response: ipc.Response{OK: true, Device: "usb"}, wantDevice: "usb", wantSaved: map[string]string{"audio_device": `"usb"`}},
+		{name: "switch", wantDevice: "usb", wantSaved: map[string]string{"audio_device": `"usb"`}},
+		{name: "failed switch", err: errTestDevice, wantDevice: "speakers"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			saver := &recordingSaver{}
-			m := Model{player: &playbackFakeEngine{}, playlist: playlist.New(), configSaver: saver}
-			m.applyV2DeviceResponse(tc.response)
-			if got := m.runtimeSnapshot().Device; got != tc.wantDevice {
-				t.Fatalf("snapshot device = %q, want %q", got, tc.wantDevice)
+			m := Model{player: &playbackFakeEngine{}, playlist: playlist.New(), configSaver: saver, audioDevice: "speakers"}
+			_ = m.deviceSwitched("usb", tc.err)
+			if got := m.ipcState().Settings.Device; got != tc.wantDevice {
+				t.Fatalf("state device = %q, want %q", got, tc.wantDevice)
 			}
 			if !maps.Equal(saver.saved, tc.wantSaved) {
 				t.Fatalf("saved = %v, want %v", saver.saved, tc.wantSaved)
 			}
 		})
 	}
-	list := deviceListResponse(devices)
-	if want := "  speakers\n* headphones"; list.Device != want || len(list.Devices) != 2 || !list.Devices[1].Active {
-		t.Fatalf("device list = %q %+v, want %q", list.Device, list.Devices, want)
-	}
 }
 
-// The snapshot names the loaded saved playlist, and a change of the
-// playlist or the device publishes a new runtime state.
-func TestV2SnapshotReportsLoadedPlaylist(t *testing.T) {
+// The state names the loaded saved playlist, and a change of the playlist or
+// the device publishes a new revision.
+func TestIPCStateRevisionFollowsSourceAndDevice(t *testing.T) {
 	pl := playlist.New()
 	pl.Add(playlist.Track{Path: "/music/one.flac", Title: "One"})
 	m := Model{player: &playbackFakeEngine{}, playlist: pl, configSaver: &recordingSaver{}}
@@ -419,10 +396,10 @@ func TestV2SnapshotReportsLoadedPlaylist(t *testing.T) {
 
 	m.loadedPlaylist = "Lofi"
 	m.publishIPCRuntimeState()
-	if got := m.runtimeSnapshot().Playlist; got != "Lofi" || m.ipcRuntime.revision != revision+1 {
-		t.Fatalf("playlist = %q at revision %d, want Lofi at %d", got, m.ipcRuntime.revision, revision+1)
+	if got := m.ipcState().Queue.Source; got != "Lofi" || m.ipcRuntime.revision != revision+1 {
+		t.Fatalf("source = %q at revision %d, want Lofi at %d", got, m.ipcRuntime.revision, revision+1)
 	}
-	m.applyV2DeviceResponse(ipc.Response{OK: true, Device: "usb"})
+	_ = m.deviceSwitched("usb", nil)
 	m.publishIPCRuntimeState()
 	if m.ipcRuntime.revision != revision+2 {
 		t.Fatalf("revision = %d after a device change, want %d", m.ipcRuntime.revision, revision+2)
@@ -461,9 +438,9 @@ func (p *writableTestProvider) AddTrackToPlaylist(_ context.Context, name string
 	return nil
 }
 
-// provider.tracks names the playlist that it lists, and playlist.add_many
-// counts the tracks that a provider without a batch write added one by one.
-func TestV2ProviderResponsesNameThePlaylistAndCount(t *testing.T) {
+// The playlist methods reach the writes of a provider. playlist.add counts
+// the tracks that a provider without a batch write adds one at a time.
+func TestIPCPlaylistMethodsReachTheProvider(t *testing.T) {
 	prov := &writableTestProvider{commandsTestProvider: commandsTestProvider{name: "Writable"}}
 	m := Model{
 		player:    &playbackFakeEngine{},
@@ -471,58 +448,31 @@ func TestV2ProviderResponsesNameThePlaylistAndCount(t *testing.T) {
 		providers: []provider.Entry{{Key: "writable", Name: "Writable", Provider: prov}},
 	}
 
-	if response := runV2(t, &m, "provider.tracks", ipc.Request{Provider: "writable", Playlist: "Mix"}); !response.OK || response.Playlist != "Mix" || response.Total != 1 {
-		t.Fatalf("provider.tracks = %+v, want playlist Mix and 1 track", response)
+	page := ipcResult[ipc.Page[ipc.Track]](t, runIPC(t, &m, "provider.tracks", ipc.Params{Provider: "writable", Playlist: "Mix"}))
+	if len(page.Items) != 1 || page.Total == nil || *page.Total != 1 {
+		t.Fatalf("provider.tracks = %+v, want 1 track", page)
 	}
-	tracks := []ipc.TrackInfo{{Path: "/a.flac"}, {Path: "/b.flac"}}
-	if response := runV2(t, &m, "playlist.add_many", ipc.Request{Provider: "writable", Playlist: "Mix", Tracks: tracks}); !response.OK || response.Total != 2 {
-		t.Fatalf("playlist.add_many = %+v, want 2 added", response)
+	tracks := []ipc.Track{{Path: "/a.flac"}, {Path: "/b.flac"}}
+	if added := ipcResult[ipc.PlaylistAddResult](t, runIPC(t, &m, "playlist.add", ipc.Params{Provider: "writable", Playlist: "Mix", Tracks: tracks})); added.Added != 2 {
+		t.Fatalf("playlist.add = %+v, want 2 added", added)
 	}
 	if want := []string{"Mix:/a.flac", "Mix:/b.flac"}; !reflect.DeepEqual(prov.added, want) {
 		t.Fatalf("added = %v, want %v", prov.added, want)
 	}
-}
-
-// Every runtime.* alias of the registry reaches an operation that the Model
-// serves. The server rejects the names that are not registered, so the Model
-// keeps no alias for them.
-func TestNormalizeV2OperationCoversRegistryAliases(t *testing.T) {
-	registry := ipc.DefaultOperationRegistry()
-	for _, operation := range registry.Operations() {
-		name := operation.Name
-		if !strings.HasPrefix(name, "runtime.") || name == "runtime.snapshot" || name == "runtime.status" {
-			continue
-		}
-		canonical := normalizeV2Operation(name)
-		if _, ok := registry.Lookup(canonical); !ok || strings.HasPrefix(canonical, "runtime.") {
-			t.Errorf("%s maps to %q, want a registered operation", name, canonical)
-		}
-	}
-	for _, name := range []string{"player.play", "player.previous", "player.volume.set", "runtime.playlist.get"} {
-		if _, ok := registry.Lookup(name); ok {
-			t.Errorf("%s is registered, want an unknown operation", name)
-		}
-		if got := normalizeV2Operation(name); got != name {
-			t.Errorf("%s maps to %q, want no alias", name, got)
-		}
-	}
-
-	pl := playlist.New()
-	pl.Add(playlist.Track{Path: "/music/one.flac", Title: "One"})
-	engine := &playbackFakeEngine{}
-	m := Model{player: engine, playlist: pl}
-	if response := runV2(t, &m, "runtime.queue.list", ipc.Request{}); !response.OK || response.Total != 1 {
-		t.Fatalf("runtime.queue.list = %+v, want the live playlist", response)
-	}
-	if response := runV2(t, &m, "runtime.volume", ipc.Request{Value: -3}); !response.OK || engine.volume != -3 {
-		t.Fatalf("runtime.volume = %+v, volume %v; want -3", response, engine.volume)
+	runIPC(t, &m, "playlist.create", ipc.Params{Provider: "writable", Name: "New"}).mustOK(t)
+	runIPC(t, &m, "playlist.rename", ipc.Params{Provider: "writable", Playlist: "New", Name: "Newer"}).mustOK(t)
+	one := 1
+	runIPC(t, &m, "playlist.remove", ipc.Params{Provider: "writable", Playlist: "Newer", Index: &one}).mustOK(t)
+	runIPC(t, &m, "playlist.delete", ipc.Params{Provider: "writable", Playlist: "Newer"}).mustOK(t)
+	if prov.created != "New" || prov.renamed != "New:Newer" || prov.removed != 1 || prov.deleted != "Newer" {
+		t.Fatalf("writes = created %q, renamed %q, removed %d, deleted %q", prov.created, prov.renamed, prov.removed, prov.deleted)
 	}
 }
 
-// While a skipped-to stream buffers, the runtime state reports its start
-// and the duration of its metadata, not the clock of the old pipeline. The
-// start of the stream then publishes a new revision with the new clock.
-func TestRuntimeStateFollowsAStreamStart(t *testing.T) {
+// While a skipped-to stream buffers, the state reports its start and the
+// duration of its metadata, not the clock of the old pipeline. The start of
+// the stream then publishes a new revision with the new clock.
+func TestIPCStateFollowsAStreamStart(t *testing.T) {
 	engine := &playbackFakeEngine{playing: true, seekable: true, position: 30 * time.Second, duration: 180 * time.Second}
 	pl := playlist.New()
 	pl.Add(
@@ -538,23 +488,23 @@ func TestRuntimeStateFollowsAStreamStart(t *testing.T) {
 	if !m.buffering {
 		t.Fatal("the stream does not buffer after next")
 	}
-	snapshot := m.runtimeSnapshot()
-	if snapshot.Position != 0 || snapshot.Duration != 240 {
-		t.Fatalf("buffering snapshot clock = %v/%v, want 0/240", snapshot.Position, snapshot.Duration)
+	state := m.ipcState()
+	if state.Player.Position != 0 || state.Player.Duration != 240 {
+		t.Fatalf("buffering clock = %v/%v, want 0/240", state.Player.Position, state.Player.Duration)
 	}
-	if _, state := m.playbackState(); state.Position != 0 || state.Track.Duration != 240*time.Second {
-		t.Fatalf("buffering playback state clock = %v/%v, want 0/4m0s", state.Position, state.Track.Duration)
+	if _, playing := m.playbackState(); playing.Position != 0 || playing.Track.Duration != 240*time.Second {
+		t.Fatalf("buffering playback state clock = %v/%v, want 0/4m0s", playing.Position, playing.Track.Duration)
 	}
-	buffered := snapshot.Revision
+	buffered := state.Revision
 
 	engine.position, engine.duration, engine.seekable = 0, 300*time.Second, false
 	updated, _ = m.Update(streamPlayedMsg{path: "https://radio.example/show.mp3", gen: m.requests.stream})
 	m = updated.(Model)
-	snapshot = m.runtimeSnapshot()
-	if snapshot.Revision == buffered {
-		t.Fatalf("revision = %d after the stream start, want a new one", snapshot.Revision)
+	state = m.ipcState()
+	if state.Revision == buffered {
+		t.Fatalf("revision = %d after the stream start, want a new one", state.Revision)
 	}
-	if snapshot.Duration != 300 || snapshot.Seekable {
-		t.Fatalf("started snapshot = duration %v, seekable %v, want 300, false", snapshot.Duration, snapshot.Seekable)
+	if state.Player.Duration != 300 || state.Player.Seekable {
+		t.Fatalf("started state = duration %v, seekable %v, want 300, false", state.Player.Duration, state.Player.Seekable)
 	}
 }

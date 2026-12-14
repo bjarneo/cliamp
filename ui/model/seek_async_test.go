@@ -91,22 +91,31 @@ func TestYTDLSeekEntryPointsRunAsync(t *testing.T) {
 			wantDelta: 110 * time.Second,
 		},
 		{
-			name: "v2 seek",
+			name: "IPC seek delta",
 			invoke: func(m *Model) tea.Cmd {
-				updated, cmd := m.Update(v2Request(t, "seek", ipc.Request{Value: 30}))
+				updated, cmd := m.Update(ipcCall(t, "player.seek", ipc.Params{Delta: ptr(30.0)}))
 				*m = updated.(Model)
 				return cmd
 			},
 			wantDelta: 30 * time.Second,
 		},
 		{
-			name: "v2 seek.absolute",
+			name: "IPC seek position",
 			invoke: func(m *Model) tea.Cmd {
-				updated, cmd := m.Update(v2Request(t, "seek.absolute", ipc.Request{Value: 120}))
+				updated, cmd := m.Update(ipcCall(t, "player.seek", ipc.Params{Position: ptr(120.0)}))
 				*m = updated.(Model)
 				return cmd
 			},
 			wantDelta: 110 * time.Second,
+		},
+		{
+			name: "IPC seek percent",
+			invoke: func(m *Model) tea.Cmd {
+				updated, cmd := m.Update(ipcCall(t, "player.seek", ipc.Params{Percent: ptr(5.0)}))
+				*m = updated.(Model)
+				return cmd
+			},
+			wantDelta: 170 * time.Second,
 		},
 		{
 			name: "resume",
@@ -162,8 +171,11 @@ func TestYTDLRelativeSeeksAccumulate(t *testing.T) {
 		*m = updated.(Model)
 		return cmd
 	}
-	v2Seek := func(m *Model) tea.Cmd {
-		updated, cmd := m.Update(v2Request(t, "seek", ipc.Request{Value: 30}))
+	var calls []IPCCallMsg
+	ipcSeek := func(m *Model) tea.Cmd {
+		call := ipcCall(t, "player.seek", ipc.Params{Delta: ptr(30.0)})
+		calls = append(calls, call)
+		updated, cmd := m.Update(call)
 		*m = updated.(Model)
 		return cmd
 	}
@@ -176,7 +188,7 @@ func TestYTDLRelativeSeeksAccumulate(t *testing.T) {
 		wantDelta time.Duration
 	}{
 		{name: "two seek messages", seeks: []func(*Model) tea.Cmd{seekMsg, seekMsg}, wantDelta: 60 * time.Second},
-		{name: "two v2 seeks", seeks: []func(*Model) tea.Cmd{v2Seek, v2Seek}, wantDelta: 60 * time.Second},
+		{name: "two IPC seeks", seeks: []func(*Model) tea.Cmd{ipcSeek, ipcSeek}, wantDelta: 60 * time.Second},
 		{name: "seek message extends a debounced key seek", seeks: []func(*Model) tea.Cmd{keySeek, seekMsg}, wantDelta: 35 * time.Second},
 	}
 
@@ -214,6 +226,13 @@ func TestYTDLRelativeSeeksAccumulate(t *testing.T) {
 			if n := len(eng.seekYTDLCalls); n == 0 || eng.seekYTDLCalls[n-1] != tt.wantDelta {
 				t.Fatalf("SeekYTDL calls = %v, want the last one to be %v", eng.seekYTDLCalls, tt.wantDelta)
 			}
+			// Merged IPC seeks end together when their target lands.
+			for i, call := range calls {
+				if job, _ := call.Call.Jobs.Get(call.Call.JobID); job.State != ipc.JobSucceeded {
+					t.Fatalf("IPC seek %d: job %s, %v, want succeeded", i, job.State, job.Error)
+				}
+			}
+			calls = nil
 		})
 	}
 }
@@ -232,8 +251,8 @@ func TestPreviousDuringRewindGoesBack(t *testing.T) {
 		*m = updated.(Model)
 		settlePlay(t, m, cmd)
 	}
-	v2Prev := func(t *testing.T, m *Model) {
-		updated, cmd := m.Update(v2Request(t, "prev", ipc.Request{}))
+	ipcPrev := func(t *testing.T, m *Model) {
+		updated, cmd := m.Update(ipcCall(t, "player.prev", ipc.Params{}))
 		*m = updated.(Model)
 		settlePlay(t, m, cmd)
 	}
@@ -243,7 +262,7 @@ func TestPreviousDuringRewindGoesBack(t *testing.T) {
 	}{
 		{name: "two prev messages", presses: []func(*testing.T, *Model){prevMsg, prevMsg}},
 		{name: "two prev keys", presses: []func(*testing.T, *Model){prevKey, prevKey}},
-		{name: "prev key then V2 prev", presses: []func(*testing.T, *Model){prevKey, v2Prev}},
+		{name: "prev key then IPC prev", presses: []func(*testing.T, *Model){prevKey, ipcPrev}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			first := playlist.Track{Title: "First", Path: "/music/first.mp3"}

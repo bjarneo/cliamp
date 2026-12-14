@@ -877,6 +877,24 @@ func (p *Playlist) QueueWindow(start, limit int) []Track {
 	return p.cloneTracksAt(p.queue[start:end])
 }
 
+// TrackWindow returns copies of at most limit tracks starting at start, and
+// the play-next position of each one. A track outside the play-next order
+// has position 0. It copies only the window, so a page of a long playlist
+// stays cheap.
+func (p *Playlist) TrackWindow(start, limit int) ([]Track, []int) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	start, end := windowBounds(len(p.tracks), start, limit)
+	if start == end {
+		return nil, nil
+	}
+	positions := make([]int, end-start)
+	for i := range positions {
+		positions[i] = p.queuePositions[start+i]
+	}
+	return cloneTracks(p.tracks[start:end]), positions
+}
+
 // ClearQueue removes all entries from the play-next queue.
 func (p *Playlist) ClearQueue() {
 	p.mu.Lock()
@@ -965,54 +983,53 @@ func (p *Playlist) RemoveQueueAt(pos int) {
 	}
 }
 
-// MoveQueue swaps the two entries at the given positions in the play-next queue.
+// MoveQueue moves the play-next entry at position from to position to. The
+// entries between them move by one.
 func (p *Playlist) MoveQueue(from, to int) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if from < 0 || from >= len(p.queue) || to < 0 || to >= len(p.queue) || from == to {
 		return false
 	}
-	p.queue[from], p.queue[to] = p.queue[to], p.queue[from]
+	entry := p.queue[from]
+	p.queue = slices.Insert(slices.Delete(p.queue, from, from+1), to, entry)
 	p.rebuildQueuePositions()
 	p.revision++
 	return true
 }
 
-// Move swaps the track at position from with the track at position to,
-// updating order, queue, and position references so playback is unaffected.
-// When shuffle is off, the visual order becomes the new playback order.
+// Move moves the track at position from to position to. The tracks between
+// them move by one. The current track, the play-next queue and the play
+// order keep pointing at the same tracks, so playback is unaffected. When
+// shuffle is off, the visual order becomes the new playback order.
 func (p *Playlist) Move(from, to int) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if from < 0 || from >= len(p.tracks) || to < 0 || to >= len(p.tracks) || from == to {
 		return false
 	}
-
-	// Swap in the tracks array (visual order).
-	p.tracks[from], p.tracks[to] = p.tracks[to], p.tracks[from]
-
-	// Update order: swap all references so they point at the moved tracks.
-	for i, idx := range p.order {
-		if idx == from {
-			p.order[i] = to
-		} else if idx == to {
-			p.order[i] = from
+	moved := func(i int) int {
+		switch {
+		case i == from:
+			return to
+		case from < to && i > from && i <= to:
+			return i - 1
+		case to < from && i >= to && i < from:
+			return i + 1
 		}
+		return i
 	}
-
-	// Queue also references track indices.
+	track := p.tracks[from]
+	p.tracks = slices.Insert(slices.Delete(p.tracks, from, from+1), to, track)
+	for i, idx := range p.order {
+		p.order[i] = moved(idx)
+	}
 	for i, idx := range p.queue {
-		if idx == from {
-			p.queue[i] = to
-		} else if idx == to {
-			p.queue[i] = from
-		}
+		p.queue[i] = moved(idx)
 	}
 	p.rebuildQueuePositions()
-	if p.queuedIdx == from {
-		p.queuedIdx = to
-	} else if p.queuedIdx == to {
-		p.queuedIdx = from
+	if p.queuedIdx >= 0 {
+		p.queuedIdx = moved(p.queuedIdx)
 	}
 
 	// When shuffle is off, reset order to [0,1,...,n] so playback follows

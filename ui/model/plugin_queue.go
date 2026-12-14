@@ -56,7 +56,8 @@ func (m *Model) handlePluginQueue(msg PluginQueueMsg) tea.Cmd {
 		return resolvePluginAddCmd(msg.Path)
 
 	case "add_track":
-		// Queued as described, like IPC track.queue: the path is not resolved.
+		// Queued as described, like IPC queue.add with tracks: the path is
+		// not resolved.
 		track := msg.Track
 		track.Stream = track.Stream || playlist.IsURL(track.Path)
 		return m.appendPluginTracks(track)

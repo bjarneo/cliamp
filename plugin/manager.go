@@ -2,6 +2,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -252,6 +253,10 @@ func (p *guest) release() {
 
 // Reload swaps code on the owner's worker. The UI and player retain the same
 // immutable registrations. A failed validation leaves the active module intact.
+// ErrNotFound marks the error of a plugin or a plugin command that does not
+// exist.
+var ErrNotFound = errors.New("not found")
+
 func (m *Manager) Reload(ctx context.Context, id string) error {
 	dir, err := appdir.PluginDir()
 	if err != nil {
@@ -274,7 +279,7 @@ func (m *Manager) Reload(ctx context.Context, id string) error {
 		}
 	}
 	if id != "" && !found {
-		return fmt.Errorf("plugin %q is not running", id)
+		return fmt.Errorf("plugin %q is not running: %w", id, ErrNotFound)
 	}
 	return errors.Join(failures...)
 }
@@ -497,20 +502,31 @@ func (m *Manager) EmitKey(key string) bool {
 	}
 	return found
 }
-func (m *Manager) CommandList() []string {
-	var list []string
+
+// Command is one command that a plugin offers to `cliamp plugins call`.
+type Command struct {
+	Plugin string
+	Name   string
+}
+
+// CommandList returns the commands of all plugins, sorted by plugin and
+// then by name.
+func (m *Manager) CommandList() []Command {
+	var list []Command
 	for _, p := range m.plugins {
 		for _, cmd := range p.Commands {
-			list = append(list, p.ID+" "+cmd)
+			list = append(list, Command{Plugin: p.ID, Name: cmd})
 		}
 		if p.supports("playlist") {
-			list = append(list, p.ID+" export")
+			list = append(list, Command{Plugin: p.ID, Name: "export"})
 			if p.require("control") == nil {
-				list = append(list, p.ID+" import")
+				list = append(list, Command{Plugin: p.ID, Name: "import"})
 			}
 		}
 	}
-	slices.Sort(list)
+	slices.SortFunc(list, func(a, b Command) int {
+		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Name, b.Name))
+	})
 	return list
 }
 func (m *Manager) EmitCommand(ctx context.Context, id, cmd string, args []string) (string, error) {
@@ -533,5 +549,5 @@ func (m *Manager) EmitCommand(ctx context.Context, id, cmd string, args []string
 			return s, nil
 		}
 	}
-	return "", fmt.Errorf("unknown plugin command %s %s", id, cmd)
+	return "", fmt.Errorf("unknown plugin command %s %s: %w", id, cmd, ErrNotFound)
 }

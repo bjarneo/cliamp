@@ -3,8 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"strings"
+	"fmt"
 	"sync"
 	"time"
 
@@ -57,10 +56,11 @@ type engineClock interface {
 // pluginControlProvider gives Wasm plugins control of playback. Each control
 // sends a message to the Model through send, so the Update loop makes every
 // player change, tells the media controls and saves the settings.
-// state, when set, names the playing track of a format report.
-func pluginControlProvider(send func(tea.Msg), state func() model.PluginState) plugin.ControlProvider {
+// methods is the registry of the socket. state, when set, names the playing
+// track of a format report.
+func pluginControlProvider(send func(tea.Msg), methods *ipc.Registry, state func() model.PluginState) plugin.ControlProvider {
 	return plugin.ControlProvider{
-		Operation:   pluginOperation(send),
+		Operation:   pluginOperation(send, methods),
 		SetVolume:   func(db float64) { send(playback.SetVolumeMsg{VolumeDB: db}) },
 		SetSpeed:    func(ratio float64) { send(playback.SetSpeedMsg{Ratio: ratio}) },
 		SetEQBand:   func(band int, db float64) { send(model.SetEQBandMsg{Band: band, Gain: db}) },
@@ -113,49 +113,61 @@ func pluginControlProvider(send func(tea.Msg), state func() model.PluginState) p
 	}
 }
 
-// A private job store keeps replies local to the caller. The Model applies
-// the same operation and revision checks as for a remote client.
-func pluginOperation(send func(tea.Msg)) func(context.Context, string, string, json.RawMessage) (any, error) {
-	registry := ipc.DefaultOperationRegistry()
+// pluginOperation runs an IPC method for a plugin. methods is the registry
+// of the socket, so a plugin reaches the methods that a socket client
+// reaches, with the same params. The group of the plugin call must match
+// the permission of the method: ipc needs control and library needs
+// library. A private job store keeps the result local to the caller.
+func pluginOperation(send func(tea.Msg), methods *ipc.Registry) func(context.Context, string, string, json.RawMessage) (any, error) {
 	return func(ctx context.Context, group, op string, params json.RawMessage) (any, error) {
-		library := strings.HasPrefix(op, "provider.") || strings.HasPrefix(op, "playlist.") || op == "lyrics" || op == "history" || op == "history.clear" || op == "load"
-		if library != (group == "library") || strings.HasPrefix(op, "plugin.") || strings.HasPrefix(op, "runtime.") || op == "save" {
-			return nil, errors.New("operation unavailable")
+		want := "control"
+		if group == "library" {
+			want = "library"
 		}
-		if failure := registry.Validate(op, params); failure != nil {
-			return nil, errors.New(failure.Message)
+		method, p, failure := methods.Decode(op, params)
+		if failure != nil {
+			return nil, failure
+		}
+		if method.Plugin != want {
+			return nil, fmt.Errorf("%s.%s is not available to plugins", group, op)
 		}
 		jobs := ipc.NewJobStore(ipc.WithJobStoreCapacity(1))
-		job, err := jobs.CreateWithContext(ctx, op)
+		job, err := jobs.Create(ctx, op, false)
 		if err != nil {
 			return nil, err
 		}
-		send(model.V2RequestMsg{Request: ipc.V2Request{Operation: op, Params: params}, Jobs: jobs, JobID: job.ID})
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case e := <-jobs.Events():
-			if e.Job.Error != nil {
-				return nil, errors.New(e.Job.Error.Message)
-			}
-			if len(e.Job.Result) == 0 {
-				return true, nil
-			}
-			return e.Job.Result, nil
+		wait, err := jobs.Watch(job.ID)
+		if err != nil {
+			return nil, err
 		}
+		send(model.IPCCallMsg{Call: ipc.Call{Method: op, Params: p, Jobs: jobs, JobID: job.ID}})
+		final := wait(ctx)
+		switch {
+		case final.State == ipc.JobSucceeded && len(final.Result) == 0:
+			return true, nil
+		case final.State == ipc.JobSucceeded:
+			return final.Result, nil
+		case final.Error != nil:
+			return nil, final.Error
+		case !final.State.Done():
+			_ = jobs.Cancel(job.ID)
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%s %s", op, final.State)
 	}
 }
 
-// newOrderedSender returns a send func for the Plugin providers and the V2 jobs
-// of the socket, and a stop func. A plugin calls a control or cliamp.message
+// maxOrderedSenderQueue is the most messages that an ordered sender holds.
+const maxOrderedSenderQueue = 2048
+
+// newOrderedSender returns a send func for the Plugin providers and the IPC
+// calls of the socket, and a stop func. A plugin calls a control or cliamp.message
 // while it holds its own lock, and the socket acknowledges a job before the
 // Model runs it. send, which is prog.Send, waits until the event loop reads
 // the message. The returned func only queues the message and returns at
 // once. One goroutine passes the queued messages to send in order, as
-// mediactl does for D-Bus calls. The queue has no bound, so no message is
-// lost.
-const maxOrderedSenderQueue = 2048
-
+// mediactl does for D-Bus calls. A full queue drops the message. The func
+// of newOrderedTrySender then returns false.
 func newOrderedSender(send func(tea.Msg)) (queue func(tea.Msg), stop func()) {
 	tryQueue, stop := newOrderedTrySender(send)
 	return func(msg tea.Msg) { tryQueue(msg) }, stop

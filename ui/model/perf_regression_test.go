@@ -2,7 +2,6 @@ package model
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -197,7 +196,7 @@ func TestRuntimeFingerprintAndPluginStateUsePlaylistMeta(t *testing.T) {
 			wantIndex: 0,
 			wantTotal: 3,
 			wantQueue: 0,
-			wantRep:   "Off",
+			wantRep:   "off",
 			wantNext:  true,
 			wantPath:  "/music/a.flac",
 		},
@@ -211,7 +210,7 @@ func TestRuntimeFingerprintAndPluginStateUsePlaylistMeta(t *testing.T) {
 			wantIndex: 2,
 			wantTotal: 3,
 			wantQueue: 1,
-			wantRep:   "All",
+			wantRep:   "all",
 			wantNext:  true,
 			wantPath:  "/music/c.flac",
 		},
@@ -223,7 +222,7 @@ func TestRuntimeFingerprintAndPluginStateUsePlaylistMeta(t *testing.T) {
 			wantIndex: 2,
 			wantTotal: 3,
 			wantQueue: 0,
-			wantRep:   "Off",
+			wantRep:   "off",
 			wantNext:  false,
 			wantPath:  "/music/c.flac",
 		},
@@ -236,7 +235,7 @@ func TestRuntimeFingerprintAndPluginStateUsePlaylistMeta(t *testing.T) {
 			wantTotal: 3,
 			wantQueue: 0,
 			wantShuf:  true,
-			wantRep:   "Off",
+			wantRep:   "off",
 			wantNext:  true,
 			wantPath:  "/music/a.flac",
 		},
@@ -264,15 +263,17 @@ func TestRuntimeFingerprintAndPluginStateUsePlaylistMeta(t *testing.T) {
 					fp, tt.wantIndex, tt.wantTotal, tt.wantQueue, tt.wantShuf, tt.wantRep, tt.wantPath)
 			}
 
+			// The plugin API keeps the title-case names of the repeat modes.
+			wantPluginRep := strings.ToUpper(tt.wantRep[:1]) + tt.wantRep[1:]
 			m.publishPluginState()
 			ps := m.PluginStateLoader()()
 			if ps.Index != tt.wantIndex ||
 				ps.Count != tt.wantTotal ||
 				ps.Shuffle != tt.wantShuf ||
-				ps.Repeat != tt.wantRep ||
+				ps.Repeat != wantPluginRep ||
 				ps.HasNext != tt.wantNext {
 				t.Fatalf("PluginState = %+v, want index=%d count=%d shuf=%t rep=%q next=%t",
-					ps, tt.wantIndex, tt.wantTotal, tt.wantShuf, tt.wantRep, tt.wantNext)
+					ps, tt.wantIndex, tt.wantTotal, tt.wantShuf, wantPluginRep, tt.wantNext)
 			}
 		})
 	}
@@ -906,7 +907,7 @@ func TestNavBatchCancellation(t *testing.T) {
 	})
 }
 
-func TestIPCConcurrentProviderLoadGenerationAndInlineCommit(t *testing.T) {
+func TestIPCConcurrentQueueLoadKeepsTheNewerLoad(t *testing.T) {
 	prov := &perfMultiPlaylistProvider{
 		commandsTestProvider: commandsTestProvider{name: "Remote"},
 		lists: map[string][]playlist.Track{
@@ -919,71 +920,65 @@ func TestIPCConcurrentProviderLoadGenerationAndInlineCommit(t *testing.T) {
 		},
 	}
 
-	tests := []struct {
+	for _, tt := range []struct {
 		name     string
-		op       string
-		slowReq  ipc.Request
-		fastReq  ipc.Request
+		slow     ipc.Params
+		fast     ipc.Params
 		wantPath string
 	}{
 		{
-			name:     "concurrent provider.load keeps newer load",
-			op:       "provider.load",
-			slowReq:  ipc.Request{Provider: "remote", Playlist: "slow"},
-			fastReq:  ipc.Request{Provider: "remote", Playlist: "fast"},
+			name:     "playlists",
+			slow:     ipc.Params{Provider: "remote", Playlist: "slow"},
+			fast:     ipc.Params{Provider: "remote", Playlist: "fast"},
 			wantPath: "/music/fast.flac",
 		},
 		{
-			name:     "concurrent provider.load_album keeps newer load",
-			op:       "provider.load_album",
-			slowReq:  ipc.Request{Provider: "remote", Album: "alb-slow"},
-			fastReq:  ipc.Request{Provider: "remote", Album: "alb-fast"},
+			name:     "albums",
+			slow:     ipc.Params{Provider: "remote", Album: "alb-slow"},
+			fast:     ipc.Params{Provider: "remote", Album: "alb-fast"},
 			wantPath: "/music/alb-fast.flac",
 		},
-	}
-
-	for _, tt := range tests {
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := newHeadlessModel(t, &headlessEngine{}, []provider.Entry{{Key: "remote", Name: "Remote", Provider: prov}})
 			m.SetIPCBroker(ipc.NewBroker())
 
-			slowReq := v2Request(t, tt.op, tt.slowReq)
-			fastReq := v2Request(t, tt.op, tt.fastReq)
+			slow := ipcCall(t, "queue.load", tt.slow)
+			fast := ipcCall(t, "queue.load", tt.fast)
+			slowCmd := m.handleIPCCall(slow)
+			fastCmd := m.handleIPCCall(fast)
+			fastResults := runCmd(fastCmd)
+			slowResults := runCmd(slowCmd)
 
-			updated, slowCmd := m.Update(slowReq)
-			m = updated.(Model)
-			updated, fastCmd := m.Update(fastReq)
-			m = updated.(Model)
-
-			fastMsg := fastCmd()
-			slowMsg := slowCmd()
-
-			// Apply newer load first and confirm inline completion with matching snapshot.
-			updated, _ = m.Update(fastMsg)
-			m = updated.(Model)
-			fastJob, _ := fastReq.Jobs.Get(fastReq.JobID)
-			if fastJob.State != ipc.JobSucceeded {
-				t.Fatalf("fast job = %+v, want succeeded inline", fastJob)
+			// The newer load lands first and ends its call with the state
+			// that it committed.
+			for _, result := range fastResults {
+				updated, _ := m.Update(result)
+				m = updated.(Model)
 			}
-			if fastJob.Snapshot == nil || fastJob.Snapshot.LogicalTrack == nil || fastJob.Snapshot.LogicalTrack.Path != tt.wantPath {
-				t.Fatalf("fast job snapshot = %+v, want logical track %q", fastJob.Snapshot, tt.wantPath)
+			fastJob, _ := fast.Call.Jobs.Get(fast.Call.JobID)
+			added := ipcResult[ipc.AddResult](t, ipcOutcome{method: "queue.load", job: fastJob})
+			if added.State.Queue.Current == nil || added.State.Queue.Current.Path != tt.wantPath {
+				t.Fatalf("fast result state = %+v, want the current track %q", added.State.Queue, tt.wantPath)
 			}
 
-			// The slower older load lands second and fails with a conflict.
-			updated, _ = m.Update(slowMsg)
-			m = updated.(Model)
-			slowJob, _ := slowReq.Jobs.Get(slowReq.JobID)
-			if slowJob.State != ipc.JobFailed || slowJob.Error == nil || slowJob.Error.Code != ipc.V2ErrorCodeConflict {
-				t.Fatalf("slow job = %+v, want conflict error", slowJob)
+			// The older load lands second and fails with a conflict.
+			for _, result := range slowResults {
+				updated, _ := m.Update(result)
+				m = updated.(Model)
+			}
+			slowJob, _ := slow.Call.Jobs.Get(slow.Call.JobID)
+			if slowJob.State != ipc.JobFailed || slowJob.Error == nil || slowJob.Error.Code != ipc.CodeConflict {
+				t.Fatalf("slow job = %+v, want a conflict", slowJob)
 			}
 			if cur, _ := m.playlist.Current(); cur.Path != tt.wantPath {
-				t.Fatalf("playlist current = %q, want %q", cur.Path, tt.wantPath)
+				t.Fatalf("current track = %q, want %q", cur.Path, tt.wantPath)
 			}
 		})
 	}
 }
 
-func TestIPCURLInlineCommitSnapshot(t *testing.T) {
+func TestIPCQueueAddReturnsTheCommittedState(t *testing.T) {
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "added.mp3")
 	if err := os.WriteFile(filePath, []byte("audio"), 0o600); err != nil {
@@ -994,140 +989,89 @@ func TestIPCURLInlineCommitSnapshot(t *testing.T) {
 		playlist.Track{Path: "/music/existing.flac", Title: "Existing"})
 	m.SetIPCBroker(ipc.NewBroker())
 
-	req := v2Request(t, "url.load", ipc.Request{Path: filePath, Play: true})
-	updated, cmd := m.Update(req)
-	m = updated.(Model)
-	if cmd == nil {
-		t.Fatal("url.load returned nil command")
-	}
-	msg := cmd()
-	updated, _ = m.Update(msg)
-	m = updated.(Model)
-
-	job, _ := req.Jobs.Get(req.JobID)
-	if job.State != ipc.JobSucceeded {
-		t.Fatalf("url.load job = %+v, want succeeded inline", job)
-	}
-	if job.Snapshot == nil || job.Snapshot.Total != 2 || job.Snapshot.Index != 1 {
-		t.Fatalf("url.load snapshot = %+v, want total=2 index=1", job.Snapshot)
+	result := ipcResult[ipc.AddResult](t, runIPC(t, &m, "queue.add", ipc.Params{Paths: []string{filePath}, Play: true}))
+	if result.Added != 1 || result.Index != 1 || result.State.Queue.Length != 2 || result.State.Queue.Index != 1 {
+		t.Fatalf("queue.add = %+v, want 1 track added at 1 in a queue of 2", result)
 	}
 }
 
-func TestIPCResponseItemCap(t *testing.T) {
+func TestIPCResultItemCap(t *testing.T) {
 	const totalItems = 250
 	tracks := make([]playlist.Track, totalItems)
+	infos := make([]ipc.Track, totalItems)
 	playlists := make([]playlist.PlaylistInfo, totalItems)
 	for i := range totalItems {
 		tracks[i] = playlist.Track{Path: fmt.Sprintf("/music/%03d.flac", i), Title: fmt.Sprintf("Track %d", i)}
+		infos[i] = ipc.Track{Path: tracks[i].Path, Title: tracks[i].Title}
 		playlists[i] = playlist.PlaylistInfo{ID: fmt.Sprintf("c:%d", i), Name: fmt.Sprintf("Station %d", i)}
 	}
 
-	t.Run("provider.load caps tracks at 200 and preserves total", func(t *testing.T) {
+	t.Run("queue.load caps the items and counts all tracks", func(t *testing.T) {
 		prov := fixedTracksProvider{commandsTestProvider{name: "Big"}, tracks}
 		m := newHeadlessModel(t, &headlessEngine{}, []provider.Entry{{Key: "big", Name: "Big", Provider: prov}})
-		resp := runV2(t, &m, "provider.load", ipc.Request{Provider: "big", Playlist: "huge"})
-		if !resp.OK || len(resp.Tracks) != maxIPCResponseTracks || resp.Total != totalItems {
-			t.Fatalf("provider.load = ok:%t len:%d total:%d, want ok:true len:%d total:%d",
-				resp.OK, len(resp.Tracks), resp.Total, maxIPCResponseTracks, totalItems)
+		result := ipcResult[ipc.AddResult](t, runIPC(t, &m, "queue.load", ipc.Params{Provider: "big", Playlist: "huge"}))
+		if len(result.Items) != maxIPCAddedItems || result.Added != totalItems {
+			t.Fatalf("queue.load = %d items, %d added; want %d items, %d added", len(result.Items), result.Added, maxIPCAddedItems, totalItems)
 		}
 		if m.playlist.Len() != totalItems {
-			t.Fatalf("playlist len = %d, want all %d tracks loaded", m.playlist.Len(), totalItems)
+			t.Fatalf("queue length = %d, want all %d tracks loaded", m.playlist.Len(), totalItems)
 		}
 	})
 
-	t.Run("url.load caps tracks at 200 and preserves total", func(t *testing.T) {
+	t.Run("queue.add caps the items and counts all tracks", func(t *testing.T) {
 		m := newHeadlessModel(t, &headlessEngine{}, nil)
-		jobs := ipc.NewJobStore()
-		t.Cleanup(jobs.CancelAll)
-		job, err := jobs.Create("url.load")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := jobs.Start(job.ID); err != nil {
-			t.Fatal(err)
-		}
-		updated, _ := m.Update(ipcURLLoadResult{
-			request: ipcURLRequest{Jobs: jobs, JobID: job.ID},
-			tracks:  tracks,
-		})
-		m = updated.(Model)
-		done, _ := jobs.Get(job.ID)
-		var resp ipc.Response
-		if err := json.Unmarshal(done.Result, &resp); err != nil {
-			t.Fatal(err)
-		}
-		if !resp.OK || len(resp.Tracks) != maxIPCResponseTracks || resp.Total != totalItems {
-			t.Fatalf("url.load = ok:%t len:%d total:%d, want ok:true len:%d total:%d",
-				resp.OK, len(resp.Tracks), resp.Total, maxIPCResponseTracks, totalItems)
+		result := ipcResult[ipc.AddResult](t, runIPC(t, &m, "queue.add", ipc.Params{Tracks: infos}))
+		if len(result.Items) != maxIPCAddedItems || result.Added != totalItems {
+			t.Fatalf("queue.add = %d items, %d added; want %d items, %d added", len(result.Items), result.Added, maxIPCAddedItems, totalItems)
 		}
 		if m.playlist.Len() != totalItems {
-			t.Fatalf("playlist len = %d, want all %d tracks appended", m.playlist.Len(), totalItems)
+			t.Fatalf("queue length = %d, want all %d tracks added", m.playlist.Len(), totalItems)
 		}
 	})
 
-	t.Run("provider.catalog caps playlists at 200 and preserves added count", func(t *testing.T) {
+	t.Run("provider.catalog counts the added rows and all rows", func(t *testing.T) {
 		prov := &perfLargeCatalogProvider{
 			commandsTestProvider: commandsTestProvider{name: "Radio"},
 			playlists:            playlists,
 			added:                50,
 		}
 		m := newHeadlessModel(t, &headlessEngine{}, []provider.Entry{{Key: "radio", Name: "Radio", Provider: prov}})
-		resp := runV2(t, &m, "provider.catalog", ipc.Request{Provider: "radio", Limit: 50})
-		if !resp.OK || len(resp.Playlists) != maxIPCResponseTracks || resp.Total != 50 {
-			t.Fatalf("provider.catalog = ok:%t len:%d total:%d, want ok:true len:%d total:50",
-				resp.OK, len(resp.Playlists), resp.Total, maxIPCResponseTracks)
+		result := ipcResult[ipc.CatalogResult](t, runIPC(t, &m, "provider.catalog", ipc.Params{Provider: "radio", Limit: 50}))
+		if result.Added != 50 || result.Total != totalItems {
+			t.Fatalf("provider.catalog = %+v, want 50 added of %d", result, totalItems)
 		}
 	})
 }
 
-func TestV2ThemeUsesCachedThemesBeforeDisk(t *testing.T) {
+func TestIPCThemeUsesCachedThemesBeforeDisk(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Cleanup(func() { applyThemeAll(theme.Default()) })
 
 	cached := theme.Theme{Name: "InMemoryOnly"}
-	tests := []struct {
+	for _, tt := range []struct {
 		name      string
 		themes    []theme.Theme
 		reqName   string
-		wantOK    bool
+		wantCode  string
 		wantTheme string
 	}{
-		{
-			name:      "known cached theme succeeds without reloading disk",
-			themes:    []theme.Theme{cached},
-			reqName:   "InMemoryOnly",
-			wantOK:    true,
-			wantTheme: "InMemoryOnly",
-		},
-		{
-			name:      "missing theme falls back to LoadAll for built-in theme",
-			themes:    nil,
-			reqName:   "dracula",
-			wantOK:    true,
-			wantTheme: "Dracula",
-		},
-		{
-			name:    "unknown theme returns not found",
-			themes:  []theme.Theme{cached},
-			reqName: "does-not-exist",
-			wantOK:  false,
-		},
-	}
-
-	for _, tt := range tests {
+		{name: "known cached theme succeeds without reloading disk", themes: []theme.Theme{cached}, reqName: "InMemoryOnly", wantTheme: "InMemoryOnly"},
+		{name: "missing theme falls back to LoadAll for built-in theme", reqName: "dracula", wantTheme: "Dracula"},
+		{name: "unknown theme returns not found", themes: []theme.Theme{cached}, reqName: "does-not-exist", wantCode: ipc.CodeNotFound},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := Model{
-				player:   &playbackFakeEngine{},
-				playlist: playlist.New(),
-				vis:      ui.NewVisualizer(44100),
-				themes:   tt.themes,
-				themeIdx: -1,
+				player:      &playbackFakeEngine{},
+				playlist:    playlist.New(),
+				vis:         ui.NewVisualizer(44100),
+				themes:      tt.themes,
+				themeIdx:    -1,
+				configSaver: &recordingSaver{},
 			}
-			resp := runV2(t, &m, "theme", ipc.Request{Name: tt.reqName})
-			if resp.OK != tt.wantOK {
-				t.Fatalf("theme %q response = %+v, want ok=%t", tt.reqName, resp, tt.wantOK)
+			if outcome := runIPC(t, &m, "theme.set", ipc.Params{Name: tt.reqName}); outcome.code() != tt.wantCode {
+				t.Fatalf("theme.set %q = %s: %s, want %q", tt.reqName, outcome.code(), outcome.message(), tt.wantCode)
 			}
-			if tt.wantOK && !strings.EqualFold(m.ThemeName(), tt.wantTheme) {
+			if tt.wantCode == "" && !strings.EqualFold(m.ThemeName(), tt.wantTheme) {
 				t.Fatalf("ThemeName() = %q, want %q", m.ThemeName(), tt.wantTheme)
 			}
 		})
@@ -1686,7 +1630,7 @@ func TestCachedClockSeekableStreamErrAndLiveCheck(t *testing.T) {
 	}
 }
 
-func TestCompleteV2JobComputesSingleRuntimeSnapshot(t *testing.T) {
+func TestSucceedWithStateComputesOneState(t *testing.T) {
 	engine := &perfCountingEngine{
 		playbackFakeEngine: playbackFakeEngine{
 			playing:  true,
@@ -1702,25 +1646,26 @@ func TestCompleteV2JobComputesSingleRuntimeSnapshot(t *testing.T) {
 
 	jobs := ipc.NewJobStore()
 	t.Cleanup(jobs.CancelAll)
-	job, err := jobs.Create("volume")
+	job, err := jobs.Create(t.Context(), "player.volume", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := jobs.Start(job.ID); err != nil {
+	ctx, err := jobs.Start(job.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
 
 	m.tickSampleClock()
 	beforePosDur := engine.posDurCalls
-	m.completeV2Job(jobs, job.ID, ipc.Response{OK: true})
+	m.succeedWithState(ipcJob{call: ipc.Call{Jobs: jobs, JobID: job.ID}, ctx: ctx})
 
-	// runtimeSnapshot calls playbackClock once. A duplicate snapshot calls it twice.
+	// The state reads the clock once. A second state would read it twice.
 	if got := engine.posDurCalls - beforePosDur; got != 1 {
-		t.Fatalf("PositionAndDuration calls in completeV2Job = %d, want 1", got)
+		t.Fatalf("PositionAndDuration calls in succeedWithState = %d, want 1", got)
 	}
-	done, ok := jobs.Get(job.ID)
-	if !ok || done.State != ipc.JobSucceeded || done.Snapshot == nil || done.Snapshot.Revision != 1 {
-		t.Fatalf("completed job = %+v, want succeeded with revision 1", done)
+	done, _ := jobs.Get(job.ID)
+	if result := ipcResult[ipc.StateResult](t, ipcOutcome{method: "player.volume", job: done}); result.State.Revision != 1 {
+		t.Fatalf("result revision = %d, want 1", result.State.Revision)
 	}
 }
 

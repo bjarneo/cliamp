@@ -230,9 +230,9 @@ The host queues player controls in order. Read the next event for the new state.
 | `player.set_eq_preset`, `player.set_eq_band` | `name` and optional 10 `bands`, or `band` from 1 to 10 and `db` | `control` |
 | `player.set_stream_title` | `title` for streams without inline metadata | `control` |
 | `player.set_stream_format` | `codec`, `sample_rate` in Hz, `bit_depth` and `bitrate` in kbps: the format that the source really plays, for a stream that cliamp does not decode itself. Zero fields are unknown; `{}` clears it. Track start and stop clear it too | `control` |
-| `queue.add`, `queue.jump`, `queue.remove`, `queue.move` | `path` or `track` for add. Otherwise `index`, plus `to` for move | `control` |
-| `ipc.<operation>` | V2 playback, device, mode and queue operations, such as `ipc.shuffle` | `control` |
-| `library.<operation>` | V2 `provider.*`, `playlist.*`, `lyrics`, `history`, `history.clear`, `load` | `library` |
+| `queue.add`, `queue.jump`, `queue.remove`, `queue.move` | `path` or `track` for add. Otherwise `index`, plus `to` for move. A move puts the track at `to`, and the tracks between move by one place | `control` |
+| `ipc.<method>` | A [protocol method](remote-control.md#methods) of `player.*`, `queue.*` except `queue.load`, `playnext.*`, `track.favorite`, `track.rate`, `eq.*`, `device.*`, `theme.*`, `visualizer.*` or `sleep.set`, such as `ipc.queue.shuffle` | `control` |
+| `library.<method>` | A protocol method of `provider.*`, `playlist.*`, `queue.load`, `lyrics.get` or `history.*`, such as `library.provider.search` | `library` |
 | `config`, `time` | Plugin config or Unix milliseconds | None |
 | `browser.open` | `url` for HTTP or HTTPS sign-in in interactive mode | `browser` |
 | `log`, `ui.message` | `level` and `message` for logs, `text` and optional `seconds` for status | None |
@@ -249,7 +249,7 @@ The host queues player controls in order. Read the next event for the new state.
 
 See [host service arguments and limits](../internal/pluginservice/api.md) for `fs`, `http`, `websocket`, `notify`, `exec`, `store` and `credentials`.
 Each service needs its matching permission except `store`. The `fs` permission can read local files. The `exec` permission runs allowed external programs with your user privileges.
-See [remote control](remote-control.md) for V2 parameters and subscriptions.
+An `ipc.<method>` or `library.<method>` call takes the params object of the method and returns its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
 
 ### Interactive screens
 
@@ -314,7 +314,7 @@ cliamp --provider subsonic
 ```
 
 Declare `"permissions":["provider"]` and `"provider":{"features":["search","resolve"]}`. Add `http` for API requests.
-The ID and display name must be distinct from built-in providers. The same provider works in the TUI and through V2 in headless mode.
+The ID and display name must be distinct from built-in providers. The same provider works in the TUI and through IPC in headless mode.
 
 Implement `provider.playlists` to return an array of `{id,name,trackCount,section}`. Implement `provider.tracks` to receive `id` and return an array of tracks.
 Return `path` for direct HTTP audio or `id` for a resolved track. A resolved track persists as `plugin://<id>/<escaped-track-id>`.

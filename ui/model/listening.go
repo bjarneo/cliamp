@@ -218,6 +218,20 @@ func (m *Model) cycleSleep(now time.Time) {
 	m.status.Show("Sleep timer off", statusTTLShort)
 }
 
+// setSleep sets the sleep timer to stop playback minutes from now. 0 turns
+// the timer off.
+func (m *Model) setSleep(minutes int, now time.Time) {
+	if minutes <= 0 {
+		m.listening.sleepMinutes = 0
+		m.listening.sleepUntil = time.Time{}
+		m.status.Show("Sleep timer off", statusTTLShort)
+		return
+	}
+	m.listening.sleepMinutes = minutes
+	m.listening.sleepUntil = now.Add(time.Duration(minutes) * time.Minute)
+	m.status.Showf(statusTTLDefault, "Sleep timer: %d min. Z changes it.", minutes)
+}
+
 func (m *Model) expireSleep(now time.Time) bool {
 	if m.listening.sleepUntil.IsZero() || now.Before(m.listening.sleepUntil) {
 		return false

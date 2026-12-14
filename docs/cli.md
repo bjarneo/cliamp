@@ -144,6 +144,11 @@ cliamp --shuffle track.mp3 --vol -5
 cliamp track.mp3 --repeat all --mono ~/Music
 ```
 
+These flags set up the player that `cliamp` starts. A command such as
+`cliamp queue` does not take them, and exits with code 2. To start the setup
+wizard with a theme, put the flag before the command:
+`cliamp --start-theme dracula setup`.
+
 ## Flag reference
 
 | Flag | Type | Default | Range / Values |
@@ -295,44 +300,148 @@ URI format and what links cannot do.
 
 ## Remote Control (IPC)
 
-Control a running cliamp instance from another terminal:
+These commands control a running cliamp, the TUI or `cliamp --daemon`, from
+another terminal or a script. Each command prints the result in plain text.
+Positions on the command line count from 1.
+
+### Playback
 
 ```sh
-cliamp play / pause / toggle / stop    # playback control
-cliamp next / prev                     # track navigation
-cliamp status                          # current state
-cliamp status --json                   # machine-readable state
-cliamp volume -5                       # set the volume to -5 dB
-cliamp remote call volume.adjust --params '{"value":3}'    # raise the volume by 3 dB
-cliamp seek 30                         # seek relative to current position (seconds)
-cliamp remote call seek.absolute --params '{"value":90}'   # seek to 90s exactly
-cliamp load "Playlist Name"            # load a playlist
-cliamp queue /path/to/file.mp3         # queue a track
-cliamp shuffle [on|off|toggle]         # toggle or set shuffle
-cliamp repeat [off|all|one|cycle]      # set or cycle repeat mode
-cliamp mono [on|off|toggle]            # toggle or set mono output
-cliamp speed 1.5                       # set playback speed (0.25–2.0)
-cliamp eq Rock                         # set EQ preset by name
-cliamp eq --band 0 6.0                 # set EQ band 0 to +6 dB
-cliamp device list                     # list audio output devices
-cliamp device "My DAC"                 # switch audio output device
-cliamp theme list                      # list the themes, terminal colors first
-cliamp remote state                     # v2 GUI-ready runtime snapshot
-cliamp remote capabilities              # v2 operation list
-cliamp remote events runtime.state      # v2 event stream
+cliamp play                            # resume playback
+cliamp play ~/Music/album              # add files, folders or URLs and play the first
+cliamp pause                           # also: toggle, stop, next, prev
+cliamp seek 30                         # 30 seconds forward. A negative value seeks back.
+cliamp seek --to 1:30                  # seek to a time: 90, 1:30 or 1:02:03
+cliamp seek --to 50%                   # seek to half of the track
+cliamp status                          # show the state
+cliamp quit                            # save the resume position and quit
 ```
 
-`cliamp volume` sets an absolute level. A sign does not make the value relative, so `cliamp volume +3` sets the volume to +3 dB. To step the volume up or down, submit `volume.adjust` with `cliamp remote call`. A negative value lowers the volume. Both forms clamp the result to the range `volume_min` to +6 dB.
+`cliamp status --json` prints the state object of the protocol. `--format`
+prints one line with `{field}` placeholders, and `--watch` prints the state
+again at each change:
 
-Each command waits up to 30 seconds for its result. `cliamp load` waits up to 5 minutes and `cliamp plugins call` up to 6 minutes. After that time the command fails with an error, and cliamp continues the operation. `cliamp remote call --wait` waits until the job ends.
+```sh
+cliamp status --format '{artist} - {title} [{position}/{duration}]'
+cliamp status --watch --format '{state} {title}'
+```
 
-`cliamp shuffle`, `cliamp repeat` and `cliamp mono` accept only the values in brackets, in any letter case. Another value gives an error and changes nothing.
+The fields are `state`, `position`, `duration`, `volume`, `muted`, `speed`,
+`shuffle`, `repeat`, `mono`, `eq`, `visualizer`, `index`, `length`, `title`,
+`artist`, `album`, `path`, `station` and `stream_title`. An unknown field
+gives a usage error.
 
-`cliamp queue` accepts a relative path. It sends the absolute path of a local file, because the running cliamp has its own working directory. A URL or another URI, such as `spotify:track:...`, goes unchanged. A missing file or a directory gives an error.
+### Queue
 
-`cliamp theme list` reads the theme files itself, so it works when cliamp is not running. It prints each theme file that it skips on stderr.
+```sh
+cliamp queue list                      # list the queue. --json prints JSON.
+cliamp queue add song.flac ~/Music/ep  # add to the end of the queue
+cliamp queue add --next --play a.flac  # add after the current track and play it
+cliamp queue play 3                    # play the third track
+cliamp queue remove 3                  # remove the third track
+cliamp queue move 5 1                  # move the fifth track to the top
+cliamp queue clear                     # stop playback and empty the queue
+cliamp queue reverse                   # reverse the order
+cliamp playnext list                   # list the play-next order
+cliamp playnext add 7                  # play the seventh track next
+cliamp playnext move 2 1               # reorder the play-next order
+cliamp playnext remove 1               # also: playnext clear
+cliamp load "Road Trip"                # replace the queue with a saved playlist
+cliamp load --provider navidrome --album 7 --track 3
+```
 
-See [remote-control.md](remote-control.md) for the protocol specification.
+`cliamp queue add` and `cliamp play` take files, folders, globs, M3U and PLS
+files, feeds, URLs and plugin URIs. A relative path becomes an absolute path,
+because the running cliamp has its own working directory. A URL or another
+URI, such as `spotify:track:...`, goes unchanged. A missing file gives an
+error and sends nothing.
+
+`cliamp queue move` moves one track. The tracks between the two positions
+move by one place. While shuffle is on, a move fails.
+
+### Settings
+
+```sh
+cliamp volume                          # show the volume
+cliamp volume -6                       # set the volume to -6 dB
+cliamp volume up                       # 1 dB up. "down 3" lowers it by 3 dB.
+cliamp mute [on|off|toggle]
+cliamp speed 1.5                       # 0.25 to 2. "up" and "down" step by 0.25.
+cliamp shuffle [on|off|toggle]
+cliamp repeat [off|all|one|cycle]
+cliamp mono [on|off|toggle]
+cliamp eq Rock                         # select a preset. "cliamp eq list" lists them.
+cliamp eq --band 0 6                   # set band 0 to +6 dB
+cliamp eq --bands 4,3,2,0,0,0,0,1,2,3  # set all 10 bands
+cliamp device list                     # list the output devices
+cliamp device "My DAC"                 # switch the output device
+cliamp theme Nord                      # also: theme list
+cliamp vis Wave                        # also: vis next, vis list
+cliamp sleep 30                        # stop playback in 30 minutes. "off" ends the timer.
+```
+
+`cliamp volume -6` sets an absolute level. A sign does not make the value
+relative. Use `up` and `down` to step the volume. cliamp keeps the volume in
+the range `volume_min` to +6 dB.
+
+`cliamp mute`, `cliamp shuffle` and `cliamp mono` toggle without an argument.
+`cliamp repeat` goes to the next mode. These commands accept only the values in
+brackets, in any letter case. Another value gives a usage error and changes
+nothing.
+
+`cliamp theme list` and `cliamp vis list` work when cliamp does not run. Then
+`theme list` reads the theme files and prints each file that it skips on
+stderr. `vis list` prints the built-in modes.
+
+### Library
+
+```sh
+cliamp provider list                         # the providers and what they support
+cliamp provider playlists navidrome
+cliamp provider tracks navidrome 42
+cliamp provider search spotify aphex twin    # --play, --next or --add use the first match
+cliamp provider artists navidrome
+cliamp provider albums navidrome --sort newest
+cliamp provider albums navidrome --artist a1 # the albums of one artist
+cliamp provider album navidrome 7            # the tracks of an album
+cliamp provider favorite radio ID           # flip the favorite of a playlist or a station
+cliamp provider catalog radio                # load the next page of the radio directory
+cliamp favorite [on|off|toggle]              # the ♥ favorite of the track that plays
+cliamp rate 4                                # rate the track that plays. 0 removes the rating.
+cliamp save                                  # save the track that plays to the download folder
+cliamp lyrics                                # print the lyrics of the track that plays
+```
+
+The list commands take `--offset`, `--limit` and `--json`. Without `--limit`,
+they print the whole list. `provider search` prints 25 matches by default.
+
+### Exit codes and time limits
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The command succeeded. |
+| 1 | The running cliamp refused or failed the call. The message gives the reason. |
+| 2 | An argument or a value is not valid. The command checks each value against the protocol before it connects, and it sends nothing. |
+| 3 | cliamp is not running. |
+
+A command waits up to 10 seconds for its result. A command that uses the
+network or the disk, such as `queue add`, `load`, the `provider` commands and
+`save`, waits up to 5 minutes. `cliamp plugins call` waits up to 6 minutes.
+When the time passes, the command fails with exit code 1.
+
+### Raw protocol calls
+
+`cliamp remote` sends any method of the protocol and prints JSON:
+
+```sh
+cliamp remote methods                          # the methods and their parameters
+cliamp remote call player.volume db=-6
+cliamp remote call queue.add --params '{"paths":["/music/a.flac"],"next":true}'
+cliamp remote state                            # the state as JSON
+cliamp remote events state job                 # events as NDJSON
+```
+
+See [remote-control.md](remote-control.md) for the protocol.
 
 ## WebAssembly plugins
 

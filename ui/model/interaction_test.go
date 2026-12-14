@@ -1034,16 +1034,12 @@ func TestIPCQueueMutationNormalizesOverlay(t *testing.T) {
 		queue:     queueOverlay{visible: true, cursor: 2, scroll: 2},
 	}
 
-	if response := runV2(t, &m, "queue.remove", ipc.Request{Index: 2}); !response.OK {
-		t.Fatalf("queue.remove response = %+v", response)
-	}
+	runIPC(t, &m, "queue.remove", ipc.Params{Index: ptr(2)}).mustOK(t)
 	if m.queue.cursor != 1 || m.queue.scroll != 0 {
 		t.Fatalf("queue state after IPC remove = cursor %d, scroll %d; want 1, 0", m.queue.cursor, m.queue.scroll)
 	}
 
-	if response := runV2(t, &m, "queue.clear", ipc.Request{}); !response.OK {
-		t.Fatalf("queue.clear response = %+v", response)
-	}
+	runIPC(t, &m, "queue.clear", ipc.Params{}).mustOK(t)
 	if m.queue.cursor != 0 || m.queue.scroll != 0 {
 		t.Fatalf("queue state after IPC clear = cursor %d, scroll %d; want 0, 0", m.queue.cursor, m.queue.scroll)
 	}

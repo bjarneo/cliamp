@@ -2,7 +2,6 @@ package model
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"testing"
@@ -19,145 +18,111 @@ func TestIPCProviderTrackPageIndexes(t *testing.T) {
 	local := fixedTracksProvider{commandsTestProvider{name: "Local"}, tracks}
 	m := Model{player: &playbackFakeEngine{}, playlist: playlist.New(), providers: []provider.Entry{{Key: "local", Provider: local}}}
 	for offset := range tracks {
-		page := runV2(t, &m, "provider.tracks", ipc.Request{Provider: "local", Playlist: "Mix", Offset: offset, Limit: 1})
-		if !page.OK || len(page.Tracks) != 1 || page.Tracks[0].Index != offset || page.Tracks[0].Path != tracks[offset].Path {
+		page := ipcResult[ipc.Page[ipc.Track]](t, runIPC(t, &m, "provider.tracks", ipc.Params{Provider: "local", Playlist: "Mix", Offset: offset, Limit: 1}))
+		if len(page.Items) != 1 || page.Items[0].Index != offset || page.Items[0].Path != tracks[offset].Path {
 			t.Fatalf("page %d: %+v", offset, page)
 		}
 		more := offset+1 < len(tracks)
-		if page.HasMore == nil || *page.HasMore != more || more && page.NextOffset != offset+1 || !more && page.NextOffset != 0 {
-			t.Fatalf("page %d: unexpected next page %+v", offset, page)
+		if more != (page.NextOffset != nil) || more && *page.NextOffset != offset+1 {
+			t.Fatalf("page %d: next offset %v, want a next page %v", offset, page.NextOffset, more)
 		}
 	}
 }
 
 func TestIPCSeekJob(t *testing.T) {
-	for _, operation := range []string{"seek", "seek.absolute"} {
-		t.Run(operation, func(t *testing.T) {
+	ten := 10.0
+	for _, tc := range []struct {
+		name   string
+		params ipc.Params
+	}{
+		{name: "delta", params: ipc.Params{Delta: &ten}},
+		{name: "position", params: ipc.Params{Position: &ten}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			engine := &playbackFakeEngine{playing: true, duration: time.Minute}
 			m := Model{player: engine, playlist: playlist.New()}
-			params := ipc.Request{Value: 10}
-			if result := runV2(t, &m, operation, params); result.OK || len(engine.seekCalls) != 0 {
-				t.Fatalf("non-seekable: %+v", result)
+			if outcome := runIPC(t, &m, "player.seek", tc.params); outcome.code() != ipc.CodeConflict || len(engine.seekCalls) != 0 {
+				t.Fatalf("not seekable: %s, %d seek calls", outcome.code(), len(engine.seekCalls))
 			}
 			engine.seekable = true
 			engine.seekErr = errors.New("decoder failed")
-			if result := runV2(t, &m, operation, params); result.Error != "internal_error: decoder failed" {
-				t.Fatalf("decoder error: %+v", result)
+			if outcome := runIPC(t, &m, "player.seek", tc.params); outcome.code() != ipc.CodeFailed || outcome.message() != "seek: decoder failed" {
+				t.Fatalf("decoder error: %s: %s", outcome.code(), outcome.message())
 			}
 			engine.ytdlSeek = true
 			engine.seekYTDLErr = engine.seekErr
-			if result := runV2(t, &m, operation, params); result.Error != "internal_error: decoder failed" {
-				t.Fatalf("async decoder error: %+v", result)
+			if outcome := runIPC(t, &m, "player.seek", tc.params); outcome.code() != ipc.CodeFailed || outcome.message() != "seek: decoder failed" {
+				t.Fatalf("async decoder error: %s: %s", outcome.code(), outcome.message())
 			}
+
 			engine.seekYTDLErr = nil
 			m.SetIPCBroker(ipc.NewBroker())
-			m.publishIPCRuntimeState()
-			rev := m.runtimeSnapshot().Revision
-			msg := v2Request(t, operation, params)
-			cmd := m.handleV2Request(msg)
-			if job, _ := msg.Jobs.Get(msg.JobID); job.State != ipc.JobRunning {
+			rev := m.ipcState().Revision
+			msg := ipcCall(t, "player.seek", tc.params)
+			cmd := m.handleIPCCall(msg)
+			if job, _ := msg.Call.Jobs.Get(msg.Call.JobID); job.State != ipc.JobRunning {
 				t.Fatalf("before the decoder returns: %s", job.State)
 			}
 			engine.position = 10 * time.Second
 			m.handleSeekTick(runSeekCmd(t, cmd))
-			if job, _ := msg.Jobs.Get(msg.JobID); job.State != ipc.JobSucceeded || job.Snapshot.Position != 10 || job.Snapshot.Revision <= rev {
-				t.Fatalf("after the decoder returns: %+v", job)
+			job, _ := msg.Call.Jobs.Get(msg.Call.JobID)
+			result := ipcResult[ipc.StateResult](t, ipcOutcome{method: "player.seek", job: job})
+			if result.State.Player.Position != 10 || result.State.Revision <= rev {
+				t.Fatalf("after the decoder returns: %+v, want position 10 after revision %d", result.State, rev)
 			}
-			old := v2Request(t, operation, params)
-			m.handleV2Request(old)
+
+			// A track change ends the seek in flight, so its job fails.
+			old := ipcCall(t, "player.seek", tc.params)
+			m.handleIPCCall(old)
 			m.resetSeek()
-			if job, _ := old.Jobs.Get(old.JobID); job.State != ipc.JobFailed || job.Error.Code != ipc.V2ErrorCodeConflict {
+			if job, _ := old.Call.Jobs.Get(old.Call.JobID); job.State != ipc.JobFailed || job.Error.Code != ipc.CodeConflict {
 				t.Fatalf("track change: %+v", job)
 			}
 		})
 	}
 }
 
+// The revision of a queue that never changed is 1, so if_revision 0 is a
+// stale revision and not an absent one.
 func TestIPCIfRevisionZeroDetectsConflict(t *testing.T) {
-	eng := &playbackFakeEngine{}
 	p := playlist.New()
-	p.Add(playlist.Track{Path: "a.mp3", Title: "A"}) // bumps revision from 0 -> 1
-	m := Model{
-		player:      eng,
-		playlist:    p,
-		configSaver: &recordingSaver{},
-	}
-	jobs := ipc.NewJobStore()
-	defer jobs.CancelAll()
-	job, err := jobs.Create("queue.clear")
-	if err != nil {
-		t.Fatal(err)
-	}
-	params := json.RawMessage(`{"if_revision":0}`)
-	updated, _ := m.Update(V2RequestMsg{
-		Request: ipc.V2Request{Operation: "queue.clear", Params: params},
-		Jobs:    jobs,
-		JobID:   job.ID,
-	})
-	m = updated.(Model)
-	done, ok := jobs.Get(job.ID)
-	if !ok || done.State != ipc.JobFailed || done.Error == nil || done.Error.Code != ipc.V2ErrorCodeConflict {
-		t.Fatalf("job = %+v, want conflict failure for stale if_revision: 0", done)
+	p.Add(playlist.Track{Path: "a.mp3", Title: "A"})
+	m := Model{player: &playbackFakeEngine{}, playlist: p, configSaver: &recordingSaver{}}
+	zero := uint64(0)
+	if outcome := runIPC(t, &m, "queue.clear", ipc.Params{IfRevision: &zero}); outcome.code() != ipc.CodeConflict {
+		t.Fatalf("queue.clear with if_revision 0 = %s, want %s", outcome.code(), ipc.CodeConflict)
 	}
 	if m.playlist.Len() != 1 {
-		t.Fatalf("playlist len = %d after rejected if_revision: 0 clear, want 1", m.playlist.Len())
+		t.Fatalf("queue length = %d after a refused queue.clear, want 1", m.playlist.Len())
 	}
 }
 
-func TestIPCProviderLoadEmptyStopsPlayback(t *testing.T) {
+func TestIPCQueueLoadEmptyStopsPlayback(t *testing.T) {
 	eng := &playbackFakeEngine{playing: true}
 	p := playlist.New()
 	p.Add(playlist.Track{Path: "a.mp3", Title: "A"})
 	p.SetIndex(0)
-	m := Model{
-		player:             eng,
-		playlist:           p,
-		ipcProviderLoadGen: 1,
-	}
+	empty := fixedTracksProvider{commandsTestProvider{name: "Local"}, nil}
+	m := Model{player: eng, playlist: p, providers: []provider.Entry{{Key: "local", Name: "Local", Provider: empty}}}
 	startedPlaybackTrack(&m, p.Tracks()[0])
-	jobs := ipc.NewJobStore()
-	defer jobs.CancelAll()
-	job, err := jobs.Create("provider.load")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := jobs.Start(job.ID); err != nil {
-		t.Fatal(err)
-	}
 
-	m.handleIPCProviderLoad(ipcProviderLoadResult{
-		request: ipcLibraryRequest{Jobs: jobs, JobID: job.ID},
-		gen:     1,
-		tracks:  nil,
-		start:   0,
-	})
+	runIPC(t, &m, "queue.load", ipc.Params{Playlist: "Empty"}).mustOK(t)
 	if eng.playing {
-		t.Fatal("handleIPCProviderLoad left old track playing after loading empty playlist")
+		t.Fatal("the old track still plays after the load of an empty playlist")
 	}
 }
 
-func TestIPCV2ThemeUnknownDoesNotCorruptActiveThemeIndex(t *testing.T) {
+func TestIPCThemeUnknownKeepsTheActiveTheme(t *testing.T) {
 	m := Model{
 		playlist: playlist.New(),
-		themes: []theme.Theme{
-			{Name: "CustomA"},
-			{Name: "CustomB"},
-		},
+		themes:   []theme.Theme{{Name: "CustomA"}, {Name: "CustomB"}},
 		themeIdx: 1,
 	}
-	jobs := ipc.NewJobStore()
-	defer jobs.CancelAll()
-	job, err := jobs.Create("theme")
-	if err != nil {
-		t.Fatal(err)
+	if outcome := handleIPC(t, &m, "theme.set", ipc.Params{Name: "NonExistentThemeXYZ"}); outcome.code() != ipc.CodeNotFound {
+		t.Fatalf("theme.set = %s, want %s", outcome.code(), ipc.CodeNotFound)
 	}
-	if _, err := jobs.Start(job.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	m.handleV2Theme(jobs, job.ID, ipc.Request{Name: "NonExistentThemeXYZ"})
 	if m.ThemeName() != "CustomB" {
-		t.Fatalf("ThemeName() = %q after unknown theme request, want CustomB", m.ThemeName())
+		t.Fatalf("ThemeName() = %q after an unknown theme, want CustomB", m.ThemeName())
 	}
 }
 
@@ -175,28 +140,12 @@ func (r *recordingLimitSearchProvider) SearchTracks(_ context.Context, _ string,
 
 func TestIPCProviderSearchDoesNotOverflowLargeOffset(t *testing.T) {
 	prov := &recordingLimitSearchProvider{}
-	m := Model{
-		playlist:  playlist.New(),
-		providers: []provider.Entry{{Key: "lim", Provider: prov}},
+	m := Model{playlist: playlist.New(), providers: []provider.Entry{{Key: "lim", Provider: prov}}}
+	page := ipcResult[ipc.Page[ipc.Track]](t, handleIPC(t, &m, "provider.search", ipc.Params{Provider: "lim", Query: "test", Offset: math.MaxInt, Limit: 25}))
+	if len(page.Items) != 0 || page.NextOffset != nil {
+		t.Fatalf("page = %+v, want an empty last page", page)
 	}
-	reply := make(chan ipc.Response, 1)
-	cmd := m.handleIPCLibrary(ipcLibraryRequest{
-		Op:       "provider.search",
-		Provider: "lim",
-		Query:    "test",
-		Offset:   math.MaxInt,
-		Limit:    25,
-		Reply:    reply,
-	})
-	if cmd == nil {
-		t.Fatal("handleIPCLibrary returned nil cmd")
-	}
-	cmd()
-	resp := <-reply
-	if !resp.OK {
-		t.Fatalf("response = %+v, want OK", resp)
-	}
-	if prov.gotLimit != 100 {
-		t.Fatalf("Search limit = %d, want 100 (no signed int overflow)", prov.gotLimit)
+	if prov.gotLimit != maxSearchLimit {
+		t.Fatalf("search limit = %d, want %d", prov.gotLimit, maxSearchLimit)
 	}
 }

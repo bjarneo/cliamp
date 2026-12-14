@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	cli "github.com/urfave/cli/v3"
@@ -271,6 +270,40 @@ func TestCommandHelpAndUsageErrors(t *testing.T) {
 	}
 }
 
+// A usage error exits with code 2: an unknown option, a bad option value, a
+// player option after a command, and a help topic that does not exist.
+func TestUsageErrorsExitWithCode2(t *testing.T) {
+	for _, args := range [][]string{
+		{"--shufle"},
+		{"--vol", "loud"},
+		{"eq", "--band", "x", "3"},
+		{"next", "--vol", "3"},
+		{"queue", "--start-theme", "Nord"},
+		{"help", "nosuch"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			app := buildApp()
+			var out strings.Builder
+			app.Writer, app.ErrWriter = &out, &out
+			err := app.Run(t.Context(), append([]string{"cliamp"}, args...))
+			if err == nil || exitCode(err) != exitUsage {
+				t.Fatalf("cliamp %v = %v (exit %d), want exit %d", args, err, exitCode(err), exitUsage)
+			}
+		})
+	}
+}
+
+// The player options apply to cliamp itself. A command neither lists nor
+// takes them, so each one must be local to the root command.
+func TestRootFlagsAreLocal(t *testing.T) {
+	for _, flag := range buildApp().Flags {
+		local, ok := flag.(cli.LocalFlag)
+		if !ok || !local.IsLocal() {
+			t.Errorf("root flag %v is not local", flag.Names())
+		}
+	}
+}
+
 func TestRadioCommandFlags(t *testing.T) {
 	app := buildApp()
 	radioCmd := app.Command("radio")
@@ -380,43 +413,6 @@ func TestThemeListCommand(t *testing.T) {
 	}
 }
 
-// cliamp shuffle and cliamp mono toggle by default and pass on, off or
-// toggle in lower case.
-func TestSwitchCommands(t *testing.T) {
-	var got []string
-	var mu sync.Mutex
-	startTestIPC(t, ipc.RuntimeSnapshot{}, func(jobs *ipc.JobStore, id string, request ipc.V2Request) {
-		var params ipc.Request
-		_ = json.Unmarshal(request.Params, &params)
-		mu.Lock()
-		got = append(got, request.Operation+" "+params.Name)
-		mu.Unlock()
-		_, _ = jobs.Start(id)
-		_ = jobs.Succeed(id, json.RawMessage(`{"ok":true,"shuffle":true,"mono":false}`))
-	})
-
-	for _, args := range [][]string{{"shuffle"}, {"shuffle", "OFF"}, {"mono"}, {"mono", "on"}} {
-		stdout, _ := captureOutput(t, func() {
-			if err := buildApp().Run(t.Context(), append([]string{"cliamp"}, args...)); err != nil {
-				t.Errorf("cliamp %v: %v", args, err)
-			}
-		})
-		want := "Shuffle: on\n"
-		if args[0] == "mono" {
-			want = "Mono: off\n"
-		}
-		if stdout != want {
-			t.Errorf("cliamp %v printed %q, want %q", args, stdout, want)
-		}
-	}
-	want := []string{"shuffle toggle", "shuffle off", "mono toggle", "mono on"}
-	mu.Lock()
-	defer mu.Unlock()
-	if !slices.Equal(got, want) {
-		t.Fatalf("operations = %q, want %q", got, want)
-	}
-}
-
 // TestVersionFlag checks that --version works with and without the
 // version that -ldflags sets. go install and go build set none.
 func TestVersionFlag(t *testing.T) {
@@ -451,110 +447,6 @@ func TestVersionFlag(t *testing.T) {
 			}
 			if got := out.String(); got != "cliamp version "+want+"\n" {
 				t.Errorf("Run(%s) printed %q, want version %q", tt.arg, got, want)
-			}
-		})
-	}
-}
-
-// cliamp queue sends a local file with an absolute path, because the
-// running cliamp has its own working directory. A URL or another URI goes
-// as it is. A missing file or a directory is an error and sends nothing.
-func TestQueueCommandPath(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "song.mp3"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, "album"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(dir)
-	sent := make(chan string, 16)
-	startTestIPC(t, ipc.RuntimeSnapshot{}, func(jobs *ipc.JobStore, id string, request ipc.V2Request) {
-		var params ipc.Request
-		_ = json.Unmarshal(request.Params, &params)
-		sent <- params.Path
-		_, _ = jobs.Start(id)
-		_ = jobs.Succeed(id, json.RawMessage(`{"ok":true}`))
-	})
-
-	for _, tt := range []struct {
-		name    string
-		arg     string
-		want    string
-		wantErr string
-	}{
-		{name: "relative file", arg: "./song.mp3", want: filepath.Join(dir, "song.mp3")},
-		{name: "bare file name", arg: "song.mp3", want: filepath.Join(dir, "song.mp3")},
-		{name: "absolute file", arg: filepath.Join(dir, "song.mp3"), want: filepath.Join(dir, "song.mp3")},
-		{name: "URL", arg: "https://example.com/a.mp3", want: "https://example.com/a.mp3"},
-		{name: "search", arg: "ytsearch:aphex twin", want: "ytsearch:aphex twin"},
-		{name: "SSH", arg: "ssh://host/music/a.flac", want: "ssh://host/music/a.flac"},
-		{name: "provider URI", arg: "spotify:track:abc", want: "spotify:track:abc"},
-		{name: "missing file", arg: "nope.mp3", wantErr: "nope.mp3"},
-		{name: "directory", arg: "album", wantErr: "is a directory"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			err := buildApp().Run(t.Context(), []string{"cliamp", "queue", tt.arg})
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("cliamp queue %s error = %v, want %q", tt.arg, err, tt.wantErr)
-				}
-				select {
-				case got := <-sent:
-					t.Fatalf("cliamp queue %s sent %q, want nothing", tt.arg, got)
-				default:
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("cliamp queue %s: %v", tt.arg, err)
-			}
-			if got := <-sent; got != tt.want {
-				t.Fatalf("cliamp queue %s sent %q, want %q", tt.arg, got, tt.want)
-			}
-		})
-	}
-}
-
-// cliamp status --json always prints position, volume and index, because
-// 0 is a real value of each. Other fields with no value stay out.
-func TestStatusJSONKeepsZeroValues(t *testing.T) {
-	for _, tt := range []struct {
-		name     string
-		snapshot ipc.RuntimeSnapshot
-		want     map[string]any
-	}{
-		{
-			name:     "zero values",
-			snapshot: ipc.RuntimeSnapshot{State: "playing", Total: 3},
-			want:     map[string]any{"ok": true, "state": "playing", "total": 3.0, "position": 0.0, "volume": 0.0, "index": 0.0},
-		},
-		{
-			name:     "set values",
-			snapshot: ipc.RuntimeSnapshot{State: "paused", Position: 12.5, Volume: -6, Index: 2, Total: 3},
-			want:     map[string]any{"ok": true, "state": "paused", "total": 3.0, "position": 12.5, "volume": -6.0, "index": 2.0},
-		},
-		{
-			name:     "empty playlist",
-			snapshot: ipc.RuntimeSnapshot{State: "stopped", Index: -1},
-			want:     map[string]any{"ok": true, "state": "stopped", "position": 0.0, "volume": 0.0, "index": -1.0},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			startTestIPC(t, tt.snapshot, func(*ipc.JobStore, string, ipc.V2Request) {})
-			var runErr error
-			stdout, _ := captureOutput(t, func() {
-				runErr = buildApp().Run(t.Context(), []string{"cliamp", "status", "--json"})
-			})
-			if runErr != nil {
-				t.Fatal(runErr)
-			}
-			var got map[string]any
-			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
-				t.Fatalf("status --json printed %q: %v", stdout, err)
-			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("status --json = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -738,120 +630,6 @@ func TestReadRemoteCallParams(t *testing.T) {
 	}
 }
 
-func TestRemoteCallFailureJSON(t *testing.T) {
-	startTestIPC(t, ipc.RuntimeSnapshot{}, func(jobs *ipc.JobStore, id string, request ipc.V2Request) {
-		_, _ = jobs.Start(id)
-		switch request.Operation {
-		case "next":
-			_ = jobs.Fail(id, ipc.V2Error{Code: ipc.V2ErrorCodeConflict, Message: ipc.V2MessageConflict})
-		case "play":
-			// Leave the job active past the client deadline.
-		default:
-			t.Errorf("unexpected dispatch: %s", request.Operation)
-		}
-	})
-	for _, tc := range []struct {
-		op, code string
-		job      bool
-	}{
-		{"queue.remove", "invalid_params", false},
-		{"next", "conflict", true},
-		{"play", "timeout", true},
-	} {
-		t.Run(tc.op, func(t *testing.T) {
-			var runErr error
-			stdout, _ := captureOutput(t, func() {
-				runErr = buildApp().Run(t.Context(), []string{"cliamp", "remote", "call", tc.op, "--wait", "--timeout", "200ms"})
-			})
-			var response ipc.V2Response
-			if err := json.Unmarshal([]byte(stdout), &response); err != nil || runErr == nil || response.Version != 2 {
-				t.Fatalf("stdout=%q error=%v decode=%v", stdout, runErr, err)
-			}
-			failure := response.Error
-			if tc.job {
-				if response.Job == nil || response.Job.ID == "" {
-					t.Fatalf("missing job ID: %s", stdout)
-				}
-				if failure == nil {
-					failure = response.Job.Error
-				}
-			}
-			if failure == nil || failure.Code != tc.code {
-				t.Fatalf("stdout=%q, want %s", stdout, tc.code)
-			}
-		})
-	}
-}
-
-func TestRemoteCallParamsIntegration(t *testing.T) {
-	tempDir := t.TempDir()
-	paramsFile := filepath.Join(tempDir, "request.json")
-	if err := os.WriteFile(paramsFile, []byte(`{"value": 3}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	var receivedParams json.RawMessage
-	var receivedOp string
-	var mu sync.Mutex
-
-	startTestIPC(t, ipc.RuntimeSnapshot{}, func(jobs *ipc.JobStore, id string, request ipc.V2Request) {
-		mu.Lock()
-		receivedOp = request.Operation
-		receivedParams = request.Params
-		mu.Unlock()
-		_, _ = jobs.Start(id)
-		_ = jobs.Succeed(id, json.RawMessage(`{"ok": true, "volume": 3}`))
-	})
-
-	// Test 1: --params-file
-	stdout, _ := captureOutput(t, func() {
-		err := buildApp().Run(t.Context(), []string{
-			"cliamp", "remote", "call", "volume.adjust",
-			"--params-file", paramsFile,
-			"--wait",
-		})
-		if err != nil {
-			t.Fatalf("remote call --params-file: %v", err)
-		}
-	})
-
-	mu.Lock()
-	if receivedOp != "volume.adjust" || strings.ReplaceAll(string(receivedParams), " ", "") != `{"value":3}` {
-		t.Fatalf("IPC received op=%q params=%s, want volume.adjust and {\"value\":3}", receivedOp, string(receivedParams))
-	}
-	mu.Unlock()
-
-	if !strings.Contains(stdout, `"ok":true`) && !strings.Contains(stdout, `"ok": true`) {
-		t.Errorf("stdout = %q, want response containing ok: true", stdout)
-	}
-
-	// Test 2: --params-stdin
-	oldStdin := remoteStdin
-	defer func() { remoteStdin = oldStdin }()
-	remoteStdin = strings.NewReader(`{"value": -3}`)
-
-	stdout, _ = captureOutput(t, func() {
-		err := buildApp().Run(t.Context(), []string{
-			"cliamp", "remote", "call", "volume.adjust",
-			"--params-stdin",
-			"--wait",
-		})
-		if err != nil {
-			t.Fatalf("remote call --params-stdin: %v", err)
-		}
-	})
-
-	mu.Lock()
-	if receivedOp != "volume.adjust" || strings.ReplaceAll(string(receivedParams), " ", "") != `{"value":-3}` {
-		t.Fatalf("IPC received op=%q params=%s, want volume.adjust and {\"value\":-3}", receivedOp, string(receivedParams))
-	}
-	mu.Unlock()
-
-	if !strings.Contains(stdout, `"ok":true`) && !strings.Contains(stdout, `"ok": true`) {
-		t.Errorf("stdout = %q, want response containing ok: true", stdout)
-	}
-}
-
 // TestRetiredRootFlags checks that each hidden root flag stays out of --help
 // and has no effect. Delete this test with the last retired flag.
 func TestRetiredRootFlags(t *testing.T) {
@@ -900,5 +678,109 @@ func TestRetiredRootFlags(t *testing.T) {
 				t.Errorf("--%s changes the overrides or the arguments", name)
 			}
 		})
+	}
+}
+
+// cliamp remote call prints the error of a failed call as JSON on stderr and
+// exits with code 1. A call that does not finish in time names the limit.
+func TestRemoteCallFailures(t *testing.T) {
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
+	startFakeModel(t, false, func(call ipc.Call) (any, *ipc.Error) {
+		switch call.Method {
+		case "player.next":
+			return nil, ipc.Errorf(ipc.CodeConflict, "the queue is empty")
+		case "player.play":
+			<-block
+		}
+		return nil, nil
+	})
+	for _, tc := range []struct {
+		args []string
+		code string
+		want string
+	}{
+		{args: []string{"queue.remove"}, code: "invalid_params"},
+		{args: []string{"volume.adjust"}, code: "unknown_method"},
+		{args: []string{"player.next"}, code: "conflict"},
+		{args: []string{"player.play", "--timeout", "200ms"}, want: "player.play did not finish within 200ms"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			_, stderr, err := runCLI(t, append([]string{"remote", "call"}, tc.args...)...)
+			if err == nil || exitCode(err) != exitFailed {
+				t.Fatalf("error = %v (exit %d), want exit %d", err, exitCode(err), exitFailed)
+			}
+			if tc.want != "" {
+				if !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("error = %v, want %q", err, tc.want)
+				}
+				return
+			}
+			var failure ipc.Error
+			if err := json.Unmarshal([]byte(stderr), &failure); err != nil || failure.Code != tc.code {
+				t.Fatalf("stderr = %q, want the error %s as JSON", stderr, tc.code)
+			}
+		})
+	}
+}
+
+// cliamp remote call sends the params of --params-file, --params-stdin or
+// key=value arguments, and prints the result as JSON. --async prints the job.
+func TestRemoteCallSendsParams(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	paramsFile := filepath.Join(t.TempDir(), "request.json")
+	if err := os.WriteFile(paramsFile, []byte(`{"db": 3}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	orig := remoteStdin
+	t.Cleanup(func() { remoteStdin = orig })
+
+	for _, tc := range []struct {
+		args  []string
+		stdin string
+		want  string
+	}{
+		{args: []string{"player.volume", "--params-file", paramsFile}, want: `player.volume {"db":3}`},
+		{args: []string{"player.volume", "--params-stdin"}, stdin: `{"db": -3}`, want: `player.volume {"db":-3}`},
+		{args: []string{"player.volume", "--params", `{"delta":1}`}, want: `player.volume {"delta":1}`},
+		{args: []string{"queue.add", "paths=[\"https://example.com/a.mp3\"]", "play=true"}, want: `queue.add {"paths":["https://example.com/a.mp3"],"play":true}`},
+		{args: []string{"theme.set", "name=Nord"}, want: `theme.set {"name":"Nord"}`},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			fake.reset()
+			remoteStdin = strings.NewReader(tc.stdin)
+			stdout, stderr, err := runCLI(t, append([]string{"remote", "call"}, tc.args...)...)
+			if err != nil {
+				t.Fatalf("remote call: %v (stderr %q)", err, stderr)
+			}
+			if got := fake.methods(t); !slices.Equal(got, []string{tc.want}) {
+				t.Fatalf("calls = %q, want %q", got, tc.want)
+			}
+			if !json.Valid([]byte(stdout)) {
+				t.Fatalf("stdout = %q, want JSON", stdout)
+			}
+		})
+	}
+
+	stdout, _, err := runCLI(t, "remote", "call", "--async", "player.next")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var accepted struct {
+		Job ipc.Job `json:"job"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &accepted); err != nil || accepted.Job.ID == "" || accepted.Job.Method != "player.next" {
+		t.Fatalf("remote call --async = %q, want a job of player.next", stdout)
+	}
+
+	for _, args := range [][]string{
+		{"remote", "call", "theme.set", "name"},
+		{"remote", "call", "theme.set", "name=a", "name=b"},
+		{"remote", "call", "theme.set", "--params", `{}`, "name=a"},
+		{"remote", "call", "player.play", "--timeout", "0s"},
+	} {
+		if _, _, err := runCLI(t, args...); err == nil || exitCode(err) != exitUsage {
+			t.Errorf("cliamp %v = %v, want a usage error", args, err)
+		}
 	}
 }

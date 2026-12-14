@@ -34,15 +34,7 @@ func TestSaveUsesConfiguredDirectory(t *testing.T) {
 			m := Model{playlist: tracks}
 			m.SetDownloadsDirectory(destination)
 			if viaIPC {
-				reply := make(chan ipc.Response, 1)
-				cmd := m.handleIPCSave(ipcSaveRequest{Reply: reply})
-				if cmd == nil {
-					t.Fatal("no save command")
-				}
-				cmd()
-				if response := <-reply; !response.OK {
-					t.Fatal(response.Error)
-				}
+				handleIPC(t, &m, "track.save", ipc.Params{}).mustOK(t)
 			} else {
 				if cmd := m.saveTrack(); cmd != nil {
 					cmd()

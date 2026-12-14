@@ -1,7 +1,6 @@
 package model
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -58,27 +57,12 @@ func visTestModel(saver ConfigSaver) *Model {
 	return &Model{vis: ui.NewVisualizer(44100), configSaver: saver}
 }
 
-func newVisJob(t *testing.T) (*ipc.JobStore, string) {
-	t.Helper()
-	jobs := ipc.NewJobStore()
-	job, err := jobs.Create("vis")
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if _, err := jobs.Start(job.ID); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	return jobs, job.ID
-}
-
 // Setting a visualizer over IPC must persist it, the way the picker does.
 // Without this it applied to the running player and vanished on next launch.
 func TestVisualizerOverIPCPersists(t *testing.T) {
 	saver := &recordingSaver{}
 	m := visTestModel(saver)
-	jobs, id := newVisJob(t)
-
-	m.handleV2Visualizer(jobs, id, ipc.Request{Cmd: "vis", Name: "Scope"})
+	handleIPC(t, m, "visualizer.set", ipc.Params{Name: "Scope"}).mustOK(t)
 
 	if got := saver.saved["visualizer"]; got != `"Scope"` {
 		t.Errorf("saved visualizer = %q, want %q", got, `"Scope"`)
@@ -92,9 +76,7 @@ func TestVisualizerCycleOverIPCPersists(t *testing.T) {
 	saver := &recordingSaver{}
 	m := visTestModel(saver)
 	m.SetVisualizer("Scope")
-	jobs, id := newVisJob(t)
-
-	m.handleV2Visualizer(jobs, id, ipc.Request{Cmd: "vis", Name: "next"})
+	handleIPC(t, m, "visualizer.next", ipc.Params{}).mustOK(t)
 
 	saved, ok := saver.saved["visualizer"]
 	if !ok {
@@ -112,9 +94,7 @@ func TestVisualizerCycleOverIPCPersists(t *testing.T) {
 func TestVisualizerListDoesNotPersist(t *testing.T) {
 	saver := &recordingSaver{}
 	m := visTestModel(saver)
-	jobs, id := newVisJob(t)
-
-	m.handleV2Visualizer(jobs, id, ipc.Request{Cmd: "vis", Name: "list"})
+	handleIPC(t, m, "visualizer.list", ipc.Params{}).mustOK(t)
 
 	if _, ok := saver.saved["visualizer"]; ok {
 		t.Error("listing the modes wrote to the config")
@@ -137,20 +117,21 @@ func TestVisualizerListIncludesPluginModes(t *testing.T) {
 			m := visTestModel(&recordingSaver{})
 			m.RegisterPluginVisualizers([]string{"Bars"}, nil)
 			m.vis.SetMode(tt.mode)
-			jobs, id := newVisJob(t)
+			list := ipcResult[ipc.ChoiceList](t, handleIPC(t, m, "visualizer.list", ipc.Params{}))
 
-			m.handleV2Visualizer(jobs, id, ipc.Request{Cmd: "vis", Name: "list"})
-
-			job, _ := jobs.Get(id)
-			var response ipc.Response
-			if err := json.Unmarshal(job.Result, &response); err != nil {
-				t.Fatalf("result %s: %v", job.Result, err)
+			var names []string
+			active := -1
+			for i, item := range list.Items {
+				names = append(names, item.Name)
+				if item.Active {
+					active = i
+				}
 			}
-			if want := append(ui.VisModeNames(), "Bars"); !slices.Equal(response.Items, want) {
-				t.Fatalf("items = %v, want %v", response.Items, want)
+			if want := append(ui.VisModeNames(), "Bars"); !slices.Equal(names, want) {
+				t.Fatalf("names = %v, want %v", names, want)
 			}
-			if response.Visualizer != "Bars" || response.Index != int(tt.mode) {
-				t.Fatalf("visualizer, index = %q, %d; want Bars, %d", response.Visualizer, response.Index, tt.mode)
+			if active != int(tt.mode) {
+				t.Fatalf("active row = %d, want %d", active, tt.mode)
 			}
 		})
 	}
@@ -160,9 +141,9 @@ func TestVisualizerListIncludesPluginModes(t *testing.T) {
 func TestVisualizerUnknownModeDoesNotPersist(t *testing.T) {
 	saver := &recordingSaver{}
 	m := visTestModel(saver)
-	jobs, id := newVisJob(t)
-
-	m.handleV2Visualizer(jobs, id, ipc.Request{Cmd: "vis", Name: "NotAMode"})
+	if code := handleIPC(t, m, "visualizer.set", ipc.Params{Name: "NotAMode"}).code(); code != ipc.CodeNotFound {
+		t.Errorf("code = %q, want not_found", code)
+	}
 
 	if _, ok := saver.saved["visualizer"]; ok {
 		t.Error("an unknown mode was persisted")
@@ -172,16 +153,8 @@ func TestVisualizerUnknownModeDoesNotPersist(t *testing.T) {
 func TestVisualizerSaveFailureFailsTheJob(t *testing.T) {
 	saver := &recordingSaver{err: errors.New("disk full")}
 	m := visTestModel(saver)
-	jobs, id := newVisJob(t)
-
-	m.handleV2Visualizer(jobs, id, ipc.Request{Cmd: "vis", Name: "Scope"})
-
-	job, ok := jobs.Get(id)
-	if !ok {
-		t.Fatal("job missing")
-	}
-	if job.State != ipc.JobFailed {
-		t.Errorf("job state = %v, want failed when the config write fails", job.State)
+	if code := handleIPC(t, m, "visualizer.set", ipc.Params{Name: "Scope"}).code(); code != ipc.CodeFailed {
+		t.Errorf("code = %q, want failed when the config write fails", code)
 	}
 }
 
@@ -199,7 +172,6 @@ func TestConfigWritesUseTypedSavers(t *testing.T) {
 			next, _ := m.Update(deviceSwitchedMsg{name: `USB "Pro" #2`})
 			*m = next.(Model)
 		}, key: "audio_device", want: `"USB \"Pro\" #2"`},
-		{name: "V2 device switch", run: func(m *Model) { m.applyV2DeviceResponse(ipc.Response{OK: true, Device: "usb"}) }, key: "audio_device", want: `"usb"`},
 		{name: "help bar", run: func(m *Model) { m.toggleHelpBar() }, key: "hide_help_bar", want: "true"},
 		{name: "speed", run: func(m *Model) { m.player.SetSpeed(1.25); m.saveSpeed() }, key: "speed", want: "1.25"},
 	} {

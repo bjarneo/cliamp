@@ -26,7 +26,7 @@ There are two verbs:
 | Verb | Meaning |
 | --- | --- |
 | `play` | Make the target the thing that is playing now |
-| `queue` | Add the target without interrupting playback |
+| `queue` | Add the target to play next. Start the first track only if the player is stopped and no track is loading. |
 
 And four targets. Give exactly one:
 
@@ -63,10 +63,9 @@ When nothing is running, it starts the player in the current terminal and
 performs the action once the player is up. The desktop entry sets
 `Terminal=true` so a link clicked from a browser has somewhere to draw.
 
-A link waits up to 5 minutes for a URL, album or playlist to load. A `q` link
-waits up to 60 seconds for the search and up to 30 seconds to play or queue
-the top match. After that time the link reports an error, and cliamp
-continues the operation. On a cold start, the error shows in the footer and
+Each call of a link waits up to 5 minutes for a URL, an album or a playlist
+to load, or for the search of a `q` link. After that time the link reports an
+error, and cliamp continues the work. On a cold start, the error shows in the footer and
 goes to the log.
 
 ## Registration
@@ -110,7 +109,7 @@ chooses its contents. The handler is built around that.
   does not get to pick either.
 - **Two verbs, both about playback.** Plugins, downloads, playlist deletion,
   and history are not reachable from a link. The verb is matched against a
-  fixed list, never forwarded as an operation name.
+  fixed list, never forwarded as a method name.
 - **Unknown parameters are refused.** A URI with a parameter cliamp does not
   recognize is an error, not something quietly ignored.
 - **No local file target.** Naming a local path would let the sending page

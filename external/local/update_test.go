@@ -168,6 +168,28 @@ func TestUpdatePlaylistRemovalKeepsDirectoryPosition(t *testing.T) {
 	}
 }
 
+func TestPlaylistEditsPreserveWindowsPaths(t *testing.T) {
+	p := newTestProvider(t)
+	want := []string{`C:\Music\a.mp3`, `C:\Music\b.mp3`}
+	raw := "[[track]]\npath = " + quote(want[0]) + "\n\n[[track]]\npath = '" + want[1] + "'\n"
+	if err := p.RestorePlaylistDocument("mix", []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.UpdatePlaylist("mix", func(ts []playlist.Track) ([]playlist.Track, error) {
+		ts[0].DurationSecs = 180
+		return ts, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := p.loadDocByName("mix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := paths(doc.tracks); !slices.Equal(got, want) || doc.tracks[0].DurationSecs != 180 {
+		t.Fatalf("tracks after edit = %+v, want the original paths and updated duration", doc.tracks)
+	}
+}
+
 func TestPlaylistEditsRefusePartialDocuments(t *testing.T) {
 	for _, tail := range []string{
 		"[[track]\npath = 'lost.mp3'", "[[track]]\ntitle = 'no path'", "[[dir]]", "[[other]]", "genre = 'unfinished",

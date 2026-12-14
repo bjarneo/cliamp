@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -681,9 +682,9 @@ func TestWriteDirRoundTrip(t *testing.T) {
 	}
 }
 
-// quote returns a double-quoted Go string literal for use in TOML fixtures.
+// Match the playlist writer so Windows path separators survive TOML escapes.
 func quote(s string) string {
-	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	return strconv.Quote(s)
 }
 
 // writeInterleavedDoc writes a hand-authored mix.toml with the order

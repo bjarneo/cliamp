@@ -161,8 +161,8 @@ func (m *Model) togglePlaylistStar() tea.Cmd {
 // togglePlaylistTrackFavorite toggles the ♥ of track in the store that the ♥
 // marker reads. savedPlaylist is true for a row of a loaded saved playlist. A
 // directory radio station outside a saved playlist toggles its station
-// favorite. Every other track toggles the favorites store. The f key and IPC
-// playlist.bookmark use it.
+// favorite. Every other track toggles the favorites store. The f key and the
+// IPC method track.favorite use it.
 func (m *Model) togglePlaylistTrackFavorite(track playlist.Track, savedPlaylist bool) (tea.Cmd, error) {
 	station, ok := m.favoriteStation(track, savedPlaylist)
 	if !ok {

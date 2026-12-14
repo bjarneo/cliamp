@@ -35,7 +35,7 @@ type queueOpState struct {
 }
 
 // A queue edit follows one rule, whether a key, IPC or a Wasm plugin starts
-// it. Each row runs one edit through a key press, runV2 and PluginQueueMsg
+// it. Each row runs one edit through a key press, runIPC and PluginQueueMsg
 // and expects the same end state. Only the x key records an undo. A remote
 // or plugin removal records none.
 func TestQueueEditsFollowOneRule(t *testing.T) {
@@ -47,21 +47,20 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 		loaded string
 		cursor int
 		setup  func(m *Model)
-		// key, v2 and plugin run the edit from each entry point.
+		// key, the IPC method and plugin run the edit from each entry point.
 		key    func(m *Model) tea.Msg
-		v2Op   string
-		v2     ipc.Request
+		method string
+		params ipc.Params
 		plugin PluginQueueMsg
-		// wantV2Err is the start of the error of the V2 job, or "" when it
-		// succeeds.
-		wantV2Err string
-		want      func(s queueOpState) bool
+		// wantCode is the error code of the IPC job, or "" when it succeeds.
+		wantCode string
+		want     func(s queueOpState) bool
 	}{
 		{
 			name:   "move",
 			cursor: 1,
 			key:    func(*Model) tea.Msg { return tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift} },
-			v2Op:   "queue.move", v2: ipc.Request{Index: 1, To: 2},
+			method: "queue.move", params: ipc.Params{From: ptr(1), To: ptr(2)},
 			plugin: PluginQueueMsg{Op: "move", Index: 1, To: 2},
 			want: func(s queueOpState) bool {
 				return s.queue == "a c b" && s.saved == "a c b" && s.cursor == 2 && s.loaded == "Mix" && s.headerSegments == 3 && s.preload
@@ -72,9 +71,9 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 			shuffle: true,
 			cursor:  1,
 			key:     func(*Model) tea.Msg { return tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift} },
-			v2Op:    "queue.move", v2: ipc.Request{Index: 1, To: 2},
-			plugin:    PluginQueueMsg{Op: "move", Index: 1, To: 2},
-			wantV2Err: ipc.V2ErrorCodeConflict + ": " + errQueueShuffled.Error(),
+			method:  "queue.move", params: ipc.Params{From: ptr(1), To: ptr(2)},
+			plugin:   PluginQueueMsg{Op: "move", Index: 1, To: 2},
+			wantCode: ipc.CodeConflict,
 			want: func(s queueOpState) bool {
 				return s.queue == "a b c" && s.saved == "a b c" && s.cursor == 1 && s.preload
 			},
@@ -88,10 +87,10 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 				// want checks that Mix is gone.
 				_ = m.localProvider.(*local.Provider).DeletePlaylist("Mix")
 			},
-			key:  func(*Model) tea.Msg { return tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift} },
-			v2Op: "queue.move", v2: ipc.Request{Index: 1, To: 2},
-			plugin:    PluginQueueMsg{Op: "move", Index: 1, To: 2},
-			wantV2Err: ipc.V2ErrorCodeInternal + ": ",
+			key:    func(*Model) tea.Msg { return tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift} },
+			method: "queue.move", params: ipc.Params{From: ptr(1), To: ptr(2)},
+			plugin:   PluginQueueMsg{Op: "move", Index: 1, To: 2},
+			wantCode: ipc.CodeFailed,
 			want: func(s queueOpState) bool {
 				return s.queue == "a b c" && s.saved == "" && s.cursor == 1 && s.loaded == "Mix" && s.headerSegments == 2 && s.preload
 			},
@@ -100,7 +99,7 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 			name:   "remove",
 			cursor: 1,
 			key:    func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
-			v2Op:   "queue.remove", v2: ipc.Request{Index: 1},
+			method: "queue.remove", params: ipc.Params{Index: ptr(1)},
 			plugin: PluginQueueMsg{Op: "remove", Index: 1},
 			want: func(s queueOpState) bool {
 				return s.queue == "a c" && s.saved == "a c" && s.cursor == 1 && s.loaded == "Mix" && s.undo && s.undoHint && s.headerSegments == 2 && s.preload
@@ -114,10 +113,10 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 				track.DirSourced = true
 				m.playlist.SetTrack(1, track)
 			},
-			key:  func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
-			v2Op: "queue.remove", v2: ipc.Request{Index: 1},
-			plugin:    PluginQueueMsg{Op: "remove", Index: 1},
-			wantV2Err: ipc.V2ErrorCodeConflict + ": " + errQueueDirTrack.Error(),
+			key:    func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
+			method: "queue.remove", params: ipc.Params{Index: ptr(1)},
+			plugin:   PluginQueueMsg{Op: "remove", Index: 1},
+			wantCode: ipc.CodeConflict,
 			want: func(s queueOpState) bool {
 				return s.queue == "a b c" && s.saved == "a b c" && s.loaded == "Mix" && !s.undo && s.preload
 			},
@@ -133,8 +132,8 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 				m.playlist.SetTrack(1, track)
 				m.appendTracks(d)
 			},
-			key:  func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
-			v2Op: "queue.remove", v2: ipc.Request{Index: 1},
+			key:    func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
+			method: "queue.remove", params: ipc.Params{Index: ptr(1)},
 			plugin: PluginQueueMsg{Op: "remove", Index: 1},
 			want: func(s queueOpState) bool {
 				return s.queue == "a c d" && s.saved == "a b c" && s.cursor == 1 && s.loaded == "" && s.undo && s.undoHint && s.preload
@@ -146,7 +145,7 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 			loaded: favorites.PlaylistName,
 			cursor: 1,
 			key:    func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
-			v2Op:   "queue.remove", v2: ipc.Request{Index: 1},
+			method: "queue.remove", params: ipc.Params{Index: ptr(1)},
 			plugin: PluginQueueMsg{Op: "remove", Index: 1},
 			want: func(s queueOpState) bool {
 				return s.queue == "a c" && s.saved == "a b c" && s.loaded == favorites.PlaylistName && s.undo && s.undoHint && s.preload
@@ -156,7 +155,7 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 			name:   "remove the playing track",
 			cursor: 0,
 			key:    func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
-			v2Op:   "queue.remove", v2: ipc.Request{Index: 0},
+			method: "queue.remove", params: ipc.Params{Index: ptr(0)},
 			plugin: PluginQueueMsg{Op: "remove", Index: 0},
 			want: func(s queueOpState) bool {
 				return s.queue == "b c" && s.saved == "b c" && s.stops == 1 && s.undo && s.undoHint && !s.preload
@@ -171,8 +170,8 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 			setup: func(m *Model) {
 				m.replacePlayerPlaylist([]playlist.Track{{Path: "/music/p.mp3"}, {Path: "/music/q.mp3"}})
 			},
-			key:  func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
-			v2Op: "queue.remove", v2: ipc.Request{Index: 0},
+			key:    func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
+			method: "queue.remove", params: ipc.Params{Index: ptr(0)},
 			plugin: PluginQueueMsg{Op: "remove", Index: 0},
 			want: func(s queueOpState) bool {
 				return s.queue == "q" && s.saved == "a b c" && s.loaded == "" && s.stops == 0 && s.undo && s.undoHint && s.preload
@@ -185,7 +184,7 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 				m.plManager = plManagerState{visible: true, screen: plMgrScreenTracks, selPlaylist: "Other", tracks: []playlist.Track{d}}
 				return tea.KeyPressMsg{Text: "A"}
 			},
-			v2Op: "queue", v2: ipc.Request{Path: d.Path},
+			method: "queue.add", params: ipc.Params{Tracks: []ipc.Track{{Path: d.Path}}},
 			plugin: PluginQueueMsg{Op: "add_track", Track: d},
 			want: func(s queueOpState) bool {
 				return s.queue == "a b c d" && s.saved == "a b c" && s.cursor == 1 && s.loaded == "" && s.headerSegments == 3 && s.preload
@@ -194,7 +193,7 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			states := map[string]queueOpState{}
-			for _, entry := range []string{"key", "V2", "plugin"} {
+			for _, entry := range []string{"key", "IPC", "plugin"} {
 				m, lp, engine := queueOpModel(t, tc.shuffle, cmp.Or(tc.loaded, "Mix"), tc.cursor)
 				if tc.setup != nil {
 					tc.setup(&m)
@@ -204,10 +203,10 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 					msg := tc.key(&m)
 					next, _ := m.Update(msg)
 					m = next.(Model)
-				case "V2":
-					response := runV2(t, &m, tc.v2Op, tc.v2)
-					if response.OK != (tc.wantV2Err == "") || !strings.HasPrefix(response.Error, tc.wantV2Err) {
-						t.Fatalf("V2 %s = %+v, want error %q", tc.v2Op, response, tc.wantV2Err)
+				case "IPC":
+					outcome := runIPC(t, &m, tc.method, tc.params)
+					if outcome.code() != tc.wantCode {
+						t.Fatalf("IPC %s: code %q (%s), want %q", tc.method, outcome.code(), outcome.message(), tc.wantCode)
 					}
 				case "plugin":
 					next, _ := m.Update(tc.plugin)
@@ -366,9 +365,7 @@ func TestPlaylistUndoRestoresOnlyTheLastEdit(t *testing.T) {
 		{
 			name: "after an IPC removal",
 			between: func(t *testing.T, m *Model, _ *local.Provider) {
-				if response := runV2(t, m, "queue.remove", ipc.Request{Index: 1}); !response.OK {
-					t.Fatalf("queue.remove = %+v", response)
-				}
+				runIPC(t, m, "queue.remove", ipc.Params{Index: ptr(1)}).mustOK(t)
 			},
 			refused: true,
 			want: func(s queueOpState) bool {
@@ -378,9 +375,7 @@ func TestPlaylistUndoRestoresOnlyTheLastEdit(t *testing.T) {
 		{
 			name: "after an IPC move",
 			between: func(t *testing.T, m *Model, _ *local.Provider) {
-				if response := runV2(t, m, "queue.move", ipc.Request{Index: 0, To: 1}); !response.OK {
-					t.Fatalf("queue.move = %+v", response)
-				}
+				runIPC(t, m, "queue.move", ipc.Params{From: ptr(0), To: ptr(1)}).mustOK(t)
 			},
 			refused: true,
 			want: func(s queueOpState) bool {

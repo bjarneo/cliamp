@@ -160,11 +160,11 @@ func TestBrokerSignalsOverflowBeforeClosingSlowSubscriber(t *testing.T) {
 
 	var overflow Event
 	for event := range sub.Events() {
-		if event.Event == overflowEventTopic {
+		if event.Event == TopicOverflow {
 			overflow = event
 		}
 	}
-	if overflow.Event != overflowEventTopic || string(overflow.Data) != `{"resync_required":true}` {
+	if overflow.Event != TopicOverflow || string(overflow.Data) != `{"resubscribe":true}` {
 		t.Fatalf("overflow = %#v", overflow)
 	}
 }
@@ -205,7 +205,7 @@ func TestBrokerRetainedReplayDoesNotDeadlockOnOverflow(t *testing.T) {
 		numTopics int
 	}{
 		{name: "full max topics", numTopics: maxTopicsPerSubscription},
-		{name: "one below buffer size", numTopics: subscriberBufferSize - 1},
+		{name: "one topic", numTopics: 1},
 	}
 
 	for _, tt := range tests {
@@ -225,10 +225,17 @@ func TestBrokerRetainedReplayDoesNotDeadlockOnOverflow(t *testing.T) {
 			}
 			defer sub.Close()
 
-			// Publish without draining sub.Events. Must overflow and disconnect instead of deadlocking.
+			// Publish without draining sub.Events. The buffer fills, and the
+			// broker must end the subscription instead of waiting.
 			done := make(chan error, 1)
 			go func() {
-				done <- broker.Publish(topics[0], json.RawMessage(`{"n":2}`), false)
+				for range subscriberBufferSize {
+					if err := broker.Publish(topics[0], json.RawMessage(`{"n":2}`), false); err != nil {
+						done <- err
+						return
+					}
+				}
+				done <- nil
 			}()
 			select {
 			case err := <-done:
@@ -243,8 +250,8 @@ func TestBrokerRetainedReplayDoesNotDeadlockOnOverflow(t *testing.T) {
 			for ev := range sub.Events() {
 				events = append(events, ev)
 			}
-			if len(events) == 0 || events[len(events)-1].Event != overflowEventTopic {
-				t.Fatalf("final event = %#v, want %s", events, overflowEventTopic)
+			if len(events) == 0 || events[len(events)-1].Event != TopicOverflow {
+				t.Fatalf("final event = %#v, want %s", events, TopicOverflow)
 			}
 		})
 	}

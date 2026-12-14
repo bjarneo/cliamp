@@ -135,41 +135,54 @@ func TestTUI(t *testing.T) {
 	tu := e.startTUI("--auto-play", lib[0].path, lib[1].path)
 	tu.waitText(0, lib[0].title)
 	e.waitSocket(tu.proc)
-	e.waitState("auto-play in the TUI", func(s snapshot) bool { return s.State == "playing" && s.title() == lib[0].title })
+	e.waitState("auto-play in the TUI", func(s state) bool { return s.Player.State == "playing" && s.title() == lib[0].title })
 	e.sink.waitTone(t, 0, lib[0].freq, 10*time.Second)
 
-	t.Log("the TUI serves the appearance operations")
-	ops := capabilities(t, e)
-	if !slices.Contains(ops, "theme") || !slices.Contains(ops, "vis") {
-		t.Fatalf("TUI capabilities lack theme or vis: %v", ops)
+	t.Log("the TUI serves the appearance methods")
+	caps := capabilities(t, e)
+	if caps.Mode != "tui" {
+		t.Errorf("capabilities mode = %q, want tui", caps.Mode)
+	}
+	for _, want := range []string{"theme.list", "theme.set", "visualizer.list", "visualizer.set", "visualizer.next"} {
+		if !slices.Contains(caps.names(), want) {
+			t.Fatalf("TUI capabilities lack %s", want)
+		}
 	}
 	e.ok("vis", "Wave")
-	if s := e.state(); s.Visualizer != "Wave" {
-		t.Fatalf("visualizer = %q after vis Wave", s.Visualizer)
+	if s := e.state(); s.Settings.Visualizer != "Wave" {
+		t.Fatalf("visualizer = %q after vis Wave", s.Settings.Visualizer)
+	}
+	if out := e.ok("vis", "list"); !strings.Contains(out, "* Wave") {
+		t.Fatalf("vis list does not mark Wave:\n%s", out)
 	}
 	e.ok("theme", "nord")
-	if s := e.state(); s.Theme.Name != "nord" {
-		t.Fatalf("theme = %q after theme nord", s.Theme.Name)
+	if s := e.state(); s.Settings.Theme == nil || s.Settings.Theme.Name != "nord" {
+		t.Fatalf("theme = %+v after theme nord", s.Settings.Theme)
 	}
-	e.fails("theme", "no-such-theme")
+	if r := e.fails("theme", "no-such-theme"); !strings.Contains(r.stderr, "cliamp theme list") {
+		t.Errorf("an unknown theme does not point at the list:\n%s", r)
+	}
+	if f := e.reject("theme.set", map[string]any{"name": "no-such-theme"}); f.Code != "not_found" {
+		t.Errorf("theme.set of an unknown theme error = %s, want not_found", f.Code)
+	}
 
 	t.Log("keys control playback")
 	tu.press(" ")
-	e.waitState("Space pauses", func(s snapshot) bool { return s.State == "paused" })
+	e.waitState("Space pauses", func(s state) bool { return s.Player.State == "paused" })
 	tu.press(" ")
-	e.waitState("Space plays", func(s snapshot) bool { return s.State == "playing" })
+	e.waitState("Space plays", func(s state) bool { return s.Player.State == "playing" })
 	mark := tu.mark()
 	sink := e.sink.mark()
 	tu.press(">")
-	e.waitState("> plays the next track", func(s snapshot) bool { return s.Index == 1 })
+	e.waitState("> plays the next track", func(s state) bool { return s.Queue.Index == 1 })
 	tu.waitText(mark, lib[1].title)
 	e.sink.waitTone(t, sink, lib[1].freq, 5*time.Second)
 	tu.press("-")
-	e.waitState("- lowers the volume", func(s snapshot) bool { return s.Volume < 0 })
+	e.waitState("- lowers the volume", func(s state) bool { return s.Settings.Volume < 0 })
 	tu.press("m")
-	e.waitState("m sets mono", func(s snapshot) bool { return s.Mono })
+	e.waitState("m sets mono", func(s state) bool { return s.Settings.Mono })
 	tu.press("s")
-	e.waitState("s stops", func(s snapshot) bool { return s.State == "stopped" })
+	e.waitState("s stops", func(s state) bool { return s.Player.State == "stopped" })
 
 	t.Log("the keymap opens and closes")
 	mark = tu.mark()
@@ -224,7 +237,7 @@ func TestTUIStartModes(t *testing.T) {
 		tu := e.startTUI("--auto-play", track.path)
 		tu.waitText(0, track.title)
 		e.waitSocket(tu.proc)
-		e.waitState("playing", func(s snapshot) bool { return s.State == "playing" && s.Position >= 1 })
+		e.waitState("playing", func(s state) bool { return s.Player.State == "playing" && s.Player.Position >= 1 })
 		if code := tu.stop(syscall.SIGHUP); code != 0 {
 			t.Fatalf("exit status after SIGHUP = %d", code)
 		}

@@ -32,6 +32,20 @@ type deviceSwitchedMsg struct {
 	err  error
 }
 
+// deviceSwitched records the end of an audio device switch: the status, the
+// device and its config entry. It returns the error of the config write.
+func (m *Model) deviceSwitched(name string, err error) error {
+	// Invalidate the cached list so the next open refreshes the Active markers.
+	m.devicePicker.devices = nil
+	if err != nil {
+		m.status.Errorf(statusTTLDefault, "Switch failed: %s", err)
+		return nil
+	}
+	m.status.Showf(statusTTLDefault, "Audio output: %s", name)
+	m.audioDevice = name
+	return m.saveConfigString("audio_device", name)
+}
+
 // SetEQPresetMsg is sent by Wasm plugins to change the EQ preset by name.
 // If Bands is non-nil, the bands are applied and the name becomes a custom label.
 type SetEQPresetMsg struct {
@@ -644,4 +658,12 @@ func createSearchOverlayPlaylistCmd(ctx context.Context, c provider.PlaylistCrea
 		err = w.AddTrackToPlaylist(ctx, id, track)
 		return searchOverlayCreatedMsg{name: name, err: err, providerName: providerName, gen: gen}
 	}
+}
+
+// requestContext returns ctx, or the background context when ctx is nil.
+func requestContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
 }

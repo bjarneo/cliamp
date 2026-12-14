@@ -8,12 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -27,11 +23,7 @@ import (
 	"github.com/bjarneo/cliamp/external/spotify"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/player"
-	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/pluginmgr"
-	"github.com/bjarneo/cliamp/resolve"
-	"github.com/bjarneo/cliamp/theme"
-	"github.com/bjarneo/cliamp/ui"
 	"github.com/bjarneo/cliamp/upgrade"
 )
 
@@ -63,6 +55,23 @@ func buildApp() *cli.Command {
 		&cli.BoolWithInverseFlag{Name: "low-power", Usage: "reduce redraws and disable the visualizer", HideDefault: true},
 		&cli.BoolFlag{Name: "daemon", Aliases: []string{"d"}, Usage: "start the player without the terminal UI", HideDefault: true},
 	}
+	// The root flags set up the player that cliamp starts. The commands do
+	// not use them, so the help of a command does not list them, and a
+	// command refuses them.
+	for _, flag := range rootFlags {
+		switch flag := flag.(type) {
+		case *cli.BoolWithInverseFlag:
+			flag.Local = true
+		case *cli.BoolFlag:
+			flag.Local = true
+		case *cli.StringFlag:
+			flag.Local = true
+		case *cli.IntFlag:
+			flag.Local = true
+		case *cli.Float64Flag:
+			flag.Local = true
+		}
+	}
 
 	app := &cli.Command{
 		Name:  "cliamp",
@@ -75,11 +84,16 @@ func buildApp() *cli.Command {
 			"cliamp --shuffle mix.m3u           Shuffle a playlist\n" +
 			"cliamp search \"night drive\"        Search YouTube with yt-dlp\n" +
 			"cliamp search-sc \"night drive\"     Search SoundCloud with yt-dlp\n" +
-			"cliamp status                      Check playback from another terminal\n\n" +
+			"cliamp status                      Check playback from another terminal\n" +
+			"cliamp play ~/Music/album          Play a folder in the running cliamp\n\n" +
 			"For command help, run cliamp <command> --help.",
 		Version:               buildVersion(),
 		EnableShellCompletion: true,
 		Flags:                 rootFlags,
+		// Return every error to main, which prints it and picks the exit
+		// code. The default handler exits at once, with the code that the
+		// library chose.
+		ExitErrHandler: func(context.Context, *cli.Command, error) {},
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if strings.EqualFold(c.String("audio-device"), "list") {
 				return listAudioDevices()
@@ -91,67 +105,66 @@ func buildApp() *cli.Command {
 			return run(ov, c.Args().Slice(), c.Bool("daemon"))
 		},
 		Commands: []*cli.Command{
-			upgradeCommand(),
-			pluginsCommand(),
+			playCommand(),
+			simpleCommand("pause", "pause playback", "player.pause"),
+			simpleCommand("toggle", "play or pause", "player.toggle"),
+			simpleCommand("stop", "stop playback", "player.stop"),
+			simpleCommand("next", "play the next track", "player.next"),
+			simpleCommand("prev", "play the previous track", "player.prev"),
+			seekCommand(),
+			statusCommand(),
+			quitCommand(),
+			queueCommand(),
+			playNextCommand(),
+			loadCommand(),
+			volumeCommand(),
+			switchCommand("mute", "mute or unmute the output", "Mute", "player.mute", func(s ipc.State) bool { return s.Settings.Muted }),
+			speedCommand(),
+			switchCommand("shuffle", "set or flip shuffle", "Shuffle", "queue.shuffle", func(s ipc.State) bool { return s.Queue.Shuffle }),
+			repeatCommand(),
+			switchCommand("mono", "set or flip mono output", "Mono", "player.mono", func(s ipc.State) bool { return s.Settings.Mono }),
+			eqCommand(),
+			deviceCommand(),
+			themeCommand(),
+			visCommand(),
+			sleepCommand(),
+			providerCommand(),
+			favoriteCommand(),
+			rateCommand(),
+			saveCommand(),
+			lyricsCommand(),
 			playlistCommand(),
 			historyCommand(),
 			radioCommand(),
 			setupCommand(),
+			pluginsCommand(),
+			upgradeCommand(),
 			spotifyCommand(),
-			ipcSimpleCommand("play", "resume playback"),
-			ipcSimpleCommand("pause", "pause playback"),
-			ipcSimpleCommand("toggle", "play/pause toggle"),
-			ipcSimpleCommand("next", "next track"),
-			ipcSimpleCommand("prev", "previous track"),
-			ipcSimpleCommand("stop", "stop playback"),
-			statusCommand(),
-			volumeCommand(),
-			seekCommand(),
-			loadCommand(),
-			queueCommand(),
-			themeCommand(),
-			visCommand(),
-			visStreamCommand(),
-			shuffleCommand(),
-			repeatCommand(),
-			monoCommand(),
-			speedCommand(),
-			eqCommand(),
-			deviceCommand(),
 			remoteCommand(),
+			visStreamCommand(),
 			openCommand(),
 			protocolCommand(),
 		},
 	}
 	for _, c := range app.Commands {
 		switch c.Name {
-		case "playlist", "history", "setup", "plugins", "upgrade":
-			c.Category = "Library and setup"
-		case "spotify":
-			c.Category = "Providers"
-		case "open", "protocol", "remote", "visstream":
-			c.Category = "Integration"
+		case "play", "pause", "toggle", "stop", "next", "prev", "seek", "status", "quit":
+			c.Category = "Playback"
+		case "queue", "playnext", "load":
+			c.Category = "Queue"
+		case "volume", "mute", "speed", "shuffle", "repeat", "mono", "eq", "device", "theme", "vis", "sleep":
+			c.Category = "Settings"
+		case "provider", "favorite", "rate", "save", "lyrics", "playlist", "history", "radio":
+			c.Category = "Library"
+		case "setup", "plugins", "upgrade", "spotify":
+			c.Category = "Setup"
 		default:
-			c.Category = "Player controls"
+			c.Category = "Integration"
 		}
 	}
 	configureHelp(app)
 	return app
 }
-
-// Keep command help focused on the options that the command uses. The root
-// help lists all startup options, most of which do not apply to IPC calls.
-const commandHelp = `{{template "helpNameTemplate" .}}
-
-USAGE:
-   {{template "usageTemplate" .}}{{if .Description}}
-
-{{template "descriptionTemplate" .}}{{end}}{{if .VisibleCommands}}
-
-COMMANDS:{{template "visibleCommandTemplate" .}}{{end}}{{if .VisibleFlags}}
-
-OPTIONS:{{template "visibleFlagTemplate" .}}{{end}}
-`
 
 func configureHelp(c *cli.Command) {
 	c.OnUsageError = func(_ context.Context, cmd *cli.Command, err error, _ bool) error {
@@ -163,10 +176,9 @@ func configureHelp(c *cli.Command) {
 				err = fmt.Errorf("%w. Did you mean %s?", err, guess)
 			}
 		}
-		return fmt.Errorf("%s: %w\nRun %s --help for usage", cmd.FullName(), err, cmd.FullName())
+		return &exitError{err: fmt.Errorf("%s: %w\nRun %s --help for usage", cmd.FullName(), err, cmd.FullName()), code: exitUsage}
 	}
 	for _, sub := range c.Commands {
-		sub.CustomHelpTemplate = commandHelp
 		configureHelp(sub)
 	}
 }
@@ -324,8 +336,7 @@ func pluginsCommand() *cli.Command {
 			pluginTool("disable", "disable a plugin at the next start"),
 			pluginTool("logs", "show recent plugin log lines"),
 			{Name: "reload", Usage: "reload approved code for active plugins", ArgsUsage: "[id]", Action: func(ctx context.Context, c *cli.Command) error {
-				_, err := ipcSend("plugin.reload", ipc.Request{Name: c.Args().First()})
-				return err
+				return callIPC(ctx, "plugin.reload", &ipc.Params{Plugin: c.Args().First()}, nil)
 			}},
 			{Name: "dev", Usage: "rebuild and test a project on source changes", ArgsUsage: "[directory]", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Develop(ctx, c.Args().First()) }},
 			{Name: "test", Usage: "test a module with isolated host calls", ArgsUsage: "<file.wasm>", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Test(ctx, c.Args().First()) }},
@@ -413,18 +424,15 @@ func pluginsCommand() *cli.Command {
 				Action: func(ctx context.Context, c *cli.Command) error {
 					args := c.Args().Slice()
 					if len(args) < 2 {
-						return fmt.Errorf("usage: cliamp plugins call <plugin> <command> [args...]")
+						return usageErrorf("usage: cliamp plugins call <plugin> <command> [args...]")
 					}
-					resp, err := ipcSendWithin("plugin.call", ipc.Request{
-						Name: args[0],
-						Sub:  args[1],
-						Args: args[2:],
-					}, 6*time.Minute)
-					if err != nil {
+					var result ipc.PluginOutput
+					params := &ipc.Params{Plugin: args[0], Command: args[1], Args: args[2:]}
+					if err := callIPC(ctx, "plugin.call", params, &result); err != nil {
 						return err
 					}
-					if resp.Output != "" {
-						fmt.Println(resp.Output)
+					if result.Output != "" {
+						fmt.Println(result.Output)
 					}
 					return nil
 				},
@@ -433,16 +441,16 @@ func pluginsCommand() *cli.Command {
 				Name:  "commands",
 				Usage: "list plugin commands registered in the running cliamp",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					resp, err := ipcSend("plugin.commands", ipc.Request{})
-					if err != nil {
+					var page ipc.Page[ipc.PluginCommand]
+					if err := callIPC(ctx, "plugin.list", nil, &page); err != nil {
 						return err
 					}
-					if len(resp.Items) == 0 {
+					if len(page.Items) == 0 {
 						fmt.Println("No plugin commands registered.")
 						return nil
 					}
-					for _, item := range resp.Items {
-						fmt.Println(item)
+					for _, item := range page.Items {
+						fmt.Println(item.Plugin + " " + item.Command)
 					}
 					return nil
 				},
@@ -1021,569 +1029,6 @@ func historyCommand() *cli.Command {
 				Usage: "delete the history file",
 				Action: func(ctx context.Context, c *cli.Command) error {
 					return cmd.HistoryClear()
-				},
-			},
-		},
-	}
-}
-
-// ipcSimpleCommand creates a fire-and-forget IPC command (play, pause, etc.).
-func ipcSimpleCommand(name, usage string) *cli.Command {
-	return &cli.Command{
-		Name:  name,
-		Usage: usage,
-		Action: func(ctx context.Context, c *cli.Command) error {
-			_, err := ipcSend(name, ipc.Request{})
-			return err
-		},
-	}
-}
-
-func statusCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "status",
-		Usage: "show current playback state",
-		Flags: []cli.Flag{
-			&cli.BoolFlag{Name: "json", Usage: "machine-readable JSON output"},
-		},
-		Action: func(ctx context.Context, c *cli.Command) error {
-			snapshot, err := ipcState()
-			if err != nil {
-				return err
-			}
-			resp := stateResult(snapshot)
-			if c.Bool("json") {
-				enc := json.NewEncoder(os.Stdout)
-				enc.SetIndent("", "  ")
-				return enc.Encode(newStatusJSON(resp))
-			}
-			state := resp.State
-			if state == "" {
-				state = "stopped"
-			}
-			fmt.Printf("State: %s\n", state)
-			if resp.Track != nil {
-				fmt.Printf("Track: %s\n", resp.Track.Title)
-				if resp.Track.Artist != "" {
-					fmt.Printf("Artist: %s\n", resp.Track.Artist)
-				}
-			}
-			if resp.Duration > 0 {
-				fmt.Printf("Position: %.0f / %.0f sec\n", resp.Position, resp.Duration)
-			}
-			fmt.Printf("Volume: %.0f dB\n", resp.Volume)
-			if resp.Shuffle != nil {
-				if *resp.Shuffle {
-					fmt.Println("Shuffle: on")
-				} else {
-					fmt.Println("Shuffle: off")
-				}
-			}
-			if resp.Repeat != "" {
-				fmt.Printf("Repeat: %s\n", resp.Repeat)
-			}
-			if resp.Mono != nil {
-				if *resp.Mono {
-					fmt.Println("Mono: on")
-				} else {
-					fmt.Println("Mono: off")
-				}
-			}
-			if resp.Speed > 0 {
-				fmt.Printf("Speed: %.2fx\n", resp.Speed)
-			}
-			if resp.EQPreset != "" {
-				fmt.Printf("EQ: %s\n", resp.EQPreset)
-			}
-			return nil
-		},
-	}
-}
-
-func volumeCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "volume",
-		Usage:     "set the volume to an absolute level in dB",
-		ArgsUsage: "<dB>",
-		Description: "Sets the volume to <dB>. A sign does not make the value relative:\n" +
-			"cliamp volume -3 sets the volume to -3 dB. cliamp clamps the value to\n" +
-			"the range volume_min to +6 dB. To step the volume, run\n" +
-			"cliamp remote call volume.adjust --params '{\"value\":3}'.",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp volume <dB>")
-			}
-			db, err := strconv.ParseFloat(c.Args().First(), 64)
-			if err != nil || math.IsNaN(db) || math.IsInf(db, 0) {
-				return fmt.Errorf("invalid volume value %q", c.Args().First())
-			}
-			_, err = ipcSend("volume", ipc.Request{Value: db})
-			return err
-		},
-	}
-}
-
-func seekCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "seek",
-		Usage:     "seek by a relative offset in seconds",
-		ArgsUsage: "<seconds>",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp seek <seconds>")
-			}
-			secs, err := strconv.ParseFloat(c.Args().First(), 64)
-			if err != nil || math.IsNaN(secs) || math.IsInf(secs, 0) {
-				return fmt.Errorf("invalid seek value %q", c.Args().First())
-			}
-			_, err = ipcSend("seek", ipc.Request{Value: secs})
-			return err
-		},
-	}
-}
-
-func loadCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "load",
-		Usage:     "load a playlist into the player",
-		ArgsUsage: "\"Playlist Name\"",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp load \"Playlist Name\"")
-			}
-			_, err := ipcSendWithin("load", ipc.Request{Playlist: c.Args().First()}, ipcLoadWait)
-			return err
-		},
-	}
-}
-
-func queueCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "queue",
-		Usage:     "queue a track for playback",
-		ArgsUsage: "<file | URL>",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp queue <file | URL>")
-			}
-			path, err := queuePath(c.Args().First())
-			if err != nil {
-				return err
-			}
-			_, err = ipcSend("queue", ipc.Request{Path: path})
-			return err
-		},
-	}
-}
-
-// queuePath returns the path that cliamp queue sends for arg. A local file
-// gets an absolute path, because the running cliamp has its own working
-// directory. A URL or another URI, such as spotify:track:..., goes as it is.
-// A missing file or a directory is an error.
-func queuePath(arg string) (string, error) {
-	info, err := os.Stat(arg)
-	switch {
-	case err == nil && info.IsDir():
-		return "", fmt.Errorf("queue: %s is a directory", arg)
-	case err == nil:
-		return filepath.Abs(arg)
-	case playlist.IsURL(arg) || resolve.URIScheme(arg) != "":
-		return arg, nil
-	}
-	return "", fmt.Errorf("queue: %w", err)
-}
-
-func themeCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "theme",
-		Usage:     "set or list UI themes",
-		ArgsUsage: "<name|list>",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp theme <name|list>")
-			}
-			if strings.EqualFold(c.Args().First(), "list") {
-				// The list is read here, so it works when cliamp is not
-				// running. It starts with the terminal colors, as the IPC
-				// theme list does. No log file is open yet, so the skipped
-				// theme files go to stderr.
-				themes, errs := theme.LoadAllWithErrors()
-				for _, err := range errs {
-					fmt.Fprintln(os.Stderr, err)
-				}
-				fmt.Printf("  %s\n", theme.DefaultName)
-				for _, t := range themes {
-					fmt.Printf("  %s\n", t.Name)
-				}
-				return nil
-			}
-			_, err := ipcSend("theme", ipc.Request{Name: c.Args().First()})
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Theme: %s\n", c.Args().First())
-			return nil
-		},
-	}
-}
-
-func visStreamCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "visstream",
-		Usage: "stream visualizer bands as NDJSON (one frame per line)",
-		Flags: []cli.Flag{
-			&cli.IntFlag{Name: "fps", Value: 30, Usage: "frames per second (1-60)"},
-		},
-		Action: func(ctx context.Context, c *cli.Command) error {
-			fps := c.Int("fps")
-			if fps < 1 {
-				fps = 1
-			}
-			if fps > 60 {
-				fps = 60
-			}
-			return userIPCError(ipc.StreamBands(ctx, ipc.DefaultSocketPath(), time.Second/time.Duration(fps), os.Stdout))
-		},
-	}
-}
-
-// visModes returns the modes that cliamp vis list prints and the row of the
-// active mode, or -1. A running cliamp lists its Plugin visualizers too and
-// gives the active row, because a Plugin mode can have the name of a built-in
-// mode. A cliamp that gives no row marks the first row with the active
-// name. With no running cliamp, or in headless mode, it lists the built-in
-// modes.
-func visModes() (names []string, active int, running bool) {
-	names = ui.VisModeNames()
-	snapshot, err := ipcState()
-	if err != nil {
-		return names, -1, false
-	}
-	if resp, err := ipcSend("vis", ipc.Request{Name: "list"}); err == nil && len(resp.Items) > 0 {
-		names = resp.Items
-		if resp.Visualizer != "" && resp.Index >= 0 && resp.Index < len(names) {
-			return names, resp.Index, true
-		}
-	}
-	active = slices.IndexFunc(names, func(name string) bool { return strings.EqualFold(name, snapshot.Visualizer) })
-	return names, active, true
-}
-
-func visCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "vis",
-		Usage:     "set or list visualizer modes",
-		ArgsUsage: "<name|next|list>",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp vis <name|next|list>")
-			}
-			if strings.EqualFold(c.Args().First(), "list") {
-				names, active, running := visModes()
-				if !running {
-					fmt.Fprintln(os.Stderr, "(cliamp not running — active marker unavailable)")
-				}
-				for i, name := range names {
-					marker := "  "
-					if i == active {
-						marker = "* "
-					}
-					fmt.Printf("%s%s\n", marker, name)
-				}
-				return nil
-			}
-			resp, err := ipcSend("vis", ipc.Request{Name: c.Args().First()})
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Visualizer: %s\n", resp.Visualizer)
-			return nil
-		},
-	}
-}
-
-func shuffleCommand() *cli.Command {
-	return switchCommand("shuffle", "toggle or set shuffle mode", "Shuffle", func(r ipc.Response) *bool { return r.Shuffle })
-}
-
-func repeatCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "repeat",
-		Usage:     "set or cycle repeat mode",
-		ArgsUsage: "[off|all|one|cycle]",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			name := "cycle"
-			if c.Args().Len() > 0 {
-				name = strings.ToLower(c.Args().First())
-			}
-			resp, err := ipcSend("repeat", ipc.Request{Name: name})
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Repeat: %s\n", resp.Repeat)
-			return nil
-		},
-	}
-}
-
-func monoCommand() *cli.Command {
-	return switchCommand("mono", "toggle or set mono output", "Mono", func(r ipc.Response) *bool { return r.Mono })
-}
-
-// switchCommand builds a command that toggles an on and off setting, or sets
-// it to on or off. It prints the new state from the result.
-func switchCommand(name, usage, label string, state func(ipc.Response) *bool) *cli.Command {
-	return &cli.Command{
-		Name:      name,
-		Usage:     usage,
-		ArgsUsage: "[on|off|toggle]",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			value := "toggle"
-			if c.Args().Len() > 0 {
-				value = strings.ToLower(c.Args().First())
-			}
-			resp, err := ipcSend(name, ipc.Request{Name: value})
-			if err != nil {
-				return err
-			}
-			if on := state(resp); on != nil && *on {
-				fmt.Printf("%s: on\n", label)
-			} else {
-				fmt.Printf("%s: off\n", label)
-			}
-			return nil
-		},
-	}
-}
-
-func speedCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "speed",
-		Usage:     "set playback speed (0.25-2.0)",
-		ArgsUsage: "<ratio>",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp speed <ratio>  (e.g. 1.0, 1.5, 0.75)")
-			}
-			ratio, err := strconv.ParseFloat(c.Args().First(), 64)
-			if err != nil || math.IsNaN(ratio) || math.IsInf(ratio, 0) {
-				return fmt.Errorf("invalid speed %q", c.Args().First())
-			}
-			resp, err := ipcSend("speed", ipc.Request{Value: ratio})
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Speed: %.2fx\n", resp.Speed)
-			return nil
-		},
-	}
-}
-
-func eqCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "eq",
-		Usage:     "set EQ preset or individual band",
-		ArgsUsage: "<preset|band> [dB]",
-		Flags: []cli.Flag{
-			&cli.IntFlag{Name: "band", Usage: "EQ band index (0-9)", Value: -1, HideDefault: true},
-		},
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.IsSet("band") {
-				band := int(c.Int("band"))
-				if band < 0 {
-					return fmt.Errorf("invalid band index %d (must be 0-9)", band)
-				}
-				// Set a specific band.
-				if c.Args().Len() == 0 {
-					return fmt.Errorf("usage: cliamp eq --band N <dB>")
-				}
-				db, err := strconv.ParseFloat(c.Args().First(), 64)
-				if err != nil || math.IsNaN(db) || math.IsInf(db, 0) {
-					return fmt.Errorf("invalid dB value %q", c.Args().First())
-				}
-				resp, err := ipcSend("eq", ipc.Request{Band: band, Value: db})
-				if err != nil {
-					return err
-				}
-				fmt.Printf("EQ band %d: %.1f dB (preset: %s)\n", band, db, resp.EQPreset)
-				return nil
-			}
-			// Apply a preset by name.
-			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp eq <preset>  (e.g. Flat, Rock, Pop, Jazz)")
-			}
-			resp, err := ipcSend("eq", ipc.Request{Name: c.Args().First()})
-			if err != nil {
-				return err
-			}
-			fmt.Printf("EQ: %s\n", resp.EQPreset)
-			return nil
-		},
-	}
-}
-
-func deviceCommand() *cli.Command {
-	return &cli.Command{
-		Name:      "device",
-		Usage:     "switch audio output device",
-		ArgsUsage: "<name|list>",
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp device <name|list>")
-			}
-			if strings.EqualFold(c.Args().First(), "list") {
-				resp, err := ipcSend("device", ipc.Request{Name: "list"})
-				if err != nil {
-					return err
-				}
-				fmt.Println(resp.Device)
-				return nil
-			}
-			resp, err := ipcSend("device", ipc.Request{Name: c.Args().First()})
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Audio device: %s\n", resp.Device)
-			return nil
-		},
-	}
-}
-
-func remoteCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "remote",
-		Usage: "use the version 2 IPC API",
-		Commands: []*cli.Command{
-			{
-				Name:  "state",
-				Usage: "print the complete runtime snapshot as JSON",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					response, err := sendV2(ipc.V2Request{Method: "state.get"})
-					if err != nil {
-						return err
-					}
-					return printV2Response(response)
-				},
-			},
-			{
-				Name:  "capabilities",
-				Usage: "print available v2 operations as JSON",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					response, err := sendV2(ipc.V2Request{Method: "capabilities"})
-					if err != nil {
-						return err
-					}
-					return printV2Response(response)
-				},
-			},
-			{
-				Name:      "call",
-				Usage:     "submit a v2 operation",
-				ArgsUsage: "<operation>",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "params", Usage: "JSON object passed as operation parameters", Value: "{}"},
-					&cli.StringFlag{Name: "params-file", Usage: "read JSON parameters from a file, or - for stdin"},
-					&cli.BoolFlag{Name: "params-stdin", Usage: "read JSON parameters from stdin"},
-					&cli.BoolFlag{Name: "wait", Usage: "wait for a submitted job to finish"},
-					&cli.DurationFlag{Name: "timeout", Usage: "time limit for --wait, for example 10s or 2m", Value: ipcWait},
-				},
-				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
-						return fmt.Errorf("usage: cliamp remote call <operation> [--params '{}' | --params-file <path> | --params-stdin]")
-					}
-					params, err := readRemoteCallParams(c)
-					if err != nil {
-						return err
-					}
-					wait := c.Bool("wait")
-					if c.IsSet("timeout") && !wait {
-						return fmt.Errorf("--timeout requires --wait")
-					}
-					if wait {
-						if c.Duration("timeout") <= 0 {
-							return fmt.Errorf("--timeout must be positive")
-						}
-						var cancel context.CancelFunc
-						ctx, cancel = context.WithTimeout(ctx, c.Duration("timeout"))
-						defer cancel()
-					}
-					response, err := submitV2(ctx, c.Args().First(), params, wait)
-					if errors.Is(err, context.DeadlineExceeded) {
-						response.OK = false
-						response.ID = json.RawMessage(cliRequestID)
-						response.Error = &ipc.V2Error{Code: "timeout", Message: "The wait for the operation timed out."}
-						return printV2Response(response)
-					}
-					if err != nil {
-						return err
-					}
-					if err := printV2Response(response); err != nil {
-						return err
-					}
-					if wait && response.Job != nil {
-						return jobError(response.Job)
-					}
-					return nil
-				},
-			},
-			{
-				Name:      "job",
-				Usage:     "print a v2 job",
-				ArgsUsage: "<job-id>",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
-						return fmt.Errorf("usage: cliamp remote job <job-id>")
-					}
-					response, err := sendV2(ipc.V2Request{Method: "job.get", JobID: c.Args().First()})
-					if err != nil {
-						return err
-					}
-					return printV2Response(response)
-				},
-			},
-			{
-				Name:      "cancel",
-				Usage:     "cancel a v2 job",
-				ArgsUsage: "<job-id>",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
-						return fmt.Errorf("usage: cliamp remote cancel <job-id>")
-					}
-					response, err := sendV2(ipc.V2Request{Method: "job.cancel", JobID: c.Args().First()})
-					if err != nil {
-						return err
-					}
-					return printV2Response(response)
-				},
-			},
-			{
-				Name:      "events",
-				Usage:     "stream v2 runtime events as NDJSON",
-				ArgsUsage: "<topic> [topic...]",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
-						return fmt.Errorf("usage: cliamp remote events runtime.state [runtime.job]")
-					}
-					stream, err := ipc.SubscribeV2(ipc.DefaultSocketPath(), json.RawMessage(cliRequestID), c.Args().Slice())
-					if err != nil {
-						return userIPCError(err)
-					}
-					defer stream.Close()
-					encoder := json.NewEncoder(os.Stdout)
-					for {
-						select {
-						case <-ctx.Done():
-							return nil
-						default:
-						}
-						event, err := stream.Next()
-						if err != nil {
-							return err
-						}
-						if err := encoder.Encode(event); err != nil {
-							return err
-						}
-					}
 				},
 			},
 		},

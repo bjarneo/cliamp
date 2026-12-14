@@ -12,7 +12,7 @@
 
 ## What cliamp is
 
-A TUI music player inspired by Winamp. It plays local files, `ssh://` paths, HTTP streams, HLS, podcasts and internet radio. It also plays from these providers: Spotify, Qobuz, Tidal, iBroadcast, Bandcamp, YouTube, YouTube Music, SoundCloud, Mixcloud, NetEase Cloud Music, Yandex Music, Navidrome, Lyrion, Plex, Jellyfin, Emby and Audiobookshelf. yt-dlp adds Bandcamp and Bilibili URLs. `resolve/` plays Xiaoyuzhou episode URLs. cliamp has built-in visualizers, a 10-band parametric EQ, synced lyrics, Wasm plugins, V2 IPC remote control and a headless mode. Media controls use MPRIS on Linux, NowPlaying on macOS and media-key hotkeys on Windows.
+A TUI music player inspired by Winamp. It plays local files, `ssh://` paths, HTTP streams, HLS, podcasts and internet radio. It also plays from these providers: Spotify, Qobuz, Tidal, iBroadcast, Bandcamp, YouTube, YouTube Music, SoundCloud, Mixcloud, NetEase Cloud Music, Yandex Music, Navidrome, Lyrion, Plex, Jellyfin, Emby and Audiobookshelf. yt-dlp adds Bandcamp and Bilibili URLs. `resolve/` plays Xiaoyuzhou episode URLs. cliamp has built-in visualizers, a 10-band parametric EQ, synced lyrics, Wasm plugins, a remote control protocol over IPC and a headless mode. Media controls use MPRIS on Linux, NowPlaying on macOS and media-key hotkeys on Windows.
 
 - Site: https://cliamp.stream
 - Install: `curl -fsSL https://cliamp.stream/install.sh | sh`
@@ -28,12 +28,13 @@ Package `main` at the repo root:
 
 | File | Responsibility |
 |------|----------------|
-| `main.go` | `run(...)` for the TUI and headless mode: config, player, playlist, Model, Bubbletea program, IPC server and exit save. It also holds the V2 dispatcher `newV2DispatcherWithSend`, the operation set `v2Operations` and the plugin jobs |
+| `main.go` | `run(...)` for the TUI and headless mode: config, player, playlist, Model, Bubbletea program, IPC server and exit save. It also holds `startIPC`, the dispatcher `newIPCDispatcher`, the method set `ipcMethods` and `runPluginCall` for the `plugin.*` methods |
 | `providers.go` | `buildProviders` registers native sources. `addPlugins` registers installed Wasm providers. The player hooks are `registerPlayerHooks` and `isBufferedProviderURL`. This file also owns Spotify sign-in messages and the Jellyfin and Emby resume context |
-| `plugin_wiring.go` | The Wasm state, control and UI providers. `newOrderedSender` queues the plugin messages for `prog.Send`, so a plugin never waits on the event loop |
-| `commands.go` | The root flags and every subcommand |
-| `ipc_client.go` | The V2 client of the subcommands, `cliamp open` and `cliamp remote`. Each call waits a bounded time |
-| `open.go` | `cliamp open` for `cliamp://` links. It maps each parsed link to a fixed set of operations |
+| `plugin_wiring.go` | The Wasm state, control and UI providers. `newOrderedSender` queues the plugin messages for `prog.Send`, so a plugin never waits on the event loop. `pluginOperation` runs the `ipc.<method>` and `library.<method>` host calls through the method registry |
+| `commands.go` | The root flags, the command tree, and the subcommands that do not call IPC |
+| `commands_player.go` | The IPC commands: playback, `status`, the queue, play-next, the settings, `provider`, `remote` and `visstream` |
+| `ipc_client.go` | The shared code of the IPC commands: `dial`, `callIPC` with the time limit of each method, the exit codes, the argument parsers and the `status` output |
+| `open.go` | `cliamp open` for `cliamp://` links. It maps each parsed link to a fixed set of methods |
 | `main_darwin.go` | Locks the main goroutine to the main OS thread on macOS with cgo |
 
 Each directory below is a Go package:
@@ -53,7 +54,7 @@ Each directory below is a Go package:
 | `plugin/` | The Wasm modules, the sandbox, the per-plugin event queues, the plugin visualizers and the plugin APIs in `host.go` and `internal/pluginservice/` |
 | `plugins/` | First-party example plugins. `wasm_provider_test.go` checks the Subsonic guest |
 | `pluginmgr/` | `cliamp plugins install`, `remove`, `list` and `trust`. Resolves GitHub, GitLab, Codeberg and direct URL sources |
-| `ipc/` | The V2 protocol over a Unix socket: the envelope, the operation registry, jobs and the event broker. See [IPC](#ipc) |
+| `ipc/` | The version 3 protocol over a Unix socket: the frames, the method registry with the parameter schemas, the jobs, the event broker and the Go client. See [IPC](#ipc) |
 | `mediactl/` | Media controls: MPRIS over D-Bus on Linux, NowPlaying on macOS with cgo, media-key hotkeys on Windows, and `service_stub.go` for the other builds |
 | `lyrics/` | The lyrics lookup: embedded lyrics, the provider sources, LRCLIB and NetEase |
 | `theme/` | The theme loader and the built-in themes in `themes/` |
@@ -67,7 +68,7 @@ Other directories: `docs/` holds the user docs, one `.md` per feature. `site/` i
 
 ### Runtime flow (read this before touching `main.go`)
 
-1. `main()` sets the version and runs `buildApp()` from `commands.go`. Most subcommands are thin V2 clients in `ipc_client.go`. They talk to the running instance over the socket.
+1. `main()` sets the version and runs `buildApp()` from `commands.go`. Most subcommands are thin IPC clients in `commands_player.go` and `ipc_client.go`. They talk to the running instance over the socket.
 2. `run(overrides, positional, headless)` is the path of the TUI and of headless mode:
    1. Load `config.toml`, apply the CLI overrides and open `cliamp.log`. In headless mode `checkNotRunning` ends the run when another instance serves the socket.
    2. Create the IPC broker and discover plugins with `plugin.New`. Call `buildProviders` and `addPlugins` in `providers.go`. cliamp radio, Radio, Local and Podcasts always register. The host compiles provider modules on first use.
@@ -87,35 +88,38 @@ Other directories: `docs/` holds the user docs, one `.md` per feature. `site/` i
 
 - It does not open the provider browser at start or restore a Jellyfin or Emby context.
 - It never offers to install yt-dlp.
-- `v2Operations` removes the `theme` and `vis` operations.
+- `ipcMethods` disables the theme and visualizer methods in `ipc.HeadlessUnavailable`. The Model refuses them too, so a plugin cannot call them.
 - It keeps the saved theme at exit.
 
 `docs/headless.md` is the user guide.
 
 ### IPC
 
-The socket is `cliamp.sock` in the config directory. `ipc.DefaultSocketPath` returns the path. The protocol is V2 only: one JSON object per line with `"version": 2`. The server answers any other request with `invalid_version`. The operations live in these places:
+The socket is `cliamp.sock` in the config directory. `ipc.DefaultSocketPath` returns the path. The protocol is version 3: one JSON object per line with `"version": 3`, a `method` and its `params`. The server answers any other version with `invalid_version`. `docs/remote-control.md` is the protocol reference. The methods live in these places:
 
 | Place | What it owns |
 |-------|--------------|
-| `ipc/v2.go`, `ipc/server.go` | The envelope, `capabilities`, `job.get`, `job.cancel`, `subscribe`, and the direct reads `state.get` and `spectrum.get` |
-| `ipc/operations.go` | `DefaultOperationRegistry`: the name, the parameters and the parameter checks of each operation |
+| `ipc/protocol.go`, `ipc/types.go` | The request, the response, the error codes, `ipc.Params`, and the shapes of the results and the state |
+| `ipc/methods.go` | `DefaultRegistry`: the schema of each method, the parameter checks, the topics, and the hints for renamed version 2 methods |
+| `ipc/server.go`, `ipc/conn.go` | The socket, the calls in flight of each connection, and the server methods `capabilities`, `job.*` and `events.*`. `hangup_*.go` lets a client that closed only its write side get its responses |
 | `ipc/jobs.go`, `ipc/pubsub.go` | The job store and the event broker |
-| `main.go` | `newV2DispatcherWithSend` sends each job to the Model as `model.V2RequestMsg`, and runs `plugin.call` and `plugin.commands` against `plugin`. `v2Operations` picks the operations of the runtime |
-| `ui/model/ipc_runtime.go` | Playback, queue, play-next, settings, the runtime snapshot and the runtime events |
-| `ui/model/ipc_extended.go` | The provider, playlist, library, `url.load`, `save`, `lyrics` and `history` operations |
-| `ipc_client.go`, `commands.go`, `open.go` | The CLI side |
+| `ipc/client.go`, `ipc/stream.go` | The Go client and the loop of `cliamp visstream` |
+| `main.go` | `newIPCDispatcher` sends each call to the Model as `model.IPCCallMsg`, and runs the `plugin.*` methods with `runPluginCall`. `ipcMethods` disables the methods that the runtime cannot serve |
+| `ui/model/ipc_runtime.go` | `handleIPCCall`, the player, EQ and settings methods, the state and the runtime events |
+| `ui/model/ipc_queue.go` | The `queue.*` and `playnext.*` methods |
+| `ui/model/ipc_extended.go` | The `track.*`, `lyrics.get`, `provider.*`, `playlist.*` and `history.*` methods |
+| `commands_player.go`, `ipc_client.go`, `open.go` | The CLI side |
 
-To add an operation:
+To add a method:
 
-1. Add it to `DefaultOperationRegistry` in `ipc/operations.go`.
-2. Put new parameter fields on `ipc.Request` in `ipc/protocol.go` when the existing fields do not fit.
-3. Handle it in `handleV2Request` in `ui/model/ipc_runtime.go`, or in `ui/model/ipc_extended.go`. `handleV2Request` sends only `provider.*` and `playlist.*` names to `ipc_extended.go` by itself. For another name, add it to the case that calls `handleV2DeferredRequest`, and add a case to the switch in `handleV2DeferredRequest`. `handleV2Request` fails an unknown name with `unavailable`.
-4. For a queue edit, add the name to `v2MutatesLivePlaylist` in `ui/model/ipc_runtime.go`. The revision check then covers it.
-5. When headless mode cannot serve the operation, unregister it in `v2Operations` in `main.go`.
-6. Add a CLI command in `commands.go` when users need one.
-7. Add table-driven tests in `ui/model/`, and in `ipc/` for a protocol change.
-8. Document it in `docs/remote-control.md`.
+1. Add it to `catalog` in `ipc/methods.go` with the schema of its parameters. Mark it `state` when it returns the state, `long` when it uses the network or the disk, and `control` or `library` when plugins may call it.
+2. Add new parameter fields to `ipc.Params` in `ipc/types.go`, and a result type when the method returns data.
+3. Handle it in the switch of its group. `handleIPCCall` in `ui/model/ipc_runtime.go` picks the group by the name prefix. Run slow work in `ipcWork` or `ipcApply`, so the event loop does not wait. End the job with `succeedWithState` or `j.finish`.
+4. For a queue edit, add `if_revision` to the parameters. `handleIPCCall` then checks the revision.
+5. When headless mode cannot serve the method, add it to `ipc.HeadlessUnavailable`.
+6. Add a CLI command in `commands_player.go` when users need one.
+7. Add table-driven tests in `ui/model/`, and in `ipc/` for a protocol change. `TestIPCModelServesEveryRuntimeMethod` fails when the Model does not serve a method.
+8. Add a row to the method tables of `docs/remote-control.md`. `ipc/docs_test.go` fails when a method has no row.
 
 ### ui/model by concern
 
@@ -233,8 +237,8 @@ Golden path for a non-trivial change:
 | Which overlay gets a key? | `ui/model/overlays_table.go` |
 | Where does a key, IPC or Wasm action land? | `ui/model/actions.go` and `ui/model/queue_ops.go` |
 | How do I add a provider? | `docs/provider-development.md`, `provider/interfaces.go`, `providers.go` |
-| How does IPC work? | `ipc/v2.go`, `ipc/operations.go`, `ipc/server.go`, `ui/model/ipc_runtime.go`, `docs/remote-control.md` |
-| How does headless mode work? | `configureModel`, `programOptions` and `v2Operations` in `main.go`, `SetHeadless` in `ui/model/init.go`, and `docs/headless.md` |
+| How does IPC work? | `ipc/methods.go`, `ipc/conn.go`, `ipc/server.go`, `ui/model/ipc_runtime.go`, `docs/remote-control.md` |
+| How does headless mode work? | `configureModel`, `programOptions` and `ipcMethods` in `main.go`, `SetHeadless` in `ui/model/init.go`, and `docs/headless.md` |
 | How do Wasm plugins reach the Model? | `plugin_wiring.go`, `ui/model/plugin_state.go`, `ui/model/plugin_events.go` |
 | How are Wasm plugins sandboxed? | `internal/wasm/`, the write rules in `internal/pluginservice/fs.go`, the queues and timeouts in `plugin/manager.go`, and `internal/plugintrust/` |
 | Where are bundled plugins? | `plugins/` |
