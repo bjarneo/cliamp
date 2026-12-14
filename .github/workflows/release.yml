@@ -308,7 +308,17 @@ jobs:
             CHANGELOG="${CHANGELOG}- $((TOTAL - LISTED)) older commits are not listed. The full changelog link below shows all commits."$'\n'
           fi
 
+          # Hand-written notes, such as upgrade steps, go above the commit
+          # list. A prerelease such as v3.0.0-rc.1 uses the notes of v3.0.0.
+          # {{tag}} in the notes becomes the tag of this release.
+          NOTES_FILE=".github/release-notes/${TAG%%-*}.md"
+
           {
+            if [ -f "$NOTES_FILE" ]; then
+              NOTES=$(cat "$NOTES_FILE")
+              echo "${NOTES//'{{tag}}'/"$TAG"}"
+              echo ""
+            fi
             echo "## What's Changed"
             echo ""
             echo "$CHANGELOG"
