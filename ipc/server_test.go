@@ -490,6 +490,26 @@ func TestPipelinedCallsDispatchInOrderAndAnswerOutOfOrder(t *testing.T) {
 	}
 }
 
+func TestDisconnectWithFullPipeline(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot distinguish a half-close")
+	}
+	h := newHeld()
+	sock, _ := startTestServer(t, WithDispatcher(h))
+	conn := dialRaw(t, sock)
+	for range maxCallsPerConn + 1 {
+		conn.write(`{"version":3,"method":"player.next"}`)
+	}
+	call := h.wait(t, maxCallsPerConn)[0]
+	ctx, _ := call.Jobs.Context(call.JobID)
+	_ = conn.conn.Close()
+	select {
+	case <-ctx.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("a full pipeline kept the disconnected client alive")
+	}
+}
+
 func TestConnectionBoundsTheCallsInFlight(t *testing.T) {
 	h := newHeld()
 	sock, _ := startTestServer(t, WithDispatcher(h))

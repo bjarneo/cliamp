@@ -112,16 +112,21 @@ func (c *connection) readLoop() {
 			continue
 		}
 		empty = 0
+		// A full pipeline can block the reader before it sees EOF.
+		var stop func()
+		if len(c.slots) == cap(c.slots) {
+			stop = c.watchPeer()
+		}
 		select {
 		case c.slots <- struct{}{}:
 		case <-c.s.done:
-			return
 		case <-c.ctx.Done():
-			return
+		}
+		if stop != nil {
+			stop()
 		}
 		// The scanner can still have complete frames after stopReads.
-		if c.s.closing() {
-			c.release()
+		if c.s.closing() || c.ctx.Err() != nil {
 			return
 		}
 		if !c.handle(line) {
