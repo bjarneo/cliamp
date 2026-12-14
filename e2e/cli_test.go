@@ -153,20 +153,21 @@ func TestProtocolAndEvents(t *testing.T) {
 	}
 
 	t.Log("pipelined calls on one connection all get a response")
+	pending := make(map[float64]bool)
 	for i := range 5 {
+		pending[float64(i)] = true
 		c.send(map[string]any{"version": 3, "id": i, "method": "state.get"})
 	}
-	seen := map[float64]bool{}
 	for range 5 {
 		reply := c.recv(10 * time.Second)
 		if reply == nil || reply["ok"] != true {
 			t.Fatalf("pipelined reply = %v", reply)
 		}
-		id, _ := reply["id"].(float64)
-		seen[id] = true
-	}
-	if len(seen) != 5 {
-		t.Fatalf("pipelined replies for ids %v, want 0 to 4", seen)
+		id, ok := reply["id"].(float64)
+		if !ok || !pending[id] {
+			t.Fatalf("unexpected pipelined reply ID: %v", reply)
+		}
+		delete(pending, id)
 	}
 
 	t.Log("spectrum.get has bands while a tone plays")
