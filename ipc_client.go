@@ -392,6 +392,11 @@ func fetchPages[R, T any](ctx context.Context, method string, params ipc.Params,
 		if err := callIPC(ctx, method, &params, &response); err != nil {
 			return last, err
 		}
+		if current, ok := any(&response).(*ipc.QueuePage); ok && len(items) > 0 {
+			if current.Revision != any(&last).(*ipc.QueuePage).Revision {
+				return last, errors.New("the queue changed between pages: run the command again")
+			}
+		}
 		got := page(&response)
 		items = append(items, got.Items...)
 		last = response

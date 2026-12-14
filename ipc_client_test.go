@@ -374,6 +374,21 @@ func TestCLIReportsCallErrors(t *testing.T) {
 	}
 }
 
+func TestQueueListRefusesMixedRevisions(t *testing.T) {
+	startFakeModel(t, false, func(call ipc.Call) (any, *ipc.Error) {
+		page := ipc.QueuePage{Revision: uint64(call.Params.Offset + 1)}
+		page.Items = []ipc.Track{{Path: "/a.mp3"}}
+		if call.Params.Offset == 0 {
+			page.NextOffset = new(1)
+		}
+		return page, nil
+	})
+	out, _, err := runCLI(t, "queue", "list", "--json")
+	if out != "" || err == nil || !strings.Contains(err.Error(), "queue changed") {
+		t.Fatalf("queue list = %q, %v", out, err)
+	}
+}
+
 // cliamp status prints the state, one line with --format, or the state as
 // JSON with --json. The JSON keeps zero values, so a script can read them.
 func TestStatusCommand(t *testing.T) {
