@@ -113,4 +113,10 @@ export const community = [
     desc: 'Plays Qobuz on a WiiM streamer from the cliamp browser, queue and keys',
     author: 'espentrydal',
   },
+  {
+    name: 'cliamp-plugin-jellyfish',
+    url: 'https://github.com/konstantindenerz/cliamp-plugin-jellyfish',
+    desc: 'Glowing jellyfish in Braille dots that swims to the beat',
+    author: 'konstantindenerz',
+  },
 ];
