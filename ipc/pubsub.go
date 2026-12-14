@@ -101,7 +101,7 @@ func (s *Subscription) Add(topics []string) ([]string, error) {
 	slices.SortFunc(replay, func(a, b Event) int { return cmp.Compare(a.Sequence, b.Sequence) })
 	for _, event := range replay {
 		if !b.deliverLocked(s.id, sub, event) {
-			break
+			return nil, ErrSubscriptionClosed
 		}
 	}
 	return sortedTopics(sub.topics), nil

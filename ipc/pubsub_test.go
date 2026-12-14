@@ -144,6 +144,26 @@ func TestBrokerDisconnectsSlowSubscriber(t *testing.T) {
 	}
 }
 
+func TestAddReportsOverflowDuringReplay(t *testing.T) {
+	b := NewBroker()
+	defer b.Close()
+	sub, err := b.Subscribe([]string{TopicPlayer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range subscriberBufferSize - 1 {
+		if err := b.Publish(TopicPlayer, json.RawMessage(`{}`), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.Publish(TopicQueue, json.RawMessage(`{}`), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sub.Add([]string{TopicQueue}); !errors.Is(err, ErrSubscriptionClosed) {
+		t.Fatalf("Add = %v, want a closed subscription", err)
+	}
+}
+
 func TestBrokerSignalsOverflowBeforeClosingSlowSubscriber(t *testing.T) {
 	broker := NewBroker()
 	sub, err := broker.Subscribe([]string{"runtime.state"})
