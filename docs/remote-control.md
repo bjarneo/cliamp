@@ -259,8 +259,9 @@ the length of the list. `next_offset` is left out on the last page.
 | `state.get` | none. It returns the state itself. | |
 | `spectrum.get` | none. It returns `{"visualizer":"Bars","bands":[…]}` with bands from 0 to 1. | |
 
-A seek ends after the decoder completes it. When `seekable` is `false`, or a
-newer seek replaces it, the seek fails with `conflict`. The player keeps the
+A seek ends after the decoder completes it. Overlapping decoder restarts share
+the latest target. The calls wait until that target takes effect. A track change,
+stop or `seekable: false` causes `conflict`. The player keeps the
 volume from the configured floor to +6 dB.
 
 ### Queue

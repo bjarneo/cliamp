@@ -51,6 +51,12 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 		return nil
 	}
 	m.seek.inFlight = false
+	if m.seek.timer > 0 && len(m.seek.ipcJobs) > 0 {
+		// A key replaced the in-flight target. Its timer starts the next
+		// decoder, so this completion cannot settle the waiting calls.
+		m.seek.pending = false
+		return nil
+	}
 	if m.seek.pending {
 		// Commit the newer target even when this seek failed: the failure
 		// belongs to a position the user has already moved on from.

@@ -38,6 +38,26 @@ func TestIPCProviderTrackPageIndexes(t *testing.T) {
 	}
 }
 
+func TestIPCSeekWaitsForDebouncedReplacement(t *testing.T) {
+	engine := &playbackFakeEngine{playing: true, seekable: true, ytdlSeek: true, duration: time.Minute}
+	m := streamSeekModel(engine)
+	msg := ipcCall(t, "player.seek", ipc.Params{Position: new(10.0)})
+	first := m.handleIPCCall(msg)
+	m.doSeek(5 * time.Second)
+	m.handleSeekTick(runSeekCmd(t, first))
+	if job, _ := msg.Call.Jobs.Get(msg.Call.JobID); job.State != ipc.JobRunning {
+		t.Fatalf("discarded seek ended the job: %+v", job)
+	}
+	last := runSeekCmd(t, m.tickSeek(time.Second))
+	engine.position = last.target
+	m.handleSeekTick(last)
+	job, _ := msg.Call.Jobs.Get(msg.Call.JobID)
+	result := ipcResult[ipc.StateResult](t, ipcOutcome{method: "player.seek", job: job})
+	if result.State.Player.Position != 15 {
+		t.Fatalf("position = %v, want 15", result.State.Player.Position)
+	}
+}
+
 func TestIPCSeekJob(t *testing.T) {
 	ten := 10.0
 	for _, tc := range []struct {
