@@ -96,6 +96,14 @@ type Frame struct {
 	Bands      []float32
 }
 
+// DefaultFG and DefaultBG select the default foreground and background of the
+// terminal for a cell. Add one to the code point with |. The host then ignores
+// that color byte. A theme with a background sets the default colors.
+const (
+	DefaultFG uint32 = 1 << 24
+	DefaultBG uint32 = 1 << 25
+)
+
 //go:wasmexport cliamp_render
 func render(size uint32) uint64 {
 	if Render == nil || size < 16 {

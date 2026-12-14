@@ -70,6 +70,12 @@ pub struct Frame {
     pub bands: Vec<f32>,
 }
 
+// DEFAULT_FG and DEFAULT_BG select the default foreground and background of
+// the terminal for a cell. Add one to the code point with |. The host then
+// ignores that color byte. A theme with a background sets the default colors.
+pub const DEFAULT_FG: u32 = 1 << 24;
+pub const DEFAULT_BG: u32 = 1 << 25;
+
 pub fn draw(callback: fn(&Frame) -> Vec<u8>) -> u64 {
     INPUT.with_borrow(|b| {
         let frame = Frame {

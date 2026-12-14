@@ -269,23 +269,48 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 	return ""
 }
 
+// Bits 24 and 25 of a cell's code point select the terminal's default
+// foreground and background. Unicode ends at U+10FFFF, so no code point sets
+// them. A theme with a background sets the default colors.
+const (
+	cellDefaultFG = 1 << 24
+	cellDefaultBG = 1 << 25
+)
+
+// cellStyle holds the colors of a cell. A set flag clears its palette byte, so
+// cells that differ only in an ignored byte share one SGR.
+type cellStyle struct {
+	flags  uint32
+	fg, bg byte
+}
+
 func decodeFrame(data []byte, rows, cols int) (string, error) {
 	if len(data) > 0 && data[0] == 0xff {
 		if len(data) != 1+rows*cols*6 {
 			return "", errors.New("invalid cell buffer")
 		}
 		var b strings.Builder
+		var prev cellStyle
 		for j := range rows * cols {
 			cell := data[1+j*6:]
-			r := rune(binary.LittleEndian.Uint32(cell))
+			code := binary.LittleEndian.Uint32(cell)
+			r := rune(code & 0xffffff)
 			if unicode.IsControl(r) {
 				r = ' '
 			}
 			if j > 0 && j%cols == 0 {
 				b.WriteString("\x1b[0m\n")
 			}
-			if j%cols == 0 || cell[4] != data[j*6-1] || cell[5] != data[j*6] {
-				fmt.Fprintf(&b, "\x1b[38;5;%d;48;5;%dm", cell[4], cell[5])
+			style := cellStyle{code & (cellDefaultFG | cellDefaultBG), cell[4], cell[5]}
+			if style.flags&cellDefaultFG != 0 {
+				style.fg = 0
+			}
+			if style.flags&cellDefaultBG != 0 {
+				style.bg = 0
+			}
+			if j%cols == 0 || style != prev {
+				writeCellStyle(&b, style)
+				prev = style
 			}
 			b.WriteRune(r)
 		}
@@ -302,4 +327,19 @@ func decodeFrame(data []byte, rows, cols int) (string, error) {
 		lines[i] = ansi.Truncate(line, cols, "")
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// writeCellStyle writes the SGR of a cell: 39 or a palette foreground, then 49
+// or a palette background.
+func writeCellStyle(b *strings.Builder, s cellStyle) {
+	if s.flags&cellDefaultFG != 0 {
+		b.WriteString("\x1b[39")
+	} else {
+		fmt.Fprintf(b, "\x1b[38;5;%d", s.fg)
+	}
+	if s.flags&cellDefaultBG != 0 {
+		b.WriteString(";49m")
+	} else {
+		fmt.Fprintf(b, ";48;5;%dm", s.bg)
+	}
 }

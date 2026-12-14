@@ -336,7 +336,17 @@ This example uses Rust. In Go, set `cliamp.Render` in `init`.
    ```
 
 The host calls `draw` for each frame. `Frame` holds `rows`, `cols`, the frame `number` and the `bands` levels.
-Return byte `0xff`, then one cell for each position in row order. A cell is a little-endian `u32` code point, a foreground byte and a background byte. The two color bytes are ANSI palette indexes. You can return UTF-8 text as an alternative.
+Return byte `0xff`, then one cell for each position in row order. A cell is a little-endian `u32` code point, a foreground byte and a background byte. The two color bytes are ANSI palette indexes.
+
+To draw a cell on the default background of the terminal, add `DEFAULT_BG` to its code point with `|`. `DEFAULT_FG` selects the default foreground. The host then ignores that color byte. A theme with a background sets the default colors, so the cell matches the rest of the player. In Go, use `cliamp.DefaultBG` and `cliamp.DefaultFG`.
+
+```rust
+cells.extend_from_slice(&(ch as u32 | cliamp_plugin::DEFAULT_BG).to_le_bytes());
+```
+
+cliamp 3.0.0 does not have these flags. Its SDK has no constants, and its host draws `�` in a flagged cell.
+
+You can return UTF-8 text as an alternative. A text frame keeps SGR escapes, so `\x1b[39m` and `\x1b[49m` select the default colors. This also works in cliamp 3.0.0.
 
 - Keep each frame below 50 ms. When a frame is late, the player keeps the previous frame.
 - Do not call the network, files or processes in `draw`.
