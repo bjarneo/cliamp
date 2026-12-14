@@ -442,6 +442,9 @@ func TestHalfClosedConnectionGetsItsResponses(t *testing.T) {
 	if conn.scanner.Scan() {
 		t.Fatalf("the connection stayed open: %q", conn.scanner.Text())
 	}
+	if err := conn.scanner.Err(); err != nil {
+		t.Fatalf("want EOF after the response: %v", err)
+	}
 }
 
 func TestPipelinedCallsDispatchInOrderAndAnswerOutOfOrder(t *testing.T) {
@@ -697,8 +700,9 @@ func TestOversizedResultIsAnError(t *testing.T) {
 func TestOversizedFrameEndsTheConnection(t *testing.T) {
 	sock, _ := startTestServer(t)
 	conn := dialRaw(t, sock)
-	frame := `{"version":3,"id":1,"method":"state.get","params":{"x":"` + strings.Repeat("a", maxIPCFrameSize) + `"}}`
-	go func() { _, _ = conn.conn.Write([]byte(frame + "\n")) }()
+	// Fill the scanner without leaving unread bytes that cause a socket reset.
+	frame := strings.Repeat("a", maxIPCFrameSize)
+	go func() { _, _ = conn.conn.Write([]byte(frame)) }()
 	response := conn.response()
 	if response.OK || response.Error.Code != CodeInvalidRequest {
 		t.Fatalf("response = %+v", response)
@@ -706,6 +710,9 @@ func TestOversizedFrameEndsTheConnection(t *testing.T) {
 	_ = conn.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if conn.scanner.Scan() {
 		t.Fatalf("the connection stayed open: %q", conn.scanner.Text())
+	}
+	if err := conn.scanner.Err(); err != nil {
+		t.Fatalf("want EOF after the response: %v", err)
 	}
 }
 
