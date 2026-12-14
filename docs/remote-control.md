@@ -200,8 +200,9 @@ of its result.
 | `settings.device`, `settings.visualizer`, `settings.theme` | The output device, the visualizer, and the theme with its colors. |
 | `settings.sleep_until` | The RFC 3339 time at which the sleep timer stops playback. |
 
-The state always has every number and every `true` or `false` value, also when
-it is 0 or `false`. A text field with no value is left out.
+The `player`, `queue` and `settings` objects include zero numbers and `false`
+flags. Track objects always include `path` and `index`. They omit other fields
+with empty, zero or `false` values, including `favorite`, `year` and `duration`.
 
 ### Tracks
 
