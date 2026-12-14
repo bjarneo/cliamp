@@ -305,6 +305,8 @@ func TestCLIUsageErrorsSendNothing(t *testing.T) {
 		{"seek", "--to", "150%"},
 		{"queue", "list", "--limit", "600"},
 		{"provider", "search", "--limit", "200", "local", "x"},
+		{"provider", "search", "--play", "--limit", "101", "local", "song"},
+		{"provider", "search", "--next", "--limit", "0", "local", "song"},
 		{"queue", "play", "0"},
 		{"queue", "move", "1"},
 		{"playnext", "remove", "x"},

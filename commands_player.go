@@ -1294,6 +1294,9 @@ func providerSearchCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
+			if c.IsSet("limit") && (limit < 1 || limit > 100) {
+				return usageErrorf("--limit must be from 1 to 100")
+			}
 			actions := 0
 			for _, name := range []string{"play", "next", "add"} {
 				if c.Bool(name) {
