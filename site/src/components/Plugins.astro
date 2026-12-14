@@ -19,6 +19,7 @@ const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
       <h2>Extend cliamp with WebAssembly</h2>
       <p>Add a music provider, draw a visualizer or send the current track to your status bar. Each plugin runs in its own Wasm instance.</p>
       <p>Run <code>cliamp setup plugins</code> to find installed plugins. Build your own with Go or Rust and share one <code>.wasm</code> file across Linux, macOS and Windows.</p>
+      <a class="link" href="/community-plugins/">Community plugins <Icon name="arrow" size={16} /></a>
       <a class="link" href={docs + 'plugin-development.md'}>Make a plugin <Icon name="external" size={16} /></a>
       <a class="link" href={docs + 'plugins.md'}>Plugin reference <Icon name="external" size={16} /></a>
     </div>
@@ -85,19 +86,7 @@ const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
     <summary>Plugin API</summary>
     <PluginAPI />
   </details>
-  <details>
-    <summary>Community plugins</summary>
-    <p>Check the project for a Wasm release. Older Lua plugins need a <a href={docs + 'plugin-development.md#port-a-lua-plugin'}>port</a> before cliamp can load them.</p>
-    <ul>
-      {community.map(plugin => (
-        <li>
-          <a href={plugin.url}>{plugin.name}</a>
-          <p>{plugin.desc}</p>
-          <a class="author" href={`https://github.com/${plugin.author}`}>@{plugin.author}</a>
-        </li>
-      ))}
-    </ul>
-  </details>
+  <a class="more" href="/community-plugins/">Community plugins<span>{community.length} plugins <Icon name="arrow" size={18} /></span></a>
 </section>
 <script>
   // A link such as #providers names a closed section. Open the section.
@@ -122,7 +111,10 @@ const docs = 'https://github.com/bjarneo/cliamp/blob/main/docs/';
   ul { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; list-style: none; }
   li { border-top: 1px solid var(--line); padding: 18px 0; }
   li p { padding: 8px 0; }
-  .author { color: var(--muted); font-size: 14px; }
+  .more { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 18px 0; border-bottom: 1px solid var(--line); color: var(--fg); font-weight: 570; text-decoration: none; }
+  .more span { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: 15px; font-weight: 500; }
+  .more :global(svg) { color: var(--accent); }
+  .more:hover, .more:hover span { color: var(--accent); }
   @media (max-width: 800px) {
     details :global(dl), ul { grid-template-columns: minmax(0, 1fr); }
     .code :global(pre) { padding: 15px; }

@@ -9,7 +9,9 @@ Astro builds the website as static files. Use Node.js 24 and npm.
 
 Publish the contents of `site/dist/`. The Pages workflow builds this directory for each release. Astro copies `site/public/install.sh` to `/install.sh`.
 
-The page starts at `site/src/pages/index.astro`. Edit the sections in `site/src/components/` and the station list in `site/src/data/stations.ts`. The browser requests live counts and audio from `radio.cliamp.stream`.
+The home page starts at `site/src/pages/index.astro`. Edit the sections in `site/src/components/` and the station list in `site/src/data/stations.ts`. The browser requests live counts and audio from `radio.cliamp.stream`.
+
+`site/src/pages/community-plugins.astro` serves `/community-plugins/` from the list in `site/src/data/community.ts`. Keep that list in step with `docs/community-plugins.md`. `TestSiteCommunityPlugins` compares the two. Both pages use the head, the header and the footer of `site/src/layouts/Layout.astro`. Add each new page to `site/public/sitemap.xml`.
 
 The browser loads `site/public/cliamp-v3.0.0.mp4` on request. English captions are in `site/public/cliamp-v3.0.0.vtt`.
 When you replace the demo, update `site/src/data/promo.ts`, `site/src/components/Promo.astro` and the root `README.md`.

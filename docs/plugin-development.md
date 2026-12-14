@@ -466,7 +466,7 @@ Without a tag, the installer reads the default branch on GitHub and GitLab, and 
 `cliamp plugins update hello` downloads the file from the same source again. Each new file needs a new approval.
 
 Publish a provider or a visualizer from your own repository. It needs no change in cliamp.
-To add the plugin to the [community list](community-plugins.md), open a pull request. Add one row to `docs/community-plugins.md` and one entry to `site/src/data/community.ts`.
+To add the plugin to the [community list](community-plugins.md), open a pull request. Add one row with the format `Wasm` to `docs/community-plugins.md`, and one entry with `format: 'wasm'` to `site/src/data/community.ts`. The [community plugins page](https://www.cliamp.stream/community-plugins/) then shows the install command.
 
 ## Port a Lua plugin
 
@@ -487,5 +487,6 @@ ABI 1 replaces the Lua API. The player ignores `.lua` files and `init.lua` direc
 4. Use the guest language for JSON and string operations.
 5. Add a permission for files, HTTP and notifications. See [Request permissions](#request-permissions).
 6. Build, test and publish the `.wasm` file. An approval of the Lua plugin does not approve the new file.
+7. If the [community list](community-plugins.md) has the plugin, change its format to `Wasm` in `docs/community-plugins.md` and to `wasm` in `site/src/data/community.ts`.
 
 The bundled [auto-eq](../plugins/auto-eq), [now-playing](../plugins/now-playing), [status-messages](../plugins/status-messages) and [webhook](../plugins/webhook) plugins are ports from Lua.

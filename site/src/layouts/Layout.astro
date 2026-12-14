@@ -1,0 +1,159 @@
+---
+import '@fontsource-variable/schibsted-grotesk';
+import '../styles/global.css';
+import { siGithub, siX } from 'simple-icons';
+import Icon from '../components/Icon.astro';
+import { discord, docs, github, profile } from '../data/links';
+
+interface Props {
+  title: string;
+  description: string;
+  schema: object;
+}
+const { title, description, schema } = Astro.props;
+const url = new URL(Astro.url.pathname, Astro.site).href;
+const image = new URL('/og-image.png', Astro.site).href;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="application-name" content="cliamp" />
+    <meta name="theme-color" content="#0a0b17" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <link rel="canonical" href={url} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <slot name="head" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="cliamp" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content={url} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="cliamp terminal music player and live radio" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    <meta name="twitter:image:alt" content="cliamp terminal music player and live radio" />
+    <script type="application/ld+json" set:html={JSON.stringify(schema)} />
+  </head>
+  <body id="top">
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="wrap">
+      <a class="brand" href="/#top" aria-label="cliamp home">
+        <svg width="36" height="34" viewBox="0 0 36 34" aria-hidden="true">
+          <path d="M2 14v6m6.4-11v16m6.4-22v28m6.4-21v14m6.4-18v22M34 14v6" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" />
+        </svg>cliamp
+      </a>
+      <nav id="navigation" aria-label="Main">
+        <a href="/#features">Features</a>
+        <a href="/#sources">Sources</a>
+        <a href="/#radio">Radio</a>
+        <a href="/#plugins">Plugins</a>
+        <a href={docs}>Docs <Icon name="external" size={14} /></a>
+      </nav>
+      <div class="actions">
+        <a class="github" href={github} aria-label="GitHub"><Icon name={siGithub} /><span>GitHub</span></a>
+        <a class="button" href="/#install"><Icon name="download" size={17} />Install</a>
+        <button id="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="navigation">
+          <Icon name="menu" size={23} /><Icon name="close" size={23} />
+        </button>
+      </div>
+    </header>
+    <main id="main">
+      <slot />
+    </main>
+    <footer class="wrap">
+      <div class="foot-links">
+        <a href={github}>GitHub</a><a href={docs}>Docs</a><a href="/#keys">Shortcuts</a><a href="/#stats">Listener map</a>
+        <a href="/community-plugins/">Community plugins</a><a href={discord}>Discord</a>
+        <a class="profile" href={profile}><Icon name={siX} size={14} />@iamdothash</a>
+      </div>
+      <div>cliamp · <a href={github + '/blob/main/LICENSE'}>MIT license</a> · Go 1.26.12 <span id="omarchy-note"></span></div>
+    </footer>
+    <script>
+      const menu = document.querySelector('#menu')!;
+      const nav = document.querySelector('#navigation')!;
+      function showMenu(open: boolean) {
+        menu.setAttribute('aria-expanded', String(open));
+        nav.classList.toggle('open', open);
+      }
+      menu.addEventListener('click', () => showMenu(!nav.classList.contains('open')));
+      document.addEventListener('click', e => {
+        if (!menu.contains(e.target as Node)) showMenu(false);
+      });
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && nav.classList.contains('open')) {
+          showMenu(false);
+          (menu as HTMLButtonElement).focus();
+        }
+      });
+      for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href^="https://"]')) {
+        link.target = '_blank';
+        link.relList.add('noopener', 'noreferrer');
+      }
+
+      // Omarchy Theme Sync sets the desktop palette on the root element.
+      function syncTheme() {
+        const root = document.documentElement;
+        document.getElementById('omarchy-note')!.textContent = root.dataset.omarchyTheme
+          ? ` · Omarchy: ${root.dataset.omarchyTheme}`
+          : '';
+        document
+          .querySelector('meta[name="theme-color"]')
+          ?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
+      }
+      document.addEventListener('omarchythemechange', syncTheme);
+      syncTheme();
+    </script>
+  </body>
+</html>
+
+<style>
+  header, nav, .brand, nav a, .actions, .github, .foot-links { display: flex; align-items: center; }
+  header { position: relative; z-index: 3; height: 90px; justify-content: space-between; }
+  header a { text-decoration: none; }
+  header .brand { color: var(--fg); }
+  .brand { gap: 11px; font-size: 28px; line-height: 1; font-weight: 740; letter-spacing: -.04em; }
+  nav { gap: clamp(20px, 2.6vw, 38px); }
+  nav a, .github { font-size: 15px; font-weight: 540; gap: 6px; color: var(--secondary); min-height: 44px; }
+  nav a:hover, .github:hover { color: var(--accent); }
+  .github { gap: 9px; color: var(--fg); }
+  .actions { gap: 28px; }
+  #menu { display: none; }
+  footer { border-top: 1px solid var(--line); padding-block: 36px 48px; display: grid; grid-template-columns: 1fr auto; gap: 16px; color: var(--muted); font-size: 14px; }
+  footer a { text-decoration: none; color: inherit; }
+  .foot-links { gap: 12px 25px; color: var(--secondary); flex-wrap: wrap; }
+  .profile { display: inline-flex; align-items: center; gap: 7px; }
+  @media (max-width: 920px) {
+    header { height: 76px; }
+    nav { gap: 18px; }
+    .github span { display: none; }
+    .actions { gap: 18px; }
+    footer { grid-template-columns: 1fr; gap: 24px; }
+  }
+  @media (max-width: 760px) {
+    .brand { font-size: 24px; gap: 8px; }
+    .brand svg { width: 30px; }
+    nav { position: absolute; top: 100%; right: 0; left: 0; display: none; padding: 16px 22px; border-radius: 12px; background: var(--panel); border: 1px solid var(--rim); box-shadow: 0 15px 32px #06051660; }
+    nav.open { display: block; }
+    #menu { display: grid; place-items: center; min-width: 36px; height: 44px; }
+    #menu[aria-expanded=false] :global(svg:last-child), #menu[aria-expanded=true] :global(svg:first-child) { display: none; }
+    .actions { gap: 16px; }
+    .actions .button { padding: 9px 14px; font-size: 14px; }
+  }
+  @media (max-width: 485px) {
+    header { height: 64px; }
+  }
+  @media (max-width: 350px) { .actions { gap: 8px; } .actions .button { padding-inline: 10px; } }
+</style>

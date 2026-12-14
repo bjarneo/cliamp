@@ -286,15 +286,4 @@ if (navigator.mediaSession) {
   navigator.mediaSession.setActionHandler('previoustrack', () => tune(selected - 1));
 }
 
-function syncTheme() {
-  const root = document.documentElement;
-  get('omarchy-note').textContent = root.dataset.omarchyTheme
-    ? ` · Omarchy: ${root.dataset.omarchyTheme}`
-    : '';
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
-}
-document.addEventListener('omarchythemechange', syncTheme);
-syncTheme();
 changeVolume();

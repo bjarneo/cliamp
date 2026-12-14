@@ -1,7 +1,6 @@
 ---
-import '@fontsource-variable/schibsted-grotesk';
-import '../styles/global.css';
-import { siApple, siGithub, siLinux, siPlex, siSoundcloud, siSpotify, siTidal, siYoutube, siJellyfin, siX } from 'simple-icons';
+import { siApple, siLinux, siPlex, siSoundcloud, siSpotify, siTidal, siYoutube, siJellyfin } from 'simple-icons';
+import Layout from '../layouts/Layout.astro';
 import Icon from '../components/Icon.astro';
 import Copy from '../components/Copy.astro';
 import Player from '../components/Player.astro';
@@ -13,16 +12,13 @@ import Plugins from '../components/Plugins.astro';
 import Team from '../components/Team.astro';
 import { install } from '../data/install';
 import { promo } from '../data/promo';
+import { discord, docs, github, profile } from '../data/links';
 import skyline from '../assets/skyline.webp';
 
 const wrapAt = install.lastIndexOf('/') + 1;
 const title = 'cliamp | Terminal music player';
 const description = 'Play local files, Spotify, YouTube, Plex, Jellyfin, podcasts and 58,000 radio stations in your terminal. Try cliamp radio or install the open-source player.';
 const url = Astro.site!.href;
-const github = 'https://github.com/bjarneo/cliamp';
-const docs = 'https://docs.cliamp.stream';
-const discord = 'https://discord.gg/4VpCzXPuj2';
-const profile = 'https://x.com/iamdothash';
 const org = { '@id': url + '#org' };
 const image = url + 'og-image.png';
 const schema = {
@@ -41,165 +37,66 @@ const schema = {
   ],
 };
 ---
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title}</title>
-    <meta name="description" content={description} />
-    <meta name="application-name" content="cliamp" />
-    <meta name="theme-color" content="#0a0b17" />
-    <meta name="robots" content="index,follow,max-image-preview:large" />
-    <link rel="canonical" href={url} />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="preload" as="image" href={skyline.src} />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/jetbrains-mono.woff2" />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="cliamp" />
-    <meta property="og:locale" content="en_US" />
-    <meta property="og:url" content={url} />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    <meta property="og:image" content={image} />
-    <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="cliamp terminal music player and live radio" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content={title} />
-    <meta name="twitter:description" content={description} />
-    <meta name="twitter:image" content={image} />
-    <meta name="twitter:image:alt" content="cliamp terminal music player and live radio" />
-    <script type="application/ld+json" set:html={JSON.stringify(schema)} />
-  </head>
-  <body id="top">
-    <a class="skip" href="#main">Skip to content</a>
-    <header class="wrap">
-      <a class="brand" href="#top" aria-label="cliamp home">
-        <svg width="36" height="34" viewBox="0 0 36 34" aria-hidden="true">
-          <path d="M2 14v6m6.4-11v16m6.4-22v28m6.4-21v14m6.4-18v22M34 14v6" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" />
-        </svg>cliamp
+<Layout title={title} description={description} schema={schema}>
+  <link slot="head" rel="preload" as="image" href={skyline.src} />
+  <div class="night">
+    <img class="skyline" src={skyline.src} alt="" width={skyline.width} height={skyline.height} fetchpriority="high" />
+    <div class="hero wrap">
+      <div class="intro">
+        <h1>Your music.<br/><span>Your terminal.</span></h1>
+        <p>A keyboard-first, open-source music player for local files, streaming services, podcasts, and 58,000 radio stations.</p>
+        <div class="command">
+          <Copy text={install} label="Copy install command">
+            <span class="prompt" aria-hidden="true">$</span><code>{install.slice(0, wrapAt)}<wbr />{install.slice(wrapAt)}</code>
+          </Copy>
+        </div>
+        <div class="platforms">
+          <div class="systems">
+            <span><Icon name={siLinux} size={17} />Linux</span>
+            <span><Icon name={siApple} size={16} />macOS</span>
+            <span><Icon name="windows" size={15} />Windows</span>
+          </div>
+          <div class="options">
+            <a href="#install">All install options <Icon name="down" size={15} /></a>
+            <a href={promo} data-promo><Icon name="play" size={15} />Watch demo</a>
+          </div>
+        </div>
+      </div>
+      <Player />
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="partners">
+      <a id="sponsors" href="https://n8n.io/" rel="sponsored">
+        Sponsored by
+        <img class="dark" src="/sponsors/n8n-logo-white-accent.svg" alt="n8n" width="115" height="23" />
+        <img class="light" src="/sponsors/n8n-logo-black-accent.svg" alt="n8n" width="115" height="23" />
       </a>
-      <nav id="navigation" aria-label="Main">
-        <a href="#features">Features</a>
-        <a href="#sources">Sources</a>
-        <a href="#radio">Radio</a>
-        <a href="#plugins">Plugins</a>
-        <a href={docs}>Docs <Icon name="external" size={14} /></a>
-      </nav>
-      <div class="actions">
-        <a class="github" href={github} aria-label="GitHub"><Icon name={siGithub} /><span>GitHub</span></a>
-        <a class="button" href="#install"><Icon name="download" size={17} />Install</a>
-        <button id="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="navigation">
-          <Icon name="menu" size={23} /><Icon name="close" size={23} />
-        </button>
-      </div>
-    </header>
-    <main id="main">
-      <div class="night">
-        <img class="skyline" src={skyline.src} alt="" width={skyline.width} height={skyline.height} fetchpriority="high" />
-        <div class="hero wrap">
-          <div class="intro">
-            <h1>Your music.<br/><span>Your terminal.</span></h1>
-            <p>A keyboard-first, open-source music player for local files, streaming services, podcasts, and 58,000 radio stations.</p>
-            <div class="command">
-              <Copy text={install} label="Copy install command">
-                <span class="prompt" aria-hidden="true">$</span><code>{install.slice(0, wrapAt)}<wbr />{install.slice(wrapAt)}</code>
-              </Copy>
-            </div>
-            <div class="platforms">
-              <div class="systems">
-                <span><Icon name={siLinux} size={17} />Linux</span>
-                <span><Icon name={siApple} size={16} />macOS</span>
-                <span><Icon name="windows" size={15} />Windows</span>
-              </div>
-              <div class="options">
-                <a href="#install">All install options <Icon name="down" size={15} /></a>
-                <a href={promo} data-promo><Icon name="play" size={15} />Watch demo</a>
-              </div>
-            </div>
-          </div>
-          <Player />
-        </div>
-      </div>
-      <div class="wrap">
-        <div class="partners">
-          <a id="sponsors" href="https://n8n.io/" rel="sponsored">
-            Sponsored by
-            <img class="dark" src="/sponsors/n8n-logo-white-accent.svg" alt="n8n" width="115" height="23" />
-            <img class="light" src="/sponsors/n8n-logo-black-accent.svg" alt="n8n" width="115" height="23" />
+      <div class="logos" role="group" aria-label="Supported music services">
+        {[siSpotify, siYoutube, siSoundcloud, siTidal, siPlex, siJellyfin].map(icon => (
+          <a href={`#source-${icon.slug}`} class={icon.slug} aria-label={icon.title}>
+            <Icon name={icon} size={28} />{icon !== siPlex && icon.title}
           </a>
-          <div class="logos" role="group" aria-label="Supported music services">
-            {[siSpotify, siYoutube, siSoundcloud, siTidal, siPlex, siJellyfin].map(icon => (
-              <a href={`#source-${icon.slug}`} class={icon.slug} aria-label={icon.title}>
-                <Icon name={icon} size={28} />{icon !== siPlex && icon.title}
-              </a>
-            ))}
-            <a class="link" href="#sources">All sources <Icon name="arrow" size={17} /></a>
-          </div>
-        </div>
-        <Install />
-        <Features />
-        <Sources />
-        <Radio />
-        <Plugins />
-        <Team />
-        <section class="section closing">
-          <h2>Install cliamp</h2>
-          <div class="command"><Copy text={install} label="Copy install command"><span class="prompt" aria-hidden="true">$</span><code>{install.slice(0, wrapAt)}<wbr />{install.slice(wrapAt)}</code></Copy></div>
-          <a class="link" href="#install">All install options <Icon name="arrow" size={18} /></a>
-        </section>
+        ))}
+        <a class="link" href="#sources">All sources <Icon name="arrow" size={17} /></a>
       </div>
-    </main>
-    <footer class="wrap">
-      <div class="foot-links">
-        <a href={github}>GitHub</a><a href={docs}>Docs</a><a href="#keys">Shortcuts</a><a href="#stats">Listener map</a>
-        <a href={discord}>Discord</a>
-        <a class="profile" href={profile}><Icon name={siX} size={14} />@iamdothash</a>
-      </div>
-      <div>cliamp · <a href={github + '/blob/main/LICENSE'}>MIT license</a> · Go 1.26.12 <span id="omarchy-note"></span></div>
-    </footer>
-    <script>
-      const menu = document.querySelector('#menu')!;
-      const nav = document.querySelector('#navigation')!;
-      function showMenu(open: boolean) {
-        menu.setAttribute('aria-expanded', String(open));
-        nav.classList.toggle('open', open);
-      }
-      menu.addEventListener('click', () => showMenu(!nav.classList.contains('open')));
-      document.addEventListener('click', e => {
-        if (!menu.contains(e.target as Node)) showMenu(false);
-      });
-      document.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && nav.classList.contains('open')) {
-          showMenu(false);
-          (menu as HTMLButtonElement).focus();
-        }
-      });
-      for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href^="https://"]')) {
-        link.target = '_blank';
-        link.relList.add('noopener', 'noreferrer');
-      }
-    </script>
-  </body>
-</html>
+    </div>
+    <Install />
+    <Features />
+    <Sources />
+    <Radio />
+    <Plugins />
+    <Team />
+    <section class="section closing">
+      <h2>Install cliamp</h2>
+      <div class="command"><Copy text={install} label="Copy install command"><span class="prompt" aria-hidden="true">$</span><code>{install.slice(0, wrapAt)}<wbr />{install.slice(wrapAt)}</code></Copy></div>
+      <a class="link" href="#install">All install options <Icon name="arrow" size={18} /></a>
+    </section>
+  </div>
+</Layout>
 
 <style>
-  header, nav, .brand, nav a, .actions, .github, .platforms, .platforms > *, .logos, .logos a, .foot-links, #sponsors {
-    display: flex; align-items: center;
-  }
-  header { position: relative; z-index: 3; height: 90px; justify-content: space-between; }
-  header a { text-decoration: none; }
-  header .brand { color: var(--fg); }
-  .brand { gap: 11px; font-size: 28px; line-height: 1; font-weight: 740; letter-spacing: -.04em; }
-  nav { gap: clamp(20px, 2.6vw, 38px); }
-  nav a, .github { font-size: 15px; font-weight: 540; gap: 6px; color: var(--secondary); min-height: 44px; }
-  nav a:hover, .github:hover { color: var(--accent); }
-  .github { gap: 9px; color: var(--fg); }
-  .actions { gap: 28px; }
-  #menu { display: none; }
+  .platforms, .platforms > *, .logos, .logos a, #sponsors { display: flex; align-items: center; }
   .night { position: relative; isolation: isolate; }
   .skyline {
     position: absolute; bottom: 0; height: min(100%, 48vw); width: 100%; z-index: -1;
@@ -247,10 +144,6 @@ const schema = {
   .logos a.plex :global(svg) { width: 61px; height: 61px; }
   .logos a.jellyfin { font-weight: 500; }
   .closing { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 24px; }
-  footer { border-top: 1px solid var(--line); padding-block: 36px 48px; display: grid; grid-template-columns: 1fr auto; gap: 16px; color: var(--muted); font-size: 14px; }
-  footer a { text-decoration: none; color: inherit; }
-  .foot-links { gap: 12px 25px; color: var(--secondary); flex-wrap: wrap; }
-  .profile { display: inline-flex; align-items: center; gap: 7px; }
   .light, :global(html[data-omarchy-mode='light']) .dark { display: none; }
   :global(html[data-omarchy-mode='light']) .light { display: block; }
   :global(html[data-omarchy-theme]) .skyline { opacity: .24; }
@@ -265,10 +158,6 @@ const schema = {
     .logos a.jellyfin { display: none; }
   }
   @media (max-width: 920px) {
-    header { height: 76px; }
-    nav { gap: 18px; }
-    .github span { display: none; }
-    .actions { gap: 18px; }
     .night { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 165px; padding-block: 50px; }
     .hero { display: contents; }
     .skyline { grid-area: 2 / 1; object-fit: cover; top: -326px; bottom: auto; height: 355px; }
@@ -280,18 +169,9 @@ const schema = {
     .partners { display: block; padding: 0 0 42px; }
     #sponsors { flex-direction: row; justify-content: center; padding: 5px 0 32px; border: none; gap: 16px; }
     .logos { display: grid; grid-template-columns: repeat(3, 1fr); justify-items: center; gap: 30px 20px; border-top: 1px solid var(--line); padding-top: 32px; }
-    footer { grid-template-columns: 1fr; gap: 24px; }
     .closing { flex-direction: column; }
   }
   @media (max-width: 760px) {
-    .brand { font-size: 24px; gap: 8px; }
-    .brand svg { width: 30px; }
-    nav { position: absolute; top: 100%; right: 0; left: 0; display: none; padding: 16px 22px; border-radius: 12px; background: var(--panel); border: 1px solid var(--rim); box-shadow: 0 15px 32px #06051660; }
-    nav.open { display: block; }
-    #menu { display: grid; place-items: center; min-width: 36px; height: 44px; }
-    #menu[aria-expanded=false] :global(svg:last-child), #menu[aria-expanded=true] :global(svg:first-child) { display: none; }
-    .actions { gap: 16px; }
-    .actions .button { padding: 9px 14px; font-size: 14px; }
     .night { row-gap: 128px; padding-block: 28px 36px; }
     .skyline { top: -244px; height: 270px; }
     h1 { font-size: clamp(39px, 11.7vw, 68px); }
@@ -302,7 +182,6 @@ const schema = {
     .command :global(button) { font-size: clamp(12px, 2.65vw, 14px); }
   }
   @media (max-width: 485px) {
-    header { height: 64px; }
     .night { padding-top: 20px; row-gap: 114px; }
     .skyline { height: 234px; top: -211px; }
     .intro p { line-height: 1.5; margin-block: 14px 18px; }
@@ -320,5 +199,4 @@ const schema = {
     .intro p { margin-block: 10px 14px; font-size: 15px; }
     .platforms { margin-top: 9px; }
   }
-  @media (max-width: 350px) { .actions { gap: 8px; } .actions .button { padding-inline: 10px; } }
 </style>

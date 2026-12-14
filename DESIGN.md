@@ -46,6 +46,8 @@ components:
   volume: {textColor: "{colors.accent}", height: "{spacing.row}"}
   favorite: {textColor: "{colors.secondary}"}
   favorite-selected: {textColor: "{colors.accent}"}
+  badge: {textColor: "{colors.muted}", rounded: "{rounded.key}", padding: "4px 7px 5px"}
+  badge-wasm: {textColor: "{colors.accent}"}
 ---
 
 # Design System: cliamp.stream
@@ -98,6 +100,8 @@ Reference sections use `2fr 3fr` columns with an `8%` gap. At `920px` and below,
 
 At `485px` and below, use a `64px` header. Give the skyline section `20px` of top padding and a `114px` row gap. If the viewport height is `770px` or less, reduce those values to `10px` and `92px`.
 
+Subpages use the shared layout for the head, header and footer. Open a subpage with a two-line headline of `clamp(46px, 5vw, 72px)` and the lead in `2fr 3fr` columns. Close it with the skyline above the footer.
+
 ## Elevation & Depth
 
 **The Flat List Rule.** Separate directory rows with a `1px` line. Keep the playlist inside the player. Reserve soft shadows for the player, command and mobile menu.
@@ -116,7 +120,9 @@ Use small rounded corners for keycaps and square directory artwork. The player h
 - **Actions:** Pair each keycap with its action in one button: `Space` Play or Stop, `<` Prev, `>` Next and `v` Visualizer. Fill the Space keycap with the accent. Hide Visualizer at `410px` and below and from `921px` through `1010px`.
 - **Playlist:** Show four numbered rows by default and eight on expansion. Mark the current row with a cursor, bold text and a 16% accent tint.
 - **Compact player:** At `485px` and below, use a `36px` title bar, `54px` spectrum and three `25px` rows. At heights up to `770px`, use a `42px` spectrum and two rows. Widths up to `355px` also show two rows.
-- **Sources:** Underline the selected filter with a `2px` accent line.
+- **Sources:** Underline the selected filter with a `2px` accent line. Directory filters use the same tabs and show a count after each label.
+- **Directory row:** Show the name, a format badge, the author with a `22px` round avatar and the description. Put a copy row in `13.5px` JetBrains Mono at the right, or a muted note when no command applies. Below `1000px`, stack the copy row under the text.
+- **Badge:** Draw the badge as a small outlined label with the key radius. Tint the Wasm badge with the accent. Other formats stay muted.
 - **Disclosures:** Use native details for setup and reference material. The summary shows an `18px` SVG plus when closed and a minus when open.
 
 ## Do's and Don'ts

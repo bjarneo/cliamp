@@ -25,7 +25,7 @@ func TestSiteGoVersion(t *testing.T) {
 	if m == nil {
 		t.Fatal("go.mod has no go directive")
 	}
-	path := filepath.Join("site", "src", "pages", "index.astro")
+	path := filepath.Join("site", "src", "layouts", "Layout.astro")
 	site, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

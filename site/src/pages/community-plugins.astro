@@ -1,0 +1,228 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Copy from '../components/Copy.astro';
+import Icon from '../components/Icon.astro';
+import { community, installCommand, type CommunityPlugin } from '../data/community';
+import { org, providers } from '../data/providers';
+import skyline from '../assets/skyline.webp';
+
+const site = Astro.site!.href;
+const url = new URL(Astro.url.pathname, Astro.site).href;
+const title = 'Community plugins | cliamp';
+const description = 'Plugins from the cliamp community, with visualizers, Discord presence and scrobbling. See which plugins load in cliamp 3 and copy the install command.';
+const guide = 'https://github.com/bjarneo/cliamp/blob/main/docs/plugin-development.md';
+
+const labels: Record<CommunityPlugin['format'], string> = { wasm: 'Wasm', lua: 'Lua', herdr: 'herdr' };
+const notes: Record<CommunityPlugin['format'], string> = { wasm: 'Install it from the project page', lua: 'No Wasm port yet', herdr: 'Install it with herdr' };
+const filters = [
+  ['', 'All', community.length],
+  ...Object.entries(labels).map(([format, label]) => [format, label, community.filter(plugin => plugin.format === format).length]),
+].filter(([, , count]) => count);
+const authors = new Set(community.map(plugin => plugin.author)).size;
+const official = [
+  ...providers.map(provider => ({ name: provider.name, repo: `provider-${provider.id}`, kind: 'Music provider' })),
+  { name: 'Skull', repo: 'cliamp-plugin-skull', kind: 'Visualizer' },
+];
+
+const schema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'CollectionPage', '@id': url + '#page', url, name: 'Community plugins', description, inLanguage: 'en',
+      isPartOf: { '@id': site + '#website' }, about: { '@id': site + '#app' },
+      breadcrumb: { '@id': url + '#breadcrumb' }, mainEntity: { '@id': url + '#plugins' },
+    },
+    {
+      '@type': 'BreadcrumbList', '@id': url + '#breadcrumb',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'cliamp', item: site },
+        { '@type': 'ListItem', position: 2, name: 'Community plugins', item: url },
+      ],
+    },
+    {
+      '@type': 'ItemList', '@id': url + '#plugins', name: 'Community plugins', numberOfItems: community.length,
+      itemListElement: community.map((plugin, index) => ({ '@type': 'ListItem', position: index + 1, name: plugin.name, url: plugin.url })),
+    },
+  ],
+};
+---
+<Layout title={title} description={description} schema={schema}>
+  <div class="wrap">
+    <div class="intro">
+      <h1>Community<br /><span>plugins</span></h1>
+      <div>
+        <p>{community.length} plugins from {authors} people in the cliamp community. The authors keep the plugins in their own repositories. cliamp 3 loads the Wasm plugins and does not load Lua plugins.</p>
+        <div class="links">
+          <a class="link" href="#add">Add your plugin <Icon name="down" size={16} /></a>
+          <a class="link" href="#official">Official plugins <Icon name="down" size={16} /></a>
+          <a class="link" href={guide}>Make a plugin <Icon name="external" size={16} /></a>
+        </div>
+      </div>
+    </div>
+    <section aria-labelledby="list-title">
+      <h2 id="list-title" class="sr-only">All community plugins</h2>
+      <div class="toolbar">
+        <div class="filters" role="group" aria-label="Filter plugins by format" hidden>
+          {filters.map(([format, label, count]) => (
+            <button type="button" data-format={format} aria-pressed={format ? 'false' : 'true'}>{label}<span>{count}</span></button>
+          ))}
+        </div>
+        <p>Review the source and the permissions before you approve a plugin.</p>
+      </div>
+      <ul class="plugins">
+        {community.map(plugin => {
+          const id = plugin.name.replace(/^cliamp-plugin-/, '');
+          const command = installCommand(plugin);
+          return (
+            <li data-format={plugin.format}>
+              <h3><a href={plugin.url}>{id}</a><span class={`badge ${plugin.format}`}>{labels[plugin.format]}</span></h3>
+              <a class="author" href={`https://github.com/${plugin.author}`}>
+                <img src={`https://avatars.githubusercontent.com/${plugin.author}?s=44`} alt="" width="22" height="22" loading="lazy" decoding="async" />@{plugin.author}
+              </a>
+              <p class="desc">{plugin.desc}</p>
+              {command ? (
+                <Copy text={command} label={`Copy the install command of ${id}`}>
+                  <span class="prompt" aria-hidden="true">$</span><code>{command}</code>
+                </Copy>
+              ) : (
+                <p class="note">{notes[plugin.format]}</p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+    <section id="official" class="section" aria-labelledby="official-title">
+      <div class="heading">
+        <h2 id="official-title">Official plugins</h2>
+        <p>The cliamp team keeps these plugins in the <a href={org}>cliamp organization</a> on GitHub. After the install, run <code>cliamp setup</code> to configure a plugin.</p>
+      </div>
+      <ul class="plugins compact">
+        {official.map(plugin => {
+          const command = `cliamp plugins install cliamp/${plugin.repo}`;
+          return (
+            <li>
+              <h3><a href={`${org}/${plugin.repo}`}>{plugin.name}</a></h3>
+              <p class="desc">{plugin.kind}</p>
+              <Copy text={command} label={`Copy the install command of ${plugin.name}`}>
+                <span class="prompt" aria-hidden="true">$</span><code>{command}</code>
+              </Copy>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+    <section id="add" class="section split" aria-labelledby="add-title">
+      <div class="lead">
+        <h2 id="add-title">Add your plugin</h2>
+        <p>Write a Wasm plugin in Go or Rust and publish it from your own repository. Then open a pull request to add it to this page.</p>
+        <a class="link" href={guide}>Make a plugin <Icon name="external" size={16} /></a>
+      </div>
+      <dl>
+        <dt>Build</dt>
+        <dd>Run <code>cliamp plugins new --lang go hello</code>, then <code>cliamp plugins build hello</code>. Use <code>--lang rust</code> for Rust.</dd>
+        <dt>Publish</dt>
+        <dd>Commit <code>hello.wasm</code> to the root of a repository with the name <code>cliamp-plugin-hello</code>. Users run <code>cliamp plugins install user/cliamp-plugin-hello</code>.</dd>
+        <dt>List</dt>
+        <dd>Open a pull request. Add an entry with <code>format: 'wasm'</code> to <code>site/src/data/community.ts</code> and a row to <code>docs/community-plugins.md</code>.</dd>
+        <dt>Port from Lua</dt>
+        <dd>Move the registrations to <code>plugin.json</code> and the calls to the SDK. Then change the format of the entry to Wasm. See <a href={guide + '#port-a-lua-plugin'}>Port a Lua plugin</a>.</dd>
+      </dl>
+    </section>
+  </div>
+  <div class="city">
+    <img src={skyline.src} alt="" width={skyline.width} height={skyline.height} loading="lazy" decoding="async" />
+  </div>
+</Layout>
+<script>
+  const filters = document.querySelector<HTMLElement>('.filters')!;
+  const buttons = filters.querySelectorAll<HTMLButtonElement>('button');
+  const rows = document.querySelectorAll<HTMLElement>('.plugins li[data-format]');
+  filters.hidden = false;
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      const format = button.dataset.format;
+      for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+      for (const row of rows) row.hidden = Boolean(format) && row.dataset.format !== format;
+    });
+  }
+</script>
+<style>
+  .intro {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 28px 8%; align-items: end;
+    padding-block: clamp(40px, 4.2vw, 72px) clamp(30px, 3vw, 46px);
+  }
+  h1 { font-weight: 670; font-size: clamp(46px, 5vw, 72px); letter-spacing: -.04em; line-height: 1.045; }
+  h1 span, .prompt { color: var(--accent); }
+  .intro p { max-width: 54ch; font-size: clamp(17px, 1.3vw, 19px); line-height: 1.58; text-wrap: pretty; }
+  .links { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 20px; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 30px; min-height: 50px; }
+  .toolbar p { color: var(--muted); font-size: 14px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 0 26px; }
+  .filters button { display: inline-flex; align-items: baseline; gap: 7px; padding-block: 13px; font-size: 15px; font-weight: 580; color: var(--muted); border-bottom: 2px solid transparent; }
+  .filters span { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .filters button:hover, .filters button[aria-pressed=true] { color: var(--accent); border-color: currentColor; }
+  .plugins {
+    display: grid; grid-template-columns: minmax(0, 220px) minmax(0, .8fr) minmax(0, 2fr); column-gap: 16px;
+    padding: 0; list-style: none;
+  }
+  .plugins li {
+    grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; grid-template-areas: 'title author action' 'desc desc action';
+    align-items: center; row-gap: 4px; padding: 17px 0; border-top: 1px solid var(--line);
+  }
+  h3 { grid-area: title; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 11px; font-size: 19px; font-weight: 620; letter-spacing: -.02em; }
+  h3 a, .author { text-decoration: none; }
+  h3 a { color: var(--fg); }
+  h3 a:hover, .author:hover { color: var(--accent); }
+  .desc { grid-area: desc; font-size: 15px; text-wrap: pretty; }
+  .author { grid-area: author; justify-self: start; display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+  .author img { border-radius: 50%; border: 1px solid var(--rim); background: var(--panel); }
+  .badge { padding: 4px 7px 5px; border: 1px solid var(--rim); border-radius: 5px; color: var(--muted); font-size: 12px; font-weight: 640; line-height: 1; letter-spacing: .02em; }
+  .badge.wasm { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .note { color: var(--muted); font-size: 14px; }
+  .note, .plugins :global(.copy) { grid-area: action; margin-left: 12px; }
+  .plugins :global(.copy) {
+    width: calc(100% - 12px); align-items: flex-start; gap: 10px; padding: 3px 4px 3px 14px; border: 1px solid var(--rim); border-radius: 11px;
+    background: var(--screen); color: var(--fg); font: 500 13.5px/20px var(--mono);
+  }
+  .plugins :global(.symbol) { align-self: center; }
+  .plugins :global(.copy:hover) { border-color: var(--accent); }
+  .plugins :global(.symbol) { color: var(--muted); }
+  .plugins :global(.copy:hover .symbol), .plugins :global(.copied .symbol) { color: var(--accent); }
+  .plugins code { flex: 1; font: inherit; color: inherit; overflow-wrap: anywhere; }
+  .prompt, .plugins code { padding-block: 9px; }
+  .prompt { font-weight: 700; }
+  .heading { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px 8%; align-items: end; margin-bottom: 36px; }
+  .heading p { font-size: 15px; }
+  .compact li { padding-block: 13px; }
+  .compact h3 { font-size: 17px; }
+  .compact .desc { color: var(--muted); font-size: 14px; }
+  dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); column-gap: 30px; border-bottom: 1px solid var(--line); }
+  dt, dd { padding: 18px 0; border-top: 1px solid var(--line); }
+  dt { font-weight: 600; }
+  dd { color: var(--secondary); font-size: 15px; }
+  dd code { overflow-wrap: anywhere; }
+  .city { height: clamp(150px, 19vw, 290px); overflow: hidden; pointer-events: none; }
+  .city img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; mask-image: linear-gradient(transparent, black 55%); }
+  :global(html[data-omarchy-theme]) .city img { opacity: .24; }
+  @media (max-width: 1000px) {
+    .plugins { display: block; }
+    .plugins li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'title title' 'desc desc' 'author author' 'action action'; }
+    .plugins li:has(> .note) { grid-template-areas: 'title title' 'desc desc' 'author action'; }
+    .author { margin-top: 6px; }
+    .note, .plugins :global(.copy) { margin: 8px 0 0; }
+    .plugins :global(.copy) { width: 100%; max-width: 620px; }
+  }
+  @media (max-width: 920px) {
+    .intro, .heading { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 620px) {
+    .toolbar { padding-bottom: 12px; }
+    .filters { gap: 0 18px; }
+    .filters button { padding-block: 9px; }
+    .plugins li { padding-block: 18px; }
+    .plugins :global(.copy) { padding-left: 12px; font-size: 12.5px; }
+    dl { grid-template-columns: minmax(0, 1fr); }
+    dd { padding-top: 0; border-top: 0; }
+  }
+</style>

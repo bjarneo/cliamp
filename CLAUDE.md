@@ -149,7 +149,7 @@ Wasm plugins run in isolated `wazero` VMs. A crash stays in its plugin. Each plu
 2. `docs/plugins.md`, the user-facing reference.
 3. `site/src/components/PluginAPI.astro`, the plugin API reference. `plugin/hooks_site_test.go` checks the event count on the site.
 
-`docs/plugin-development.md` is the step-by-step guide for plugin authors. Update its examples and its permission table when they change. `site/src/data/providers.ts` lists the `cliamp/provider-<id>` repositories for the site.
+`docs/plugin-development.md` is the step-by-step guide for plugin authors. Update its examples and its permission table when they change. `site/src/data/providers.ts` lists the `cliamp/provider-<id>` repositories for the site. `site/src/data/community.ts` lists the community plugins for the `/community-plugins/` page, in the same order and with the same format as `docs/community-plugins.md`.
 
 ---
 
@@ -184,11 +184,11 @@ Keep these versions in step:
 
 On Linux the build needs the ALSA, FLAC, Vorbis, Ogg and mpg123 headers: `libasound2-dev libflac-dev libvorbis-dev libogg-dev libmpg123-dev` on Debian and Ubuntu. For audio on PipeWire or PulseAudio, install `pipewire-alsa` or `pulseaudio-alsa`. The README troubleshooting section has the details. Optional runtime tools are `ffmpeg` for AAC, ALAC, Opus and WMA, and `yt-dlp` for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili and NetEase.
 
-Tests are colocated with sources (`*_test.go`). Favor table-driven tests — the codebase already uses them heavily in `player/`, `playlist/`, `config/`, `ui/model/`, and `plugin/`. Tests read `site/src/components/FeatureList.astro` and `PluginAPI.astro` to check the counts of visualizers, EQ presets, themes and plugin events. `config/config_golden_test.go` loads every setting of `config.toml.example`. Other tests check the lists and defaults that `docs/*.md` and `config.toml.example` name, and the anchor links of `docs/*.md` and `README.md`. A docs edit can therefore fail `make test`.
+Tests are colocated with sources (`*_test.go`). Favor table-driven tests — the codebase already uses them heavily in `player/`, `playlist/`, `config/`, `ui/model/`, and `plugin/`. Tests read `site/src/components/FeatureList.astro` and `PluginAPI.astro` to check the counts of visualizers, EQ presets, themes and plugin events. `TestSiteCommunityPlugins` compares `site/src/data/community.ts` with `docs/community-plugins.md`, and `TestSiteGoVersion` reads the footer in `site/src/layouts/Layout.astro`. `config/config_golden_test.go` loads every setting of `config.toml.example`. Other tests check the lists and defaults that `docs/*.md` and `config.toml.example` name, and the anchor links of `docs/*.md` and `README.md`. A docs edit can therefore fail `make test`.
 
 `make e2e` runs the binary end to end. `go test ./...` skips `e2e/` unless `CLIAMP_E2E=1` is set. The suite needs ALSA. ffmpeg enables the encoded-format and ICY tests, and dbus-daemon enables the MPRIS tests. Set `CLIAMP_E2E_BIN` to test a built binary, and `CLIAMP_E2E_KEEP=1` to keep the directory of a failed test. A data race in a race build of cliamp fails the test that started the process. Run `make e2e` after a change to playback, IPC, MPRIS, plugins or the TUI.
 
-The Astro website starts at `site/src/pages/index.astro`. See `site/README.md` for the local commands. The Pages workflow publishes `site/dist/`.
+The Astro website has 2 pages: `site/src/pages/index.astro` and `site/src/pages/community-plugins.astro`. `site/src/layouts/Layout.astro` holds their shared head, header and footer. See `site/README.md` for the local commands. The Pages workflow publishes `site/dist/`.
 
 Config lives at `~/.config/cliamp/config.toml` (example at `config.toml.example`); plugins at `~/.config/cliamp/plugins/`; custom radios at `~/.config/cliamp/radios.toml`; themes at `~/.config/cliamp/themes/`. The IPC socket is `~/.config/cliamp/cliamp.sock`, and the log is `~/.config/cliamp/cliamp.log`. Set HOME and every `XDG_*` directory to a temp directory when you run a cliamp binary. Build the binary first in the normal environment, for example with `mise exec -- make build`. Do not run `mise exec` or `go` under the isolated HOME. mise then loses its installed tools, and go loses its build cache and module cache. `CLIAMP_CONFIG_DIR` and `XDG_CONFIG_HOME` move only the config directory, which holds the socket and the log. The data directory `~/.local/share/cliamp`, the `~/Music/cliamp` save directory and `~` in local music paths still follow HOME.
 
