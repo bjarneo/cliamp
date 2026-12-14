@@ -642,8 +642,13 @@ func watchOnce(ctx context.Context, live bool, render func(ipc.State) (string, e
 					return fmt.Errorf("decode the state: %w", err)
 				}
 				state = snapshot
-				at, have = time.Now(), true
-				if err := show(at); err != nil {
+				now := time.Now()
+				at, have = now, true
+				// Retained events keep the clock sample from publication.
+				if live && event.Time > 0 && event.Time < now.UnixMilli() {
+					at = time.UnixMilli(event.Time)
+				}
+				if err := show(now); err != nil {
 					return err
 				}
 			}
