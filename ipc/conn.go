@@ -507,15 +507,23 @@ func (c *connection) forward(sub *Subscription) {
 			frame = encodeEventLine(event)
 		}
 		c.order.Lock()
+		if event.Event == TopicOverflow {
+			// A client can resubscribe as soon as it reads this frame.
+			c.detach(sub)
+		}
 		c.send(frame)
 		c.order.Unlock()
 	}
+	c.detach(sub)
+	c.refreshDeadline()
+}
+
+func (c *connection) detach(sub *Subscription) {
 	c.mu.Lock()
 	if c.sub == sub {
 		c.sub = nil
 	}
 	c.mu.Unlock()
-	c.refreshDeadline()
 }
 
 type requestEnvelope struct {
