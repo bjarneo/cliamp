@@ -12,6 +12,7 @@ import Radio from '../components/Radio.astro';
 import Plugins from '../components/Plugins.astro';
 import Team from '../components/Team.astro';
 import { install } from '../data/install';
+import { promo } from '../data/promo';
 import skyline from '../assets/skyline.webp';
 
 const wrapAt = install.lastIndexOf('/') + 1;
@@ -116,7 +117,7 @@ const schema = {
               </div>
               <div class="options">
                 <a href="#install">All install options <Icon name="down" size={15} /></a>
-                <a href="/cliamp-after-dark.mp4" data-promo><Icon name="play" size={15} />Watch demo</a>
+                <a href={promo} data-promo><Icon name="play" size={15} />Watch demo</a>
               </div>
             </div>
           </div>

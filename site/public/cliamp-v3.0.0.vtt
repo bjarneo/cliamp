@@ -1,0 +1,68 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.450
+[Music: Aero Chord, Anuka - Incomplete]
+
+00:00:04.450 --> 00:00:08.883
+cliamp v3.0.0
+The spectrum moves to the beat.
+
+00:00:08.883 --> 00:00:13.333
+WebAssembly plugins in Go or Rust add providers,
+visualizers, commands and playback hooks.
+
+00:00:13.333 --> 00:00:17.783
+11 music providers moved to plugins.
+iBroadcast joins them.
+
+00:00:17.783 --> 00:00:20.000
+Install and set up iBroadcast.
+
+00:00:20.000 --> 00:00:23.333
+Preview visualizers in cliamp setup.
+
+00:00:23.333 --> 00:00:25.550
+Spotify Soloist supports lossless FLAC.
+
+00:00:25.550 --> 00:00:27.783
+Plex and radio favorites reconnect.
+
+00:00:27.783 --> 00:00:31.117
+ReplayGain balances the volume
+across tracks or albums.
+
+00:00:31.117 --> 00:00:33.233
+Alt+T changes the clock.
+Alt+L shows playlist time and gapless status.
+
+00:00:33.233 --> 00:00:35.550
+Z sets the sleep timer.
+Backslash mutes the player.
+
+00:00:35.550 --> 00:00:38.300
+The playlist shows the queue order
+and highlights filter matches.
+
+00:00:38.300 --> 00:00:40.000
+Alt+R restores the last source session.
+
+00:00:40.000 --> 00:00:42.217
+The 10-band EQ sits above Up next.
+
+00:00:42.217 --> 00:00:44.450
+Copy a playlist or save a snapshot.
+
+00:00:44.450 --> 00:00:48.883
+Remote control protocol 3 lets you reorder
+the queue and choose what plays next.
+
+00:00:48.883 --> 00:00:53.333
+Watch live status, list providers, show lyrics
+and rate tracks from the command line.
+
+00:00:53.333 --> 00:00:57.783
+Spectrum bars and a waveform fill the screen.
+
+00:00:57.783 --> 00:01:02.233
+cliamp.stream
+[Music fades out]

@@ -6,7 +6,10 @@ On a phone, run [cliamp mobile](https://github.com/cliamp/cliamp-mobile). It is 
 
 cliamp uses [Bubbletea](https://github.com/charmbracelet/bubbletea), [Lip Gloss](https://github.com/charmbracelet/lipgloss), [Beep](https://github.com/gopxl/beep), and [go-librespot](https://github.com/devgianlu/go-librespot).
 
-https://github.com/user-attachments/assets/32e02c94-282e-49d6-976e-5b426dd7e259
+<a href="https://cliamp.stream/cliamp-v3.0.0.mp4">
+  <img src="site/src/assets/cliamp-cover.webp" alt="cliamp v3.0.0" width="960"><br>
+  Watch the demo · 1:02
+</a>
 
 ## Sponsors
 

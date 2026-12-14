@@ -1,20 +1,21 @@
 ---
 import cover from '../assets/cliamp-cover.webp';
 import Icon from './Icon.astro';
+import { promo } from '../data/promo';
 ---
-<a id="promo" data-promo href="/cliamp-after-dark.mp4" aria-label="Watch the cliamp demo, 0:30">
+<a id="promo" data-promo href={promo} aria-label="Watch the cliamp v3.0.0 demo, 1:02">
   <img src={cover.src} alt="" width={cover.width} height={cover.height} loading="lazy" />
-  <span><Icon name="play" size={16} />0:30</span>
+  <span><Icon name="play" size={16} />1:02</span>
 </a>
 <dialog id="demo" aria-labelledby="demo-title">
   <div>
-    <strong id="demo-title">cliamp After Dark</strong>
+    <strong id="demo-title">cliamp v3.0.0</strong>
     <button type="button" aria-label="Close video"><Icon name="close" /></button>
   </div>
-  <video controls playsinline preload="none" width="1440" height="810" aria-label="cliamp demo: queue a track, adjust the equalizer and switch visualizers">
-    <source src="/cliamp-after-dark.mp4" type="video/mp4" />
-    <track kind="captions" label="English" srclang="en" src="/cliamp-after-dark.vtt" />
-    <a href="/cliamp-after-dark.mp4">Download the video</a>
+  <video controls playsinline preload="none" width="1920" height="1080" aria-label="cliamp v3.0.0 demo: plugins, playback controls, playlists and remote control">
+    <source src={promo} type="video/mp4" />
+    <track kind="captions" label="English" srclang="en" src="/cliamp-v3.0.0.vtt" />
+    <a href={promo}>Download the video</a>
   </video>
 </dialog>
 

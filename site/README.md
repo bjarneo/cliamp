@@ -11,4 +11,6 @@ Publish the contents of `site/dist/`. The Pages workflow builds this directory f
 
 The page starts at `site/src/pages/index.astro`. Edit the sections in `site/src/components/` and the station list in `site/src/data/stations.ts`. The browser requests live counts and audio from `radio.cliamp.stream`.
 
-The demo uses `site/public/cliamp-after-dark.mp4` and `site/public/cliamp-after-dark.vtt`. The browser loads the video on request. Update the cover in `site/src/assets/cliamp-cover.webp` when you replace the video.
+The browser loads `site/public/cliamp-v3.0.0.mp4` on request. English captions are in `site/public/cliamp-v3.0.0.vtt`.
+When you replace the demo, update `site/src/data/promo.ts`, `site/src/components/Promo.astro` and the root `README.md`.
+The site and the README share the cover in `site/src/assets/cliamp-cover.webp`.
