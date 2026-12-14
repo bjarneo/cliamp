@@ -263,6 +263,7 @@ func TestCLICommandsSendTheirMethod(t *testing.T) {
 		{[]string{"provider", "album", "navidrome", "7"}, []string{`provider.album_tracks {"limit":500,"provider":"navidrome","album":"7"}`}},
 		{[]string{"provider", "artists", "navidrome"}, []string{`provider.artists {"limit":500,"provider":"navidrome"}`}},
 		{[]string{"provider", "albums", "navidrome"}, []string{`provider.albums {"limit":100,"provider":"navidrome"}`}},
+		{[]string{"provider", "albums", "--limit", "0", "navidrome"}, []string{`provider.albums {"limit":500,"provider":"navidrome"}`}},
 		{[]string{"provider", "albums", "--artist", "a1", "navidrome"}, []string{`provider.artist_albums {"limit":500,"provider":"navidrome","artist":"a1"}`}},
 		{[]string{"provider", "favorite", "radio", "c:station"}, []string{`provider.favorite {"provider":"radio","playlist":"c:station"}`}},
 		{[]string{"provider", "search", "local", "aphex twin"}, []string{`provider.search {"provider":"local","query":"aphex twin"}`}},

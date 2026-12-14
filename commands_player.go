@@ -1145,7 +1145,7 @@ func providerCommand() *cli.Command {
 					} else if c.IsSet("sort") {
 						params.Sort = c.String("sort")
 					}
-					if method == "provider.albums" && limit == 0 {
+					if method == "provider.albums" && !c.IsSet("limit") {
 						// A server library can hold thousands of albums, so
 						// one page prints unless --limit asks for a size.
 						limit = 100
