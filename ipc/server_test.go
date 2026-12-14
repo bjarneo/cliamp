@@ -300,6 +300,21 @@ func TestDispatchFailureAndJobFailureReachTheCaller(t *testing.T) {
 	}
 }
 
+func TestRefusedAsyncCallLeavesNoJob(t *testing.T) {
+	sock, server := startTestServer(t, WithDispatcher(DispatcherFunc(func(Call) *Error {
+		return Errorf(CodeUnavailable, "busy")
+	})))
+	response := rawExchange(t, sock, `{"version":3,"method":"state.get","async":true}`)
+	if response.Error == nil || response.Error.Code != CodeUnavailable || len(server.jobs.List()) != 0 {
+		t.Fatalf("response = %+v, jobs = %+v", response, server.jobs.List())
+	}
+	select {
+	case event := <-server.jobs.Events():
+		t.Fatalf("unexpected job event: %+v", event)
+	default:
+	}
+}
+
 func TestAsyncCallReturnsAJobThatOutlivesTheConnection(t *testing.T) {
 	h := newHeld()
 	sock, server := startTestServer(t, WithDispatcher(h))

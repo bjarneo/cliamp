@@ -158,6 +158,18 @@ func (s *JobStore) Create(parent context.Context, method string, keep bool) (Job
 	return job, nil
 }
 
+// discard forgets a call that the dispatcher refused. No client received
+// its ID, so it has no terminal event or retained result.
+func (s *JobStore) discard(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if stored := s.jobs[id]; stored != nil && stored.job.State == JobQueued {
+		delete(s.jobs, id)
+		stored.cancel()
+		close(stored.done)
+	}
+}
+
 // Start marks a queued job as running and returns its context. The runtime
 // stops the work when the context ends.
 func (s *JobStore) Start(id string) (context.Context, error) {

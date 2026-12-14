@@ -329,7 +329,7 @@ func (c *connection) dispatch(method string, params Params, async bool) (Job, fu
 		return Job{}, nil, Errorf(CodeInternal, "watch the job: %v", err)
 	}
 	if failure := s.dispatcher.Dispatch(Call{Method: method, Params: params, Jobs: s.jobs, JobID: job.ID}); failure != nil {
-		_ = s.jobs.Cancel(job.ID)
+		s.jobs.discard(job.ID)
 		return Job{}, nil, failure
 	}
 	return job, wait, nil
