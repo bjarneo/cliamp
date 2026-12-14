@@ -252,11 +252,24 @@ func (s *JobStore) Get(id string) (Job, bool) {
 
 // List returns copies of all jobs, the newest first.
 func (s *JobStore) List() []Job {
+	return s.list(true)
+}
+
+// summaries keeps job.list within one frame even for large results.
+func (s *JobStore) summaries() []Job {
+	return s.list(false)
+}
+
+func (s *JobStore) list(details bool) []Job {
 	s.mu.Lock()
 	s.pruneLocked(time.Now())
 	jobs := make([]Job, 0, len(s.jobs))
 	for _, stored := range s.jobs {
-		jobs = append(jobs, cloneJob(stored.job))
+		job := stored.job
+		if !details {
+			job.Result, job.Error = nil, nil
+		}
+		jobs = append(jobs, cloneJob(job))
 	}
 	// A coarse system clock can give consecutive jobs the same timestamp.
 	slices.SortFunc(jobs, func(a, b Job) int { return cmp.Compare(s.jobs[b.ID].sequence, s.jobs[a.ID].sequence) })

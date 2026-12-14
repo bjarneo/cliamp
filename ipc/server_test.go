@@ -372,6 +372,26 @@ func TestAsyncCallReturnsAJobThatOutlivesTheConnection(t *testing.T) {
 	}
 }
 
+func TestJobListOmitsLargeResults(t *testing.T) {
+	h := newHeld()
+	sock, _ := startTestServer(t, WithDispatcher(h))
+	client := dialTest(t, sock)
+	first := startJob(t, client, "state.get", nil)
+	startJob(t, client, "state.get", nil)
+	data := strings.Repeat("x", maxIPCFrameSize/2)
+	for _, call := range h.wait(t, 2) {
+		call.Finish(data, nil)
+	}
+	var list JobList
+	if err := client.Call(t.Context(), "job.list", nil, &list); err != nil || len(list.Jobs) != 2 || list.Jobs[0].Result != nil {
+		t.Fatalf("job.list: %d jobs, error %v", len(list.Jobs), err)
+	}
+	var got JobResult
+	if err := client.Call(t.Context(), "job.get", Params{ID: first.ID}, &got); err != nil || len(got.Job.Result) != len(data)+2 {
+		t.Fatalf("job.get: %d bytes, error %v", len(got.Job.Result), err)
+	}
+}
+
 func TestClosingTheConnectionCancelsSyncCalls(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows cannot tell a closed connection from a closed write side")

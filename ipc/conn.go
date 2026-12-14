@@ -390,7 +390,7 @@ func (c *connection) serve(id json.RawMessage, method string, params Params) boo
 		}
 		c.replyResult(id, JobResult{Job: wait(c.ctx)})
 	case "job.list":
-		c.replyResult(id, JobList{Jobs: s.jobs.List()})
+		c.replyResult(id, JobList{Jobs: s.jobs.summaries()})
 	case "job.wait":
 		wait, err := s.jobs.Watch(params.ID)
 		if err != nil {

@@ -135,7 +135,7 @@ methods:
 | `job.get` | `id` | `{"job":{…}}` |
 | `job.wait` | `id`, `timeout` in seconds from 0 to 600, default 30 | `{"job":{…}}` when the job ends or the timeout passes |
 | `job.cancel` | `id` | `{"job":{…}}` |
-| `job.list` | none | `{"jobs":[…]}`, the newest first |
+| `job.list` | none | `{"jobs":[…]}`, newest first. Each summary omits `result` and `error`. Use `job.get` for the full job. |
 
 An async job keeps running when its connection ends. The server keeps it for
 up to 15 minutes after it ends. The server holds at most 256 jobs.
