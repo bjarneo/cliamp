@@ -37,7 +37,10 @@ func StreamBands(ctx context.Context, sockPath string, interval time.Duration, o
 		case <-ctx.Done():
 			return nil
 		case <-client.Done():
-			return nil
+			if ctx.Err() != nil || errors.Is(client.Err(), ErrClientClosed) {
+				return nil
+			}
+			return client.Err()
 		case <-ticker.C:
 		}
 		callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
