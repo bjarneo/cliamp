@@ -530,6 +530,9 @@ func decodeRequest(line []byte) (Request, *Error) {
 	if validID(env.ID) {
 		req.ID = env.ID
 	}
+	if decodeErr == nil && len(bytes.TrimSpace(line[decoder.InputOffset():])) != 0 {
+		return req, Errorf(CodeInvalidRequest, "unexpected data after the request object")
+	}
 	if decodeErr != nil {
 		// A frame of another protocol version gets the version error, even
 		// when its other fields are not fields of version 3.

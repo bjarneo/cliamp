@@ -206,6 +206,8 @@ func TestDecodeRequest(t *testing.T) {
 		{name: "valid", frame: `{"version":3,"id":"a","method":"state.get"}`, wantID: `"a"`},
 		{name: "valid with null params", frame: `{"version":3,"id":1,"method":"state.get","params":null}`, wantID: `1`},
 		{name: "no id", frame: `{"version":3,"method":"state.get"}`},
+		{name: "two objects", frame: `{"version":3,"id":2,"method":"player.next"} {}`, wantCode: CodeInvalidRequest, wantID: `2`},
+		{name: "trailing garbage", frame: `{"version":3,"method":"state.get"}x`, wantCode: CodeInvalidRequest},
 		{name: "not an object", frame: `[1,2]`, wantCode: CodeInvalidRequest, wantMsg: "not a JSON object"},
 		{name: "no version", frame: `{"id":1,"method":"state.get"}`, wantCode: CodeInvalidVersion, wantMsg: "no version", wantID: `1`},
 		{name: "version 2", frame: `{"version":2,"id":1,"method":"state.get"}`, wantCode: CodeInvalidVersion, wantMsg: "version 2", wantID: `1`},
