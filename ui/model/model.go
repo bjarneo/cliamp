@@ -389,6 +389,7 @@ type Model struct {
 	provSearch     provSearchState
 	seek           seekState
 	themePicker    themePickerState
+	themeChanges   []ipcJob
 	visPicker      visPickerState
 	lyrics         lyricsState
 	keymap         keymapOverlay

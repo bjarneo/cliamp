@@ -195,6 +195,30 @@ func TestDeviceChangesWaitForModelCommit(t *testing.T) {
 	}
 }
 
+func TestIPCThemeSaveRunsOutsideUpdateInOrder(t *testing.T) {
+	t.Cleanup(func() { applyThemeAll(theme.Default()) })
+	saver := &recordingSaver{}
+	m := Model{configSaver: saver, themeIdx: -1, themes: []theme.Theme{{Name: "First"}, {Name: "Second"}}}
+	first := ipcCall(t, "theme.set", ipc.Params{Name: "first"})
+	second := ipcCall(t, "theme.set", ipc.Params{Name: "second"})
+	cmd := m.handleIPCCall(first)
+	if cmd == nil || m.handleIPCCall(second) != nil || len(saver.saved) != 0 {
+		t.Fatal("theme.set must defer the file write and queue the second request")
+	}
+	done := cmd().(ipcDoneMsg)
+	if err := first.Call.Jobs.Cancel(first.Call.JobID); err != nil {
+		t.Fatal(err)
+	}
+	next := done.apply(&m)
+	if next == nil || m.ThemeName() != "First" || saver.saved["theme"] != `"First"` {
+		t.Fatal("a caller disconnect lost a completed theme save")
+	}
+	next().(ipcDoneMsg).apply(&m)
+	if m.ThemeName() != "Second" || saver.saved["theme"] != `"Second"` {
+		t.Fatal("the second theme did not become active")
+	}
+}
+
 func TestIPCThemeUnknownKeepsTheActiveTheme(t *testing.T) {
 	m := Model{
 		playlist: playlist.New(),

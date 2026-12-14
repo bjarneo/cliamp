@@ -383,7 +383,11 @@ func (m *Model) ipcSettings(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		j.finish(ipc.ChoiceList{Items: items}, nil)
 		return nil
 	case "theme.set":
-		return m.ipcSetTheme(j, p.Name)
+		m.themeChanges = append(m.themeChanges, j)
+		if len(m.themeChanges) == 1 {
+			return m.nextThemeChange()
+		}
+		return nil
 	case "visualizer.list":
 		var items []ipc.Choice
 		if m.vis == nil {
@@ -432,35 +436,60 @@ func (m *Model) ipcSettings(j ipcJob, method string, p ipc.Params) tea.Cmd {
 	return nil
 }
 
-// ipcSetTheme selects a theme by name and saves it. A theme file added after
-// the start is found too.
-func (m *Model) ipcSetTheme(j ipcJob, name string) tea.Cmd {
-	if !m.SetTheme(name) {
-		reloaded := theme.LoadAll()
-		found := theme.IsDefaultName(name)
-		for _, entry := range reloaded {
-			found = found || strings.EqualFold(entry.Name, name)
-		}
-		if !found {
-			j.fail(ipc.Errorf(ipc.CodeNotFound, "no theme named %q", name))
-			return nil
-		}
-		m.themes = reloaded
-		if !m.SetTheme(name) {
-			j.fail(ipc.Errorf(ipc.CodeNotFound, "no theme named %q", name))
-			return nil
-		}
-	}
-	saved := m.ThemeName()
-	if theme.IsDefaultName(saved) {
-		saved = ""
-	}
-	if err := m.saveConfigString("theme", saved); err != nil {
-		j.fail(ipc.Errorf(ipc.CodeFailed, "save the theme: %v", err))
+// nextThemeChange keeps disk access off Update. Start the next save only
+// after the Model applies the previous result, even if the caller left.
+func (m *Model) nextThemeChange() tea.Cmd {
+	if len(m.themeChanges) == 0 {
 		return nil
 	}
-	m.succeedWithState(j)
-	return nil
+	j := m.themeChanges[0]
+	name, themes, saver := j.call.Params.Name, m.themes, m.configSaver
+	return func() tea.Msg {
+		var saveErr error
+		var found, applied bool
+		var saved string
+		if j.active() {
+			saved, found = themeConfigName(themes, name)
+			if !found {
+				themes = theme.LoadAll()
+				saved, found = themeConfigName(themes, name)
+			}
+			if found && j.active() {
+				if saver != nil {
+					saveErr = saver.SaveString("theme", saved)
+				}
+				applied = saveErr == nil
+			}
+		}
+		return ipcDoneMsg{apply: func(m *Model) tea.Cmd {
+			m.themeChanges[0] = ipcJob{}
+			m.themeChanges = m.themeChanges[1:]
+			switch {
+			case applied:
+				m.themes = themes
+				m.SetTheme(name)
+				m.succeedWithState(j)
+			case saveErr != nil:
+				m.reportConfigSave(saveErr)
+				j.fail(ipc.Errorf(ipc.CodeFailed, "save the theme: %v", saveErr))
+			case !found:
+				j.fail(ipc.Errorf(ipc.CodeNotFound, "no theme named %q", name))
+			}
+			return m.nextThemeChange()
+		}}
+	}
+}
+
+func themeConfigName(themes []theme.Theme, name string) (string, bool) {
+	if theme.IsDefaultName(name) {
+		return "", true
+	}
+	for _, entry := range themes {
+		if strings.EqualFold(entry.Name, name) {
+			return entry.Name, true
+		}
+	}
+	return "", false
 }
 
 // saveVisualizerChoice saves the current visualizer, as the picker and the
