@@ -142,6 +142,7 @@ func TestJobStorePrunesAndEvicts(t *testing.T) {
 	if _, ok := store.Get(first.ID); ok {
 		t.Fatal("the store did not evict the job that ended")
 	}
+	store.jobs[third.ID].job.CreatedAt = second.CreatedAt
 	list := store.List()
 	if len(list) != 2 || list[0].ID != third.ID || list[1].ID != second.ID {
 		t.Fatalf("List = %+v, want the newest first", list)

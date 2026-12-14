@@ -2,6 +2,7 @@ package ipc
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -74,11 +75,12 @@ func (event JobEvent) Payload() ([]byte, error) {
 }
 
 type storedJob struct {
-	job    Job
-	ctx    context.Context
-	cancel context.CancelFunc
-	done   chan struct{}
-	keep   bool
+	sequence uint64
+	job      Job
+	ctx      context.Context
+	cancel   context.CancelFunc
+	done     chan struct{}
+	keep     bool
 }
 
 // JobStoreOption configures a JobStore.
@@ -102,6 +104,7 @@ func WithJobStoreCapacity(capacity int) JobStoreOption {
 // The job of a sync call leaves the store when it ends, because its
 // response carries the result. All returned jobs are copies.
 type JobStore struct {
+	sequence uint64
 	mu       sync.Mutex
 	jobs     map[string]*storedJob
 	capacity int
@@ -149,7 +152,8 @@ func (s *JobStore) Create(parent context.Context, method string, keep bool) (Job
 		cancel()
 		return Job{}, ErrJobStoreFull
 	}
-	s.jobs[id] = &storedJob{job: job, ctx: ctx, cancel: cancel, done: make(chan struct{}), keep: keep}
+	s.sequence++
+	s.jobs[id] = &storedJob{sequence: s.sequence, job: job, ctx: ctx, cancel: cancel, done: make(chan struct{}), keep: keep}
 	s.mu.Unlock()
 	return job, nil
 }
@@ -241,8 +245,9 @@ func (s *JobStore) List() []Job {
 	for _, stored := range s.jobs {
 		jobs = append(jobs, cloneJob(stored.job))
 	}
+	// A coarse system clock can give consecutive jobs the same timestamp.
+	slices.SortFunc(jobs, func(a, b Job) int { return cmp.Compare(s.jobs[b.ID].sequence, s.jobs[a.ID].sequence) })
 	s.mu.Unlock()
-	slices.SortFunc(jobs, func(a, b Job) int { return b.CreatedAt.Compare(a.CreatedAt) })
 	return jobs
 }
 
