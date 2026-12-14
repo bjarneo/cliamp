@@ -317,7 +317,7 @@ func TestCLIUsageErrorsSendNothing(t *testing.T) {
 			if err == nil || exitCode(err) != exitUsage {
 				t.Fatalf("cliamp %v = %v (exit %d), want a usage error", args, err, exitCode(err))
 			}
-			if got := fake.methods(t); len(got) != 0 && !slices.Equal(got, []string{"state.get {}"}) {
+			if got := fake.methods(t); len(got) != 0 {
 				t.Fatalf("calls = %q, want none", got)
 			}
 		})
