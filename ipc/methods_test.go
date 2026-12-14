@@ -50,6 +50,7 @@ func TestRegistryCheck(t *testing.T) {
 		{"number list of the wrong length", "eq.set", `{"bands":[1,2]}`, CodeInvalidParams, `parameter "bands" must hold 10 items`},
 		{"number list out of range", "eq.set", `{"bands":[0,0,0,0,0,0,0,0,0,13]}`, CodeInvalidParams, `parameter "bands" must be from -12 to 12`},
 		{"number list", "eq.set", `{"bands":[0,1,2,3,4,5,6,7,8,-12]}`, "", ""},
+		{"null band", "eq.set", `{"bands":[0,1,2,3,4,5,6,7,8,null]}`, CodeInvalidParams, `parameter "bands" must be a list of finite numbers`},
 		{"track without a path", "track.favorite", `{"track":{"title":"x"}}`, CodeInvalidParams, `parameter "track" must be a track object with a path`},
 		{"tracks without a path", "playlist.add", `{"playlist":"p","tracks":[{"path":""}]}`, CodeInvalidParams, `parameter "tracks" must hold tracks with a path`},
 		{"tracks", "playlist.add", `{"playlist":"p","tracks":[{"path":"/a.mp3","title":"A"}]}`, "", ""},

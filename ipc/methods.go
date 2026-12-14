@@ -446,7 +446,7 @@ func integerValue(raw json.RawMessage) (int64, bool) {
 
 func numberValue(raw json.RawMessage) (float64, bool) {
 	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || raw[0] == '"' {
+	if len(raw) == 0 || isNull(raw) || raw[0] == '"' {
 		return 0, false
 	}
 	var v float64
