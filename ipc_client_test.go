@@ -463,6 +463,9 @@ func TestStatusWatchFollowsTheEvents(t *testing.T) {
 	publish := func(title string) {
 		state := newFakeState()
 		state.Track.Title = title
+		if title == "Two" {
+			state.Track.Artist = ""
+		}
 		data, err := json.Marshal(state)
 		if err != nil {
 			t.Fatal(err)
@@ -479,10 +482,10 @@ func TestStatusWatchFollowsTheEvents(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- watchStatus(ctx, false, func(state ipc.State) (string, error) {
-			return state.Track.Title, nil
+			return state.Track.Title + state.Track.Artist, nil
 		}, "offline")
 	}()
-	waitForLine(t, read, "One")
+	waitForLine(t, read, "OneArtist")
 	publish("Two")
 	waitForLine(t, read, "Two")
 	cancel()

@@ -637,9 +637,11 @@ func watchOnce(ctx context.Context, live bool, render func(ipc.State) (string, e
 					return callError("events.subscribe", callTimeout, err)
 				}
 			case ipc.TopicState:
-				if err := json.Unmarshal(event.Data, &state); err != nil {
+				var snapshot ipc.State
+				if err := json.Unmarshal(event.Data, &snapshot); err != nil {
 					return fmt.Errorf("decode the state: %w", err)
 				}
+				state = snapshot
 				at, have = time.Now(), true
 				if err := show(at); err != nil {
 					return err
