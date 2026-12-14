@@ -616,6 +616,7 @@ func catalog() []Method {
 			param("tracks", TypeTracks, "Tracks as a provider list returns them. They are added as described."),
 			param("next", TypeBoolean, "Add the tracks after the current track, to play next. The default adds them at the end."),
 			param("play", TypeBoolean, "Play the first added track now."),
+			param("play_if_stopped", TypeBoolean, "Play the first added track only if the player is stopped and no track is loading. An explicit play takes precedence."),
 			pIfRevision,
 		}}))),
 		library(state(long(Method{Name: "queue.load", Description: "Replace the queue with a playlist or an album of a provider, and play it.", OneOf: []string{"playlist", "album"}, Params: []Param{

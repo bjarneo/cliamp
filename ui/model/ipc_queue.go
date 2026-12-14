@@ -197,12 +197,37 @@ func checkQueuePath(path string) *ipc.Error {
 // episodes first, because a feed placeholder in the queue would make the
 // player replace the queue when it plays.
 func (m *Model) ipcQueueAdd(j ipcJob, p ipc.Params) tea.Cmd {
+	// Links resolve in parallel. Commit them in request order, even if a
+	// faster URL resolves first or the user cancels a link in the middle.
+	var earlier []<-chan struct{}
+	if p.Next && p.PlayIfStopped && !p.Play {
+		for _, done := range m.ipcQueueLinks {
+			select {
+			case <-done:
+			default:
+				earlier = append(earlier, done)
+			}
+		}
+		m.ipcQueueLinks = append(earlier, j.ctx.Done())
+	}
 	apply := func(m *Model, tracks []playlist.Track, err error) tea.Cmd {
 		if err != nil {
 			j.fail(failed(err))
 			return nil
 		}
-		return m.ipcInsert(j, tracks, p.Next, p.Play, p.IfRevision)
+		if len(earlier) == 0 {
+			return m.ipcInsert(j, tracks, p)
+		}
+		return func() tea.Msg {
+			for _, done := range earlier {
+				select {
+				case <-done:
+				case <-j.ctx.Done():
+					return nil
+				}
+			}
+			return ipcDoneMsg{apply: func(m *Model) tea.Cmd { return m.ipcInsert(j, tracks, p) }}
+		}
 	}
 	if len(p.Tracks) > 0 {
 		tracks := make([]playlist.Track, len(p.Tracks))
@@ -257,9 +282,8 @@ func expandFeeds(ctx context.Context, tracks []playlist.Track) ([]playlist.Track
 	return out, ctx.Err()
 }
 
-// ipcInsert adds resolved tracks to the queue. next puts them in the
-// play-next order. play starts the first one now.
-func (m *Model) ipcInsert(j ipcJob, tracks []playlist.Track, next, play bool, revision *uint64) tea.Cmd {
+// ipcInsert checks playback and the queue revision after the paths resolve.
+func (m *Model) ipcInsert(j ipcJob, tracks []playlist.Track, p ipc.Params) tea.Cmd {
 	if !j.active() {
 		return nil
 	}
@@ -267,14 +291,13 @@ func (m *Model) ipcInsert(j ipcJob, tracks []playlist.Track, next, play bool, re
 		j.fail(ipc.Errorf(ipc.CodeFailed, "found no playable tracks"))
 		return nil
 	}
-	// The paths can take seconds to resolve, so the revision is checked
-	// again before the edit.
-	if revision != nil && *revision != m.playlist.Revision() {
+	if p.IfRevision != nil && *p.IfRevision != m.playlist.Revision() {
 		j.fail(revisionConflict(m.playlist.Revision()))
 		return nil
 	}
+	play := p.Play || (p.PlayIfStopped && m.idleForNewTrack())
 	first := m.appendTracks(tracks...)
-	if next {
+	if p.Next {
 		// The first track of a play call starts now, so only the rest go
 		// in the play-next order.
 		start := first
@@ -288,7 +311,9 @@ func (m *Model) ipcInsert(j ipcJob, tracks []playlist.Track, next, play bool, re
 	}
 	var cmd tea.Cmd
 	if play {
-		m.stopPlayback()
+		if p.Play {
+			m.stopPlayback()
+		}
 		cmd = m.playIndex(first)
 	} else {
 		cmd = m.rearmStalePreload()

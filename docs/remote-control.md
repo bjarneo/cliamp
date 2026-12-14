@@ -260,7 +260,7 @@ volume from the configured floor to +6 dB.
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `queue.list` | `offset`, `limit` | A page of tracks with the queue `index` and `revision` |
-| `queue.add` | one of `paths` or `tracks`, `next`, `play`, `if_revision` | `{"added","index","items","state"}` |
+| `queue.add` | one of `paths` or `tracks`, `next`, `play`, `play_if_stopped`, `if_revision` | `{"added","index","items","state"}` |
 | `queue.load` | `provider`, one of `playlist` or `album`, `index` | `{"added","index","items","state"}` |
 | `queue.play` | `index`, `if_revision` | State |
 | `queue.remove` | `index`, `if_revision` | State |
@@ -278,9 +278,16 @@ volume from the configured floor to +6 dB.
 `queue.add` resolves `paths` as the command line does: files, folders, globs,
 M3U and PLS files, podcast feeds, URLs, `ytsearch:` searches and plugin URIs.
 Give absolute paths, because cliamp has its own working directory. `tracks`
-takes tracks as a provider list returns them. `next` adds the tracks after the
-current track. `play` plays the first new track. `items` holds the first 200
+takes tracks as a provider list returns them. `items` holds the first 200
 new tracks, and `index` is the queue index of the first one.
+
+By default, `queue.add` appends tracks without starting playback.
+`"play_if_stopped": true` starts the first new track only if the player is
+stopped and no track is loading. cliamp checks this when it adds the resolved
+tracks. `"play": true` always starts the first new track and takes precedence.
+`"next": true` puts all new tracks in play-next order except the one that starts now.
+With `next` and `play_if_stopped` together, cliamp adds tracks in request order
+even if a later URL resolves first. An explicit `"play": true` skips this wait.
 
 `queue.load` replaces the queue with a playlist or an album of a provider and
 plays it. The default provider is `local`. `index` selects the first track to

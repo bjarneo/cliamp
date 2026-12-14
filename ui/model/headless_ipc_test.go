@@ -116,6 +116,98 @@ func TestHeadlessVolumeCallReturnsTheState(t *testing.T) {
 	}
 }
 
+func TestQueueLinksKeepTheFirstTrackWhileItLoads(t *testing.T) {
+	engine := &headlessEngine{}
+	m := newHeadlessModel(t, engine, nil)
+	link := func(path string) IPCCallMsg {
+		return ipcCall(t, "queue.add", ipc.Params{Paths: []string{path}, Next: true, PlayIfStopped: true})
+	}
+	first := m.handleIPCCall(link("https://example.com/first.mp3"))
+	second := m.handleIPCCall(link("https://example.com/second.mp3"))
+	// The second URL resolves first. Only the insert needs to wait.
+	wait := second().(ipcDoneMsg).apply(&m)
+	if wait == nil || m.playlist.Len() != 0 {
+		t.Fatal("the second link overtook the first link")
+	}
+	first().(ipcDoneMsg).apply(&m)
+	if !m.buffering || engine.playing {
+		t.Fatal("the first link must still be loading")
+	}
+	generation := m.requests.stream
+	wait().(ipcDoneMsg).apply(&m)
+	if !m.buffering || m.requests.stream != generation || m.playlist.Index() != 0 || engine.stopCalls != 0 {
+		t.Fatal("the second link interrupted the first track")
+	}
+	if next := m.playlist.QueueTracks(); len(next) != 1 || next[0].Path != "https://example.com/second.mp3" {
+		t.Fatalf("play-next = %+v, want only the second link", next)
+	}
+}
+
+func TestQueueLinkCancellationReleasesLaterLinks(t *testing.T) {
+	m := newHeadlessModel(t, &headlessEngine{}, nil)
+	link := func(name string) IPCCallMsg {
+		return ipcCall(t, "queue.add", ipc.Params{Paths: []string{"https://example.com/" + name + ".mp3"}, Next: true, PlayIfStopped: true})
+	}
+	cancel := func(msg IPCCallMsg) {
+		t.Helper()
+		if err := msg.Call.Jobs.Cancel(msg.Call.JobID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, middle, last := link("first"), link("middle"), link("last")
+	firstResult := m.handleIPCCall(first)().(ipcDoneMsg)
+	middleResult := m.handleIPCCall(middle)().(ipcDoneMsg)
+	cancel(middle)
+	wait := m.handleIPCCall(last)().(ipcDoneMsg).apply(&m)
+	if wait == nil || m.playlist.Len() != 0 {
+		t.Fatal("canceling the middle link let the last link pass the first")
+	}
+	ready := make(chan any, 1)
+	go func() { ready <- wait() }()
+	cancel(first)
+	select {
+	case done := <-ready:
+		done.(ipcDoneMsg).apply(&m)
+	case <-time.After(3 * time.Second):
+		t.Fatal("the last link still waits for a canceled call")
+	}
+	firstResult.apply(&m)
+	middleResult.apply(&m)
+	if !slices.Equal(queuePaths(m), last.Call.Params.Paths) || !m.buffering {
+		t.Fatalf("queue after cancellation = %v, want only the last link", queuePaths(m))
+	}
+}
+
+func TestQueueAddChecksPlaybackAfterResolution(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		paused, play bool
+	}{
+		{name: "playing"},
+		{name: "paused", paused: true},
+		{name: "explicit play wins", play: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &headlessEngine{}
+			m := newHeadlessModel(t, engine, nil, playlist.Track{Path: "/music/chosen.mp3"})
+			msg := ipcCall(t, "queue.add", ipc.Params{Paths: []string{"https://example.com/slow.mp3"}, Next: true, PlayIfStopped: true, Play: tt.play})
+			resolve := m.handleIPCCall(msg)
+			// The user starts a track while the URL is still unresolved.
+			engine.playing, engine.paused = true, tt.paused
+			resolve().(ipcDoneMsg).apply(&m)
+			job, _ := msg.Call.Jobs.Get(msg.Call.JobID)
+			result := ipcResult[ipc.AddResult](t, ipcOutcome{method: "queue.add", job: job})
+			if tt.play {
+				if result.State.Queue.Index != 1 || m.playlist.QueueLen() != 0 || !m.buffering {
+					t.Fatalf("explicit play did not start the new track: %+v", result)
+				}
+			} else if result.State.Queue.Index != 0 || m.playlist.QueuePosition(1) != 1 || engine.stopCalls != 0 || engine.paused != tt.paused {
+				t.Fatalf("the link replaced the user's track: %+v", result)
+			}
+		})
+	}
+}
+
 func TestHeadlessQueueAndPlayNextAreSeparate(t *testing.T) {
 	m := newHeadlessModel(t, &headlessEngine{}, nil)
 

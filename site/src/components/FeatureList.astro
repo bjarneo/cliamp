@@ -45,6 +45,7 @@
 <details name="feature">
   <summary>Gapless playback and streams</summary>
   <p>cliamp preloads the next track for gapless playback. Open URLs, HLS playlists, radio streams with live ICY metadata or <code>cliamp://</code> links from a browser or chat.</p>
+  <p>A <code>cliamp://queue</code> link adds tracks to play next. It starts the first track only if the player is stopped and no track is loading.</p>
   <p>Select yt-dlp with <code>ytdlp_path</code> or <code>CLIAMP_YTDLP</code>. cliamp makes up to three attempts for a fatal HTTP 403. It writes warnings to <code>cliamp.log</code>. See the <a href="https://github.com/bjarneo/cliamp/blob/main/docs/yt-dlp.md">yt-dlp guide</a> for diagnostics.</p>
 </details>
 <details name="feature">

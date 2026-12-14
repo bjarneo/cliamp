@@ -30,11 +30,9 @@ func TestDispatchDeepLink(t *testing.T) {
 	}
 	const url = `"paths":["https://example.com/stream.mp3"]`
 	search := sentCall{"provider.search", `{"limit":1,"provider":"ytmusic","query":"aphex twin"}`}
-	state := sentCall{"state.get", `null`}
 	for _, tt := range []struct {
 		name    string
 		uri     string
-		player  string
 		search  []ipc.Track
 		want    []sentCall
 		wantErr string
@@ -45,22 +43,9 @@ func TestDispatchDeepLink(t *testing.T) {
 			want: []sentCall{{"queue.add", `{` + url + `,"play":true}`}},
 		},
 		{
-			name:   "queue url while a track plays",
-			uri:    "cliamp://queue?url=https://example.com/stream.mp3",
-			player: "playing",
-			want:   []sentCall{state, {"queue.add", `{` + url + `,"next":true}`}},
-		},
-		{
-			name:   "queue url while paused",
-			uri:    "cliamp://queue?url=https://example.com/stream.mp3",
-			player: "paused",
-			want:   []sentCall{state, {"queue.add", `{` + url + `,"next":true}`}},
-		},
-		{
-			name:   "queue url while stopped",
-			uri:    "cliamp://queue?url=https://example.com/stream.mp3",
-			player: "stopped",
-			want:   []sentCall{state, {"queue.add", `{` + url + `,"play":true}`}},
+			name: "queue url in one call",
+			uri:  "cliamp://queue?url=https://example.com/stream.mp3",
+			want: []sentCall{{"queue.add", `{` + url + `,"next":true,"play_if_stopped":true}`}},
 		},
 		{
 			name: "play album",
@@ -83,9 +68,8 @@ func TestDispatchDeepLink(t *testing.T) {
 		{
 			name:   "queue search",
 			uri:    "cliamp://queue?provider=ytmusic&q=aphex+twin",
-			player: "playing",
 			search: []ipc.Track{track},
-			want:   []sentCall{search, state, {"queue.add", `{"tracks":` + string(trackJSON) + `,"next":true}`}},
+			want:   []sentCall{search, {"queue.add", `{"tracks":` + string(trackJSON) + `,"next":true,"play_if_stopped":true}`}},
 		},
 		{
 			name:    "search without a match",
@@ -113,16 +97,10 @@ func TestDispatchDeepLink(t *testing.T) {
 					return err
 				}
 				sent = append(sent, sentCall{method, string(data)})
-				var answer any
-				switch method {
-				case "provider.search":
-					answer = ipc.Page[ipc.Track]{Items: tt.search}
-				case "state.get":
-					answer = ipc.State{Player: ipc.PlayerState{State: tt.player}}
-				default:
+				if method != "provider.search" {
 					return nil
 				}
-				data, err = json.Marshal(answer)
+				data, err = json.Marshal(ipc.Page[ipc.Track]{Items: tt.search})
 				if err != nil {
 					return err
 				}

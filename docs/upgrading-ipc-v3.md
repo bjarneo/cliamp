@@ -61,7 +61,8 @@ what changed.
 | `vis` | `visualizer.list`, `visualizer.next`, or `visualizer.set` with `name` |
 | `load` with `playlist` | `queue.load` with `playlist` |
 | `queue` with `path` | `queue.add` with `paths` |
-| `url.load` with `path` and `play` | `queue.add` with `paths` and `play` |
+| `url.load` with `path` and `"play": true` | `queue.add` with `paths` and `"play": true` |
+| `url.load` without `play` or with `"play": false` | `queue.add` with `paths` and `"play_if_stopped": true` |
 | `track.play` with `track` | `queue.add` with `tracks` and `play` |
 | `track.queue` with `track` | `queue.add` with `tracks` and `next` |
 | `queue.enqueue` with `index` | `playnext.add` with `index` |

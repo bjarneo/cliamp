@@ -340,21 +340,24 @@ type Params struct {
 	Offset     int       `json:"offset,omitempty"`
 	Limit      int       `json:"limit,omitempty"`
 	IfRevision *uint64   `json:"if_revision,omitempty"`
-	Paths      []string  `json:"paths,omitempty"`
-	Tracks     []Track   `json:"tracks,omitempty"`
-	Track      *Track    `json:"track,omitempty"`
-	Next       bool      `json:"next,omitempty"`
-	Play       bool      `json:"play,omitempty"`
-	Provider   string    `json:"provider,omitempty"`
-	Playlist   string    `json:"playlist,omitempty"`
-	Album      string    `json:"album,omitempty"`
-	Artist     string    `json:"artist,omitempty"`
-	Query      string    `json:"query,omitempty"`
-	Sort       string    `json:"sort,omitempty"`
-	Plugin     string    `json:"plugin,omitempty"`
-	Command    string    `json:"command,omitempty"`
-	Args       []string  `json:"args,omitempty"`
-	ID         string    `json:"id,omitempty"`
-	Timeout    *float64  `json:"timeout,omitempty"`
-	Topics     []string  `json:"topics,omitempty"`
+
+	Paths         []string `json:"paths,omitempty"`
+	Tracks        []Track  `json:"tracks,omitempty"`
+	Track         *Track   `json:"track,omitempty"`
+	Next          bool     `json:"next,omitempty"`
+	Play          bool     `json:"play,omitempty"`
+	PlayIfStopped bool     `json:"play_if_stopped,omitempty"`
+
+	Provider string   `json:"provider,omitempty"`
+	Playlist string   `json:"playlist,omitempty"`
+	Album    string   `json:"album,omitempty"`
+	Artist   string   `json:"artist,omitempty"`
+	Query    string   `json:"query,omitempty"`
+	Sort     string   `json:"sort,omitempty"`
+	Plugin   string   `json:"plugin,omitempty"`
+	Command  string   `json:"command,omitempty"`
+	Args     []string `json:"args,omitempty"`
+	ID       string   `json:"id,omitempty"`
+	Timeout  *float64 `json:"timeout,omitempty"`
+	Topics   []string `json:"topics,omitempty"`
 }

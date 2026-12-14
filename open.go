@@ -161,19 +161,12 @@ func dispatchDeepLink(ctx context.Context, action deeplink.Action, call ipcCalle
 	return fmt.Errorf("unsupported cliamp:// target")
 }
 
-// addDeepLinkTracks adds the tracks of a link. A play link plays the first
-// track now. A queue link puts the tracks in the play-next order, as the q
-// key does, and plays the first one when nothing plays.
+// A queue link uses the idle check of the a key in search results. The
+// Model checks after it resolves the link, when it adds the tracks.
 func addDeepLinkTracks(ctx context.Context, call ipcCaller, params ipc.Params, play bool) error {
-	if !play {
-		var state ipc.State
-		if err := call(ctx, "state.get", nil, &state); err != nil {
-			return err
-		}
-		play = state.Player.State == "stopped" && !state.Player.Buffering
-		params.Next = !play
-	}
 	params.Play = play
+	params.Next = !play
+	params.PlayIfStopped = !play
 	return call(ctx, "queue.add", &params, nil)
 }
 
