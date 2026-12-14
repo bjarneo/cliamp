@@ -232,6 +232,7 @@ func TestDecodeRequest(t *testing.T) {
 		{name: "V1 frame", frame: `{"cmd":"status"}`, wantCode: CodeInvalidVersion, wantMsg: "no version"},
 		{name: "unknown field", frame: `{"version":3,"id":1,"method":"state.get","parms":{}}`, wantCode: CodeInvalidRequest, wantMsg: "parms", wantID: `1`},
 		{name: "object id", frame: `{"version":3,"id":{},"method":"state.get"}`, wantCode: CodeInvalidRequest, wantMsg: "id must be"},
+		{name: "id exceeds reply budget", frame: `{"version":3,"id":"` + strings.Repeat("<", maxIPCFrameSize/5) + `","method":"state.get"}`, wantCode: CodeInvalidRequest},
 		{name: "no method", frame: `{"version":3,"id":1}`, wantCode: CodeInvalidRequest, wantMsg: "method", wantID: `1`},
 		{name: "empty method", frame: `{"version":3,"id":1,"method":""}`, wantCode: CodeInvalidRequest, wantMsg: "method", wantID: `1`},
 		{name: "async not a boolean", frame: `{"version":3,"id":1,"method":"state.get","async":"yes"}`, wantCode: CodeInvalidRequest, wantMsg: "async", wantID: `1`},

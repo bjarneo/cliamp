@@ -52,7 +52,7 @@ Each request is one JSON object on one line:
 | Field | Description |
 | --- | --- |
 | `version` | Always `3`. Any other value fails with `invalid_version`. |
-| `id` | Any string, number or `null`. The response returns it with its type unchanged. |
+| `id` | A string, number or `null`. The encoded ID must leave 256 bytes for the response within the 1 MiB frame. |
 | `method` | The name of the method, for example `queue.add`. |
 | `params` | An object with the parameters of the method. Leave it out when the method has none. |
 | `async` | `true` starts the call as a job and returns the job at once. See [Jobs](#jobs). |

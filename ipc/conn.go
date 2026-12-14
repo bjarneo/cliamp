@@ -230,6 +230,9 @@ func (c *connection) reply(response Response) {
 	case len(data) >= maxIPCFrameSize:
 		data, _ = Response{ID: response.ID, Error: Errorf(CodeInternal, "the result exceeds 1 MiB: request a smaller page")}.MarshalJSON()
 	}
+	if len(data) == 0 || len(data) >= maxIPCFrameSize {
+		data, _ = Response{Error: Errorf(CodeInternal, "the response exceeds 1 MiB")}.MarshalJSON()
+	}
 	c.send(append(data, '\n'))
 }
 
@@ -532,7 +535,15 @@ func decodeRequest(line []byte) (Request, *Error) {
 	decodeErr := decoder.Decode(&env)
 
 	var req Request
-	if validID(env.ID) {
+	if len(env.ID) > 0 && validID(env.ID) {
+		// Leave space for the error envelope. JSON output can escape
+		// characters such as '<' into six bytes each.
+		if len(env.ID) > (maxIPCFrameSize-256)/6 {
+			encoded, err := json.Marshal(env.ID)
+			if err != nil || len(encoded) > maxIPCFrameSize-256 {
+				return req, Errorf(CodeInvalidRequest, "the encoded id leaves no room for a response")
+			}
+		}
 		req.ID = env.ID
 	}
 	if decodeErr == nil && len(bytes.TrimSpace(line[decoder.InputOffset():])) != 0 {
@@ -553,7 +564,7 @@ func decodeRequest(line []byte) (Request, *Error) {
 	if !isVersion3(env.Version) {
 		return req, versionError(env.Version)
 	}
-	if len(env.ID) > 0 && !validID(env.ID) {
+	if len(env.ID) > 0 && req.ID == nil {
 		return req, Errorf(CodeInvalidRequest, "id must be a string, a number or null")
 	}
 	if len(env.Method) == 0 || json.Unmarshal(env.Method, &req.Method) != nil || req.Method == "" {
