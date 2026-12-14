@@ -188,13 +188,13 @@ of its result.
 | `player.buffering` | `true` while a stream fills its buffer. |
 | `player.detached` | `true` when the track that plays is not the current track of the queue, for example after a `queue.load` while the old track plays. |
 | `player.stream_error` | The last error of a stream, when it has one. |
-| `track` | The track that plays, or `null`. |
+| `track` | The active track, including a paused or buffering track. After stop, this field is `null`. |
 | `queue.revision` | Changes with each change to the queue or to the play-next order. |
 | `queue.index` | The current track of the queue, or `-1` when the queue has none. |
 | `queue.length`, `queue.play_next` | The number of tracks in the queue and in the play-next order. |
 | `queue.repeat` | `off`, `all` or `one`. |
 | `queue.source` | The loaded saved playlist, or `<provider>:<id>` and `<provider>:album:<id>` after a `queue.load`. |
-| `queue.current` | The current track of the queue while the player is detached. |
+| `queue.current` | The selected queue track, even when playback stops or the player is detached. |
 | `settings.volume` | The volume in dB. |
 | `settings.eq` | The preset and the gain of the 10 bands in dB. |
 | `settings.device`, `settings.visualizer`, `settings.theme` | The output device, the visualizer, and the theme with its colors. |

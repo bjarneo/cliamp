@@ -106,6 +106,16 @@ func TestIPCIfRevisionZeroDetectsConflict(t *testing.T) {
 	}
 }
 
+func TestIPCStopKeepsOnlyQueueSelection(t *testing.T) {
+	engine := &headlessEngine{}
+	engine.playing = true
+	m := newHeadlessModel(t, engine, nil, playlist.Track{Path: "/track.mp3"})
+	state := ipcResult[ipc.StateResult](t, runIPC(t, &m, "player.stop", ipc.Params{})).State
+	if state.Track != nil || state.Queue.Current == nil || state.Queue.Current.Path != "/track.mp3" {
+		t.Fatalf("stopped state = %+v", state)
+	}
+}
+
 func TestIPCQueueLoadEmptyStopsPlayback(t *testing.T) {
 	eng := &playbackFakeEngine{playing: true}
 	p := playlist.New()
