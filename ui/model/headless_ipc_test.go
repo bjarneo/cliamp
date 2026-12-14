@@ -734,6 +734,26 @@ func TestIPCRadioSearchKeepsThePaneSearch(t *testing.T) {
 	}
 }
 
+type cappedAlbums struct{ libraryTestProvider }
+
+func (cappedAlbums) AlbumList(_ string, offset, size int) ([]provider.AlbumInfo, error) {
+	return make([]provider.AlbumInfo, min(size, 500, max(0, 501-offset))), nil
+}
+
+func TestIPCAlbumsAtProviderLimit(t *testing.T) {
+	m := newHeadlessModel(t, &headlessEngine{}, []provider.Entry{{Key: "test", Provider: cappedAlbums{}}})
+	p := ipc.Params{Provider: "test", Limit: 500}
+	first := ipcResult[ipc.AlbumPage](t, runIPC(t, &m, "provider.albums", p))
+	if len(first.Items) != 500 || first.NextOffset == nil || *first.NextOffset != 500 {
+		t.Fatal("the first page did not advertise the last album")
+	}
+	p.Offset = *first.NextOffset
+	last := ipcResult[ipc.AlbumPage](t, runIPC(t, &m, "provider.albums", p))
+	if len(last.Items) != 1 || last.NextOffset != nil {
+		t.Fatalf("last page = %+v", last)
+	}
+}
+
 func TestHeadlessProviderFavoriteAndCatalog(t *testing.T) {
 	prov := &stationCatalogProvider{commandsTestProvider: commandsTestProvider{name: "Catalog"}}
 	m := newHeadlessModel(t, &headlessEngine{}, []provider.Entry{{Key: "radio", Name: "Radio", Provider: prov}})

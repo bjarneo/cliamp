@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"strings"
 	"time"
 
@@ -182,12 +183,21 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			if limit <= 0 {
 				limit = defaultPageLimit
 			}
-			// One more album than the page tells whether a next page exists.
-			albums, err := browser.AlbumList(sort, p.Offset, limit+1)
+			// Subsonic caps each request at 500. Probe the next offset when
+			// the extra album does not fit in the same request.
+			const maxAlbums = 500
+			albums, err := browser.AlbumList(sort, p.Offset, min(limit+1, maxAlbums))
 			if err != nil {
 				return nil, failed(err)
 			}
 			more := len(albums) > limit
+			if limit == maxAlbums && len(albums) == limit && p.Offset <= math.MaxInt-limit {
+				next, err := browser.AlbumList(sort, p.Offset+limit, 1)
+				if err != nil {
+					return nil, failed(err)
+				}
+				more = len(next) != 0
+			}
 			albums = albums[:min(len(albums), limit)]
 			items := make([]ipc.Album, len(albums))
 			for i, album := range albums {
