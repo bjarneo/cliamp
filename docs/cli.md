@@ -412,8 +412,9 @@ cliamp save                                  # save the track that plays to the 
 cliamp lyrics                                # print the lyrics of the track that plays
 ```
 
-The list commands take `--offset`, `--limit` and `--json`. Without `--limit`,
-they print the whole list. `provider search` prints 25 matches by default.
+`provider list` accepts `--json` and always lists all providers.
+The `playlists`, `tracks`, `artists`, `albums`, `album` and `search` subcommands
+accept `--offset`, `--limit` and `--json`. Search returns 25 matches by default.
 
 ### Exit codes and time limits
 
