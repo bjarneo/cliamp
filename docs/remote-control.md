@@ -138,7 +138,8 @@ methods:
 | `job.list` | none | `{"jobs":[…]}`, the newest first |
 
 An async job keeps running when its connection ends. The server keeps it for
-15 minutes after it ends, then removes it. The server keeps at most 256 jobs.
+up to 15 minutes after it ends. The server holds at most 256 jobs.
+When the store is full, a new job replaces the oldest completed job.
 When all of them are active, a new call fails with `unavailable`.
 
 A call without `async` ends with its connection. When the client closes the
