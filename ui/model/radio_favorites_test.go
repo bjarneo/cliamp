@@ -243,7 +243,12 @@ func TestIPCFavoriteStationRowMatchesReportedFavorite(t *testing.T) {
 			}
 
 			for _, want := range []bool{true, false} {
-				runIPC(t, &m, "track.favorite", ipc.Params{Track: &info}).mustOK(t)
+				for _, enabled := range []*bool{nil, &want} {
+					result := ipcResult[ipc.FavoriteResult](t, runIPC(t, &m, "track.favorite", ipc.Params{Track: &info, Enabled: enabled}))
+					if result.Favorite != want {
+						t.Fatalf("track.favorite = %v, want %v", result.Favorite, want)
+					}
+				}
 				listed := ipcResult[ipc.Page[ipc.Track]](t, runIPC(t, &m, tc.list, list))
 				if len(listed.Items) == 0 {
 					t.Fatalf("%s listed no tracks", tc.list)

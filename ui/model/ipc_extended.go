@@ -418,17 +418,19 @@ func (m *Model) ipcTrackCall(j ipcJob, method string, p ipc.Params) tea.Cmd {
 	}
 	switch method {
 	case "track.favorite":
-		favorite := m.playlistTrackFavorited(track)
+		saved := m.savedPlaylistRow(track)
+		favorite := trackFavorited(track, m.favSet, m.radioFavorites, saved)
 		var cmd tea.Cmd
 		if want := switchTo(p.Enabled, favorite); want != favorite {
 			var err error
-			if cmd, err = m.togglePlaylistTrackFavorite(track, m.savedPlaylistRow(track)); err != nil {
+			if cmd, err = m.togglePlaylistTrackFavorite(track, saved); err != nil {
 				j.fail(failed(err))
 				return nil
 			}
+			favorite = trackFavorited(track, m.favSet, m.radioFavorites, saved)
 		}
 		state := m.ipcState()
-		j.finish(ipc.FavoriteResult{Favorite: m.playlistTrackFavorited(track), State: &state}, nil)
+		j.finish(ipc.FavoriteResult{Favorite: favorite, State: &state}, nil)
 		return cmd
 	case "track.rate":
 		return m.rateTrack(track, *p.Rating, &j)
