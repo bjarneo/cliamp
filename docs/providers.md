@@ -36,6 +36,8 @@ To add a service that is not in the table, write a provider plugin in your own r
 
 ## Migration
 
+For all the changes of cliamp 3, see [Upgrade from cliamp 2.5 to 3.0](upgrading-to-v3.md).
+
 1. Install the provider with `cliamp plugins install cliamp/provider-lyrion`. Replace `lyrion` with the ID in the table.
 2. Run `cliamp setup lyrion`. The plugin reads `[plugins.lyrion]` and its own credential store.
 3. For a private server, add its exact IP and port to `allowed_private_addresses` under `[plugins]`.

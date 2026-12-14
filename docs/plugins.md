@@ -95,6 +95,8 @@ If the trust file cannot load, replace it with a valid backup or delete it and a
 
 ## Migration from Lua
 
+For all the changes of cliamp 3, see [Upgrade from cliamp 2.5 to 3.0](upgrading-to-v3.md).
+
 ABI 1 replaces Lua. The player ignores `.lua` files and `init.lua` directories. Install a Wasm release from the plugin author.
 A port with the original plugin ID keeps its config and JSON store. Old approvals do not approve new files.
 

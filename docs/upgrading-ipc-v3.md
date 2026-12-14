@@ -11,7 +11,8 @@ replaces it:
 ```
 
 [Remote control](remote-control.md) describes the protocol. This page lists
-what changed.
+what changed. For the other changes of cliamp 3, see
+[Upgrade from cliamp 2.5 to 3.0](upgrading-to-v3.md).
 
 ## What Changed
 

@@ -25,6 +25,9 @@ https://github.com/user-attachments/assets/32e02c94-282e-49d6-976e-5b426dd7e259
 
 ## Install
 
+To upgrade from cliamp 2.5, read [Upgrade from cliamp 2.5 to 3.0](docs/upgrading-to-v3.md) first.
+cliamp 3 moves 11 providers of cliamp 2.5 to plugins, ignores Lua plugins and changes the remote control protocol.
+
 ```sh
 curl -fsSL https://cliamp.stream/install.sh | sh
 ```
