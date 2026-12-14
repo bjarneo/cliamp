@@ -389,8 +389,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case deviceSwitchedMsg:
-		_ = m.deviceSwitched(msg.name, msg.err)
-		return m, nil
+		cmd := m.finishDeviceSwitch(msg)
+		return m, cmd
 
 	case attachNotifierMsg:
 		m.attachNotifier(msg.notifier)

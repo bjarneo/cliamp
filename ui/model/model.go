@@ -326,7 +326,8 @@ type Model struct {
 	downloadsDirectory string
 	// audioDevice names the output device that the last device switch or
 	// list reported. The runtime snapshot shows it.
-	audioDevice string
+	audioDevice    string
+	deviceSwitches []deviceSwitch
 	// Core playback
 	player        player.Engine
 	listening     listeningState

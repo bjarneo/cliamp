@@ -10,6 +10,7 @@ import (
 
 	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/internal/playback"
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -26,10 +27,16 @@ type devicesListedMsg struct {
 	err     error
 }
 
+type deviceSwitch struct {
+	name string
+	job  *ipcJob
+}
+
 // deviceSwitchedMsg signals that an audio device switch attempt completed.
 type deviceSwitchedMsg struct {
-	name string
-	err  error
+	name    string
+	err     error
+	skipped bool
 }
 
 // deviceSwitched records the end of an audio device switch: the status, the
@@ -233,11 +240,48 @@ func listDevicesCmd(gen uint64) tea.Cmd {
 	}
 }
 
-func switchDeviceCmd(name string) tea.Cmd {
-	return func() tea.Msg {
-		err := player.SwitchAudioDevice(name)
-		return deviceSwitchedMsg{name: name, err: err}
+// Both the picker and IPC wait for the Model to record the previous
+// switch before they start another one.
+func (m *Model) switchDevice(name string, job *ipcJob) tea.Cmd {
+	m.deviceSwitches = append(m.deviceSwitches, deviceSwitch{name: name, job: job})
+	if len(m.deviceSwitches) > 1 {
+		return nil
 	}
+	return m.deviceSwitches[0].run
+}
+
+func (s deviceSwitch) run() tea.Msg {
+	if s.job != nil && !s.job.active() {
+		return deviceSwitchedMsg{skipped: true}
+	}
+	return deviceSwitchedMsg{name: s.name, err: player.SwitchAudioDevice(s.name)}
+}
+
+func (m *Model) finishDeviceSwitch(msg deviceSwitchedMsg) tea.Cmd {
+	var job *ipcJob
+	if len(m.deviceSwitches) > 0 {
+		job = m.deviceSwitches[0].job
+		m.deviceSwitches[0] = deviceSwitch{}
+		m.deviceSwitches = m.deviceSwitches[1:]
+	}
+	if !msg.skipped {
+		// The device can change even if the caller disconnected meanwhile.
+		saveErr := m.deviceSwitched(msg.name, msg.err)
+		if job != nil {
+			switch {
+			case msg.err != nil:
+				job.fail(ipc.Errorf(ipc.CodeFailed, "switch the audio device: %v", msg.err))
+			case saveErr != nil:
+				job.fail(ipc.Errorf(ipc.CodeFailed, "save the audio device: %v", saveErr))
+			default:
+				m.succeedWithState(*job)
+			}
+		}
+	}
+	if len(m.deviceSwitches) == 0 {
+		return nil
+	}
+	return m.deviceSwitches[0].run
 }
 
 // authenticateProviderCmd runs the interactive auth flow for a provider.

@@ -171,6 +171,30 @@ func TestIPCMetadataRefreshPublishesPlayerState(t *testing.T) {
 	}
 }
 
+func TestDeviceChangesWaitForModelCommit(t *testing.T) {
+	saver := &recordingSaver{}
+	m := Model{player: &playbackFakeEngine{}, playlist: playlist.New(), configSaver: saver}
+	first := ipcCall(t, "device.set", ipc.Params{Name: "usb"})
+	second := ipcCall(t, "device.set", ipc.Params{Name: "headphones"})
+	if m.handleIPCCall(first) == nil || m.handleIPCCall(second) != nil || m.switchDevice("dac", nil) != nil {
+		t.Fatal("only the first switch should start")
+	}
+	if err := first.Call.Jobs.Cancel(first.Call.JobID); err != nil {
+		t.Fatal(err)
+	}
+	if m.finishDeviceSwitch(deviceSwitchedMsg{name: "usb"}) == nil || m.audioDevice != "usb" || saver.saved["audio_device"] != `"usb"` {
+		t.Fatal("the first switch did not commit before the second started")
+	}
+	if m.finishDeviceSwitch(deviceSwitchedMsg{name: "headphones"}) == nil {
+		t.Fatal("the picker switch did not start")
+	}
+	job, _ := second.Call.Jobs.Get(second.Call.JobID)
+	result := ipcResult[ipc.StateResult](t, ipcOutcome{method: "device.set", job: job})
+	if result.State.Settings.Device != "headphones" || m.finishDeviceSwitch(deviceSwitchedMsg{name: "dac"}) != nil || m.audioDevice != "dac" {
+		t.Fatalf("wrong switch order: %+v, current device %q", result, m.audioDevice)
+	}
+}
+
 func TestIPCThemeUnknownKeepsTheActiveTheme(t *testing.T) {
 	m := Model{
 		playlist: playlist.New(),

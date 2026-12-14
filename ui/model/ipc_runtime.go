@@ -373,21 +373,7 @@ func (m *Model) ipcSettings(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			return ipc.ChoiceList{Items: items}, nil
 		})
 	case "device.set":
-		return ipcApply(j, func(context.Context) (struct{}, error) {
-			return struct{}{}, player.SwitchAudioDevice(p.Name)
-		}, func(m *Model, _ struct{}, err error) tea.Cmd {
-			if err != nil {
-				_ = m.deviceSwitched(p.Name, err)
-				j.fail(ipc.Errorf(ipc.CodeFailed, "switch the audio device: %v", err))
-				return nil
-			}
-			if err := m.deviceSwitched(p.Name, nil); err != nil {
-				j.fail(ipc.Errorf(ipc.CodeFailed, "save the audio device: %v", err))
-				return nil
-			}
-			m.succeedWithState(j)
-			return nil
-		})
+		return m.switchDevice(p.Name, &j)
 	case "theme.list":
 		active := m.ThemeName()
 		items := []ipc.Choice{{Name: theme.DefaultName, Active: theme.IsDefaultName(active)}}
