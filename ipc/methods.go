@@ -150,29 +150,44 @@ func (r *Registry) Methods() []Method {
 
 // Check finds the method name and checks params against its schema.
 func (r *Registry) Check(name string, params json.RawMessage) (Method, *Error) {
+	m, _, err := r.checkedValues(name, params)
+	return m, err
+}
+
+func (r *Registry) checkedValues(name string, params json.RawMessage) (Method, map[string]json.RawMessage, *Error) {
 	m, ok := r.Lookup(name)
 	if !ok {
 		r.mu.RLock()
 		reason, disabled := r.disabled[name]
 		r.mu.RUnlock()
 		if disabled {
-			return Method{}, Errorf(CodeUnavailable, "%s is not available: %s", name, reason)
+			return Method{}, nil, Errorf(CodeUnavailable, "%s is not available: %s", name, reason)
 		}
-		return Method{}, unknownMethod(name)
+		return Method{}, nil, unknownMethod(name)
 	}
-	return m, m.Check(params)
+	values, err := paramValues(params)
+	if err != nil {
+		return m, nil, err
+	}
+	return m, values, m.checkValues(values)
 }
 
 // Decode checks params against the schema of the method name, then decodes
 // them into Params.
 func (r *Registry) Decode(name string, params json.RawMessage) (Method, Params, *Error) {
-	m, failure := r.Check(name, params)
+	m, values, failure := r.checkedValues(name, params)
 	if failure != nil {
 		return Method{}, Params{}, failure
 	}
 	var p Params
-	if len(bytes.TrimSpace(params)) > 0 {
-		if err := json.Unmarshal(params, &p); err != nil {
+	if len(values) > 0 {
+		// Decode only checked keys. The struct decoder also accepts case
+		// variants that an ignored null could use to reset a field.
+		checked, err := json.Marshal(values)
+		if err != nil {
+			return Method{}, Params{}, Errorf(CodeInvalidParams, "encode the params: %v", err)
+		}
+		if err := json.Unmarshal(checked, &p); err != nil {
 			return Method{}, Params{}, Errorf(CodeInvalidParams, "decode the params: %v", err)
 		}
 	}
@@ -225,6 +240,10 @@ func (m Method) Check(params json.RawMessage) *Error {
 	if err != nil {
 		return err
 	}
+	return m.checkValues(values)
+}
+
+func (m Method) checkValues(values map[string]json.RawMessage) *Error {
 	// Check the names in order, so a call with two bad parameters always
 	// gets the same error.
 	for _, name := range slices.Sorted(maps.Keys(values)) {

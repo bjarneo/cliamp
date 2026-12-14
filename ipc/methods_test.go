@@ -73,6 +73,13 @@ func TestRegistryCheck(t *testing.T) {
 	}
 }
 
+func TestDecodeUsesOnlyCheckedValues(t *testing.T) {
+	_, p, err := DefaultRegistry().Decode("player.mute", json.RawMessage(`{"enabled":false,"ENABLED":null}`))
+	if err != nil || p.Enabled == nil || *p.Enabled {
+		t.Fatalf("enabled = %v, error = %v, want explicit false", p.Enabled, err)
+	}
+}
+
 func TestRegistryDisable(t *testing.T) {
 	registry := DefaultRegistry()
 	registry.Disable("headless mode has no theme", "theme.set")
