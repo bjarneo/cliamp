@@ -190,7 +190,8 @@ func (s *JobStore) Succeed(id string, result json.RawMessage) error {
 
 // Fail ends a running job with an error.
 func (s *JobStore) Fail(id string, failure *Error) error {
-	if failure == nil || failure.Code == "" || failure.Message == "" {
+	if failure == nil || failure.Code == "" || failure.Message == "" ||
+		(len(failure.Data) != 0 && !json.Valid(failure.Data)) {
 		return ErrInvalidJobResult
 	}
 	return s.finish(id, JobFailed, nil, failure.clone())

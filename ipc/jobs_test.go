@@ -88,6 +88,10 @@ func TestJobStoreRejectsBadResults(t *testing.T) {
 	if err := store.Fail(job.ID, nil); !errors.Is(err, ErrInvalidJobResult) {
 		t.Fatalf("Fail without an error = %v, want ErrInvalidJobResult", err)
 	}
+	bad := &Error{Code: CodeFailed, Message: "invalid details", Data: json.RawMessage(`{`)}
+	if err := store.Fail(job.ID, bad); !errors.Is(err, ErrInvalidJobResult) {
+		t.Fatalf("Fail with bad JSON = %v, want ErrInvalidJobResult", err)
+	}
 	if err := store.Cancel("missing"); !errors.Is(err, ErrJobNotFound) {
 		t.Fatalf("Cancel of a missing job error = %v, want ErrJobNotFound", err)
 	}
