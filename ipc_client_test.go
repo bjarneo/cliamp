@@ -491,6 +491,7 @@ func captureLines(t *testing.T) <-chan string {
 	lines := make(chan string, 64)
 	go func() {
 		defer close(lines)
+		defer r.Close()
 		buf := make([]byte, 4096)
 		var pending string
 		for {
