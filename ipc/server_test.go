@@ -373,19 +373,25 @@ func TestServerCloseDrainsQuitAndCancelsPendingCalls(t *testing.T) {
 func TestServerCloseBoundsTheDrainForANonReader(t *testing.T) {
 	h := newHeld()
 	sock, server := startTestServer(t, WithDispatcher(h))
-	blocked := dialRaw(t, sock)
-	blocked.write(`{"version":3,"id":1,"method":"queue.list"}`)
-	call := h.wait(t, 1)[0]
-	// Make the response larger than the socket buffer. The client never reads.
-	server.connMu.Lock()
-	for nc := range server.conns {
-		if err := nc.(*net.UnixConn).SetWriteBuffer(4096); err != nil {
-			server.connMu.Unlock()
-			t.Fatal(err)
-		}
+	// net.Pipe has no socket buffer. Read one byte to confirm that the
+	// writer started, then leave it blocked on the rest of the reply.
+	nc, blocked := net.Pipe()
+	defer blocked.Close()
+	if !server.addConn(nc) {
+		t.Fatal("the server refused the test connection")
 	}
-	server.connMu.Unlock()
-	call.Finish(strings.Repeat("x", maxIPCFrameSize/2), nil)
+	server.wg.Go(func() {
+		defer server.removeConn(nc)
+		server.serveConn(nc)
+	})
+	_ = blocked.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := fmt.Fprintln(blocked, `{"version":3,"id":1,"method":"queue.list"}`); err != nil {
+		t.Fatal(err)
+	}
+	h.wait(t, 1)[0].Finish(struct{}{}, nil)
+	if _, err := blocked.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
 	other := dialRaw(t, sock)
 	other.write(`{"version":3,"id":2,"method":"player.next"}`)
 	h.wait(t, 2)

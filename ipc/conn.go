@@ -61,6 +61,11 @@ func (s *Server) handleConn(nc net.Conn) {
 		_ = nc.Close()
 		return
 	}
+	s.serveConn(nc)
+}
+
+// serveConn runs the protocol on a verified connection.
+func (s *Server) serveConn(nc net.Conn) {
 	ctx, cancel := context.WithCancel(s.context)
 	c := &connection{
 		s:      s,
