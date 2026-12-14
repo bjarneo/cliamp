@@ -381,8 +381,8 @@ cliamp sleep 30                        # stop playback in 30 minutes. "off" ends
 ```
 
 `cliamp volume -6` sets an absolute level. A sign does not make the value
-relative. Use `up` and `down` to step the volume. cliamp keeps the volume in
-the range `volume_min` to +6 dB.
+relative. Absolute values must be from -90 to +6 dB. The player then applies
+the configured `volume_min` floor. Use `up` and `down` to step the volume.
 
 `cliamp mute`, `cliamp shuffle` and `cliamp mono` toggle without an argument.
 `cliamp repeat` goes to the next mode. These commands accept only the values in

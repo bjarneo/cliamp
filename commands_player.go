@@ -187,7 +187,8 @@ func volumeCommand() *cli.Command {
 		Description: "Without arguments, shows the volume. A number sets the volume to that\n" +
 			"level in dB. A sign does not make the value relative: cliamp volume -3\n" +
 			"sets the volume to -3 dB. up and down change the volume by 1 dB, or by\n" +
-			"the given dB. cliamp clamps the volume to the range volume_min to +6 dB.\n\n" +
+			"the given dB. Absolute values must be from -90 to +6 dB. The player\n" +
+			"applies the configured volume_min after this check.\n\n" +
 			"  cliamp volume -6\n" +
 			"  cliamp volume up\n" +
 			"  cliamp volume down 3",
