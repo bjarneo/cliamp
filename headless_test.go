@@ -434,8 +434,12 @@ func TestStartIPCServesTheModel(t *testing.T) {
 			}
 			err = client.Call(ctx, "theme.set", map[string]any{"name": "Nord"}, nil)
 			var failure *ipc.Error
-			if unavailable := errors.As(err, &failure) && failure.Code == ipc.CodeUnavailable; unavailable != tt.headless {
-				t.Fatalf("theme.set = %v, want unavailable %v", err, tt.headless)
+			if tt.headless {
+				if !errors.As(err, &failure) || failure.Code != ipc.CodeUnavailable {
+					t.Fatalf("theme.set = %v, want unavailable", err)
+				}
+			} else if err != nil {
+				t.Fatalf("theme.set in the TUI: %v", err)
 			}
 
 			fake.stop()
