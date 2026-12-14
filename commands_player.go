@@ -479,7 +479,7 @@ func formatFrequency(hz float64) string {
 func withHint(err error, code, hint string) error {
 	var failure *ipc.Error
 	if errors.As(err, &failure) && failure.Code == code {
-		return fmt.Errorf("%s. %s", failure.Message, hint)
+		return fmt.Errorf("%w. %s", err, hint)
 	}
 	return err
 }
