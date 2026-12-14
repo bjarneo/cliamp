@@ -749,8 +749,22 @@ func TestSubscriptionEndsCleanlyOnBrokerClose(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Closing the broker ends the subscription while the client stays silent.
+	// A stale subscription returns conflict. Once the forwarder detaches it,
+	// a new subscription reaches the closed broker and returns unavailable.
 	broker.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	for {
+		_, err := client.Subscribe(ctx, TopicState)
+		var failure *Error
+		if !errors.As(err, &failure) || (failure.Code != CodeConflict && failure.Code != CodeUnavailable) {
+			_ = server.Close()
+			t.Fatalf("subscribe after broker close: %v", err)
+		}
+		if failure.Code == CodeUnavailable {
+			break
+		}
+	}
 	closed := make(chan error, 1)
 	go func() { closed <- server.Close() }()
 	select {
