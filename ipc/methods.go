@@ -7,8 +7,10 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ParamType names the JSON type of a parameter.
@@ -30,6 +32,8 @@ const (
 const (
 	maxStringLength = 8 << 10
 	maxListItems    = 1000
+	// A whole second below the conversion boundary leaves room for rounding.
+	maxSeekSeconds = math.MaxInt64 / int64(time.Second)
 )
 
 // Param is the schema of one parameter. Min and Max bound a number or an
@@ -445,7 +449,7 @@ func (p Param) maxItems() int {
 }
 
 func formatNumber(v float64) string {
-	return fmt.Sprintf("%g", v)
+	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
 func integerValue(raw json.RawMessage) (int64, bool) {
@@ -617,8 +621,8 @@ func catalog() []Method {
 		control(state(Method{Name: "player.next", Description: "Play the next track."})),
 		control(state(Method{Name: "player.prev", Description: "Play the previous track, or restart the track after its first seconds."})),
 		control(state(Method{Name: "player.seek", Description: "Seek in the track that plays.", OneOf: []string{"position", "delta", "percent"}, Params: []Param{
-			atLeast(param("position", TypeNumber, "Position in seconds from the start."), 0),
-			param("delta", TypeNumber, "Seconds to move forward, or back when negative."),
+			between(param("position", TypeNumber, "Position in seconds from the start."), 0, float64(maxSeekSeconds)),
+			between(param("delta", TypeNumber, "Seconds to move forward, or back when negative."), -float64(maxSeekSeconds), float64(maxSeekSeconds)),
 			between(param("percent", TypeNumber, "Position as a percent of the duration."), 0, 100),
 		}})),
 		control(state(Method{Name: "player.volume", Description: "Set or change the volume. This also unmutes.", OneOf: []string{"db", "delta"}, Params: []Param{

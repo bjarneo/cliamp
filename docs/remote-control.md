@@ -251,7 +251,7 @@ the length of the list. `next_offset` is left out on the last page.
 | `player.stop` | none | ✓ |
 | `player.next` | none | ✓ |
 | `player.prev` | none. After the first seconds of a track, it restarts the track. | ✓ |
-| `player.seek` | one of `position` in seconds, `delta` in seconds or `percent` from 0 to 100 | ✓ |
+| `player.seek` | one of `position` from 0 to 9223372036 seconds, `delta` from -9223372036 to 9223372036 seconds or `percent` from 0 to 100 | ✓ |
 | `player.volume` | one of `db` from -90 to 6 or `delta` in dB. It also unmutes. | ✓ |
 | `player.mute` | `enabled`. Without it, the method toggles. | ✓ |
 | `player.speed` | one of `ratio` from 0.25 to 2 or `delta` | ✓ |

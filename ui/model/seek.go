@@ -1,6 +1,7 @@
 package model
 
 import (
+	"math"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -51,6 +52,9 @@ func (m *Model) trySeekRelative(d time.Duration, debounceTicks int) (tea.Cmd, er
 	target := m.player.Position()
 	if m.seek.active {
 		target = m.seek.targetPos
+	}
+	if d > 0 && target > math.MaxInt64-d {
+		return m.queueSeekTarget(math.MaxInt64, debounceTicks), nil
 	}
 	return m.queueSeekTarget(target+d, debounceTicks), nil
 }

@@ -34,6 +34,8 @@ func TestRegistryCheck(t *testing.T) {
 		{"one of both", "player.volume", `{"db":-3,"delta":1}`, CodeInvalidParams, `player.volume needs exactly one of "db" or "delta"`},
 		{"one of with a null", "player.volume", `{"db":-3,"delta":null}`, "", ""},
 		{"one of three", "player.seek", `{}`, CodeInvalidParams, `player.seek needs exactly one of "position", "delta" or "percent"`},
+		{"position overflows duration", "player.seek", `{"position":10000000000}`, CodeInvalidParams, `parameter "position" must be from 0 to 9223372036`},
+		{"delta overflows duration", "player.seek", `{"delta":-10000000000}`, CodeInvalidParams, `parameter "delta" must be from -9223372036 to 9223372036`},
 		{"one of skips an empty list", "queue.add", `{"paths":[],"tracks":[{"path":"/a.flac"}]}`, "", ""},
 		{"boolean as string", "player.mute", `{"enabled":"yes"}`, CodeInvalidParams, `parameter "enabled" must be true or false`},
 		{"enum", "queue.repeat", `{"mode":"twice"}`, CodeInvalidParams, `parameter "mode" must be "off", "all" or "one"`},
