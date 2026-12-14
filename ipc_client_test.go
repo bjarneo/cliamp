@@ -290,6 +290,7 @@ func TestCLIUsageErrorsSendNothing(t *testing.T) {
 		{"seek"},
 		{"seek", "abc"},
 		{"seek", "--to", "1:75"},
+		{"seek", "--to", "1e308:00"},
 		{"volume", "7"},
 		{"volume", "loud"},
 		{"speed", "3"},

@@ -260,6 +260,9 @@ func parseClock(arg string) (float64, error) {
 			return 0, usageErrorf("invalid time %q: use seconds, m:ss or h:mm:ss", arg)
 		}
 		total = total*60 + value
+		if math.IsInf(total, 0) {
+			return 0, usageErrorf("time %q is too large", arg)
+		}
 	}
 	return total, nil
 }
