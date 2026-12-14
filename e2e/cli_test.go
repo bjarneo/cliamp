@@ -273,7 +273,9 @@ func TestProtocolAndEvents(t *testing.T) {
 	// The first line is the retained event of the topic.
 	select {
 	case line, ok := <-lines:
-		if !ok || !strings.Contains(line, `"event":"player"`) || !strings.Contains(line, lib[0].title) {
+		var event map[string]any
+		if !ok || json.Unmarshal([]byte(line), &event) != nil || event["event"] != "player" ||
+			event["retained"] != true || field(event, "data.track.title") != lib[0].title {
 			t.Fatalf("first line of remote events = %q, want the retained player event", line)
 		}
 	case <-time.After(5 * time.Second):
