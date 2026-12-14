@@ -672,6 +672,7 @@ func TestSubscribeRefusesUnknownTopics(t *testing.T) {
 	}{
 		{[]string{"State"}, `unknown topic "State": the topics are state, player, queue, settings, job and plugin.<id>.<event>`},
 		{[]string{"state", "runtime.playback"}, `unknown topic "runtime.playback": cliamp 3 uses player`},
+		{[]string{"system.overflow"}, `events.overflow is a server notification`},
 		{[]string{"plugin.lastfm"}, `unknown topic "plugin.lastfm"`},
 		{[]string{"plugin.lastfm.scrobble", "plugin.lastfm.error"}, ""},
 		{RuntimeTopics, ""},

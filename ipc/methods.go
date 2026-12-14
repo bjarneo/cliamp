@@ -496,6 +496,9 @@ func checkKnownTopics(topics []string) error {
 		if renamed, ok := renamedTopics[topic]; ok {
 			return fmt.Errorf("unknown topic %q: cliamp 3 uses %s", topic, renamed)
 		}
+		if topic == "system.overflow" {
+			return fmt.Errorf("unknown topic %q: %s is a server notification, not a topic", topic, TopicOverflow)
+		}
 		return fmt.Errorf("unknown topic %q: the topics are %s and plugin.<id>.<event>", topic, strings.Join(RuntimeTopics, ", "))
 	}
 	return nil
