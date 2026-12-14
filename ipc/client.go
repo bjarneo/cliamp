@@ -232,11 +232,9 @@ func (c *Client) writeRequest(ctx context.Context, frame []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(writeTimeout)
-	if until, ok := ctx.Deadline(); ok && until.Before(deadline) {
-		deadline = until
-	}
-	_ = c.conn.SetWriteDeadline(deadline)
+	// Let the context interrupt the write at its own deadline. A second
+	// timer at the same instant can report a socket timeout before ctx ends.
+	_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	interrupted := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		_ = c.conn.SetWriteDeadline(time.Now())
