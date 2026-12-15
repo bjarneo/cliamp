@@ -142,7 +142,11 @@ var responseHeaderTimeout = 10 * time.Second
 // network change another host can hold it. An HTTPS address needs no check,
 // since its certificate belongs to the server. A failed check counts as an
 // unreachable address.
-func (c *Client) send(ctx context.Context, label string, build func(baseURL, token string) (*http.Request, error)) (*http.Response, error) {
+//
+// Without retry the request goes out once: a write that got no answer may
+// have reached the server, so sending it again could apply it twice. Its
+// address is dropped all the same, so the next request finds another one.
+func (c *Client) send(ctx context.Context, label string, retry bool, build func(baseURL, token string) (*http.Request, error)) (*http.Response, error) {
 	for retried := false; ; retried = true {
 		baseURL, token, err := c.endpoint(ctx)
 		if err != nil {
@@ -162,7 +166,7 @@ func (c *Client) send(ctx context.Context, label string, build func(baseURL, tok
 		err = scrubURLError(err)
 		// The address goes even when this was the retry, so the next
 		// request does not wait on it again.
-		if ctx.Err() != nil || !c.dropRoute(baseURL) || retried {
+		if ctx.Err() != nil || !c.dropRoute(baseURL) || retried || !retry {
 			return nil, fmt.Errorf("plex: %s: server unreachable: %w", label, netdiag.Explain(err))
 		}
 		applog.Info("plex: %s: %v; finding another server address", label, netdiag.Explain(err))
@@ -423,13 +427,13 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, result
 }
 
 // call issues one authenticated request and decodes the JSON response into
-// result. A nil result skips the body. It sends the request once: a write
-// that timed out may have reached the server, so it is never sent again.
+// result. A nil result skips the body. Only a GET is sent again on another
+// address; any other request goes out once, as send explains.
 func (c *Client) call(ctx context.Context, method, path string, params url.Values, result any) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	resp, err := c.send(ctx, path, func(baseURL, token string) (*http.Request, error) {
+	resp, err := c.send(ctx, path, method == http.MethodGet, func(baseURL, token string) (*http.Request, error) {
 		rawURL := baseURL + path
 		if len(params) > 0 {
 			rawURL += "?" + params.Encode()

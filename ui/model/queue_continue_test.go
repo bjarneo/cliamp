@@ -160,7 +160,8 @@ func TestQueueContinuedArmsNextTrack(t *testing.T) {
 
 // A batch that arrives after the queue ran out starts playing, so a station
 // does not stop when its last track is skipped or ends before the answer.
-// It does not start when the user began something else in the meantime.
+// It does not start when the user began something else or pressed stop in
+// the meantime. A last track that starts again asks for no second batch.
 func TestQueueContinuedResumesAfterQueueEnd(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -188,10 +189,28 @@ func TestQueueContinuedResumesAfterQueueEnd(t *testing.T) {
 			},
 			wantIndex: 0,
 		},
+		{
+			name: "stop pressed after the end",
+			between: func(m *Model, _ []playlist.Track) {
+				m.nextTrack()
+				m.stopByUser()
+			},
+			wantIndex: 1,
+		},
+		{
+			name: "the last track started again, then next pressed",
+			between: func(m *Model, batch []playlist.Track) {
+				_, cmd := m.beginPlaybackTrack(batch[1])
+				runCmd(cmd)
+				m.nextTrack()
+			},
+			wantIndex:  2,
+			wantResume: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, _, batch := continueModel()
+			m, p, batch := continueModel()
 			engine := m.player.(*playbackFakeEngine)
 			m.playlist.SetIndex(1)
 			engine.playing = true
@@ -207,6 +226,9 @@ func TestQueueContinuedResumesAfterQueueEnd(t *testing.T) {
 			}
 
 			tt.between(m, batch)
+			if p.asked != 1 {
+				t.Fatalf("batches asked = %d, want 1", p.asked)
+			}
 			resumed := m.handleQueueContinued(arrived) != nil && m.playlist.Index() == 2
 			if got := len(queuePaths(*m)); got != 4 {
 				t.Fatalf("queue length = %d, want 4", got)

@@ -18,9 +18,10 @@ const queueContinueTimeout = 30 * time.Second
 // queueContinueState follows the request for the next batch of an endless
 // list, such as a Plex radio station.
 type queueContinueState struct {
-	// after is the path of the playing track whose next batch is loading.
-	// It is empty when no batch is loading for the playing track.
-	after string
+	// after is the playing track whose next batch is loading.
+	after playlist.Track
+	// loading is set while that batch is loading.
+	loading bool
 	// resume is set when the queue ended while that batch was loading, so
 	// the batch starts playing when it arrives.
 	resume bool
@@ -37,19 +38,25 @@ type queueContinuedMsg struct {
 // batch of an endless list and is the last track of the queue. Asking when
 // that track starts leaves its whole length to load the batch and preload
 // the next track. A track with something queued after it asks nothing, so a
-// queue that the user added to ends where the user ended it.
+// queue that the user added to ends where the user ended it. A track that
+// starts again while its batch is loading asks nothing: that batch serves it.
 func (m *Model) continueQueueCmd(track playlist.Track) tea.Cmd {
-	m.queueContinue = queueContinueState{}
 	if !m.endsQueue(track) {
+		m.queueContinue = queueContinueState{}
 		return nil
 	}
+	if m.queueContinue.loading && sameQueueEntry(m.queueContinue.after, track) {
+		m.queueContinue.resume = false
+		return nil
+	}
+	m.queueContinue = queueContinueState{}
 	continuer, _ := findCapable(m, func(c provider.QueueContinuer) bool {
 		return c.CanContinueAfter(track)
 	})
 	if continuer == nil {
 		return nil
 	}
-	m.queueContinue.after = track.Path
+	m.queueContinue = queueContinueState{after: track, loading: true}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), queueContinueTimeout)
 		defer cancel()
@@ -58,22 +65,33 @@ func (m *Model) continueQueueCmd(track playlist.Track) tea.Cmd {
 	}
 }
 
-// endsQueue reports whether the queue ends with track itself: the same path
-// and the same provider data, not another entry of the same song.
+// sameQueueEntry reports whether a and b are one queue entry: the same path
+// and the same provider data, not two entries of the same song.
+func sameQueueEntry(a, b playlist.Track) bool {
+	return a.Path == b.Path && maps.Equal(a.ProviderMeta, b.ProviderMeta)
+}
+
+// endsQueue reports whether the queue ends with track itself.
 func (m *Model) endsQueue(track playlist.Track) bool {
 	if m.playlist == nil {
 		return false
 	}
 	last, ok := m.playlist.Track(m.playlist.Len() - 1)
-	return ok && last.Path == track.Path && maps.Equal(last.ProviderMeta, track.ProviderMeta)
+	return ok && sameQueueEntry(last, track)
 }
 
 // queueEndedWhileContinuing notes that the queue ran out while its next
 // batch was still loading.
 func (m *Model) queueEndedWhileContinuing() {
-	if m.queueContinue.after != "" {
+	if m.queueContinue.loading {
 		m.queueContinue.resume = true
 	}
+}
+
+// cancelQueueResume keeps a batch that is still loading from starting
+// playback, as after a stop by the user. The batch is still appended.
+func (m *Model) cancelQueueResume() {
+	m.queueContinue.resume = false
 }
 
 // handleQueueContinued appends the next batch when the queue still ends with
@@ -82,8 +100,9 @@ func (m *Model) queueEndedWhileContinuing() {
 // the batch starts playing; otherwise its first track is preloaded at once,
 // because the batch can arrive just before the last track ends.
 func (m *Model) handleQueueContinued(msg queueContinuedMsg) tea.Cmd {
-	resume := m.queueContinue.resume && m.queueContinue.after == msg.after.Path
-	if m.queueContinue.after == msg.after.Path {
+	mine := m.queueContinue.loading && sameQueueEntry(m.queueContinue.after, msg.after)
+	resume := mine && m.queueContinue.resume
+	if mine {
 		m.queueContinue = queueContinueState{}
 	}
 	if msg.err != nil {

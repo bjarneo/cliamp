@@ -268,6 +268,7 @@ func pluginTrack(track playlist.Track) plugin.Track {
 // A queue running out never comes through here.
 func (m *Model) stopByUser() {
 	m.stopPlayback()
+	m.cancelQueueResume()
 	m.emitPlugin(plugin.EventPlaybackStop, nil)
 }
 
