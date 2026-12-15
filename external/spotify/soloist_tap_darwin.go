@@ -276,6 +276,16 @@ const (
 	soloistTapUnsupported = int(C.cliampTapUnsupported)
 )
 
+// soloistTapCommand holds the arguments that run RunSoloistTap in this
+// executable. While it is empty, cliamp has no PCM capture.
+var soloistTapCommand []string
+
+// SetSoloistTapCommand sets the arguments that make this executable run
+// RunSoloistTap. The capture starts the executable again with them.
+func SetSoloistTapCommand(args ...string) {
+	soloistTapCommand = args
+}
+
 // soloistTapExe replaces this executable as the tap helper in tests.
 var soloistTapExe string
 

@@ -728,16 +728,6 @@ func soloistCaptureWanted(pref *bool) bool {
 	return pref == nil || *pref
 }
 
-// soloistTapCommand holds the arguments that run RunSoloistTap in this
-// executable. While it is empty, macOS has no PCM capture.
-var soloistTapCommand []string
-
-// SetSoloistTapCommand sets the arguments that make this executable run
-// RunSoloistTap. The macOS capture starts the executable again with them.
-func SetSoloistTapCommand(args ...string) {
-	soloistTapCommand = args
-}
-
 type limitedWriter struct {
 	w     io.Writer
 	limit int
