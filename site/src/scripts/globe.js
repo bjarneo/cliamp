@@ -103,6 +103,8 @@ export function createGlobe(onFocus) {
     }).observe(wrap);
     bindPointer();
     watchDPR();
+    /* A restored context is empty. With reduced motion, no frame loop draws it again. */
+    cv.addEventListener('contextrestored', draw);
     document.addEventListener('omarchythemechange', draw);
     document.addEventListener('stationchange', draw);
   }
@@ -113,7 +115,6 @@ export function createGlobe(onFocus) {
     dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = Math.round(W * dpr);
     cv.height = Math.round(H * dpr);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     R = Math.min(W, H) / 2 - 8;
     cx = W / 2;
     cy = H / 2;
@@ -237,6 +238,8 @@ export function createGlobe(onFocus) {
   function draw() {
     if (!proj) return;
     proj.rotate(rot);
+    /* A lost GPU context resets the transform, so set the pixel ratio for each frame. */
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     const css = getComputedStyle(document.documentElement);
     const accent = css.getPropertyValue('--accent').trim();
