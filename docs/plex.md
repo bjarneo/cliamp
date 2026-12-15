@@ -121,6 +121,7 @@ Add a `[plex]` section to `~/.config/cliamp/config.toml`:
 url   = "http://192.168.1.10:32400"
 token = "xxxxxxxxxxxxxxxxxxxx"
 libraries = ["Music", "Jazz"]
+stations = ["Library Radio", "Random Album Radio"]
 ```
 
 | Key | Description |
@@ -130,6 +131,7 @@ libraries = ["Music", "Jazz"]
 | `client_id` | Written by browser sign-in: the ID of this cliamp installation. Do not set it by hand |
 | `server_id` | Written by browser sign-in: the ID of the selected server. Do not set it by hand |
 | `libraries` | Optional comma-separated music library names to load. If omitted, cliamp loads all music libraries. Name matching is case-insensitive. Search results are limited to these libraries too. |
+| `stations` | Optional library radio stations to list under **Radio**, by name and in this order. The stations come from the libraries that `libraries` selects. If omitted, cliamp lists every station of those libraries. With `stations = []`, it lists none. Name matching is case-insensitive. |
 
 When both `client_id` and `server_id` are set, cliamp finds the server
 through plex.tv and does not use `url`. Leave both out for a fixed manual URL. Do not copy them between installations; rerun browser sign-in on
@@ -139,7 +141,8 @@ the other computer so Plex lists it as a separate authorized device.
 
 After configuration, **Plex** appears in the cliamp provider list.
 
-The provider shows audio playlists and the music library under two headers:
+The provider shows audio playlists, the library radio stations and the music
+library under three headers:
 
 ```text
 ── Playlists ──
@@ -147,11 +150,42 @@ GOOD
 All Music
 drums
 
+── Radio ──
+Library Radio
+Deep Cuts Radio
+Time Travel Radio
+Random Album Radio
+
 ── Albums ──
 Artist - Album Title (Year)
 ```
 
 Select a playlist or album to load its tracks. Smart playlists are included. They resolve to current server content.
+
+### Radio stations
+
+The **Radio** section lists the radio stations of the music libraries, such
+as Library Radio and Random Album Radio. The server decides which stations a
+library has. With more than one library, each station shows its library name.
+The `stations` setting picks which stations appear and in which order.
+
+Select a station to play it. cliamp asks the server for a new play queue, as
+Plexamp does, and loads its first tracks, up to 30. When the last loaded
+track starts, cliamp appends the next tracks of the same play queue, so the
+station plays on. Select the station again for a new selection of tracks.
+
+The station continues only while its last loaded track ends the queue. If you
+add tracks after it, the queue ends where you ended it. If the last track ends
+or you skip it before the next tracks arrive, they start playing when they
+arrive.
+
+If the next tracks cannot be loaded, cliamp shows a warning and the queue
+stays as it is. Play the last track again to retry.
+
+The last track of each batch remembers where the server play queue continues.
+A station queue that you save as a playlist, or that cliamp restores after a
+restart, continues the same way while the server still keeps that play queue.
+A name in `stations` that no library has is written to `cliamp.log`.
 
 Start cliamp with Plex as the default provider:
 
@@ -167,7 +201,7 @@ provider = "plex"
 
 ## How it works
 
-cliamp calls the Plex HTTP API to list audio playlists (`/playlists`) and music library albums. When you select an entry, cliamp gets its track list from the playlist-items or album-children endpoint. Queues, playlists, favorites, history, resume state and IPC keep only a token-free path:
+cliamp calls the Plex HTTP API to list audio playlists (`/playlists`), the radio stations of each music library (`/hubs/sections/<id>`) and music library albums. A station starts a server play queue (`POST /playQueues`), and cliamp reads it in windows from `/playQueues/<id>`. When you select an entry, cliamp gets its track list from the playlist-items or album-children endpoint. Queues, playlists, favorites, history, resume state and IPC keep only a token-free path:
 
 ```
 plex:track:<serverID>:<ratingKey>

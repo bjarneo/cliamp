@@ -402,6 +402,7 @@ type Model struct {
 	navBrowser     navBrowserState
 	catalogBatch   catalogBatchState
 	ytdlBatch      ytdlBatchState
+	queueContinue  queueContinueState
 	reconnect      reconnectState
 	save           saveState
 	status         statusMsg
