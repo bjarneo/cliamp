@@ -175,6 +175,22 @@ plex:track:<serverID>:<ratingKey>
 
 When playback starts, cliamp resolves that path to the Plex part URL in memory and adds your token to the request. The `serverID` is the server's Plex machine identifier, so a saved path from another server is reported as an error instead of playing a different track. The token is not written into new track paths. Entries saved by an earlier cliamp version keep the full stream URL, token included, until you remove them. The part URLs serve files directly. Plex serves the original file without transcoding: cliamp asks for it with `download=1`, as Plexamp does, so Plex does not check the file against a client profile. Without it Plex refuses FLAC files it has analyzed with HTTP 500. cliamp handles playback through its HTTP streaming pipeline. cliamp can play MP3, FLAC, AAC, OGG, OPUS, WAV, and other supported source formats.
 
+## Playback reports
+
+cliamp tells the Plex server what it plays, in the TUI and in headless mode. The server then shows the track under **Now Playing** on its dashboard, and the play is counted once.
+
+| When | What cliamp sends |
+|------|-------------------|
+| A track starts | The `playing` state with the start position |
+| About every 15 seconds while the track plays | The `playing` state with the current position |
+| A track ends or you leave it after half its length | The `stopped` state, and a scrobble when the server has not counted the play |
+
+Plex counts some plays by itself when the reported position passes half of the track, and others not, for example after a seek. So cliamp reads the play count of a track when it starts and again when it ends, and sends the scrobble only when the count has not grown.
+
+cliamp sends no report while playback is paused and none when you leave a track before half its length. See [Known limitations](#known-limitations).
+
+A report that fails is written to `cliamp.log` and is not sent again. One case differs: with a browser sign-in, a report that gets no answer is sent once more after cliamp has found a server address that answers. A track of unknown length gets no `playing` reports. A track entry saved by an early cliamp version, with the full stream URL as its path, gets no reports.
+
 ## Troubleshooting
 
 ### macOS: `dial tcp ... connect: no route to host`
@@ -185,7 +201,9 @@ Fix: Open **System Settings > Privacy & Security > Local Network**. Enable acces
 
 ## Known limitations
 
-- **No scrobbling**: cliamp does not report play counts to Plex.
+- **No pause or early stop report**: cliamp does not tell Plex that playback paused. It also sends no `stopped` state when you skip, stop or quit before half of a track. The Plex dashboard can show such a track as playing until Plex ends the session by itself.
+- **A seek shows late**: Plex learns a new position with the next report, up to 15 seconds after the seek.
+- **Manual setups share one player name**: With a manual `url` and `token`, every cliamp reports as the same player. Two of them playing on one server at the same time can replace each other on the dashboard. A browser sign-in gives each installation its own identifier.
 - **No playlist write-back**: cliamp cannot create or change Plex playlists.
 - **Token is long-lived**: Store it safely. It gives full access to the Plex account.
 - **Album list is flat**: Artist drill-down is not available. Search by scrolling or with cliamp search.

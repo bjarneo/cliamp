@@ -320,6 +320,12 @@ func (c *Client) RefreshConnection() {
 // MachineIdentifier returns the server's Plex machine identifier, which names
 // the server in token-free track paths. It is fetched once and cached.
 func (c *Client) MachineIdentifier() (string, error) {
+	return c.machineIdentifier(context.Background())
+}
+
+// machineIdentifier is MachineIdentifier with the caller's context for the
+// one request that a manual URL setup needs.
+func (c *Client) machineIdentifier(ctx context.Context) (string, error) {
 	if c.account != nil {
 		// plex.tv names a server by its machine identifier, and discovery
 		// accepts only an address that answers with it.
@@ -337,7 +343,7 @@ func (c *Client) MachineIdentifier() (string, error) {
 			MachineIdentifier string `json:"machineIdentifier"`
 		} `json:"MediaContainer"`
 	}
-	if err := c.get(context.Background(), "/identity", nil, &result); err != nil {
+	if err := c.get(ctx, "/identity", nil, &result); err != nil {
 		return "", err
 	}
 	id = result.MediaContainer.MachineIdentifier
@@ -404,6 +410,13 @@ func scrubURLError(err error) error {
 
 // get issues an authenticated GET request and decodes the JSON response into result.
 func (c *Client) get(ctx context.Context, path string, params url.Values, result any) error {
+	return c.call(ctx, http.MethodGet, path, params, result)
+}
+
+// call issues one authenticated request and decodes the JSON response into
+// result. A nil result is for a request with no answer to read: any 2xx
+// status is a success and the body is discarded.
+func (c *Client) call(ctx context.Context, method, path string, params url.Values, result any) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -412,7 +425,7 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, result
 		if len(params) > 0 {
 			rawURL += "?" + params.Encode()
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		req, err := http.NewRequestWithContext(ctx, method, rawURL, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -427,19 +440,77 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, result
 	}
 	defer resp.Body.Close()
 
-	switch resp.StatusCode {
-	case http.StatusOK:
-		// ok
-	case http.StatusUnauthorized:
+	ok := resp.StatusCode == http.StatusOK
+	if result == nil {
+		ok = resp.StatusCode >= 200 && resp.StatusCode < 300
+	}
+	switch {
+	case ok:
+	case resp.StatusCode == http.StatusUnauthorized:
 		return fmt.Errorf("plex: token invalid or expired")
 	default:
 		return fmt.Errorf("plex: %s: HTTP %s", path, resp.Status)
 	}
 
+	if result == nil {
+		// A body read to its end lets the connection be used again.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBody))
+		return nil
+	}
 	if err := httpclient.ReadJSON(resp.Body, maxResponseBody, result); err != nil {
 		return fmt.Errorf("plex: %s: %w", path, err)
 	}
 	return nil
+}
+
+// Timeline states that ReportTimeline sends.
+const (
+	timelinePlaying = "playing"
+	timelineStopped = "stopped"
+)
+
+// ReportTimeline tells the server where playback of a track is. The server
+// shows a playing track on its dashboard and ends its session on stopped.
+func (c *Client) ReportTimeline(ctx context.Context, ratingKey, state string, position, duration time.Duration) error {
+	// Track durations are whole seconds while the position has milliseconds,
+	// so in a track's last second the position can pass the duration. Plex
+	// rejects such a timeline with 400 Bad Request.
+	if duration > 0 {
+		position = min(position, duration)
+	}
+	return c.call(ctx, http.MethodPost, "/:/timeline", url.Values{
+		"key":       {"/library/metadata/" + ratingKey},
+		"ratingKey": {ratingKey},
+		"state":     {state},
+		"time":      {strconv.FormatInt(max(position.Milliseconds(), 0), 10)},
+		"duration":  {strconv.FormatInt(max(duration.Milliseconds(), 0), 10)},
+	}, nil)
+}
+
+// PlayCount returns how many plays of a track the server has counted.
+func (c *Client) PlayCount(ctx context.Context, ratingKey string) (int, error) {
+	var result struct {
+		MediaContainer struct {
+			Metadata []struct {
+				ViewCount int `json:"viewCount"`
+			} `json:"Metadata"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.get(ctx, "/library/metadata/"+url.PathEscape(ratingKey), nil, &result); err != nil {
+		return 0, err
+	}
+	if len(result.MediaContainer.Metadata) == 0 {
+		return 0, fmt.Errorf("plex: track %s not found", ratingKey)
+	}
+	return result.MediaContainer.Metadata[0].ViewCount, nil
+}
+
+// Scrobble adds one play of a track on the server.
+func (c *Client) Scrobble(ctx context.Context, ratingKey string) error {
+	return c.call(ctx, http.MethodPut, "/:/scrobble", url.Values{
+		"identifier": {"com.plexapp.plugins.library"},
+		"key":        {ratingKey},
+	}, nil)
 }
 
 // Ping checks that the server is reachable and the token is valid.
