@@ -463,8 +463,8 @@ func TestServiceMetadataDropsOldTags(t *testing.T) {
 			}
 		}
 	}
-	if err := handler.Set(playerInterface, "Metadata", dbus.MakeVariant(map[string]dbus.Variant{})); err == nil || err.Name != prop.ErrReadOnly.Name {
-		t.Errorf("Set(Metadata) error = %v, want %s", err, prop.ErrReadOnly.Name)
+	if err := handler.Set(playerInterface, "Metadata", dbus.MakeVariant(map[string]dbus.Variant{})); err == nil || err.Name != dbusErrPropertyReadOnly || len(err.Body) != 1 {
+		t.Errorf("Set(Metadata) error = %#v, want %s with a message", err, dbusErrPropertyReadOnly)
 	}
 }
 
@@ -714,12 +714,22 @@ func serveAuth(r *bufio.Reader, w io.Writer) error {
 	}
 }
 
-// TestServicePropertiesUnknownInterfaceOverBus sends Properties calls through
-// the connection's message dispatch, as playerctld does. An interface that
-// cliamp does not implement must fail with UnknownInterface and a message
-// body, because playerctld crashes on an error reply with an empty body. A
-// known interface must still answer normally.
-func TestServicePropertiesUnknownInterfaceOverBus(t *testing.T) {
+func TestPropertyErrorPassThrough(t *testing.T) {
+	if got := propertyError(nil, playerInterface, "Volume"); got != nil {
+		t.Fatalf("propertyError(nil) = %#v, want nil", got)
+	}
+	other := dbus.NewError("org.freedesktop.DBus.Error.Failed", []any{"boom"})
+	if got := propertyError(other, playerInterface, "Volume"); got != other {
+		t.Fatalf("propertyError(other) = %#v, want %#v", got, other)
+	}
+}
+
+// TestServicePropertiesErrorsOverBus sends Properties calls through the
+// connection's message dispatch, as playerctld does. Unknown interfaces,
+// unknown properties, read-only writes and invalid arguments must all fail
+// with a standard D-Bus error and a message body, because playerctld crashes
+// on an error reply with an empty body. Valid calls must still answer normally.
+func TestServicePropertiesErrorsOverBus(t *testing.T) {
 	serverSide, peer := net.Pipe()
 	t.Cleanup(func() { peer.Close() })
 
@@ -767,33 +777,141 @@ func TestServicePropertiesUnknownInterfaceOverBus(t *testing.T) {
 		return reply
 	}
 
-	const wantName = "org.freedesktop.DBus.Error.UnknownInterface"
-	for _, iface := range []string{"org.mpris.MediaPlayer2.TrackList", "org.mpris.MediaPlayer2.Playlists"} {
-		for _, tc := range []struct {
-			member string
-			body   []any
-		}{
-			{"GetAll", []any{iface}},
-			{"Get", []any{iface, "Tracks"}},
-		} {
-			reply := call(tc.member, tc.body...)
-			if reply.Type != dbus.TypeError {
-				t.Fatalf("%s(%q) reply type = %v, want error", tc.member, iface, reply.Type)
-			}
-			if got, _ := reply.Headers[dbus.FieldErrorName].Value().(string); got != wantName {
-				t.Errorf("%s(%q) error name = %q, want %q", tc.member, iface, got, wantName)
-			}
-			if len(reply.Body) != 1 || reply.Body[0] != "no such interface: "+iface {
-				t.Errorf("%s(%q) error body = %v, want the no-such-interface message", tc.member, iface, reply.Body)
-			}
-		}
+	const rootIface = "org.mpris.MediaPlayer2"
+	tests := []struct {
+		name     string
+		member   string
+		body     []any
+		wantName string
+		wantMsg  string
+	}{
+		{
+			name:     "GetAll unknown TrackList interface",
+			member:   "GetAll",
+			body:     []any{"org.mpris.MediaPlayer2.TrackList"},
+			wantName: dbusErrUnknownInterface,
+			wantMsg:  "no such interface: org.mpris.MediaPlayer2.TrackList",
+		},
+		{
+			name:     "Get unknown TrackList interface",
+			member:   "Get",
+			body:     []any{"org.mpris.MediaPlayer2.TrackList", "Tracks"},
+			wantName: dbusErrUnknownInterface,
+			wantMsg:  "no such interface: org.mpris.MediaPlayer2.TrackList",
+		},
+		{
+			name:     "Set unknown TrackList interface",
+			member:   "Set",
+			body:     []any{"org.mpris.MediaPlayer2.TrackList", "Tracks", dbus.MakeVariant([]string{})},
+			wantName: dbusErrUnknownInterface,
+			wantMsg:  "no such interface: org.mpris.MediaPlayer2.TrackList",
+		},
+		{
+			name:     "GetAll unknown Playlists interface",
+			member:   "GetAll",
+			body:     []any{"org.mpris.MediaPlayer2.Playlists"},
+			wantName: dbusErrUnknownInterface,
+			wantMsg:  "no such interface: org.mpris.MediaPlayer2.Playlists",
+		},
+		{
+			name:     "Get unknown Playlists interface",
+			member:   "Get",
+			body:     []any{"org.mpris.MediaPlayer2.Playlists", "PlaylistCount"},
+			wantName: dbusErrUnknownInterface,
+			wantMsg:  "no such interface: org.mpris.MediaPlayer2.Playlists",
+		},
+		{
+			name:     "Get unknown Fullscreen property",
+			member:   "Get",
+			body:     []any{rootIface, "Fullscreen"},
+			wantName: dbusErrUnknownProperty,
+			wantMsg:  "no such property: org.mpris.MediaPlayer2.Fullscreen",
+		},
+		{
+			name:     "Get unknown DesktopEntry property",
+			member:   "Get",
+			body:     []any{rootIface, "DesktopEntry"},
+			wantName: dbusErrUnknownProperty,
+			wantMsg:  "no such property: org.mpris.MediaPlayer2.DesktopEntry",
+		},
+		{
+			name:     "Get unknown Shuffle property",
+			member:   "Get",
+			body:     []any{playerInterface, "Shuffle"},
+			wantName: dbusErrUnknownProperty,
+			wantMsg:  "no such property: org.mpris.MediaPlayer2.Player.Shuffle",
+		},
+		{
+			name:     "Get unknown LoopStatus property",
+			member:   "Get",
+			body:     []any{playerInterface, "LoopStatus"},
+			wantName: dbusErrUnknownProperty,
+			wantMsg:  "no such property: org.mpris.MediaPlayer2.Player.LoopStatus",
+		},
+		{
+			name:     "Set unknown Shuffle property",
+			member:   "Set",
+			body:     []any{playerInterface, "Shuffle", dbus.MakeVariant(true)},
+			wantName: dbusErrUnknownProperty,
+			wantMsg:  "no such property: org.mpris.MediaPlayer2.Player.Shuffle",
+		},
+		{
+			name:     "Set read-only Identity property",
+			member:   "Set",
+			body:     []any{rootIface, "Identity", dbus.MakeVariant("Other")},
+			wantName: dbusErrPropertyReadOnly,
+			wantMsg:  "property is read-only: org.mpris.MediaPlayer2.Identity",
+		},
+		{
+			name:     "Set read-only PlaybackStatus property",
+			member:   "Set",
+			body:     []any{playerInterface, "PlaybackStatus", dbus.MakeVariant("Playing")},
+			wantName: dbusErrPropertyReadOnly,
+			wantMsg:  "property is read-only: org.mpris.MediaPlayer2.Player.PlaybackStatus",
+		},
+		{
+			name:     "Set read-only Metadata property",
+			member:   "Set",
+			body:     []any{playerInterface, "Metadata", dbus.MakeVariant(map[string]dbus.Variant{})},
+			wantName: dbusErrPropertyReadOnly,
+			wantMsg:  "property is read-only: org.mpris.MediaPlayer2.Player.Metadata",
+		},
+		{
+			name:     "Set Volume with wrong type",
+			member:   "Set",
+			body:     []any{playerInterface, "Volume", dbus.MakeVariant("loud")},
+			wantName: dbusErrInvalidArgs,
+			wantMsg:  "invalid value for property: org.mpris.MediaPlayer2.Player.Volume",
+		},
+		{
+			name:     "Set Volume with NaN",
+			member:   "Set",
+			body:     []any{playerInterface, "Volume", dbus.MakeVariant(math.NaN())},
+			wantName: dbusErrInvalidArgs,
+			wantMsg:  "invalid value for property: org.mpris.MediaPlayer2.Player.Volume",
+		},
 	}
 
-	reply := call("GetAll", "org.mpris.MediaPlayer2")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reply := call(tc.member, tc.body...)
+			if reply.Type != dbus.TypeError {
+				t.Fatalf("%s reply type = %v, want error", tc.member, reply.Type)
+			}
+			if got, _ := reply.Headers[dbus.FieldErrorName].Value().(string); got != tc.wantName {
+				t.Errorf("%s error name = %q, want %q", tc.member, got, tc.wantName)
+			}
+			if len(reply.Body) != 1 || reply.Body[0] != tc.wantMsg {
+				t.Errorf("%s error body = %v, want [%q]", tc.member, reply.Body, tc.wantMsg)
+			}
+		})
+	}
+
+	reply := call("GetAll", rootIface)
 	if reply.Type != dbus.TypeMethodReply {
 		t.Fatalf("GetAll(known) reply type = %v, want method return", reply.Type)
 	}
-	reply = call("Get", "org.mpris.MediaPlayer2", "Identity")
+	reply = call("Get", rootIface, "Identity")
 	if reply.Type != dbus.TypeMethodReply || len(reply.Body) != 1 {
 		t.Fatalf("Get(Identity) reply = %+v, want one value", reply)
 	}

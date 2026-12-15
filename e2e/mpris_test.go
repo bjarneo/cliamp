@@ -141,12 +141,25 @@ func TestMPRIS(t *testing.T) {
 		}
 	}
 
-	t.Log("an interface that cliamp does not implement fails with UnknownInterface and a message")
-	for _, iface := range []string{"org.mpris.MediaPlayer2.TrackList", "org.mpris.MediaPlayer2.Playlists"} {
-		err := obj.Call("org.freedesktop.DBus.Properties.GetAll", 0, iface).Err
+	t.Log("property errors return standard D-Bus errors with a message")
+	for _, tc := range []struct {
+		method   string
+		args     []any
+		wantName string
+	}{
+		{"GetAll", []any{"org.mpris.MediaPlayer2.TrackList"}, "org.freedesktop.DBus.Error.UnknownInterface"},
+		{"GetAll", []any{"org.mpris.MediaPlayer2.Playlists"}, "org.freedesktop.DBus.Error.UnknownInterface"},
+		{"Get", []any{"org.mpris.MediaPlayer2", "Fullscreen"}, "org.freedesktop.DBus.Error.UnknownProperty"},
+		{"Get", []any{mprisPlayer, "Shuffle"}, "org.freedesktop.DBus.Error.UnknownProperty"},
+		{"Get", []any{mprisPlayer, "LoopStatus"}, "org.freedesktop.DBus.Error.UnknownProperty"},
+		{"Set", []any{"org.mpris.MediaPlayer2", "Identity", dbus.MakeVariant("Other")}, "org.freedesktop.DBus.Error.PropertyReadOnly"},
+		{"Set", []any{mprisPlayer, "Metadata", dbus.MakeVariant(map[string]dbus.Variant{})}, "org.freedesktop.DBus.Error.PropertyReadOnly"},
+		{"Set", []any{mprisPlayer, "Volume", dbus.MakeVariant("loud")}, "org.freedesktop.DBus.Error.InvalidArgs"},
+	} {
+		err := obj.Call("org.freedesktop.DBus.Properties."+tc.method, 0, tc.args...).Err
 		dbusErr, ok := err.(dbus.Error)
-		if !ok || dbusErr.Name != "org.freedesktop.DBus.Error.UnknownInterface" || len(dbusErr.Body) == 0 {
-			t.Errorf("GetAll %s: %#v, want UnknownInterface with a message", iface, err)
+		if !ok || dbusErr.Name != tc.wantName || len(dbusErr.Body) == 0 {
+			t.Errorf("%s %v: %#v, want %s with a message", tc.method, tc.args, err, tc.wantName)
 		}
 	}
 

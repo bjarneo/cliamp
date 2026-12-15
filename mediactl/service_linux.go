@@ -492,25 +492,44 @@ func (s *Service) Close() {
 	})
 }
 
-// propsHandler replaces the exported Properties object so that a call on an
-// interface cliamp does not implement (TrackList, Playlists) fails with the
-// standard UnknownInterface error and a message. godbus answers with an error
-// that has no body, and playerctld crashes on such a reply. It also answers
-// for Metadata, which svc keeps. Everything else is promoted from the
-// embedded properties unchanged.
+const (
+	dbusErrUnknownInterface = "org.freedesktop.DBus.Error.UnknownInterface"
+	dbusErrUnknownProperty  = "org.freedesktop.DBus.Error.UnknownProperty"
+	dbusErrPropertyReadOnly = "org.freedesktop.DBus.Error.PropertyReadOnly"
+	dbusErrInvalidArgs      = "org.freedesktop.DBus.Error.InvalidArgs"
+)
+
+// propsHandler replaces the exported Properties object so that property errors
+// return standard D-Bus errors with a message body. godbus answers with an
+// error that has no body, and playerctld crashes on that reply. It also
+// answers for Metadata, which svc keeps.
 type propsHandler struct {
 	*prop.Properties
 	svc *Service
 }
 
-// unknownInterface maps godbus's body-less InterfaceNotFound to UnknownInterface
-// with a message. Other errors pass through.
-func unknownInterface(err *dbus.Error, iface string) *dbus.Error {
-	if err != nil && err.Name == prop.ErrIfaceNotFound.Name {
-		return dbus.NewError("org.freedesktop.DBus.Error.UnknownInterface",
-			[]any{"no such interface: " + iface})
+// propertyError maps godbus's body-less prop errors to standard D-Bus errors
+// with a message body. Other errors pass through.
+func propertyError(err *dbus.Error, iface, property string) *dbus.Error {
+	if err == nil {
+		return nil
 	}
-	return err
+	switch err.Name {
+	case prop.ErrIfaceNotFound.Name:
+		return dbus.NewError(dbusErrUnknownInterface,
+			[]any{"no such interface: " + iface})
+	case prop.ErrPropNotFound.Name:
+		return dbus.NewError(dbusErrUnknownProperty,
+			[]any{"no such property: " + iface + "." + property})
+	case prop.ErrReadOnly.Name:
+		return dbus.NewError(dbusErrPropertyReadOnly,
+			[]any{"property is read-only: " + iface + "." + property})
+	case prop.ErrInvalidArg.Name:
+		return dbus.NewError(dbusErrInvalidArgs,
+			[]any{"invalid value for property: " + iface + "." + property})
+	default:
+		return err
+	}
 }
 
 // Get implements org.freedesktop.DBus.Properties.Get.
@@ -519,7 +538,7 @@ func (h propsHandler) Get(iface, property string) (dbus.Variant, *dbus.Error) {
 		return dbus.MakeVariant(h.svc.currentMetadata()), nil
 	}
 	v, err := h.Properties.Get(iface, property)
-	return v, unknownInterface(err, iface)
+	return v, propertyError(err, iface, property)
 }
 
 // GetAll implements org.freedesktop.DBus.Properties.GetAll.
@@ -528,13 +547,13 @@ func (h propsHandler) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error
 	if err == nil && iface == playerInterface {
 		m["Metadata"] = dbus.MakeVariant(h.svc.currentMetadata())
 	}
-	return m, unknownInterface(err, iface)
+	return m, propertyError(err, iface, "")
 }
 
 // Set implements org.freedesktop.DBus.Properties.Set.
 func (h propsHandler) Set(iface, property string, v dbus.Variant) *dbus.Error {
 	if iface == playerInterface && property == "Metadata" {
-		return prop.ErrReadOnly
+		return propertyError(prop.ErrReadOnly, iface, property)
 	}
-	return unknownInterface(h.Properties.Set(iface, property, v), iface)
+	return propertyError(h.Properties.Set(iface, property, v), iface, property)
 }
