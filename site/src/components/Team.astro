@@ -1,8 +1,12 @@
 ---
+import { siX } from 'simple-icons';
+import Icon from './Icon.astro';
+
+// Each card links to the X profile. The avatar still comes from the GitHub user id.
 const team = [
-  { name: 'Bjarne Øverli', login: 'bjarneo', id: 1419214, role: 'Creator' },
-  { name: 'Gjermund Garaba', login: 'gjermundgaraba', id: 1344105, role: 'Core contributor' },
-  { name: 'Taha Sadough', login: 'tahadx', id: 152646159, role: 'Core contributor' },
+  { name: 'Bjarne Øverli', x: 'iamdothash', id: 1419214, role: 'Creator' },
+  { name: 'Gjermund Garaba', x: 'GjermundGaraba', id: 1344105, role: 'Core contributor' },
+  { name: 'Taha Sadough', x: 'tahasdx', id: 152646159, role: 'Core contributor' },
 ];
 ---
 <section id="team" class="section">
@@ -10,11 +14,11 @@ const team = [
   <ul>
     {team.map(person => (
       <li>
-        <a href={`https://github.com/${person.login}`}>
+        <a href={`https://x.com/${person.x}`}>
           <img src={`https://avatars.githubusercontent.com/u/${person.id}?s=160`} alt="" width="80" height="80" loading="lazy" decoding="async" />
           <span class="name">{person.name}</span>
           <span class="role">{person.role}</span>
-          <span class="login">@{person.login}</span>
+          <span class="login"><Icon name={siX} size={13} />@{person.x}</span>
         </a>
       </li>
     ))}
@@ -27,7 +31,7 @@ const team = [
   a:hover img { border-color: var(--accent); }
   .name { font-weight: 640; font-size: 18px; letter-spacing: -.02em; }
   .role { color: var(--accent); font-size: 14px; font-weight: 560; }
-  .login { color: var(--muted); font-size: 14px; }
+  .login { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; }
   a:hover .name { color: var(--accent); }
   @media (max-width: 800px) {
     ul { grid-template-columns: minmax(0, 1fr); gap: 24px; }
