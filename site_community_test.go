@@ -14,8 +14,9 @@ import (
 var siteCommunityEntry = regexp.MustCompile(`url: '([^']+)',[^}]*?format: '([^']*)'`)
 
 // docsCommunityRow matches the plugin link and the Format cell of one row in
-// the table of docs/community-plugins.md.
-var docsCommunityRow = regexp.MustCompile(`(?m)^\| \[[^\]]+\]\(([^)]+)\) \|.*\| (\w+) \|$`)
+// the table of docs/community-plugins.md. A Windows checkout ends each line
+// with CRLF, and $ in multiline mode does not match before \r.
+var docsCommunityRow = regexp.MustCompile(`(?m)^\| \[[^\]]+\]\(([^)]+)\) \|.*\| (\w+) \|\r?$`)
 
 // TestSiteCommunityPlugins checks that the website and the docs list the same
 // community plugins in the same order with the same format. A pull request
