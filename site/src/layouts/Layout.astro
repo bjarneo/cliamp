@@ -60,6 +60,7 @@ const image = new URL('/og-image.png', Astro.site).href;
         <a href="/#sources">Sources</a>
         <a href="/#radio">Radio</a>
         <a href="/#plugins">Plugins</a>
+        <a href="/community-plugins/">Community</a>
         <a href={docs}>Docs <Icon name="external" size={14} /></a>
       </nav>
       <div class="actions">
@@ -135,20 +136,24 @@ const image = new URL('/og-image.png', Astro.site).href;
   footer a { text-decoration: none; color: inherit; }
   .foot-links { gap: 12px 25px; color: var(--secondary); flex-wrap: wrap; }
   .profile { display: inline-flex; align-items: center; gap: 7px; }
+  @media (max-width: 1000px) {
+    .github span { display: none; }
+  }
   @media (max-width: 920px) {
     header { height: 76px; }
     nav { gap: 18px; }
-    .github span { display: none; }
     .actions { gap: 18px; }
     footer { grid-template-columns: 1fr; gap: 24px; }
   }
-  @media (max-width: 760px) {
-    .brand { font-size: 24px; gap: 8px; }
-    .brand svg { width: 30px; }
+  @media (max-width: 840px) {
     nav { position: absolute; top: 100%; right: 0; left: 0; display: none; padding: 16px 22px; border-radius: 12px; background: var(--panel); border: 1px solid var(--rim); box-shadow: 0 15px 32px #06051660; }
     nav.open { display: block; }
     #menu { display: grid; place-items: center; min-width: 36px; height: 44px; }
     #menu[aria-expanded=false] :global(svg:last-child), #menu[aria-expanded=true] :global(svg:first-child) { display: none; }
+  }
+  @media (max-width: 760px) {
+    .brand { font-size: 24px; gap: 8px; }
+    .brand svg { width: 30px; }
     .actions { gap: 16px; }
     .actions .button { padding: 9px 14px; font-size: 14px; }
   }

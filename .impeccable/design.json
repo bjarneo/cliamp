@@ -38,7 +38,7 @@
     ],
     "breakpoints": [
       {"name":"compact-hero","value":"1100px"}, {"name":"stack","value":"920px"},
-      {"name":"plugin-list","value":"800px"}, {"name":"menu","value":"760px"},
+      {"name":"plugin-list","value":"800px"}, {"name":"menu","value":"840px"},
       {"name":"install-rows","value":"700px"}, {"name":"radio-rows","value":"640px"},
       {"name":"single-source-column","value":"620px"}, {"name":"compact-player","value":"485px"},
       {"name":"compact-hints","value":"410px"}, {"name":"two-row-playlist","value":"355px"}
