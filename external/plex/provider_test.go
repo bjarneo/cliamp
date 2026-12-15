@@ -855,6 +855,39 @@ func TestProviderReportsHaveTimeLimit(t *testing.T) {
 	}
 }
 
+// The play count read before a scrobble has its own time limit. A read that
+// used up a shared limit would leave none for the scrobble.
+func TestProviderScrobbleHasOwnTimeLimit(t *testing.T) {
+	track := playlist.Track{Path: TrackURIPrefix + testServerID + ":200", DurationSecs: 60}
+	var readDone <-chan struct{}
+	scrobbled := false
+	fakeTransport(t, func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/identity":
+			return fakeResponse(r, http.StatusOK, `{"MediaContainer":{"machineIdentifier":"`+testServerID+`"}}`), nil
+		case "/library/metadata/200":
+			readDone = r.Context().Done()
+			return fakeResponse(r, http.StatusOK, `{"MediaContainer":{"Metadata":[{"viewCount":3}]}}`), nil
+		case "/:/scrobble":
+			scrobbled = true
+			if r.Context().Done() == readDone {
+				t.Error("the scrobble shares the time limit of the play count read")
+			}
+		}
+		return fakeResponse(r, http.StatusOK, ""), nil
+	})
+	p := newProvider(reportClients()["manual"]())
+	if err := p.ReportNowPlaying(track, 0, false); err != nil {
+		t.Fatalf("ReportNowPlaying: %v", err)
+	}
+	if err := p.ReportScrobble(track, time.Minute, time.Minute, true); err != nil {
+		t.Fatalf("ReportScrobble: %v", err)
+	}
+	if !scrobbled {
+		t.Fatal("no scrobble was sent")
+	}
+}
+
 // The server counts some plays by itself from the playing reports. The
 // scrobble goes out only when the play count has not grown since the track
 // started, so one play is counted once.

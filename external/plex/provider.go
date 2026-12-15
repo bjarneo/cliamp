@@ -405,13 +405,18 @@ func (p *Provider) ReportScrobble(track playlist.Track, elapsed, duration time.D
 	p.startedKey = ""
 	p.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
-	defer cancel()
 	if known {
-		if plays, err := p.client.PlayCount(ctx, id); err == nil && plays > before {
+		// The read has its own time limit: one that used up a shared limit
+		// would leave none for the scrobble, and the play would be lost.
+		ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+		plays, err := p.client.PlayCount(ctx, id)
+		cancel()
+		if err == nil && plays > before {
 			return stopErr
 		}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+	defer cancel()
 	err = p.client.Scrobble(ctx, id)
 	if stopErr != nil && err != nil {
 		return fmt.Errorf("%w; %w", stopErr, err)

@@ -189,7 +189,7 @@ Plex counts some plays by itself when the reported position passes half of the t
 
 cliamp sends no report while playback is paused and none when you leave a track before half its length. See [Known limitations](#known-limitations).
 
-A report that fails is written to `cliamp.log` and is not sent again. One case differs: with a browser sign-in, a report that gets no answer is sent once more after cliamp has found a server address that answers. A track of unknown length gets no `playing` reports. A track entry saved by an early cliamp version, with the full stream URL as its path, gets no reports.
+Each report is sent once. A report that fails is written to `cliamp.log` and is not sent again. A track of unknown length gets no `playing` reports. A track entry saved by an early cliamp version, with the full stream URL as its path, gets no reports.
 
 ## Troubleshooting
 
