@@ -225,7 +225,7 @@ The host queues player controls in order. Read the next event for the new state.
 | `player.get` | `status`, `position`, `duration`, `volume`, `speed`, `mono`, `shuffle`, `repeat`, `eq_bands`, `stream_title` | None |
 | `track.get` | Track plus `track_number` and `live` | None |
 | `theme.get` | Current theme name and color values | None |
-| `audio.get` | Visible visualizer snapshot with `bands`, `peaks`, `stereo`, `loudness`, `beat` and `delta`. Returns `null` before the first analysis | None |
+| `audio.get` | Visible visualizer snapshot with `bands`, `peaks`, `stereo`, `loudness`, `beat` and `delta`. Returns `null` before the first analysis. While Spotify Soloist plays without PCM capture, the values come from a random signal, not from the audio | None |
 | `queue.get`, `queue.list` | `count`, `index`, `has_next` or an array of tracks with `index` and `queued` | None |
 | `player.next`, `player.prev`, `player.stop`, `player.play_pause`, `player.toggle_mono` | No input | `control` |
 | `player.set_volume`, `player.seek`, `player.set_speed` | `db`, `seconds` or `ratio` respectively | `control` |

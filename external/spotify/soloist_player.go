@@ -2,6 +2,7 @@ package spotify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -10,11 +11,13 @@ import (
 
 	"github.com/gopxl/beep/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/player"
 )
 
-// soloistController owns the lazy Soloist daemon and optional Linux PipeWire
-// PCM capture sink for one SpotifyProvider instance.
+// soloistController owns the lazy Soloist daemon and the optional PCM capture
+// for one SpotifyProvider instance: a PipeWire sink on Linux or a Core Audio
+// tap on macOS.
 type soloistController struct {
 	opts       SoloistOptions
 	useCapture bool
@@ -25,23 +28,27 @@ type soloistController struct {
 	daemon  *soloistDaemon
 	direct  *soloistDirectPlayer
 
-	// activeStreamer identifies the currently active PipeWire capture streamer
+	// activeStreamer identifies the currently active capture streamer
 	// so closing an older streamer after a track switch never pauses the new one.
 	activeStreamer atomic.Uint64
 }
 
 func newSoloistController(opts SoloistOptions) *soloistController {
-	c := &soloistController{
-		opts:       opts,
-		useCapture: soloistShouldCapture(opts.Capture),
+	c := &soloistController{opts: opts}
+	if soloistCaptureWanted(opts.Capture) {
+		mode, hint := soloistCaptureProbe(true)
+		c.useCapture = mode != ""
+		if hint != "" {
+			applog.Info("spotify: Soloist plays directly without PCM capture: %s", hint)
+		}
 	}
 	c.direct = newSoloistDirectPlayer(c)
 	return c
 }
 
-// UsesPipeWireCapture reports whether Soloist routes audio through cliamp's
-// Beep pipeline via a PipeWire virtual null sink.
-func (c *soloistController) UsesPipeWireCapture() bool {
+// UsesPCMCapture reports whether Soloist routes audio through cliamp's Beep
+// pipeline via a PipeWire virtual null sink or a Core Audio tap.
+func (c *soloistController) UsesPCMCapture() bool {
 	return c != nil && c.useCapture
 }
 
@@ -69,7 +76,7 @@ func (c *soloistController) ensureDaemon(ctx context.Context, withCapture bool) 
 		if c.capture == nil {
 			capObj, err := newSoloistCapture()
 			if err != nil {
-				return nil, nil, fmt.Errorf("spotify: PipeWire capture: %w", err)
+				return nil, nil, fmt.Errorf("spotify: audio capture: %w", err)
 			}
 			c.capture = capObj
 		}
@@ -84,8 +91,8 @@ func (c *soloistController) ensureDaemon(ctx context.Context, withCapture bool) 
 	return d, c.capture, nil
 }
 
-// NewCaptureStreamer starts uri on Soloist routed through the PipeWire capture
-// null sink and returns a beep.StreamSeekCloser feeding cliamp's Beep pipeline.
+// NewCaptureStreamer starts uri on Soloist routed through the PCM capture and
+// returns a beep.StreamSeekCloser feeding cliamp's Beep pipeline.
 func (c *soloistController) NewCaptureStreamer(uri string) (beep.StreamSeekCloser, beep.Format, time.Duration, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -95,24 +102,50 @@ func (c *soloistController) NewCaptureStreamer(uri string) (beep.StreamSeekClose
 		return nil, beep.Format{}, 0, err
 	}
 
+	if err := capObj.attach(d.cmd.Process.Pid); err != nil {
+		return nil, beep.Format{}, 0, err
+	}
+
 	token := c.activeStreamer.Add(1)
 	ring := capObj.Ring()
 	ring.SetActive(false)
 
 	// Unity volume on Soloist so cliamp's volume, EQ, and visualizer get full-scale PCM.
-	_ = d.ws.SetVolume(ctx, 100)
+	// A capture that is not ready does not mute the direct output of Soloist
+	// yet, so Soloist stays silent until it is.
+	rate, err := capObj.waitReady(ctx, soloistCaptureStartWait)
+	if err != nil {
+		return nil, beep.Format{}, 0, err
+	}
+	if rate > 0 {
+		_ = d.ws.SetVolume(ctx, 100)
+	} else {
+		_ = d.ws.SetVolume(ctx, 0)
+	}
 	if err := d.playTrack(ctx, uri, 0, 0); err != nil {
 		return nil, beep.Format{}, 0, err
+	}
+	if rate == 0 {
+		rate, err = capObj.waitReady(ctx, soloistCaptureReadyTimeout)
+		if err == nil && rate == 0 {
+			err = errors.New("spotify: Soloist did not open its audio output")
+		}
+		if err != nil {
+			d.tracker.clearTrack()
+			_ = d.ws.Pause(ctx)
+			return nil, beep.Format{}, 0, err
+		}
+		_ = d.ws.SetVolume(ctx, 100)
 	}
 	ring.Reset()
 	ring.SetActive(true)
 
 	_, dur := d.tracker.positionAndDuration()
-	s := newSoloistCaptureStreamer(c, d, ring, token)
+	s := newSoloistCaptureStreamer(c, d, ring, token, rate)
 	return s, s.Format(), dur, nil
 }
 
-// Close shuts down the Soloist daemon and unloads any PipeWire capture sink.
+// Close shuts down the Soloist daemon and the PCM capture.
 func (c *soloistController) Close() {
 	if c == nil {
 		return
@@ -136,11 +169,17 @@ func (c *soloistController) Close() {
 	}
 }
 
-// ----- PipeWire capture streamer (beep.StreamSeekCloser) --------------------
+// ----- PCM capture streamer (beep.StreamSeekCloser) -------------------------
 
 const (
 	soloistCaptureTailGrace    = 150 * time.Millisecond
 	soloistCaptureStallTimeout = 100 * time.Millisecond
+
+	// soloistCaptureStartWait is the time that a new capture gets to become
+	// ready before the track starts. After it, Soloist starts the track
+	// silent and has soloistCaptureReadyTimeout to open its audio output.
+	soloistCaptureStartWait    = 500 * time.Millisecond
+	soloistCaptureReadyTimeout = 10 * time.Second
 )
 
 type soloistCaptureStreamer struct {
@@ -148,6 +187,7 @@ type soloistCaptureStreamer struct {
 	daemon *soloistDaemon
 	ring   *pcmRing
 	token  uint64
+	rate   int // sample rate of the captured PCM
 
 	closing    atomic.Bool
 	stopCh     chan struct{}
@@ -178,12 +218,13 @@ type soloistCmd struct {
 	vol   int
 }
 
-func newSoloistCaptureStreamer(ctrl *soloistController, d *soloistDaemon, ring *pcmRing, token uint64) *soloistCaptureStreamer {
+func newSoloistCaptureStreamer(ctrl *soloistController, d *soloistDaemon, ring *pcmRing, token uint64, rate int) *soloistCaptureStreamer {
 	s := &soloistCaptureStreamer{
 		ctrl:    ctrl,
 		daemon:  d,
 		ring:    ring,
 		token:   token,
+		rate:    rate,
 		stopCh:  make(chan struct{}),
 		cmdCh:   make(chan soloistCmd, 8),
 		cmdDone: make(chan struct{}),
@@ -256,14 +297,14 @@ func (s *soloistCaptureStreamer) enqueue(cmd soloistCmd) {
 
 func (s *soloistCaptureStreamer) Format() beep.Format {
 	return beep.Format{
-		SampleRate:  beep.SampleRate(soloistCaptureSampleRate),
+		SampleRate:  beep.SampleRate(s.rate),
 		NumChannels: 2,
 		Precision:   4,
 	}
 }
 
-// Stream fills all len(samples) frames from the PipeWire PCM capture ring
-// buffer. gaplessStreamer treats any short read (n < len(samples)) as track
+// Stream fills all len(samples) frames from the PCM capture ring buffer.
+// gaplessStreamer treats any short read (n < len(samples)) as track
 // EOF, so Stream only returns fewer than len(samples) frames when the track
 // finishes, is interrupted, or errors. If Soloist buffers mid-track without
 // delivering audio for soloistCaptureStallTimeout, the remainder is filled
@@ -352,9 +393,9 @@ func (s *soloistCaptureStreamer) captureOrDaemonErr() error {
 	return nil
 }
 
-// trackEndState reports whether the track has finished and the PipeWire tail
+// trackEndState reports whether the track has finished and the capture tail
 // grace window has elapsed. When the track finished but grace remains,
-// tailWait returns the remaining duration to wait for trailing PipeWire audio.
+// tailWait returns the remaining duration to wait for trailing captured audio.
 func (s *soloistCaptureStreamer) trackEndState() (ended bool, tailWait time.Duration) {
 	if !s.daemon.tracker.isFinished() {
 		return false, 0
@@ -383,19 +424,19 @@ func (s *soloistCaptureStreamer) Err() error {
 
 func (s *soloistCaptureStreamer) Len() int {
 	_, dur := s.daemon.tracker.positionAndDuration()
-	return int(dur.Milliseconds() * soloistCaptureSampleRate / 1000)
+	return int(dur.Milliseconds() * int64(s.rate) / 1000)
 }
 
 func (s *soloistCaptureStreamer) Position() int {
 	pos, _ := s.daemon.tracker.positionAndDuration()
-	return int(pos.Milliseconds() * soloistCaptureSampleRate / 1000)
+	return int(pos.Milliseconds() * int64(s.rate) / 1000)
 }
 
 func (s *soloistCaptureStreamer) Seek(p int) error {
 	if s.closing.Load() {
 		return nil
 	}
-	posMs := int64(p) * 1000 / soloistCaptureSampleRate
+	posMs := int64(p) * 1000 / int64(s.rate)
 	s.daemon.tracker.setOptimisticSeek(posMs)
 	s.ring.Reset()
 	s.enqueue(soloistCmd{kind: soloistCmdSeek, posMs: posMs})

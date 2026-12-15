@@ -1366,10 +1366,11 @@ func (p *Player) SetTapEnabled(enabled bool) {
 }
 
 // SamplesInto copies the latest audio samples into dst without locking p.mu.
-// It returns the number of samples written.
+// It returns the number of samples written. While an ExternalPlayer plays,
+// this reader and the two below give the demo signal of demo_signal.go.
 func (p *Player) SamplesInto(dst []float64) int {
 	if p.extActive.Load() {
-		return 0
+		return p.demoInto(len(dst), func(i int, l, r float64) { dst[i] = (l + r) / 2 })
 	}
 	t := p.tap.Load()
 	if t == nil {
@@ -1382,7 +1383,7 @@ func (p *Player) SamplesInto(dst []float64) int {
 // It returns the number of samples written.
 func (p *Player) WaveformSamplesInto(dst []float64) int {
 	if p.extActive.Load() {
-		return 0
+		return p.demoInto(len(dst), func(i int, l, r float64) { dst[i] = (l + r) / 2 })
 	}
 	t := p.tap.Load()
 	if t == nil {
@@ -1395,7 +1396,7 @@ func (p *Player) WaveformSamplesInto(dst []float64) int {
 // It returns the number of frames written.
 func (p *Player) StereoSamplesInto(dst [][2]float64) int {
 	if p.extActive.Load() {
-		return 0
+		return p.demoInto(len(dst), func(i int, l, r float64) { dst[i] = [2]float64{l, r} })
 	}
 	t := p.tap.Load()
 	if t == nil {

@@ -250,7 +250,7 @@ type SpotifyConfig struct {
 	SoloistPath    string // explicit soloist binary path (empty = managed install or PATH)
 	SoloistDevice  string // Spotify Connect device name (default "cliamp")
 	SoloistQuality string // Soloist quality ceiling: "normal", "high", "very_high", or "lossless"
-	SoloistCapture *bool  // nil = auto PipeWire capture on Linux, false = direct output, true = PipeWire capture
+	SoloistCapture *bool  // nil or true = PCM capture when available (PipeWire, Core Audio tap), false = direct output
 }
 
 // IsSet reports whether the Spotify provider should be shown. Section presence

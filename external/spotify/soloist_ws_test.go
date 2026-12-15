@@ -305,7 +305,7 @@ func TestSoloistCaptureStreamerStreamsAndRespondsToControls(t *testing.T) {
 	tracker.started = true
 	tracker.mu.Unlock()
 
-	s := newSoloistCaptureStreamer(ctrl, d, ring, token)
+	s := newSoloistCaptureStreamer(ctrl, d, ring, token, soloistCaptureSampleRate)
 	defer s.Close()
 
 	// Feed 4 stereo float32 frames in two smaller chunks while Stream requests 8
@@ -329,7 +329,7 @@ func TestSoloistCaptureStreamerStreamsAndRespondsToControls(t *testing.T) {
 	}
 
 	// Seek dispatches WS seek and updates position.
-	if err := s.Seek(44100 * 15); err != nil {
+	if err := s.Seek(soloistCaptureSampleRate * 15); err != nil {
 		t.Fatalf("Seek() error = %v", err)
 	}
 	cmd := <-srv.cmdCh
@@ -381,7 +381,7 @@ func TestSoloistCaptureStreamerEndsAfterTrackFinish(t *testing.T) {
 	tracker.finished = true
 	tracker.mu.Unlock()
 
-	s := newSoloistCaptureStreamer(ctrl, d, ring, token)
+	s := newSoloistCaptureStreamer(ctrl, d, ring, token, soloistCaptureSampleRate)
 	defer s.Close()
 
 	// Backdate finishedAt past the tail grace window so EOF triggers immediately.
@@ -534,8 +534,8 @@ func TestSpotifyProviderSoloistUsesWebAPIAuthOnly(t *testing.T) {
 	if !p.UsesSoloist() {
 		t.Fatal("UsesSoloist() = false, want true")
 	}
-	if p.UsesPipeWireCapture() {
-		t.Fatal("UsesPipeWireCapture() = true when Capture=false")
+	if p.UsesPCMCapture() {
+		t.Fatal("UsesPCMCapture() = true when Capture=false")
 	}
 	if p.CanRelate(playlist.Track{Path: "spotify:track:abc"}) {
 		t.Fatal("CanRelate() = true in Soloist mode, want false")

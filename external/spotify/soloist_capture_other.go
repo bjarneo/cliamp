@@ -1,19 +1,29 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package spotify
 
-import "errors"
+import (
+	"context"
+	"errors"
+	"time"
+)
 
 const soloistCaptureSampleRate = 44100
 
-// CanPipeWireCapture always returns false on non-Linux platforms, where
-// Soloist plays directly through Core Audio (macOS) or WASAPI (Windows).
-func CanPipeWireCapture() bool { return false }
+// soloistCaptureProbe reports no PCM capture. Soloist plays directly through
+// the OS audio output on this platform, such as WASAPI on Windows.
+func soloistCaptureProbe(request bool) (mode, hint string) { return "", "" }
 
 type soloistCapture struct{}
 
 func newSoloistCapture() (*soloistCapture, error) {
-	return nil, errors.New("PipeWire capture is only supported on Linux")
+	return nil, errors.New("audio capture is not supported on this platform")
+}
+
+func (c *soloistCapture) attach(int) error { return nil }
+
+func (c *soloistCapture) waitReady(context.Context, time.Duration) (rate int, err error) {
+	return soloistCaptureSampleRate, nil
 }
 
 func (c *soloistCapture) SinkName() string { return "" }

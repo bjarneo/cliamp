@@ -172,10 +172,23 @@ func TestExternalPlayerLifecycle(t *testing.T) {
 		t.Fatalf("PreloadForGeneration() = %v, want ErrPreloadUnsupported", err)
 	}
 
-	// Visualizer sample reads return 0 while external playback owns audio.
-	if n := p.SamplesInto(make([]float64, 64)); n != 0 {
-		t.Fatalf("SamplesInto() = %d, want 0", n)
+	// External playback gives no PCM, so the visualizer readers return the
+	// demo signal while it plays and nothing while it is paused.
+	mono, stereo := make([]float64, 64), make([][2]float64, 64)
+	if n := p.SamplesInto(mono); n != len(mono) {
+		t.Fatalf("SamplesInto() = %d, want %d", n, len(mono))
 	}
+	if n := p.WaveformSamplesInto(mono); n != len(mono) {
+		t.Fatalf("WaveformSamplesInto() = %d, want %d", n, len(mono))
+	}
+	if n := p.StereoSamplesInto(stereo); n != len(stereo) {
+		t.Fatalf("StereoSamplesInto() = %d, want %d", n, len(stereo))
+	}
+	p.TogglePause()
+	if a, b, c := p.SamplesInto(mono), p.WaveformSamplesInto(mono), p.StereoSamplesInto(stereo); a+b+c != 0 {
+		t.Fatalf("paused sample reads = %d, %d, %d, want 0", a, b, c)
+	}
+	p.TogglePause()
 
 	p.Stop()
 	if p.IsPlaying() || p.IsPaused() {

@@ -243,7 +243,7 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 		if sp, ok := e.Provider.(*spotify.SpotifyProvider); ok && sp.UsesSoloist() {
 			for _, scheme := range sp.URISchemes() {
 				p.RegisterNoPreloadScheme(scheme)
-				if sp.UsesPipeWireCapture() {
+				if sp.UsesPCMCapture() {
 					p.RegisterStreamerFactory(scheme, sp.NewStreamer)
 				} else {
 					p.RegisterExternalPlayer(scheme, sp.ExternalPlayer())

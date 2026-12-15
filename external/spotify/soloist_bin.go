@@ -104,7 +104,8 @@ type SoloistStatusInfo struct {
 	Paired            bool
 	DeviceName        string
 	Quality           string
-	AudioMode         string // "pipewire-capture" or "direct"
+	AudioMode         string // "pipewire-capture", "coreaudio-tap", or "direct"
+	AudioHint         string // what the user can do to get PCM capture, if anything
 }
 
 // ResolveSoloistAPIKey returns the API key from cfgKey, falling back to the
@@ -690,9 +691,13 @@ func SoloistStatus(ctx context.Context, opts SoloistOptions) SoloistStatusInfo {
 		dataDir, _ = SoloistDataDir()
 	}
 	_, keySrc := ResolveSoloistAPIKey(opts.APIKey)
-	audioMode := "direct"
-	if soloistShouldCapture(opts.Capture) {
-		audioMode = "pipewire-capture"
+	audioMode, audioHint := "direct", ""
+	if soloistCaptureWanted(opts.Capture) {
+		if mode, hint := soloistCaptureProbe(false); mode != "" {
+			audioMode = mode
+		} else {
+			audioHint = hint
+		}
 	}
 	st := SoloistStatusInfo{
 		SupportedPlatform: SoloistSupportedPlatform(),
@@ -702,6 +707,7 @@ func SoloistStatus(ctx context.Context, opts SoloistOptions) SoloistStatusInfo {
 		DeviceName:        device,
 		Quality:           NormalizeSoloistQuality(opts.Quality),
 		AudioMode:         audioMode,
+		AudioHint:         audioHint,
 	}
 	binPath, err := ResolveSoloistBinary(opts.BinaryPath)
 	if err != nil {
@@ -717,11 +723,19 @@ func SoloistStatus(ctx context.Context, opts SoloistOptions) SoloistStatusInfo {
 	return st
 }
 
-func soloistShouldCapture(pref *bool) bool {
-	if pref != nil && !*pref {
-		return false
-	}
-	return CanPipeWireCapture()
+// soloistCaptureWanted reports whether soloist_capture permits PCM capture.
+func soloistCaptureWanted(pref *bool) bool {
+	return pref == nil || *pref
+}
+
+// soloistTapCommand holds the arguments that run RunSoloistTap in this
+// executable. While it is empty, macOS has no PCM capture.
+var soloistTapCommand []string
+
+// SetSoloistTapCommand sets the arguments that make this executable run
+// RunSoloistTap. The macOS capture starts the executable again with them.
+func SetSoloistTapCommand(args ...string) {
+	soloistTapCommand = args
 }
 
 type limitedWriter struct {

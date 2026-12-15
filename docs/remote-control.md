@@ -257,7 +257,7 @@ the length of the list. `next_offset` is left out on the last page.
 | `player.speed` | one of `ratio` from 0.25 to 2 or `delta` | ✓ |
 | `player.mono` | `enabled`. Without it, the method toggles. | ✓ |
 | `state.get` | none. It returns the state itself. | |
-| `spectrum.get` | none. It returns `{"visualizer":"Bars","bands":[…]}` with bands from 0 to 1. | |
+| `spectrum.get` | none. It returns `{"visualizer":"Bars","bands":[…]}` with bands from 0 to 1. While Spotify Soloist plays without PCM capture, the bands come from a random signal, not from the audio. | |
 
 A seek ends after the decoder completes it. Overlapping decoder restarts share
 the latest target. The calls wait until that target takes effect. A track change,

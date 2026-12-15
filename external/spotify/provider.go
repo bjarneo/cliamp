@@ -91,10 +91,10 @@ func (p *SpotifyProvider) UsesSoloist() bool {
 	return p != nil && p.soloist != nil
 }
 
-// UsesPipeWireCapture reports whether Soloist routes audio through cliamp's
-// Beep pipeline via Linux PipeWire PCM capture.
-func (p *SpotifyProvider) UsesPipeWireCapture() bool {
-	return p != nil && p.soloist != nil && p.soloist.UsesPipeWireCapture()
+// UsesPCMCapture reports whether Soloist routes audio through cliamp's
+// Beep pipeline via PipeWire PCM capture on Linux or a Core Audio tap on macOS.
+func (p *SpotifyProvider) UsesPCMCapture() bool {
+	return p != nil && p.soloist != nil && p.soloist.UsesPCMCapture()
 }
 
 // ExternalPlayer returns the direct Soloist ExternalPlayer when the provider

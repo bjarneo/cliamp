@@ -44,6 +44,15 @@ func CanPipeWireCapture() bool {
 	return cmd.Run() == nil
 }
 
+// soloistCaptureProbe returns the audio mode of the PCM capture, or an empty
+// mode when cliamp cannot capture. Only macOS has a hint and uses request.
+func soloistCaptureProbe(request bool) (mode, hint string) {
+	if CanPipeWireCapture() {
+		return "pipewire-capture", ""
+	}
+	return "", ""
+}
+
 // soloistCapture owns a private PipeWire/PulseAudio virtual null sink and a
 // raw float32le PCM capture subprocess feeding a bounded pcmRing.
 type soloistCapture struct {
@@ -140,36 +149,20 @@ func buildCaptureCommand(sinkName string) (*exec.Cmd, string, error) {
 
 func (c *soloistCapture) readLoop(toolName string) {
 	defer close(c.readDone)
-	const frameBytes = 8 // stereo float32le = 2 * 4 bytes
-	buf := make([]byte, 32768)
-	var rem [frameBytes]byte
-	remN := 0
-
-	for {
-		n, err := c.stdout.Read(buf[remN:])
-		if n > 0 {
-			if remN > 0 {
-				copy(buf[:remN], rem[:remN])
-			}
-			total := remN + n
-			aligned := total - (total % frameBytes)
-			if aligned > 0 {
-				c.ring.WriteFloat32LE(buf[:aligned])
-			}
-			remN = total - aligned
-			if remN > 0 {
-				copy(rem[:remN], buf[aligned:total])
-			}
-		}
-		if err != nil {
-			if err != io.EOF {
-				c.ring.Fail(fmt.Errorf("spotify: %s capture read: %w", toolName, err))
-			} else {
-				c.ring.Fail(fmt.Errorf("spotify: %s capture ended", toolName))
-			}
-			return
-		}
+	if err := c.ring.readFloat32LE(c.stdout); err != io.EOF {
+		c.ring.Fail(fmt.Errorf("spotify: %s capture read: %w", toolName, err))
+	} else {
+		c.ring.Fail(fmt.Errorf("spotify: %s capture ended", toolName))
 	}
+}
+
+// attach and waitReady serve the macOS tap, which follows the Soloist
+// process. The PipeWire sink exists before Soloist starts, so the capture is
+// ready at once, at its fixed sample rate.
+func (c *soloistCapture) attach(int) error { return nil }
+
+func (c *soloistCapture) waitReady(context.Context, time.Duration) (rate int, err error) {
+	return soloistCaptureSampleRate, nil
 }
 
 func (c *soloistCapture) SinkName() string {

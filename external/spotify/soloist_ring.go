@@ -2,12 +2,13 @@ package spotify
 
 import (
 	"encoding/binary"
+	"io"
 	"math"
 	"sync"
 )
 
 // pcmRing is a bounded, thread-safe circular buffer of stereo float64 frames
-// fed by a PipeWire/PulseAudio PCM capture reader and drained by Beep's Stream.
+// fed by a PCM capture reader and drained by Beep's Stream.
 // When inactive (paused or idle), incoming frames are discarded so the capture
 // pipe never backs up.
 type pcmRing struct {
@@ -97,6 +98,37 @@ func (r *pcmRing) WriteFloat32LE(raw []byte) {
 	r.signal()
 }
 
+// readFloat32LE copies interleaved stereo float32le PCM from src into the
+// ring until src fails, and returns that error. It keeps a frame that a read
+// splits, so the channels stay aligned.
+func (r *pcmRing) readFloat32LE(src io.Reader) error {
+	const frameBytes = 8 // stereo float32le = 2 * 4 bytes
+	buf := make([]byte, 32768)
+	var rem [frameBytes]byte
+	remN := 0
+
+	for {
+		n, err := src.Read(buf[remN:])
+		if n > 0 {
+			if remN > 0 {
+				copy(buf[:remN], rem[:remN])
+			}
+			total := remN + n
+			aligned := total - (total % frameBytes)
+			if aligned > 0 {
+				r.WriteFloat32LE(buf[:aligned])
+			}
+			remN = total - aligned
+			if remN > 0 {
+				copy(rem[:remN], buf[aligned:total])
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
 func decodeFloat32Bits(bits uint32) float64 {
 	if bits&0x7f800000 == 0x7f800000 {
 		return 0 // reject NaN / Inf
@@ -140,6 +172,15 @@ func (r *pcmRing) Fail(err error) {
 	r.eof = true
 	r.mu.Unlock()
 	r.signal()
+}
+
+// clearFailure removes the error of an ended capture source, so a new source
+// can feed the ring.
+func (r *pcmRing) clearFailure() {
+	r.mu.Lock()
+	r.err = nil
+	r.eof = false
+	r.mu.Unlock()
 }
 
 // Err returns the capture error, if any.

@@ -20,6 +20,7 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/radio"
+	"github.com/bjarneo/cliamp/external/spotify"
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/appmeta"
 	"github.com/bjarneo/cliamp/internal/embyapi"
@@ -671,6 +672,7 @@ func wireMediaCtl(prog *tea.Program) (*mediactl.Service, error) {
 
 func main() {
 	appmeta.SetVersion(buildVersion())
+	spotify.SetSoloistTapCommand("spotify", "soloist", "tap")
 	app := buildApp()
 	if err := app.Run(context.Background(), os.Args); err != nil {
 		if !errors.As(err, new(*reportedError)) {

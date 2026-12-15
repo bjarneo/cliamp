@@ -36,8 +36,8 @@ func TestBuildProvidersWiresSpotifySoloist(t *testing.T) {
 	if !sp.UsesSoloist() {
 		t.Fatal("UsesSoloist() = false, want true")
 	}
-	if sp.UsesPipeWireCapture() {
-		t.Fatal("UsesPipeWireCapture() = true when soloist_capture = false")
+	if sp.UsesPCMCapture() {
+		t.Fatal("UsesPCMCapture() = true when soloist_capture = false")
 	}
 	if sp.ExternalPlayer() == nil {
 		t.Fatal("ExternalPlayer() = nil in direct Soloist mode")

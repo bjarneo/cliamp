@@ -9,7 +9,7 @@ Cliamp supports two playback backends under `[spotify]`:
 | Audio quality | Up to 320 kbps Ogg Vorbis | Up to 24-bit 44.1 kHz lossless FLAC where supported |
 | External binary | None | Official Spotify Soloist binary, 90-day build lifetime |
 | Audio key refusals | Affected accounts fail with `aes key with code 1` | Plays through the official Spotify playback engine |
-| EQ, visualizers, mono, device switching | Linux, macOS, and Windows | Linux with PipeWire capture. Direct OS output on macOS and Windows |
+| EQ, visualizers, mono, device switching | Linux, macOS, and Windows | Linux with PipeWire capture and macOS 14.2 or later with a Core Audio tap. Direct OS output on Windows |
 | Authentication | Browser OAuth | One-time Spotify Connect pairing and single-step Web API OAuth |
 | Song radio | Supported | Not available |
 
@@ -122,7 +122,7 @@ Settings in `[spotify]` for Soloist:
 | `soloist_quality` | `lossless` | Requested quality: `normal`, `high`, `very_high`, or `lossless`. |
 | `soloist_device` | `cliamp` | Spotify Connect device name shown during pairing. |
 | `soloist_path` | unset | Explicit path to the `soloist` binary. Blank uses `~/.local/share/cliamp/soloist/soloist` or `PATH`. |
-| `soloist_capture` | auto | Linux PipeWire PCM capture. Set to `false` to play directly through OS audio. |
+| `soloist_capture` | auto | PCM capture: PipeWire on Linux, a Core Audio tap on macOS. Set to `false` to play directly through OS audio. |
 
 By default, cliamp requests lossless FLAC on metered and unmetered connections and asks Soloist to disable automatic quality downgrades.
 If cliamp cannot apply the audio settings, it reports an error before it starts Soloist.
@@ -140,18 +140,40 @@ With `backend = "soloist"`, cliamp opens one browser OAuth tab for the Spotify W
 
 Spotify Soloist has no raw PCM stdout mode. It outputs audio to the operating system audio server: PipeWire or PulseAudio on Linux, Core Audio on macOS, and WASAPI on Windows.
 
-| Feature | Linux with PipeWire capture | macOS, Windows, and Linux direct mode |
+| Feature | Linux with PipeWire capture, macOS with the Core Audio tap | Windows and direct mode |
 |---|---|---|
 | Play, pause, stop, seek, volume, progress | Yes | Yes |
 | Queue advance across mixed providers | Yes | Yes |
 | Synced lyrics, playlists, search, favorites, IPC | Yes | Yes |
 | Lossless FLAC audio | Yes | Yes |
-| Visualizers | Yes | No, stays flat |
+| Visualizers | Yes, they follow the audio | A random animation that does not follow the audio |
 | 10-band EQ and mono output | Yes | No |
 | Cliamp output device switching | Yes | Linux direct forwards `audio_device` at start |
 
 - **Linux with PipeWire**: When `pactl` and `parec` or `pw-record` are installed and PipeWire responds, cliamp creates a private virtual sink and captures raw 44.1 kHz float32 stereo PCM into its Beep audio pipeline. The 10-band EQ, all visualizers, mono output, volume, and output device switching work as they do for local files. Set `soloist_capture = false` to bypass PipeWire capture and send Soloist audio straight to the OS output device.
-- **macOS, Windows, and Linux direct mode**: Soloist plays straight to Core Audio, WASAPI, PipeWire, or PulseAudio without routing PCM through cliamp. Visualizers remain flat and cliamp EQ, mono, and playback speed do not process the audio. Use `backend = "librespot"` if you need visualizers and EQ on macOS or Windows and your account does not receive audio key refusals. On Linux in direct mode, cliamp forwards `audio_device` to Soloist with `--pipewire-device`.
+- **macOS 14.2 or later**: After you allow the [System Audio Recording permission](#macos-system-audio-recording-permission), cliamp reads the audio of the Soloist process through a Core Audio process tap. While cliamp reads the tap, macOS mutes the direct output of Soloist, so you hear the audio only through cliamp. The PCM enters the Beep audio pipeline at the sample rate of the output device. The 10-band EQ, all visualizers, mono output, volume, and output device switching work as they do for local files. Set `soloist_capture = false` to send Soloist audio straight to Core Audio.
+- **Windows, earlier macOS versions, and direct mode**: Soloist plays straight to WASAPI, Core Audio, PipeWire, or PulseAudio without routing PCM through cliamp. The visualizers show a random animation that does not follow the audio, and cliamp EQ, mono, and playback speed do not process the audio. Use `backend = "librespot"` if you need visualizers and EQ on Windows and your account does not receive audio key refusals. On Linux in direct mode, cliamp forwards `audio_device` to Soloist with `--pipewire-device`.
+
+#### macOS System Audio Recording permission
+
+**What cliamp asks.** The first time you start cliamp with `backend = "soloist"` on macOS 14.2 or later, macOS shows a prompt for `cliamp` before the player opens. The prompt comes from macOS and is for the **System Audio Recording** permission.
+
+**Why cliamp asks.** Soloist sends its audio straight to Core Audio, so cliamp cannot see the samples. cliamp reads them through a Core Audio tap, and macOS protects each tap with this permission. cliamp uses the samples for these functions only:
+
+- The visualizers, which draw the audio.
+- The 10-band EQ, mono output, and the cliamp volume, which change the audio before you hear it.
+
+**What cliamp reads.** cliamp taps only the Soloist process that it started. It does not read the microphone, and it does not read the audio of other apps. The samples stay in memory on your computer. cliamp does not save them and does not send them to a server.
+
+**If you click Allow.** cliamp starts with the capture active. The visualizers follow the music and the EQ works.
+
+**If you click Don't Allow.** cliamp starts as usual and plays Spotify through Soloist directly. Playback, the queue, lyrics, and search work. The EQ and mono output do not process Spotify audio. The visualizers show a random animation that does not follow the music, because cliamp has no samples to draw.
+
+**To change your answer.** Open **System Settings > Privacy & Security > Screen & System Audio Recording** and change the entry for `cliamp`. Then restart cliamp. If `cliamp` is not in the list, run `tccutil reset AudioCapture`. macOS then asks again at the next start of cliamp. This command resets the answer of all apps for this permission, so other apps that record system audio also ask again. To skip the capture without an answer, set `soloist_capture = false`.
+
+macOS connects the permission to the cliamp binary and its path. After an update of cliamp, macOS asks again at the next start. `cliamp spotify soloist status` shows the audio mode and the state of the permission.
+
+The capture runs in a helper process, `cliamp spotify soloist tap`, that cliamp starts and stops. The helper reads only a Soloist process that the same cliamp started. Do not run it yourself.
 
 ### Manage, update, and switch back
 
@@ -239,7 +261,8 @@ Podcast episodes work as tracks. Press `Ctrl+F` to search Spotify. Matching epis
 - **`Soloist is not paired`**: Run `cliamp spotify soloist pair` and select the device name in the Spotify app on the same local network. If the device does not appear, confirm both devices share the same LAN, check that your router or VPN does not block mDNS on UDP port 5353, and allow `soloist.exe` through Windows Firewall.
 - **`another Soloist process is already using cliamp's Soloist data directory`**: Close the other cliamp or Soloist process that uses `~/.local/share/cliamp/soloist/data`.
 - **`Soloist API key is missing`**: Generate a key at [developer.spotify.com/dashboard/soloist](https://developer.spotify.com/dashboard/soloist) and set `soloist_api_key` in `[spotify]` or `SOLOIST_API_KEY` in the environment.
-- **Visualizer is flat and EQ has no effect with Soloist on macOS or Windows**: This is expected. Soloist sends audio straight to Core Audio or WASAPI without passing PCM samples through cliamp, so cliamp visualizers, EQ, mono, and speed do not process it. PipeWire PCM capture is Linux-only. If your account does not receive audio key refusals, set `backend = "librespot"` to route Spotify through cliamp's Beep pipeline with full visualizers and EQ.
+- **Visualizer does not follow the music and EQ has no effect with Soloist on Windows**: This is expected. Soloist sends audio straight to WASAPI without passing PCM samples through cliamp, so cliamp visualizers, EQ, mono, and speed do not process it. If your account does not receive audio key refusals, set `backend = "librespot"` to route Spotify through cliamp's Beep pipeline with full visualizers and EQ.
+- **Visualizer does not follow the music and EQ has no effect with Soloist on macOS**: Run `cliamp spotify soloist status` to inspect the active audio mode. The Core Audio tap requires macOS 14.2 or later, the [System Audio Recording permission](#macos-system-audio-recording-permission) for `cliamp`, and `soloist_capture` not set to `false`. Restart cliamp after you change the permission.
 - **No EQ or visualizer with Soloist on Linux**: Run `cliamp spotify soloist status` to inspect the active audio mode. PipeWire PCM capture requires `pactl` plus `parec` or `pw-record` on `PATH` and a running PipeWire server, and requires `soloist_capture` not set to `false`.
 - **`403` when you open a followed playlist**: Spotify lets apps read only the playlists that you own or collaborate on. Add the tracks to your own playlist in Spotify, then open that playlist.
 - **`429 Too Many Requests`, including `rate-limited on /v1/me`**: Spotify accepted the credentials and throttled the *app*, so re-authenticating does not help. With the built-in `client_id`, the quota is shared with librespot- and spotify-player-based clients worldwide, and a busy pool limits every client that uses it. Cliamp retries with exponential backoff, honoring `Retry-After`. If `Retry-After` is longer than 1 minute, cliamp shows the error at once and does not wait. A `Retry-After` of hours (for example `86400`) means the app has no quota left for that window: register a developer app and set `client_id` in `[spotify]`. Your app has a separate quota.

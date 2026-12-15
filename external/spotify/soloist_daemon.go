@@ -28,7 +28,7 @@ const (
 )
 
 // soloistTrackTracker maintains the synchronized playback state of one active
-// track driven on Soloist, shared by PipeWire capture mode and Direct mode.
+// track driven on Soloist, shared by PCM capture mode and Direct mode.
 type soloistTrackTracker struct {
 	mu       sync.Mutex
 	notifyCh chan struct{} // closed and replaced on every state change
@@ -551,7 +551,7 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 	_ = ws.SetRepeatTrack(optCtx, false)
 	_ = ws.SetRepeatContext(optCtx, false)
 
-	applog.Info("spotify: Soloist daemon ready (device=%q capture=%v)", device, pipewireSink != "")
+	applog.Info("spotify: Soloist daemon ready (device=%q pipewire_sink=%q)", device, pipewireSink)
 	return d, nil
 }
 

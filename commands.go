@@ -616,6 +616,16 @@ func spotifySoloistCommand() *cli.Command {
 					return runSpotifySoloistStatus(ctx)
 				},
 			},
+			{
+				// cliamp starts this command itself for the macOS audio capture.
+				// main gives its path to spotify.SetSoloistTapCommand.
+				Name:            "tap",
+				Hidden:          true,
+				SkipFlagParsing: true,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					return spotify.RunSoloistTap(c.Args().Slice())
+				},
+			},
 		},
 	}
 }
@@ -769,10 +779,16 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 	}
 	fmt.Printf("Device:   %s\n", st.DeviceName)
 	fmt.Printf("Quality:  %s (requested)\n", st.Quality)
-	if st.AudioMode == "pipewire-capture" {
+	switch st.AudioMode {
+	case "pipewire-capture":
 		fmt.Println("Audio:    PipeWire PCM capture (EQ and visualizer active)")
-	} else {
+	case "coreaudio-tap":
+		fmt.Println("Audio:    Core Audio tap capture (EQ and visualizer active)")
+	default:
 		fmt.Println("Audio:    direct OS output")
+		if st.AudioHint != "" {
+			fmt.Printf("          %s\n", st.AudioHint)
+		}
 	}
 	return nil
 }
