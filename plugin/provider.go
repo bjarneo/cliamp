@@ -227,7 +227,12 @@ func (s *Source) convert(items []item) ([]playlist.Track, error) {
 	tracks := make([]playlist.Track, 0, len(items))
 	for _, v := range items {
 		path := v.Path
+		isAlbum := v.Meta[playlist.MetaKind] == playlist.MetaKindAlbum && v.Meta[playlist.MetaAlbumID] != ""
 		switch {
+		case isAlbum && (s.has("albums") || s.has("artists")):
+			if !webURL(path) {
+				path = ""
+			}
 		case path == "" && v.ID != "" && s.has("resolve"):
 			path = s.prefix() + url.PathEscape(v.ID)
 		case strings.HasPrefix(path, s.prefix()) && s.has("resolve"):
@@ -244,7 +249,7 @@ func (s *Source) convert(items []item) ([]playlist.Track, error) {
 				meta[k] = value
 			}
 		}
-		tracks = append(tracks, playlist.Track{Path: path, Title: v.Title, Artist: v.Artist, Album: v.Album, Genre: v.Genre, TrackNumber: v.Number, DurationSecs: v.Duration, Year: v.Year, Stream: true, Realtime: v.Live, UserRating: v.Rating, Bookmark: v.Favorite, AlbumArtURL: v.ArtURL, ProviderMeta: meta, Unplayable: v.Unplayable, Restricted: v.Restricted})
+		tracks = append(tracks, playlist.Track{Path: path, Title: v.Title, Artist: v.Artist, Album: v.Album, Genre: v.Genre, TrackNumber: v.Number, DurationSecs: v.Duration, Year: v.Year, Stream: path != "", Realtime: v.Live, UserRating: v.Rating, Bookmark: v.Favorite, AlbumArtURL: v.ArtURL, ProviderMeta: meta, Unplayable: v.Unplayable, Restricted: v.Restricted})
 	}
 	return tracks, nil
 }
