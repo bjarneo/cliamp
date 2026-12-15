@@ -147,8 +147,9 @@ func TestQueueContinuedArmsNextTrack(t *testing.T) {
 	m.playlist.SetIndex(2)
 	player.hasPreload, m.preloadFor = false, ""
 	last, _ := m.playlist.Track(2)
+	m.queueContinue = queueContinueState{request: 1, after: last, loading: true}
 
-	next, _ := m.Update(queueContinuedMsg{after: last, tracks: []playlist.Track{{Title: "D", Path: "d.mp3", DurationSecs: 180}}})
+	next, _ := m.Update(queueContinuedMsg{request: 1, after: last, tracks: []playlist.Track{{Title: "D", Path: "d.mp3", DurationSecs: 180}}})
 	m = next.(Model)
 	if !m.preloading || m.preloadFor != "d.mp3" {
 		t.Fatalf("preloading %v for %q, want d.mp3 in flight at once", m.preloading, m.preloadFor)
@@ -188,18 +189,6 @@ func TestQueueContinuedResumesAfterQueueEnd(t *testing.T) {
 				m.beginPlaybackTrack(batch[0])
 			},
 			wantIndex: 0,
-		},
-		{
-			// With shuffle on, the last track of the queue plays before
-			// another one, and the queue runs out after that one.
-			name: "another track played before the queue ran out",
-			between: func(m *Model, batch []playlist.Track) {
-				m.playlist.SetIndex(0)
-				m.beginPlaybackTrack(batch[0])
-				m.queueEndedWhileContinuing()
-			},
-			wantIndex:  2,
-			wantResume: true,
 		},
 		{
 			name: "stop pressed after the end",
@@ -252,5 +241,72 @@ func TestQueueContinuedResumesAfterQueueEnd(t *testing.T) {
 				t.Fatalf("resumed = %v, want %v", resumed, tt.wantResume)
 			}
 		})
+	}
+}
+
+// With shuffle on, the last track of the queue plays before another one, and
+// the queue runs out after that one. The batch is shuffled into the play
+// order, so playback goes on with the track that follows there. Starting the
+// first track of the batch instead would skip the ones shuffled before it.
+func TestQueueContinuedResumesInPlayOrder(t *testing.T) {
+	for range 20 {
+		m, p, batch := continueModel()
+		m.player.(*playbackFakeEngine).playing = true
+		m.playlist.SetIndex(1)
+		m.playlist.ToggleShuffle()
+		_, cmd := m.beginPlaybackTrack(batch[1])
+		var arrived queueContinuedMsg
+		for _, msg := range runCmd(cmd) {
+			if got, ok := msg.(queueContinuedMsg); ok {
+				arrived = got
+			}
+		}
+		m.nextTrack()
+		if got := m.playlist.Index(); got != 0 {
+			t.Fatalf("playing index = %d, want 0: the other track plays second", got)
+		}
+		m.nextTrack()
+		if p.asked != 1 {
+			t.Fatalf("batches asked = %d, want 1", p.asked)
+		}
+
+		if m.handleQueueContinued(arrived) == nil {
+			t.Fatal("the batch did not start playing")
+		}
+		if got := m.playlist.OrderPosition(m.playlist.Index()); got != 2 {
+			t.Fatalf("play order position = %d, want 2: a track of the batch was skipped", got)
+		}
+	}
+}
+
+// An answer to a request that was given up does not end a newer request for
+// the same track: the newer batch still starts after the queue ran out.
+func TestQueueContinuedIgnoresEarlierRequest(t *testing.T) {
+	m, p, batch := continueModel()
+	m.player.(*playbackFakeEngine).playing = true
+	m.playlist.SetIndex(1)
+
+	p.err = errors.New("offline")
+	earlier := m.continueQueueCmd(batch[1])().(queueContinuedMsg)
+	// A track queued after the batch gives the request up. Removing it makes
+	// the same track end the queue again.
+	m.playlist.Add(playlist.Track{Path: "/music/a.mp3"})
+	m.continueQueueCmd(batch[0])
+	m.playlist.Remove(2)
+	p.err = nil
+	later := m.continueQueueCmd(batch[1])().(queueContinuedMsg)
+	m.nextTrack()
+
+	if cmd := m.handleQueueContinued(earlier); cmd != nil || m.status.text != "" {
+		t.Fatalf("earlier answer: command %v, status %q, want it ignored", cmd != nil, m.status.text)
+	}
+	if m.handleQueueContinued(later) == nil {
+		t.Fatal("the later batch did not start playing")
+	}
+	if got := len(queuePaths(*m)); got != 4 {
+		t.Fatalf("queue length = %d, want 4", got)
+	}
+	if got := m.playlist.Index(); got != 2 {
+		t.Fatalf("playing index = %d, want 2", got)
 	}
 }

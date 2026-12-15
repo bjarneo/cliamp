@@ -18,6 +18,9 @@ const queueContinueTimeout = 30 * time.Second
 // queueContinueState follows the request for the next batch of an endless
 // list, such as a Plex radio station.
 type queueContinueState struct {
+	// request numbers the latest request. It only grows, so an answer to an
+	// earlier request for the same track is told apart from the current one.
+	request uint64
 	// after is the playing track whose next batch is loading.
 	after playlist.Track
 	// loading is set while that batch is loading.
@@ -27,11 +30,18 @@ type queueContinueState struct {
 	resume bool
 }
 
+// reset forgets the request in flight. Its answer is then ignored.
+func (s *queueContinueState) reset() {
+	*s = queueContinueState{request: s.request}
+}
+
 // queueContinuedMsg carries the batch that continues the queue after track.
+// request is the number of the request that it answers.
 type queueContinuedMsg struct {
-	after  playlist.Track
-	tracks []playlist.Track
-	err    error
+	request uint64
+	after   playlist.Track
+	tracks  []playlist.Track
+	err     error
 }
 
 // continueQueueCmd asks the provider for the next batch when track ends a
@@ -50,7 +60,7 @@ func (m *Model) continueQueueCmd(track playlist.Track) tea.Cmd {
 			// Playback goes on, so the batch has nothing to start.
 			m.queueContinue.resume = false
 		} else {
-			m.queueContinue = queueContinueState{}
+			m.queueContinue.reset()
 		}
 		return nil
 	}
@@ -58,19 +68,20 @@ func (m *Model) continueQueueCmd(track playlist.Track) tea.Cmd {
 		m.queueContinue.resume = false
 		return nil
 	}
-	m.queueContinue = queueContinueState{}
+	m.queueContinue.reset()
 	continuer, _ := findCapable(m, func(c provider.QueueContinuer) bool {
 		return c.CanContinueAfter(track)
 	})
 	if continuer == nil {
 		return nil
 	}
-	m.queueContinue = queueContinueState{after: track, loading: true}
+	request := m.queueContinue.request + 1
+	m.queueContinue = queueContinueState{request: request, after: track, loading: true}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), queueContinueTimeout)
 		defer cancel()
 		tracks, err := continuer.ContinueAfter(ctx, track)
-		return queueContinuedMsg{after: track, tracks: tracks, err: err}
+		return queueContinuedMsg{request: request, after: track, tracks: tracks, err: err}
 	}
 }
 
@@ -105,15 +116,18 @@ func (m *Model) cancelQueueResume() {
 
 // handleQueueContinued appends the next batch when the queue still ends with
 // the track that it continues. A queue that changed its end in the meantime
-// keeps its content. When the queue ran out while the batch was loading,
-// the batch starts playing; otherwise its first track is preloaded at once,
-// because the batch can arrive just before the last track ends.
+// keeps its content. An answer to a request that was given up is ignored, so
+// it cannot end a newer request for the same track. When the queue ran out
+// while the batch was loading, playback goes on with the track that follows
+// in play order: with shuffle on that is not the first track of the batch.
+// Otherwise the next track is preloaded at once, because the batch can arrive
+// just before the last track ends.
 func (m *Model) handleQueueContinued(msg queueContinuedMsg) tea.Cmd {
-	mine := m.queueContinue.loading && sameQueueEntry(m.queueContinue.after, msg.after)
-	resume := mine && m.queueContinue.resume
-	if mine {
-		m.queueContinue = queueContinueState{}
+	if !m.queueContinue.loading || m.queueContinue.request != msg.request {
+		return nil
 	}
+	resume := m.queueContinue.resume
+	m.queueContinue.reset()
 	if msg.err != nil {
 		applog.Warn("continue queue: %v", msg.err)
 		m.status.Warningf(statusTTLDefault, "Couldn't load more tracks: %s", msg.err)
@@ -122,12 +136,9 @@ func (m *Model) handleQueueContinued(msg queueContinuedMsg) tea.Cmd {
 	if len(msg.tracks) == 0 || !m.endsQueue(msg.after) {
 		return nil
 	}
-	first := m.appendTracks(msg.tracks...)
+	m.appendTracks(msg.tracks...)
 	if !resume {
 		return m.rearmStalePreload()
 	}
-	m.playlist.SetIndex(first)
-	m.plCursor = first
-	m.adjustScroll()
-	return m.playCurrentTrack()
+	return m.nextTrack()
 }
