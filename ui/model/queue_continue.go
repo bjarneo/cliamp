@@ -40,9 +40,18 @@ type queueContinuedMsg struct {
 // the next track. A track with something queued after it asks nothing, so a
 // queue that the user added to ends where the user ended it. A track that
 // starts again while its batch is loading asks nothing: that batch serves it.
+//
+// A batch that is loading stays expected while its track still ends the
+// queue, also when another track starts: with shuffle on, the last track of
+// the queue is not the last one to play.
 func (m *Model) continueQueueCmd(track playlist.Track) tea.Cmd {
 	if !m.endsQueue(track) {
-		m.queueContinue = queueContinueState{}
+		if m.queueContinue.loading && m.endsQueue(m.queueContinue.after) {
+			// Playback goes on, so the batch has nothing to start.
+			m.queueContinue.resume = false
+		} else {
+			m.queueContinue = queueContinueState{}
+		}
 		return nil
 	}
 	if m.queueContinue.loading && sameQueueEntry(m.queueContinue.after, track) {

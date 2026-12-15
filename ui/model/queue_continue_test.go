@@ -190,6 +190,18 @@ func TestQueueContinuedResumesAfterQueueEnd(t *testing.T) {
 			wantIndex: 0,
 		},
 		{
+			// With shuffle on, the last track of the queue plays before
+			// another one, and the queue runs out after that one.
+			name: "another track played before the queue ran out",
+			between: func(m *Model, batch []playlist.Track) {
+				m.playlist.SetIndex(0)
+				m.beginPlaybackTrack(batch[0])
+				m.queueEndedWhileContinuing()
+			},
+			wantIndex:  2,
+			wantResume: true,
+		},
+		{
 			name: "stop pressed after the end",
 			between: func(m *Model, _ []playlist.Track) {
 				m.nextTrack()
