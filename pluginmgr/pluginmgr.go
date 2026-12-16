@@ -19,6 +19,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/internal/pluginipc"
 	"github.com/bjarneo/cliamp/internal/pluginservice"
 	"github.com/bjarneo/cliamp/internal/plugintrust"
 	"github.com/bjarneo/cliamp/internal/wasm"
@@ -32,7 +33,18 @@ const maxPluginSize = wasm.MaxFile
 const InstallNotice = "You install plugins at your own risk. Review the source and permissions before you approve a plugin."
 
 func showApproval(hash string, permissions []string) {
-	fmt.Fprintf(output, "SHA-256: %s\nDeclared permissions: %s\nImplicit access: playback state, plugin config, storage and IPC events\n", hash, displayPermissions(permissions))
+	fmt.Fprintf(output, "SHA-256: %s\nDeclared permissions: %s\n", hash, displayPermissions(permissions))
+	var ipcPatterns []string
+	for _, permission := range permissions {
+		if strings.HasPrefix(permission, pluginipc.Prefix) {
+			ipcPatterns = append(ipcPatterns, permission)
+		}
+	}
+	if len(ipcPatterns) > 0 {
+		fmt.Fprintf(output, "High-risk local IPC access: %s\n", strings.Join(ipcPatterns, ", "))
+		fmt.Fprintln(output, "This plugin can open raw byte streams to local endpoints that match the exact ipc pattern above.")
+	}
+	fmt.Fprintln(output, "Implicit access: playback state, plugin config, storage and IPC events")
 	fmt.Fprintln(output, InstallNotice)
 }
 
