@@ -273,8 +273,6 @@ Declare each other capability in `permissions`. The user sees the list before th
 | `telegram` | Connect to the Telegram data centers |
 | `ipc` | Connect to local sockets and named pipes matching declared `ipc:<pattern>` permissions |
 
-An `ipc` permission uses a pattern such as `ipc:discord-ipc-*`, which matches a direct child of an allowed runtime or temp directory. Patterns can also name a path under one of those roots or a Windows named pipe, and only the final segment may contain `*`. Patterns with `..`, other absolute paths or TCP endpoints are rejected, and the approval prompt shows each exact pattern.
-
 A release with a different permission list needs a new approval from each user.
 See the [host service reference](../internal/pluginservice/api.md) for the arguments and the limits of `fs`, `http`, `websocket`, `ipc`, `notify`, `exec`, `store` and `credentials`.
 
