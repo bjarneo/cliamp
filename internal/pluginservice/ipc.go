@@ -32,14 +32,17 @@ type ipcConn interface {
 	SetDeadline(time.Time) error
 }
 
-func newIPCPolicy() *pluginipc.Policy {
-	var deny []string
+func cliampReservedIPCPaths() []string {
+	var paths []string
 	if dir, err := appdir.Dir(); err == nil {
-		deny = append(deny, filepath.Join(dir, ipcDeniedSocketBase), filepath.Join(dir, ipcDeniedPIDBase), filepath.Join(dir, ipcDeniedLockBase))
+		paths = append(paths, filepath.Join(dir, ipcDeniedSocketBase), filepath.Join(dir, ipcDeniedPIDBase), filepath.Join(dir, ipcDeniedLockBase))
 	}
 	sock := ipc.DefaultSocketPath()
-	deny = append(deny, sock, sock+".pid", sock+".lock")
-	return pluginipc.NewPolicy(deny, ipcDeniedSocketBase, ipcDeniedPIDBase, ipcDeniedLockBase)
+	return append(paths, sock, sock+".pid", sock+".lock")
+}
+
+func newIPCPolicy() *pluginipc.Policy {
+	return pluginipc.NewPolicy(cliampReservedIPCPaths(), ipcDeniedSocketBase, ipcDeniedPIDBase, ipcDeniedLockBase)
 }
 
 func (s *Service) ipcCall(ctx context.Context, op string, params json.RawMessage) (any, error) {

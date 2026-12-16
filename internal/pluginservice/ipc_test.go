@@ -21,6 +21,9 @@ func ipcTempDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	t.Setenv("TMPDIR", dir)
 	return dir
 }
@@ -138,6 +141,15 @@ func TestIPCPermissionsAndForbiddenEndpoints(t *testing.T) {
 		if err := callError(t, reserved, "ipc.connect", args{"path": path}); !strings.Contains(err, "reserved") {
 			t.Fatalf("%s: %v", path, err)
 		}
+	}
+
+	alias := filepath.Join(dir, "discord-ipc-0")
+	if err := os.Link(sock, alias); err != nil {
+		t.Fatalf("hard-link cliamp socket: %v", err)
+	}
+	aliased := New("aliased", nil, nil, []string{"ipc:$TMPDIR/discord-ipc-*"})
+	if err := callError(t, aliased, "ipc.connect", args{"path": "$TMPDIR/discord-ipc-0"}); !strings.Contains(err, "reserved") {
+		t.Fatalf("hard-link alias: %v", err)
 	}
 
 	none := New("none", nil, nil, nil)

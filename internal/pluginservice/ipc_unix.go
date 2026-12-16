@@ -38,6 +38,9 @@ func validateUnixEndpoint(path, root string) (os.FileInfo, error) {
 	if info.Mode()&os.ModeSocket == 0 {
 		return nil, errors.New("ipc endpoint is not a Unix socket")
 	}
+	if isCliampReservedInode(info) {
+		return nil, errors.New("ipc endpoint is reserved by cliamp")
+	}
 	if !trustedOwner(info) {
 		return nil, errors.New("ipc endpoint is not owned by the current user")
 	}
@@ -73,6 +76,18 @@ func validateUnixEndpoint(path, root string) (os.FileInfo, error) {
 			return nil, errors.New("ipc path is outside the allowed root")
 		}
 	}
+}
+
+// isCliampReservedInode rejects hard links to cliamp's own IPC socket, PID
+// file or lock file even when the endpoint path itself is allowed.
+func isCliampReservedInode(info os.FileInfo) bool {
+	for _, path := range cliampReservedIPCPaths() {
+		reserved, err := os.Lstat(path)
+		if err == nil && os.SameFile(info, reserved) {
+			return true
+		}
+	}
+	return false
 }
 
 func trustedOwner(info os.FileInfo) bool {
