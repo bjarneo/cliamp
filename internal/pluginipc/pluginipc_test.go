@@ -187,13 +187,111 @@ func TestPolicyUsesRootCaseSensitivity(t *testing.T) {
 		roots:    map[string]string{"$TMPDIR": root},
 		rootFold: map[string]bool{"$TMPDIR": false},
 	}
+	// This fixture simulates both root kinds, so do not let a real Darwin
+	// filesystem probe override the synthetic rule.
+	p.foldPath = func(string) (bool, bool) { return false, true }
 	patterns := mustPatterns(t, `ipc:$TMPDIR/discord-ipc-*`)
 	if _, err := p.Allow(patterns, `$TMPDIR/Discord-IPC-0`); err == nil {
 		t.Fatal("case-sensitive root matched a differently cased socket")
 	}
 	p.rootFold["$TMPDIR"] = true
+	p.foldPath = func(string) (bool, bool) { return true, true }
 	if _, err := p.Allow(patterns, `$TMPDIR/Discord-IPC-0`); err != nil {
 		t.Fatalf("case-insensitive root denied equivalent spelling: %v", err)
+	}
+}
+
+func TestPolicyUsesEndpointCaseRuleForNestedMount(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	root, err := os.MkdirTemp("", "pluginipc-nested-mount-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	root, ok := canonicalExistingPath(root)
+	if !ok {
+		t.Fatal("could not canonicalize temp root")
+	}
+	p := &Policy{
+		roots:    map[string]string{"$TMPDIR": root},
+		rootFold: map[string]bool{"$TMPDIR": true},
+	}
+	patterns := mustPatterns(t, `ipc:$TMPDIR/mounted/discord-ipc-*`)
+	raw := `$TMPDIR/mounted/Discord-ipc-0`
+
+	p.foldPath = func(string) (bool, bool) { return false, true }
+	if _, err := p.Allow(patterns, raw); err == nil {
+		t.Fatal("case-sensitive nested mount matched a differently cased socket")
+	}
+	p.foldPath = func(string) (bool, bool) { return true, true }
+	if _, err := p.Allow(patterns, raw); err != nil {
+		t.Fatalf("case-insensitive nested mount denied equivalent spelling: %v", err)
+	}
+}
+
+func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS pathconf test")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "MixedCase.sock")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alt := filepath.Join(dir, swapASCIILetterCase("MixedCase.sock"))
+	a, err := os.Lstat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.Lstat(alt)
+	want := err == nil && os.SameFile(a, b)
+	got, ok := filesystemCaseFoldPath(file)
+	if !ok || got != want {
+		t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", file, got, ok, want)
+	}
+}
+
+func TestPolicyUsesOutermostContainingRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	outer, err := os.MkdirTemp("", "pluginipc-outer-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(outer) })
+	inner := filepath.Join(outer, "shared", "private")
+	if err := os.MkdirAll(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := &Policy{
+		roots: map[string]string{
+			"$TMPDIR": inner,
+			"/tmp":    outer,
+		},
+		rootFold: map[string]bool{
+			"$TMPDIR": true,
+			"/tmp":    false,
+		},
+	}
+	// Exercise the per-root fallback when no platform path rule is available.
+	p.foldPath = func(string) (bool, bool) { return false, false }
+	path := filepath.Join(inner, "discord-ipc-0")
+	patterns := mustPatterns(t, `ipc:$TMPDIR/discord-ipc-0`)
+	for range 100 {
+		root, ok := p.allowedRoot(path)
+		if !ok || root != outer {
+			t.Fatalf("allowedRoot(%q) = %q, %v; want %q", path, root, ok, outer)
+		}
+		if p.pathCaseFold(path) {
+			t.Fatalf("pathCaseFold(%q) = true, want outermost root rule false", path)
+		}
+		endpoint, err := p.Allow(patterns, path)
+		if err != nil || endpoint.Root() != outer {
+			t.Fatalf("Allow(%q) = %+v, %v; want root %q", path, endpoint, err, outer)
+		}
 	}
 }
 

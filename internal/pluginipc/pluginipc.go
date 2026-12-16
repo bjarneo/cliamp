@@ -2,8 +2,9 @@
 //
 // A grant has the form "ipc:<pattern>". Patterns name a Unix socket under a
 // per-user runtime or temp directory, a direct child of such a directory, or a
-// Windows named pipe. Only the last path segment may contain '*'. The package
-// never grants TCP.
+// Windows named pipe. A bare pattern matches a direct child of any allowed Unix
+// root, and on Windows also a single-component named pipe, case-insensitively.
+// Only the last path segment may contain '*'. The package never grants TCP.
 package pluginipc
 
 import (
@@ -200,6 +201,8 @@ type Policy struct {
 	rootFold  map[string]bool
 	deny      []denyRule
 	denyBases []string
+	// foldPath overrides the filesystem path case probe in tests.
+	foldPath func(string) (bool, bool)
 }
 
 // NewPolicy captures the current runtime and temp roots. Every denyPath and
@@ -373,24 +376,45 @@ func validateEndpointAbsolute(raw string) error {
 }
 
 func (p *Policy) allowedRoot(path string) (string, bool) {
+	root, _, ok := p.outermostRoot(path, false)
+	return root, ok
+}
+
+// outermostRoot selects the containing root that is furthest up the path tree.
+// All containing roots lie on one ancestor chain, so walking to the outermost
+// root validates the parent chain of every nested root deterministically.
+func (p *Policy) outermostRoot(path string, includeRoot bool) (string, bool, bool) {
+	var bestRoot, bestToken string
+	var bestFold bool
+	bestLen := -1
 	for token, root := range p.roots {
-		if path != root && isWithin(path, root, p.rootFold[token]) {
-			return root, true
+		fold := p.rootFold[token]
+		if path == root && !includeRoot {
+			continue
+		}
+		if !isWithin(path, root, fold) {
+			continue
+		}
+		if bestLen < 0 || len(root) < bestLen || (len(root) == bestLen && (root < bestRoot || (root == bestRoot && token < bestToken))) {
+			bestRoot, bestToken, bestFold, bestLen = root, token, fold, len(root)
 		}
 	}
-	return "", false
+	return bestRoot, bestFold, bestLen >= 0
 }
 
 func (p *Policy) pathCaseFold(path string) bool {
 	if runtime.GOOS == "windows" {
 		return true
 	}
-	for token, root := range p.roots {
-		if isWithin(path, root, p.rootFold[token]) {
-			return p.rootFold[token]
-		}
+	probe := p.foldPath
+	if probe == nil {
+		probe = filesystemCaseFoldPath
 	}
-	return false
+	if fold, ok := probe(path); ok {
+		return fold
+	}
+	_, fold, ok := p.outermostRoot(path, true)
+	return ok && fold
 }
 
 func (p *Policy) denied(path string) bool {
@@ -442,9 +466,9 @@ func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
 			}
 			return matchGlob(pattern.segments[0], endpoint.segs[0], true)
 		}
+		fold := p.pathCaseFold(endpoint.Path)
 		for token, root := range p.roots {
-			fold := p.rootFold[token]
-			rel, ok := relativeComponents(endpoint.Path, root, fold)
+			rel, ok := relativeComponents(endpoint.Path, root, p.rootFold[token])
 			if !ok || len(rel) != 1 {
 				continue
 			}
@@ -466,8 +490,8 @@ func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
 		if !ok {
 			return false
 		}
-		fold := p.rootFold[pattern.root]
-		rel, ok := relativeComponents(endpoint.Path, root, fold)
+		fold := p.pathCaseFold(endpoint.Path)
+		rel, ok := relativeComponents(endpoint.Path, root, p.rootFold[pattern.root])
 		if !ok || len(rel) != len(pattern.segments) {
 			return false
 		}
@@ -555,6 +579,9 @@ func filesystemCaseFold(path string) bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
+	if fold, ok := darwinCaseFoldAt(path); ok {
+		return fold
+	}
 	return probeCaseFolded(path)
 }
 
@@ -604,6 +631,42 @@ func swapASCIILetterCase(s string) string {
 		}
 	}
 	return s
+}
+
+// filesystemCaseFoldPath returns the lookup case rule of the directory that
+// contains path. The per-root probe can reflect the parent volume when a root
+// is a mount point and cannot describe a case-sensitive mount nested under a
+// case-insensitive root, so matching asks the endpoint's own directory when the
+// platform can observe it.
+func filesystemCaseFoldPath(path string) (bool, bool) {
+	if runtime.GOOS != "darwin" {
+		return false, false
+	}
+	if fold, ok := darwinCaseFoldAt(filepath.Dir(path)); ok {
+		return fold, true
+	}
+	return probePathCaseFolded(path)
+}
+
+func probePathCaseFolded(path string) (bool, bool) {
+	base := filepath.Base(path)
+	alt := swapASCIILetterCase(base)
+	if alt == base {
+		return false, false
+	}
+	dir := filepath.Dir(path)
+	a, errA := os.Lstat(path)
+	b, errB := os.Lstat(filepath.Join(dir, alt))
+	if errA == nil && errB == nil {
+		return os.SameFile(a, b), true
+	}
+	if errA == nil && os.IsNotExist(errB) {
+		return false, true
+	}
+	if os.IsNotExist(errA) && errB == nil {
+		return false, true
+	}
+	return false, false
 }
 
 func isWithin(path, dir string, fold bool) bool {
