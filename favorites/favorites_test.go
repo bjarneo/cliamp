@@ -348,6 +348,27 @@ title = "A"
 `,
 			want: []Entry{{Track: playlist.Track{Path: "/a.mp3", Title: "A"}}},
 		},
+		{
+			name: "duplicate paths keep first occurrence",
+			data: `[[entry]]
+favorited_at = "2026-05-06T22:09:11Z"
+path = "/a.mp3"
+title = "A New"
+
+[[entry]]
+path = "/b.mp3"
+title = "B"
+
+[[entry]]
+favorited_at = "2026-05-05T10:00:00Z"
+path = "/a.mp3"
+title = "A Old"
+`,
+			want: []Entry{
+				{FavoritedAt: at, Track: playlist.Track{Path: "/a.mp3", Title: "A New"}},
+				{Track: playlist.Track{Path: "/b.mp3", Title: "B"}},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -456,5 +477,56 @@ func TestSummaryCacheInvalidatesOnExternalWriteAndFilePerms(t *testing.T) {
 	}
 	if s1.Count() != 0 || s1.IsFavorited("/a.mp3") {
 		t.Fatalf("after external Remove: count=%d favorited=%v, want 0/false", s1.Count(), s1.IsFavorited("/a.mp3"))
+	}
+}
+
+func TestDuplicateEntriesDeduplicated(t *testing.T) {
+	s := newTestStore(t)
+	raw := `[[entry]]
+favorited_at = "2026-05-06T22:09:11Z"
+path = "/a.mp3"
+title = "A New"
+
+[[entry]]
+favorited_at = "2026-05-05T10:00:00Z"
+path = "/b.mp3"
+title = "B"
+
+[[entry]]
+favorited_at = "2026-05-04T08:00:00Z"
+path = "/a.mp3"
+title = "A Old"
+`
+	if err := os.WriteFile(s.Path(), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := s.Count(); got != 2 {
+		t.Fatalf("Count = %d, want 2", got)
+	}
+	tracks, err := s.Tracks()
+	if err != nil {
+		t.Fatalf("Tracks: %v", err)
+	}
+	if len(tracks) != 2 || tracks[0].Path != "/a.mp3" || tracks[0].Title != "A New" || tracks[1].Path != "/b.mp3" {
+		t.Fatalf("Tracks = %+v, want [/a.mp3 (A New), /b.mp3]", tracks)
+	}
+
+	added, err := s.Toggle(playlist.Track{Path: "/a.mp3"})
+	if err != nil || added {
+		t.Fatalf("Toggle remove = (%v, %v), want (false, nil)", added, err)
+	}
+	if s.IsFavorited("/a.mp3") {
+		t.Fatal("/a.mp3 still favorited after Toggle remove")
+	}
+	if got := s.Count(); got != 1 {
+		t.Fatalf("Count after Toggle = %d, want 1", got)
+	}
+	tracks, err = s.Tracks()
+	if err != nil {
+		t.Fatalf("Tracks after Toggle: %v", err)
+	}
+	if len(tracks) != 1 || tracks[0].Path != "/b.mp3" {
+		t.Fatalf("Tracks after Toggle = %+v, want [/b.mp3]", tracks)
 	}
 }

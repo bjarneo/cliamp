@@ -311,14 +311,20 @@ func writeEntry(w io.Writer, e Entry) {
 }
 
 // parse skips unknown keys to keep the on-disk format forward-compatible.
-// It drops entries without a path, the only required field.
+// It drops entries without a path, the only required field, and deduplicates
+// repeated paths keeping the first (newest) occurrence.
 func parse(data []byte) []Entry {
 	var entries []Entry
+	seen := make(map[string]struct{})
 	tomlutil.ParseSections(data, "entry", func(f map[string]string) {
 		e := Entry{Track: playlist.TrackFromTOML(f)}
 		if strings.TrimSpace(e.Track.Path) == "" {
 			return
 		}
+		if _, dup := seen[e.Track.Path]; dup {
+			return
+		}
+		seen[e.Track.Path] = struct{}{}
 		if t, err := time.Parse(time.RFC3339, f["favorited_at"]); err == nil {
 			e.FavoritedAt = t
 		}
