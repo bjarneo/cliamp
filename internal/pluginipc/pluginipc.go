@@ -183,13 +183,18 @@ func isNameByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.'
 }
 
+type denyRule struct {
+	path string
+	fold bool
+}
+
 // Policy is the host policy for resolving endpoint expressions. It is captured
 // when a plugin service starts and does not change when the environment does.
 type Policy struct {
 	roots     map[string]string
-	deny      []string
+	rootFold  map[string]bool
+	deny      []denyRule
 	denyBases []string
-	caseFold  bool
 }
 
 // NewPolicy captures the current runtime and temp roots. Every denyPath and
@@ -198,7 +203,7 @@ type Policy struct {
 func NewPolicy(denyPaths []string, denyBases ...string) *Policy {
 	p := &Policy{
 		roots:    make(map[string]string),
-		caseFold: runtime.GOOS == "windows" || runtime.GOOS == "darwin",
+		rootFold: make(map[string]bool),
 	}
 	if runtime.GOOS != "windows" {
 		for token, name := range envRootNames {
@@ -208,10 +213,12 @@ func NewPolicy(denyPaths []string, denyBases ...string) *Policy {
 			}
 			if root, ok := canonicalExistingPath(value); ok && root != string(filepath.Separator) {
 				p.roots[token] = root
+				p.rootFold[token] = filesystemCaseFold(root)
 			}
 		}
 		if root, ok := canonicalExistingPath("/tmp"); ok && root != string(filepath.Separator) {
 			p.roots["/tmp"] = root
+			p.rootFold["/tmp"] = filesystemCaseFold(root)
 		}
 	}
 	for _, path := range denyPaths {
@@ -219,9 +226,10 @@ func NewPolicy(denyPaths []string, denyBases ...string) *Policy {
 			continue
 		}
 		if canonical, ok := canonicalExistingPath(path); ok {
-			p.deny = append(p.deny, canonical)
+			p.deny = append(p.deny, denyRule{canonical, filesystemCaseFold(canonical)})
 		} else if filepath.IsAbs(path) {
-			p.deny = append(p.deny, filepath.Clean(path))
+			cleaned := filepath.Clean(path)
+			p.deny = append(p.deny, denyRule{cleaned, filesystemCaseFold(cleaned)})
 		}
 	}
 	for _, base := range denyBases {
@@ -302,7 +310,7 @@ func (p *Policy) resolvePipe(raw string) (Endpoint, error) {
 	}
 	canon := pipePrefix + strings.Join(segments, `\`)
 	for _, deny := range p.deny {
-		if strings.EqualFold(canon, deny) {
+		if strings.EqualFold(canon, deny.path) {
 			return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
 		}
 	}
@@ -359,9 +367,21 @@ func validateEndpointAbsolute(raw string) error {
 }
 
 func (p *Policy) underAllowedRoot(path string) bool {
-	for _, root := range p.roots {
-		if path != root && isWithin(path, root, p.caseFold) {
+	for token, root := range p.roots {
+		if path != root && isWithin(path, root, p.rootFold[token]) {
 			return true
+		}
+	}
+	return false
+}
+
+func (p *Policy) pathCaseFold(path string) bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	for token, root := range p.roots {
+		if isWithin(path, root, p.rootFold[token]) {
+			return p.rootFold[token]
 		}
 	}
 	return false
@@ -369,15 +389,16 @@ func (p *Policy) underAllowedRoot(path string) bool {
 
 func (p *Policy) denied(path string) bool {
 	for _, deny := range p.deny {
-		if isWithin(path, deny, p.caseFold) {
+		if isWithin(path, deny.path, deny.fold) {
 			return true
 		}
 	}
+	fold := p.pathCaseFold(path)
 	// Refuse the reserved basename anywhere under an allowed root, including
 	// a directory with that name and anything below it.
 	for _, seg := range splitPathSegments(path) {
 		for _, deniedBase := range p.denyBases {
-			if equal(seg, deniedBase, p.caseFold) {
+			if equal(seg, deniedBase, fold) {
 				return true
 			}
 		}
@@ -413,14 +434,15 @@ func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
 			if len(endpoint.segs) != 1 {
 				return false
 			}
-			return matchGlob(pattern.segments[0], endpoint.segs[0], p.caseFold)
+			return matchGlob(pattern.segments[0], endpoint.segs[0], true)
 		}
-		for _, root := range p.roots {
-			rel, ok := relativeComponents(endpoint.Path, root, p.caseFold)
+		for token, root := range p.roots {
+			fold := p.rootFold[token]
+			rel, ok := relativeComponents(endpoint.Path, root, fold)
 			if !ok || len(rel) != 1 {
 				continue
 			}
-			if matchGlob(pattern.segments[0], rel[0], p.caseFold) {
+			if matchGlob(pattern.segments[0], rel[0], fold) {
 				return true
 			}
 		}
@@ -438,11 +460,12 @@ func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
 		if !ok {
 			return false
 		}
-		rel, ok := relativeComponents(endpoint.Path, root, p.caseFold)
+		fold := p.rootFold[pattern.root]
+		rel, ok := relativeComponents(endpoint.Path, root, fold)
 		if !ok || len(rel) != len(pattern.segments) {
 			return false
 		}
-		return matchSegments(pattern.segments, rel, p.caseFold)
+		return matchSegments(pattern.segments, rel, fold)
 	}
 	return false
 }
@@ -487,15 +510,15 @@ func matchGlob(pattern, name string, fold bool) bool {
 	pi, ni := 0, 0
 	star, match := -1, 0
 	for ni < len(name) {
-		if pi < len(pattern) && pattern[pi] == name[ni] {
-			pi++
-			ni++
-			continue
-		}
 		if pi < len(pattern) && pattern[pi] == '*' {
 			star = pi
 			match = ni
 			pi++
+			continue
+		}
+		if pi < len(pattern) && pattern[pi] == name[ni] {
+			pi++
+			ni++
 			continue
 		}
 		if star >= 0 {
@@ -517,6 +540,64 @@ func equal(a, b string, fold bool) bool {
 		return strings.EqualFold(a, b)
 	}
 	return a == b
+}
+
+func filesystemCaseFold(path string) bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	return probeCaseFolded(path)
+}
+
+// probeCaseFolded checks whether an existing path has a case-variant sibling
+// that names the same file, which distinguishes case-insensitive macOS volumes
+// from case-sensitive ones without assuming every Darwin filesystem behaves
+// alike.
+func probeCaseFolded(path string) bool {
+	existing := path
+	for {
+		if _, err := os.Stat(existing); err == nil {
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return false
+		}
+		existing = parent
+	}
+	for candidate := existing; ; candidate = filepath.Dir(candidate) {
+		base := filepath.Base(candidate)
+		alt := swapASCIILetterCase(base)
+		if alt != base {
+			a, errA := os.Lstat(candidate)
+			b, errB := os.Lstat(filepath.Join(filepath.Dir(candidate), alt))
+			if errA == nil && errB == nil {
+				return os.SameFile(a, b)
+			}
+			if errA == nil && os.IsNotExist(errB) {
+				return false
+			}
+		}
+		parent := filepath.Dir(candidate)
+		if parent == candidate {
+			return false
+		}
+	}
+}
+
+func swapASCIILetterCase(s string) string {
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] >= 'a' && s[i] <= 'z':
+			return s[:i] + strings.ToUpper(s[i:i+1]) + s[i+1:]
+		case s[i] >= 'A' && s[i] <= 'Z':
+			return s[:i] + strings.ToLower(s[i:i+1]) + s[i+1:]
+		}
+	}
+	return s
 }
 
 func isWithin(path, dir string, fold bool) bool {

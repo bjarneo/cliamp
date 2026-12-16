@@ -170,6 +170,49 @@ func TestPolicyPipeMatches(t *testing.T) {
 	}
 }
 
+func TestPolicyUsesRootCaseSensitivity(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	root, err := os.MkdirTemp("", "pluginipc-case-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	p := &Policy{
+		roots:    map[string]string{"$TMPDIR": root},
+		rootFold: map[string]bool{"$TMPDIR": false},
+	}
+	patterns := mustPatterns(t, `ipc:$TMPDIR/discord-ipc-*`)
+	if _, err := p.Allow(patterns, `$TMPDIR/Discord-IPC-0`); err == nil {
+		t.Fatal("case-sensitive root matched a differently cased socket")
+	}
+	p.rootFold["$TMPDIR"] = true
+	if _, err := p.Allow(patterns, `$TMPDIR/Discord-IPC-0`); err != nil {
+		t.Fatalf("case-insensitive root denied equivalent spelling: %v", err)
+	}
+}
+
+func TestMatchGlobHandlesWildcardBeforeLiteralStar(t *testing.T) {
+	for _, tc := range []struct {
+		pattern string
+		name    string
+		fold    bool
+		want    bool
+	}{
+		{"a*b", "a*xb", false, true},
+		{"a*b", "axb", false, true},
+		{"a*b", "a*x*yb", false, true},
+		{"a*b", "ac", false, false},
+		{"DISCORD-*", "discord-ipc-0", true, true},
+		{"DISCORD-*", "discord-ipc-0", false, false},
+	} {
+		if got := matchGlob(tc.pattern, tc.name, tc.fold); got != tc.want {
+			t.Errorf("matchGlob(%q, %q, %v) = %v, want %v", tc.pattern, tc.name, tc.fold, got, tc.want)
+		}
+	}
+}
+
 func mustPatterns(t *testing.T, permissions ...string) []Pattern {
 	t.Helper()
 	patterns := make([]Pattern, 0, len(permissions))
