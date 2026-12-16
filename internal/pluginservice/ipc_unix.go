@@ -16,57 +16,61 @@ func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (ipcConn, error) 
 	if endpoint.IsPipe() {
 		return nil, errors.New("named pipes are only available on Windows")
 	}
-	if err := validateUnixEndpoint(endpoint.Path, endpoint.Root()); err != nil {
+	info, err := validateUnixEndpoint(endpoint.Path, endpoint.Root())
+	if err != nil {
 		return nil, err
 	}
-	return dialBoundUnix(ctx, endpoint.Path)
+	return dialBoundUnix(ctx, endpoint.Path, info)
 }
 
 // validateUnixEndpoint restricts Unix IPC endpoints to sockets reached through
 // directories from the allowed root that untrusted local users cannot replace
 // between validation and dial. Remaining platform-specific binding happens in
 // dialBoundUnix.
-func validateUnixEndpoint(path, root string) error {
+func validateUnixEndpoint(path, root string) (os.FileInfo, error) {
 	if root == "" {
-		return errors.New("ipc endpoint has no allowed root")
+		return nil, errors.New("ipc endpoint has no allowed root")
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if info.Mode()&os.ModeSocket == 0 {
-		return errors.New("ipc endpoint is not a Unix socket")
+		return nil, errors.New("ipc endpoint is not a Unix socket")
 	}
 	if !trustedOwner(info) {
-		return errors.New("ipc endpoint is not owned by the current user")
+		return nil, errors.New("ipc endpoint is not owned by the current user")
 	}
 	rootInfo, err := os.Lstat(root)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !rootInfo.IsDir() {
-		return errors.New("ipc allowed root is not a directory")
+		return nil, errors.New("ipc allowed root is not a directory")
+	}
+	if err := validateUnixRootAncestors(root); err != nil {
+		return nil, err
 	}
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		info, err := os.Lstat(dir)
+		dirInfo, err := os.Lstat(dir)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if !info.IsDir() {
-			return errors.New("ipc path has a non-directory parent")
+		if !dirInfo.IsDir() {
+			return nil, errors.New("ipc path has a non-directory parent")
 		}
-		if !trustedOwner(info) {
-			return errors.New("ipc path has an untrusted parent directory")
+		if !trustedOwner(dirInfo) {
+			return nil, errors.New("ipc path has an untrusted parent directory")
 		}
-		if info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
-			return errors.New("ipc path has a writable parent directory")
+		if dirInfo.Mode().Perm()&0o022 != 0 && dirInfo.Mode()&os.ModeSticky == 0 {
+			return nil, errors.New("ipc path has a writable parent directory")
 		}
-		if os.SameFile(info, rootInfo) {
-			return nil
+		if os.SameFile(dirInfo, rootInfo) {
+			return info, nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return errors.New("ipc path is outside the allowed root")
+			return nil, errors.New("ipc path is outside the allowed root")
 		}
 	}
 }
