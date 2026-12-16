@@ -208,6 +208,13 @@ func TestReloadCancelAfterCutoverSucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
+	defer func() {
+		select {
+		case <-pub.release:
+		default:
+			close(pub.release)
+		}
+	}()
 	p := m.plugins[0]
 	oldInstance, oldService := p.instance, p.service
 
