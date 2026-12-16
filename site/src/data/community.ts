@@ -70,9 +70,9 @@ export const community: CommunityPlugin[] = [
   {
     name: 'cliamp-plugin-gpodder-sync',
     url: 'https://github.com/sollymay/cliamp-plugin-gpodder-sync',
-    desc: 'gpodder.net subscription, progress, and download sync',
+    desc: 'gpodder.net subscription, progress, and download sync (cliamp 2.5 Lua + 3.0 WASM)',
     author: 'sollymay',
-    format: 'lua',
+    format: 'wasm',
   },
   {
     name: 'cliamp-plugin-discord-rpc',
