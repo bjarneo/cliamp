@@ -262,6 +262,10 @@ func TestPolicyUsesOutermostContainingRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(outer) })
+	outer, ok := canonicalExistingPath(outer)
+	if !ok {
+		t.Fatal("could not canonicalize outer root")
+	}
 	inner := filepath.Join(outer, "shared", "private")
 	if err := os.MkdirAll(inner, 0o700); err != nil {
 		t.Fatal(err)
