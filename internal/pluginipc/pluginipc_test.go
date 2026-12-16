@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -296,6 +297,29 @@ func TestPolicyUsesOutermostContainingRoot(t *testing.T) {
 		if err != nil || endpoint.Root() != outer {
 			t.Fatalf("Allow(%q) = %+v, %v; want root %q", path, endpoint, err, outer)
 		}
+	}
+}
+
+func TestCanonicalExistingPathLimitsTotalSymlinkExpansions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink test uses Unix paths")
+	}
+	base := t.TempDir()
+	for i := range maxSymlinkHops + 1 {
+		if err := os.Symlink(".", filepath.Join(base, "s"+strconv.Itoa(i))); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+	}
+	within := base
+	for i := range maxSymlinkHops {
+		within = filepath.Join(within, "s"+strconv.Itoa(i))
+	}
+	if got, ok := canonicalExistingPath(within); !ok || got != base {
+		t.Fatalf("canonicalExistingPath(within budget) = %q, %v; want %q", got, ok, base)
+	}
+	over := filepath.Join(within, "s"+strconv.Itoa(maxSymlinkHops))
+	if got, ok := canonicalExistingPath(over); ok {
+		t.Fatalf("canonicalExistingPath(over budget) = %q, %v; want rejection", got, ok)
 	}
 }
 

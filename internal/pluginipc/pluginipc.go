@@ -688,13 +688,16 @@ func isWithin(path, dir string, fold bool) bool {
 }
 
 // canonicalExistingPath resolves symlinks along path, including dangling
-// symlinks, and re-attaches any non-existent trailing path segments.
+// symlinks, and re-attaches any non-existent trailing path segments. It shares
+// one symlink-expansion budget across the complete resolution so a branching
+// symlink tree cannot force exponential filesystem work.
 func canonicalExistingPath(path string) (string, bool) {
-	return canonicalExistingPathDepth(path, 0)
+	budget := maxSymlinkHops
+	return canonicalExistingPathBudget(path, &budget)
 }
 
-func canonicalExistingPathDepth(rawPath string, depth int) (string, bool) {
-	if depth > maxSymlinkHops || rawPath == "" {
+func canonicalExistingPathBudget(rawPath string, budget *int) (string, bool) {
+	if rawPath == "" {
 		return "", false
 	}
 	full := rawPath
@@ -726,7 +729,11 @@ func canonicalExistingPathDepth(rawPath string, depth int) (string, bool) {
 			if !filepath.IsAbs(target) {
 				target = cur + string(os.PathSeparator) + target
 			}
-			resolved, ok := canonicalExistingPathDepth(target, depth+1)
+			if *budget <= 0 {
+				return "", false
+			}
+			*budget--
+			resolved, ok := canonicalExistingPathBudget(target, budget)
 			if !ok {
 				return "", false
 			}
