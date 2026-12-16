@@ -19,6 +19,13 @@ export const community: CommunityPlugin[] = [
     format: 'lua',
   },
   {
+    name: 'cliamp-plugin-scrobbler',
+    url: 'https://github.com/demoded/cliamp-plugin-scrobbler',
+    desc: 'Last.fm scrobbling with configurable metadata rules',
+    author: 'demoded',
+    format: 'wasm',
+  },
+  {
     name: 'cliamp-plugin-led-burst',
     url: 'https://github.com/AlexZeitler/cliamp-plugin-led-burst',
     desc: 'Stereo LED matrix visualizer',
