@@ -16,16 +16,20 @@ func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (ipcConn, error) 
 	if endpoint.IsPipe() {
 		return nil, errors.New("named pipes are only available on Windows")
 	}
-	if err := validateUnixEndpoint(endpoint.Path); err != nil {
+	if err := validateUnixEndpoint(endpoint.Path, endpoint.Root()); err != nil {
 		return nil, err
 	}
 	return dialBoundUnix(ctx, endpoint.Path)
 }
 
 // validateUnixEndpoint restricts Unix IPC endpoints to sockets reached through
-// directories that untrusted local users cannot replace between validation and
-// dial. Remaining platform-specific binding happens in dialBoundUnix.
-func validateUnixEndpoint(path string) error {
+// directories from the allowed root that untrusted local users cannot replace
+// between validation and dial. Remaining platform-specific binding happens in
+// dialBoundUnix.
+func validateUnixEndpoint(path, root string) error {
+	if root == "" {
+		return errors.New("ipc endpoint has no allowed root")
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -35,6 +39,13 @@ func validateUnixEndpoint(path string) error {
 	}
 	if !trustedOwner(info) {
 		return errors.New("ipc endpoint is not owned by the current user")
+	}
+	rootInfo, err := os.Lstat(root)
+	if err != nil {
+		return err
+	}
+	if !rootInfo.IsDir() {
+		return errors.New("ipc allowed root is not a directory")
 	}
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
 		info, err := os.Lstat(dir)
@@ -50,9 +61,12 @@ func validateUnixEndpoint(path string) error {
 		if info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
 			return errors.New("ipc path has a writable parent directory")
 		}
+		if os.SameFile(info, rootInfo) {
+			return nil
+		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return nil
+			return errors.New("ipc path is outside the allowed root")
 		}
 	}
 }

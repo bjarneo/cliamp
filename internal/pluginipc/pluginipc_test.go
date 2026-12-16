@@ -179,6 +179,10 @@ func TestPolicyUsesRootCaseSensitivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	root, ok := canonicalExistingPath(root)
+	if !ok {
+		t.Fatal("could not canonicalize temp root")
+	}
 	p := &Policy{
 		roots:    map[string]string{"$TMPDIR": root},
 		rootFold: map[string]bool{"$TMPDIR": false},

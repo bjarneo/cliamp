@@ -59,12 +59,17 @@ type Endpoint struct {
 	// Path is the canonical absolute Unix socket path, or the Windows pipe
 	// name including the \\.\pipe\ prefix.
 	Path string
+	root string
 	pipe bool
 	segs []string
 }
 
 // IsPipe reports whether the endpoint is a Windows named pipe.
 func (e Endpoint) IsPipe() bool { return e.pipe }
+
+// Root returns the canonical allowed root that contains a Unix endpoint. It is
+// empty for named pipes.
+func (e Endpoint) Root() string { return e.root }
 
 // ParsePermission parses and validates a full manifest permission.
 func ParsePermission(permission string) (Pattern, error) {
@@ -287,13 +292,14 @@ func (p *Policy) Resolve(raw string) (Endpoint, error) {
 	if !ok {
 		return Endpoint{}, errors.New("invalid ipc path")
 	}
-	if !p.underAllowedRoot(canon) {
+	root, ok := p.allowedRoot(canon)
+	if !ok {
 		return Endpoint{}, errors.New("ipc path is outside the allowed runtime and temp directories")
 	}
 	if p.denied(canon) {
 		return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
 	}
-	return Endpoint{Path: canon}, nil
+	return Endpoint{Path: canon, root: root}, nil
 }
 
 func (p *Policy) resolvePipe(raw string) (Endpoint, error) {
@@ -366,13 +372,13 @@ func validateEndpointAbsolute(raw string) error {
 	return nil
 }
 
-func (p *Policy) underAllowedRoot(path string) bool {
+func (p *Policy) allowedRoot(path string) (string, bool) {
 	for token, root := range p.roots {
 		if path != root && isWithin(path, root, p.rootFold[token]) {
-			return true
+			return root, true
 		}
 	}
-	return false
+	return "", false
 }
 
 func (p *Policy) pathCaseFold(path string) bool {

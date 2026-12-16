@@ -160,7 +160,7 @@ func TestIPCReleaseOnReactorRestart(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix socket test")
 	}
-	root, err := os.MkdirTemp("", "cliamp-plugin-ipc-restart-")
+	root, err := os.MkdirTemp("", "ipc-")
 	if err != nil {
 		t.Fatal(err)
 	}
