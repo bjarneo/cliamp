@@ -151,6 +151,13 @@ export const community: CommunityPlugin[] = [
     author: 'konstantindenerz',
     format: 'wasm',
   },
+  {
+    name: 'cliamp-plugin-zvuk',
+    url: 'https://github.com/grold/cliamp-plugin-zvuk',
+    desc: 'Zvuk music provider with playlists, liked tracks, For You mixes, Сила Звука wave, catalog browsing and lyrics',
+    author: 'grold',
+    format: 'wasm',
+  },
 ];
 
 const forges: Record<string, string> = { 'github.com': '', 'gitlab.com': 'gitlab:', 'codeberg.org': 'codeberg:' };
