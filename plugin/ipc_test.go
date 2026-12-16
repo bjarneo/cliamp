@@ -220,6 +220,18 @@ func TestIPCReleaseOnReactorRestart(t *testing.T) {
 	if _, err := m.EmitCommand(spinCtx, "rpc", "run", nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("run command error = %v, want deadline exceeded", err)
 	}
+	// Reactor expiry must close the guest's IPC streams without waiting for
+	// another invocation.
+	_ = oldConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := oldConn.Read(make([]byte, 1)); err == nil {
+		t.Fatal("old connection survived reactor expiry")
+	} else {
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			t.Fatal("old connection survived reactor expiry")
+		}
+	}
+	_ = oldConn.Close()
 	out, err = m.EmitCommand(t.Context(), "rpc", "host", []string{"ipc.connect", `{"path":"$TMPDIR/discord.sock"}`})
 	if err != nil {
 		t.Fatal(err)
@@ -227,16 +239,6 @@ func TestIPCReleaseOnReactorRestart(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &connected); err != nil || connected.ID == 0 {
 		t.Fatalf("connect after restart result %q: %v", out, err)
 	}
-	_ = oldConn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	if _, err := oldConn.Read(make([]byte, 1)); err == nil {
-		t.Fatal("old connection survived reactor restart")
-	} else {
-		var netErr net.Error
-		if errors.As(err, &netErr) && netErr.Timeout() {
-			t.Fatal("old connection survived reactor restart")
-		}
-	}
-	_ = oldConn.Close()
 	select {
 	case conn := <-accepted:
 		_ = conn.Close()

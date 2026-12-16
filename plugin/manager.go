@@ -301,22 +301,24 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		return err
 	}
 	done := make(chan struct{})
+	var state reloadState
 	err = p.enqueue(func() {
 		defer close(done)
-		if ctx.Err() != nil {
+		if !state.commit(ctx, func() {
+			p.release()
+			clear(p.timers)
+			clear(p.images)
+			clear(p.retained)
+			p.frame.Store(nil)
+			p.enriched.Store(nil)
+			p.lastErr = ""
+			p.instance = i
+			p.deferred = nil
+			p.service = pluginservice.New(p.ID, p.manager.settings, p.emit, p.Permissions)
+		}) {
 			i.Close()
 			return
 		}
-		p.release()
-		clear(p.timers)
-		clear(p.images)
-		clear(p.retained)
-		p.frame.Store(nil)
-		p.enriched.Store(nil)
-		p.lastErr = ""
-		p.instance = i
-		p.deferred = nil
-		p.service = pluginservice.New(p.ID, p.manager.settings, p.emit, p.Permissions)
 		if slices.Contains(p.Events, EventAppStart) {
 			p.event(p.manager.ctx, EventAppStart, struct{}{})
 		}
@@ -327,12 +329,59 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 	}
 	select {
 	case <-done:
+		if state.wasCommitted() {
+			return nil
+		}
 		return ctx.Err()
 	case <-ctx.Done():
+		// Decide the outcome under the worker's commit lock so a caller
+		// timeout either cancels before cutover or reports a committed reload.
+		if state.cancel() {
+			return nil
+		}
 		return ctx.Err()
 	case <-p.manager.requests.Done():
+		if state.cancel() {
+			return nil
+		}
 		return errClosed
 	}
+}
+
+// reloadState makes the reload cutover decision atomic with respect to a
+// caller timeout. Once commit runs, the caller reports success even if its
+// context expired during or after the cutover.
+type reloadState struct {
+	mu        sync.Mutex
+	committed bool
+	canceled  bool
+}
+
+func (s *reloadState) commit(ctx context.Context, apply func()) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.canceled || ctx.Err() != nil {
+		return false
+	}
+	apply()
+	s.committed = true
+	return true
+}
+
+func (s *reloadState) cancel() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.committed {
+		return true
+	}
+	s.canceled = true
+	return false
+}
+
+func (s *reloadState) wasCommitted() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.committed
 }
 
 func (m *Manager) Close() {
@@ -390,17 +439,26 @@ func (p *guest) invoke(ctx context.Context, method string, data any) (json.RawMe
 		p.instance = i
 		p.deferred = nil
 	}
-	// wazero closes the module on deadline expiry. Restore the reactor on
-	// the next call without replaying the interrupted operation.
+	// wazero closes the module on deadline expiry. Release connection-scoped
+	// resources immediately, then restore the reactor on the next call without
+	// replaying the interrupted operation.
 	if p.instance.Closed() {
-		if p.service != nil {
-			p.service.ReleaseIPC()
-		}
+		p.releaseClosedIPC()
 		if err := p.instance.Start(ctx, p.host); err != nil {
 			return nil, err
 		}
 	}
-	return p.instance.Invoke(ctx, method, data)
+	out, err := p.instance.Invoke(ctx, method, data)
+	p.releaseClosedIPC()
+	return out, err
+}
+
+// releaseClosedIPC closes streams that belonged to a reactor that expired after
+// a call deadline, even if the guest is never invoked again.
+func (p *guest) releaseClosedIPC() {
+	if p.instance != nil && p.instance.Closed() && p.service != nil {
+		p.service.ReleaseIPC()
+	}
 }
 
 func (p *guest) report(method string, err error) {
