@@ -305,6 +305,10 @@ func TestCanonicalExistingPathLimitsTotalSymlinkExpansions(t *testing.T) {
 		t.Skip("symlink test uses Unix paths")
 	}
 	base := t.TempDir()
+	base, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := range maxSymlinkHops + 1 {
 		if err := os.Symlink(".", filepath.Join(base, "s"+strconv.Itoa(i))); err != nil {
 			t.Skipf("symlink: %v", err)
