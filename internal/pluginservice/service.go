@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bjarneo/cliamp/internal/pluginipc"
 	"github.com/coder/websocket"
 )
 
@@ -24,23 +25,29 @@ type Service struct {
 	allowed            []string
 	store, credentials *pluginStore
 
+	ipcPatterns []pluginipc.Pattern
+	ipcPolicy   *pluginipc.Policy
+	ipcErr      error
+
 	mu        sync.Mutex
 	wg        sync.WaitGroup
 	nextID    int64
 	processes map[int64]context.CancelFunc
 	sockets   map[int64]*websocket.Conn
 	dc        map[int64]net.Conn
+	ipcs      map[int64]ipcConn
 }
 
-// New captures the host policy before the plugin starts. emit must accept
-// concurrent events and return without waiting for the plugin to run.
-func New(id string, cfg map[string]map[string]string, emit func(string, any)) *Service {
+// New captures the host policy and approved manifest permissions before the
+// plugin starts. emit must accept concurrent events and return without waiting
+// for the plugin to run.
+func New(id string, cfg map[string]map[string]string, emit func(string, any), permissions []string) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	if emit == nil {
 		emit = func(string, any) {}
 	}
 	addrs, _ := resolveAllowedPrivateAddrs(cfg)
-	return &Service{
+	s := &Service{
 		ctx:         ctx,
 		cancel:      cancel,
 		emit:        emit,
@@ -51,7 +58,21 @@ func New(id string, cfg map[string]map[string]string, emit func(string, any)) *S
 		credentials: newCredentialStore(id),
 		processes:   make(map[int64]context.CancelFunc),
 		sockets:     make(map[int64]*websocket.Conn),
+		ipcs:        make(map[int64]ipcConn),
+		ipcPolicy:   newIPCPolicy(),
 	}
+	for _, permission := range permissions {
+		if !strings.HasPrefix(permission, pluginipc.Prefix) {
+			continue
+		}
+		pattern, err := pluginipc.ParsePermission(permission)
+		if err != nil {
+			s.ipcErr = fmt.Errorf("invalid ipc permission %q: %w", permission, err)
+			break
+		}
+		s.ipcPatterns = append(s.ipcPatterns, pattern)
+	}
+	return s
 }
 
 // Call dispatches a method after the caller checks the plugin permission.
@@ -96,6 +117,8 @@ func (s *Service) Call(ctx context.Context, method string, params json.RawMessag
 		return s.credentials.call(op, params)
 	case "websocket":
 		return s.websocketCall(ctx, op, params)
+	case "ipc":
+		return s.ipcCall(ctx, op, params)
 	}
 	return nil, fmt.Errorf("unknown plugin method %q", method)
 }
@@ -108,6 +131,12 @@ func (s *Service) Close() {
 		conn.Close()
 	}
 	clear(s.dc)
+	for _, conn := range s.ipcs {
+		if conn != nil {
+			conn.Close()
+		}
+	}
+	clear(s.ipcs)
 	s.mu.Unlock()
 	s.wg.Wait()
 	s.client.CloseIdleConnections()

@@ -76,7 +76,7 @@ func TestSetupPluginProvider(t *testing.T) {
 		t.Fatal("stored token should be present but never displayed")
 	}
 	m.submitForm()
-	svc := pluginservice.New("demo", nil, nil)
+	svc := pluginservice.New("demo", nil, nil, nil)
 	defer svc.Close()
 	value, err := svc.Call(t.Context(), "credentials.get", []byte(`{"key":"token"}`))
 	if err != nil || value != "secret-value" {

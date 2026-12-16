@@ -211,7 +211,7 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 		instance.Close()
 		return err
 	}
-	p.service = pluginservice.New(i.ID, cfg, p.emit)
+	p.service = pluginservice.New(i.ID, cfg, p.emit, i.Permissions)
 	if i.Provider != nil && slices.Contains(i.Permissions, "catalog") && p.config["cookies_from"] != "" {
 		for _, domain := range map[string][]string{"ytmusic": {"youtube.com", "youtu.be", "music.youtube.com"}, "soundcloud": {"soundcloud.com"}, "mixcloud": {"mixcloud.com"}, "netease": {"music.163.com"}}[i.ID] {
 			resolve.SetYTDLCookiesForHost(domain, p.config["cookies_from"])
@@ -316,7 +316,7 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		p.lastErr = ""
 		p.instance = i
 		p.deferred = nil
-		p.service = pluginservice.New(p.ID, p.manager.settings, p.emit)
+		p.service = pluginservice.New(p.ID, p.manager.settings, p.emit, p.Permissions)
 		if slices.Contains(p.Events, EventAppStart) {
 			p.event(p.manager.ctx, EventAppStart, struct{}{})
 		}
