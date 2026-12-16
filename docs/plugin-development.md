@@ -271,9 +271,9 @@ Declare each other capability in `permissions`. The user sees the list before th
 | `browser` | Open a sign-in page in the browser |
 | `catalog` | Resolve a media URL or search with yt-dlp |
 | `telegram` | Connect to the Telegram data centers |
-| `ipc` | Connect to local sockets matching the declared `ipc:<pattern>` permissions |
+| `ipc` | Connect to local sockets and named pipes matching declared `ipc:<pattern>` permissions |
 
-An `ipc` permission needs a pattern: `ipc:<pattern>` names a Unix socket under `$XDG_RUNTIME_DIR/`, `$TMPDIR/`, `$TMP/`, `$TEMP/` or `/tmp/`, a direct child of one of those roots such as `ipc:discord-ipc-*`, or a Windows named pipe under `\\.\pipe\`. A bare pattern such as `ipc:discord-ipc-*` matches a direct child of any allowed Unix root, and on Windows also a single-component named pipe (case-insensitively); use `ipc:\\.\pipe\discord-ipc-*` to restrict a grant to Windows pipes. Only the final segment may contain `*`. Patterns with `..`, other absolute paths or TCP endpoints are rejected. The approval prompt shows each exact pattern, and cliamp rejects its own `cliamp.sock`, its PID file and its lock file by path and inode, so hard links to them are refused too.
+An `ipc` permission uses a pattern such as `ipc:discord-ipc-*`, which matches a direct child of an allowed runtime or temp directory. Patterns can also name a path under one of those roots or a Windows named pipe, and only the final segment may contain `*`. Patterns with `..`, other absolute paths or TCP endpoints are rejected, and the approval prompt shows each exact pattern.
 
 A release with a different permission list needs a new approval from each user.
 See the [host service reference](../internal/pluginservice/api.md) for the arguments and the limits of `fs`, `http`, `websocket`, `ipc`, `notify`, `exec`, `store` and `credentials`.
