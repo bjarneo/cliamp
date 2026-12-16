@@ -91,7 +91,6 @@ Most plugins use the setting names of the 2.5 section. These providers need othe
 | Provider | Change |
 |---|---|
 | Qobuz | Enter the ID and the secret of your own registered Qobuz application. cliamp 2.5 got them from the Qobuz web player. |
-| Tidal | Enter the client ID and the client secret of your own Tidal application. cliamp 2.5 had built-in values. |
 | Telegram | Enter `api_id`, `api_hash` and `phone`, then sign in again. The plugin does not read the session file of cliamp 2.5. |
 | NetEase Cloud Music | Set `cookies_from`. The plugin does not read `cookies_file`. |
 | YouTube and YouTube Music | Move `expand_playlist` to the top level of `config.toml`. cliamp still reads it from the 2.5 section when the top level has no value. |
@@ -217,7 +216,8 @@ The commands also changed in these ways:
 | The status line shows `Provider not configured` and a `cliamp plugins install` command. | Run the command. Then run `cliamp setup <id>`. |
 | cliamp opens cliamp radio, not your default provider. | Install the plugin of the default provider. |
 | A plugin cannot connect to your server. The error contains `blocked request to non-public address`. | Allow the IP address and the port. See [Servers on your network](#servers-on-your-network). |
-| Qobuz or Tidal asks for an application ID or a client ID. | Register an application with the service. Enter its values in `cliamp setup qobuz` or `cliamp setup tidal`. |
+| Qobuz asks for an application ID. | Register an application with Qobuz. Enter its values in `cliamp setup qobuz`. |
+| Tidal sign-in fails with `device authorization failed`. | Run `cliamp plugins update tidal`. Then clear `client_id` in `cliamp setup tidal`, so the plugin uses its built-in client. |
 | A saved Qobuz, Tidal, Lyrion, Telegram or Yandex Music track does not play. | Install and set up the plugin of the provider. |
 | A SoundCloud Go+ track or another signed-in link does not play. | Install the plugin of the site and set `cookies_from`. |
 | A Lua plugin does nothing. | Install its WebAssembly version. See [Lua plugins](#lua-plugins). |
