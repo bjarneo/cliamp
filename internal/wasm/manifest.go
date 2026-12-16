@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/bjarneo/cliamp/internal/pluginipc"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -127,7 +128,7 @@ func (s Setup) validate(fields []Field) error {
 	return nil
 }
 
-const permissions = "control keymap ui layout image http websocket fs exec notify credentials library provider browser catalog telegram"
+const permissions = "control keymap ui layout image http websocket fs exec notify credentials library provider browser catalog telegram ipc"
 const features = "search resolve artists albums genres genre_search genre_favorite related artwork lyrics favorite rating report progress position resume write create delete rename save refresh auth page window chats"
 const events = "app.start app.quit playback.state playback.stop track.change track.scrobble queue.change queue.end player.seek player.volume player.mode player.eq"
 
@@ -138,6 +139,30 @@ func validateList(kind string, entries []string, allowed string) error {
 			return fmt.Errorf("unknown or duplicate %s %q", kind, s)
 		}
 		seen[s] = true
+	}
+	return nil
+}
+
+func validatePermissions(entries []string) error {
+	seen := make(map[string]bool)
+	allowed := strings.Fields(permissions)
+	for _, s := range entries {
+		if seen[s] {
+			return fmt.Errorf("unknown or duplicate permission %q", s)
+		}
+		seen[s] = true
+		if s == "ipc" {
+			return errors.New("ipc permission needs a pattern like ipc:<pattern>")
+		}
+		if rest, ok := strings.CutPrefix(s, pluginipc.Prefix); ok {
+			if err := pluginipc.ValidatePermission(s); err != nil {
+				return fmt.Errorf("invalid permission %q: %w", "ipc:"+rest, err)
+			}
+			continue
+		}
+		if !slices.Contains(allowed, s) {
+			return fmt.Errorf("unknown or duplicate permission %q", s)
+		}
 	}
 	return nil
 }
@@ -158,7 +183,7 @@ func (m *Manifest) validate() error {
 	if strings.TrimSpace(m.Name) != m.Name || len(m.Name) > 100 || strings.IndexFunc(m.Name, unicode.IsControl) >= 0 {
 		return errors.New("invalid plugin name")
 	}
-	if err := validateList("permission", m.Permissions, permissions); err != nil {
+	if err := validatePermissions(m.Permissions); err != nil {
 		return err
 	}
 	if err := validateList("event", m.Events, events); err != nil {
