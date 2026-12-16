@@ -270,6 +270,154 @@ func TestIPCReadHonorsCancellation(t *testing.T) {
 	}
 }
 
+func TestIPCTimeoutValidation(t *testing.T) {
+	if got, err := ipcTimeout(0, defaultIPCReadWait); err != nil || got != defaultIPCReadWait {
+		t.Fatalf("default timeout = %v, %v", got, err)
+	}
+	if got, err := ipcTimeout(50, requestTimeout); err != nil || got != 50*time.Millisecond {
+		t.Fatalf("50 ms timeout = %v, %v", got, err)
+	}
+	for _, ms := range []int{-1, 5001, int(18446744073710)} {
+		if _, err := ipcTimeout(ms, requestTimeout); err == nil {
+			t.Errorf("ipcTimeout(%d) accepted an invalid timeout", ms)
+		}
+	}
+}
+
+func TestIPCDefaultDeadlinePreservesShortContext(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	deadline := ipcDeadline(ctx, 100*time.Millisecond)
+	if !deadline.After(start.Add(20 * time.Millisecond)) {
+		t.Fatalf("deadline %v leaves less than 20 ms from %v", deadline, start)
+	}
+	if end, ok := ctx.Deadline(); !ok || deadline.After(end) {
+		t.Fatalf("deadline %v exceeds context deadline %v", deadline, end)
+	}
+}
+
+func TestIPCReleaseClosesConnections(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix socket test")
+	}
+	dir := ipcTempDir(t)
+	sock := filepath.Join(dir, "discord.sock")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan net.Conn, 2)
+	go func() {
+		for range 2 {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- conn
+		}
+	}()
+
+	s := New("test", nil, nil, []string{"ipc:$TMPDIR/discord.sock"})
+	defer s.Close()
+	ids := make([]any, 0, 2)
+	for range 2 {
+		h := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord.sock"}).(args)
+		ids = append(ids, h["id"])
+	}
+	conns := make([]net.Conn, 0, 2)
+	for range 2 {
+		select {
+		case conn := <-accepted:
+			conns = append(conns, conn)
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for accepted connections")
+		}
+	}
+	s.ReleaseIPC()
+	for _, conn := range conns {
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		_, err := conn.Read(make([]byte, 1))
+		if err == nil {
+			t.Fatal("connection still open after ReleaseIPC")
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			t.Fatal("connection still open after ReleaseIPC")
+		}
+		_ = conn.Close()
+	}
+	for _, id := range ids {
+		if err := callError(t, s, "ipc.close", args{"id": id}); !strings.Contains(err, "unknown") {
+			t.Fatal(err)
+		}
+	}
+	if h := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord.sock"}).(args); h["id"] == nil {
+		t.Fatal("connect after ReleaseIPC returned no id")
+	}
+}
+
+type partialIPCConn struct {
+	closed bool
+}
+
+func (c *partialIPCConn) Read([]byte) (int, error) { return 0, io.EOF }
+func (c *partialIPCConn) Write(p []byte) (int, error) {
+	if len(p) > 1 {
+		return 1, errors.New("write failed after one byte")
+	}
+	return len(p), nil
+}
+func (c *partialIPCConn) SetDeadline(time.Time) error { return nil }
+func (c *partialIPCConn) Close() error {
+	c.closed = true
+	return nil
+}
+
+func TestIPCWritePartialFailureDropsConnection(t *testing.T) {
+	s := New("test", nil, nil, nil)
+	t.Cleanup(s.Close)
+	conn := &partialIPCConn{}
+	s.mu.Lock()
+	s.ipcs[1] = conn
+	s.mu.Unlock()
+	if err := callError(t, s, "ipc.write", args{"id": 1, "data": "aGVsbG8="}); !strings.Contains(err, "write failed") {
+		t.Fatal(err)
+	}
+	if !conn.closed {
+		t.Fatal("partial write left the connection open")
+	}
+	if err := callError(t, s, "ipc.read", args{"id": 1}); !strings.Contains(err, "unknown") {
+		t.Fatal(err)
+	}
+}
+
+func TestIPCRejectsWritableParentDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix socket test")
+	}
+	dir := ipcTempDir(t)
+	unsafe := filepath.Join(dir, "writable")
+	if err := os.Mkdir(unsafe, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(unsafe, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(unsafe, "discord.sock")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	s := New("test", nil, nil, []string{"ipc:$TMPDIR/writable/discord.sock"})
+	defer s.Close()
+	if err := callError(t, s, "ipc.connect", args{"path": "$TMPDIR/writable/discord.sock"}); !strings.Contains(err, "writable parent") {
+		t.Fatal(err)
+	}
+}
+
 func TestIPCMalformedParameters(t *testing.T) {
 	s := testService(t, "test", nil, nil)
 	if _, err := s.Call(t.Context(), "ipc.connect", json.RawMessage(`{`)); err == nil {

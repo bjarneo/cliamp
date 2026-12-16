@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/pluginipc"
+	"golang.org/x/sys/windows"
 )
 
 // errorPipeBusy is Windows' ERROR_PIPE_BUSY, returned when every instance of a
@@ -28,7 +29,8 @@ func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (ipcConn, error) 
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		handle, err := syscall.CreateFile(name, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_OVERLAPPED, 0)
+		openFlags := uint32(syscall.FILE_FLAG_OVERLAPPED | windows.SECURITY_SQOS_PRESENT | windows.SECURITY_IDENTIFICATION)
+		handle, err := syscall.CreateFile(name, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_EXISTING, openFlags, 0)
 		if err == nil {
 			file := os.NewFile(uintptr(handle), endpoint.Path)
 			if file == nil {

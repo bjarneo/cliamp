@@ -73,22 +73,45 @@ func ipcTimeout(timeoutMS int, fallback time.Duration) (time.Duration, error) {
 	if timeoutMS == 0 {
 		return fallback, nil
 	}
-	timeout := time.Duration(timeoutMS) * time.Millisecond
-	if timeout > requestTimeout {
-		return 0, fmt.Errorf("ipc timeout exceeds %d ms", requestTimeout.Milliseconds())
+	maxMS := requestTimeout.Milliseconds()
+	if int64(timeoutMS) > maxMS {
+		return 0, fmt.Errorf("ipc timeout exceeds %d ms", maxMS)
 	}
-	return timeout, nil
+	return time.Duration(timeoutMS) * time.Millisecond, nil
 }
 
 func ipcDeadline(ctx context.Context, timeout time.Duration) time.Time {
 	deadline := time.Now().Add(timeout)
-	if end, ok := ctx.Deadline(); ok {
-		limit := end.Add(-ipcDeadlineMargin)
-		if limit.Before(deadline) {
-			deadline = limit
-		}
+	end, ok := ctx.Deadline()
+	if !ok {
+		return deadline
+	}
+	remaining := time.Until(end)
+	if remaining <= 0 {
+		return end
+	}
+	margin := ipcDeadlineMargin
+	if quarter := remaining / 4; quarter < margin {
+		margin = quarter
+	}
+	limit := end.Add(-margin)
+	if limit.Before(deadline) {
+		deadline = limit
 	}
 	return deadline
+}
+
+func watchIPCDeadline(ctx context.Context, conn ipcConn) func() {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = conn.SetDeadline(time.Now())
+		close(done)
+	})
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}
 }
 
 func (s *Service) ipcConnect(ctx context.Context, rawPath string, timeoutMS int) (any, error) {
@@ -126,6 +149,7 @@ func (s *Service) ipcConnect(ctx context.Context, rawPath string, timeoutMS int)
 	}
 	s.nextID++
 	id := s.nextID
+	epoch := s.ipcEpoch
 	s.ipcs[id] = nil
 	s.mu.Unlock()
 
@@ -139,15 +163,42 @@ func (s *Service) ipcConnect(ctx context.Context, rawPath string, timeoutMS int)
 		s.mu.Unlock()
 		return nil, err
 	}
-	if s.ctx.Err() != nil {
+	if s.ctx.Err() != nil || s.ipcEpoch != epoch {
 		delete(s.ipcs, id)
 		s.mu.Unlock()
 		_ = conn.Close()
-		return nil, errors.New("plugin service closed")
+		if s.ctx.Err() != nil {
+			return nil, errors.New("plugin service closed")
+		}
+		return nil, errors.New("ipc connections released")
 	}
 	s.ipcs[id] = conn
 	s.mu.Unlock()
 	return map[string]any{"id": id, "pid": os.Getpid()}, nil
+}
+
+// ReleaseIPC closes the IPC connections owned by the current guest instance.
+// The replacement guest starts with no connection IDs.
+func (s *Service) ReleaseIPC() {
+	s.mu.Lock()
+	s.ipcEpoch++
+	conns := s.ipcs
+	s.ipcs = make(map[int64]ipcConn)
+	s.mu.Unlock()
+	for _, conn := range conns {
+		if conn != nil {
+			_ = conn.Close()
+		}
+	}
+}
+
+func (s *Service) dropIPC(id int64, conn ipcConn) {
+	s.mu.Lock()
+	if s.ipcs[id] == conn {
+		delete(s.ipcs, id)
+	}
+	s.mu.Unlock()
+	_ = conn.Close()
 }
 
 func (s *Service) ipcConn(id int64) (ipcConn, error) {
@@ -185,7 +236,7 @@ func (s *Service) ipcRead(ctx context.Context, id int64, maxBytes, timeoutMS int
 		return nil, err
 	}
 	// Wake a blocked read when the call context ends.
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	stop := watchIPCDeadline(ctx, conn)
 	defer stop()
 
 	buf := make([]byte, maxBytes)
@@ -231,15 +282,18 @@ func (s *Service) ipcWrite(ctx context.Context, id int64, data []byte, timeoutMS
 		return nil, err
 	}
 	// Wake a blocked write when the call context ends.
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	stop := watchIPCDeadline(ctx, conn)
 	defer stop()
 
-	for len(data) > 0 {
-		n, err := conn.Write(data)
-		if n > 0 {
-			data = data[n:]
-		}
+	written := 0
+	for written < len(data) {
+		n, err := conn.Write(data[written:])
+		written += n
 		if err != nil {
+			if written > 0 {
+				// A partial frame reached the peer; the guest must reconnect.
+				s.dropIPC(id, conn)
+			}
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
@@ -249,6 +303,7 @@ func (s *Service) ipcWrite(ctx context.Context, id int64, data []byte, timeoutMS
 			return nil, err
 		}
 		if n == 0 {
+			s.dropIPC(id, conn)
 			return nil, io.ErrShortWrite
 		}
 	}

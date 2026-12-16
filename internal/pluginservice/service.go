@@ -32,6 +32,7 @@ type Service struct {
 	mu        sync.Mutex
 	wg        sync.WaitGroup
 	nextID    int64
+	ipcEpoch  uint64
 	processes map[int64]context.CancelFunc
 	sockets   map[int64]*websocket.Conn
 	dc        map[int64]net.Conn
@@ -127,6 +128,7 @@ func (s *Service) Call(ctx context.Context, method string, params json.RawMessag
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.cancel()
+	s.ipcEpoch++
 	for _, conn := range s.dc {
 		conn.Close()
 	}
