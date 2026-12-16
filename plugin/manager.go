@@ -393,6 +393,9 @@ func (p *guest) invoke(ctx context.Context, method string, data any) (json.RawMe
 	// wazero closes the module on deadline expiry. Restore the reactor on
 	// the next call without replaying the interrupted operation.
 	if p.instance.Closed() {
+		if p.service != nil {
+			p.service.ReleaseIPC()
+		}
 		if err := p.instance.Start(ctx, p.host); err != nil {
 			return nil, err
 		}

@@ -155,3 +155,92 @@ func TestIPCPluginHost(t *testing.T) {
 		t.Fatal("timed out waiting for IPC close")
 	}
 }
+
+func TestIPCReleaseOnReactorRestart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix socket test")
+	}
+	root, err := os.MkdirTemp("", "cliamp-plugin-ipc-restart-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	runDir := filepath.Join(root, "run")
+	plugins := filepath.Join(root, "plugins")
+	if err := os.MkdirAll(runDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLIAMP_CONFIG_DIR", root)
+	t.Setenv("HOME", root)
+	t.Setenv("TMPDIR", runDir)
+	sock := filepath.Join(runDir, "discord.sock")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan net.Conn, 4)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- conn
+		}
+	}()
+
+	wasmtest.Install(t, plugins, wasm.Manifest{
+		ID:          "rpc",
+		Commands:    []string{"host", "run"},
+		Permissions: []string{"ipc:$TMPDIR/discord.sock"},
+	})
+	m, err := New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+
+	out, err := m.EmitCommand(t.Context(), "rpc", "host", []string{"ipc.connect", `{"path":"$TMPDIR/discord.sock"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var connected struct{ ID int64 }
+	if err := json.Unmarshal([]byte(out), &connected); err != nil || connected.ID == 0 {
+		t.Fatalf("connect result %q: %v", out, err)
+	}
+	var oldConn net.Conn
+	select {
+	case oldConn = <-accepted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for first connection")
+	}
+	spinCtx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := m.EmitCommand(spinCtx, "rpc", "run", nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("run command error = %v, want deadline exceeded", err)
+	}
+	out, err = m.EmitCommand(t.Context(), "rpc", "host", []string{"ipc.connect", `{"path":"$TMPDIR/discord.sock"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(out), &connected); err != nil || connected.ID == 0 {
+		t.Fatalf("connect after restart result %q: %v", out, err)
+	}
+	_ = oldConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := oldConn.Read(make([]byte, 1)); err == nil {
+		t.Fatal("old connection survived reactor restart")
+	} else {
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			t.Fatal("old connection survived reactor restart")
+		}
+	}
+	_ = oldConn.Close()
+	select {
+	case conn := <-accepted:
+		_ = conn.Close()
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for replacement connection")
+	}
+}
