@@ -44,7 +44,7 @@ export const community: CommunityPlugin[] = [
     url: 'https://github.com/HANCORE-linux/cliamp-plugin-nightrider',
     desc: 'Nightrider visualizer',
     author: 'HANCORE-linux',
-    format: 'lua',
+    format: 'wasm',
   },
   {
     name: 'cliamp-plugin-tubeamp',
