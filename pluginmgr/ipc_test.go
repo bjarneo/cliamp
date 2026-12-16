@@ -15,7 +15,7 @@ func TestShowApprovalShowsExactIPCPattern(t *testing.T) {
 	const pattern = "ipc:$TMPDIR/discord-ipc-*"
 	showApproval("abc123", []string{"control", pattern})
 	text := buf.String()
-	for _, want := range []string{pattern, "High-risk local IPC access", "raw byte streams"} {
+	for _, want := range []string{pattern, "High-risk local IPC access", "raw byte streams", "on Windows also single-component named pipes"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("approval output missing %q:\n%s", want, text)
 		}
