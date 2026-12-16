@@ -158,7 +158,7 @@ func TestPolicyPipeMatches(t *testing.T) {
 	if err != nil || !endpoint.IsPipe() || endpoint.Path != `\\.\pipe\discord-ipc-0` {
 		t.Fatalf("pipe endpoint = %+v, %v", endpoint, err)
 	}
-	if _, err := p.Allow(patterns, `\.\pipe\aurora-ipc-3`); err != nil {
+	if _, err := p.Allow(patterns, `\\.\pipe\aurora-ipc-3`); err != nil {
 		t.Fatalf("bare pipe pattern denied: %v", err)
 	}
 	if _, err := p.Allow(patterns, `\\.\pipe\other`); err == nil {
