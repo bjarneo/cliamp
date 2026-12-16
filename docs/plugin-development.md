@@ -271,9 +271,12 @@ Declare each other capability in `permissions`. The user sees the list before th
 | `browser` | Open a sign-in page in the browser |
 | `catalog` | Resolve a media URL or search with yt-dlp |
 | `telegram` | Connect to the Telegram data centers |
+| `ipc` | Connect to local sockets matching the declared `ipc:<pattern>` permissions |
+
+An `ipc` permission needs a pattern: `ipc:<pattern>` names a Unix socket under `$XDG_RUNTIME_DIR/`, `$TMPDIR/`, `$TMP/`, `$TEMP/` or `/tmp/`, a direct child of one of those roots such as `ipc:discord-ipc-*`, or a Windows named pipe under `\\.\pipe\`. Only the final segment may contain `*`. Patterns with `..`, other absolute paths or TCP endpoints are rejected. The approval prompt shows each exact pattern, and cliamp never opens its own `cliamp.sock`.
 
 A release with a different permission list needs a new approval from each user.
-See the [host service reference](../internal/pluginservice/api.md) for the arguments and the limits of `fs`, `http`, `websocket`, `notify`, `exec`, `store` and `credentials`.
+See the [host service reference](../internal/pluginservice/api.md) for the arguments and the limits of `fs`, `http`, `websocket`, `ipc`, `notify`, `exec`, `store` and `credentials`.
 
 ## Draw a visualizer
 

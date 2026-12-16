@@ -233,7 +233,11 @@ The host queues player controls in order. Read the next event for the new state.
 | `player.set_stream_title` | `title` for streams without inline metadata | `control` |
 | `player.set_stream_format` | `codec`, `sample_rate` in Hz, `bit_depth` and `bitrate` in kbps: the format that the source really plays, for a stream that cliamp does not decode itself. Zero fields are unknown; `{}` clears it. Track start and stop clear it too | `control` |
 | `queue.add`, `queue.jump`, `queue.remove`, `queue.move` | `path` or `track` for add. Otherwise `index`, plus `to` for move. A move puts the track at `to`, and the tracks between move by one place | `control` |
-| `ipc.<method>` | A [protocol method](remote-control.md#methods) of `player.*`, `queue.*` except `queue.load`, `playnext.*`, `track.favorite`, `track.rate`, `eq.*`, `device.*`, `theme.*`, `visualizer.*` or `sleep.set`, such as `ipc.queue.shuffle` | `control` |
+| `ipc.<method>` | A [protocol method](remote-control.md#methods) of `player.*`, `queue.*` except `queue.load`, `playnext.*`, `track.favorite`, `track.rate`, `eq.*`, `device.*`, `theme.*`, `visualizer.*` or `sleep.set`, such as `ipc.queue.shuffle`. `ipc.connect`, `ipc.read`, `ipc.write` and `ipc.close` are the local byte-stream service below | `control` |
+| `ipc.connect` | `path` naming a local endpoint that matches a declared `ipc:<pattern>` permission. Returns `id` and cliamp's `pid` | `ipc:<pattern>` |
+| `ipc.read` | `id`, optional `max_bytes` (default 4096, at most 1 MiB) and `timeout_ms` (default 100, at most 5000). Returns `data` as base64 and `eof`. A timeout returns empty `data` with `eof: false` | `ipc:<pattern>` |
+| `ipc.write` | `id`, `data` as base64, at most 1 MiB, optional `timeout_ms` | `ipc:<pattern>` |
+| `ipc.close` | `id` | `ipc:<pattern>` |
 | `library.<method>` | A protocol method of `provider.*`, `playlist.*`, `queue.load`, `lyrics.get` or `history.*`, such as `library.provider.search` | `library` |
 | `config`, `time` | Plugin config or Unix milliseconds | None |
 | `browser.open` | `url` for HTTP or HTTPS sign-in in interactive mode | `browser` |
@@ -249,9 +253,9 @@ The host queues player controls in order. Read the next event for the new state.
 | `layout.add`, `remove`, `list`, `set_weight`, `set_vis`, `set_builtin` | Use the `layout.` prefix. Supply `region`, `weight`, `position`, `vis` or `enabled` as applicable | `layout` |
 | `image.show`, `image.blocks`, `image.block`, `image.clear` | `source`, `cols`, `rows` for an image or `id` for a placement | `image` |
 
-See [host service arguments and limits](../internal/pluginservice/api.md) for `fs`, `http`, `websocket`, `notify`, `exec`, `store` and `credentials`.
+See [host service arguments and limits](../internal/pluginservice/api.md) for `fs`, `http`, `websocket`, `ipc`, `notify`, `exec`, `store` and `credentials`.
 Each service needs its matching permission except `store`. The `fs` permission can read local files. The `exec` permission runs allowed external programs with your user privileges.
-An `ipc.<method>` or `library.<method>` call takes the params object of the method and returns its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
+The local `ipc` byte-stream calls require an `ipc:<pattern>` permission that matches the resolved endpoint. Patterns are limited to runtime and temp roots (`$XDG_RUNTIME_DIR/`, `$TMPDIR/`, `$TMP/`, `$TEMP/`, `/tmp/`), their direct children, or Windows named pipes under `\\.\pipe\`, with a wildcard only in the final segment. The host never opens cliamp's own `cliamp.sock`, its PID file or its lock file. Other `ipc.<method>` calls take the params object of the protocol method and return its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
 
 ### Interactive screens
 
@@ -297,6 +301,7 @@ Optional `provider` manifest fields:
 `catalog` allows `catalog.batch` to resolve a supported media URL or search with yt-dlp. YouTube uses `catalog.playlists` for account lists.
 `browser.oauth` uses the `browser` permission to open an HTTPS authorization page and receive a code on a temporary loopback redirect.
 `telegram` permits up to eight connections to Telegram production data centers on port 443. The guest implements MTProto.
+`ipc` permits up to eight local byte-stream connections matching declared `ipc:<pattern>` permissions. Each read or write is at most 1 MiB. The guest implements any framing or protocol on the stream.
 
 The [Navidrome example](../plugins/navidrome) uses the ID `subsonic`. To try it, set the following values in `config.toml`:
 
