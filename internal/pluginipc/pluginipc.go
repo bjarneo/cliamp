@@ -1,0 +1,599 @@
+// Package pluginipc validates and matches manifest-scoped local IPC grants.
+//
+// A grant has the form "ipc:<pattern>". Patterns name a Unix socket under a
+// per-user runtime or temp directory, a direct child of such a directory, or a
+// Windows named pipe. Only the last path segment may contain '*'. The package
+// never grants TCP.
+package pluginipc
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"unicode"
+)
+
+const (
+	// Prefix starts every local IPC manifest permission.
+	Prefix = "ipc:"
+
+	maxPermissionLen = 256
+	maxSegmentLen    = 128
+	maxSegments      = 8
+	maxSymlinkHops   = 40
+
+	pipePrefix = `\\.\pipe\`
+)
+
+var unixRootTokens = []string{"$XDG_RUNTIME_DIR", "$TMPDIR", "$TMP", "$TEMP", "/tmp"}
+
+var envRootNames = map[string]string{
+	"$XDG_RUNTIME_DIR": "XDG_RUNTIME_DIR",
+	"$TMPDIR":          "TMPDIR",
+	"$TMP":             "TMP",
+	"$TEMP":            "TEMP",
+}
+
+type patternKind uint8
+
+const (
+	kindAnyRoot patternKind = iota
+	kindRoot
+	kindPipe
+)
+
+// Pattern is a parsed ipc:<pattern> grant.
+type Pattern struct {
+	raw      string
+	kind     patternKind
+	root     string
+	segments []string
+}
+
+// Endpoint is a resolved local IPC endpoint.
+type Endpoint struct {
+	// Path is the canonical absolute Unix socket path, or the Windows pipe
+	// name including the \\.\pipe\ prefix.
+	Path string
+	pipe bool
+	segs []string
+}
+
+// IsPipe reports whether the endpoint is a Windows named pipe.
+func (e Endpoint) IsPipe() bool { return e.pipe }
+
+// ParsePermission parses and validates a full manifest permission.
+func ParsePermission(permission string) (Pattern, error) {
+	if permission == Prefix {
+		return Pattern{}, errors.New("ipc permission needs an endpoint pattern")
+	}
+	raw, ok := strings.CutPrefix(permission, Prefix)
+	if !ok {
+		return Pattern{}, fmt.Errorf("permission %q is not an ipc permission", permission)
+	}
+	return ParsePattern(raw)
+}
+
+// ValidatePermission validates a full manifest permission.
+func ValidatePermission(permission string) error {
+	_, err := ParsePermission(permission)
+	return err
+}
+
+// ParsePattern parses the pattern after "ipc:".
+func ParsePattern(raw string) (Pattern, error) {
+	if raw == "" {
+		return Pattern{}, errors.New("empty ipc pattern")
+	}
+	if len(raw) > maxPermissionLen {
+		return Pattern{}, fmt.Errorf("ipc pattern exceeds %d bytes", maxPermissionLen)
+	}
+	if strings.TrimSpace(raw) != raw || strings.IndexFunc(raw, unicode.IsControl) >= 0 {
+		return Pattern{}, errors.New("ipc pattern has whitespace or control characters")
+	}
+	if strings.HasPrefix(raw, pipePrefix) {
+		rest := strings.TrimPrefix(raw, pipePrefix)
+		if rest == "" || strings.Contains(rest, "/") {
+			return Pattern{}, errors.New("invalid named pipe pattern")
+		}
+		segments, err := parseSegments(rest, `\`)
+		if err != nil {
+			return Pattern{}, err
+		}
+		return Pattern{raw: raw, kind: kindPipe, segments: segments}, nil
+	}
+	if strings.HasPrefix(raw, "$") || strings.HasPrefix(raw, "/") {
+		root, rest, ok := cutRoot(raw)
+		if !ok {
+			return Pattern{}, errors.New("ipc path must start with $XDG_RUNTIME_DIR/, $TMPDIR/, $TMP/, $TEMP/, /tmp/ or \\\\.\\pipe\\")
+		}
+		if rest == "" || strings.Contains(rest, `\`) {
+			return Pattern{}, errors.New("invalid ipc path pattern")
+		}
+		segments, err := parseSegments(rest, "/")
+		if err != nil {
+			return Pattern{}, err
+		}
+		return Pattern{raw: raw, kind: kindRoot, root: root, segments: segments}, nil
+	}
+	if strings.ContainsAny(raw, `/\`) {
+		return Pattern{}, errors.New("relative ipc patterns cannot contain path separators")
+	}
+	segments, err := parseSegments(raw, "/")
+	if err != nil {
+		return Pattern{}, err
+	}
+	return Pattern{raw: raw, kind: kindAnyRoot, segments: segments}, nil
+}
+
+func cutRoot(raw string) (string, string, bool) {
+	for _, token := range unixRootTokens {
+		if rest, ok := strings.CutPrefix(raw, token+"/"); ok {
+			return token, rest, true
+		}
+	}
+	return "", "", false
+}
+
+func parseSegments(raw, sep string) ([]string, error) {
+	parts := strings.Split(raw, sep)
+	if len(parts) > maxSegments {
+		return nil, fmt.Errorf("ipc pattern has more than %d path segments", maxSegments)
+	}
+	for i, part := range parts {
+		if err := validateSegment(part, i == len(parts)-1); err != nil {
+			return nil, err
+		}
+	}
+	return parts, nil
+}
+
+func validateSegment(seg string, final bool) error {
+	if seg == "" || seg == "." || seg == ".." {
+		return errors.New("invalid empty or relative ipc path segment")
+	}
+	if len(seg) > maxSegmentLen {
+		return fmt.Errorf("ipc path segment exceeds %d bytes", maxSegmentLen)
+	}
+	literal := false
+	for i := 0; i < len(seg); i++ {
+		c := seg[i]
+		switch {
+		case c == '*':
+			if !final {
+				return errors.New("wildcard is only allowed in the final path segment")
+			}
+		case isNameByte(c):
+			literal = true
+		default:
+			return fmt.Errorf("invalid character %q in ipc pattern", c)
+		}
+	}
+	if final && !literal {
+		return errors.New("ipc wildcard needs a literal character")
+	}
+	return nil
+}
+
+func isNameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.'
+}
+
+// Policy is the host policy for resolving endpoint expressions. It is captured
+// when a plugin service starts and does not change when the environment does.
+type Policy struct {
+	roots     map[string]string
+	deny      []string
+	denyBases []string
+	caseFold  bool
+}
+
+// NewPolicy captures the current runtime and temp roots. Every denyPath and
+// its subtree is refused; denyBases are refused wherever they appear under a
+// root.
+func NewPolicy(denyPaths []string, denyBases ...string) *Policy {
+	p := &Policy{
+		roots:    make(map[string]string),
+		caseFold: runtime.GOOS == "windows" || runtime.GOOS == "darwin",
+	}
+	if runtime.GOOS != "windows" {
+		for token, name := range envRootNames {
+			value := os.Getenv(name)
+			if value == "" || !filepath.IsAbs(value) {
+				continue
+			}
+			if root, ok := canonicalExistingPath(value); ok && root != string(filepath.Separator) {
+				p.roots[token] = root
+			}
+		}
+		if root, ok := canonicalExistingPath("/tmp"); ok && root != string(filepath.Separator) {
+			p.roots["/tmp"] = root
+		}
+	}
+	for _, path := range denyPaths {
+		if path == "" {
+			continue
+		}
+		if canonical, ok := canonicalExistingPath(path); ok {
+			p.deny = append(p.deny, canonical)
+		} else if filepath.IsAbs(path) {
+			p.deny = append(p.deny, filepath.Clean(path))
+		}
+	}
+	for _, base := range denyBases {
+		if base != "" {
+			p.denyBases = append(p.denyBases, base)
+		}
+	}
+	return p
+}
+
+// Resolve expands an endpoint expression and checks that it is under an
+// allowed root and not reserved by cliamp. It does not check a manifest grant.
+func (p *Policy) Resolve(raw string) (Endpoint, error) {
+	if raw == "" {
+		return Endpoint{}, errors.New("empty ipc path")
+	}
+	if len(raw) > 4096 || strings.IndexFunc(raw, unicode.IsControl) >= 0 {
+		return Endpoint{}, errors.New("invalid ipc path")
+	}
+	if runtime.GOOS == "windows" {
+		return p.resolvePipe(raw)
+	}
+	if strings.HasPrefix(raw, pipePrefix) {
+		return Endpoint{}, errors.New("named pipes are only available on Windows")
+	}
+	if strings.Contains(raw, "*") {
+		return Endpoint{}, errors.New("wildcards are not allowed in ipc endpoints")
+	}
+	if strings.Contains(raw, `\`) {
+		return Endpoint{}, errors.New("invalid character in ipc path")
+	}
+	var expanded string
+	if strings.HasPrefix(raw, "$") {
+		token, rest, ok := cutRoot(raw)
+		if !ok {
+			return Endpoint{}, errors.New("ipc path must start with $XDG_RUNTIME_DIR/, $TMPDIR/, $TMP/, $TEMP/ or /tmp/")
+		}
+		root, ok := p.roots[token]
+		if !ok {
+			return Endpoint{}, fmt.Errorf("ipc root %s is not available", token)
+		}
+		if err := validateEndpointRelative(rest); err != nil {
+			return Endpoint{}, err
+		}
+		expanded = filepath.Join(root, filepath.FromSlash(rest))
+	} else if strings.HasPrefix(raw, "/") {
+		if err := validateEndpointAbsolute(raw); err != nil {
+			return Endpoint{}, err
+		}
+		expanded = raw
+	} else {
+		return Endpoint{}, errors.New("ipc path must be absolute or start with $XDG_RUNTIME_DIR/, $TMPDIR/, $TMP/, $TEMP/ or /tmp/")
+	}
+	canon, ok := canonicalExistingPath(expanded)
+	if !ok {
+		return Endpoint{}, errors.New("invalid ipc path")
+	}
+	if !p.underAllowedRoot(canon) {
+		return Endpoint{}, errors.New("ipc path is outside the allowed runtime and temp directories")
+	}
+	if p.denied(canon) {
+		return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
+	}
+	return Endpoint{Path: canon}, nil
+}
+
+func (p *Policy) resolvePipe(raw string) (Endpoint, error) {
+	if !strings.HasPrefix(raw, pipePrefix) {
+		return Endpoint{}, errors.New("on Windows ipc paths must be named pipes under \\\\.\\pipe\\")
+	}
+	rest := strings.TrimPrefix(raw, pipePrefix)
+	if rest == "" || strings.ContainsAny(rest, `/*`) {
+		return Endpoint{}, errors.New("invalid named pipe path")
+	}
+	segments, err := parseEndpointPipeSegments(rest)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	canon := pipePrefix + strings.Join(segments, `\`)
+	for _, deny := range p.deny {
+		if strings.EqualFold(canon, deny) {
+			return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
+		}
+	}
+	for _, seg := range segments {
+		for _, deniedBase := range p.denyBases {
+			if strings.EqualFold(seg, deniedBase) {
+				return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
+			}
+		}
+	}
+	return Endpoint{Path: canon, pipe: true, segs: segments}, nil
+}
+
+func parseEndpointPipeSegments(rest string) ([]string, error) {
+	parts := strings.Split(rest, `\`)
+	if len(parts) > maxSegments {
+		return nil, fmt.Errorf("named pipe path has more than %d segments", maxSegments)
+	}
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." || len(part) > maxSegmentLen {
+			return nil, errors.New("invalid named pipe segment")
+		}
+		for i := 0; i < len(part); i++ {
+			if !isNameByte(part[i]) {
+				return nil, fmt.Errorf("invalid character %q in named pipe path", part[i])
+			}
+		}
+	}
+	return parts, nil
+}
+
+func validateEndpointRelative(rest string) error {
+	if rest == "" || strings.HasSuffix(rest, "/") || strings.HasPrefix(rest, "/") || strings.Contains(rest, "//") {
+		return errors.New("invalid ipc path")
+	}
+	for _, part := range strings.Split(rest, "/") {
+		if part == "" || part == "." || part == ".." {
+			return errors.New("invalid relative segment in ipc path")
+		}
+	}
+	return nil
+}
+
+func validateEndpointAbsolute(raw string) error {
+	if raw == "/" || strings.HasSuffix(raw, "/") || strings.Contains(raw, "//") {
+		return errors.New("invalid ipc path")
+	}
+	for _, part := range strings.Split(strings.TrimPrefix(raw, "/"), "/") {
+		if part == "" || part == "." || part == ".." {
+			return errors.New("invalid relative segment in ipc path")
+		}
+	}
+	return nil
+}
+
+func (p *Policy) underAllowedRoot(path string) bool {
+	for _, root := range p.roots {
+		if path != root && isWithin(path, root, p.caseFold) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Policy) denied(path string) bool {
+	for _, deny := range p.deny {
+		if isWithin(path, deny, p.caseFold) {
+			return true
+		}
+	}
+	// Refuse the reserved basename anywhere under an allowed root, including
+	// a directory with that name and anything below it.
+	for _, seg := range splitPathSegments(path) {
+		for _, deniedBase := range p.denyBases {
+			if equal(seg, deniedBase, p.caseFold) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Allow resolves raw and checks it against the declared ipc patterns.
+func (p *Policy) Allow(patterns []Pattern, raw string) (Endpoint, error) {
+	if len(patterns) == 0 {
+		return Endpoint{}, errors.New("ipc permission required")
+	}
+	endpoint, err := p.Resolve(raw)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	for _, pattern := range patterns {
+		if p.Match(pattern, endpoint) {
+			return endpoint, nil
+		}
+	}
+	return Endpoint{}, errors.New("ipc permission does not allow this endpoint")
+}
+
+// Match reports whether endpoint falls under pattern.
+func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
+	switch pattern.kind {
+	case kindAnyRoot:
+		if len(pattern.segments) != 1 {
+			return false
+		}
+		if endpoint.pipe {
+			if len(endpoint.segs) != 1 {
+				return false
+			}
+			return matchGlob(pattern.segments[0], endpoint.segs[0], p.caseFold)
+		}
+		for _, root := range p.roots {
+			rel, ok := relativeComponents(endpoint.Path, root, p.caseFold)
+			if !ok || len(rel) != 1 {
+				continue
+			}
+			if matchGlob(pattern.segments[0], rel[0], p.caseFold) {
+				return true
+			}
+		}
+		return false
+	case kindPipe:
+		if !endpoint.pipe || len(pattern.segments) != len(endpoint.segs) {
+			return false
+		}
+		return matchSegments(pattern.segments, endpoint.segs, true)
+	case kindRoot:
+		if endpoint.pipe {
+			return false
+		}
+		root, ok := p.roots[pattern.root]
+		if !ok {
+			return false
+		}
+		rel, ok := relativeComponents(endpoint.Path, root, p.caseFold)
+		if !ok || len(rel) != len(pattern.segments) {
+			return false
+		}
+		return matchSegments(pattern.segments, rel, p.caseFold)
+	}
+	return false
+}
+
+func relativeComponents(path, root string, fold bool) ([]string, bool) {
+	pathParts := splitPathSegments(path)
+	rootParts := splitPathSegments(root)
+	if len(pathParts) <= len(rootParts) {
+		return nil, false
+	}
+	for i, part := range rootParts {
+		if !equal(pathParts[i], part, fold) {
+			return nil, false
+		}
+	}
+	return pathParts[len(rootParts):], true
+}
+
+func matchSegments(pattern, path []string, fold bool) bool {
+	if len(pattern) != len(path) {
+		return false
+	}
+	last := len(pattern) - 1
+	for i := range pattern {
+		if i == last {
+			if !matchGlob(pattern[i], path[i], fold) {
+				return false
+			}
+		} else if !equal(pattern[i], path[i], fold) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchGlob(pattern, name string, fold bool) bool {
+	if fold {
+		pattern = strings.ToLower(pattern)
+		name = strings.ToLower(name)
+	}
+	// Iterative backtracking wildcard match with '*' matching any sequence.
+	pi, ni := 0, 0
+	star, match := -1, 0
+	for ni < len(name) {
+		if pi < len(pattern) && pattern[pi] == name[ni] {
+			pi++
+			ni++
+			continue
+		}
+		if pi < len(pattern) && pattern[pi] == '*' {
+			star = pi
+			match = ni
+			pi++
+			continue
+		}
+		if star >= 0 {
+			pi = star + 1
+			match++
+			ni = match
+			continue
+		}
+		return false
+	}
+	for pi < len(pattern) && pattern[pi] == '*' {
+		pi++
+	}
+	return pi == len(pattern)
+}
+
+func equal(a, b string, fold bool) bool {
+	if fold {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func isWithin(path, dir string, fold bool) bool {
+	if !fold {
+		return path == dir || strings.HasPrefix(path, dir+string(os.PathSeparator))
+	}
+	sep := string(os.PathSeparator)
+	pathParts := strings.Split(path, sep)
+	dirParts := strings.Split(dir, sep)
+	if len(pathParts) < len(dirParts) {
+		return false
+	}
+	for i, part := range dirParts {
+		if !strings.EqualFold(pathParts[i], part) {
+			return false
+		}
+	}
+	return true
+}
+
+// canonicalExistingPath resolves symlinks along path, including dangling
+// symlinks, and re-attaches any non-existent trailing path segments.
+func canonicalExistingPath(path string) (string, bool) {
+	return canonicalExistingPathDepth(path, 0)
+}
+
+func canonicalExistingPathDepth(rawPath string, depth int) (string, bool) {
+	if depth > maxSymlinkHops || rawPath == "" {
+		return "", false
+	}
+	full := rawPath
+	if !filepath.IsAbs(full) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", false
+		}
+		full = wd + string(os.PathSeparator) + full
+	}
+	vol := filepath.VolumeName(full)
+	rest := full[len(vol):]
+	cur := vol + string(os.PathSeparator)
+	for _, seg := range splitPathSegments(rest) {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			cur = filepath.Dir(cur)
+			continue
+		}
+		next := filepath.Join(cur, seg)
+		info, err := os.Lstat(next)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			target, rerr := os.Readlink(next)
+			if rerr != nil {
+				return "", false
+			}
+			if !filepath.IsAbs(target) {
+				target = cur + string(os.PathSeparator) + target
+			}
+			resolved, ok := canonicalExistingPathDepth(target, depth+1)
+			if !ok {
+				return "", false
+			}
+			cur = resolved
+			continue
+		}
+		if err != nil && !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR) {
+			return "", false
+		}
+		cur = next
+	}
+	return filepath.Clean(cur), true
+}
+
+func splitPathSegments(p string) []string {
+	if os.PathSeparator == '\\' {
+		return strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' })
+	}
+	return strings.Split(p, "/")
+}
