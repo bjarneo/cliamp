@@ -850,7 +850,8 @@ func TestProviderReportsHaveTimeLimit(t *testing.T) {
 	if err := p.ReportScrobble(track, time.Minute, time.Minute, true); err != nil {
 		t.Fatalf("ReportScrobble: %v", err)
 	}
-	if want := []string{"/identity", "/:/timeline", "/:/scrobble"}; !slices.Equal(got, want) {
+	// The last read is the start count of a replay.
+	if want := []string{"/identity", "/:/timeline", "/:/scrobble", "/library/metadata/200"}; !slices.Equal(got, want) {
 		t.Errorf("requests = %v, want %v", got, want)
 	}
 }
@@ -908,18 +909,26 @@ func TestProviderScrobbleCountsPlayOnce(t *testing.T) {
 	}{
 		{name: "the server counted the play", counts: []string{count(3), count(4)},
 			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 0},
-		{name: "the server did not count it", counts: []string{count(3), count(3)},
+		{name: "the server did not count it", counts: []string{count(3), count(3), count(4)},
 			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 1},
-		{name: "a first play that the server did not count", counts: []string{count(0), count(0)},
+		{name: "a first play that the server did not count", counts: []string{count(0), count(0), count(1)},
 			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 1},
-		{name: "no count at the start", counts: []string{""},
+		{name: "no count at the start", counts: []string{"", count(4)},
 			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 1},
-		{name: "no count at the end", counts: []string{count(3), ""},
+		{name: "no count at the end", counts: []string{count(3), "", count(4)},
 			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 1},
-		{name: "no start report", scrobbles: 1, wantScrobble: 1},
+		{name: "no start report", counts: []string{count(4)}, scrobbles: 1, wantScrobble: 1},
 		{name: "another track started last", counts: []string{count(3), count(7)},
 			start: []playlist.Track{track, other}, scrobbles: 1, wantScrobble: 1},
-		{name: "a second play of the same start", counts: []string{count(3), count(4)},
+		// A rewind with previous scrobbles the play and starts a replay with
+		// no new start report. The count after the play is its start count.
+		{name: "a replay that the server counted", counts: []string{count(3), count(3), count(4), count(5)},
+			start: []playlist.Track{track}, scrobbles: 2, wantScrobble: 1},
+		{name: "a replay that the server did not count", counts: []string{count(3), count(3), count(4), count(4), count(5)},
+			start: []playlist.Track{track}, scrobbles: 2, wantScrobble: 2},
+		{name: "a play and its replay that the server counted", counts: []string{count(3), count(4), count(5)},
+			start: []playlist.Track{track}, scrobbles: 2, wantScrobble: 0},
+		{name: "a counted play, then a replay that the server did not count", counts: []string{count(3), count(4), count(4), count(5)},
 			start: []playlist.Track{track}, scrobbles: 2, wantScrobble: 1},
 	}
 	for _, tt := range tests {

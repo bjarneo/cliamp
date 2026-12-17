@@ -47,8 +47,8 @@ type Provider struct {
 	playlistCache []playlist.PlaylistInfo
 	trackCache    map[string][]playlist.Track
 	partKeys      map[string]string // ratingKey to stream part
-	// startedKey and startedPlays hold the track that started last and the
-	// plays that the server had counted for it by then.
+	// startedKey and startedPlays hold the track whose play started last and
+	// the plays that the server had counted for it by then.
 	startedKey   string
 	startedPlays int
 }
@@ -354,17 +354,23 @@ func (p *Provider) ReportNowPlaying(track playlist.Track, position time.Duration
 		return err
 	}
 	err = p.reportPlaying(id, track, position)
+	p.noteStart(id)
+	return err
+}
 
+// noteStart reads how many plays the server has counted for the track at
+// ratingKey and keeps the number as the start count of its play. A failed
+// read leaves no start count.
+func (p *Provider) noteStart(ratingKey string) {
 	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
 	defer cancel()
-	plays, countErr := p.client.PlayCount(ctx, id)
-	p.mu.Lock()
-	p.startedKey, p.startedPlays = id, plays
-	if countErr != nil {
-		p.startedKey = ""
+	plays, err := p.client.PlayCount(ctx, ratingKey)
+	if err != nil {
+		ratingKey = ""
 	}
+	p.mu.Lock()
+	p.startedKey, p.startedPlays = ratingKey, plays
 	p.mu.Unlock()
-	return err
 }
 
 // ReportProgress tells the server the position of the playing track.
@@ -392,6 +398,10 @@ func (p *Provider) reportPlaying(id string, track playlist.Track, position time.
 // playing reports and others not, so the scrobble is sent only when the play
 // count has not grown since the track started. Without that count, as after
 // a failed start report, the scrobble is sent.
+//
+// The same track can play again with no new start report, as after a rewind
+// with previous. So the count after this play becomes the start count of the
+// next one, unless another track started in the meantime.
 // Implements provider.PlaybackReporter.
 func (p *Provider) ReportScrobble(track playlist.Track, elapsed, duration time.Duration, _ bool) error {
 	id, err := p.reportKey(track)
@@ -402,6 +412,8 @@ func (p *Provider) ReportScrobble(track playlist.Track, elapsed, duration time.D
 
 	p.mu.Lock()
 	known, before := p.startedKey == id, p.startedPlays
+	// The start count of another track stays: that track is playing.
+	replay := known || p.startedKey == ""
 	p.startedKey = ""
 	p.mu.Unlock()
 
@@ -412,12 +424,18 @@ func (p *Provider) ReportScrobble(track playlist.Track, elapsed, duration time.D
 		plays, err := p.client.PlayCount(ctx, id)
 		cancel()
 		if err == nil && plays > before {
+			p.mu.Lock()
+			p.startedKey, p.startedPlays = id, plays
+			p.mu.Unlock()
 			return stopErr
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
-	defer cancel()
 	err = p.client.Scrobble(ctx, id)
+	cancel()
+	if replay && err == nil {
+		p.noteStart(id)
+	}
 	if stopErr != nil && err != nil {
 		return fmt.Errorf("%w; %w", stopErr, err)
 	}
