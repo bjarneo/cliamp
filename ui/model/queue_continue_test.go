@@ -191,6 +191,16 @@ func TestQueueContinuedResumesAfterQueueEnd(t *testing.T) {
 			wantIndex: 0,
 		},
 		{
+			// Next moves on from a track that repeats, so the batch does too.
+			name: "next pressed on the last track with repeat One",
+			between: func(m *Model, _ []playlist.Track) {
+				m.playlist.SetRepeat(playlist.RepeatOne)
+				m.skipNext()
+			},
+			wantIndex:  2,
+			wantResume: true,
+		},
+		{
 			name: "stop pressed after the end",
 			between: func(m *Model, _ []playlist.Track) {
 				m.nextTrack()
@@ -247,9 +257,12 @@ func TestQueueContinuedResumesAfterQueueEnd(t *testing.T) {
 // With shuffle on, the last track of the queue plays before another one, and
 // the queue runs out after that one. The batch is shuffled into the play
 // order, so playback goes on with the track that follows there. Starting the
-// first track of the batch instead would skip the ones shuffled before it.
+// first track of the batch instead would skip the one shuffled before it.
 func TestQueueContinuedResumesInPlayOrder(t *testing.T) {
-	for range 20 {
+	// The shuffle has no seed to set, so the case runs until the second
+	// track of the batch comes first in play order. Each run has an even
+	// chance of that.
+	for range 200 {
 		m, p, batch := continueModel()
 		m.player.(*playbackFakeEngine).playing = true
 		m.playlist.SetIndex(1)
@@ -270,13 +283,20 @@ func TestQueueContinuedResumesInPlayOrder(t *testing.T) {
 			t.Fatalf("batches asked = %d, want 1", p.asked)
 		}
 
-		if m.handleQueueContinued(arrived) == nil {
-			t.Fatal("the batch did not start playing")
+		resumed := m.handleQueueContinued(arrived) != nil
+		if m.playlist.OrderPosition(3) != 2 {
+			continue
 		}
-		if got := m.playlist.OrderPosition(m.playlist.Index()); got != 2 {
-			t.Fatalf("play order position = %d, want 2: a track of the batch was skipped", got)
+		if !resumed || m.playlist.Index() != 3 {
+			t.Fatalf("resumed = %v at index %d, want index 3: it is next in play order", resumed, m.playlist.Index())
 		}
+		m.nextTrack()
+		if got := m.playlist.Index(); got != 2 {
+			t.Fatalf("then playing index = %d, want 2: the other track of the batch still plays", got)
+		}
+		return
 	}
+	t.Fatal("the shuffle never put the second track of the batch first")
 }
 
 // An answer to a request that was given up does not end a newer request for

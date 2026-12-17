@@ -120,6 +120,7 @@ func (m *Model) cancelQueueResume() {
 // it cannot end a newer request for the same track. When the queue ran out
 // while the batch was loading, playback goes on with the track that follows
 // in play order: with shuffle on that is not the first track of the batch.
+// It goes on also with repeat One: the queue ran out because the user skipped.
 // Otherwise the next track is preloaded at once, because the batch can arrive
 // just before the last track ends.
 func (m *Model) handleQueueContinued(msg queueContinuedMsg) tea.Cmd {
@@ -140,5 +141,5 @@ func (m *Model) handleQueueContinued(msg queueContinuedMsg) tea.Cmd {
 	if !resume {
 		return m.rearmStalePreload()
 	}
-	return m.nextTrack()
+	return m.skipNext()
 }
