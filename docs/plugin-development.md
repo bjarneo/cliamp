@@ -271,6 +271,7 @@ Declare each other capability in `permissions`. The user sees the list before th
 | `browser` | Open a sign-in page in the browser |
 | `catalog` | Resolve a media URL or search with yt-dlp |
 | `telegram` | Connect to the Telegram data centers |
+| `ipc:<pattern>` | Declare local socket and named-pipe patterns for the user `allowed_ipc` list; connections are not available yet |
 
 A release with a different permission list needs a new approval from each user.
 See the [host service reference](../internal/pluginservice/api.md) for the arguments and the limits of `fs`, `http`, `websocket`, `notify`, `exec`, `store` and `credentials`.

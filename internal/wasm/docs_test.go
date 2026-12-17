@@ -24,7 +24,7 @@ func TestGuidePermissions(t *testing.T) {
 	}
 	section, _, _ = strings.Cut(section, "\n## ")
 	var got []string
-	for _, m := range regexp.MustCompile("(?m)^\\| `([a-z]+)` \\|").FindAllStringSubmatch(section, -1) {
+	for _, m := range regexp.MustCompile("(?m)^\\| `([a-z]+)(?::[^`]*)?` \\|").FindAllStringSubmatch(section, -1) {
 		got = append(got, m[1])
 	}
 	want := strings.Fields(permissions)
