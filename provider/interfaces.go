@@ -472,6 +472,19 @@ type TrackPager interface {
 	TracksPage(playlistID string, offset int) (tracks []playlist.Track, next int, err error)
 }
 
+// QueueContinuer is implemented by providers whose lists never end, such as
+// radio stations, and that load them in batches. When a track that ends a
+// batch starts as the last track of the queue, the UI asks for the next batch
+// and appends it.
+type QueueContinuer interface {
+	// CanContinueAfter reports whether track ends a batch that has a next
+	// one. It must not do I/O because the UI calls it on the Update goroutine.
+	CanContinueAfter(track playlist.Track) bool
+	// ContinueAfter returns the batch after track. It returns no tracks when
+	// the list has ended. The UI calls it in a tea.Cmd.
+	ContinueAfter(ctx context.Context, track playlist.Track) ([]playlist.Track, error)
+}
+
 // CodeAuthenticator is implemented by providers whose sign-in asks for a
 // one-time code instead of a browser flow. The provider pane collects the
 // code the Prompt describes and hands it to Authenticate, so the terminal is

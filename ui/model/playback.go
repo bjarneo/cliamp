@@ -159,6 +159,7 @@ func (m *Model) advanceToNext(skip bool) (playlist.Track, bool) {
 	}
 	m.normalizeQueueOverlay()
 	if !ok {
+		m.queueEndedWhileContinuing()
 		m.endQueue()
 		return playlist.Track{}, false
 	}
@@ -710,7 +711,7 @@ func (m *Model) beginPlaybackTrack(track playlist.Track) (playlist.Track, tea.Cm
 		positionSec = m.resume.secs
 	}
 	m.persistPlaybackContext(track, positionSec, time.Now())
-	cmd := tea.Batch(m.recordListenedTrack(track), m.ytdlArtistCmd(track), metaCmd)
+	cmd := tea.Batch(m.recordListenedTrack(track), m.ytdlArtistCmd(track), metaCmd, m.continueQueueCmd(track))
 	m.reconnect = reconnectState{}
 	m.streamTitle = ""
 	m.pluginStreamTitle = ""
