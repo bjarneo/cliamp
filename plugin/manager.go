@@ -301,9 +301,10 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		return err
 	}
 	done := make(chan struct{})
+	var state reloadState
 	err = p.enqueue(func() {
 		defer close(done)
-		if ctx.Err() != nil {
+		if !state.commit(ctx) {
 			i.Close()
 			return
 		}
@@ -327,12 +328,58 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 	}
 	select {
 	case <-done:
+		if state.wasCommitted() {
+			return nil
+		}
 		return ctx.Err()
 	case <-ctx.Done():
+		// Decide the outcome under the worker's commit lock so a caller
+		// timeout either cancels before cutover or reports a committed reload.
+		if state.cancel() {
+			return nil
+		}
 		return ctx.Err()
 	case <-p.manager.requests.Done():
+		if state.cancel() {
+			return nil
+		}
 		return errClosed
 	}
+}
+
+// reloadState makes the reload cutover decision atomic with respect to a
+// caller timeout. Once commit runs, the caller reports success even if its
+// context expired during or after the cutover.
+type reloadState struct {
+	mu        sync.Mutex
+	committed bool
+	canceled  bool
+}
+
+func (s *reloadState) commit(ctx context.Context) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.canceled || ctx.Err() != nil {
+		return false
+	}
+	s.committed = true
+	return true
+}
+
+func (s *reloadState) cancel() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.committed {
+		return true
+	}
+	s.canceled = true
+	return false
+}
+
+func (s *reloadState) wasCommitted() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.committed
 }
 
 func (m *Manager) Close() {
