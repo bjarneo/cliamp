@@ -181,6 +181,59 @@ func TestIPCConnectionLimitAndServiceClose(t *testing.T) {
 	}
 }
 
+func TestIPCReleaseClosesConnections(t *testing.T) {
+	dir := ipcTempDir(t)
+	sock := filepath.Join(dir, "discord.sock")
+	listener := ipcListen(t, sock)
+	accepted := make(chan net.Conn, 2)
+	go func() {
+		for range 2 {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- conn
+		}
+	}()
+
+	s := ipcService(t, "test", "ipc:$TMPDIR/discord.sock")
+	ids := make([]any, 0, 2)
+	for range 2 {
+		h := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord.sock"}).(args)
+		ids = append(ids, h["id"])
+	}
+	conns := make([]net.Conn, 0, 2)
+	for range 2 {
+		select {
+		case conn := <-accepted:
+			conns = append(conns, conn)
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for accepted connections")
+		}
+	}
+	s.ReleaseIPC()
+	for _, conn := range conns {
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		_, err := conn.Read(make([]byte, 1))
+		if err == nil {
+			t.Fatal("connection still open after ReleaseIPC")
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			t.Fatal("connection still open after ReleaseIPC")
+		}
+		_ = conn.Close()
+	}
+	for _, id := range ids {
+		if err := callError(t, s, "ipc.close", args{"id": id}); !strings.Contains(err, "unknown") {
+			t.Fatal(err)
+		}
+	}
+	if h := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord.sock"}).(args); h["id"] == nil {
+		t.Fatal("connect after ReleaseIPC returned no id")
+	}
+}
+
 func TestIPCClosePendingConnection(t *testing.T) {
 	s := ipcService(t, "pending")
 	s.mu.Lock()

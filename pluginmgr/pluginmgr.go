@@ -42,9 +42,9 @@ func showApproval(hash string, permissions []string) {
 	}
 	if len(ipcPatterns) > 0 {
 		fmt.Fprintf(output, "High-risk local IPC access: %s\n", strings.Join(ipcPatterns, ", "))
-		fmt.Fprintln(output, "This plugin declares raw byte streams to local endpoints that match the exact ipc pattern above; local IPC connections are not available yet.")
+		fmt.Fprintln(output, "This plugin can open raw byte streams to local endpoints that match the exact ipc pattern above.")
 		fmt.Fprintln(output, "A bare pattern matches direct children of every allowed Unix root, and on Windows also single-component named pipes (case-insensitively).")
-		fmt.Fprintln(output, "When available, connections will also need a matching entry in [plugins] allowed_ipc in config.toml.")
+		fmt.Fprintln(output, "Connections also need a matching entry in [plugins] allowed_ipc in config.toml.")
 	}
 	fmt.Fprintln(output, "Implicit access: playback state, plugin config, storage and IPC events")
 	fmt.Fprintln(output, InstallNotice)

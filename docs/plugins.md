@@ -151,6 +151,7 @@ The host validates the manifest, exports and imports without executing the guest
 disabled = ["example"]
 allowed_private_addresses = ["127.0.0.1:4533"]
 allowed_binaries = "ffprobe"
+allowed_ipc = ["ipc:$XDG_RUNTIME_DIR/app.sock"]
 
 [plugins.hello]
 enabled = true
@@ -236,6 +237,10 @@ The host queues player controls in order. Read the next event for the new state.
 | `player.set_stream_format` | `codec`, `sample_rate` in Hz, `bit_depth` and `bitrate` in kbps: the format that the source really plays, for a stream that cliamp does not decode itself. Zero fields are unknown; `{}` clears it. Track start and stop clear it too | `control` |
 | `queue.add`, `queue.jump`, `queue.remove`, `queue.move` | `path` or `track` for add. Otherwise `index`, plus `to` for move. A move puts the track at `to`, and the tracks between move by one place | `control` |
 | `ipc.<method>` | A [protocol method](remote-control.md#methods) of `player.*`, `queue.*` except `queue.load`, `playnext.*`, `track.favorite`, `track.rate`, `eq.*`, `device.*`, `theme.*`, `visualizer.*` or `sleep.set`, such as `ipc.queue.shuffle` | `control` |
+| `ipc.connect` | `path`. Returns `id` and cliamp's `pid` | `ipc:<pattern>` |
+| `ipc.read` | `id`, optional `max_bytes` and `timeout_ms`. Returns base64 `data` and `eof` | `ipc:<pattern>` |
+| `ipc.write` | `id`, base64 `data`, optional `timeout_ms` | `ipc:<pattern>` |
+| `ipc.close` | `id` | `ipc:<pattern>` |
 | `library.<method>` | A protocol method of `provider.*`, `playlist.*`, `queue.load`, `lyrics.get` or `history.*`, such as `library.provider.search` | `library` |
 | `config`, `time` | Plugin config or Unix milliseconds | None |
 | `browser.open` | `url` for HTTP or HTTPS sign-in in interactive mode | `browser` |
@@ -251,9 +256,9 @@ The host queues player controls in order. Read the next event for the new state.
 | `layout.add`, `remove`, `list`, `set_weight`, `set_vis`, `set_builtin` | Use the `layout.` prefix. Supply `region`, `weight`, `position`, `vis` or `enabled` as applicable | `layout` |
 | `image.show`, `image.blocks`, `image.block`, `image.clear` | `source`, `cols`, `rows` for an image or `id` for a placement | `image` |
 
-See [host service arguments and limits](../internal/pluginservice/api.md) for `fs`, `http`, `websocket`, `notify`, `exec`, `store` and `credentials`.
+See [host service arguments and limits](../internal/pluginservice/api.md) for `fs`, `http`, `websocket`, `ipc`, `notify`, `exec`, `store` and `credentials`.
 Each service needs its matching permission except `store`. The `fs` permission can read local files. The `exec` permission runs allowed external programs with your user privileges.
-An `ipc.<method>` or `library.<method>` call takes the params object of the method and returns its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
+Protocol calls through `ipc.<method>` or `library.<method>` take the params object of the method and return its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
 
 ### Interactive screens
 

@@ -175,6 +175,7 @@ func (s *Service) ipcConnect(ctx context.Context, rawPath string) (any, error) {
 	}
 	s.nextID++
 	id := s.nextID
+	epoch := s.ipcEpoch
 	s.ipcs[id] = nil
 	s.mu.Unlock()
 
@@ -184,16 +185,35 @@ func (s *Service) ipcConnect(ctx context.Context, rawPath string) (any, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err != nil || s.ctx.Err() != nil {
+	if err != nil {
 		delete(s.ipcs, id)
-		if err == nil {
-			_ = conn.Close()
-			err = errors.New("plugin service closed")
-		}
 		return nil, err
+	}
+	if s.ctx.Err() != nil || s.ipcEpoch != epoch {
+		delete(s.ipcs, id)
+		_ = conn.Close()
+		if s.ctx.Err() != nil {
+			return nil, errors.New("plugin service closed")
+		}
+		return nil, errors.New("ipc connections released")
 	}
 	s.ipcs[id] = conn
 	return map[string]any{"id": id, "pid": os.Getpid()}, nil
+}
+
+// ReleaseIPC closes the IPC connections owned by the current guest instance.
+// The replacement guest starts with no connection IDs.
+func (s *Service) ReleaseIPC() {
+	s.mu.Lock()
+	s.ipcEpoch++
+	conns := s.ipcs
+	s.ipcs = make(map[int64]ipcConn)
+	s.mu.Unlock()
+	for _, conn := range conns {
+		if conn != nil {
+			_ = conn.Close()
+		}
+	}
 }
 
 func (s *Service) ipcByID(id int64) (ipcConn, error) {
