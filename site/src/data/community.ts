@@ -121,7 +121,7 @@ export const community: CommunityPlugin[] = [
     url: 'https://github.com/dbarrerap/cliamp-plugin-mac-notify',
     desc: 'macOS Now Playing notifications with local cover art and YouTube thumbnails',
     author: 'dbarrerap',
-    format: 'lua',
+    format: 'wasm',
   },
   {
     name: 'cliamp-plugin-hanami',
