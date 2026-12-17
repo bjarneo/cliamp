@@ -572,6 +572,7 @@ func TestApprovalRecordsShownPermissions(t *testing.T) {
 	}{
 		{"no permissions", string(wasmtest.Module(t, wasm.Manifest{ID: "p"})), []string{}},
 		{"permissions", string(wasmtest.Module(t, wasm.Manifest{ID: "p", Permissions: []string{"keymap", "control"}})), []string{"keymap", "control"}},
+		{"ipc permission", string(wasmtest.Module(t, wasm.Manifest{ID: "p", Permissions: []string{"ipc:$TMPDIR/discord-ipc-*"}})), []string{"ipc:$TMPDIR/discord-ipc-*"}},
 	}
 	approvals := []struct {
 		name    string
