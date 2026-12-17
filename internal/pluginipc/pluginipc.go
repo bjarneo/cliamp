@@ -472,6 +472,182 @@ func (p *Policy) denied(path, root string) bool {
 	return false
 }
 
+// Allow resolves raw and checks it against one pattern list.
+func (p *Policy) Allow(patterns []Pattern, raw string) (Endpoint, error) {
+	if len(patterns) == 0 {
+		return Endpoint{}, errors.New("ipc permission required")
+	}
+	endpoint, err := p.Resolve(raw)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	if !p.matchAny(patterns, endpoint) {
+		return Endpoint{}, errors.New("ipc permission does not allow this endpoint")
+	}
+	return endpoint, nil
+}
+
+// Authorize resolves raw and requires the endpoint to match both the manifest
+// grants and the user allowlist.
+func (p *Policy) Authorize(manifest, allowed []Pattern, raw string) (Endpoint, error) {
+	if len(manifest) == 0 {
+		return Endpoint{}, errors.New("ipc permission required")
+	}
+	if len(allowed) == 0 {
+		return Endpoint{}, errors.New("ipc allowlist required")
+	}
+	endpoint, err := p.Resolve(raw)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	if !p.matchAny(manifest, endpoint) {
+		return Endpoint{}, errors.New("ipc permission does not allow this endpoint")
+	}
+	if !p.matchAny(allowed, endpoint) {
+		return Endpoint{}, errors.New("ipc allowlist does not allow this endpoint")
+	}
+	return endpoint, nil
+}
+
+func (p *Policy) matchAny(patterns []Pattern, endpoint Endpoint) bool {
+	for _, pattern := range patterns {
+		if p.Match(pattern, endpoint) {
+			return true
+		}
+	}
+	return false
+}
+
+// Match reports whether endpoint falls under pattern.
+func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
+	switch pattern.kind {
+	case kindAnyRoot:
+		if len(pattern.segments) != 1 {
+			return false
+		}
+		if endpoint.pipe {
+			if len(endpoint.segs) != 1 {
+				return false
+			}
+			return matchGlob(pattern.segments[0], endpoint.segs[0], true)
+		}
+		fold := p.pathCaseFold(endpoint.Path)
+		for token, root := range p.roots {
+			rel, ok := p.relativeComponents(endpoint.Path, root, p.rootFold[token])
+			if !ok || len(rel) != 1 {
+				continue
+			}
+			if matchGlob(pattern.segments[0], rel[0], fold) {
+				return true
+			}
+		}
+		return false
+	case kindPipe:
+		if !endpoint.pipe || len(pattern.segments) != len(endpoint.segs) {
+			return false
+		}
+		return matchSegments(pattern.segments, endpoint.segs, true)
+	case kindRoot:
+		if endpoint.pipe {
+			return false
+		}
+		root, ok := p.roots[pattern.root]
+		if !ok {
+			return false
+		}
+		rel, ok := p.relativeComponents(endpoint.Path, root, p.rootFold[pattern.root])
+		if !ok || len(rel) != len(pattern.segments) {
+			return false
+		}
+		return p.matchRootSegments(pattern.segments, rel, endpoint.Path, len(splitPathSegments(root)), p.rootFold[pattern.root])
+	}
+	return false
+}
+
+func (p *Policy) relativeComponents(path, root string, fold bool) ([]string, bool) {
+	if !p.isWithin(path, root, fold, false) {
+		return nil, false
+	}
+	pathParts := splitPathSegments(path)
+	rootParts := splitPathSegments(root)
+	if len(pathParts) <= len(rootParts) {
+		return nil, false
+	}
+	return pathParts[len(rootParts):], true
+}
+
+// matchRootSegments compares literal components with the case rule of their
+// containing directory, and the final glob with the endpoint's directory rule.
+func (p *Policy) matchRootSegments(pattern, rel []string, endpointPath string, rootParts int, fallback bool) bool {
+	sep := string(os.PathSeparator)
+	pathParts := splitPathSegments(endpointPath)
+	last := len(pattern) - 1
+	for i := range pattern {
+		if i == last {
+			return matchGlob(pattern[i], rel[i], p.pathCaseFold(endpointPath))
+		}
+		fold := fallback
+		if probed, ok := p.caseFoldProbe(strings.Join(pathParts[:rootParts+i+1], sep)); ok {
+			fold = probed
+		}
+		if !equal(pattern[i], rel[i], fold) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchSegments(pattern, path []string, fold bool) bool {
+	if len(pattern) != len(path) {
+		return false
+	}
+	last := len(pattern) - 1
+	for i := range pattern {
+		if i == last {
+			if !matchGlob(pattern[i], path[i], fold) {
+				return false
+			}
+		} else if !equal(pattern[i], path[i], fold) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchGlob(pattern, name string, fold bool) bool {
+	if fold {
+		pattern = strings.ToLower(pattern)
+		name = strings.ToLower(name)
+	}
+	// Iterative backtracking wildcard match with '*' matching any sequence.
+	pi, ni := 0, 0
+	star, match := -1, 0
+	for ni < len(name) {
+		if pi < len(pattern) && pattern[pi] == '*' {
+			star = pi
+			match = ni
+			pi++
+			continue
+		}
+		if pi < len(pattern) && pattern[pi] == name[ni] {
+			pi++
+			ni++
+			continue
+		}
+		if star >= 0 {
+			pi = star + 1
+			match++
+			ni = match
+			continue
+		}
+		return false
+	}
+	for pi < len(pattern) && pattern[pi] == '*' {
+		pi++
+	}
+	return pi == len(pattern)
+}
+
 func equal(a, b string, fold bool) bool {
 	if fold {
 		return strings.EqualFold(a, b)
