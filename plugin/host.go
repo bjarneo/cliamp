@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/browser"
+	"github.com/bjarneo/cliamp/internal/pluginipc"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -26,9 +27,27 @@ func (p *guest) require(permission string) error {
 	return nil
 }
 
+func (p *guest) hasIPCPermission() bool {
+	for _, permission := range p.Permissions {
+		if strings.HasPrefix(permission, pluginipc.Prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *guest) host(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	m := p.manager
 	group, op, _ := strings.Cut(method, ".")
+	// ipc.connect, ipc.read, ipc.write and ipc.close are the local byte-stream
+	// service. Other ipc.<method> calls remain remote-control protocol calls
+	// that need the control permission.
+	if group == "ipc" && (op == "connect" || op == "read" || op == "write" || op == "close") {
+		if !p.hasIPCPermission() {
+			return nil, fmt.Errorf("%s permission required", pluginipc.Prefix+`<pattern>`)
+		}
+		return p.service.Call(ctx, method, params)
+	}
 	switch group {
 	case "audio":
 		if op != "get" {
