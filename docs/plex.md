@@ -139,7 +139,7 @@ the other computer so Plex lists it as a separate authorized device.
 
 After configuration, **Plex** appears in the cliamp provider list.
 
-The provider shows audio playlists and the music library under two headers:
+Choose **Albums > Browse collections** to see collections in your configured music libraries. Press Enter on a collection to browse its albums in Plex order. Press Enter on an album to load its tracks into the main playlist. Artist collections are excluded.
 
 ```text
 ── Playlists ──
@@ -148,6 +148,7 @@ All Music
 drums
 
 ── Albums ──
+Browse collections
 Artist - Album Title (Year)
 ```
 
@@ -188,4 +189,4 @@ Fix: Open **System Settings > Privacy & Security > Local Network**. Enable acces
 - **No scrobbling**: cliamp does not report play counts to Plex.
 - **No playlist write-back**: cliamp cannot create or change Plex playlists.
 - **Token is long-lived**: Store it safely. It gives full access to the Plex account.
-- **Album list is flat**: Artist drill-down is not available. Search by scrolling or with cliamp search.
+- **No artist browser**. The Albums section lists all albums regardless of collection membership.

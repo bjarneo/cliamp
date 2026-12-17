@@ -29,8 +29,12 @@ const (
 
 // Compile-time interface checks.
 var (
-	_ provider.Searcher         = (*Provider)(nil)
-	_ provider.AlbumTrackLoader = (*Provider)(nil)
+	_ provider.ArtistBrowser       = (*Provider)(nil)
+	_ provider.BrowseLabeler       = (*Provider)(nil)
+	_ provider.BrowseEntryProvider = (*Provider)(nil)
+	_ provider.BrowseModeProvider  = (*Provider)(nil)
+	_ provider.Searcher            = (*Provider)(nil)
+	_ provider.AlbumTrackLoader    = (*Provider)(nil)
 )
 
 // Provider implements playlist.Provider for a Plex Media Server.
@@ -307,4 +311,62 @@ func validPlexID(id string) bool {
 // Implements provider.AlbumTrackLoader.
 func (p *Provider) AlbumTracks(albumID string) ([]playlist.Track, error) {
 	return p.Tracks(albumID)
+}
+
+// The hierarchical browser uses its artist level for Plex album collections.
+func (*Provider) BrowseLabels() (string, string) { return "Collection", "Album" }
+
+func (*Provider) BrowseModes() []provider.BrowseMode {
+	return []provider.BrowseMode{provider.BrowseArtistAlbums}
+}
+
+func (*Provider) BrowseEntries() []provider.BrowseEntry {
+	return []provider.BrowseEntry{{
+		ID:             "browse:collections",
+		Name:           "Browse collections",
+		Section:        sectionAlbums,
+		AfterSection:   sectionPlaylists,
+		Mode:           provider.BrowseArtistAlbums,
+		OpenInPlaylist: true,
+	}}
+}
+
+func (p *Provider) Artists() ([]provider.ArtistInfo, error) {
+	sections, err := p.client.MusicSections()
+	if err != nil {
+		return nil, err
+	}
+	var collections []provider.ArtistInfo
+	for _, sec := range sections {
+		items, err := p.client.albumCollections(sec.Key)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range items {
+			collections = append(collections, provider.ArtistInfo{
+				ID:         c.RatingKey,
+				Name:       c.Title,
+				AlbumCount: c.AlbumCount,
+			})
+		}
+	}
+	return collections, nil
+}
+
+func (p *Provider) ArtistAlbums(id string) ([]provider.AlbumInfo, error) {
+	albums, err := p.client.collectionAlbums(id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]provider.AlbumInfo, 0, len(albums))
+	for _, a := range albums {
+		out = append(out, provider.AlbumInfo{
+			ID:         a.RatingKey,
+			Name:       a.Title,
+			Artist:     a.ArtistName,
+			Year:       a.Year,
+			TrackCount: a.TrackCount,
+		})
+	}
+	return out, nil
 }

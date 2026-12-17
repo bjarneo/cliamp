@@ -497,7 +497,7 @@ func (c *Client) includeLibrary(title string) bool {
 	return false
 }
 
-// pageSize is the number of albums requested per API call.
+// pageSize is the number of items requested per API call.
 // Plex paginates /library/sections/{id}/all; without an explicit size the
 // server may return as few as one item.
 const pageSize = 300
@@ -510,50 +510,102 @@ const maxPages = 1000
 // It requests type=9 (album) directly rather than walking artists, and paginates
 // through the full result set using X-Plex-Container-Start / Size.
 func (c *Client) Albums(sectionKey string) ([]Album, error) {
-	type albumPage struct {
+	path := "/library/sections/" + url.PathEscape(sectionKey) + "/all"
+	return c.albums(path, "section "+sectionKey+" albums", url.Values{"type": {"9"}})
+}
+
+type albumCollection struct {
+	RatingKey  string
+	Title      string
+	AlbumCount int
+}
+
+func (c *Client) albumCollections(sectionKey string) ([]albumCollection, error) {
+	path := "/library/sections/" + url.PathEscape(sectionKey) + "/collections"
+	var collections []albumCollection
+	err := c.catalog(path, "collections", url.Values{}, func(m catalogItem) {
+		if m.Subtype != "album" || m.RatingKey == "" {
+			return
+		}
+		count, _ := strconv.Atoi(m.ChildCount.String())
+		collections = append(collections, albumCollection{
+			RatingKey:  m.RatingKey,
+			Title:      m.Title,
+			AlbumCount: count,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return collections, nil
+}
+
+func (c *Client) collectionAlbums(id string) ([]Album, error) {
+	path := "/library/collections/" + url.PathEscape(id) + "/children"
+	return c.albums(path, "collection albums", url.Values{})
+}
+
+func (c *Client) albums(path, label string, params url.Values) ([]Album, error) {
+	var albums []Album
+	err := c.catalog(path, label, params, func(m catalogItem) {
+		if m.Type != "" && m.Type != "album" {
+			return
+		}
+		albums = append(albums, Album{
+			RatingKey:  m.RatingKey,
+			Title:      m.Title,
+			ArtistName: m.ParentTitle,
+			Year:       m.Year,
+			TrackCount: m.LeafCount,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return albums, nil
+}
+
+type catalogItem struct {
+	RatingKey   string      `json:"ratingKey"`
+	Title       string      `json:"title"`
+	ParentTitle string      `json:"parentTitle"` // artist name
+	Year        int         `json:"year"`
+	LeafCount   int         `json:"leafCount"` // track count
+	Type        string      `json:"type"`
+	Subtype     string      `json:"subtype"`
+	ChildCount  json.Number `json:"childCount"` // album count for collections
+}
+
+// Plex paginates section albums, collections and collection members alike.
+func (c *Client) catalog(path, label string, params url.Values, visit func(catalogItem)) error {
+	type catalogPage struct {
 		MediaContainer struct {
 			// TotalSize is a pointer so a server that omits it is
 			// distinguishable from one that reports zero.
-			TotalSize *int `json:"totalSize"`
-			Metadata  []struct {
-				RatingKey   string `json:"ratingKey"`
-				Title       string `json:"title"`
-				ParentTitle string `json:"parentTitle"` // artist name
-				Year        int    `json:"year"`
-				LeafCount   int    `json:"leafCount"` // track count
-			} `json:"Metadata"`
+			TotalSize *int          `json:"totalSize"`
+			Metadata  []catalogItem `json:"Metadata"`
 		} `json:"MediaContainer"`
 	}
 
-	var albums []Album
 	var prevFirstKey string
 	for offset, n := 0, 0; n < maxPages; n++ {
-		params := url.Values{
-			"type":                   {"9"}, // 9 = album
-			"X-Plex-Container-Start": {fmt.Sprintf("%d", offset)},
-			"X-Plex-Container-Size":  {fmt.Sprintf("%d", pageSize)},
+		params.Set("X-Plex-Container-Start", strconv.Itoa(offset))
+		params.Set("X-Plex-Container-Size", strconv.Itoa(pageSize))
+		var page catalogPage
+		if err := c.get(context.Background(), path, params, &page); err != nil {
+			return err
 		}
-		var page albumPage
-		if err := c.get(context.Background(), "/library/sections/"+url.PathEscape(sectionKey)+"/all", params, &page); err != nil {
-			return nil, err
-		}
-		// A page that starts with the album that started the page before
+		// A page that starts with the item that started the page before
 		// it means that the server ignored the start. Each further page
 		// would repeat the first one.
 		if md := page.MediaContainer.Metadata; len(md) > 0 {
 			if md[0].RatingKey != "" && md[0].RatingKey == prevFirstKey {
-				return nil, fmt.Errorf("plex: section %s albums: server ignored X-Plex-Container-Start %d", sectionKey, offset)
+				return fmt.Errorf("plex: %s: server ignored X-Plex-Container-Start %d", label, offset)
 			}
 			prevFirstKey = md[0].RatingKey
 		}
 		for _, m := range page.MediaContainer.Metadata {
-			albums = append(albums, Album{
-				RatingKey:  m.RatingKey,
-				Title:      m.Title,
-				ArtistName: m.ParentTitle,
-				Year:       m.Year,
-				TrackCount: m.LeafCount,
-			})
+			visit(m)
 		}
 		// Advance by what the server actually returned, not by what was
 		// asked for: Plex may answer with fewer items than pageSize.
@@ -566,7 +618,7 @@ func (c *Client) Albums(sectionKey string) ([]Album, error) {
 			break
 		}
 	}
-	return albums, nil
+	return nil
 }
 
 // Playlists returns all audio playlists on the server. Smart playlists and

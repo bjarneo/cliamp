@@ -566,3 +566,35 @@ func TestNewFromConfig_Account(t *testing.T) {
 		t.Fatal("NewFromConfig() did not create an account-backed client")
 	}
 }
+
+func TestProvider_AlbumCollections(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/library/sections":
+			w.Write([]byte(`{"MediaContainer":{"Directory":[
+				{"key":"3","type":"artist","title":"Music"},
+				{"key":"4","type":"artist","title":"Books"}
+			]}}`))
+		case "/library/sections/3/collections":
+			w.Write([]byte(`{"MediaContainer":{"totalSize":3,"Metadata":[
+				{"ratingKey":"7","title":"Jazz","subtype":"album","childCount":"2"},
+				{"ratingKey":"8","title":"Bands","subtype":"artist"},
+				{"ratingKey":"9","title":"Rock","subtype":"album","childCount":3}
+			]}}`))
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	p := newProvider(NewClient(srv.URL, "token", "Music"))
+	collections, err := p.Artists()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(collections) != 2 || collections[0].Name != "Jazz" || collections[0].AlbumCount != 2 ||
+		collections[1].Name != "Rock" || collections[1].AlbumCount != 3 {
+		t.Fatalf("album collections = %+v", collections)
+	}
+}

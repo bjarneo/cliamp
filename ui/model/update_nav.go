@@ -9,7 +9,7 @@ func (m *Model) handleNavArtistsLoaded(msg navArtistsLoadedMsg) {
 	}
 	m.navBrowser.loading = false
 	if msg.err != nil {
-		m.status.Errorf(statusTTLDefault, "Artist load failed: %s", msg.err)
+		m.status.Errorf(statusTTLDefault, "%s load failed: %s", m.navLabels().artist, msg.err)
 		return
 	}
 	m.navBrowser.artists = msg.artists
