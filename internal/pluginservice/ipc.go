@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/bjarneo/cliamp/internal/pluginipc"
 	"github.com/bjarneo/cliamp/ipc"
@@ -14,10 +16,19 @@ import (
 
 const (
 	maxIPCConnections   = 8
+	maxIPCBytes         = 1 << 20
+	defaultIPCReadBytes = 4096
+	defaultIPCReadWait  = 100 * time.Millisecond
 	ipcDeniedSocketBase = "cliamp.sock"
 	ipcDeniedPIDBase    = "cliamp.sock.pid"
 	ipcDeniedLockBase   = "cliamp.sock.lock"
 )
+
+// ipcConn is satisfied by net.Conn and *os.File (Windows named pipes).
+type ipcConn interface {
+	io.ReadWriteCloser
+	SetDeadline(time.Time) error
+}
 
 func cliampReservedIPCPaths() []string {
 	sock := ipc.DefaultSocketPath()
@@ -76,8 +87,11 @@ func resolveAllowedIPC(pluginCfg map[string]map[string]string) (allowed []plugin
 
 func (s *Service) ipcCall(ctx context.Context, op string, params json.RawMessage) (any, error) {
 	var p struct {
-		Path string
-		ID   int64
+		Path      string
+		ID        int64
+		MaxBytes  int `json:"max_bytes"`
+		TimeoutMS int `json:"timeout_ms"`
+		Data      []byte
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
@@ -85,10 +99,33 @@ func (s *Service) ipcCall(ctx context.Context, op string, params json.RawMessage
 	switch op {
 	case "connect":
 		return s.ipcConnect(ctx, p.Path)
+	case "read":
+		return s.ipcRead(ctx, p.ID, p.MaxBytes, p.TimeoutMS)
+	case "write":
+		return s.ipcWrite(ctx, p.ID, p.Data, p.TimeoutMS)
 	case "close":
 		return s.ipcClose(p.ID)
 	}
 	return nil, fmt.Errorf("unknown ipc method %q", op)
+}
+
+func ipcTimeout(timeoutMS int, fallback time.Duration) (time.Duration, error) {
+	if timeoutMS == 0 {
+		return fallback, nil
+	}
+	maxMS := requestTimeout.Milliseconds()
+	if timeoutMS < 0 || int64(timeoutMS) > maxMS {
+		return 0, fmt.Errorf("ipc timeout must be between 1 and %d ms", maxMS)
+	}
+	return time.Duration(timeoutMS) * time.Millisecond, nil
+}
+
+func ipcDeadline(ctx context.Context, timeout time.Duration) time.Time {
+	deadline := time.Now().Add(timeout)
+	if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
+		return end
+	}
+	return deadline
 }
 
 func (s *Service) ipcConnect(ctx context.Context, rawPath string) (any, error) {
@@ -136,6 +173,112 @@ func (s *Service) ipcConnect(ctx context.Context, rawPath string) (any, error) {
 	return map[string]any{"id": id, "pid": os.Getpid()}, nil
 }
 
+func (s *Service) ipcByID(id int64) (ipcConn, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() != nil {
+		return nil, errors.New("plugin service closed")
+	}
+	conn := s.ipcs[id]
+	if conn == nil {
+		return nil, errors.New("unknown ipc connection id")
+	}
+	return conn, nil
+}
+
+func (s *Service) dropIPC(id int64, conn ipcConn) {
+	s.mu.Lock()
+	if s.ipcs[id] == conn {
+		delete(s.ipcs, id)
+	}
+	s.mu.Unlock()
+	_ = conn.Close()
+}
+
+func (s *Service) ipcRead(ctx context.Context, id int64, maxBytes, timeoutMS int) (any, error) {
+	if maxBytes == 0 {
+		maxBytes = defaultIPCReadBytes
+	}
+	if maxBytes < 1 || maxBytes > maxIPCBytes {
+		return nil, fmt.Errorf("max_bytes must be between 1 and %d", maxIPCBytes)
+	}
+	timeout, err := ipcTimeout(timeoutMS, defaultIPCReadWait)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := s.ipcByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := conn.SetDeadline(ipcDeadline(ctx, timeout)); err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
+
+	buf := make([]byte, maxBytes)
+	n, err := conn.Read(buf)
+	if n > 0 || errors.Is(err, io.EOF) {
+		return map[string]any{"data": buf[:n], "eof": errors.Is(err, io.EOF)}, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err == nil || isIPCTimeout(err) {
+		return map[string]any{"data": []byte{}, "eof": false}, nil
+	}
+	return nil, err
+}
+
+func (s *Service) ipcWrite(ctx context.Context, id int64, data []byte, timeoutMS int) (any, error) {
+	if len(data) > maxIPCBytes {
+		return nil, fmt.Errorf("ipc write exceeds %d bytes", maxIPCBytes)
+	}
+	timeout, err := ipcTimeout(timeoutMS, requestTimeout)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := s.ipcByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := conn.SetDeadline(ipcDeadline(ctx, timeout)); err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
+
+	written := 0
+	for written < len(data) {
+		n, err := conn.Write(data[written:])
+		written += n
+		if err != nil {
+			if written > 0 {
+				// A partial frame reached the peer; the guest must reconnect.
+				s.dropIPC(id, conn)
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if isIPCTimeout(err) {
+				return nil, errors.New("ipc write timed out")
+			}
+			return nil, err
+		}
+		if n == 0 {
+			s.dropIPC(id, conn)
+			return nil, io.ErrShortWrite
+		}
+	}
+	return true, nil
+}
+
 func (s *Service) ipcClose(id int64) (any, error) {
 	s.mu.Lock()
 	if s.ctx.Err() != nil {
@@ -154,4 +297,12 @@ func (s *Service) ipcClose(id int64) (any, error) {
 	delete(s.ipcs, id)
 	s.mu.Unlock()
 	return success(conn.Close())
+}
+
+func isIPCTimeout(err error) bool {
+	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var timeout interface{ Timeout() bool }
+	return errors.As(err, &timeout) && timeout.Timeout()
 }

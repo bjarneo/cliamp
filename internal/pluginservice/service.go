@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -33,7 +32,7 @@ type Service struct {
 	processes map[int64]context.CancelFunc
 	sockets   map[int64]*websocket.Conn
 	dc        map[int64]net.Conn
-	ipcs      map[int64]io.ReadWriteCloser
+	ipcs      map[int64]ipcConn
 }
 
 // New captures the host policy and approved manifest permissions before the
@@ -57,7 +56,7 @@ func New(id string, cfg map[string]map[string]string, emit func(string, any), pe
 		ipc:         newIPCConfig(cfg, permissions),
 		processes:   make(map[int64]context.CancelFunc),
 		sockets:     make(map[int64]*websocket.Conn),
-		ipcs:        make(map[int64]io.ReadWriteCloser),
+		ipcs:        make(map[int64]ipcConn),
 	}
 }
 
