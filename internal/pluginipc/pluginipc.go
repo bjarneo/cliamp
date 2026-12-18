@@ -319,7 +319,7 @@ func (p *Policy) resolvePipe(raw string) (Endpoint, error) {
 	}
 	canon := pipePrefix + strings.Join(segments, `\`)
 	for _, deny := range p.deny {
-		if strings.EqualFold(canon, deny.path) {
+		if pipePathWithin(canon, deny.path) {
 			return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
 		}
 	}
@@ -331,6 +331,20 @@ func (p *Policy) resolvePipe(raw string) (Endpoint, error) {
 		}
 	}
 	return Endpoint{Path: canon, pipe: true, segs: segments}, nil
+}
+
+func pipePathWithin(path, dir string) bool {
+	pathParts := strings.Split(path, `\`)
+	dirParts := strings.Split(dir, `\`)
+	if len(pathParts) < len(dirParts) {
+		return false
+	}
+	for i, part := range dirParts {
+		if !strings.EqualFold(pathParts[i], part) {
+			return false
+		}
+	}
+	return true
 }
 
 func parseEndpointPipeSegments(rest string) ([]string, error) {

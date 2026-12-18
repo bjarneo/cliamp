@@ -88,17 +88,44 @@ func TestResolveRejectsEscapesAndReservedPaths(t *testing.T) {
 	}
 }
 
+func TestPipePathWithin(t *testing.T) {
+	cases := []struct {
+		path string
+		dir  string
+		want bool
+	}{
+		{`\\.\pipe\sql`, `\\.\pipe\sql`, true},
+		{`\\.\pipe\sql\query`, `\\.\pipe\sql`, true},
+		{`\\.\pipe\SQL\Query`, `\\.\pipe\sql`, true},
+		{`\\.\pipe\sql-other`, `\\.\pipe\sql`, false},
+		{`\\.\pipe\other\sql`, `\\.\pipe\sql`, false},
+	}
+	for _, tc := range cases {
+		if got := pipePathWithin(tc.path, tc.dir); got != tc.want {
+			t.Errorf("pipePathWithin(%q, %q) = %v, want %v", tc.path, tc.dir, got, tc.want)
+		}
+	}
+}
+
 func TestPolicyPipeResolve(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("named pipes are only available on Windows")
 	}
-	p := NewPolicy([]string{`\\.\pipe\cliamp.sock`}, "cliamp.sock")
+	p := NewPolicy([]string{`\\.\pipe\cliamp.sock`, `\\.\pipe\sql`}, "cliamp.sock")
 	endpoint, err := p.Resolve(`\\.\pipe\discord-ipc-0`)
 	if err != nil || !endpoint.IsPipe() || endpoint.Path != `\\.\pipe\discord-ipc-0` {
 		t.Fatalf("pipe endpoint = %+v, %v", endpoint, err)
 	}
 	if _, err := p.Resolve(`\\.\pipe\cliamp.sock`); err == nil {
 		t.Fatal("reserved pipe allowed")
+	}
+	for _, raw := range []string{`\\.\pipe\sql\query`, `\\.\pipe\SQL\Query`} {
+		if _, err := p.Resolve(raw); err == nil {
+			t.Errorf("Resolve(%q) allowed a reserved pipe subtree", raw)
+		}
+	}
+	if _, err := p.Resolve(`\\.\pipe\sql-other`); err != nil {
+		t.Fatalf("sibling pipe rejected: %v", err)
 	}
 }
 
