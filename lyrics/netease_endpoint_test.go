@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -170,6 +171,70 @@ func TestNetEaseSearchEndpoint(t *testing.T) {
 				if len(decoded.Result.Songs) != 0 {
 					t.Fatalf("decoded songs = %d, want 0", len(decoded.Result.Songs))
 				}
+			}
+		})
+	}
+}
+
+func TestFetchNetEasePlainAndEmptyLyrics(t *testing.T) {
+	tests := []struct {
+		name      string
+		lyric     string
+		wantTexts []string
+		wantErr   error
+	}{
+		{
+			name:      "plain unsynced lyrics fall back to untimed lines",
+			lyric:     "[ar:Artist]\nFirst line\nSecond line",
+			wantTexts: []string{"First line", "Second line"},
+		},
+		{
+			name:    "only metadata tags returns ErrNotFound",
+			lyric:   "[ar:Artist]\n[ti:Song]\n",
+			wantErr: ErrNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reply, err := json.Marshal(map[string]any{
+				"lrc": map[string]string{"lyric": tt.lyric},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/search/get":
+					_, _ = io.WriteString(w, netEaseSongReply)
+				case "/api/song/lyric":
+					_, _ = w.Write(reply)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			old := neteaseBaseURL
+			t.Cleanup(func() { neteaseBaseURL = old })
+			neteaseBaseURL = srv.URL
+
+			lines, err := fetchNetEase(context.Background(), "Artist Song")
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected err: %v", err)
+			}
+			var got []string
+			for _, l := range lines {
+				got = append(got, l.Text)
+			}
+			if !slices.Equal(got, tt.wantTexts) {
+				t.Fatalf("texts = %v, want %v", got, tt.wantTexts)
 			}
 		})
 	}
