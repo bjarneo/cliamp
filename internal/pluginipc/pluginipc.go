@@ -299,7 +299,7 @@ func (p *Policy) Resolve(raw string) (Endpoint, error) {
 	if !ok {
 		return Endpoint{}, errors.New("ipc path is outside the allowed runtime and temp directories")
 	}
-	if p.denied(canon) {
+	if p.denied(canon, root) {
 		return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
 	}
 	return Endpoint{Path: canon, root: root}, nil
@@ -434,7 +434,7 @@ func (p *Policy) pathCaseFold(path string) bool {
 	return ok && fold
 }
 
-func (p *Policy) denied(path string) bool {
+func (p *Policy) denied(path, root string) bool {
 	for _, deny := range p.deny {
 		if p.isWithin(path, deny.path, deny.fold) {
 			return true
@@ -443,22 +443,21 @@ func (p *Policy) denied(path string) bool {
 	if len(p.denyBases) == 0 {
 		return false
 	}
-	// Refuse the reserved basename anywhere under an allowed root, including
-	// a directory with that name and anything below it. Each ancestor segment
-	// uses the case rule of the directory that contains it.
-	segs := splitPathSegments(path)
 	sep := string(os.PathSeparator)
-	prefix := ""
-	for i, seg := range segs {
-		if i == 0 {
-			prefix = seg
-		} else {
-			prefix += sep + seg
-		}
+	pathParts := strings.Split(path, sep)
+	rootParts := strings.Split(root, sep)
+	if len(pathParts) < len(rootParts) {
+		return false
+	}
+	// Refuse the reserved basename anywhere under the allowed root, including
+	// a directory with that name and anything below it. Each descendant segment
+	// uses the case rule of the directory that contains it.
+	for i := len(rootParts); i < len(pathParts); i++ {
+		seg := pathParts[i]
 		if seg == "" {
 			continue
 		}
-		fold := p.pathCaseFold(prefix)
+		fold := p.pathCaseFold(strings.Join(pathParts[:i+1], sep))
 		for _, deniedBase := range p.denyBases {
 			if equal(seg, deniedBase, fold) {
 				return true

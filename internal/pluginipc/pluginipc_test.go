@@ -193,6 +193,9 @@ func TestPolicyUsesOutermostContainingRoot(t *testing.T) {
 }
 
 func TestPolicyIsWithinUsesContainingDirectoryCaseRule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
 	foldPath := func(path string) (bool, bool) {
 		switch path {
 		case "/parent", "/parent/Allowed":
@@ -227,24 +230,41 @@ func TestPolicyIsWithinUsesContainingDirectoryCaseRule(t *testing.T) {
 }
 
 func TestPolicyDeniedUsesAncestorCaseRule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	root, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
 	p := &Policy{
-		roots:     map[string]string{"/tmp": "/tmp"},
+		roots:     map[string]string{"/tmp": root},
 		rootFold:  map[string]bool{"/tmp": true},
 		denyBases: []string{"cliamp.sock"},
 		foldPath: func(path string) (bool, bool) {
 			switch path {
-			case "/tmp", "/tmp/CLIAMP.SOCK", "/tmp/data":
+			case root, filepath.Join(root, "CLIAMP.SOCK"), filepath.Join(root, "data"):
 				return true, true
 			default:
 				return false, true
 			}
 		},
 	}
-	if _, err := p.Resolve("/tmp/CLIAMP.SOCK/child"); err == nil {
+	if _, err := p.Resolve(filepath.Join(root, "CLIAMP.SOCK", "child")); err == nil {
 		t.Fatal("reserved basename under case-insensitive ancestor allowed")
 	}
-	if _, err := p.Resolve("/tmp/data/child"); err != nil {
+	if _, err := p.Resolve(filepath.Join(root, "data", "child")); err != nil {
 		t.Fatalf("unrelated endpoint on case-sensitive volume rejected: %v", err)
+	}
+	reservedRoot := filepath.Join(root, "Volumes", "cliamp.sock", "run")
+	ancestorPolicy := &Policy{
+		roots:     map[string]string{"$TMPDIR": reservedRoot},
+		rootFold:  map[string]bool{"$TMPDIR": true},
+		denyBases: []string{"cliamp.sock"},
+		foldPath:  func(string) (bool, bool) { return true, true },
+	}
+	if _, err := ancestorPolicy.Resolve(filepath.Join(reservedRoot, "service.sock")); err != nil {
+		t.Fatalf("reserved-name ancestor of allowed root rejected: %v", err)
 	}
 }
 
