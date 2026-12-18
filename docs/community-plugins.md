@@ -8,7 +8,7 @@ To write or port a plugin, see [Make a plugin](plugin-development.md).
 | Plugin | Description | Author | Format |
 |--------|-------------|--------|--------|
 | [cliamp-lastfm](https://github.com/tetsuo76/cliamp-lastfm) | Last.fm scrobbling | [@tetsuo76](https://github.com/tetsuo76) | Lua |
-| [cliamp-plugin-scrobbler](https://github.com/demoded/cliamp-plugin-scrobbler) | Last.fm scrobbling with configurable metadata rules | [@demoded](https://github.com/demoded) | Wasm |
+| [cliamp-plugin-scrobbler](https://github.com/demoded/cliamp-plugin-scrobbler) | Last.fm, ListenBrainz and Libre.fm scrobbling with configurable metadata rules | [@demoded](https://github.com/demoded) | Wasm |
 | [cliamp-plugin-led-burst](https://github.com/AlexZeitler/cliamp-plugin-led-burst) | Stereo LED matrix visualizer | [@AlexZeitler](https://github.com/AlexZeitler) | Wasm |
 | [cliamp-plugin-block-burst](https://github.com/AlexZeitler/cliamp-plugin-block-burst) | Stereo LED block matrix visualizer | [@AlexZeitler](https://github.com/AlexZeitler) | Wasm |
 | [cliamp-plugin-vu-meter](https://github.com/AlexZeitler/cliamp-plugin-vu-meter) | Analog multi VU meter style visualizer | [@AlexZeitler](https://github.com/AlexZeitler) | Wasm |

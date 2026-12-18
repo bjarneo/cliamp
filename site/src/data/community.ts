@@ -21,7 +21,7 @@ export const community: CommunityPlugin[] = [
   {
     name: 'cliamp-plugin-scrobbler',
     url: 'https://github.com/demoded/cliamp-plugin-scrobbler',
-    desc: 'Last.fm scrobbling with configurable metadata rules',
+    desc: 'Last.fm, ListenBrainz and Libre.fm scrobbling with configurable metadata rules',
     author: 'demoded',
     format: 'wasm',
   },
