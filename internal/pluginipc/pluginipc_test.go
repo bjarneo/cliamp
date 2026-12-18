@@ -130,8 +130,8 @@ func TestPolicyPipeResolve(t *testing.T) {
 }
 
 func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS pathconf test")
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix case probe test")
 	}
 	dir := t.TempDir()
 	file := filepath.Join(dir, "MixedCase.sock")
@@ -148,6 +148,14 @@ func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
 	got, ok := filesystemCaseFoldPath(file)
 	if !ok || got != want {
 		t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", file, got, ok, want)
+	}
+	missing := filepath.Join(dir, "Missing.sock")
+	got, ok = filesystemCaseFoldPath(missing)
+	if !ok || got != want {
+		t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", missing, got, ok, want)
+	}
+	if fold := filesystemCaseFold(dir); fold != want {
+		t.Fatalf("filesystemCaseFold(%q) = %v, want %v", dir, fold, want)
 	}
 }
 

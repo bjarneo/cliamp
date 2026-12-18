@@ -478,9 +478,6 @@ func filesystemCaseFold(path string) bool {
 	if runtime.GOOS == "windows" {
 		return true
 	}
-	if runtime.GOOS != "darwin" {
-		return false
-	}
 	if fold, ok := darwinCaseFoldAt(path); ok {
 		return fold
 	}
@@ -488,9 +485,8 @@ func filesystemCaseFold(path string) bool {
 }
 
 // probeCaseFolded checks whether an existing path has a case-variant sibling
-// that names the same file, which distinguishes case-insensitive macOS volumes
-// from case-sensitive ones without assuming every Darwin filesystem behaves
-// alike.
+// that names the same file, which distinguishes case-insensitive volumes from
+// case-sensitive ones without assuming every filesystem behaves alike.
 func probeCaseFolded(path string) bool {
 	existing := path
 	for {
@@ -538,16 +534,17 @@ func swapASCIILetterCase(s string) string {
 // filesystemCaseFoldPath returns the lookup case rule of the directory that
 // contains path. The per-root probe can reflect the parent volume when a root
 // is a mount point and cannot describe a case-sensitive mount nested under a
-// case-insensitive root, so matching asks the endpoint's own directory when the
-// platform can observe it.
+// case-insensitive root, so matching asks the endpoint's own directory on every
+// non-Windows host.
 func filesystemCaseFoldPath(path string) (bool, bool) {
-	if runtime.GOOS != "darwin" {
-		return false, false
-	}
-	if fold, ok := darwinCaseFoldAt(filepath.Dir(path)); ok {
+	dir := filepath.Dir(path)
+	if fold, ok := darwinCaseFoldAt(dir); ok {
 		return fold, true
 	}
-	return probePathCaseFolded(path)
+	if fold, ok := probePathCaseFolded(path); ok {
+		return fold, true
+	}
+	return probeCaseFolded(dir), true
 }
 
 func probePathCaseFolded(path string) (bool, bool) {
