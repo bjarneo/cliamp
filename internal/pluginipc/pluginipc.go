@@ -457,9 +457,14 @@ func (p *Policy) denied(path, root string) bool {
 		if seg == "" {
 			continue
 		}
-		fold := p.pathCaseFold(strings.Join(pathParts[:i+1], sep))
+		fold, known := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep))
 		for _, deniedBase := range p.denyBases {
-			if equal(seg, deniedBase, fold) {
+			if known {
+				if equal(seg, deniedBase, fold) {
+					return true
+				}
+			} else if strings.EqualFold(seg, deniedBase) {
+				// Fail closed when the directory's case rule is unknown.
 				return true
 			}
 		}
@@ -535,16 +540,14 @@ func swapASCIILetterCase(s string) string {
 // contains path. The per-root probe can reflect the parent volume when a root
 // is a mount point and cannot describe a case-sensitive mount nested under a
 // case-insensitive root, so matching asks the endpoint's own directory on every
-// non-Windows host.
+// non-Windows host. It reports false for ok when no existing entry can reveal
+// the rule; callers that deny reserved names must fail closed in that case.
 func filesystemCaseFoldPath(path string) (bool, bool) {
 	dir := filepath.Dir(path)
 	if fold, ok := darwinCaseFoldAt(dir); ok {
 		return fold, true
 	}
-	if fold, ok := probePathCaseFolded(path); ok {
-		return fold, true
-	}
-	return probeCaseFolded(dir), true
+	return probePathCaseFolded(path)
 }
 
 func probePathCaseFolded(path string) (bool, bool) {

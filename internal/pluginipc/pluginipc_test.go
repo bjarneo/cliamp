@@ -150,9 +150,8 @@ func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
 		t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", file, got, ok, want)
 	}
 	missing := filepath.Join(dir, "Missing.sock")
-	got, ok = filesystemCaseFoldPath(missing)
-	if !ok || got != want {
-		t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", missing, got, ok, want)
+	if got, ok := filesystemCaseFoldPath(missing); ok {
+		t.Fatalf("filesystemCaseFoldPath(%q) = %v, true; want unknown", missing, got)
 	}
 	if fold := filesystemCaseFold(dir); fold != want {
 		t.Fatalf("filesystemCaseFold(%q) = %v, want %v", dir, fold, want)
@@ -273,6 +272,28 @@ func TestPolicyDeniedUsesAncestorCaseRule(t *testing.T) {
 	}
 	if _, err := ancestorPolicy.Resolve(filepath.Join(reservedRoot, "service.sock")); err != nil {
 		t.Fatalf("reserved-name ancestor of allowed root rejected: %v", err)
+	}
+}
+
+func TestPolicyDeniedFailsClosedOnUnknownCaseRule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	root, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
+	p := &Policy{
+		roots:     map[string]string{"/tmp": root},
+		rootFold:  map[string]bool{"/tmp": true},
+		denyBases: []string{"cliamp.sock"},
+		foldPath:  func(string) (bool, bool) { return false, false },
+	}
+	if _, err := p.Resolve(filepath.Join(root, "CLIAMP.SOCK")); err == nil {
+		t.Fatal("reserved basename with unknown case rule allowed")
+	}
+	if _, err := p.Resolve(filepath.Join(root, "service.sock")); err != nil {
+		t.Fatalf("unrelated endpoint with unknown case rule rejected: %v", err)
 	}
 }
 
