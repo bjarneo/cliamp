@@ -361,7 +361,11 @@ func fetchNetEase(ctx context.Context, query string) ([]Line, error) {
 		return nil, ErrNotFound
 	}
 
-	return parseLRC(lyricRes.Lrc.Lyric), nil
+	lines := ParseEmbedded(withoutIDTags(lyricRes.Lrc.Lyric))
+	if len(lines) == 0 {
+		return nil, ErrNotFound
+	}
+	return lines, nil
 }
 
 // parseLRC converts standard LRC string blocks into a slice of timestamped Lines.
