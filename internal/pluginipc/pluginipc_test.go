@@ -150,7 +150,13 @@ func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
 		t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", file, got, ok, want)
 	}
 	missing := filepath.Join(dir, "Missing.sock")
-	if got, ok := filesystemCaseFoldPath(missing); ok {
+	got, ok = filesystemCaseFoldPath(missing)
+	if runtime.GOOS == "darwin" {
+		// pathconf reports the directory rule even when the entry is missing.
+		if !ok || got != want {
+			t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", missing, got, ok, want)
+		}
+	} else if ok {
 		t.Fatalf("filesystemCaseFoldPath(%q) = %v, true; want unknown", missing, got)
 	}
 	if fold := filesystemCaseFold(dir); fold != want {
