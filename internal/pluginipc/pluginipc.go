@@ -406,7 +406,7 @@ func (p *Policy) outermostRoot(path string, includeRoot bool) (string, bool, boo
 		if path == root && !includeRoot {
 			continue
 		}
-		if !p.isWithin(path, root, fold) {
+		if !p.isWithin(path, root, fold, false) {
 			continue
 		}
 		if bestLen < 0 || len(root) < bestLen || (len(root) == bestLen && (root < bestRoot || (root == bestRoot && token < bestToken))) {
@@ -436,7 +436,7 @@ func (p *Policy) pathCaseFold(path string) bool {
 
 func (p *Policy) denied(path, root string) bool {
 	for _, deny := range p.deny {
-		if p.isWithin(path, deny.path, deny.fold) {
+		if p.isWithin(path, deny.path, deny.fold, true) {
 			return true
 		}
 	}
@@ -571,7 +571,7 @@ func probePathCaseFolded(path string) (bool, bool) {
 	return false, false
 }
 
-func (p *Policy) isWithin(path, dir string, fallback bool) bool {
+func (p *Policy) isWithin(path, dir string, fallback, failClosed bool) bool {
 	sep := string(os.PathSeparator)
 	pathParts := strings.Split(path, sep)
 	dirParts := strings.Split(dir, sep)
@@ -585,6 +585,8 @@ func (p *Policy) isWithin(path, dir string, fallback bool) bool {
 		fold := fallback
 		if probed, ok := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep)); ok {
 			fold = probed
+		} else if failClosed {
+			fold = true
 		}
 		if !equal(pathParts[i], part, fold) {
 			return false

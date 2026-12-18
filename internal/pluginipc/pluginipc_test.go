@@ -303,6 +303,34 @@ func TestPolicyDeniedFailsClosedOnUnknownCaseRule(t *testing.T) {
 	}
 }
 
+func TestPolicyDenyPathFailsClosedOnUnknownCaseRule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	root, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
+	deniedPath := filepath.Join(root, "cliamp.sock")
+	p := &Policy{
+		roots:    map[string]string{"/tmp": root},
+		rootFold: map[string]bool{"/tmp": true},
+		deny:     []denyRule{{path: deniedPath, fold: false}},
+		foldPath: func(path string) (bool, bool) {
+			if path == filepath.Join(root, "CLIAMP.SOCK") {
+				return false, false
+			}
+			return false, true
+		},
+	}
+	if _, err := p.Resolve(filepath.Join(root, "CLIAMP.SOCK")); err == nil {
+		t.Fatal("deny path with unknown case rule allowed reserved case variant")
+	}
+	if _, err := p.Resolve(filepath.Join(root, "service.sock")); err != nil {
+		t.Fatalf("unrelated endpoint with unknown case rule rejected: %v", err)
+	}
+}
+
 func TestCanonicalExistingPathLimitsTotalSymlinkExpansions(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink test uses Unix paths")
