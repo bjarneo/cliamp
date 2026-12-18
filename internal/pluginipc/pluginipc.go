@@ -10,7 +10,11 @@ package pluginipc
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"unicode"
 )
 
@@ -21,11 +25,19 @@ const (
 	maxPermissionLen = 256
 	maxSegmentLen    = 128
 	maxSegments      = 8
+	maxSymlinkHops   = 40
 
 	pipePrefix = `\\.\pipe\`
 )
 
 var unixRootTokens = []string{"$XDG_RUNTIME_DIR", "$TMPDIR", "$TMP", "$TEMP", "/tmp"}
+
+var envRootNames = map[string]string{
+	"$XDG_RUNTIME_DIR": "XDG_RUNTIME_DIR",
+	"$TMPDIR":          "TMPDIR",
+	"$TMP":             "TMP",
+	"$TEMP":            "TEMP",
+}
 
 type patternKind uint8
 
@@ -42,6 +54,23 @@ type Pattern struct {
 	root     string
 	segments []string
 }
+
+// Endpoint is a resolved local IPC endpoint.
+type Endpoint struct {
+	// Path is the canonical absolute Unix socket path, or the Windows pipe
+	// name including the \\.\pipe\ prefix.
+	Path string
+	root string
+	pipe bool
+	segs []string
+}
+
+// IsPipe reports whether the endpoint is a Windows named pipe.
+func (e Endpoint) IsPipe() bool { return e.pipe }
+
+// Root returns the canonical allowed root that contains a Unix endpoint. It is
+// empty for named pipes.
+func (e Endpoint) Root() string { return e.root }
 
 // ParsePermission parses and validates a full manifest permission.
 func ParsePermission(permission string) (Pattern, error) {
@@ -158,4 +187,478 @@ func validateSegment(seg string, final bool) error {
 
 func isNameByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.'
+}
+
+type denyRule struct {
+	path string
+	fold bool
+}
+
+// Policy is the host policy for resolving endpoint expressions. It is captured
+// when a plugin service starts and does not change when the environment does.
+type Policy struct {
+	roots     map[string]string
+	rootFold  map[string]bool
+	deny      []denyRule
+	denyBases []string
+	// foldPath overrides the filesystem path case probe in tests.
+	foldPath func(string) (bool, bool)
+}
+
+// NewPolicy captures the current runtime and temp roots. Every denyPath and
+// its subtree is refused; denyBases are refused wherever they appear under a
+// root.
+func NewPolicy(denyPaths []string, denyBases ...string) *Policy {
+	p := &Policy{
+		roots:    make(map[string]string),
+		rootFold: make(map[string]bool),
+	}
+	if runtime.GOOS != "windows" {
+		for token, name := range envRootNames {
+			value := os.Getenv(name)
+			if value == "" || !filepath.IsAbs(value) {
+				continue
+			}
+			if root, ok := canonicalExistingPath(value); ok && root != string(filepath.Separator) {
+				p.roots[token] = root
+				p.rootFold[token] = filesystemCaseFold(root)
+			}
+		}
+		if root, ok := canonicalExistingPath("/tmp"); ok && root != string(filepath.Separator) {
+			p.roots["/tmp"] = root
+			p.rootFold["/tmp"] = filesystemCaseFold(root)
+		}
+	}
+	for _, path := range denyPaths {
+		if path == "" {
+			continue
+		}
+		if canonical, ok := canonicalExistingPath(path); ok {
+			p.deny = append(p.deny, denyRule{canonical, filesystemCaseFold(canonical)})
+		} else if filepath.IsAbs(path) {
+			cleaned := filepath.Clean(path)
+			p.deny = append(p.deny, denyRule{cleaned, filesystemCaseFold(cleaned)})
+		}
+	}
+	for _, base := range denyBases {
+		if base != "" {
+			p.denyBases = append(p.denyBases, base)
+		}
+	}
+	return p
+}
+
+// Resolve expands an endpoint expression and checks that it is under an
+// allowed root and not reserved by cliamp. It does not check a manifest grant.
+func (p *Policy) Resolve(raw string) (Endpoint, error) {
+	if raw == "" {
+		return Endpoint{}, errors.New("empty ipc path")
+	}
+	if len(raw) > 4096 || strings.IndexFunc(raw, unicode.IsControl) >= 0 {
+		return Endpoint{}, errors.New("invalid ipc path")
+	}
+	if runtime.GOOS == "windows" {
+		return p.resolvePipe(raw)
+	}
+	if strings.HasPrefix(raw, pipePrefix) {
+		return Endpoint{}, errors.New("named pipes are only available on Windows")
+	}
+	if strings.Contains(raw, "*") {
+		return Endpoint{}, errors.New("wildcards are not allowed in ipc endpoints")
+	}
+	if strings.Contains(raw, `\`) {
+		return Endpoint{}, errors.New("invalid character in ipc path")
+	}
+	var expanded string
+	if strings.HasPrefix(raw, "$") {
+		token, rest, ok := cutRoot(raw)
+		if !ok {
+			return Endpoint{}, errors.New("ipc path must start with $XDG_RUNTIME_DIR/, $TMPDIR/, $TMP/, $TEMP/ or /tmp/")
+		}
+		root, ok := p.roots[token]
+		if !ok {
+			return Endpoint{}, fmt.Errorf("ipc root %s is not available", token)
+		}
+		if err := validateEndpointRelative(rest); err != nil {
+			return Endpoint{}, err
+		}
+		expanded = filepath.Join(root, filepath.FromSlash(rest))
+	} else if strings.HasPrefix(raw, "/") {
+		if err := validateEndpointAbsolute(raw); err != nil {
+			return Endpoint{}, err
+		}
+		expanded = raw
+	} else {
+		return Endpoint{}, errors.New("ipc path must be absolute or start with $XDG_RUNTIME_DIR/, $TMPDIR/, $TMP/, $TEMP/ or /tmp/")
+	}
+	canon, ok := canonicalExistingPath(expanded)
+	if !ok {
+		return Endpoint{}, errors.New("invalid ipc path")
+	}
+	root, ok := p.allowedRoot(canon)
+	if !ok {
+		return Endpoint{}, errors.New("ipc path is outside the allowed runtime and temp directories")
+	}
+	if p.denied(canon, root) {
+		return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
+	}
+	return Endpoint{Path: canon, root: root}, nil
+}
+
+func (p *Policy) resolvePipe(raw string) (Endpoint, error) {
+	if !strings.HasPrefix(raw, pipePrefix) {
+		return Endpoint{}, errors.New("on Windows ipc paths must be named pipes under \\\\.\\pipe\\")
+	}
+	rest := strings.TrimPrefix(raw, pipePrefix)
+	if rest == "" || strings.ContainsAny(rest, `/*`) {
+		return Endpoint{}, errors.New("invalid named pipe path")
+	}
+	segments, err := parseEndpointPipeSegments(rest)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	canon := pipePrefix + strings.Join(segments, `\`)
+	for _, deny := range p.deny {
+		if pipePathWithin(canon, deny.path) {
+			return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
+		}
+	}
+	for _, seg := range segments {
+		for _, deniedBase := range p.denyBases {
+			if strings.EqualFold(seg, deniedBase) {
+				return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
+			}
+		}
+	}
+	return Endpoint{Path: canon, pipe: true, segs: segments}, nil
+}
+
+func pipePathWithin(path, dir string) bool {
+	pathParts := strings.Split(path, `\`)
+	dirParts := strings.Split(dir, `\`)
+	if len(pathParts) < len(dirParts) {
+		return false
+	}
+	for i, part := range dirParts {
+		if !strings.EqualFold(pathParts[i], part) {
+			return false
+		}
+	}
+	return true
+}
+
+func parseEndpointPipeSegments(rest string) ([]string, error) {
+	parts := strings.Split(rest, `\`)
+	if len(parts) > maxSegments {
+		return nil, fmt.Errorf("named pipe path has more than %d segments", maxSegments)
+	}
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." || len(part) > maxSegmentLen {
+			return nil, errors.New("invalid named pipe segment")
+		}
+		for i := 0; i < len(part); i++ {
+			if !isNameByte(part[i]) {
+				return nil, fmt.Errorf("invalid character %q in named pipe path", part[i])
+			}
+		}
+	}
+	return parts, nil
+}
+
+func validateEndpointRelative(rest string) error {
+	if rest == "" || strings.HasSuffix(rest, "/") || strings.HasPrefix(rest, "/") || strings.Contains(rest, "//") {
+		return errors.New("invalid ipc path")
+	}
+	for _, part := range strings.Split(rest, "/") {
+		if part == "" || part == "." || part == ".." {
+			return errors.New("invalid relative segment in ipc path")
+		}
+	}
+	return nil
+}
+
+func validateEndpointAbsolute(raw string) error {
+	if raw == "/" || strings.HasSuffix(raw, "/") || strings.Contains(raw, "//") {
+		return errors.New("invalid ipc path")
+	}
+	for _, part := range strings.Split(strings.TrimPrefix(raw, "/"), "/") {
+		if part == "" || part == "." || part == ".." {
+			return errors.New("invalid relative segment in ipc path")
+		}
+	}
+	return nil
+}
+
+func (p *Policy) allowedRoot(path string) (string, bool) {
+	root, _, ok := p.outermostRoot(path, false)
+	return root, ok
+}
+
+// outermostRoot selects the containing root that is furthest up the path tree.
+// All containing roots lie on one ancestor chain, so walking to the outermost
+// root validates the parent chain of every nested root deterministically.
+func (p *Policy) outermostRoot(path string, includeRoot bool) (string, bool, bool) {
+	var bestRoot, bestToken string
+	var bestFold bool
+	bestLen := -1
+	for token, root := range p.roots {
+		fold := p.rootFold[token]
+		if path == root && !includeRoot {
+			continue
+		}
+		if !p.isWithin(path, root, fold, false) {
+			continue
+		}
+		if bestLen < 0 || len(root) < bestLen || (len(root) == bestLen && (root < bestRoot || (root == bestRoot && token < bestToken))) {
+			bestRoot, bestToken, bestFold, bestLen = root, token, fold, len(root)
+		}
+	}
+	return bestRoot, bestFold, bestLen >= 0
+}
+
+func (p *Policy) caseFoldProbe(path string) (bool, bool) {
+	if runtime.GOOS == "windows" {
+		return true, true
+	}
+	if p.foldPath != nil {
+		return p.foldPath(path)
+	}
+	return filesystemCaseFoldPath(path)
+}
+
+func (p *Policy) pathCaseFold(path string) bool {
+	if fold, ok := p.caseFoldProbe(path); ok {
+		return fold
+	}
+	_, fold, ok := p.outermostRoot(path, true)
+	return ok && fold
+}
+
+func (p *Policy) denied(path, root string) bool {
+	for _, deny := range p.deny {
+		if p.isWithin(path, deny.path, deny.fold, true) {
+			return true
+		}
+	}
+	if len(p.denyBases) == 0 {
+		return false
+	}
+	sep := string(os.PathSeparator)
+	pathParts := strings.Split(path, sep)
+	rootParts := strings.Split(root, sep)
+	if len(pathParts) < len(rootParts) {
+		return false
+	}
+	// Refuse the reserved basename anywhere under the allowed root, including
+	// a directory with that name and anything below it. Each descendant segment
+	// uses the case rule of the directory that contains it.
+	for i := len(rootParts); i < len(pathParts); i++ {
+		seg := pathParts[i]
+		if seg == "" {
+			continue
+		}
+		fold, known := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep))
+		for _, deniedBase := range p.denyBases {
+			if known {
+				if equal(seg, deniedBase, fold) {
+					return true
+				}
+			} else if strings.EqualFold(seg, deniedBase) {
+				// Fail closed when the directory's case rule is unknown.
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func equal(a, b string, fold bool) bool {
+	if fold {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func filesystemCaseFold(path string) bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	if fold, ok := darwinCaseFoldAt(path); ok {
+		return fold
+	}
+	return probeCaseFolded(path)
+}
+
+// probeCaseFolded checks whether an existing path has a case-variant sibling
+// that names the same file, which distinguishes case-insensitive volumes from
+// case-sensitive ones without assuming every filesystem behaves alike.
+func probeCaseFolded(path string) bool {
+	existing := path
+	for {
+		if _, err := os.Stat(existing); err == nil {
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return false
+		}
+		existing = parent
+	}
+	for candidate := existing; ; candidate = filepath.Dir(candidate) {
+		base := filepath.Base(candidate)
+		alt := swapASCIILetterCase(base)
+		if alt != base {
+			a, errA := os.Lstat(candidate)
+			b, errB := os.Lstat(filepath.Join(filepath.Dir(candidate), alt))
+			if errA == nil && errB == nil {
+				return os.SameFile(a, b)
+			}
+			if errA == nil && os.IsNotExist(errB) {
+				return false
+			}
+		}
+		parent := filepath.Dir(candidate)
+		if parent == candidate {
+			return false
+		}
+	}
+}
+
+func swapASCIILetterCase(s string) string {
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] >= 'a' && s[i] <= 'z':
+			return s[:i] + strings.ToUpper(s[i:i+1]) + s[i+1:]
+		case s[i] >= 'A' && s[i] <= 'Z':
+			return s[:i] + strings.ToLower(s[i:i+1]) + s[i+1:]
+		}
+	}
+	return s
+}
+
+// filesystemCaseFoldPath returns the lookup case rule of the directory that
+// contains path. The per-root probe can reflect the parent volume when a root
+// is a mount point and cannot describe a case-sensitive mount nested under a
+// case-insensitive root, so matching asks the endpoint's own directory on every
+// non-Windows host. It reports false for ok when no existing entry can reveal
+// the rule; callers that deny reserved names must fail closed in that case.
+func filesystemCaseFoldPath(path string) (bool, bool) {
+	dir := filepath.Dir(path)
+	if fold, ok := darwinCaseFoldAt(dir); ok {
+		return fold, true
+	}
+	return probePathCaseFolded(path)
+}
+
+func probePathCaseFolded(path string) (bool, bool) {
+	base := filepath.Base(path)
+	alt := swapASCIILetterCase(base)
+	if alt == base {
+		return false, false
+	}
+	dir := filepath.Dir(path)
+	a, errA := os.Lstat(path)
+	b, errB := os.Lstat(filepath.Join(dir, alt))
+	if errA == nil && errB == nil {
+		return os.SameFile(a, b), true
+	}
+	if errA == nil && os.IsNotExist(errB) {
+		return false, true
+	}
+	if os.IsNotExist(errA) && errB == nil {
+		return false, true
+	}
+	return false, false
+}
+
+func (p *Policy) isWithin(path, dir string, fallback, failClosed bool) bool {
+	sep := string(os.PathSeparator)
+	pathParts := strings.Split(path, sep)
+	dirParts := strings.Split(dir, sep)
+	if len(pathParts) < len(dirParts) {
+		return false
+	}
+	for i, part := range dirParts {
+		if part == "" {
+			continue
+		}
+		fold := fallback
+		if probed, ok := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep)); ok {
+			fold = probed
+		} else if failClosed {
+			fold = true
+		}
+		if !equal(pathParts[i], part, fold) {
+			return false
+		}
+	}
+	return true
+}
+
+// canonicalExistingPath resolves symlinks along path, including dangling
+// symlinks, and re-attaches any non-existent trailing path segments. It shares
+// one symlink-expansion budget across the complete resolution so a branching
+// symlink tree cannot force exponential filesystem work.
+func canonicalExistingPath(path string) (string, bool) {
+	budget := maxSymlinkHops
+	return canonicalExistingPathBudget(path, &budget)
+}
+
+func canonicalExistingPathBudget(rawPath string, budget *int) (string, bool) {
+	if rawPath == "" {
+		return "", false
+	}
+	full := rawPath
+	if !filepath.IsAbs(full) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", false
+		}
+		full = wd + string(os.PathSeparator) + full
+	}
+	vol := filepath.VolumeName(full)
+	rest := full[len(vol):]
+	cur := vol + string(os.PathSeparator)
+	for _, seg := range splitPathSegments(rest) {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			cur = filepath.Dir(cur)
+			continue
+		}
+		next := filepath.Join(cur, seg)
+		info, err := os.Lstat(next)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			target, rerr := os.Readlink(next)
+			if rerr != nil {
+				return "", false
+			}
+			if !filepath.IsAbs(target) {
+				target = cur + string(os.PathSeparator) + target
+			}
+			if *budget <= 0 {
+				return "", false
+			}
+			*budget--
+			resolved, ok := canonicalExistingPathBudget(target, budget)
+			if !ok {
+				return "", false
+			}
+			cur = resolved
+			continue
+		}
+		if err != nil && !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR) {
+			return "", false
+		}
+		cur = next
+	}
+	return filepath.Clean(cur), true
+}
+
+func splitPathSegments(p string) []string {
+	if os.PathSeparator == '\\' {
+		return strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' })
+	}
+	return strings.Split(p, "/")
 }
