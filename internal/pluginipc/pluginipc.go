@@ -406,7 +406,7 @@ func (p *Policy) outermostRoot(path string, includeRoot bool) (string, bool, boo
 		if path == root && !includeRoot {
 			continue
 		}
-		if !isWithin(path, root, fold) {
+		if !p.isWithin(path, root, fold) {
 			continue
 		}
 		if bestLen < 0 || len(root) < bestLen || (len(root) == bestLen && (root < bestRoot || (root == bestRoot && token < bestToken))) {
@@ -416,15 +416,18 @@ func (p *Policy) outermostRoot(path string, includeRoot bool) (string, bool, boo
 	return bestRoot, bestFold, bestLen >= 0
 }
 
-func (p *Policy) pathCaseFold(path string) bool {
+func (p *Policy) caseFoldProbe(path string) (bool, bool) {
 	if runtime.GOOS == "windows" {
-		return true
+		return true, true
 	}
-	probe := p.foldPath
-	if probe == nil {
-		probe = filesystemCaseFoldPath
+	if p.foldPath != nil {
+		return p.foldPath(path)
 	}
-	if fold, ok := probe(path); ok {
+	return filesystemCaseFoldPath(path)
+}
+
+func (p *Policy) pathCaseFold(path string) bool {
+	if fold, ok := p.caseFoldProbe(path); ok {
 		return fold
 	}
 	_, fold, ok := p.outermostRoot(path, true)
@@ -433,14 +436,29 @@ func (p *Policy) pathCaseFold(path string) bool {
 
 func (p *Policy) denied(path string) bool {
 	for _, deny := range p.deny {
-		if isWithin(path, deny.path, deny.fold) {
+		if p.isWithin(path, deny.path, deny.fold) {
 			return true
 		}
 	}
-	fold := p.pathCaseFold(path)
+	if len(p.denyBases) == 0 {
+		return false
+	}
 	// Refuse the reserved basename anywhere under an allowed root, including
-	// a directory with that name and anything below it.
-	for _, seg := range splitPathSegments(path) {
+	// a directory with that name and anything below it. Each ancestor segment
+	// uses the case rule of the directory that contains it.
+	segs := splitPathSegments(path)
+	sep := string(os.PathSeparator)
+	prefix := ""
+	for i, seg := range segs {
+		if i == 0 {
+			prefix = seg
+		} else {
+			prefix += sep + seg
+		}
+		if seg == "" {
+			continue
+		}
+		fold := p.pathCaseFold(prefix)
 		for _, deniedBase := range p.denyBases {
 			if equal(seg, deniedBase, fold) {
 				return true
@@ -554,10 +572,7 @@ func probePathCaseFolded(path string) (bool, bool) {
 	return false, false
 }
 
-func isWithin(path, dir string, fold bool) bool {
-	if !fold {
-		return path == dir || strings.HasPrefix(path, dir+string(os.PathSeparator))
-	}
+func (p *Policy) isWithin(path, dir string, fallback bool) bool {
 	sep := string(os.PathSeparator)
 	pathParts := strings.Split(path, sep)
 	dirParts := strings.Split(dir, sep)
@@ -565,7 +580,14 @@ func isWithin(path, dir string, fold bool) bool {
 		return false
 	}
 	for i, part := range dirParts {
-		if !strings.EqualFold(pathParts[i], part) {
+		if part == "" {
+			continue
+		}
+		fold := fallback
+		if probed, ok := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep)); ok {
+			fold = probed
+		}
+		if !equal(pathParts[i], part, fold) {
 			return false
 		}
 	}

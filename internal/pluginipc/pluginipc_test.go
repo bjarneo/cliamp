@@ -192,6 +192,62 @@ func TestPolicyUsesOutermostContainingRoot(t *testing.T) {
 	}
 }
 
+func TestPolicyIsWithinUsesContainingDirectoryCaseRule(t *testing.T) {
+	foldPath := func(path string) (bool, bool) {
+		switch path {
+		case "/parent", "/parent/Allowed":
+			return false, true
+		case "/parent/allowed":
+			return false, true
+		case "/users", "/users/me", "/users/me/Allowed":
+			return true, true
+		default:
+			return false, true
+		}
+	}
+	caseSensitiveParent := &Policy{
+		roots:    map[string]string{"$TMPDIR": "/parent/Allowed"},
+		rootFold: map[string]bool{"$TMPDIR": true},
+		foldPath: foldPath,
+	}
+	if _, ok := caseSensitiveParent.allowedRoot("/parent/Allowed/sock"); !ok {
+		t.Fatal("descendant of real root rejected")
+	}
+	if _, ok := caseSensitiveParent.allowedRoot("/parent/allowed/sock"); ok {
+		t.Fatal("sibling under case-sensitive parent accepted")
+	}
+	caseInsensitiveParent := &Policy{
+		roots:    map[string]string{"$TMPDIR": "/Users/me/Allowed"},
+		rootFold: map[string]bool{"$TMPDIR": false},
+		foldPath: foldPath,
+	}
+	if _, ok := caseInsensitiveParent.allowedRoot("/users/me/Allowed/sock"); !ok {
+		t.Fatal("case-folded ancestor of real root rejected")
+	}
+}
+
+func TestPolicyDeniedUsesAncestorCaseRule(t *testing.T) {
+	p := &Policy{
+		roots:     map[string]string{"/tmp": "/tmp"},
+		rootFold:  map[string]bool{"/tmp": true},
+		denyBases: []string{"cliamp.sock"},
+		foldPath: func(path string) (bool, bool) {
+			switch path {
+			case "/tmp", "/tmp/CLIAMP.SOCK", "/tmp/data":
+				return true, true
+			default:
+				return false, true
+			}
+		},
+	}
+	if _, err := p.Resolve("/tmp/CLIAMP.SOCK/child"); err == nil {
+		t.Fatal("reserved basename under case-insensitive ancestor allowed")
+	}
+	if _, err := p.Resolve("/tmp/data/child"); err != nil {
+		t.Fatalf("unrelated endpoint on case-sensitive volume rejected: %v", err)
+	}
+}
+
 func TestCanonicalExistingPathLimitsTotalSymlinkExpansions(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink test uses Unix paths")
