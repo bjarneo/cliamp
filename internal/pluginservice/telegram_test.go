@@ -16,7 +16,7 @@ func TestTelegramTransport(t *testing.T) {
 			t.Errorf("unexpected address verdict for %s", tc.addr)
 		}
 	}
-	s := New("test", nil, nil)
+	s := New("test", nil, nil, nil)
 	defer s.Close()
 	local, peer := net.Pipe()
 	defer peer.Close()
