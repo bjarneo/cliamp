@@ -5,6 +5,7 @@ package pluginservice
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"strconv"
@@ -17,11 +18,10 @@ import (
 // the opened inode and rejects a different socket after validation.
 func validateUnixRootAncestors(string) error { return nil }
 
-// dialUnix opens the validated socket inode with openat2 and connects to that
-// held descriptor through /proc/self/fd, so a path swap after validation cannot
-// redirect the dial. It also compares the opened inode with the one checked
-// during validation.
-func dialUnix(ctx context.Context, path string, expected os.FileInfo) (ipcConn, error) {
+// dialUnix opens the validated socket inode with openat2 and dials that held
+// descriptor through /proc/self/fd, so a path swap after validation cannot
+// redirect the dial.
+func dialUnix(ctx context.Context, path string, expected os.FileInfo) (io.ReadWriteCloser, error) {
 	if !strings.HasPrefix(path, "/") {
 		return nil, errors.New("ipc path must be absolute")
 	}
@@ -36,17 +36,10 @@ func dialUnix(ctx context.Context, path string, expected os.FileInfo) (ipcConn, 
 		return nil, err
 	}
 	file := os.NewFile(uintptr(fd), path)
-	if file == nil {
-		_ = unix.Close(fd)
-		return nil, errors.New("invalid ipc socket descriptor")
-	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
-	}
-	if info.Mode()&os.ModeSocket == 0 {
-		return nil, errors.New("ipc endpoint is not a Unix socket")
 	}
 	if !os.SameFile(expected, info) {
 		return nil, errors.New("ipc endpoint changed after validation")

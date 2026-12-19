@@ -14,6 +14,9 @@ import (
 
 func ipcTempDir(t *testing.T) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix socket test")
+	}
 	dir, err := os.MkdirTemp("", "cliamp-ipc-")
 	if err != nil {
 		t.Fatal(err)
@@ -37,10 +40,29 @@ func ipcService(t *testing.T, id string, permissions ...string) *Service {
 	return s
 }
 
-func TestIPCPermissionsAndForbiddenEndpoints(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Unix socket test")
+func ipcListen(t *testing.T, path string) net.Listener {
+	t.Helper()
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = listener.Close() })
+	return listener
+}
+
+func ipcAccept(listener net.Listener) {
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+}
+
+func TestIPCPermissionsAndForbiddenEndpoints(t *testing.T) {
 	dir := ipcTempDir(t)
 	cfgDir := filepath.Join(dir, "cfg")
 	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
@@ -48,64 +70,42 @@ func TestIPCPermissionsAndForbiddenEndpoints(t *testing.T) {
 	}
 	t.Setenv("CLIAMP_CONFIG_DIR", cfgDir)
 	sock := filepath.Join(cfgDir, "cliamp.sock")
-	listener, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-
-	scoped := ipcService(t, "scoped", "ipc:$TMPDIR/discord-ipc-*")
-	if err := callError(t, scoped, "ipc.connect", args{"path": "$TMPDIR/other.sock"}); !strings.Contains(err, "does not allow") {
-		t.Fatal(err)
-	}
-
-	reserved := ipcService(t, "reserved", "ipc:$TMPDIR/cfg/cliamp.sock", "ipc:$TMPDIR/cfg/cliamp.sock.pid")
-	for _, path := range []string{"$TMPDIR/cfg/cliamp.sock", "$TMPDIR/cfg/cliamp.sock.pid"} {
-		if err := callError(t, reserved, "ipc.connect", args{"path": path}); !strings.Contains(err, "reserved") {
-			t.Fatalf("%s: %v", path, err)
-		}
-	}
-
-	alias := filepath.Join(dir, "discord-ipc-0")
-	if err := os.Link(sock, alias); err != nil {
+	ipcListen(t, sock)
+	if err := os.Link(sock, filepath.Join(dir, "discord-ipc-0")); err != nil {
 		t.Fatalf("hard-link cliamp socket: %v", err)
 	}
-	aliased := ipcService(t, "aliased", "ipc:$TMPDIR/discord-ipc-*")
-	if err := callError(t, aliased, "ipc.connect", args{"path": "$TMPDIR/discord-ipc-0"}); !strings.Contains(err, "reserved") {
-		t.Fatalf("hard-link alias: %v", err)
-	}
-
-	none := ipcService(t, "none")
-	if err := callError(t, none, "ipc.connect", args{"path": "$TMPDIR/x.sock"}); !strings.Contains(err, "permission") {
-		t.Fatal(err)
-	}
-	invalid := ipcService(t, "invalid", "ipc:/etc/passwd")
-	if err := callError(t, invalid, "ipc.connect", args{"path": "$TMPDIR/x.sock"}); !strings.Contains(err, "invalid ipc permission") {
-		t.Fatal(err)
-	}
-
-	escape := filepath.Join(dir, "escape")
-	if err := os.Symlink("/etc/passwd", escape); err != nil {
+	if err := os.Symlink("/etc/passwd", filepath.Join(dir, "escape")); err != nil {
 		t.Skipf("symlink: %v", err)
 	}
-	symlinked := ipcService(t, "symlink", "ipc:$TMPDIR/escape")
-	if err := callError(t, symlinked, "ipc.connect", args{"path": "$TMPDIR/escape"}); !strings.Contains(err, "outside") {
-		t.Fatal(err)
+
+	cases := []struct {
+		name        string
+		permissions []string
+		path        string
+		want        string
+	}{
+		{"scoped", []string{"ipc:$TMPDIR/discord-ipc-*"}, "$TMPDIR/other.sock", "does not allow"},
+		{"reserved socket", []string{"ipc:$TMPDIR/cfg/cliamp.sock"}, "$TMPDIR/cfg/cliamp.sock", "reserved"},
+		{"reserved pid", []string{"ipc:$TMPDIR/cfg/cliamp.sock.pid"}, "$TMPDIR/cfg/cliamp.sock.pid", "reserved"},
+		{"hard link alias", []string{"ipc:$TMPDIR/discord-ipc-*"}, "$TMPDIR/discord-ipc-0", "reserved"},
+		{"missing permission", nil, "$TMPDIR/x.sock", "permission"},
+		{"invalid permission", []string{"ipc:/etc/passwd"}, "$TMPDIR/x.sock", "invalid ipc permission"},
+		{"symlink escape", []string{"ipc:$TMPDIR/escape"}, "$TMPDIR/escape", "outside"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := ipcService(t, tc.name, tc.permissions...)
+			if err := callError(t, s, "ipc.connect", args{"path": tc.path}); !strings.Contains(err, tc.want) {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
 func TestIPCConnectionLimitAndServiceClose(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Unix socket test")
-	}
 	dir := ipcTempDir(t)
 	sock := filepath.Join(dir, "discord.sock")
-	listener, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-
+	listener := ipcListen(t, sock)
 	accepted := make(chan net.Conn, maxIPCConnections+1)
 	go func() {
 		for {
@@ -160,9 +160,6 @@ func TestIPCConnectionLimitAndServiceClose(t *testing.T) {
 }
 
 func TestIPCRejectsWritableParentDirectory(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Unix socket test")
-	}
 	dir := ipcTempDir(t)
 	unsafe := filepath.Join(dir, "writable")
 	if err := os.Mkdir(unsafe, 0o777); err != nil {
@@ -171,12 +168,7 @@ func TestIPCRejectsWritableParentDirectory(t *testing.T) {
 	if err := os.Chmod(unsafe, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(unsafe, "discord.sock")
-	listener, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
+	ipcListen(t, filepath.Join(unsafe, "discord.sock"))
 	s := ipcService(t, "test", "ipc:$TMPDIR/writable/discord.sock")
 	if err := callError(t, s, "ipc.connect", args{"path": "$TMPDIR/writable/discord.sock"}); !strings.Contains(err, "writable parent") {
 		t.Fatal(err)
@@ -197,26 +189,11 @@ func TestIPCMalformedParameters(t *testing.T) {
 }
 
 func TestIPCBarePatternMatchesDirectChildrenOfAllowedRoots(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Unix socket test")
-	}
 	dir := ipcTempDir(t)
-	sock := filepath.Join(dir, "discord-ipc-3")
-	listener, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	go func() {
-		conn, err := listener.Accept()
-		if err == nil {
-			_ = conn.Close()
-		}
-	}()
+	ipcAccept(ipcListen(t, filepath.Join(dir, "discord-ipc-3")))
 
 	s := ipcService(t, "bare", "ipc:discord-ipc-*")
-	h := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord-ipc-3"}).(args)
-	if h["id"] == nil {
+	if h := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord-ipc-3"}).(args); h["id"] == nil {
 		t.Fatal("connect returned no id")
 	}
 	if err := callError(t, s, "ipc.connect", args{"path": "$TMPDIR/nested/discord-ipc-3"}); !strings.Contains(err, "does not allow") {
@@ -225,48 +202,34 @@ func TestIPCBarePatternMatchesDirectChildrenOfAllowedRoots(t *testing.T) {
 }
 
 func TestIPCRequiresManifestAndAllowlist(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Unix socket test")
-	}
 	dir := ipcTempDir(t)
-	sock := filepath.Join(dir, "discord.sock")
-	listener, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	go func() {
-		conn, err := listener.Accept()
-		if err == nil {
-			_ = conn.Close()
-		}
-	}()
-
+	ipcAccept(ipcListen(t, filepath.Join(dir, "discord.sock")))
 	const manifest = "ipc:$TMPDIR/discord.sock"
-	connect := args{"path": "$TMPDIR/discord.sock"}
-
-	noAllowlist := New("no-allowlist", nil, nil, []string{manifest})
-	t.Cleanup(noAllowlist.Close)
-	if err := callError(t, noAllowlist, "ipc.connect", connect); !strings.Contains(err, "allowlist") {
-		t.Fatalf("missing allowlist: %v", err)
+	cases := []struct {
+		name        string
+		cfg         map[string]map[string]string
+		permissions []string
+		want        string
+	}{
+		{"missing allowlist", nil, []string{manifest}, "allowlist"},
+		{"mismatched allowlist", map[string]map[string]string{"": {"allowed_ipc": "ipc:$TMPDIR/other.sock"}}, []string{manifest}, "allowlist"},
+		{"manifest mismatch", map[string]map[string]string{"": {"allowed_ipc": "ipc:$TMPDIR/discord.sock"}}, []string{"ipc:$TMPDIR/other.sock"}, "permission does not allow"},
+		{"bare allowlist", map[string]map[string]string{"": {"allowed_ipc": "$TMPDIR/discord.sock"}}, []string{manifest}, ""},
 	}
-
-	otherAllowed := New("other-allowed", map[string]map[string]string{"": {"allowed_ipc": "ipc:$TMPDIR/other.sock"}}, nil, []string{manifest})
-	t.Cleanup(otherAllowed.Close)
-	if err := callError(t, otherAllowed, "ipc.connect", connect); !strings.Contains(err, "allowlist") {
-		t.Fatalf("mismatched allowlist: %v", err)
-	}
-
-	allowed := New("allowed", map[string]map[string]string{"": {"allowed_ipc": "ipc:$TMPDIR/discord.sock"}}, nil, []string{"ipc:$TMPDIR/other.sock"})
-	t.Cleanup(allowed.Close)
-	if err := callError(t, allowed, "ipc.connect", connect); !strings.Contains(err, "permission does not allow") {
-		t.Fatalf("manifest mismatch: %v", err)
-	}
-
-	both := New("both", map[string]map[string]string{"": {"allowed_ipc": "$TMPDIR/discord.sock"}}, nil, []string{manifest})
-	t.Cleanup(both.Close)
-	if h := call(t, both, "ipc.connect", connect).(args); h["id"] == nil {
-		t.Fatal("connect returned no id")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(tc.name, tc.cfg, nil, tc.permissions)
+			t.Cleanup(s.Close)
+			if tc.want == "" {
+				if h := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord.sock"}).(args); h["id"] == nil {
+					t.Fatal("connect returned no id")
+				}
+				return
+			}
+			if err := callError(t, s, "ipc.connect", args{"path": "$TMPDIR/discord.sock"}); !strings.Contains(err, tc.want) {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

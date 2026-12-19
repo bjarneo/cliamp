@@ -4,7 +4,6 @@ package pluginservice
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,8 +20,7 @@ func TestValidateUnixRootAncestors(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(unsafe, 0o700) })
-	root := filepath.Join(unsafe, "root")
-	if err := validateUnixRootAncestors(root); err == nil || !strings.Contains(err.Error(), "writable parent") {
+	if err := validateUnixRootAncestors(filepath.Join(unsafe, "root")); err == nil || !strings.Contains(err.Error(), "writable parent") {
 		t.Fatalf("writable ancestor error = %v", err)
 	}
 	if err := validateUnixRootAncestors(filepath.Join(dir, "root")); err != nil {
@@ -34,26 +32,18 @@ func TestDialUnixRejectsChangedInode(t *testing.T) {
 	dir := ipcTempDir(t)
 	one := filepath.Join(dir, "one.sock")
 	two := filepath.Join(dir, "two.sock")
-	first, err := net.Listen("unix", one)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer first.Close()
-	second, err := net.Listen("unix", two)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer second.Close()
+	ipcListen(t, one)
+	ipcListen(t, two)
 
 	expected, err := os.Lstat(one)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if conn, err := dialUnix(context.Background(), one, expected); err != nil {
+	conn, err := dialUnix(context.Background(), one, expected)
+	if err != nil {
 		t.Fatalf("dial validated socket: %v", err)
-	} else {
-		_ = conn.Close()
 	}
+	_ = conn.Close()
 	if conn, err := dialUnix(context.Background(), two, expected); err == nil || !strings.Contains(err.Error(), "changed after validation") {
 		if conn != nil {
 			_ = conn.Close()

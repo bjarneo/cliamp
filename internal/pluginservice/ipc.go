@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/bjarneo/cliamp/internal/pluginipc"
 	"github.com/bjarneo/cliamp/ipc"
@@ -20,12 +18,6 @@ const (
 	ipcDeniedPIDBase    = "cliamp.sock.pid"
 	ipcDeniedLockBase   = "cliamp.sock.lock"
 )
-
-// ipcConn is satisfied by net.Conn and *os.File (Windows named pipes).
-type ipcConn interface {
-	io.ReadWriteCloser
-	SetDeadline(time.Time) error
-}
 
 func cliampReservedIPCPaths() []string {
 	sock := ipc.DefaultSocketPath()

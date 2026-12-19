@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"syscall"
 	"time"
@@ -14,14 +15,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// errorPipeBusy is Windows' ERROR_PIPE_BUSY, returned when every instance of a
-// named pipe is in use.
-const errorPipeBusy = syscall.Errno(231)
-
-func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (ipcConn, error) {
-	if !endpoint.IsPipe() {
-		return nil, errors.New("Unix sockets are not available on Windows")
-	}
+func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (io.ReadWriteCloser, error) {
 	name, err := syscall.UTF16PtrFromString(endpoint.Path)
 	if err != nil {
 		return nil, err
@@ -37,14 +31,9 @@ func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (ipcConn, error) 
 				_ = syscall.CloseHandle(handle)
 				return nil, err
 			}
-			file := os.NewFile(uintptr(handle), endpoint.Path)
-			if file == nil {
-				_ = syscall.CloseHandle(handle)
-				return nil, errors.New("invalid named pipe handle")
-			}
-			return file, nil
+			return os.NewFile(uintptr(handle), endpoint.Path), nil
 		}
-		if !errors.Is(err, errorPipeBusy) {
+		if !errors.Is(err, windows.ERROR_PIPE_BUSY) {
 			return nil, err
 		}
 		select {

@@ -5,6 +5,7 @@ package pluginservice
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -30,7 +31,7 @@ func validateUnixRootAncestors(root string) error {
 // dialUnix dials the path and then confirms that it still names the socket
 // validated before the dial. Ancestors above the allowed root were checked
 // too, so an untrusted local user cannot swap the path back after the dial.
-func dialUnix(ctx context.Context, path string, expected os.FileInfo) (ipcConn, error) {
+func dialUnix(ctx context.Context, path string, expected os.FileInfo) (io.ReadWriteCloser, error) {
 	dialer := net.Dialer{}
 	conn, err := dialer.DialContext(ctx, "unix", path)
 	if err != nil {

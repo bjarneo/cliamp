@@ -5,6 +5,7 @@ package pluginservice
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -12,10 +13,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/pluginipc"
 )
 
-func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (ipcConn, error) {
-	if endpoint.IsPipe() {
-		return nil, errors.New("named pipes are only available on Windows")
-	}
+func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (io.ReadWriteCloser, error) {
 	info, err := validateUnixEndpoint(endpoint.Path, endpoint.Root())
 	if err != nil {
 		return nil, err
@@ -23,14 +21,10 @@ func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (ipcConn, error) 
 	return dialUnix(ctx, endpoint.Path, info)
 }
 
-// validateUnixEndpoint restricts Unix IPC endpoints to sockets reached through
-// directories from the allowed root that untrusted local users cannot replace
-// between validation and dial. Remaining platform-specific binding happens in
-// dialUnix.
+// validateUnixEndpoint checks that the endpoint is a socket reached through
+// directories from the allowed root that other local users cannot replace
+// between validation and dial. dialUnix binds the dial on each platform.
 func validateUnixEndpoint(path, root string) (os.FileInfo, error) {
-	if root == "" {
-		return nil, errors.New("ipc endpoint has no allowed root")
-	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -73,7 +67,7 @@ func checkUnixDir(info os.FileInfo) error {
 		return errors.New("ipc path has a non-directory parent")
 	}
 	if !ownerAllowed(info) {
-		return errors.New("ipc path has an untrusted parent directory")
+		return errors.New("ipc path has a parent directory not owned by the current user")
 	}
 	if info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
 		return errors.New("ipc path has a writable parent directory")

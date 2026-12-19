@@ -4,7 +4,6 @@ package pluginservice
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,16 +14,8 @@ func TestDialUnixMatchesValidatedInode(t *testing.T) {
 	dir := ipcTempDir(t)
 	one := filepath.Join(dir, "one.sock")
 	two := filepath.Join(dir, "two.sock")
-	first, err := net.Listen("unix", one)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer first.Close()
-	second, err := net.Listen("unix", two)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer second.Close()
+	ipcListen(t, one)
+	ipcListen(t, two)
 
 	expected, err := os.Lstat(one)
 	if err != nil {
