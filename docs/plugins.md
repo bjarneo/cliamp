@@ -207,7 +207,9 @@ The host sends these event methods only to subscribers:
 | `player.seek` | `position`, `duration` in seconds |
 | `player.eq` | `bands`, `preset` |
 | `player.mode` | `shuffle`, `repeat` |
+| `theme.change` | The new theme with the keys of `theme.get` |
 
+The `theme.change` event goes out once when the active theme changes, for example when the user picks a theme in the theme picker or an IPC client calls `theme.set`. The theme picker preview and a cancel send no event. Start and a pick of the active theme send none. The event data has the same keys as `theme.get`.
 Track events carry `title`, `artist`, `album`, `genre`, `year`, `path`, `duration`, `stream` and `album_art_url`.
 `command.ping` receives the argument array from `cliamp plugins call hello ping`. The CLI prints the result.
 `key` receives `{"key":"alt+h"}`. Use lowercase Bubbletea names. cliamp reserves core keys. Descriptions appear in `Ctrl+K`.
@@ -224,7 +226,7 @@ The host queues player controls in order. Read the next event for the new state.
 |---|---|---|
 | `player.get` | `status`, `position`, `duration`, `volume`, `speed`, `mono`, `shuffle`, `repeat`, `eq_bands`, `stream_title` | None |
 | `track.get` | Track plus `track_number` and `live` | None |
-| `theme.get` | Current theme name and color values | None |
+| `theme.get` | Current theme with the keys `Name`, `BG`, `Accent`, `BrightFG`, `FG`, `Green`, `Yellow` and `Red`. The color values are hex strings. The default terminal theme has the name `Default - Terminal colors` and empty colors | None |
 | `audio.get` | Visible visualizer snapshot with `bands`, `peaks`, `stereo`, `loudness`, `beat` and `delta`. Returns `null` before the first analysis. While Spotify Soloist plays without PCM capture, the values come from a random signal, not from the audio | None |
 | `queue.get`, `queue.list` | `count`, `index`, `has_next` or an array of tracks with `index` and `queued` | None |
 | `player.next`, `player.prev`, `player.stop`, `player.play_pause`, `player.toggle_mono` | No input | `control` |
