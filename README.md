@@ -91,7 +91,7 @@ Download from [GitHub Releases](https://github.com/bjarneo/cliamp/releases/lates
 
 **Optional runtime dependencies** for all platforms and install methods:
 
-- [ffmpeg](https://ffmpeg.org/) for AAC, ALAC, Opus, and WMA playback
+- [ffmpeg](https://ffmpeg.org/) for AAC, ALAC, Opus, WMA, and WavPack playback
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili, and NetEase Cloud Music
 
 On macOS, run `brew install ffmpeg yt-dlp`. On Linux, use your distribution package manager.

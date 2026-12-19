@@ -18,6 +18,8 @@ func TestIsAudioFile(t *testing.T) {
 		{"stream.aacp", true},
 		{"/music/clip.webm", true},
 		{"/music/clip.mp4", true},
+		{"/music/clip.wv", true},
+		{"/music/CLIP.WV", true},
 		{"/music/a.b/song.opus", true},
 		{"/music/cover.jpg", false},
 		{"/music/playlist.m3u", false},

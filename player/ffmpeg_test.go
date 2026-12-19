@@ -785,6 +785,30 @@ func TestRequireFFmpegLooksUpPATHOnEachCall(t *testing.T) {
 	}
 }
 
+// A .wv file without ffmpeg reports the same error as the other ffmpeg formats.
+func TestLocalFFmpegFormatsRequireFFmpeg(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	want := requireFFmpeg()
+	if want == nil {
+		t.Fatal("requireFFmpeg() = nil without ffmpeg on PATH")
+	}
+	for _, name := range []string{"track.opus", "track.m4a", "track.wv"} {
+		t.Run(name, func(t *testing.T) {
+			if ext := strings.ToLower(filepath.Ext(name)); !needsFFmpeg(ext) {
+				t.Fatalf("needsFFmpeg(%q) = false, want true", ext)
+			}
+			_, _, err := decodeFFmpegLocal(filepath.Join(dir, name), 44100, 16)
+			if err == nil || err.Error() != want.Error() {
+				t.Fatalf("error = %v, want %v", err, want)
+			}
+		})
+	}
+}
+
 // Every ffmpeg decoder reports the same install hint when ffmpeg is missing.
 func TestFFmpegDecodersRequireFFmpeg(t *testing.T) {
 	if runtime.GOOS == "windows" {
