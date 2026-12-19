@@ -30,6 +30,9 @@ func TestPluginOperation(t *testing.T) {
 	}{
 		{name: "control method", group: "ipc", method: "queue.shuffle", params: `{"enabled":true}`, result: `{"ok":1}`},
 		{name: "library method", group: "library", method: "provider.list", result: `{"items":[]}`},
+		{name: "library related method", group: "library", method: "provider.related", params: `{"provider":"spotify","track":{"path":"spotify:track:1"},"limit":5}`, result: `{"items":[]}`},
+		{name: "related method without a track", group: "library", method: "provider.related", params: `{"provider":"spotify"}`, code: ipc.CodeInvalidParams},
+		{name: "related method in the ipc group", group: "ipc", method: "provider.related", params: `{"provider":"spotify","track":{"path":"spotify:track:1"}}`, text: "ipc.provider.related is not available to plugins"},
 		{name: "library method in the ipc group", group: "ipc", method: "provider.list", text: "ipc.provider.list is not available to plugins"},
 		{name: "control method in the library group", group: "library", method: "player.next", text: "library.player.next is not available to plugins"},
 		{name: "method for no plugin", group: "ipc", method: "app.quit", text: "ipc.app.quit is not available to plugins"},

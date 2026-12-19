@@ -336,3 +336,50 @@ func TestSetStreamFormat(t *testing.T) {
 		t.Errorf("clear: %+v %v", got, err)
 	}
 }
+
+// A plugin calls library.provider.related with the library permission. A
+// plugin without it gets a permission error and the host does not run the
+// operation.
+func TestLibraryProviderRelatedPermission(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	t.Setenv("HOME", dir)
+	plugins := filepath.Join(dir, "plugins")
+	manifest := wasm.Manifest{ID: "with", Commands: []string{"host"}, Permissions: []string{"library"}}
+	wasmtest.Install(t, plugins, manifest)
+	manifest.ID = "without"
+	manifest.Permissions = []string{"control"}
+	wasmtest.Install(t, plugins, manifest)
+	m, err := New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	var operations []string
+	m.SetControlProvider(ControlProvider{Operation: func(_ context.Context, group, method string, params json.RawMessage) (any, error) {
+		operations = append(operations, group+"."+method+" "+string(params))
+		return true, nil
+	}})
+	args := `{"provider":"spotify","track":{"path":"spotify:track:1"}}`
+	for _, tc := range []struct {
+		id     string
+		method string
+		denied bool
+	}{
+		{"with", "library.provider.related", false},
+		{"without", "library.provider.related", true},
+		{"with", "ipc.provider.related", true},
+	} {
+		_, err := m.EmitCommand(t.Context(), tc.id, "host", []string{tc.method, args})
+		if tc.denied {
+			if err == nil || !strings.Contains(err.Error(), "permission") {
+				t.Fatalf("%s %s: error = %v, want a permission error", tc.id, tc.method, err)
+			}
+		} else if err != nil {
+			t.Fatalf("%s %s: %v", tc.id, tc.method, err)
+		}
+	}
+	if len(operations) != 1 || !strings.HasPrefix(operations[0], "library.provider.related ") {
+		t.Fatalf("operations = %q, want 1 call of library.provider.related", operations)
+	}
+}

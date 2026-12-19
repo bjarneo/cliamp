@@ -56,6 +56,11 @@ func TestRegistryCheck(t *testing.T) {
 		{"track without a path", "track.favorite", `{"track":{"title":"x"}}`, CodeInvalidParams, `parameter "track" must be a track object with a path`},
 		{"tracks without a path", "playlist.add", `{"playlist":"p","tracks":[{"path":""}]}`, CodeInvalidParams, `parameter "tracks" must hold tracks with a path`},
 		{"tracks", "playlist.add", `{"playlist":"p","tracks":[{"path":"/a.mp3","title":"A"}]}`, "", ""},
+		{"related", "provider.related", `{"provider":"spotify","track":{"path":"spotify:track:1"},"limit":10}`, "", ""},
+		{"related without a provider", "provider.related", `{"track":{"path":"spotify:track:1"}}`, CodeInvalidParams, `provider.related needs the parameter "provider"`},
+		{"related without a track", "provider.related", `{"provider":"spotify"}`, CodeInvalidParams, `provider.related needs the parameter "track"`},
+		{"related track without a path", "provider.related", `{"provider":"spotify","track":{"title":"x"}}`, CodeInvalidParams, `parameter "track" must be a track object with a path`},
+		{"related limit above max", "provider.related", `{"provider":"spotify","track":{"path":"a"},"limit":101}`, CodeInvalidParams, `parameter "limit" must be from 1 to 100`},
 		{"unknown method", "player.dance", ``, CodeUnknownMethod, `unknown method "player.dance": call capabilities for the list of methods`},
 		{"renamed method", "runtime.next", ``, CodeUnknownMethod, `unknown method "runtime.next": cliamp 3 uses player.next`},
 	}
