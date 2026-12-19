@@ -1532,6 +1532,12 @@ func (m *setupModel) viewResult() string {
 	} else {
 		lines = append(lines, s.ok.Render(ansi.Truncate("✓ "+m.resultText, innerW, "…")))
 	}
+	if spec.resultHint != nil && m.resultErr == nil && m.saveFailed == nil {
+		if hint := spec.resultHint(m.cfg); hint != "" {
+			lines = append(lines, "")
+			lines = append(lines, wrapPlain(s.text, hint, innerW)...)
+		}
+	}
 	// The note comes before the config path: a short terminal cuts the
 	// end of the card.
 	if m.resultNote != "" {

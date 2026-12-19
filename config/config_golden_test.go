@@ -378,6 +378,16 @@ func TestLoadNavidromeHeaders(t *testing.T) {
 			map[string]string{"X-A": "1"},
 		},
 		{
+			"quoted empty names stay as entries",
+			"[navidrome.headers]\n\"\" = \"x\"\n'' = \"y\"\n",
+			map[string]string{"": "y"},
+		},
+		{
+			"a line with no key is no header",
+			"[navidrome.headers]\n= \"x\"\n",
+			nil,
+		},
+		{
 			"keys after the table stay in their own section",
 			"[navidrome.headers]\nX-A = \"1\"\n[navidrome]\nuser = \"u\"\n",
 			map[string]string{"X-A": "1"},

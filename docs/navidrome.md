@@ -208,9 +208,10 @@ Rules:
 - cliamp skips a header and writes a warning to `cliamp.log` when the name is not a valid header name, when the value is empty or when the value has a control character such as a line break. The warning never shows a value. It never shows an invalid name either, and it gives the position of the entry in sorted order. A valid name that cliamp skips for another reason appears in the warning.
 - cliamp skips `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Proxy-Authorization`, `Proxy-Connection`, `Te`, `Trailer`, `Upgrade`, `Expect`, `Range`, `If-Range`, `User-Agent`, `Accept-Encoding` and `Icy-Metadata`, because cliamp or Go sets them. `Authorization` and `Cookie` are allowed.
 - The `NAVIDROME_URL`, `NAVIDROME_USER` and `NAVIDROME_PASS` variables work with this table. The headers go to the host of `NAVIDROME_URL`.
+- The table applies to the server in `url`. When you change the server, by hand or with `cliamp setup`, update or remove the table, because cliamp sends the headers to the new server.
 - cliamp plays a track from this server through its own download. ffmpeg never gets the URL, so no header appears in a process list.
 - An `http://` server URL sends the header values in clear text. Use `https://`.
-- `cliamp setup` sends no custom headers. For a server that needs them, edit `config.toml` by hand.
+- `cliamp setup` sends no custom headers. For a server that needs them, edit `config.toml` by hand. `cliamp setup` shows the count of the headers of the table and never edits the table.
 - Cover art for the system media controls and `cliamp setup` do not send the headers.
 
 ## Requirements

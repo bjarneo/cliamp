@@ -221,10 +221,12 @@ func (n NavidromeConfig) IsSet() bool {
 // setHeader applies one key of the [navidrome.headers] section. The key is
 // a bare or a quoted header name. The value follows the rules of parseString.
 func (n *NavidromeConfig) setHeader(key, val string) {
-	key = unquote(key)
+	// A line with no key is no header. A quoted empty name is an entry that
+	// NewHostHeaders rejects with a warning.
 	if key == "" {
 		return
 	}
+	key = unquote(key)
 	if n.Headers == nil {
 		n.Headers = make(map[string]string)
 	}

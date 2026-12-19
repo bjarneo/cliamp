@@ -104,6 +104,8 @@ type providerSpec struct {
 	configured func(config.Config) bool
 	// statusDetails returns concise key-value summary lines for the menu preview.
 	statusDetails func(config.Config, map[string]string) []string
+	// resultHint returns an extra line for the result card of a save, or "".
+	resultHint func(config.Config) string
 }
 
 // Picker keys are stored in the values map alongside real field keys; the
@@ -167,8 +169,10 @@ func providers() []providerSpec {
 					kvLine("Server", firstSet(raw["url"], cfg.Navidrome.URL)),
 					kvLine("User", firstSet(raw["user"], cfg.Navidrome.User)),
 					kvLine("Format", cfg.Navidrome.Format),
+					navidromeHeadersDetail(cfg),
 				)
 			},
+			resultHint: navidromeHeadersHint,
 		},
 		{
 			key:         "plex",
@@ -608,6 +612,29 @@ func nonEmptyLines(lines ...string) []string {
 		}
 	}
 	return out
+}
+
+// navidromeHeadersDetail names the count of the [navidrome.headers] table.
+// It never shows a header name or value.
+func navidromeHeadersDetail(cfg config.Config) string {
+	if n := len(cfg.Navidrome.Headers); n > 0 {
+		return fmt.Sprintf("Headers: %d in [navidrome.headers], sent to this server", n)
+	}
+	return ""
+}
+
+// navidromeHeadersHint warns that cliamp sends the saved headers to the
+// server that the user just saved.
+func navidromeHeadersHint(cfg config.Config) string {
+	n := len(cfg.Navidrome.Headers)
+	if n == 0 {
+		return ""
+	}
+	noun := "headers"
+	if n == 1 {
+		noun = "header"
+	}
+	return fmt.Sprintf("[navidrome.headers] has %d %s. cliamp sends them to this server. Remove the table if they are for another server.", n, noun)
 }
 
 func navidromeEnvSet() bool {
