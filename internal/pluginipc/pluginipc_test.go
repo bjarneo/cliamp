@@ -786,10 +786,10 @@ func TestAllowedRootRequiresConfiguredSpellingWhenCaseRuleUnknown(t *testing.T) 
 		foldPath: func(string) (bool, bool) { return true, true },
 	}
 	patterns := mustPatterns(t, `ipc:$TMPDIR/discord-ipc-0`)
-	if _, err := grants.Allow(patterns, "/tmp/ipc/discord-ipc-0"); err != nil {
-		t.Fatalf("exact root endpoint rejected: %v", err)
+	if !grants.Match(patterns[0], Endpoint{Path: "/tmp/ipc/discord-ipc-0", root: "/tmp/ipc"}) {
+		t.Fatal("exact root endpoint rejected")
 	}
-	if _, err := grants.Allow(patterns, "/tmp/İpc/discord-ipc-0"); err == nil {
+	if grants.Match(patterns[0], Endpoint{Path: "/tmp/İpc/discord-ipc-0", root: "/tmp/ipc"}) {
 		t.Fatal("distinct Unicode sibling accepted by root-based grant")
 	}
 }
