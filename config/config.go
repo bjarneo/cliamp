@@ -207,11 +207,30 @@ type NavidromeConfig struct {
 	BrowseSort       string // album browse sort order, e.g. "alphabeticalByName"
 	StartView        string // browser mode at start: "artist", "album" or "artist_album"
 	ScrobbleDisabled bool   // true only when "scrobble = false" is explicitly set
+	// Headers holds the [navidrome.headers] table: custom request headers
+	// for the server host. Names and values are as read, with $VAR expanded.
+	// Callers must check them, for example with httpclient.NewHostHeaders.
+	Headers map[string]string
 }
 
 // IsSet reports whether all three Navidrome credentials are present.
 func (n NavidromeConfig) IsSet() bool {
 	return n.URL != "" && n.User != "" && n.Password != ""
+}
+
+// setHeader applies one key of the [navidrome.headers] section. The key is
+// a bare or a quoted header name. The value follows the rules of parseString.
+func (n *NavidromeConfig) setHeader(key, val string) {
+	// A line with no key is no header. A quoted empty name is an entry that
+	// NewHostHeaders rejects with a warning.
+	if key == "" {
+		return
+	}
+	key = unquote(key)
+	if n.Headers == nil {
+		n.Headers = make(map[string]string)
+	}
+	n.Headers[key] = parseString(val)
 }
 
 // set applies one key of the [navidrome] section.
@@ -599,6 +618,8 @@ func Load() (Config, error) {
 			cfg.Downloads.set(key, val)
 		case "navidrome":
 			cfg.Navidrome.set(key, val)
+		case "navidrome.headers":
+			cfg.Navidrome.setHeader(key, val)
 		case "spotify":
 			cfg.Spotify.set(key, val)
 		case "ytmusic":

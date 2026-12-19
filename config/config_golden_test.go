@@ -38,7 +38,7 @@ func readExampleConfig(t *testing.T) string {
 }
 
 // exampleSetting matches a commented key or section header in the example.
-var exampleSetting = regexp.MustCompile(`(?m)^# (\[[a-z]+\]|[a-z_]+ *=.*)$`)
+var exampleSetting = regexp.MustCompile(`(?m)^# (\[[a-z.]+\]|[a-z_]+ *=.*|[A-Z][A-Za-z0-9]*(-[A-Za-z0-9]+)+ *=.*)$`)
 
 // uncommentExample turns every commented key and section header of the
 // example into a live line, the way a user turns a setting on.
@@ -57,6 +57,12 @@ browse_sort = alphabeticalByArtist
 start_view = artist_album
 format = "raw"
 scrobble = false
+
+[navidrome.headers]
+CF-Access-Client-Id = "id-1"
+"X-Quoted" = "a # b"
+'X-Single' = 'one'
+X-Env = $GOLDEN_HEADER_ENV
 
 [spotify]
 client_id = "spotify-client"
@@ -156,6 +162,9 @@ libraries = ["Music", "Jazz # Blues"] # two libraries
 // so a parser change cannot move a value without a test failure.
 func TestLoadGolden(t *testing.T) {
 	t.Setenv("SOLOIST_API_KEY", "soloist-env-key")
+	t.Setenv("GOLDEN_HEADER_ENV", "from-env")
+	t.Setenv("CF_ACCESS_CLIENT_ID", "cf-id")
+	t.Setenv("CF_ACCESS_CLIENT_SECRET", "cf-secret")
 	example := readExampleConfig(t)
 	f, tr := false, true
 
@@ -171,6 +180,12 @@ func TestLoadGolden(t *testing.T) {
 		BrowseSort:       "alphabeticalByArtist",
 		StartView:        "artist_album",
 		ScrobbleDisabled: true,
+		Headers: map[string]string{
+			"CF-Access-Client-Id": "id-1",
+			"X-Quoted":            "a # b",
+			"X-Single":            "one",
+			"X-Env":               "from-env",
+		},
 	}
 	sectionsWant.Spotify = SpotifyConfig{
 		Enabled:        true,
@@ -280,6 +295,10 @@ func TestLoadGolden(t *testing.T) {
 		Format:     "raw",
 		BrowseSort: "alphabeticalByName",
 		StartView:  "artist",
+		Headers: map[string]string{
+			"CF-Access-Client-Id":     "cf-id",
+			"CF-Access-Client-Secret": "cf-secret",
+		},
 	}
 	allWant.Plex = PlexConfig{
 		URL:       "http://192.168.1.10:32400",
@@ -326,5 +345,93 @@ func TestLoadGolden(t *testing.T) {
 				t.Errorf("Load() mismatch\n got: %+v\nwant: %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadNavidromeHeaders(t *testing.T) {
+	t.Setenv("HDR_SET", "from-env")
+	t.Setenv("HDR_UNSET", "")
+	tests := []struct {
+		name string
+		data string
+		want map[string]string
+	}{
+		{"no table", "[navidrome]\nurl = \"u\"\n", nil},
+		{
+			"bare keys keep case and hyphens",
+			"[navidrome.headers]\nCF-Access-Client-Id = \"abc\"\nx-lower = plain\n",
+			map[string]string{"CF-Access-Client-Id": "abc", "x-lower": "plain"},
+		},
+		{
+			"quoted keys",
+			"[navidrome.headers]\n\"X-Double\" = \"1\"\n'X-Single' = \"2\"\n",
+			map[string]string{"X-Double": "1", "X-Single": "2"},
+		},
+		{
+			"env refs expand only when they are the whole value",
+			"[navidrome.headers]\nA = \"$HDR_SET\"\nB = ${HDR_SET}\nC = \"x$HDR_SET\"\nD = \"$HDR_UNSET\"\n",
+			map[string]string{"A": "from-env", "B": "from-env", "C": "x$HDR_SET", "D": ""},
+		},
+		{
+			"section name is case insensitive and comments are allowed",
+			"[Navidrome.Headers] # proxy\nX-A = \"1\" # note\n",
+			map[string]string{"X-A": "1"},
+		},
+		{
+			"quoted empty names stay as entries",
+			"[navidrome.headers]\n\"\" = \"x\"\n'' = \"y\"\n",
+			map[string]string{"": "y"},
+		},
+		{
+			"a line with no key is no header",
+			"[navidrome.headers]\n= \"x\"\n",
+			nil,
+		},
+		{
+			"keys after the table stay in their own section",
+			"[navidrome.headers]\nX-A = \"1\"\n[navidrome]\nuser = \"u\"\n",
+			map[string]string{"X-A": "1"},
+		},
+		{
+			"start_view stays out of the table and a later section stays out of it",
+			"[navidrome]\nstart_view = \"artist\"\n[navidrome.headers]\nX-A = \"1\"\n[plex]\nurl = \"u\"\n",
+			map[string]string{"X-A": "1"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := loadConfigText(t, tt.data).Navidrome.Headers
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Headers = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestSaveSectionKeepsNavidromeHeaders checks that the setup wizard, which
+// rewrites [navidrome], keeps the [navidrome.headers] table.
+func TestSaveSectionKeepsNavidromeHeaders(t *testing.T) {
+	loadConfigText(t, "[navidrome]\nurl = \"u\"\n\n[navidrome.headers]\nX-A = \"1\"\n")
+	if err := SaveSection("navidrome", []KeyValue{{"user", `"alice"`}}, nil); err != nil {
+		t.Fatalf("SaveSection: %v", err)
+	}
+	got, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.Navidrome.User != "alice" || got.Navidrome.Headers["X-A"] != "1" {
+		t.Errorf("Navidrome = %+v", got.Navidrome)
+	}
+}
+
+// TestNavidromeStartViewBesideHeaders checks that start_view and the headers
+// table each keep their own keys when the sections follow one another.
+func TestNavidromeStartViewBesideHeaders(t *testing.T) {
+	got := loadConfigText(t, "album_headers = \"never\"\n[navidrome]\nstart_view = \"artist\"\n[navidrome.headers]\nX-A = \"1\"\n[plex]\nurl = \"u\"\n")
+	if got.Navidrome.StartView != "artist" || got.AlbumHeaders != "never" || got.Plex.URL != "u" {
+		t.Errorf("start_view = %q, album_headers = %q, plex url = %q", got.Navidrome.StartView, got.AlbumHeaders, got.Plex.URL)
+	}
+	if want := map[string]string{"X-A": "1"}; !reflect.DeepEqual(got.Navidrome.Headers, want) {
+		t.Errorf("Headers = %v, want %v", got.Navidrome.Headers, want)
 	}
 }

@@ -432,6 +432,7 @@ Rules:
 - cliamp always reads a whole `$NAME` or `${NAME}` value from the environment. A password such as `$Secret1` cannot be stored as literal text.
 - `cliamp setup` accepts a `$NAME` or `${NAME}` value and writes it as you type it. It checks the server with the value of the variable. It rejects a reference to an unset or empty variable.
 - Works for any string field, including plugin config under `[plugins.<name>]`.
+- Works for the values of `[navidrome.headers]`, which holds custom HTTP headers for the Navidrome server. See [Custom HTTP headers](navidrome.md#custom-http-headers).
 
 ## Provider enable rules
 

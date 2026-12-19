@@ -789,3 +789,134 @@ func TestAlbumListSendsRandomType(t *testing.T) {
 		t.Errorf("getAlbumList2 type = %q, want random", gotType)
 	}
 }
+
+// TestAPIRequestsCarryHostHeaders checks that API calls to the server carry
+// the custom headers, and that a redirect to another host carries none.
+func TestAPIRequestsCarryHostHeaders(t *testing.T) {
+	var other http.Header
+	otherSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		other = r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1"}}`))
+	}))
+	defer otherSrv.Close()
+
+	var got []http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Clone())
+		if !strings.HasPrefix(r.URL.Path, "/rest/ping") {
+			http.Redirect(w, r, otherSrv.URL+r.URL.Path, http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1"}}`))
+	}))
+	defer srv.Close()
+
+	hdr := httpclient.NewHostHeaders(srv.URL, map[string]string{
+		"CF-Access-Client-Id": "id-1", "CF-Access-Client-Secret": "secret-1",
+	}, nil)
+	c := NewNavidromeClient(Config{BaseURL: srv.URL, User: "u", Password: "p", Headers: hdr})
+
+	if err := c.Ping(); err != nil {
+		t.Fatalf("Ping() error: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("server saw %d requests, want 1", len(got))
+	}
+	if got[0].Get("Cf-Access-Client-Id") != "id-1" || got[0].Get("Cf-Access-Client-Secret") != "secret-1" {
+		t.Errorf("API request lacks headers: %v", got[0])
+	}
+	if got[0].Get("User-Agent") != httpclient.UserAgent {
+		t.Errorf("User-Agent = %q, want %q", got[0].Get("User-Agent"), httpclient.UserAgent)
+	}
+
+	// The redirect to a second server must not carry the headers.
+	_, err := c.Playlists()
+	_ = err // the redirect target answers with an empty list or an error
+	if other == nil {
+		t.Fatal("redirect target not reached")
+	}
+	if other.Get("Cf-Access-Client-Id") != "" || other.Get("Cf-Access-Client-Secret") != "" {
+		t.Errorf("redirect target got headers: %v", other)
+	}
+}
+
+// TestAPIRequestsCarryHostHeadersBasePath checks that API calls to a server
+// URL with a base path still carry the headers.
+func TestAPIRequestsCarryHostHeadersBasePath(t *testing.T) {
+	var got http.Header
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, gotPath = r.Header.Clone(), r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1"}}`))
+	}))
+	defer srv.Close()
+	for _, base := range []string{srv.URL + "/navidrome", srv.URL + "/navidrome/"} {
+		hdr := httpclient.NewHostHeaders(base, map[string]string{"X-Secret": "s"}, nil)
+		c := NewNavidromeClient(Config{BaseURL: base, User: "u", Password: "p", Headers: hdr})
+		got = nil
+		if err := c.Ping(); err != nil {
+			t.Fatalf("Ping() error: %v", err)
+		}
+		if !strings.HasPrefix(gotPath, "/navidrome/rest/ping") {
+			t.Errorf("path = %q, want a /navidrome/rest/ping path", gotPath)
+		}
+		if got.Get("X-Secret") != "s" {
+			t.Errorf("base %q: API request lacks the header: %v", base, got)
+		}
+	}
+}
+
+// TestNoHostHeadersNoChange checks that a client without headers sends none.
+func TestNoHostHeadersNoChange(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1"}}`))
+	}))
+	defer srv.Close()
+	c := NewNavidromeClient(Config{BaseURL: srv.URL, User: "u", Password: "p"})
+	if c.HostHeaders() != nil {
+		t.Error("HostHeaders() must be nil")
+	}
+	if err := c.Ping(); err != nil {
+		t.Fatalf("Ping() error: %v", err)
+	}
+	for name := range got {
+		switch name {
+		case "User-Agent", "Accept-Encoding":
+		default:
+			t.Errorf("unexpected header %q", name)
+		}
+	}
+}
+
+// TestHostHeaderValueNotInErrors checks that no error text holds a header
+// value, for an HTTP error and for a refused connection.
+func TestHostHeaderValueNotInErrors(t *testing.T) {
+	const secret = "s3cret-header-value"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden "+r.Header.Get("X-Secret"), http.StatusForbidden)
+	}))
+	url := srv.URL
+	hdr := httpclient.NewHostHeaders(url, map[string]string{"X-Secret": secret}, nil)
+	c := NewNavidromeClient(Config{BaseURL: url, User: "u", Password: "p", Headers: hdr})
+	err := c.Ping()
+	if err == nil {
+		t.Fatal("Ping() error = nil, want an HTTP error")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("HTTP error holds the header value: %v", err)
+	}
+	srv.Close()
+	err = c.Ping()
+	if err == nil {
+		t.Fatal("Ping() error = nil, want a connection error")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("connection error holds the header value: %v", err)
+	}
+}

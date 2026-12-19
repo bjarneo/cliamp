@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/playlist"
 	"github.com/gopxl/beep/v2"
 )
 
@@ -138,6 +141,8 @@ type Player struct {
 	customFactories  map[string]StreamerFactory // URI scheme prefix -> factory (e.g. "spotify:" -> fn)
 	externalPlayers  map[string]ExternalPlayer  // URI scheme prefix -> direct external playback engine
 	noPreloadSchemes map[string]bool            // URI scheme prefixes that cannot preload concurrently
+	hostHeaders      *httpclient.HostHeaders    // optional: custom headers for the stream requests of one server
+	hostClientCache  *http.Client               // httpClient with hostHeaders; nil when hostHeaders is nil
 	bufferedURLMatch func(string) bool          // optional: returns true for URLs needing navBuffer pipeline
 	sourceResolvers  map[string]SourceResolver  // URI scheme prefix -> play-time source resolver (e.g. "tidal://")
 	ytdlURLMatch     func(string) bool          // optional: returns true for page URLs that play through yt-dlp
@@ -1475,6 +1480,43 @@ func (p *Player) RegisterBufferedURLMatcher(match func(string) bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.bufferedURLMatch = match
+}
+
+// RegisterHostHeaders sets custom headers for the stream requests to one
+// server. A request to any other origin, also after a redirect, gets none.
+// A Subsonic stream URL on that origin plays through the buffered download,
+// so only Go sends the request and the headers never reach an ffmpeg
+// command line. Other URLs on that origin keep their usual route.
+func (p *Player) RegisterHostHeaders(h *httpclient.HostHeaders) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.hostHeaders = h
+	p.hostClientCache = nil
+	if h != nil {
+		p.hostClientCache = h.Client(httpClient)
+	}
+}
+
+// hostClient returns the HTTP client for path and whether path is a
+// Subsonic stream URL on the origin that has custom headers. Any other URL
+// gets the shared client, also on that origin.
+func (p *Player) hostClient(path string) (*http.Client, bool) {
+	p.mu.Lock()
+	h, c := p.hostHeaders, p.hostClientCache
+	p.mu.Unlock()
+	if h.MatchesURL(path) && playlist.IsSubsonicStreamURL(path) {
+		return c, true
+	}
+	return httpClient, false
+}
+
+// bufferedRoute returns the HTTP client for the buffered download of path
+// and whether path takes the buffered route. buffered is true when the
+// source resolver asked for it. The route changes for a Subsonic stream URL
+// on the headers origin only.
+func (p *Player) bufferedRoute(path string, buffered bool) (*http.Client, bool) {
+	client, hasHeaders := p.hostClient(path)
+	return client, buffered || hasHeaders || p.isBufferedURL(path)
 }
 
 // RegisterYTDLMatcher registers a function that identifies page URLs, such

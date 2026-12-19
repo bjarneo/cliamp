@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 // startNavRead reads n bytes from r in a goroutine. started closes before the
@@ -381,5 +382,148 @@ func TestNavBufferSegmentsSurfacesMidStreamError(t *testing.T) {
 func TestNavBufferSegmentsRejectsEmptyList(t *testing.T) {
 	if _, _, err := newNavBufferSegments(nil); err == nil {
 		t.Fatal("expected error for empty segment list")
+	}
+}
+
+// TestHostHeadersOnStreamRequests checks the headers on the stream download:
+// the first request, a redirect on the same host, and a redirect to another
+// host, which must carry none.
+func TestHostHeadersOnStreamRequests(t *testing.T) {
+	var other http.Header
+	otherSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		other = r.Header.Clone()
+		w.Write([]byte("0123456789"))
+	}))
+	defer otherSrv.Close()
+
+	var hits []http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits = append(hits, r.Header.Clone())
+		switch r.URL.Path {
+		case "/rest/stream.view":
+			w.Write([]byte("0123456789"))
+		case "/same":
+			http.Redirect(w, r, "/rest/stream.view", http.StatusFound)
+		case "/away":
+			http.Redirect(w, r, otherSrv.URL+"/file", http.StatusFound)
+		}
+	}))
+	defer srv.Close()
+
+	p := &Player{}
+	p.RegisterHostHeaders(httpclient.NewHostHeaders(srv.URL, map[string]string{"CF-Access-Client-Secret": "s3cret"}, nil))
+
+	client, ok := p.hostClient(srv.URL + "/rest/stream.view")
+	if !ok {
+		t.Fatal("hostClient: server URL not matched")
+	}
+	if _, ok := p.hostClient(otherSrv.URL + "/file"); ok {
+		t.Fatal("hostClient: other server matched")
+	}
+
+	read := func(path string) {
+		t.Helper()
+		b, size, err := newNavBufferWith(client, srv.URL+path)
+		if err != nil {
+			t.Fatalf("newNavBufferWith(%s): %v", path, err)
+		}
+		defer b.Close()
+		if size != 10 {
+			t.Fatalf("size = %d, want 10", size)
+		}
+	}
+	read("/rest/stream.view")
+	read("/same")
+	for i, h := range hits {
+		if h.Get("Cf-Access-Client-Secret") != "s3cret" {
+			t.Errorf("hit %d lacks the header: %v", i, h)
+		}
+	}
+	hits = nil
+	read("/away")
+	if other == nil {
+		t.Fatal("redirect target not reached")
+	}
+	if other.Get("Cf-Access-Client-Secret") != "" {
+		t.Errorf("redirect target got the header: %v", other)
+	}
+	if hits[0].Get("Cf-Access-Client-Secret") != "s3cret" {
+		t.Error("first hop of the redirect lacks the header")
+	}
+}
+
+func TestHostClientWithoutHeaders(t *testing.T) {
+	p := &Player{}
+	if c, ok := p.hostClient("http://example.com/x"); ok || c != httpClient {
+		t.Errorf("hostClient = %v, %v; want the shared client and false", c, ok)
+	}
+	p.RegisterHostHeaders(nil)
+	if _, ok := p.hostClient("http://example.com/x"); ok {
+		t.Error("nil headers matched")
+	}
+}
+
+// TestBufferedRouteHostHeaders checks which URLs change route with a headers
+// table. Only a Subsonic stream URL on the headers origin does.
+func TestBufferedRouteHostHeaders(t *testing.T) {
+	const secret = "s3cret"
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+	}))
+	defer srv.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+	}))
+	defer other.Close()
+
+	headers := httpclient.NewHostHeaders(srv.URL+"/navidrome/", map[string]string{"X-Secret": secret}, nil)
+	tests := []struct {
+		name       string
+		path       string
+		matcher    func(string) bool // nil registers none
+		withTable  bool
+		wantBuffer bool
+		wantHeader bool
+	}{
+		{"stream.view with table, no matcher", srv.URL + "/navidrome/rest/stream.view?id=1", nil, true, true, true},
+		{"stream outside the base path", srv.URL + "/rest/stream?id=1", nil, true, false, false},
+		{"stream of another app on the origin", srv.URL + "/other/rest/stream?id=1", nil, true, false, false},
+		{"stream under a similar base path", srv.URL + "/navidrome2/rest/stream?id=1", nil, true, false, false},
+		{"stream with dot segments out of the base", srv.URL + "/navidrome/../other/rest/stream", nil, true, false, false},
+		{"download.view with table", srv.URL + "/navidrome/rest/download.view?id=1", nil, true, true, true},
+		{"radio on same origin with table", srv.URL + "/live/radio.mp3", nil, true, false, false},
+		{"icy stream with table", srv.URL + "/stream", nil, true, false, false},
+		{"podcast file with table", srv.URL + "/podcasts/ep1.mp3", nil, true, false, false},
+		{"other origin stream with table", other.URL + "/rest/stream.view?id=1", nil, true, false, false},
+		{"stream with table and matcher", srv.URL + "/navidrome/rest/stream.view?id=1", playlist.IsSubsonicStreamURL, true, true, true},
+		{"radio with table and matcher", srv.URL + "/live/radio.mp3", playlist.IsSubsonicStreamURL, true, false, false},
+		{"stream without table, matcher", srv.URL + "/rest/stream.view?id=1", playlist.IsSubsonicStreamURL, false, true, false},
+		{"stream without table, no matcher", srv.URL + "/rest/stream.view?id=1", nil, false, false, false},
+		{"radio without table", srv.URL + "/live/radio.mp3", playlist.IsSubsonicStreamURL, false, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &Player{}
+			if tt.matcher != nil {
+				p.RegisterBufferedURLMatcher(tt.matcher)
+			}
+			if tt.withTable {
+				p.RegisterHostHeaders(headers)
+			}
+			client, buffer := p.bufferedRoute(tt.path, false)
+			if buffer != tt.wantBuffer {
+				t.Errorf("buffered route = %v, want %v", buffer, tt.wantBuffer)
+			}
+			got = nil
+			resp, err := client.Get(tt.path)
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+			resp.Body.Close()
+			if has := got.Get("X-Secret") == secret; has != tt.wantHeader {
+				t.Errorf("request carries the header = %v, want %v", has, tt.wantHeader)
+			}
+		})
 	}
 }

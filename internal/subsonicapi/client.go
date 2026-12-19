@@ -100,6 +100,8 @@ type Config struct {
 	BrowseSort       string // album browse sort; empty uses the dialect default
 	StreamFormat     string // requested stream format; empty lets the server decide, "raw" requests the original
 	ScrobbleDisabled bool   // user opt-out on top of dialect support
+	// Headers are custom headers for requests to BaseURL. Nil sends none.
+	Headers *httpclient.HostHeaders
 }
 
 // Client implements playlist.Provider for a Subsonic-family server.
@@ -117,6 +119,7 @@ type Client struct {
 	streamFormat  string
 	scrobbleOff   bool
 	httpClient    *http.Client
+	headers       *httpclient.HostHeaders
 	mu            sync.Mutex
 	playlistCache []playlist.PlaylistInfo
 	trackCache    map[string][]playlist.Track
@@ -145,8 +148,15 @@ func newClient(d dialect, cfg Config) *Client {
 		browseSort:   sort,
 		streamFormat: strings.ToLower(strings.TrimSpace(cfg.StreamFormat)),
 		scrobbleOff:  cfg.ScrobbleDisabled || !d.scrobbleSupported(),
-		httpClient:   httpclient.NewAPI(defaultTimeout),
+		httpClient:   cfg.Headers.Client(httpclient.NewAPI(defaultTimeout)),
+		headers:      cfg.Headers,
 	}
+}
+
+// HostHeaders returns the custom headers of the server, or nil when none are
+// set. The player sends them on stream requests to the same server.
+func (c *Client) HostHeaders() *httpclient.HostHeaders {
+	return c.headers
 }
 
 // prefix is the lowercase provider name used in error messages.

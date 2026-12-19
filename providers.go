@@ -21,6 +21,7 @@ import (
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/embyapi"
+	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/internal/resume"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -269,6 +270,9 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 				}
 				return player.ResolvedSource{URL: u, Buffered: true}, nil
 			})
+		case hostHeaderProvider:
+			// Matches the Navidrome client and its start_view wrapper.
+			p.RegisterHostHeaders(prov.HostHeaders())
 		case *jellyfin.Provider:
 			servers = append(servers, prov.Provider)
 		case *emby.Provider:
@@ -406,4 +410,9 @@ func logProviderWiring(providers []provider.Entry) {
 			logProviderSkipped(pk.name, pk.key, "not configured")
 		}
 	}
+}
+
+// hostHeaderProvider is a provider with custom headers for one server.
+type hostHeaderProvider interface {
+	HostHeaders() *httpclient.HostHeaders
 }
