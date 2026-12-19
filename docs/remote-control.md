@@ -558,14 +558,18 @@ keyboard now. Use it to show the keys of the focused app.
 | `theme_picker`, `theme_picker_filter`, `visualizer_picker`, `visualizer_picker_filter` | The theme and visualizer pickers and their filters |
 | `subscriptions`, `subscriptions_filter` | The podcast subscriptions and their filter |
 | `full_visualizer` | The full-screen visualizer |
+| `plugin_screen`, `plugin_selector` | A screen or a selector that a Wasm plugin opens. The label is fixed text and never the title that the plugin sets |
 | `keymap`, `keymap_filter` | The keymap overlay and its filter |
 
 The `state` event fires when the screen changes. While the keymap overlay is
-open, `screen` is `keymap`.
+open, `screen` is `keymap`. While a plugin screen or selector is open, it owns
+every key except `Ctrl+C`, which quits cliamp.
 
 `keymap.get` returns the rows that the `Ctrl+K` keymap overlay lists for the
 screen under it, in the same order. It leaves out commands that are disabled
-now. Each row has these fields:
+now. At a confirmation prompt, it returns only the answers of the prompt, also
+while the overlay is open. While a plugin screen or selector is open, it returns
+only the keys of that screen. Each row has these fields:
 
 | Field | Description |
 | --- | --- |
@@ -573,6 +577,11 @@ now. Each row has these fields:
 | `label` | The keys as the interface shows them, such as `Space` |
 | `action` | What the keys do |
 | `section` | `current` for the commands of the screen, `main` for the player and library commands, or `plugins` for the key bindings of Wasm plugins |
+
+A `main` row lists a player or library command. Some of them work on every
+screen, such as `Ctrl+Z`. Others work only on the playlist, such as `s` for
+Stop. On another screen, the overlay lists those rows but does not run them,
+and a client must not send their keys there.
 
 ```json
 {
