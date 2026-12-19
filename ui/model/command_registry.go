@@ -414,6 +414,12 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeNavBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace queue", Destructive: true, ContextHelp: true, Enabled: navTrackSelected},
 	{Mode: commandModeLyrics, Keys: []string{"r"}, KeyLabel: "r", Label: "Retry", ContextHelp: true, Primary: true, Enabled: func(m *Model) bool { return !m.lyrics.loading && (m.lyrics.err != nil || len(m.lyrics.lines) == 0) }},
 	{Mode: commandModeLyrics, Keys: []string{"[", "]"}, KeyLabel: "[ ]", Label: "Sync offset (−/+250 ms)", ContextHelp: true, Keymap: true, Enabled: func(m *Model) bool { return m.lyricsSyncable() && m.lyricsHaveTimestamps() }},
+	{Mode: commandModeLyrics, Keys: []string{"space"}, KeyLabel: "Space", Label: "Play / Pause", Keymap: true, ContextHelp: true},
+	{Mode: commandModeLyrics, Keys: []string{">", "."}, KeyLabel: "> .", RunKey: ">", Label: "Next track", Hint: "Next", Keymap: true, ContextHelp: true},
+	{Mode: commandModeLyrics, Keys: []string{"<", ","}, KeyLabel: "< ,", RunKey: "<", Label: "Previous track", Hint: "Prev", Keymap: true, ContextHelp: true},
+	{Mode: commandModeLyrics, Keys: []string{"left", "right"}, KeyLabel: "Left Right", Label: "Seek +/-5s", Hint: "Seek", Keymap: true, ContextHelp: true},
+	{Mode: commandModeLyrics, Keys: []string{"shift+left", "shift+right"}, KeyLabel: "Shift+Left Right", Label: "Seek +/-large step", Keymap: true},
+	{Mode: commandModeLyrics, Keys: []string{"+", "=", "-"}, KeyLabel: "+ -", Label: "Volume up/down", Hint: "Vol", Keymap: true, ContextHelp: true},
 	{Mode: commandModeLyrics | commandModeInfo, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Close", ContextHelp: true, Cancel: true},
 	{Mode: commandModePlaylistManager | commandModePlaylistPicker, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Prominent: true},
 	{Mode: commandModePlaylistManager, Keys: []string{"a"}, KeyLabel: "a", Label: "New playlist", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {

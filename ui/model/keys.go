@@ -902,6 +902,9 @@ func (m *Model) handleInfoKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // handleLyricsKey processes key presses while the lyrics overlay is open.
 func (m *Model) handleLyricsKey(msg tea.KeyPressMsg) tea.Cmd {
+	if cmd, ok := m.playbackKey(msg.String()); ok {
+		return cmd
+	}
 	switch msg.String() {
 	case "esc", "y", "q":
 		m.closeLyrics()
@@ -932,35 +935,48 @@ func (m *Model) handleLyricsKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// playbackKey runs the playback keys that the lyrics overlay and the
+// full-screen visualizer share. It reports false for any other key.
+func (m *Model) playbackKey(key string) (tea.Cmd, bool) {
+	switch key {
+	case "space":
+		return m.togglePlayPause(), true
+	case ">", ".":
+		return m.skipNext(), true
+	case "<", ",":
+		return m.skipPrev(), true
+	case "left":
+		return m.doSeek(-5 * time.Second), true
+	case "shift+left":
+		return m.doSeek(-m.seekStepLarge), true
+	case "right":
+		return m.doSeek(5 * time.Second), true
+	case "shift+right":
+		return m.doSeek(m.seekStepLarge), true
+	case "+", "=":
+		m.adjustVolume(1)
+		return nil, true
+	case "-":
+		m.adjustVolume(-1)
+		return nil, true
+	}
+	return nil, false
+}
+
 func (m *Model) exitFullVisualizer() {
 	m.fullVis = false
 	m.recomputeLayout()
 }
 
 func (m *Model) handleFullVisualizerKey(msg tea.KeyPressMsg) tea.Cmd {
+	if cmd, ok := m.playbackKey(msg.String()); ok {
+		return cmd
+	}
 	switch msg.String() {
 	case "\\", "Z", "alt+t", "alt+l":
 		return m.listeningControl(msg.String())
 	case "esc", "backspace", "b", "V", "q":
 		m.exitFullVisualizer()
-	case "space":
-		return m.togglePlayPause()
-	case ">", ".":
-		return m.skipNext()
-	case "<", ",":
-		return m.skipPrev()
-	case "left":
-		return m.doSeek(-5 * time.Second)
-	case "shift+left":
-		return m.doSeek(-m.seekStepLarge)
-	case "right":
-		return m.doSeek(5 * time.Second)
-	case "shift+right":
-		return m.doSeek(m.seekStepLarge)
-	case "+", "=":
-		m.adjustVolume(1)
-	case "-":
-		m.adjustVolume(-1)
 	case "v":
 		_ = m.cycleVisualizer()
 	case "f":
