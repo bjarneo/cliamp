@@ -192,3 +192,26 @@ func TestQuotedList(t *testing.T) {
 		}
 	}
 }
+
+func TestKeymapGetIsAPlainRead(t *testing.T) {
+	method, ok := DefaultRegistry().Lookup("keymap.get")
+	if !ok {
+		t.Fatal("keymap.get is not a method")
+	}
+	if method.Plugin != "" || method.ReturnsState || method.Long || len(method.Params) != 0 {
+		t.Errorf("keymap.get = %+v, want a plain read with no parameters and no plugin permission", method)
+	}
+	if !slices.Contains(HeadlessUnavailable, "keymap.get") {
+		t.Error("headless mode has no keys, so keymap.get must be in HeadlessUnavailable")
+	}
+	tests := []struct{ method, want string }{
+		{"keymap.get", HeadlessKeymapReason},
+		{"theme.set", HeadlessReason},
+		{"visualizer.next", HeadlessReason},
+	}
+	for _, tt := range tests {
+		if got := HeadlessReasonOf(tt.method); got != tt.want {
+			t.Errorf("HeadlessReasonOf(%s) = %q, want %q", tt.method, got, tt.want)
+		}
+	}
+}

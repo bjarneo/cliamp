@@ -14,7 +14,7 @@
 </details>
 <details name="feature">
   <summary>Synced lyrics</summary>
-  <p>Press <kbd>y</kbd> for lyrics. Use <kbd>[</kbd> and <kbd>]</kbd> to adjust the timing. cliamp checks embedded lyrics and adjacent <code>.lrc</code> files first, then Spotify, LRCLIB and NetEase. Live radio updates on each ICY track change and lets you scroll manually.</p>
+  <p>Press <kbd>y</kbd> for lyrics. Use <kbd>[</kbd> and <kbd>]</kbd> to adjust the timing. Playback keys such as <kbd>Space</kbd>, <kbd>&gt;</kbd>, <kbd>&lt;</kbd>, the arrows and <kbd>+</kbd>/<kbd>-</kbd> keep working. cliamp checks embedded lyrics and adjacent <code>.lrc</code> files first, then Spotify, LRCLIB and NetEase. Live radio updates on each ICY track change and lets you scroll manually.</p>
 </details>
 <details name="feature">
   <summary>Playlists and queue</summary>
@@ -30,7 +30,7 @@
   <p>Control cliamp from scripts, status bars and apps with protocol 3: one JSON object on each line over a local Unix socket. Run <code>cliamp --daemon</code> for headless playback with the same plugins, scrobbling and history.</p>
   <p>Commands cover playback, the queue, the settings and the providers, such as <code>cliamp queue add --play ~/Music/album</code>, <code>cliamp volume up 3</code> and <code>cliamp provider search spotify lofi --play</code>. The exit code tells a failed call, a usage error and a stopped cliamp apart.</p>
   <p>Run <code>cliamp provider albums navidrome --limit 0</code> to list all albums. Without a limit, the command lists the first 100.</p>
-  <p>Run <code>cliamp status --watch --json</code> to get one line of JSON at each change. Run <code>cliamp remote methods</code> to list each method with its parameters, and <code>cliamp remote call player.seek delta=30</code> to call one.</p>
+  <p>Run <code>cliamp status --watch --json</code> to get one line of JSON at each change. Run <code>cliamp keymap --json</code> to read the keys of the screen that owns the keyboard. Run <code>cliamp remote methods</code> to list each method with its parameters, and <code>cliamp remote call player.seek delta=30</code> to call one.</p>
   <p>A client can send many calls on one connection and get the state, player, queue, settings and job events on it. Track pages include absolute indexes and the offset of the next page. If you clear the queue at startup, cliamp discards pending radio results.</p>
   <p>Media keys use MPRIS on Linux, Now Playing on macOS and global hotkeys on Windows, with or without the Windows key. MPRIS and Now Playing include album art when available.</p>
 </details>

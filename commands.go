@@ -113,6 +113,7 @@ func buildApp() *cli.Command {
 			simpleCommand("prev", "play the previous track", "player.prev"),
 			seekCommand(),
 			statusCommand(),
+			keymapCommand(),
 			quitCommand(),
 			queueCommand(),
 			playNextCommand(),

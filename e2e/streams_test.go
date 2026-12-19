@@ -268,7 +268,7 @@ func TestICYRadio(t *testing.T) {
 // TestEncodedFormats plays each encoded format and checks its tags.
 func TestEncodedFormats(t *testing.T) {
 	requireFFmpeg(t)
-	for _, ext := range []string{"mp3", "flac", "ogg", "opus", "m4a"} {
+	for _, ext := range []string{"mp3", "flac", "ogg", "opus", "m4a", "wv"} {
 		tn, ok := fx.encoded[ext]
 		if !ok {
 			continue
@@ -277,7 +277,12 @@ func TestEncodedFormats(t *testing.T) {
 			e := newEnv(t)
 			e.startDaemon("--auto-play", tn.path)
 			s := e.waitState("playing", func(s state) bool { return s.Player.State == "playing" })
-			if s.Track == nil || s.Track.Title != tn.title || s.Track.Artist != "E2E Artist" || s.Track.Album != "E2E Album" {
+			if ext == "wv" {
+				// cliamp reads no WavPack tags. The title is the file name.
+				if s.Track == nil || s.Track.Title != "tone" {
+					t.Fatalf("track = %+v, want the title %q", s.Track, "tone")
+				}
+			} else if s.Track == nil || s.Track.Title != tn.title || s.Track.Artist != "E2E Artist" || s.Track.Album != "E2E Album" {
 				t.Fatalf("tags = %+v, want %q by E2E Artist on E2E Album", s.Track, tn.title)
 			}
 			if !near(s.Player.Duration, tn.secs, 0.3) {

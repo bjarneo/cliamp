@@ -54,6 +54,7 @@ url = "https://music.example.com"
 user = alice
 password = pa#ss word
 browse_sort = alphabeticalByArtist
+start_view = artist_album
 format = "raw"
 scrobble = false
 
@@ -167,6 +168,7 @@ func TestLoadGolden(t *testing.T) {
 		Password:         "pa#ss word",
 		Format:           "raw",
 		BrowseSort:       "alphabeticalByArtist",
+		StartView:        "artist_album",
 		ScrobbleDisabled: true,
 	}
 	sectionsWant.Spotify = SpotifyConfig{
@@ -274,6 +276,7 @@ func TestLoadGolden(t *testing.T) {
 		Password:   "secret",
 		Format:     "raw",
 		BrowseSort: "alphabeticalByName",
+		StartView:  "artist",
 	}
 	allWant.Plex = PlexConfig{
 		URL:       "http://192.168.1.10:32400",

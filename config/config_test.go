@@ -1270,3 +1270,38 @@ func TestPlexStationsSetting(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadNavidromeStartView(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want string
+	}{
+		{"absent", "", ""},
+		{"playlists", "start_view = \"playlists\"\n", "playlists"},
+		{"artist", "start_view = \"artist\"\n", "artist"},
+		{"album", "start_view = album\n", "album"},
+		{"artist_album", "start_view = \"artist_album\" # mode\n", "artist_album"},
+		{"unknown", "start_view = \"genre\"\n", "genre"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			path := filepath.Join(os.Getenv("HOME"), ".config", "cliamp", "config.toml")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatalf("MkdirAll: %v", err)
+			}
+			body := "[navidrome]\nurl = \"https://e.com\"\nuser = \"a\"\npassword = \"b\"\n" + tt.line
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if cfg.Navidrome.StartView != tt.want {
+				t.Errorf("Navidrome.StartView = %q, want %q", cfg.Navidrome.StartView, tt.want)
+			}
+		})
+	}
+}

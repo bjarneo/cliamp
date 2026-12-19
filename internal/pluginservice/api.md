@@ -1,6 +1,6 @@
 # Plugin host services
 
-Create one `pluginservice.New(id, cfg, emit)` per installed plugin. Check permissions before `Call(ctx, method, params)`. Use the installed ID, not a guest-supplied name. Pass a JSON object for `params`. Use `{}` for no arguments. Errors return a Go error. Successful changes return `true` unless the table specifies another result.
+Create one `pluginservice.New(id, cfg, emit, permissions)` per installed plugin. `permissions` contains the approved permissions from the plugin manifest, including any `ipc:` grant patterns; `cfg[""]["allowed_ipc"]` is the separate user allowlist. Check permissions before `Call(ctx, method, params)`. Use the installed ID, not a guest-supplied name. Pass a JSON object for `params`. Use `{}` for no arguments. Errors return a Go error. Successful changes return `true` unless the table specifies another result.
 
 | Method | Example parameters | Result |
 | --- | --- | --- |

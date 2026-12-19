@@ -92,7 +92,7 @@ Download from [GitHub Releases](https://github.com/bjarneo/cliamp/releases/lates
 
 **Optional runtime dependencies** for all platforms and install methods:
 
-- [ffmpeg](https://ffmpeg.org/) for AAC, ALAC, Opus, and WMA playback
+- [ffmpeg](https://ffmpeg.org/) for AAC, ALAC, Opus, WMA, and WavPack playback
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili, and NetEase Cloud Music
 
 On macOS, run `brew install ffmpeg yt-dlp`. On Linux, use your distribution package manager.
@@ -104,6 +104,8 @@ On Windows, install `ffmpeg` and `yt-dlp` with your package manager. Keep both o
 ```sh
 git clone https://github.com/bjarneo/cliamp.git && cd cliamp && go build -o cliamp .
 ```
+
+Do not use `go install github.com/bjarneo/cliamp@latest`. It installs version 1.63.2 from August 2026 and not the current release. The module path has no major version suffix, so Go ignores the v2 and v3 tags. Use the install script, a release archive or the `git clone` command above.
 
 ## Quick Start
 

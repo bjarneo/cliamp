@@ -168,7 +168,7 @@ func handlerCalls(fd *ast.FuncDecl) []string {
 
 // keyHelpers take keys on behalf of the handler that calls them, in the mode
 // of that handler. Their keys count as keys of the caller.
-var keyHelpers = []string{"filterKey", "stepListCursor"}
+var keyHelpers = []string{"filterKey", "stepListCursor", "playbackKey"}
 
 // helperCalls returns the names of the keyHelpers that fd calls, as methods
 // on m or as plain functions.

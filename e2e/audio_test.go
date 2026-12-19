@@ -314,7 +314,7 @@ func makeFixtures(dir string) (*fixtureSet, error) {
 	if err := writeTone(src); err != nil {
 		return nil, err
 	}
-	for _, ext := range []string{"mp3", "flac", "ogg", "opus", "m4a"} {
+	for _, ext := range []string{"mp3", "flac", "ogg", "opus", "m4a", "wv"} {
 		tn := tone{path: filepath.Join(dir, "encoded", "tone."+ext), title: "Format " + ext, freq: src.freq, secs: src.secs}
 		args := []string{"-loglevel", "error", "-y", "-i", src.path,
 			"-metadata", "title=" + tn.title, "-metadata", "artist=E2E Artist",
@@ -326,6 +326,8 @@ func makeFixtures(dir string) (*fixtureSet, error) {
 			args = append(args, "-c:a", "libopus", "-ar", "48000")
 		case "m4a":
 			args = append(args, "-c:a", "aac")
+		case "wv":
+			args = append(args, "-c:a", "wavpack")
 		}
 		if out, err := exec.Command("ffmpeg", append(args, tn.path)...).CombinedOutput(); err != nil {
 			// An ffmpeg build can lack an encoder. Skip that format.

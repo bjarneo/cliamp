@@ -13,6 +13,9 @@ import (
 // longer matches the next track, and it tells the media controls and plugins
 // when the playback state changed.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := textFreeKey(msg); ok {
+		msg = key
+	}
 	if _, ok := msg.(spinnerTickMsg); ok {
 		m.spinnerTicking = m.spinnerVisible()
 		if !m.spinnerTicking {

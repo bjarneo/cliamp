@@ -326,3 +326,42 @@ func TestServerResumeSaver(t *testing.T) {
 		})
 	}
 }
+
+// TestBuildProvidersNavidromeStartView checks that start_view makes Navidrome
+// open its browser, and that no value or an unknown value keeps the pane.
+func TestBuildProvidersNavidromeStartView(t *testing.T) {
+	tests := []struct {
+		view string
+		want provider.BrowseMode
+	}{
+		{"", 0},
+		{"playlists", 0},
+		{"genre", 0},
+		{"artist", provider.BrowseArtists},
+		{"album", provider.BrowseAlbums},
+		{"artist_album", provider.BrowseArtistAlbums},
+	}
+	for _, tt := range tests {
+		t.Run("view="+tt.view, func(t *testing.T) {
+			isolateProviderEnv(t)
+			set := buildProviders(config.Config{Navidrome: config.NavidromeConfig{
+				URL: "https://music.example.com", User: "a", Password: "b", StartView: tt.view,
+			}})
+			t.Cleanup(set.Close)
+			var found bool
+			for _, e := range set.entries {
+				if e.Key != "navidrome" {
+					continue
+				}
+				found = true
+				d, ok := e.Provider.(provider.DefaultBrowseModeProvider)
+				if ok != (tt.want != 0) || (ok && d.DefaultBrowseMode() != tt.want) {
+					t.Errorf("default browse mode = %v/%v, want %v", d, ok, tt.want)
+				}
+			}
+			if !found {
+				t.Fatal("no navidrome entry")
+			}
+		})
+	}
+}

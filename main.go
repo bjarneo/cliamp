@@ -552,12 +552,14 @@ func quitOnSignal(signals chan os.Signal, send func(tea.Msg)) {
 }
 
 // ipcMethods returns the methods that this runtime serves. Headless mode has
-// no theme or visualizer to change. The plugin methods need the plugin
+// no theme, visualizer, screen or keys. The plugin methods need the plugin
 // manager.
 func ipcMethods(headless, plugins bool) *ipc.Registry {
 	methods := ipc.DefaultRegistry()
 	if headless {
-		methods.Disable(ipc.HeadlessReason, ipc.HeadlessUnavailable...)
+		for _, name := range ipc.HeadlessUnavailable {
+			methods.Disable(ipc.HeadlessReasonOf(name), name)
+		}
 	}
 	if !plugins {
 		methods.Disable("the plugins did not start", ipc.PluginMethods...)

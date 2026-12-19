@@ -55,6 +55,49 @@ const (
 
 const commandModeAny = ^commandMode(0)
 
+// commandModeIDs gives each commandMode the stable id that the IPC state
+// reports in its screen field. A test fails when a commandMode has no id.
+// Clients depend on these ids, so do not rename one.
+var commandModeIDs = map[commandMode]string{
+	commandModeMain:                 "playlist",
+	commandModeProvider:             "provider",
+	commandModeEQ:                   "equalizer",
+	commandModeVolume:               "volume",
+	commandModeShuffle:              "shuffle",
+	commandModeRepeat:               "repeat",
+	commandModeSpeed:                "speed",
+	commandModeProviderPill:         "source",
+	commandModeKeymap:               "keymap",
+	commandModeKeymapSearch:         "keymap_filter",
+	commandModeFileBrowser:          "file_browser",
+	commandModeFileBrowserSearch:    "file_browser_filter",
+	commandModeNavBrowser:           "nav_browser",
+	commandModeNavSearch:            "nav_browser_filter",
+	commandModePlaylistManager:      "playlist_manager",
+	commandModePlaylistManagerInput: "playlist_manager_input",
+	commandModePlaylistManagerDirs:  "playlist_manager_dirs",
+	commandModePlaylistPicker:       "playlist_picker",
+	commandModePlaylistPickerInput:  "playlist_picker_input",
+	commandModeQueue:                "queue",
+	commandModeSearch:               "playlist_filter",
+	commandModeNetSearch:            "online_search",
+	commandModeSearchOverlay:        "provider_search",
+	commandModeJump:                 "jump",
+	commandModeURL:                  "load_url",
+	commandModeAuthCode:             "auth_code",
+	commandModeLyrics:               "lyrics",
+	commandModeThemePicker:          "theme_picker",
+	commandModeVisPicker:            "visualizer_picker",
+	commandModeDevicePicker:         "audio_device",
+	commandModeInfo:                 "track_info",
+	commandModeThemePickerFilter:    "theme_picker_filter",
+	commandModeVisPickerFilter:      "visualizer_picker_filter",
+	commandModeProviderSearch:       "provider_filter",
+	commandModeSubs:                 "subscriptions",
+	commandModeSubsFilter:           "subscriptions_filter",
+	commandModeFullVis:              "full_visualizer",
+}
+
 const listeningModes = commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed | commandModeFullVis
 
 // commandSpec is the single source of metadata for in-app commands. Dispatch
@@ -414,6 +457,12 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeNavBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace queue", Destructive: true, ContextHelp: true, Enabled: navTrackSelected},
 	{Mode: commandModeLyrics, Keys: []string{"r"}, KeyLabel: "r", Label: "Retry", ContextHelp: true, Primary: true, Enabled: func(m *Model) bool { return !m.lyrics.loading && (m.lyrics.err != nil || len(m.lyrics.lines) == 0) }},
 	{Mode: commandModeLyrics, Keys: []string{"[", "]"}, KeyLabel: "[ ]", Label: "Sync offset (−/+250 ms)", ContextHelp: true, Keymap: true, Enabled: func(m *Model) bool { return m.lyricsSyncable() && m.lyricsHaveTimestamps() }},
+	{Mode: commandModeLyrics, Keys: []string{"space"}, KeyLabel: "Space", Label: "Play / Pause", Keymap: true, ContextHelp: true},
+	{Mode: commandModeLyrics, Keys: []string{">", "."}, KeyLabel: "> .", RunKey: ">", Label: "Next track", Hint: "Next", Keymap: true, ContextHelp: true},
+	{Mode: commandModeLyrics, Keys: []string{"<", ","}, KeyLabel: "< ,", RunKey: "<", Label: "Previous track", Hint: "Prev", Keymap: true, ContextHelp: true},
+	{Mode: commandModeLyrics, Keys: []string{"left", "right"}, KeyLabel: "Left Right", Label: "Seek +/-5s", Hint: "Seek", Keymap: true, ContextHelp: true},
+	{Mode: commandModeLyrics, Keys: []string{"shift+left", "shift+right"}, KeyLabel: "Shift+Left Right", Label: "Seek +/-large step", Keymap: true},
+	{Mode: commandModeLyrics, Keys: []string{"+", "=", "-"}, KeyLabel: "+ -", Label: "Volume up/down", Hint: "Vol", Keymap: true, ContextHelp: true},
 	{Mode: commandModeLyrics | commandModeInfo, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Close", ContextHelp: true, Cancel: true},
 	{Mode: commandModePlaylistManager | commandModePlaylistPicker, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Prominent: true},
 	{Mode: commandModePlaylistManager, Keys: []string{"a"}, KeyLabel: "a", Label: "New playlist", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
