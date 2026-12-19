@@ -406,7 +406,7 @@ func (p *Policy) outermostRoot(path string, includeRoot bool) (string, bool, boo
 		if path == root && !includeRoot {
 			continue
 		}
-		if !p.isWithin(path, root, false, false) {
+		if !p.isWithinConfiguredRoot(path, root) {
 			continue
 		}
 		if bestLen < 0 || len(root) < bestLen || (len(root) == bestLen && (root < bestRoot || (root == bestRoot && token < bestToken))) {
@@ -770,9 +770,31 @@ func (p *Policy) isWithin(path, dir string, fallback, failClosed bool) bool {
 			if !deniedNameEqual(pathParts[i], part, fold, known) {
 				return false
 			}
-		} else if known && fold {
-			// Configured-root containment keeps the conservative Unicode
-			// comparison when native metadata confirms case folding.
+		} else if !equal(pathParts[i], part, fold) {
+			return false
+		}
+	}
+	return true
+}
+
+// isWithinConfiguredRoot checks resolve-time containment under a configured
+// root. Known case-folding directories keep the conservative Unicode
+// comparison; unknown rules require exact configured-root spelling. Grant
+// matching uses relativeComponents and remains ASCII-only so a distinct
+// Unicode sibling cannot satisfy a root-based grant.
+func (p *Policy) isWithinConfiguredRoot(path, root string) bool {
+	sep := string(os.PathSeparator)
+	pathParts := strings.Split(path, sep)
+	rootParts := strings.Split(root, sep)
+	if len(pathParts) < len(rootParts) {
+		return false
+	}
+	for i, part := range rootParts {
+		if part == "" {
+			continue
+		}
+		fold, known := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep))
+		if known && fold {
 			if !deniedNameEqual(pathParts[i], part, true, true) {
 				return false
 			}

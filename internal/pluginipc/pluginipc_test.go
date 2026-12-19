@@ -780,6 +780,18 @@ func TestAllowedRootRequiresConfiguredSpellingWhenCaseRuleUnknown(t *testing.T) 
 	if root, ok := unknown.allowedRoot("/tmp/ſervice/sock"); ok {
 		t.Fatalf("allowedRoot with unknown rule = %q, true; want exact spelling", root)
 	}
+	grants := &Policy{
+		roots:    map[string]string{"$TMPDIR": "/tmp/ipc"},
+		rootFold: map[string]bool{"$TMPDIR": true},
+		foldPath: func(string) (bool, bool) { return true, true },
+	}
+	patterns := mustPatterns(t, `ipc:$TMPDIR/discord-ipc-0`)
+	if _, err := grants.Allow(patterns, "/tmp/ipc/discord-ipc-0"); err != nil {
+		t.Fatalf("exact root endpoint rejected: %v", err)
+	}
+	if _, err := grants.Allow(patterns, "/tmp/İpc/discord-ipc-0"); err == nil {
+		t.Fatal("distinct Unicode sibling accepted by root-based grant")
+	}
 }
 
 func TestPolicyDeniedUsesAncestorCaseRule(t *testing.T) {
