@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bjarneo/cliamp/internal/pluginipc"
 	"github.com/coder/websocket"
 )
 
@@ -26,10 +25,7 @@ type Service struct {
 	allowed            []string
 	store, credentials *pluginStore
 
-	ipcPatterns []pluginipc.Pattern
-	ipcAllowed  []pluginipc.Pattern
-	ipcPolicy   *pluginipc.Policy
-	ipcErr      error
+	ipc ipcConfig
 
 	mu        sync.Mutex
 	wg        sync.WaitGroup
@@ -49,8 +45,7 @@ func New(id string, cfg map[string]map[string]string, emit func(string, any), pe
 		emit = func(string, any) {}
 	}
 	addrs, _ := resolveAllowedPrivateAddrs(cfg)
-	ipcAllowed, _ := resolveAllowedIPC(cfg)
-	s := &Service{
+	return &Service{
 		ctx:         ctx,
 		cancel:      cancel,
 		emit:        emit,
@@ -59,24 +54,11 @@ func New(id string, cfg map[string]map[string]string, emit func(string, any), pe
 		allowed:     resolveAllowedBinaries(cfg),
 		store:       newPluginStore(id),
 		credentials: newCredentialStore(id),
+		ipc:         newIPCConfig(cfg, permissions),
 		processes:   make(map[int64]context.CancelFunc),
 		sockets:     make(map[int64]*websocket.Conn),
 		ipcs:        make(map[int64]io.ReadWriteCloser),
-		ipcAllowed:  ipcAllowed,
-		ipcPolicy:   newIPCPolicy(),
 	}
-	for _, permission := range permissions {
-		if !strings.HasPrefix(permission, pluginipc.Prefix) {
-			continue
-		}
-		pattern, err := pluginipc.ParsePermission(permission)
-		if err != nil {
-			s.ipcErr = fmt.Errorf("invalid ipc permission %q: %w", permission, err)
-			break
-		}
-		s.ipcPatterns = append(s.ipcPatterns, pattern)
-	}
-	return s
 }
 
 // Call dispatches a method after the caller checks the plugin permission.

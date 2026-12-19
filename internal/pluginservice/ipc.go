@@ -28,6 +28,30 @@ func newIPCPolicy() *pluginipc.Policy {
 	return pluginipc.NewPolicy(cliampReservedIPCPaths(), ipcDeniedSocketBase, ipcDeniedPIDBase, ipcDeniedLockBase)
 }
 
+type ipcConfig struct {
+	policy   *pluginipc.Policy
+	manifest []pluginipc.Pattern
+	allowed  []pluginipc.Pattern
+	err      error
+}
+
+func newIPCConfig(pluginCfg map[string]map[string]string, permissions []string) ipcConfig {
+	allowed, _ := resolveAllowedIPC(pluginCfg)
+	cfg := ipcConfig{policy: newIPCPolicy(), allowed: allowed}
+	for _, permission := range permissions {
+		if !strings.HasPrefix(permission, pluginipc.Prefix) {
+			continue
+		}
+		pattern, err := pluginipc.ParsePermission(permission)
+		if err != nil {
+			cfg.err = fmt.Errorf("invalid ipc permission %q: %w", permission, err)
+			break
+		}
+		cfg.manifest = append(cfg.manifest, pattern)
+	}
+	return cfg
+}
+
 // resolveAllowedIPC parses [plugins] allowed_ipc as a comma-separated list of
 // ipc patterns. Entries may include the ipc: prefix used by manifest grants.
 func resolveAllowedIPC(pluginCfg map[string]map[string]string) (allowed []pluginipc.Pattern, invalid []string) {
@@ -36,11 +60,11 @@ func resolveAllowedIPC(pluginCfg map[string]map[string]string) (allowed []plugin
 		if entry == "" {
 			continue
 		}
-		parse := pluginipc.ParsePattern
-		if strings.HasPrefix(entry, pluginipc.Prefix) {
-			parse = pluginipc.ParsePermission
+		permission := entry
+		if !strings.HasPrefix(permission, pluginipc.Prefix) {
+			permission = pluginipc.Prefix + permission
 		}
-		pattern, err := parse(entry)
+		pattern, err := pluginipc.ParsePermission(permission)
 		if err != nil {
 			invalid = append(invalid, entry)
 			continue
@@ -68,10 +92,10 @@ func (s *Service) ipcCall(ctx context.Context, op string, params json.RawMessage
 }
 
 func (s *Service) ipcConnect(ctx context.Context, rawPath string) (any, error) {
-	if s.ipcErr != nil {
-		return nil, s.ipcErr
+	if s.ipc.err != nil {
+		return nil, s.ipc.err
 	}
-	endpoint, err := s.ipcPolicy.Authorize(s.ipcPatterns, s.ipcAllowed, rawPath)
+	endpoint, err := s.ipc.policy.Authorize(s.ipc.manifest, s.ipc.allowed, rawPath)
 	if err != nil {
 		return nil, err
 	}
@@ -99,19 +123,16 @@ func (s *Service) ipcConnect(ctx context.Context, rawPath string) (any, error) {
 	cancel()
 
 	s.mu.Lock()
-	if err != nil {
+	defer s.mu.Unlock()
+	if err != nil || s.ctx.Err() != nil {
 		delete(s.ipcs, id)
-		s.mu.Unlock()
+		if err == nil {
+			_ = conn.Close()
+			err = errors.New("plugin service closed")
+		}
 		return nil, err
 	}
-	if s.ctx.Err() != nil {
-		delete(s.ipcs, id)
-		s.mu.Unlock()
-		_ = conn.Close()
-		return nil, errors.New("plugin service closed")
-	}
 	s.ipcs[id] = conn
-	s.mu.Unlock()
 	return map[string]any{"id": id, "pid": os.Getpid()}, nil
 }
 

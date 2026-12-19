@@ -1,4 +1,4 @@
-//go:build linux
+//go:build !windows
 
 package pluginservice
 
@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestDialUnixMatchesValidatedInode(t *testing.T) {
+func TestDialUnixBindsValidatedInode(t *testing.T) {
 	dir := ipcTempDir(t)
 	one := filepath.Join(dir, "one.sock")
 	two := filepath.Join(dir, "two.sock")

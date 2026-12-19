@@ -22,9 +22,6 @@ func validateUnixRootAncestors(string) error { return nil }
 // descriptor through /proc/self/fd, so a path swap after validation cannot
 // redirect the dial.
 func dialUnix(ctx context.Context, path string, expected os.FileInfo) (io.ReadWriteCloser, error) {
-	if !strings.HasPrefix(path, "/") {
-		return nil, errors.New("ipc path must be absolute")
-	}
 	rootfd, err := unix.Open("/", unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
