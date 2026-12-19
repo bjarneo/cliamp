@@ -82,10 +82,7 @@ func (m *Model) publishPluginState() {
 	hasNext := meta.HasNext
 	streamTitle := m.streamTitle
 	revision := meta.Revision
-	colors := theme.Default()
-	if m.themeIdx >= 0 && m.themeIdx < len(m.themes) {
-		colors = m.themes[m.themeIdx]
-	}
+	colors := m.activeTheme()
 
 	prev := m.pluginState.Load()
 	if prev != nil &&
@@ -143,4 +140,12 @@ func pluginQueue(pl *playlist.Playlist) []plugin.QueueEntry {
 		queue[i] = plugin.QueueEntry{Track: pluginTrack(track), Index: i, Queued: queued[i]}
 	}
 	return queue
+}
+
+// activeTheme returns the theme that the Model draws with now.
+func (m Model) activeTheme() theme.Theme {
+	if m.themeIdx >= 0 && m.themeIdx < len(m.themes) {
+		return m.themes[m.themeIdx]
+	}
+	return theme.Default()
 }

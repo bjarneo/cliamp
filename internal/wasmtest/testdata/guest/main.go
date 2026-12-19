@@ -80,7 +80,7 @@ func handle(method string, params json.RawMessage) (any, error) {
 		panic("test trap")
 	case "key":
 		return nil, cliamp.Call("ui.message", map[string]string{"text": "pressed"}, nil)
-	case "track.change", "queue.end", "track.scrobble", "playback.state", "playback.stop", "queue.change", "app.start", "app.quit":
+	case "track.change", "queue.end", "track.scrobble", "playback.state", "playback.stop", "queue.change", "app.start", "app.quit", "theme.change":
 		var cfg map[string]string
 		if err := cliamp.Call("config", nil, &cfg); err != nil {
 			return nil, err
@@ -116,6 +116,8 @@ func handle(method string, params json.RawMessage) (any, error) {
 			text = fmt.Sprint(ev["count"], "|", queue["count"])
 		case "stop":
 			text = fmt.Sprint(player["status"])
+		case "theme":
+			text = fmt.Sprint(ev["Name"], "|", ev["BG"], "|", ev["Accent"])
 		case "start":
 			text = fmt.Sprint(queue["index"], "|", player["eq_bands"].([]any)[0])
 		}

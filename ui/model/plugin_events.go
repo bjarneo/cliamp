@@ -2,6 +2,7 @@ package model
 
 import (
 	"github.com/bjarneo/cliamp/plugin"
+	"github.com/bjarneo/cliamp/theme"
 )
 
 // pluginEmitState is the last player/queue state emitted to plugins. It lets
@@ -16,6 +17,7 @@ type pluginEmitState struct {
 	plCount  int
 	plIndex  int
 	queueLen int
+	theme    theme.Theme
 }
 
 // emitPlugin sends a single event to plugins, guarding the nil/has-hooks case
@@ -53,6 +55,7 @@ func (m *Model) emitPluginEvents() {
 		pe.plCount = m.playlist.Len()
 		pe.plIndex = m.playlist.Index()
 		pe.queueLen = m.playlist.QueueLen()
+		pe.theme = m.activeTheme()
 		pe.ready = true
 		return
 	}
@@ -96,5 +99,29 @@ func (m *Model) emitPluginEvents() {
 				"queued": qlen,
 			})
 		}
+	}
+
+	// The theme picker previews a theme on each cursor move. Compare after it
+	// closes, so a preview and a cancel send no event.
+	if !m.themePicker.visible && m.pluginMgr.HasHook(plugin.EventThemeChange) {
+		if t := m.activeTheme(); t != pe.theme {
+			pe.theme = t
+			m.emitPlugin(plugin.EventThemeChange, themeEventData(t))
+		}
+	}
+}
+
+// themeEventData returns the theme.change payload. It has the keys of the
+// theme.get result, which are the field names of theme.Theme.
+func themeEventData(t theme.Theme) map[string]any {
+	return map[string]any{
+		"Name":     t.Name,
+		"BG":       t.BG,
+		"Accent":   t.Accent,
+		"BrightFG": t.BrightFG,
+		"FG":       t.FG,
+		"Green":    t.Green,
+		"Yellow":   t.Yellow,
+		"Red":      t.Red,
 	}
 }

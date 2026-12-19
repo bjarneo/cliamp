@@ -130,7 +130,7 @@ func (s Setup) validate(fields []Field) error {
 
 const permissions = "control keymap ui layout image http websocket fs exec notify credentials library provider browser catalog telegram ipc"
 const features = "search resolve artists albums genres genre_search genre_favorite related artwork lyrics favorite rating report progress position resume write create delete rename save refresh auth page window chats"
-const events = "app.start app.quit playback.state playback.stop track.change track.scrobble queue.change queue.end player.seek player.volume player.mode player.eq"
+const events = "app.start app.quit playback.state playback.stop track.change track.scrobble queue.change queue.end player.seek player.volume player.mode player.eq theme.change"
 
 func validateList(kind string, entries []string, allowed string) error {
 	seen := make(map[string]bool)
