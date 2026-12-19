@@ -125,6 +125,12 @@ hide_help_bar = false
 # lists do, and they start expanded too.
 expanded = false
 
+# Album headers above each album in a track list (default: "auto").
+# "auto" shows them when the list holds whole albums. "always" shows them.
+# "never" hides them. Ctrl+H toggles them for the session and does not save.
+# Shuffle hides them in every case.
+album_headers = "auto"
+
 # Close the Settings pane beside the playlist (Ctrl+B toggles and saves).
 hide_settings_pane = false
 

@@ -109,6 +109,12 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # The key keeps working and collapses the view as before.
 # expanded = true
 
+# Album headers above each album in a track list: "auto" (default) shows them
+# when the list holds whole albums, "always" shows them, "never" hides them.
+# Ctrl+H toggles them for the session and does not change this key. Shuffle
+# still hides them.
+# album_headers = "never"
+
 # Empty space around the UI: columns on the left and right (0-10, default 3)
 # and rows above and below (0-5, default 1).
 # padding_horizontal = 3

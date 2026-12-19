@@ -325,7 +325,7 @@ func (m *Model) plMgrShowTracks(name string, tracks []playlist.Track, missing []
 	m.plManager.tracks, m.plManager.missingLocal = tracks, missing
 	m.plManager.marked = make(map[int]bool)
 	m.plManager.sortMode = 0
-	m.plManager.showAlbumHeaders = tracksHaveAlbumCohesion(tracks)
+	m.plManager.showAlbumHeaders = m.headersFor(tracks)
 	m.plManager.screen = plMgrScreenTracks
 	m.plManager.cursor = 0
 	m.plManager.scroll = 0
@@ -344,7 +344,7 @@ func (m *Model) plMgrReloadTracks(name string) {
 		return
 	}
 	m.plMgrLoadTracks(tracks)
-	m.plManager.showAlbumHeaders = tracksHaveAlbumCohesion(tracks)
+	m.plManager.showAlbumHeaders = m.headersFor(tracks)
 	m.plManager.marked = make(map[int]bool)
 	if m.plManager.filter != "" {
 		m.plMgrRecomputeFilter()
@@ -470,7 +470,7 @@ func (m *Model) plMgrRefreshTracksForSel() {
 	// track slice; assigning tracks directly would leave stale per-track
 	// missing-file indicators mapped onto the wrong entries.
 	m.plMgrLoadTracks(tracks)
-	m.plManager.showAlbumHeaders = tracksHaveAlbumCohesion(tracks)
+	m.plManager.showAlbumHeaders = m.headersFor(tracks)
 }
 
 // fbAddDirSource adds directories as [[dir]] sources on the target playlist:
