@@ -325,7 +325,7 @@ func (p *Policy) resolvePipe(raw string) (Endpoint, error) {
 	}
 	for _, seg := range segments {
 		for _, deniedBase := range p.denyBases {
-			if reservedNameEqual(seg, deniedBase, true, true) {
+			if deniedNameEqual(seg, deniedBase, true, true) {
 				return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
 			}
 		}
@@ -340,7 +340,7 @@ func pipePathWithin(path, dir string) bool {
 		return false
 	}
 	for i, part := range dirParts {
-		if !equal(pathParts[i], part, true) {
+		if !deniedNameEqual(pathParts[i], part, true, true) {
 			return false
 		}
 	}
@@ -473,7 +473,7 @@ func (p *Policy) denied(path, root string) bool {
 		}
 		fold, known := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep))
 		for _, deniedBase := range p.denyBases {
-			if reservedNameEqual(seg, deniedBase, fold, known) {
+			if deniedNameEqual(seg, deniedBase, fold, known) {
 				return true
 			}
 		}
@@ -701,11 +701,12 @@ func asciiLowerByte(c byte) byte {
 	return c
 }
 
-// reservedNameEqual compares a host-reserved basename conservatively. Grants
-// fold only ASCII bytes, but reserved names fail closed: on case-insensitive or
-// unknown filesystems a non-ASCII spelling that Unicode-folds to an ASCII
-// reserved name is refused as well.
-func reservedNameEqual(name, reserved string, fold, known bool) bool {
+// deniedNameEqual compares names for host-reserved paths and containment
+// fail-closed. Grants fold only ASCII bytes, but reservations keep the former
+// Unicode case-fold comparison so a non-ASCII spelling that a case-insensitive
+// filesystem accepts is still refused. A known case-sensitive directory keeps
+// exact matching.
+func deniedNameEqual(name, reserved string, fold, known bool) bool {
 	if known && !fold {
 		return name == reserved
 	}
@@ -722,69 +723,18 @@ func filesystemCaseFold(path string) bool {
 	if fold, ok := darwinCaseFoldAt(path); ok {
 		return fold
 	}
-	return probeCaseFolded(path)
-}
-
-// probeCaseFolded is the non-native fallback for filesystemCaseFold. It reports
-// case-sensitive when a distinct case variant exists, but never infers case
-// folding from same-inode variants because they may be hardlinks or lookups
-// split by a rename. Callers fail closed to case-sensitive matching.
-func probeCaseFolded(path string) bool {
-	existing := path
-	for {
-		if _, err := os.Stat(existing); err == nil {
-			break
-		}
-		parent := filepath.Dir(existing)
-		if parent == existing {
-			return false
-		}
-		existing = parent
-	}
-	for candidate := existing; ; candidate = filepath.Dir(candidate) {
-		base := filepath.Base(candidate)
-		alt := swapASCIILetterCase(base)
-		if alt != base {
-			_, errA := os.Lstat(candidate)
-			_, errB := os.Lstat(filepath.Join(filepath.Dir(candidate), alt))
-			if errA == nil && errB == nil {
-				// Same-inode variants may be distinct hardlinks or a rename
-				// between lookups, so they do not prove case folding without
-				// native metadata.
-				return false
-			}
-			if errA == nil && os.IsNotExist(errB) {
-				return false
-			}
-		}
-		parent := filepath.Dir(candidate)
-		if parent == candidate {
-			return false
-		}
-	}
-}
-
-func swapASCIILetterCase(s string) string {
-	for i := 0; i < len(s); i++ {
-		switch {
-		case s[i] >= 'a' && s[i] <= 'z':
-			return s[:i] + string(s[i]-('a'-'A')) + s[i+1:]
-		case s[i] >= 'A' && s[i] <= 'Z':
-			return s[:i] + string(s[i]+('a'-'A')) + s[i+1:]
-		}
-	}
-	return s
+	return false
 }
 
 // filesystemCaseFoldPath returns the lookup case rule of the directory that
 // contains path. The per-root probe can reflect the parent volume when a root
 // is a mount point and cannot describe a case-sensitive mount nested under a
 // case-insensitive root, so matching asks the endpoint's own directory on every
-// non-Windows host. Native case metadata is authoritative; elsewhere the probe
-// only reports case-sensitivity when a distinct variant exists, and returns
-// unknown for same-inode variants because a rename between lookups could
-// explain them. Callers require exact spelling for grants when the rule is
-// unknown and fail closed when denying reserved names.
+// non-Windows host. Native case metadata is authoritative. Without it, probe
+// results are unknown rather than inferred from paired lookups, which cannot
+// distinguish case folding from hardlinks, removals, or renames between calls.
+// Callers require exact spelling for grants and fail closed for reservations
+// when the rule is unknown.
 func filesystemCaseFoldPath(path string) (bool, bool) {
 	return probePathCaseFolded(path)
 }
@@ -793,28 +743,6 @@ func probePathCaseFolded(path string) (bool, bool) {
 	dir := filepath.Dir(path)
 	if fold, ok := darwinCaseFoldAt(dir); ok {
 		return fold, true
-	}
-	base := filepath.Base(path)
-	alt := swapASCIILetterCase(base)
-	if alt == base {
-		return false, false
-	}
-	a, errA := os.Lstat(path)
-	b, errB := os.Lstat(filepath.Join(dir, alt))
-	if errA == nil && errB == nil {
-		if !os.SameFile(a, b) {
-			return false, true
-		}
-		// Same-inode variants can be distinct hardlinks or a directory renamed
-		// between the two lookups. Without native case metadata they do not
-		// prove case folding.
-		return false, false
-	}
-	if errA == nil && os.IsNotExist(errB) {
-		return false, true
-	}
-	if os.IsNotExist(errA) && errB == nil {
-		return false, true
 	}
 	return false, false
 }
@@ -831,12 +759,18 @@ func (p *Policy) isWithin(path, dir string, fallback, failClosed bool) bool {
 			continue
 		}
 		fold := fallback
+		known := false
 		if probed, ok := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep)); ok {
 			fold = probed
+			known = true
 		} else if failClosed {
 			fold = true
 		}
-		if !equal(pathParts[i], part, fold) {
+		if failClosed {
+			if !deniedNameEqual(pathParts[i], part, fold, known) {
+				return false
+			}
+		} else if !equal(pathParts[i], part, fold) {
 			return false
 		}
 	}

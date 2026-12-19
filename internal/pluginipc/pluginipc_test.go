@@ -370,15 +370,24 @@ func TestPolicyOverlappingRootsKnownCaseDoesNotOverDeny(t *testing.T) {
 		},
 		rootFold:  map[string]bool{"$TMPDIR": false, "/tmp": false},
 		denyBases: []string{"cliamp.sock"},
+		foldPath:  func(string) (bool, bool) { return false, true },
 	}
 	if _, err := p.Resolve(endpoint); err != nil {
 		t.Fatalf("distinct case-sensitive root over-denied endpoint: %v", err)
 	}
 }
 
+// probePathCaseFolded has no native metadata on Unix hosts other than Darwin,
+// so it must return unknown instead of comparing separate lookups.
 func TestProbePathCaseFoldedDoesNotInferFromLookupRace(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix case probe test")
+	}
+	if runtime.GOOS != "darwin" {
+		if fold, ok := probePathCaseFolded(t.TempDir()); ok || fold {
+			t.Fatalf("probePathCaseFolded without native metadata = %v, %v; want unknown", fold, ok)
+		}
+		return
 	}
 	dir := filepath.Join(t.TempDir(), "CaseDir")
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -397,15 +406,9 @@ func TestProbePathCaseFoldedDoesNotInferFromLookupRace(t *testing.T) {
 		t.Skip("host temporary filesystem is case-sensitive")
 	}
 	fold, ok := probePathCaseFolded(dir)
-	if runtime.GOOS == "darwin" {
-		// pathconf reports the volume's lookup rule without comparing entries.
-		if !ok || !fold {
-			t.Fatalf("probePathCaseFolded(%q) = %v, %v; want case-folding", dir, fold, ok)
-		}
-		return
-	}
-	if ok && fold {
-		t.Fatalf("probePathCaseFolded(%q) inferred case folding from separate lookups without native metadata", dir)
+	// pathconf reports the volume's lookup rule without comparing entries.
+	if !ok || !fold {
+		t.Fatalf("probePathCaseFolded(%q) = %v, %v; want case-folding", dir, fold, ok)
 	}
 }
 
@@ -626,15 +629,12 @@ func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
 	b, err := os.Lstat(alt)
 	want := err == nil && os.SameFile(a, b)
 	got, ok := filesystemCaseFoldPath(file)
-	if runtime.GOOS != "darwin" && want {
-		// Without native case metadata, same-inode variants are ambiguous
-		// because distinct hardlinks or a rename between lookups look
-		// identical.
-		if ok && got {
-			t.Fatalf("filesystemCaseFoldPath(%q) inferred case folding without native metadata", file)
+	if runtime.GOOS == "darwin" {
+		if !ok || got != want {
+			t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", file, got, ok, want)
 		}
-	} else if !ok || got != want {
-		t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", file, got, ok, want)
+	} else if ok {
+		t.Fatalf("filesystemCaseFoldPath(%q) = %v, true; want unknown without native metadata", file, got)
 	}
 	missing := filepath.Join(dir, "Missing.sock")
 	got, ok = filesystemCaseFoldPath(missing)
@@ -646,14 +646,12 @@ func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
 	} else if ok {
 		t.Fatalf("filesystemCaseFoldPath(%q) = %v, true; want unknown", missing, got)
 	}
-	if runtime.GOOS != "darwin" && want {
-		// Other Unix hosts without native metadata fail closed to
-		// case-sensitive matching when the volume folds case.
-		if fold := filesystemCaseFold(dir); fold {
-			t.Fatalf("filesystemCaseFold(%q) inferred case folding without native metadata", dir)
+	if runtime.GOOS == "darwin" {
+		if fold := filesystemCaseFold(dir); fold != want {
+			t.Fatalf("filesystemCaseFold(%q) = %v, want %v", dir, fold, want)
 		}
-	} else if fold := filesystemCaseFold(dir); fold != want {
-		t.Fatalf("filesystemCaseFold(%q) = %v, want %v", dir, fold, want)
+	} else if filesystemCaseFold(dir) {
+		t.Fatalf("filesystemCaseFold(%q) = true without native metadata; want fail-closed false", dir)
 	}
 }
 
@@ -804,6 +802,38 @@ func TestPolicyDeniedFailsClosedOnUnknownCaseRule(t *testing.T) {
 	}
 }
 
+func TestPolicyDenyPathMatchesUnicodeCaseFold(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	root, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
+	for _, tc := range []struct {
+		name     string
+		foldPath func(string) (bool, bool)
+	}{
+		{"case-insensitive", func(string) (bool, bool) { return true, true }},
+		{"unknown", func(string) (bool, bool) { return false, false }},
+	} {
+		p := &Policy{
+			roots:    map[string]string{"/tmp": root},
+			rootFold: map[string]bool{"/tmp": true},
+			deny:     []denyRule{{path: filepath.Join(root, "cliamp.sock"), fold: true}},
+			foldPath: tc.foldPath,
+		}
+		for _, name := range []string{"CLIAMP.SOCK", "cliamp.ſock", "clİamp.sock"} {
+			if _, err := p.Resolve(filepath.Join(root, name)); err == nil {
+				t.Errorf("%s: deny path accepted alias %q", tc.name, name)
+			}
+		}
+		if _, err := p.Resolve(filepath.Join(root, "service.sock")); err != nil {
+			t.Fatalf("%s: unrelated endpoint rejected: %v", tc.name, err)
+		}
+	}
+}
+
 func TestPolicyDenyPathFailsClosedOnUnknownCaseRule(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix root matching test")
@@ -896,6 +926,18 @@ func TestEqualUsesASCIIOnlyCaseFolding(t *testing.T) {
 			t.Errorf("equal(%q, %q, %v) = %v, want %v", tc.a, tc.b, tc.fold, got, tc.want)
 		}
 	}
+}
+
+func swapASCIILetterCase(s string) string {
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] >= 'a' && s[i] <= 'z':
+			return s[:i] + string(s[i]-('a'-'A')) + s[i+1:]
+		case s[i] >= 'A' && s[i] <= 'Z':
+			return s[:i] + string(s[i]+('a'-'A')) + s[i+1:]
+		}
+	}
+	return s
 }
 
 func mustPatterns(t *testing.T, permissions ...string) []Pattern {
