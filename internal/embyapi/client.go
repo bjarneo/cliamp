@@ -34,6 +34,8 @@ const (
 	// albumPageSize is the number of albums one /Items request asks for. An
 	// album item is about 1.5 KB, so a page stays far below maxResponseBody.
 	albumPageSize = 500
+	// trackPageSize is the number of songs one favorites request asks for.
+	trackPageSize = 500
 	// albumMaxPages stops the paging loop if a server never sends a short
 	// page.
 	albumMaxPages = 1000
@@ -459,6 +461,55 @@ func (c *Client) Tracks(albumID string) ([]Track, error) {
 	out := make([]Track, 0, len(resp.Items))
 	for _, it := range resp.Items {
 		out = append(out, trackFromItem(it))
+	}
+	return out, nil
+}
+
+// Favorites returns every song that the user marked as a favorite. It reads
+// the list in pages of trackPageSize until a page is short, so a long list
+// does not need one response that is larger than maxResponseBody. It never
+// caches the result.
+func (c *Client) Favorites() ([]Track, error) {
+	userID, err := c.UserID()
+	if err != nil {
+		return nil, err
+	}
+
+	var out []Track
+	var prevFirstID string
+	for page := 0; page < albumMaxPages; page++ {
+		params := url.Values{
+			"userId":                 {userID},
+			"includeItemTypes":       {"Audio"},
+			"filters":                {"IsFavorite"},
+			"recursive":              {"true"},
+			"sortBy":                 {"SortName"},
+			"sortOrder":              {"Ascending"},
+			"fields":                 {"RunTimeTicks"},
+			"enableTotalRecordCount": {"false"},
+			"startIndex":             {strconv.Itoa(page * trackPageSize)},
+			"limit":                  {strconv.Itoa(trackPageSize)},
+		}
+
+		var resp itemsResponseDTO
+		if err := c.get("/Items", params, &resp); err != nil {
+			return nil, err
+		}
+		// A page that starts with the song that started the page before it
+		// means that the server ignored startIndex.
+		if len(resp.Items) > 0 {
+			firstID := resp.Items[0].ID
+			if firstID != "" && firstID == prevFirstID {
+				return nil, fmt.Errorf("%s: /Items: server ignored startIndex %d", c.dialect.name(), page*trackPageSize)
+			}
+			prevFirstID = firstID
+		}
+		for _, it := range resp.Items {
+			out = append(out, trackFromItem(it))
+		}
+		if len(resp.Items) != trackPageSize {
+			break
+		}
 	}
 	return out, nil
 }

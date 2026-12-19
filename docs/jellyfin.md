@@ -54,6 +54,8 @@ When Jellyfin is the default provider, cliamp remembers the most recently played
 
 On the next launch with no explicit files, URLs, or playlist, cliamp restores that context with the last track selected. Press `Enter` to continue from the saved position. An explicitly configured `auto_play` setting is ignored for restored context so reopening cliamp stays silent. Saved stream URLs use current authentication when playback or preloading starts, including username-and-password sessions, without waiting for authentication during restoration.
 
+The provider pane has a `Favorites` row at the top. It plays the songs that you marked as favorites on the server. Jellyfin opens the artist browser first, so press `Esc` to close the browser and see the pane. Select `Favorites` to load every favorite song of the user, in pages of 500. cliamp asks the server each time that you open the row, so a new favorite shows when you open it again. The heart in cliamp does not change the favorites on the server.
+
 Press `N` while browsing Jellyfin to temporarily switch to **By Album** or **By Artist**. These alternate modes apply only to the current session; the next launch without a remembered track returns to **By Artist / Album**.
 
 ## How it works
