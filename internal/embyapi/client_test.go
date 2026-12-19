@@ -1079,3 +1079,55 @@ func TestDialErrorGetsNetdiagHint(t *testing.T) {
 		}
 	}
 }
+
+// TestReportProgress checks the interim report of both dialects. The server
+// behavior is assumed: it accepts a POST to /Sessions/Playing/Progress with
+// the item ID, the position and IsPaused false.
+func TestReportProgress(t *testing.T) {
+	for _, d := range providerDialects {
+		t.Run(d.name, func(t *testing.T) {
+			calls := 0
+			c := mock(d.newClient("https://media.example.com", "tok", "user-1", "", ""), func(req *http.Request) (*http.Response, error) {
+				calls++
+				if req.Method != http.MethodPost || req.URL.Path != "/Sessions/Playing/Progress" {
+					t.Fatalf("request = %s %s", req.Method, req.URL.Path)
+				}
+				var payload playbackInfo
+				if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+					t.Fatalf("decode payload: %v", err)
+				}
+				if payload.ItemID != "track-1" || payload.IsPaused || payload.PositionTicks != 30*time.Second.Nanoseconds()/100 {
+					t.Fatalf("payload = %+v", payload)
+				}
+				return noContentResponse(), nil
+			})
+			track := playlist.Track{ProviderMeta: map[string]string{d.metaKey: "track-1"}}
+			if err := NewProvider(c, d.name).ReportProgress(track, 30*time.Second); err != nil {
+				t.Fatalf("ReportProgress() error: %v", err)
+			}
+			if calls != 1 {
+				t.Fatalf("calls = %d, want 1", calls)
+			}
+		})
+	}
+}
+
+// TestReportProgressRefused checks that a refused report returns an error
+// that names the path and the status and does not contain the token.
+func TestReportProgressRefused(t *testing.T) {
+	for _, d := range providerDialects {
+		t.Run(d.name, func(t *testing.T) {
+			c := mock(d.newClient("https://media.example.com", "secret-token", "user-1", "", ""), func(req *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
+			})
+			track := playlist.Track{ProviderMeta: map[string]string{d.metaKey: "track-1"}}
+			err := c.ReportProgress(track, time.Second)
+			if err == nil {
+				t.Fatal("ReportProgress() error = nil, want a refusal")
+			}
+			if !strings.Contains(err.Error(), "/Sessions/Playing/Progress") || strings.Contains(err.Error(), "secret-token") {
+				t.Fatalf("error = %q", err)
+			}
+		})
+	}
+}

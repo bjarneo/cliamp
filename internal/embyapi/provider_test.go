@@ -3,8 +3,11 @@ package embyapi
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -51,14 +54,17 @@ func TestProviderPlaylists(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Playlists() error: %v", err)
 			}
-			if len(lists) != 1 {
-				t.Fatalf("expected 1 playlist, got %d", len(lists))
+			if len(lists) != 2 {
+				t.Fatalf("expected Favorites and 1 album, got %d rows", len(lists))
 			}
-			if lists[0].ID != "album-1" || lists[0].TrackCount != 5 {
-				t.Fatalf("playlist = %+v", lists[0])
+			if lists[0].ID != FavoritesID || lists[0].Name != "Favorites" {
+				t.Fatalf("first row = %+v, want Favorites", lists[0])
 			}
-			if lists[0].Name != "Miles Davis — Kind of Blue (1959)" {
-				t.Fatalf("playlist name = %q", lists[0].Name)
+			if lists[1].ID != "album-1" || lists[1].TrackCount != 5 {
+				t.Fatalf("playlist = %+v", lists[1])
+			}
+			if lists[1].Name != "Miles Davis — Kind of Blue (1959)" {
+				t.Fatalf("playlist name = %q", lists[1].Name)
 			}
 		})
 	}
@@ -327,5 +333,150 @@ func TestSearchTracksThreadsContext(t *testing.T) {
 				t.Fatalf("SearchTracks() error = %v, want context.DeadlineExceeded", err)
 			}
 		})
+	}
+}
+
+// favoritesServer fakes a server whose favorite songs are the given IDs. It
+// honors startIndex and limit and counts the favorites requests.
+// The server behavior is assumed: /Items accepts filters=IsFavorite.
+func favoritesServer(t *testing.T, ids []string, requests *int) roundTripFunc {
+	t.Helper()
+	return func(req *http.Request) (*http.Response, error) {
+		q := req.URL.Query()
+		if req.URL.Path != "/Items" || q.Get("filters") != "IsFavorite" {
+			t.Fatalf("unexpected request %s", req.URL)
+		}
+		if q.Get("includeItemTypes") != "Audio" || q.Get("recursive") != "true" || q.Get("userId") != "user-1" {
+			t.Fatalf("favorites query = %s", req.URL.RawQuery)
+		}
+		*requests++
+		start, _ := strconv.Atoi(q.Get("startIndex"))
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		var items []string
+		for i := start; i < len(ids) && i < start+limit; i++ {
+			items = append(items, fmt.Sprintf(`{"Id":%q,"Name":"Song %s","RunTimeTicks":1800000000}`, ids[i], ids[i]))
+		}
+		return jsonResponse(`{"Items":[` + strings.Join(items, ",") + `]}`), nil
+	}
+}
+
+func TestProviderFavorites(t *testing.T) {
+	// A full page needs one more request. 1 page of 500 songs needs 2 requests.
+	for _, n := range []int{0, 3, trackPageSize, 2*trackPageSize + 100} {
+		for _, d := range providerDialects {
+			t.Run(fmt.Sprintf("%s/%d", d.name, n), func(t *testing.T) {
+				ids := make([]string, n)
+				for i := range ids {
+					ids[i] = fmt.Sprintf("s%d", i)
+				}
+				var requests int
+				c := mock(d.newClient("https://media.example.com", "tok", "user-1", "", ""), favoritesServer(t, ids, &requests))
+				p := NewProvider(c, d.name)
+
+				tracks, err := p.Tracks(FavoritesID)
+				if err != nil {
+					t.Fatalf("Tracks(favorites) error: %v", err)
+				}
+				if len(tracks) != n {
+					t.Fatalf("got %d favorites, want %d", len(tracks), n)
+				}
+				if n > 0 {
+					last := tracks[n-1]
+					if last.Meta(d.metaKey) != ids[n-1] || !last.Stream || last.Path == "" {
+						t.Fatalf("last track = %+v", last)
+					}
+				}
+				wantRequests := n/trackPageSize + 1
+				if requests != wantRequests {
+					t.Fatalf("requests = %d, want %d", requests, wantRequests)
+				}
+
+				// A second call asks the server again. Nothing is cached.
+				if _, err := p.Tracks(FavoritesID); err != nil {
+					t.Fatalf("second Tracks(favorites) error: %v", err)
+				}
+				if requests != 2*wantRequests {
+					t.Fatalf("requests after second call = %d, want %d", requests, 2*wantRequests)
+				}
+			})
+		}
+	}
+}
+
+// TestProviderFavoritesAfterRefresh checks that a new favorite shows after
+// the user refreshes the pane.
+func TestProviderFavoritesAfterRefresh(t *testing.T) {
+	ids := []string{"a"}
+	var requests int
+	// Build the server again for each request, so it sees the new favorite.
+	c := mock(NewJellyfinClient("https://media.example.com", "tok", "user-1", "", ""), func(req *http.Request) (*http.Response, error) {
+		switch {
+		case req.URL.Path == "/Users/user-1/Views":
+			return jsonResponse(`{"Items":[{"Id":"lib-1","Name":"Music","CollectionType":"music"}]}`), nil
+		case req.URL.Query().Get("includeItemTypes") == "MusicAlbum":
+			return jsonResponse(`{"Items":[]}`), nil
+		}
+		return favoritesServer(t, ids, &requests)(req)
+	})
+	p := NewProvider(c, "Jellyfin")
+	if _, err := p.Playlists(); err != nil {
+		t.Fatalf("Playlists() error: %v", err)
+	}
+	if tracks, _ := p.Tracks(FavoritesID); len(tracks) != 1 {
+		t.Fatalf("favorites = %d, want 1", len(tracks))
+	}
+	ids = append(ids, "b")
+	p.Refresh()
+	lists, err := p.Playlists()
+	if err != nil || len(lists) == 0 || lists[0].ID != FavoritesID {
+		t.Fatalf("Playlists() after refresh = %+v, %v", lists, err)
+	}
+	if tracks, _ := p.Tracks(FavoritesID); len(tracks) != 2 {
+		t.Fatalf("favorites after refresh = %d, want 2", len(tracks))
+	}
+}
+
+// TestProviderFavoritesFailure checks that a failed favorites request returns
+// an error and that the album rows still load.
+func TestProviderFavoritesFailure(t *testing.T) {
+	for _, d := range providerDialects {
+		t.Run(d.name, func(t *testing.T) {
+			c := mock(d.newClient("https://media.example.com", "tok", "user-1", "", ""), func(req *http.Request) (*http.Response, error) {
+				switch {
+				case req.URL.Path == "/Users/user-1/Views":
+					return jsonResponse(`{"Items":[{"Id":"lib-1","Name":"Music","CollectionType":"music"}]}`), nil
+				case req.URL.Query().Get("filters") == "IsFavorite":
+					return &http.Response{StatusCode: http.StatusInternalServerError, Status: "500 Internal Server Error", Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
+				case req.URL.Query().Get("includeItemTypes") == "MusicAlbum":
+					return jsonResponse(`{"Items":[{"Id":"album-1","Name":"Kind of Blue"}]}`), nil
+				}
+				t.Fatalf("unexpected request %s", req.URL)
+				return nil, nil
+			})
+			p := NewProvider(c, d.name)
+			lists, err := p.Playlists()
+			if err != nil || len(lists) != 2 || lists[0].ID != FavoritesID || lists[1].ID != "album-1" {
+				t.Fatalf("Playlists() = %+v, %v", lists, err)
+			}
+			if _, err := p.Tracks(FavoritesID); err == nil || !strings.Contains(err.Error(), "favorites") {
+				t.Fatalf("Tracks(favorites) error = %v, want a favorites error", err)
+			}
+		})
+	}
+}
+
+// TestFavoritesRejectsIgnoredStartIndex checks that a server that ignores
+// startIndex ends the loop with an error and not with a repeated list.
+func TestFavoritesRejectsIgnoredStartIndex(t *testing.T) {
+	page := make([]string, trackPageSize)
+	for i := range page {
+		page[i] = fmt.Sprintf(`{"Id":"s%d","Name":"x"}`, i)
+	}
+	body := `{"Items":[` + strings.Join(page, ",") + `]}`
+	c := mock(NewJellyfinClient("https://media.example.com", "tok", "user-1", "", ""), func(*http.Request) (*http.Response, error) {
+		return jsonResponse(body), nil
+	})
+	if _, err := c.Favorites(); err == nil || !strings.Contains(err.Error(), "ignored startIndex") {
+		t.Fatalf("Favorites() error = %v, want ignored startIndex", err)
 	}
 }

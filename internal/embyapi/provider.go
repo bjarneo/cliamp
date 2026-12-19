@@ -18,6 +18,7 @@ var (
 	_ provider.AlbumBrowser     = (*Provider)(nil)
 	_ provider.AlbumTrackLoader = (*Provider)(nil)
 	_ provider.PlaybackReporter = (*Provider)(nil)
+	_ provider.ProgressReporter = (*Provider)(nil)
 	_ provider.Searcher         = (*Provider)(nil)
 )
 
@@ -120,7 +121,14 @@ func (p *Provider) ReportScrobble(track playlist.Track, elapsed, _ time.Duration
 	return p.client.ReportScrobble(track, elapsed, canSeek)
 }
 
-// Playlists returns all albums across all music views.
+// ReportProgress sends the position of the playing track to the server.
+// The shared tick calls it every 15 seconds while the track plays.
+// Implements provider.ProgressReporter.
+func (p *Provider) ReportProgress(track playlist.Track, position time.Duration) error {
+	return p.client.ReportProgress(track, position)
+}
+
+// Playlists returns the Favorites row and all albums across all music views.
 // Results are cached after the first successful call. Callers get a copy, so
 // a change to the returned slice does not change the cache.
 func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
@@ -137,7 +145,9 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 		return nil, fmt.Errorf("playlists: %w", err)
 	}
 
-	out := make([]playlist.PlaylistInfo, 0, len(albums))
+	// The Favorites row loads its songs when the user opens it.
+	out := make([]playlist.PlaylistInfo, 0, len(albums)+1)
+	out = append(out, playlist.PlaylistInfo{ID: FavoritesID, Name: "Favorites"})
 	for _, a := range albums {
 		name := a.Name
 		if a.Artist != "" {
@@ -162,6 +172,9 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 
 const maxTrackCacheEntries = 1000
 
+// FavoritesID is the playlist ID of the Favorites row.
+const FavoritesID = "favorites"
+
 // SearchTracks searches the music library for tracks matching query.
 // Implements provider.Searcher.
 func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([]playlist.Track, error) {
@@ -174,7 +187,15 @@ func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([
 
 // Tracks returns the tracks for one album item.
 // Results are cached per album id. Callers get a copy of the cached slice.
+// The Favorites row always asks the server and skips the cache.
 func (p *Provider) Tracks(albumID string) ([]playlist.Track, error) {
+	if albumID == FavoritesID {
+		tracks, err := p.client.Favorites()
+		if err != nil {
+			return nil, fmt.Errorf("favorites: %w", err)
+		}
+		return p.toPlaylistTracks(tracks), nil
+	}
 	p.mu.Lock()
 	if p.trackCache != nil {
 		if cached, ok := p.trackCache[albumID]; ok {

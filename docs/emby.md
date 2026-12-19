@@ -56,6 +56,8 @@ Artist — Album Title (Year)
 
 Select an album to load its tracks. Press `E` to select Emby.
 
+The first row of the pane is `Favorites`. It plays the songs that you marked as favorites on the server. Select it to load every favorite song of the user, in pages of 500. cliamp asks the server each time that you open the row, so a new favorite shows when you open it again. The heart in cliamp does not change the favorites on the server.
+
 When Emby is the default provider, cliamp remembers the most recently played Emby track, its playback position, and the album or track list it was chosen from. cliamp saves this state when a track starts, every two seconds during confirmed playback, and during a normal exit.
 
 On the next launch with no explicit files, URLs, or playlist, cliamp restores that list with the last track selected. Press `Enter` to continue from the saved position. An `auto_play` setting is ignored for a restored list. Saved stream URLs use the current authentication when playback or preloading starts. This works as it does for [Jellyfin](jellyfin.md#usage).
@@ -76,7 +78,10 @@ Fix: Open **System Settings > Privacy & Security > Local Network**. Enable acces
 
 ## Known limitations
 
-- **Playback reporting**: cliamp reports now-playing status, progress, and stop
-  events to Emby, so the server can track play activity and history.
+- **Playback reporting**: cliamp reports now-playing status at the start of a
+  track, a progress report every 15 seconds while the track plays, and the
+  progress and stop events after half a track. It sends no report while
+  playback is paused, buffers or seeks, and no pause or seek report. A refused
+  report does not stop playback. It writes a line to `cliamp.log`.
 - **Token-based access**: Store the API key safely.
 - **API key user selection**: Emby API keys apply to the server and have no "current user". Without `user`, cliamp selects the first user returned by `/Users`. This is correct for a single-user server. On a multi-user server, set `user_id` in `[emby]` to select an account.
