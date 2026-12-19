@@ -10,6 +10,22 @@ import (
 	"testing"
 )
 
+func TestSocketOwnerRejectsRootOwnedWhenNotRoot(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root")
+	}
+	root, err := os.Stat("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if socketOwnerAllowed(root) {
+		t.Fatal("root-owned endpoint accepted as current user")
+	}
+	if !ownerAllowed(root) {
+		t.Fatal("root-owned directory rejected")
+	}
+}
+
 func TestDialUnixBindsValidatedInode(t *testing.T) {
 	dir := ipcTempDir(t)
 	one := filepath.Join(dir, "one.sock")

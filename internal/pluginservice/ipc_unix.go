@@ -35,7 +35,7 @@ func validateUnixEndpoint(path, root string) (os.FileInfo, error) {
 	if isCliampReservedInode(info) {
 		return nil, errors.New("ipc endpoint is reserved by cliamp")
 	}
-	if !ownerAllowed(info) {
+	if !socketOwnerAllowed(info) {
 		return nil, errors.New("ipc endpoint is not owned by the current user")
 	}
 	rootInfo, err := os.Lstat(root)
@@ -89,4 +89,9 @@ func isCliampReservedInode(info os.FileInfo) bool {
 func ownerAllowed(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && (st.Uid == uint32(os.Geteuid()) || st.Uid == 0)
+}
+
+func socketOwnerAllowed(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == uint32(os.Geteuid())
 }
