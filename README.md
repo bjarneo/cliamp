@@ -104,6 +104,8 @@ On Windows, install `ffmpeg` and `yt-dlp` with your package manager. Keep both o
 git clone https://github.com/bjarneo/cliamp.git && cd cliamp && go build -o cliamp .
 ```
 
+Do not use `go install github.com/bjarneo/cliamp@latest`. It installs version 1.63.2 from August 2026 and not the current release. The module path has no major version suffix, so Go ignores the v2 and v3 tags. Use the install script, a release archive or the `git clone` command above.
+
 ## Quick Start
 
 ```sh
