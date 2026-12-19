@@ -165,7 +165,7 @@ func buildProviders(cfg config.Config) *providerSet {
 	}
 	if nav != nil {
 		nav.SaveSort = config.SaveNavidromeSort
-		add("navidrome", nav)
+		add("navidrome", navidrome.WithStartView(nav, cfg.Navidrome.StartView))
 	}
 	if p := plex.NewFromConfig(cfg.Plex); p != nil {
 		add("plex", p)

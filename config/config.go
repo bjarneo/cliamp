@@ -205,6 +205,7 @@ type NavidromeConfig struct {
 	Password         string
 	Format           string // requested stream format; empty lets the server decide, "raw" requests the original
 	BrowseSort       string // album browse sort order, e.g. "alphabeticalByName"
+	StartView        string // browser mode at start: "artist", "album" or "artist_album"
 	ScrobbleDisabled bool   // true only when "scrobble = false" is explicitly set
 }
 
@@ -224,6 +225,8 @@ func (n *NavidromeConfig) set(key, val string) {
 		n.Password = parseString(val)
 	case "browse_sort":
 		n.BrowseSort = parseString(val)
+	case "start_view":
+		n.StartView = parseString(val)
 	case "format":
 		n.Format = parseString(val)
 	case "scrobble":
