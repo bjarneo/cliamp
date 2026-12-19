@@ -216,6 +216,32 @@ func TestResolveDeniesReservedBetweenOverlappingRoots(t *testing.T) {
 	}
 }
 
+func TestResolveDeniesReservedBetweenCaseOverlappingRoots(t *testing.T) {
+	base := newRoot(t)
+	innerRoot := filepath.Join(base, "outer", "cliamp.sock", "private")
+	if err := os.MkdirAll(innerRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := filepath.Join(innerRoot, "discord-ipc-0")
+	if err := os.WriteFile(endpoint, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The outer root is spelled in another case, as on a case-insensitive
+	// filesystem. Exact containment ignores it, so only the deny scan sees it.
+	p := &Policy{
+		roots:     map[string]string{"$TMPDIR": innerRoot, "/tmp": filepath.Join(base, "OUTER")},
+		denyBases: []string{"cliamp.sock"},
+	}
+	if _, err := p.Resolve(endpoint); err == nil {
+		t.Fatal("reserved name between case-overlapping roots allowed")
+	}
+	p.denyBases = nil
+	got, err := p.Resolve(endpoint)
+	if err != nil || got.Root() != innerRoot {
+		t.Fatalf("Resolve = %+v, %v; want exact root %q", got, err, innerRoot)
+	}
+}
+
 func TestMatchPipe(t *testing.T) {
 	p := &Policy{}
 	pipe := func(name string) Endpoint {
@@ -245,6 +271,35 @@ func TestMatchPipe(t *testing.T) {
 			grant := mustPatterns(t, tc.grant)[0]
 			if got := p.match(grant, tc.endpoint); got != tc.want {
 				t.Errorf("match(%q, %q) = %v, want %v", tc.grant, tc.endpoint.Path, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAuthorizeResolvedPipe(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("named pipes resolve only on Windows")
+	}
+	p := &Policy{denyBases: []string{"cliamp.sock"}}
+	cases := []struct {
+		name     string
+		manifest string
+		allowed  string
+		raw      string
+		wantErr  bool
+	}{
+		{"match", `ipc:\\.\pipe\discord-ipc-*`, `ipc:\\.\pipe\discord-ipc-*`, `\\.\pipe\discord-ipc-0`, false},
+		{"ascii case fold", `ipc:\\.\pipe\discord-ipc-*`, `ipc:\\.\pipe\discord-ipc-0`, `\\.\pipe\DISCORD-IPC-0`, false},
+		{"nested", `ipc:\\.\pipe\app\ipc-*`, `ipc:\\.\pipe\app\ipc-*`, `\\.\pipe\app\ipc-1`, false},
+		{"allowlist misses", `ipc:\\.\pipe\discord-ipc-*`, `ipc:\\.\pipe\other-*`, `\\.\pipe\discord-ipc-0`, true},
+		{"manifest misses", `ipc:\\.\pipe\other-*`, `ipc:\\.\pipe\discord-ipc-*`, `\\.\pipe\discord-ipc-0`, true},
+		{"reserved name", `ipc:\\.\pipe\*`, `ipc:\\.\pipe\*`, `\\.\pipe\cliamp.sock`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := p.Authorize(mustPatterns(t, tc.manifest), mustPatterns(t, tc.allowed), tc.raw)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("Authorize(%q) error = %v, wantErr %v", tc.raw, err, tc.wantErr)
 			}
 		})
 	}

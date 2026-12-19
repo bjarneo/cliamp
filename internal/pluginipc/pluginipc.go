@@ -403,8 +403,17 @@ func (p *Policy) denied(path, root string) bool {
 		return false
 	}
 	// Refuse a reserved name anywhere under the allowed root, including a
-	// directory with that name and anything below it.
-	for _, seg := range splitPathSegments(path)[len(splitPathSegments(root)):] {
+	// directory with that name and anything below it. On a case-insensitive
+	// filesystem two roots can overlap while their spellings differ in case, so
+	// start the scan at the outermost root under case-insensitive containment.
+	// This only widens the scan.
+	start := len(splitPathSegments(root))
+	for _, r := range p.roots {
+		if n := len(splitPathSegments(r)); n < start && isWithin(path, r, true) {
+			start = n
+		}
+	}
+	for _, seg := range splitPathSegments(path)[start:] {
 		for _, base := range p.denyBases {
 			if strings.EqualFold(seg, base) {
 				return true
