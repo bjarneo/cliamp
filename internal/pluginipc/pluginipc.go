@@ -325,7 +325,7 @@ func (p *Policy) resolvePipe(raw string) (Endpoint, error) {
 	}
 	for _, seg := range segments {
 		for _, deniedBase := range p.denyBases {
-			if strings.EqualFold(seg, deniedBase) {
+			if deniedNameEqual(seg, deniedBase, true, true) {
 				return Endpoint{}, errors.New("ipc path is reserved by cliamp or not allowed")
 			}
 		}
@@ -340,7 +340,7 @@ func pipePathWithin(path, dir string) bool {
 		return false
 	}
 	for i, part := range dirParts {
-		if !strings.EqualFold(pathParts[i], part) {
+		if !deniedNameEqual(pathParts[i], part, true, true) {
 			return false
 		}
 	}
@@ -406,7 +406,7 @@ func (p *Policy) outermostRoot(path string, includeRoot bool) (string, bool, boo
 		if path == root && !includeRoot {
 			continue
 		}
-		if !p.isWithin(path, root, fold, false) {
+		if !p.isWithinConfiguredRoot(path, root) {
 			continue
 		}
 		if bestLen < 0 || len(root) < bestLen || (len(root) == bestLen && (root < bestRoot || (root == bestRoot && token < bestToken))) {
@@ -449,6 +449,20 @@ func (p *Policy) denied(path, root string) bool {
 	if len(pathParts) < len(rootParts) {
 		return false
 	}
+	// Another configured root may contain the selected root. Scan from the
+	// outermost configured root that contains path under fail-closed case
+	// rules: known case-sensitive distinct roots are ignored, while unknown or
+	// aliased roots keep the reserved-name scan covering segments between
+	// overlapping roots.
+	for token, candidate := range p.roots {
+		parts := splitPathSegments(candidate)
+		if len(parts) >= len(rootParts) || len(parts) > len(pathParts) {
+			continue
+		}
+		if p.isWithin(path, candidate, p.rootFold[token], true) {
+			rootParts = parts
+		}
+	}
 	// Refuse the reserved basename anywhere under the allowed root, including
 	// a directory with that name and anything below it. Each descendant segment
 	// uses the case rule of the directory that contains it.
@@ -459,12 +473,7 @@ func (p *Policy) denied(path, root string) bool {
 		}
 		fold, known := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep))
 		for _, deniedBase := range p.denyBases {
-			if known {
-				if equal(seg, deniedBase, fold) {
-					return true
-				}
-			} else if strings.EqualFold(seg, deniedBase) {
-				// Fail closed when the directory's case rule is unknown.
+			if deniedNameEqual(seg, deniedBase, fold, known) {
 				return true
 			}
 		}
@@ -472,11 +481,239 @@ func (p *Policy) denied(path, root string) bool {
 	return false
 }
 
-func equal(a, b string, fold bool) bool {
-	if fold {
-		return strings.EqualFold(a, b)
+var (
+	errIPCPermissionRequired = errors.New("ipc permission required")
+	errIPCPermissionDenied   = errors.New("ipc permission does not allow this endpoint")
+	errIPCAllowlistRequired  = errors.New("ipc allowlist required")
+	errIPCAllowlistDenied    = errors.New("ipc allowlist does not allow this endpoint")
+)
+
+// Allow resolves raw and checks it against one pattern list.
+func (p *Policy) Allow(patterns []Pattern, raw string) (Endpoint, error) {
+	if len(patterns) == 0 {
+		return Endpoint{}, errIPCPermissionRequired
 	}
-	return a == b
+	endpoint, err := p.Resolve(raw)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	if !p.matchAny(patterns, endpoint) {
+		return Endpoint{}, errIPCPermissionDenied
+	}
+	return endpoint, nil
+}
+
+// Authorize resolves raw and requires the endpoint to match both the manifest
+// grants and the user allowlist.
+func (p *Policy) Authorize(manifest, allowed []Pattern, raw string) (Endpoint, error) {
+	if len(manifest) == 0 {
+		return Endpoint{}, errIPCPermissionRequired
+	}
+	if len(allowed) == 0 {
+		return Endpoint{}, errIPCAllowlistRequired
+	}
+	endpoint, err := p.Resolve(raw)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	if !p.matchAny(manifest, endpoint) {
+		return Endpoint{}, errIPCPermissionDenied
+	}
+	if !p.matchAny(allowed, endpoint) {
+		return Endpoint{}, errIPCAllowlistDenied
+	}
+	return endpoint, nil
+}
+
+func (p *Policy) matchAny(patterns []Pattern, endpoint Endpoint) bool {
+	for _, pattern := range patterns {
+		if p.Match(pattern, endpoint) {
+			return true
+		}
+	}
+	return false
+}
+
+// Match reports whether endpoint falls under pattern.
+func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
+	switch pattern.kind {
+	case kindAnyRoot:
+		if len(pattern.segments) != 1 {
+			return false
+		}
+		if endpoint.pipe {
+			if len(endpoint.segs) != 1 {
+				return false
+			}
+			return matchGlob(pattern.segments[0], endpoint.segs[0], true)
+		}
+		fold := p.matchCaseFold(endpoint.Path)
+		for _, root := range p.roots {
+			rel, ok := p.relativeComponents(endpoint.Path, root)
+			if !ok || len(rel) != 1 {
+				continue
+			}
+			if matchGlob(pattern.segments[0], rel[0], fold) {
+				return true
+			}
+		}
+		return false
+	case kindPipe:
+		if !endpoint.pipe || len(pattern.segments) != len(endpoint.segs) {
+			return false
+		}
+		return matchSegments(pattern.segments, endpoint.segs, true)
+	case kindRoot:
+		if endpoint.pipe {
+			return false
+		}
+		root, ok := p.roots[pattern.root]
+		if !ok {
+			return false
+		}
+		rel, ok := p.relativeComponents(endpoint.Path, root)
+		if !ok || len(rel) != len(pattern.segments) {
+			return false
+		}
+		return p.matchRootSegments(pattern.segments, rel, endpoint.Path, len(splitPathSegments(root)))
+	}
+	return false
+}
+
+func (p *Policy) relativeComponents(path, root string) ([]string, bool) {
+	if !p.isWithin(path, root, false, false) {
+		return nil, false
+	}
+	pathParts := splitPathSegments(path)
+	rootParts := splitPathSegments(root)
+	if len(pathParts) <= len(rootParts) {
+		return nil, false
+	}
+	return pathParts[len(rootParts):], true
+}
+
+// matchCaseFold returns the endpoint directory's case-insensitive rule only
+// when it can be determined. Unknown rules compare case-sensitively rather
+// than inheriting an ancestor's rule.
+func (p *Policy) matchCaseFold(path string) bool {
+	fold, ok := p.caseFoldProbe(path)
+	return ok && fold
+}
+
+// matchRootSegments compares literal components with the case rule of their
+// containing directory, and the final glob with the endpoint's directory rule.
+// Unknown directory rules compare case-sensitively so authorization never
+// grants case-insensitive equivalence from an ancestor's rule alone.
+func (p *Policy) matchRootSegments(pattern, rel []string, endpointPath string, rootParts int) bool {
+	sep := string(os.PathSeparator)
+	pathParts := splitPathSegments(endpointPath)
+	last := len(pattern) - 1
+	for i := range pattern {
+		if i == last {
+			return matchGlob(pattern[i], rel[i], p.matchCaseFold(endpointPath))
+		}
+		fold := false
+		if probed, ok := p.caseFoldProbe(strings.Join(pathParts[:rootParts+i+1], sep)); ok {
+			fold = probed
+		}
+		if !equal(pattern[i], rel[i], fold) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchSegments(pattern, path []string, fold bool) bool {
+	if len(pattern) != len(path) {
+		return false
+	}
+	last := len(pattern) - 1
+	for i := range pattern {
+		if i == last {
+			if !matchGlob(pattern[i], path[i], fold) {
+				return false
+			}
+		} else if !equal(pattern[i], path[i], fold) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchGlob(pattern, name string, fold bool) bool {
+	// Iterative backtracking wildcard match with '*' matching any sequence.
+	// Folding is ASCII-only: non-ASCII endpoint bytes never fold to an ASCII
+	// grant character.
+	pi, ni := 0, 0
+	star, match := -1, 0
+	for ni < len(name) {
+		if pi < len(pattern) && pattern[pi] == '*' {
+			star = pi
+			match = ni
+			pi++
+			continue
+		}
+		if pi < len(pattern) && asciiEqualByte(pattern[pi], name[ni], fold) {
+			pi++
+			ni++
+			continue
+		}
+		if star >= 0 {
+			pi = star + 1
+			match++
+			ni = match
+			continue
+		}
+		return false
+	}
+	for pi < len(pattern) && pattern[pi] == '*' {
+		pi++
+	}
+	return pi == len(pattern)
+}
+
+func equal(a, b string, fold bool) bool {
+	if !fold {
+		return a == b
+	}
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if asciiLowerByte(a[i]) != asciiLowerByte(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiEqualByte(a, b byte, fold bool) bool {
+	if !fold {
+		return a == b
+	}
+	return asciiLowerByte(a) == asciiLowerByte(b)
+}
+
+func asciiLowerByte(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+
+// deniedNameEqual compares names for host-reserved paths and containment
+// fail-closed. Grants fold only ASCII bytes, but reservations keep the former
+// Unicode case-fold comparison so a non-ASCII spelling that a case-insensitive
+// filesystem accepts is still refused. A known case-sensitive directory keeps
+// exact matching.
+func deniedNameEqual(name, reserved string, fold, known bool) bool {
+	if known && !fold {
+		return name == reserved
+	}
+	if equal(name, reserved, true) {
+		return true
+	}
+	return strings.EqualFold(strings.ToLower(name), strings.ToLower(reserved))
 }
 
 func filesystemCaseFold(path string) bool {
@@ -486,87 +723,26 @@ func filesystemCaseFold(path string) bool {
 	if fold, ok := darwinCaseFoldAt(path); ok {
 		return fold
 	}
-	return probeCaseFolded(path)
-}
-
-// probeCaseFolded checks whether an existing path has a case-variant sibling
-// that names the same file, which distinguishes case-insensitive volumes from
-// case-sensitive ones without assuming every filesystem behaves alike.
-func probeCaseFolded(path string) bool {
-	existing := path
-	for {
-		if _, err := os.Stat(existing); err == nil {
-			break
-		}
-		parent := filepath.Dir(existing)
-		if parent == existing {
-			return false
-		}
-		existing = parent
-	}
-	for candidate := existing; ; candidate = filepath.Dir(candidate) {
-		base := filepath.Base(candidate)
-		alt := swapASCIILetterCase(base)
-		if alt != base {
-			a, errA := os.Lstat(candidate)
-			b, errB := os.Lstat(filepath.Join(filepath.Dir(candidate), alt))
-			if errA == nil && errB == nil {
-				return os.SameFile(a, b)
-			}
-			if errA == nil && os.IsNotExist(errB) {
-				return false
-			}
-		}
-		parent := filepath.Dir(candidate)
-		if parent == candidate {
-			return false
-		}
-	}
-}
-
-func swapASCIILetterCase(s string) string {
-	for i := 0; i < len(s); i++ {
-		switch {
-		case s[i] >= 'a' && s[i] <= 'z':
-			return s[:i] + strings.ToUpper(s[i:i+1]) + s[i+1:]
-		case s[i] >= 'A' && s[i] <= 'Z':
-			return s[:i] + strings.ToLower(s[i:i+1]) + s[i+1:]
-		}
-	}
-	return s
+	return false
 }
 
 // filesystemCaseFoldPath returns the lookup case rule of the directory that
 // contains path. The per-root probe can reflect the parent volume when a root
 // is a mount point and cannot describe a case-sensitive mount nested under a
 // case-insensitive root, so matching asks the endpoint's own directory on every
-// non-Windows host. It reports false for ok when no existing entry can reveal
-// the rule; callers that deny reserved names must fail closed in that case.
+// non-Windows host. Native case metadata is authoritative. Without it, probe
+// results are unknown rather than inferred from paired lookups, which cannot
+// distinguish case folding from hardlinks, removals, or renames between calls.
+// Callers require exact spelling for grants and fail closed for reservations
+// when the rule is unknown.
 func filesystemCaseFoldPath(path string) (bool, bool) {
-	dir := filepath.Dir(path)
-	if fold, ok := darwinCaseFoldAt(dir); ok {
-		return fold, true
-	}
 	return probePathCaseFolded(path)
 }
 
 func probePathCaseFolded(path string) (bool, bool) {
-	base := filepath.Base(path)
-	alt := swapASCIILetterCase(base)
-	if alt == base {
-		return false, false
-	}
 	dir := filepath.Dir(path)
-	a, errA := os.Lstat(path)
-	b, errB := os.Lstat(filepath.Join(dir, alt))
-	if errA == nil && errB == nil {
-		return os.SameFile(a, b), true
-	}
-	if errA == nil && os.IsNotExist(errB) {
-		return false, true
-	}
-	if os.IsNotExist(errA) && errB == nil {
-		return false, true
+	if fold, ok := darwinCaseFoldAt(dir); ok {
+		return fold, true
 	}
 	return false, false
 }
@@ -583,12 +759,46 @@ func (p *Policy) isWithin(path, dir string, fallback, failClosed bool) bool {
 			continue
 		}
 		fold := fallback
+		known := false
 		if probed, ok := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep)); ok {
 			fold = probed
+			known = true
 		} else if failClosed {
 			fold = true
 		}
-		if !equal(pathParts[i], part, fold) {
+		if failClosed {
+			if !deniedNameEqual(pathParts[i], part, fold, known) {
+				return false
+			}
+		} else if !equal(pathParts[i], part, fold) {
+			return false
+		}
+	}
+	return true
+}
+
+// isWithinConfiguredRoot checks resolve-time containment under a configured
+// root. Known case-folding directories keep the conservative Unicode
+// comparison; unknown rules require exact configured-root spelling. Grant
+// matching uses relativeComponents and remains ASCII-only so a distinct
+// Unicode sibling cannot satisfy a root-based grant.
+func (p *Policy) isWithinConfiguredRoot(path, root string) bool {
+	sep := string(os.PathSeparator)
+	pathParts := strings.Split(path, sep)
+	rootParts := strings.Split(root, sep)
+	if len(pathParts) < len(rootParts) {
+		return false
+	}
+	for i, part := range rootParts {
+		if part == "" {
+			continue
+		}
+		fold, known := p.caseFoldProbe(strings.Join(pathParts[:i+1], sep))
+		if known && fold {
+			if !deniedNameEqual(pathParts[i], part, true, true) {
+				return false
+			}
+		} else if pathParts[i] != part {
 			return false
 		}
 	}
