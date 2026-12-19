@@ -430,7 +430,8 @@ func TestIPCDefaultDeadlinePreservesShortContext(t *testing.T) {
 }
 
 type partialIPCConn struct {
-	closed bool
+	closed                      bool
+	readDeadline, writeDeadline time.Time
 }
 
 func (c *partialIPCConn) Read([]byte) (int, error) { return 0, io.EOF }
@@ -440,7 +441,14 @@ func (c *partialIPCConn) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
-func (c *partialIPCConn) SetDeadline(time.Time) error { return nil }
+func (c *partialIPCConn) SetReadDeadline(deadline time.Time) error {
+	c.readDeadline = deadline
+	return nil
+}
+func (c *partialIPCConn) SetWriteDeadline(deadline time.Time) error {
+	c.writeDeadline = deadline
+	return nil
+}
 func (c *partialIPCConn) Close() error {
 	c.closed = true
 	return nil
@@ -461,5 +469,85 @@ func TestIPCWritePartialFailureDropsConnection(t *testing.T) {
 	}
 	if err := callError(t, s, "ipc.read", args{"id": 1}); !strings.Contains(err, "unknown") {
 		t.Fatal(err)
+	}
+}
+
+func TestIPCReadWriteDeadlinesAreIndependent(t *testing.T) {
+	s := New("test", nil, nil, nil)
+	t.Cleanup(s.Close)
+	conn := &partialIPCConn{}
+	s.mu.Lock()
+	s.ipcs[1] = conn
+	s.mu.Unlock()
+
+	if got := call(t, s, "ipc.write", args{"id": 1, "data": "YQ=="}); got != true {
+		t.Fatalf("write = %v, want true", got)
+	}
+	writeDeadline := conn.writeDeadline
+	if writeDeadline.IsZero() {
+		t.Fatal("write did not set a write deadline")
+	}
+	call(t, s, "ipc.read", args{"id": 1, "max_bytes": 16})
+	if conn.readDeadline.IsZero() {
+		t.Fatal("read did not set a read deadline")
+	}
+	if !conn.writeDeadline.Equal(writeDeadline) {
+		t.Fatalf("read changed write deadline from %v to %v", writeDeadline, conn.writeDeadline)
+	}
+}
+
+type cancelIPCConn struct {
+	partialIPCConn
+	cancel           context.CancelFunc
+	entered, release chan struct{}
+}
+
+func (c *cancelIPCConn) Read([]byte) (int, error) {
+	c.cancel()
+	<-c.entered
+	return 1, nil
+}
+
+func (c *cancelIPCConn) SetReadDeadline(deadline time.Time) error {
+	if !deadline.After(time.Now()) {
+		close(c.entered)
+		<-c.release
+	}
+	return nil
+}
+
+func TestIPCReadWaitsForCancelCallback(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	conn := &cancelIPCConn{cancel: cancel, entered: make(chan struct{}), release: make(chan struct{})}
+	s := New("test", nil, nil, nil)
+	t.Cleanup(s.Close)
+	s.mu.Lock()
+	s.ipcs[1] = conn
+	s.mu.Unlock()
+
+	params, err := json.Marshal(args{"id": 1, "max_bytes": 16, "timeout_ms": 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Call(ctx, "ipc.read", params)
+		done <- err
+	}()
+	<-conn.entered
+	select {
+	case err := <-done:
+		close(conn.release)
+		t.Fatalf("read returned before cancel callback finished: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(conn.release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ipc.read did not return after cancellation")
 	}
 }

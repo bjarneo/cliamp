@@ -27,7 +27,8 @@ const (
 // ipcConn is satisfied by net.Conn and *os.File (Windows named pipes).
 type ipcConn interface {
 	io.ReadWriteCloser
-	SetDeadline(time.Time) error
+	SetReadDeadline(time.Time) error
+	SetWriteDeadline(time.Time) error
 }
 
 func cliampReservedIPCPaths() []string {
@@ -128,6 +129,22 @@ func ipcDeadline(ctx context.Context, timeout time.Duration) time.Time {
 	return deadline
 }
 
+func setIPCTimeout(ctx context.Context, set func(time.Time) error, timeout time.Duration) (func(), error) {
+	if err := set(ipcDeadline(ctx, timeout)); err != nil {
+		return nil, err
+	}
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		_ = set(time.Now())
+	})
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}, nil
+}
+
 func (s *Service) ipcConnect(ctx context.Context, rawPath string) (any, error) {
 	if s.ipc.err != nil {
 		return nil, s.ipc.err
@@ -213,11 +230,11 @@ func (s *Service) ipcRead(ctx context.Context, id int64, maxBytes, timeoutMS int
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := conn.SetDeadline(ipcDeadline(ctx, timeout)); err != nil {
+	release, err := setIPCTimeout(ctx, conn.SetReadDeadline, timeout)
+	if err != nil {
 		return nil, err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
-	defer stop()
+	defer release()
 
 	buf := make([]byte, maxBytes)
 	n, err := conn.Read(buf)
@@ -248,11 +265,11 @@ func (s *Service) ipcWrite(ctx context.Context, id int64, data []byte, timeoutMS
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := conn.SetDeadline(ipcDeadline(ctx, timeout)); err != nil {
+	release, err := setIPCTimeout(ctx, conn.SetWriteDeadline, timeout)
+	if err != nil {
 		return nil, err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
-	defer stop()
+	defer release()
 
 	written := 0
 	for written < len(data) {
