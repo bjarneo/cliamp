@@ -601,6 +601,18 @@ func (c *Client) ReportNowPlaying(track playlist.Track, position time.Duration, 
 	})
 }
 
+// ReportProgress reports the position of the playing track to the server.
+func (c *Client) ReportProgress(track playlist.Track, position time.Duration) error {
+	return c.postJSON("/Sessions/Playing/Progress", playbackInfo{
+		CanSeek:       true,
+		ItemID:        track.Meta(c.dialect.metaKey()),
+		IsPaused:      false,
+		IsMuted:       false,
+		PositionTicks: toTicks(position),
+		PlayMethod:    "DirectPlay",
+	})
+}
+
 // ReportScrobble reports playback progress and a stop event for the given
 // track to the server.
 func (c *Client) ReportScrobble(track playlist.Track, elapsed time.Duration, canSeek bool) error {

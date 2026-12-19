@@ -48,7 +48,7 @@ Headless mode runs the same player as the TUI. These features work the same
 way in both modes:
 
 - Wasm plugins load from `~/.config/cliamp/plugins/`. Their hooks see playback events.
-- Navidrome, Jellyfin, Emby and Plex get now-playing and scrobble reports. Installed Wasm providers can also request reports.
+- Navidrome, Jellyfin, Emby and Plex get now-playing and scrobble reports. Jellyfin, Emby, Plex and Podcasts also get a progress report every 15 seconds. Installed Wasm providers can also request reports.
 - A track enters Recently Played when it starts. See [Recently Played](history.md).
 - `cliamp save` and the `track.save` method write to the `[downloads]` directory. See [configuration.md](configuration.md#download-directory).
 - The next track preloads, so playback is gapless.

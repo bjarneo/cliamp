@@ -70,6 +70,9 @@ Fix: Open **System Settings > Privacy & Security > Local Network**. Enable acces
 
 ## Known limitations
 
-- **Playback reporting**: cliamp reports now-playing status, progress, and stop
-  events to Jellyfin, so the server can track play activity and history.
+- **Playback reporting**: cliamp reports now-playing status at the start of a
+  track, a progress report every 15 seconds while the track plays, and the
+  progress and stop events after half a track. It sends no report while
+  playback is paused, buffers or seeks, and no pause or seek report. A refused
+  report does not stop playback. It writes a line to `cliamp.log`.
 - **Token-based access**: Store the API token safely.

@@ -18,6 +18,7 @@ var (
 	_ provider.AlbumBrowser     = (*Provider)(nil)
 	_ provider.AlbumTrackLoader = (*Provider)(nil)
 	_ provider.PlaybackReporter = (*Provider)(nil)
+	_ provider.ProgressReporter = (*Provider)(nil)
 	_ provider.Searcher         = (*Provider)(nil)
 )
 
@@ -118,6 +119,13 @@ func (p *Provider) ReportNowPlaying(track playlist.Track, position time.Duration
 
 func (p *Provider) ReportScrobble(track playlist.Track, elapsed, _ time.Duration, canSeek bool) error {
 	return p.client.ReportScrobble(track, elapsed, canSeek)
+}
+
+// ReportProgress sends the position of the playing track to the server.
+// The shared tick calls it every 15 seconds while the track plays.
+// Implements provider.ProgressReporter.
+func (p *Provider) ReportProgress(track playlist.Track, position time.Duration) error {
+	return p.client.ReportProgress(track, position)
 }
 
 // Playlists returns all albums across all music views.
