@@ -30,6 +30,15 @@ jobs:
           - goos: windows
             goarch: amd64
             runner: windows-latest
+            msystem: MINGW64
+            msys_pkg: mingw-w64-x86_64
+            toolchain: gcc
+          - goos: windows
+            goarch: arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            msys_pkg: mingw-w64-clang-aarch64
+            toolchain: clang
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
@@ -86,17 +95,17 @@ jobs:
         if: matrix.goos == 'windows'
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:
-          msystem: MINGW64
+          msystem: ${{ matrix.msystem }}
           path-type: inherit
           update: true
           install: >-
             zip
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-pkg-config
-            mingw-w64-x86_64-libogg
-            mingw-w64-x86_64-libvorbis
-            mingw-w64-x86_64-flac
-            mingw-w64-x86_64-mpg123
+            ${{ matrix.msys_pkg }}-${{ matrix.toolchain }}
+            ${{ matrix.msys_pkg }}-pkg-config
+            ${{ matrix.msys_pkg }}-libogg
+            ${{ matrix.msys_pkg }}-libvorbis
+            ${{ matrix.msys_pkg }}-flac
+            ${{ matrix.msys_pkg }}-mpg123
 
       - name: Force static linking of codec libs (Linux)
         if: matrix.goos == 'linux'
@@ -168,28 +177,10 @@ jobs:
       - name: Build (Windows)
         if: matrix.goos == 'windows'
         env:
-          GOOS: windows
           GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: "1"
-          CGO_LDFLAGS: "-Wl,-Bstatic -logg -Wl,-Bdynamic"
+          CC: ${{ matrix.toolchain == 'clang' && 'clang' || 'gcc' }}
         shell: msys2 {0}
-        run: |
-          BINARY="cliamp-windows-${GOARCH}.exe"
-          PACKAGE="cliamp-windows-${GOARCH}"
-          VERSION="${GITHUB_REF#refs/tags/}"
-          windres -i cliamp_windows.rc -o cliamp_windows.syso -O coff
-          go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "$BINARY" .
-          mkdir "$PACKAGE"
-          cp "$BINARY" "$PACKAGE/cliamp.exe"
-          ldd "$PACKAGE/cliamp.exe" | while read -r _ _ path _; do
-            case "$path" in
-              /mingw64/bin/*.dll) cp "$path" "$PACKAGE/" ;;
-            esac
-          done
-          set -- "$PACKAGE"/*.dll
-          test -e "$1"
-          zip -r "$PACKAGE.zip" "$PACKAGE"
-          rm -rf "$PACKAGE"
+        run: bash .github/scripts/package-windows.sh "$GOARCH" "${GITHUB_REF#refs/tags/}"
 
       - name: Build (macOS)
         if: matrix.goos == 'darwin'

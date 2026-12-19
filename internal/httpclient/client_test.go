@@ -120,6 +120,7 @@ func TestStreamingLegacyTLSFallback(t *testing.T) {
 		// clientTLS replaces the default client config, which trusts roots.
 		clientTLS func(roots *x509.CertPool) *tls.Config
 		wantErr   bool
+		// wantSuite is zero when the case accepts any suite.
 		wantSuite uint16
 		wantVer   uint16
 		// wantConns is the server connection count after each request.
@@ -135,8 +136,9 @@ func TestStreamingLegacyTLSFallback(t *testing.T) {
 			wantConns: [2]int32{2, 3},
 		},
 		{
+			// The default TLS 1.3 suite depends on the CPU, so the case
+			// sets no wantSuite.
 			name:      "modern server keeps the default config",
-			wantSuite: tls.TLS_AES_128_GCM_SHA256,
 			wantVer:   tls.VersionTLS13,
 			wantConns: [2]int32{1, 2},
 		},
@@ -201,7 +203,7 @@ func TestStreamingLegacyTLSFallback(t *testing.T) {
 					if resp.StatusCode != http.StatusOK {
 						t.Fatalf("request %d: status = %d, want 200", i, resp.StatusCode)
 					}
-					if got := uint16(gotSuite.Load()); got != tt.wantSuite {
+					if got := uint16(gotSuite.Load()); tt.wantSuite != 0 && got != tt.wantSuite {
 						t.Fatalf("request %d: cipher suite = %s, want %s", i, tls.CipherSuiteName(got), tls.CipherSuiteName(tt.wantSuite))
 					}
 					if got := uint16(gotVer.Load()); got != tt.wantVer {

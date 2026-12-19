@@ -741,3 +741,23 @@ func TestHTTPSOnlyRedirectPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseAssetName(t *testing.T) {
+	tests := []struct {
+		goos, goarch, want string
+	}{
+		{"linux", "amd64", "cliamp-linux-amd64"},
+		{"linux", "arm64", "cliamp-linux-arm64"},
+		{"darwin", "amd64", "cliamp-darwin-amd64"},
+		{"darwin", "arm64", "cliamp-darwin-arm64"},
+		{"windows", "amd64", "cliamp-windows-amd64.exe"},
+		{"windows", "arm64", "cliamp-windows-arm64.exe"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.goos+"/"+tt.goarch, func(t *testing.T) {
+			if got := releaseAssetName(tt.goos, tt.goarch); got != tt.want {
+				t.Errorf("releaseAssetName(%q, %q) = %q, want %q", tt.goos, tt.goarch, got, tt.want)
+			}
+		})
+	}
+}

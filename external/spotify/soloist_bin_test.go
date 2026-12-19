@@ -164,6 +164,29 @@ func TestDownloadSoloistExtractsTarGzAndZip(t *testing.T) {
 	})
 }
 
+func TestSoloistMissingError(t *testing.T) {
+	tests := []struct {
+		goos, goarch string
+		want         error
+	}{
+		{"linux", "amd64", ErrSoloistNotInstalled},
+		{"windows", "amd64", ErrSoloistNotInstalled},
+		{"windows", "arm64", ErrSoloistUnsupportedPlatform},
+		{"darwin", "amd64", ErrSoloistUnsupportedPlatform},
+	}
+	for _, tt := range tests {
+		t.Run(tt.goos+"/"+tt.goarch, func(t *testing.T) {
+			err := soloistMissingError(tt.goos, tt.goarch)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("soloistMissingError(%q,%q) = %v, want %v", tt.goos, tt.goarch, err, tt.want)
+			}
+			if tt.want == ErrSoloistUnsupportedPlatform && !strings.Contains(err.Error(), "librespot") {
+				t.Errorf("error %q does not name the librespot backend", err)
+			}
+		})
+	}
+}
+
 func TestParseSoloistVersionOutput(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 

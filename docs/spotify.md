@@ -83,7 +83,7 @@ cliamp stores the credentials on the remote machine. You need the forwarded port
 
 [Spotify Soloist](https://developer.spotify.com/documentation/soloist) is the official headless Spotify player from Spotify. Use it in place of `go-librespot` when you want lossless FLAC audio or when your account receives audio key refusals.
 
-Supported systems are Linux on `amd64`, `arm64`, and `arm`, macOS on Apple Silicon `arm64`, and Windows on `amd64`. Spotify does not publish a Soloist build for Intel macOS.
+Supported systems are Linux on `amd64`, `arm64`, and `arm`, macOS on Apple Silicon `arm64`, and Windows on `amd64`. Spotify does not publish a Soloist build for Intel macOS or for Windows on `arm64`. On Windows on `arm64`, use the default `librespot` backend.
 
 ### Set up Spotify Soloist
 
