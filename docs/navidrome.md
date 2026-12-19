@@ -122,6 +122,28 @@ In the global album list, press `s` to cycle through sort modes:
 
 Cliamp saves the selected sort as `browse_sort` in the `[navidrome]` section of `~/.config/cliamp/config.toml`. It restores the sort at the next start.
 
+## Start view
+
+By default Cliamp opens on the Navidrome playlists. To open the browser instead, set `start_view` in the `[navidrome]` section of `~/.config/cliamp/config.toml`:
+
+```toml
+[navidrome]
+start_view = "artist"
+```
+
+| Value | Opens |
+|-------|-------|
+| `playlists` | The playlist list. This is the default. |
+| `artist` | The browser in By Artist mode |
+| `album` | The browser in By Album mode |
+| `artist_album` | The browser in By Artist / Album mode |
+
+An unknown value acts like `playlists`. Cliamp does not save the last mode that you open. Set the mode that you want in the key.
+
+The browser opens at start when Navidrome is the default provider and you pass no file arguments, URLs or `--playlist`. It also opens when you switch to Navidrome with its provider key. Both rules apply to Jellyfin too.
+
+With `start_view` set, `N` inside the browser opens the browse mode menu. It does not switch to Navidrome. `Esc` goes back one level. At the top of a mode, `Esc` returns to the mode menu. At the mode menu, `Esc` closes the browser and shows the playlist list.
+
 ## Architecture
 
 The integration uses a `Provider` interface in the `playlist` package:
