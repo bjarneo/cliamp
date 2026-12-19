@@ -734,7 +734,9 @@ func swapASCIILetterCase(s string) string {
 // is a mount point and cannot describe a case-sensitive mount nested under a
 // case-insensitive root, so matching asks the endpoint's own directory on every
 // non-Windows host. It reports false for ok when no existing entry can reveal
-// the rule; callers that deny reserved names must fail closed in that case.
+// the rule, including ambiguous same-inode variants without native metadata;
+// callers must require exact spelling for grants and fail closed when denying
+// reserved names.
 func filesystemCaseFoldPath(path string) (bool, bool) {
 	dir := filepath.Dir(path)
 	if fold, ok := darwinCaseFoldAt(dir); ok {
@@ -756,26 +758,10 @@ func probePathCaseFolded(path string) (bool, bool) {
 		if !os.SameFile(a, b) {
 			return false, true
 		}
-		// Two distinct hardlinked names can share an inode on a
-		// case-sensitive filesystem; only a single stored entry means the
-		// alias lookup actually resolved through case folding.
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return false, false
-		}
-		var haveBase, haveAlt bool
-		for _, entry := range entries {
-			switch entry.Name() {
-			case base:
-				haveBase = true
-			case alt:
-				haveAlt = true
-			}
-		}
-		if haveBase && haveAlt {
-			return false, true
-		}
-		return true, true
+		// Same-inode variants can be either case-insensitive lookups or
+		// distinct hardlinked names. Without native case metadata the rule
+		// is unknown, so grant matching requires the exact spelling.
+		return false, false
 	}
 	if errA == nil && os.IsNotExist(errB) {
 		return false, true

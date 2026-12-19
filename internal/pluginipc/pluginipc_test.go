@@ -270,12 +270,25 @@ func TestPolicyMatchRejectsHardlinkCaseAlias(t *testing.T) {
 		t.Fatal("could not canonicalize root")
 	}
 	socketPath := filepath.Join(root, "Discord-IPC-0")
+	aliasPath := filepath.Join(root, "discord-IPC-0")
 	listener, err := net.Listen("unix", socketPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	if err := os.Link(socketPath, filepath.Join(root, "discord-IPC-0")); err != nil {
+	if aliasInfo, err := os.Lstat(aliasPath); err == nil {
+		socketInfo, statErr := os.Lstat(socketPath)
+		if statErr != nil {
+			t.Fatal(statErr)
+		}
+		if os.SameFile(aliasInfo, socketInfo) {
+			t.Skip("temporary directory folds case; cannot create a distinct hardlink alias")
+		}
+		t.Fatalf("case-variant alias already exists at %s", aliasPath)
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Link(socketPath, aliasPath); err != nil {
 		t.Fatalf("hardlink socket alias: %v", err)
 	}
 	if fold, ok := filesystemCaseFoldPath(socketPath); ok && fold {
@@ -480,7 +493,13 @@ func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
 	b, err := os.Lstat(alt)
 	want := err == nil && os.SameFile(a, b)
 	got, ok := filesystemCaseFoldPath(file)
-	if !ok || got != want {
+	if runtime.GOOS != "darwin" && want {
+		// Without native case metadata, same-inode variants are ambiguous
+		// because distinct hardlinked entries look identical.
+		if ok && got {
+			t.Fatalf("filesystemCaseFoldPath(%q) inferred case folding without native metadata", file)
+		}
+	} else if !ok || got != want {
 		t.Fatalf("filesystemCaseFoldPath(%q) = %v, %v; want %v", file, got, ok, want)
 	}
 	missing := filepath.Join(dir, "Missing.sock")
