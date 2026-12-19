@@ -2,6 +2,7 @@ package pluginipc
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -257,6 +258,36 @@ func TestPolicyMatchFailsClosedOnUnknownNestedCaseRule(t *testing.T) {
 	}
 	if _, err := p.Allow(rightDir, `$TMPDIR/Allowed/discord-ipc-0`); err != nil {
 		t.Fatalf("exact match rejected: %v", err)
+	}
+}
+
+func TestPolicyMatchRejectsHardlinkCaseAlias(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("hardlink socket alias regression test uses Linux")
+	}
+	root, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
+	socketPath := filepath.Join(root, "Discord-IPC-0")
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	if err := os.Link(socketPath, filepath.Join(root, "discord-IPC-0")); err != nil {
+		t.Fatalf("hardlink socket alias: %v", err)
+	}
+	if fold, ok := filesystemCaseFoldPath(socketPath); ok && fold {
+		t.Fatal("hardlink case alias mistaken for case-insensitive directory")
+	}
+	p := &Policy{
+		roots:    map[string]string{"$TMPDIR": root},
+		rootFold: map[string]bool{"$TMPDIR": false},
+	}
+	exact := mustPatterns(t, `ipc:$TMPDIR/discord-ipc-0`)
+	if _, err := p.Allow(exact, `$TMPDIR/Discord-IPC-0`); err == nil {
+		t.Fatal("hardlink case alias allowed by exact grant")
 	}
 }
 

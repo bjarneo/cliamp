@@ -539,8 +539,8 @@ func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
 			return matchGlob(pattern.segments[0], endpoint.segs[0], true)
 		}
 		fold := p.matchCaseFold(endpoint.Path)
-		for token, root := range p.roots {
-			rel, ok := p.relativeComponents(endpoint.Path, root, p.rootFold[token])
+		for _, root := range p.roots {
+			rel, ok := p.relativeComponents(endpoint.Path, root)
 			if !ok || len(rel) != 1 {
 				continue
 			}
@@ -562,7 +562,7 @@ func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
 		if !ok {
 			return false
 		}
-		rel, ok := p.relativeComponents(endpoint.Path, root, p.rootFold[pattern.root])
+		rel, ok := p.relativeComponents(endpoint.Path, root)
 		if !ok || len(rel) != len(pattern.segments) {
 			return false
 		}
@@ -571,8 +571,8 @@ func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
 	return false
 }
 
-func (p *Policy) relativeComponents(path, root string, fold bool) ([]string, bool) {
-	if !p.isWithin(path, root, fold, false) {
+func (p *Policy) relativeComponents(path, root string) ([]string, bool) {
+	if !p.isWithin(path, root, false, false) {
 		return nil, false
 	}
 	pathParts := splitPathSegments(path)
@@ -753,7 +753,29 @@ func probePathCaseFolded(path string) (bool, bool) {
 	a, errA := os.Lstat(path)
 	b, errB := os.Lstat(filepath.Join(dir, alt))
 	if errA == nil && errB == nil {
-		return os.SameFile(a, b), true
+		if !os.SameFile(a, b) {
+			return false, true
+		}
+		// Two distinct hardlinked names can share an inode on a
+		// case-sensitive filesystem; only a single stored entry means the
+		// alias lookup actually resolved through case folding.
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false, false
+		}
+		var haveBase, haveAlt bool
+		for _, entry := range entries {
+			switch entry.Name() {
+			case base:
+				haveBase = true
+			case alt:
+				haveAlt = true
+			}
+		}
+		if haveBase && haveAlt {
+			return false, true
+		}
+		return true, true
 	}
 	if errA == nil && os.IsNotExist(errB) {
 		return false, true
