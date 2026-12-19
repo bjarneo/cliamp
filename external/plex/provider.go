@@ -31,9 +31,13 @@ const (
 
 // Compile-time interface checks.
 var (
-	_ provider.Searcher         = (*Provider)(nil)
-	_ provider.AlbumTrackLoader = (*Provider)(nil)
-	_ provider.ProgressReporter = (*Provider)(nil)
+	_ provider.ArtistBrowser       = (*Provider)(nil)
+	_ provider.BrowseLabeler       = (*Provider)(nil)
+	_ provider.BrowseEntryProvider = (*Provider)(nil)
+	_ provider.BrowseModeProvider  = (*Provider)(nil)
+	_ provider.Searcher            = (*Provider)(nil)
+	_ provider.AlbumTrackLoader    = (*Provider)(nil)
+	_ provider.ProgressReporter    = (*Provider)(nil)
 )
 
 // Provider implements playlist.Provider for a Plex Media Server.
@@ -336,6 +340,76 @@ func validPlexID(id string) bool {
 // Implements provider.AlbumTrackLoader.
 func (p *Provider) AlbumTracks(albumID string) ([]playlist.Track, error) {
 	return p.Tracks(albumID)
+}
+
+// BrowseLabels names the two levels of the hierarchical browser. Plex uses
+// the artist level for album collections. Implements provider.BrowseLabeler.
+func (*Provider) BrowseLabels() (string, string) { return "Collection", "Album" }
+
+// BrowseModes offers only the route from a collection to its albums. The
+// route that loads every track of an artist does not fit a collection.
+// Implements provider.BrowseModeProvider.
+func (*Provider) BrowseModes() []provider.BrowseMode {
+	return []provider.BrowseMode{provider.BrowseArtistAlbums}
+}
+
+// BrowseEntries adds the row that opens the collection browser. The row
+// starts the Albums section, and a server with no albums gets no row.
+// Implements provider.BrowseEntryProvider.
+func (*Provider) BrowseEntries() []provider.BrowseEntry {
+	return []provider.BrowseEntry{{
+		ID:             "browse:collections",
+		Name:           "Browse collections",
+		Section:        sectionAlbums,
+		BeforeSection:  sectionAlbums,
+		Mode:           provider.BrowseArtistAlbums,
+		OpenInPlaylist: true,
+	}}
+}
+
+// Artists returns the album collections of the music libraries, in the
+// artist level of the browser. Nothing is cached, so a new collection shows
+// the next time the browser opens. Implements provider.ArtistBrowser.
+func (p *Provider) Artists() ([]provider.ArtistInfo, error) {
+	sections, err := p.client.MusicSections()
+	if err != nil {
+		return nil, err
+	}
+	var collections []provider.ArtistInfo
+	for _, sec := range sections {
+		items, err := p.client.albumCollections(sec.Key)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range items {
+			collections = append(collections, provider.ArtistInfo{
+				ID:         c.RatingKey,
+				Name:       c.Title,
+				AlbumCount: c.AlbumCount,
+			})
+		}
+	}
+	return collections, nil
+}
+
+// ArtistAlbums returns the albums of the collection with the given
+// ratingKey, in the order of the server. Implements provider.ArtistBrowser.
+func (p *Provider) ArtistAlbums(id string) ([]provider.AlbumInfo, error) {
+	albums, err := p.client.collectionAlbums(id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]provider.AlbumInfo, 0, len(albums))
+	for _, a := range albums {
+		out = append(out, provider.AlbumInfo{
+			ID:         a.RatingKey,
+			Name:       a.Title,
+			Artist:     a.ArtistName,
+			Year:       a.Year,
+			TrackCount: a.TrackCount,
+		})
+	}
+	return out, nil
 }
 
 // CanReportPlayback reports whether track has a Plex track path. It does no

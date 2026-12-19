@@ -505,10 +505,11 @@ func unconfiguredProviderHint(key string) string {
 }
 
 type browseEntryGroup struct {
-	afterID      string
-	afterSection string
-	section      string
-	lists        []playlist.PlaylistInfo
+	afterID       string
+	afterSection  string
+	beforeSection string
+	section       string
+	lists         []playlist.PlaylistInfo
 }
 
 // providerListsWithBrowse adds UI-only hierarchical browse routes to a
@@ -550,14 +551,16 @@ func groupBrowseEntries(entries []provider.BrowseEntry, lists []playlist.Playlis
 		if last >= 0 &&
 			groups[last].afterID == entry.AfterID &&
 			groups[last].afterSection == entry.AfterSection &&
+			groups[last].beforeSection == entry.BeforeSection &&
 			groups[last].section == entry.Section {
 			groups[last].lists = append(groups[last].lists, item)
 		} else {
 			groups = append(groups, browseEntryGroup{
-				afterID:      entry.AfterID,
-				afterSection: entry.AfterSection,
-				section:      entry.Section,
-				lists:        []playlist.PlaylistInfo{item},
+				afterID:       entry.AfterID,
+				afterSection:  entry.AfterSection,
+				beforeSection: entry.BeforeSection,
+				section:       entry.Section,
+				lists:         []playlist.PlaylistInfo{item},
 			})
 		}
 	}
@@ -568,9 +571,13 @@ func groupBrowseEntries(entries []provider.BrowseEntry, lists []playlist.Playlis
 // extensions of missing sections, and prepends otherwise unanchored groups.
 func spliceBrowseGroups(lists []playlist.PlaylistInfo, groups []browseEntryGroup) []playlist.PlaylistInfo {
 	itemIndex := make(map[string]int, len(lists))
+	firstSectionIndex := make(map[string]int, len(lists))
 	lastSectionIndex := make(map[string]int, len(lists))
 	for i, item := range lists {
 		itemIndex[item.ID] = i
+		if _, seen := firstSectionIndex[item.Section]; !seen {
+			firstSectionIndex[item.Section] = i
+		}
 		lastSectionIndex[item.Section] = i
 	}
 	entryCount := 0
@@ -578,6 +585,7 @@ func spliceBrowseGroups(lists []playlist.PlaylistInfo, groups []browseEntryGroup
 		entryCount += len(group.lists)
 	}
 	prepend := make([]playlist.PlaylistInfo, 0, entryCount)
+	groupsBefore := make(map[int][]browseEntryGroup, len(groups))
 	groupsAfter := make(map[int][]browseEntryGroup, len(groups))
 	for _, group := range groups {
 		anchor := -1
@@ -595,7 +603,16 @@ func spliceBrowseGroups(lists []playlist.PlaylistInfo, groups []browseEntryGroup
 			groupsAfter[anchor] = append(groupsAfter[anchor], group)
 			continue
 		}
+		if group.beforeSection != "" {
+			if index, found := firstSectionIndex[group.beforeSection]; found {
+				groupsBefore[index] = append(groupsBefore[index], group)
+				continue
+			}
+		}
 		if group.afterSection != "" && group.section == group.afterSection {
+			continue
+		}
+		if group.beforeSection != "" && group.section == group.beforeSection {
 			continue
 		}
 		prepend = append(prepend, group.lists...)
@@ -603,6 +620,9 @@ func spliceBrowseGroups(lists []playlist.PlaylistInfo, groups []browseEntryGroup
 	out := make([]playlist.PlaylistInfo, 0, len(lists)+entryCount)
 	out = append(out, prepend...)
 	for i, item := range lists {
+		for _, group := range groupsBefore[i] {
+			out = append(out, group.lists...)
+		}
 		out = append(out, item)
 		for _, group := range groupsAfter[i] {
 			out = append(out, group.lists...)

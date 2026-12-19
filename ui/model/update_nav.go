@@ -9,7 +9,7 @@ func (m *Model) handleNavArtistsLoaded(msg navArtistsLoadedMsg) {
 	}
 	m.navBrowser.loading = false
 	if msg.err != nil {
-		m.status.Errorf(statusTTLDefault, "Artist load failed: %s", msg.err)
+		m.status.Errorf(statusTTLDefault, "%s load failed: %s", m.navLabels().artist, msg.err)
 		return
 	}
 	m.navBrowser.artists = msg.artists
@@ -29,7 +29,7 @@ func (m *Model) handleNavAlbumsLoaded(msg navAlbumsLoadedMsg) {
 	m.navBrowser.albumLoading = false
 	m.navBrowser.loading = false
 	if msg.err != nil {
-		m.status.Errorf(statusTTLDefault, "Album load failed: %s", msg.err)
+		m.status.Errorf(statusTTLDefault, "%s load failed: %s", m.navLabels().album, msg.err)
 		return
 	}
 	if msg.offset == 0 {

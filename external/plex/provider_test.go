@@ -14,6 +14,7 @@ import (
 
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 const testServerID = "srv-1"
@@ -571,6 +572,231 @@ func TestNewFromConfig_Account(t *testing.T) {
 	}
 	if p := NewFromConfig(cfg); p == nil || p.client.account == nil {
 		t.Fatal("NewFromConfig() did not create an account-backed client")
+	}
+}
+
+func TestProvider_AlbumCollections(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/library/sections":
+			w.Write([]byte(`{"MediaContainer":{"Directory":[
+				{"key":"3","type":"artist","title":"Music"},
+				{"key":"4","type":"artist","title":"Books"}
+			]}}`))
+		case "/library/sections/3/collections":
+			w.Write([]byte(`{"MediaContainer":{"totalSize":3,"Metadata":[
+				{"ratingKey":"7","title":"Jazz","subtype":"album","childCount":"2"},
+				{"ratingKey":"8","title":"Bands","subtype":"artist"},
+				{"ratingKey":"9","title":"Rock","subtype":"album","childCount":3}
+			]}}`))
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	p := newProvider(NewClient(srv.URL, "token", "Music"))
+	collections, err := p.Artists()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(collections) != 2 || collections[0].Name != "Jazz" || collections[0].AlbumCount != 2 ||
+		collections[1].Name != "Rock" || collections[1].AlbumCount != 3 {
+		t.Fatalf("album collections = %+v", collections)
+	}
+}
+
+// pagedServer serves one music section with the key 3. pages holds the body
+// for a request, with the key "<path>#<X-Plex-Container-Start>". A request
+// with no body in pages gets HTTP 500.
+func pagedServer(t *testing.T, pages map[string]string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/library/sections" {
+			w.Write([]byte(`{"MediaContainer":{"Directory":[{"key":"3","type":"artist","title":"Music"}]}}`))
+			return
+		}
+		body, ok := pages[r.URL.Path+"#"+r.URL.Query().Get("X-Plex-Container-Start")]
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// catalogPage builds one page of a library listing. total is the totalSize
+// key with its comma, or empty to leave it out.
+func catalogPage(total string, items ...string) string {
+	return `{"MediaContainer":{` + total + `"Metadata":[` + strings.Join(items, ",") + `]}}`
+}
+
+func TestProviderArtists(t *testing.T) {
+	const (
+		path = "/library/sections/3/collections"
+		jazz = `{"ratingKey":"7","title":"Jazz","subtype":"album","childCount":"2"}`
+		rock = `{"ratingKey":"9","title":"Rock","subtype":"album","childCount":3}`
+	)
+	both := []provider.ArtistInfo{
+		{ID: "7", Name: "Jazz", AlbumCount: 2},
+		{ID: "9", Name: "Rock", AlbumCount: 3},
+	}
+	tests := []struct {
+		name    string
+		pages   map[string]string
+		want    []provider.ArtistInfo
+		wantErr string
+	}{
+		{
+			name:  "collections keep the order of the server",
+			pages: map[string]string{path + "#0": catalogPage(`"totalSize":2,`, jazz, rock)},
+			want:  both,
+		},
+		{
+			name: "artist and track collections are left out",
+			pages: map[string]string{path + "#0": catalogPage(`"totalSize":4,`,
+				`{"ratingKey":"5","title":"Bands","subtype":"artist"}`, jazz,
+				`{"ratingKey":"6","title":"Singles","subtype":"track"}`, rock)},
+			want: both,
+		},
+		{
+			name: "a collection with no count shows none",
+			pages: map[string]string{path + "#0": catalogPage(`"totalSize":1,`,
+				`{"ratingKey":"8","title":"Empty","subtype":"album"}`)},
+			want: []provider.ArtistInfo{{ID: "8", Name: "Empty"}},
+		},
+		{
+			name: "the second page is read",
+			pages: map[string]string{
+				path + "#0": catalogPage(`"totalSize":2,`, jazz),
+				path + "#1": catalogPage(`"totalSize":2,`, rock),
+			},
+			want: both,
+		},
+		{
+			name:  "a library with no collections",
+			pages: map[string]string{path + "#0": catalogPage(`"totalSize":0,`)},
+		},
+		{
+			name:    "a failed request",
+			wantErr: "plex: /library/sections/3/collections: HTTP 500 Internal Server Error",
+		},
+		{
+			name:    "a failed second page",
+			pages:   map[string]string{path + "#0": catalogPage(`"totalSize":2,`, jazz)},
+			wantErr: "plex: /library/sections/3/collections: HTTP 500 Internal Server Error",
+		},
+		{
+			name: "a server that ignores the start",
+			pages: map[string]string{
+				path + "#0": catalogPage("", jazz),
+				path + "#1": catalogPage("", jazz),
+			},
+			wantErr: "plex: section 3 collections: server ignored X-Plex-Container-Start 1",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newProvider(NewClient(pagedServer(t, tt.pages).URL, "token"))
+			got, err := p.Artists()
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("Artists() error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Artists() error: %v", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Artists() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestProviderArtistAlbums(t *testing.T) {
+	const (
+		path        = "/library/collections/7/children"
+		kindOfBlue  = `{"ratingKey":"101","title":"Kind of Blue","parentTitle":"Miles Davis","year":1959,"leafCount":5,"type":"album"}`
+		bitchesBrew = `{"ratingKey":"100","title":"Bitches Brew","parentTitle":"Miles Davis","year":1970,"leafCount":7,"type":"album"}`
+	)
+	both := []provider.AlbumInfo{
+		{ID: "101", Name: "Kind of Blue", Artist: "Miles Davis", Year: 1959, TrackCount: 5},
+		{ID: "100", Name: "Bitches Brew", Artist: "Miles Davis", Year: 1970, TrackCount: 7},
+	}
+	tests := []struct {
+		name    string
+		pages   map[string]string
+		want    []provider.AlbumInfo
+		wantErr string
+	}{
+		{
+			name:  "albums keep the order of the server",
+			pages: map[string]string{path + "#0": catalogPage(`"totalSize":2,`, kindOfBlue, bitchesBrew)},
+			want:  both,
+		},
+		{
+			name: "a member that is not an album is left out",
+			pages: map[string]string{path + "#0": catalogPage(`"totalSize":3,`,
+				kindOfBlue, `{"ratingKey":"55","title":"Blue in Green","type":"track"}`, bitchesBrew)},
+			want: both,
+		},
+		{
+			name:  "a member with no type counts as an album",
+			pages: map[string]string{path + "#0": catalogPage(`"totalSize":1,`, `{"ratingKey":"102","title":"Untyped"}`)},
+			want:  []provider.AlbumInfo{{ID: "102", Name: "Untyped"}},
+		},
+		{
+			name: "the second page is read",
+			pages: map[string]string{
+				path + "#0": catalogPage(`"totalSize":2,`, kindOfBlue),
+				path + "#1": catalogPage(`"totalSize":2,`, bitchesBrew),
+			},
+			want: both,
+		},
+		{
+			name:  "an empty collection",
+			pages: map[string]string{path + "#0": catalogPage(`"totalSize":0,`)},
+		},
+		{
+			name:    "a failed request",
+			wantErr: "plex: /library/collections/7/children: HTTP 500 Internal Server Error",
+		},
+		{
+			name:    "a failed second page",
+			pages:   map[string]string{path + "#0": catalogPage(`"totalSize":2,`, kindOfBlue)},
+			wantErr: "plex: /library/collections/7/children: HTTP 500 Internal Server Error",
+		},
+		{
+			name: "a server that ignores the start",
+			pages: map[string]string{
+				path + "#0": catalogPage("", kindOfBlue),
+				path + "#1": catalogPage("", kindOfBlue),
+			},
+			wantErr: "plex: collection 7 albums: server ignored X-Plex-Container-Start 1",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newProvider(NewClient(pagedServer(t, tt.pages).URL, "token"))
+			got, err := p.ArtistAlbums("7")
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("ArtistAlbums() error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ArtistAlbums() error: %v", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("ArtistAlbums() = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 
