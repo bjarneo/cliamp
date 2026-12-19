@@ -24,7 +24,6 @@ export CGO_LDFLAGS="-Wl,-Bstatic -logg -Wl,-Bdynamic"
 windres -i cliamp_windows.rc -o cliamp_windows.syso -O coff
 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "$BINARY" .
 
-rm -rf "$PACKAGE" "$PACKAGE.zip"
 mkdir "$PACKAGE"
 cp "$BINARY" "$PACKAGE/cliamp.exe"
 ldd "$PACKAGE/cliamp.exe" | while read -r _ _ path _; do
