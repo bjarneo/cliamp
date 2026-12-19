@@ -77,6 +77,9 @@ func TestIPCPermissionsAndForbiddenEndpoints(t *testing.T) {
 	if err := os.Symlink("/etc/passwd", filepath.Join(dir, "escape")); err != nil {
 		t.Skipf("symlink: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "plain"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	cases := []struct {
 		name        string
@@ -87,7 +90,8 @@ func TestIPCPermissionsAndForbiddenEndpoints(t *testing.T) {
 		{"scoped", []string{"ipc:$TMPDIR/discord-ipc-*"}, "$TMPDIR/other.sock", "does not allow"},
 		{"reserved socket", []string{"ipc:$TMPDIR/cfg/cliamp.sock"}, "$TMPDIR/cfg/cliamp.sock", "reserved"},
 		{"reserved pid", []string{"ipc:$TMPDIR/cfg/cliamp.sock.pid"}, "$TMPDIR/cfg/cliamp.sock.pid", "reserved"},
-		{"hard link alias", []string{"ipc:$TMPDIR/discord-ipc-*"}, "$TMPDIR/discord-ipc-0", "reserved"},
+		{"hard link alias", []string{"ipc:$TMPDIR/discord-ipc-*"}, "$TMPDIR/discord-ipc-0", "endpoint is reserved"},
+		{"regular file", []string{"ipc:$TMPDIR/plain"}, "$TMPDIR/plain", "not a Unix socket"},
 		{"missing permission", nil, "$TMPDIR/x.sock", "permission"},
 		{"invalid permission", []string{"ipc:/etc/passwd"}, "$TMPDIR/x.sock", "invalid ipc permission"},
 		{"symlink escape", []string{"ipc:$TMPDIR/escape"}, "$TMPDIR/escape", "outside"},
@@ -99,6 +103,21 @@ func TestIPCPermissionsAndForbiddenEndpoints(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestIPCFailedConnectFreesSlot(t *testing.T) {
+	ipcTempDir(t)
+	s := ipcService(t, "test", "ipc:$TMPDIR/missing.sock")
+	for range maxIPCConnections + 1 {
+		if err := callError(t, s, "ipc.connect", args{"path": "$TMPDIR/missing.sock"}); strings.Contains(err, "limit") {
+			t.Fatal(err)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.ipcs) != 0 {
+		t.Fatalf("%d slots stay reserved after failed connects", len(s.ipcs))
 	}
 }
 

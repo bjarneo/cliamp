@@ -484,6 +484,11 @@ func peerUIDAllowed(uid uint32, euid int) error {
 	return nil
 }
 
+// VerifyPeerUser checks that the peer of a connected Unix socket runs as the
+// effective user of this process. A platform without peer credentials reports
+// no error.
+func VerifyPeerUser(conn net.Conn) error { return verifyPeerCred(conn) }
+
 // removeStaleSocket removes sockPath only when os.Lstat reports a socket.
 func removeStaleSocket(sockPath string) error {
 	info, err := os.Lstat(sockPath)

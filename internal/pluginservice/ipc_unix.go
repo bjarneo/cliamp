@@ -6,19 +6,41 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
 
 	"github.com/bjarneo/cliamp/internal/pluginipc"
+	"github.com/bjarneo/cliamp/ipc"
 )
+
+// verifyIPCPeer checks the user of the process that serves the socket. Tests
+// replace it.
+var verifyIPCPeer = ipc.VerifyPeerUser
+
+// currentEUID returns the effective user ID of cliamp. Tests replace it.
+var currentEUID = os.Geteuid
 
 func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (io.ReadWriteCloser, error) {
 	info, err := validateUnixEndpoint(endpoint.Path, endpoint.Root())
 	if err != nil {
 		return nil, err
 	}
-	return dialUnix(ctx, endpoint.Path, info)
+	conn, err := dialUnix(ctx, endpoint.Path, info)
+	if err != nil {
+		return nil, err
+	}
+	// The kernel names the user that serves the socket. A socket that another
+	// user serves cannot pass this check. A swap to a socket of the same user
+	// passes it, so the reserved path and inode checks and the inode-bound
+	// dial on Linux cover that case.
+	if err := verifyIPCPeer(conn); err != nil {
+		// The detail holds user IDs. The plugin gets a fixed text.
+		_ = conn.Close()
+		return nil, errors.New("ipc endpoint is not served by the current user")
+	}
+	return conn, nil
 }
 
 // validateUnixEndpoint checks that the endpoint is a socket reached through
@@ -76,10 +98,15 @@ func checkUnixDir(info os.FileInfo) error {
 }
 
 // isCliampReservedInode rejects hard links to cliamp's own IPC socket, PID
-// file or lock file even when the endpoint path itself is allowed.
+// file or lock file even when the endpoint path itself is allowed. A reserved
+// file that cannot be read counts as a match, so the check fails closed.
 func isCliampReservedInode(info os.FileInfo) bool {
 	for _, path := range cliampReservedIPCPaths() {
-		if reserved, err := os.Lstat(path); err == nil && os.SameFile(info, reserved) {
+		reserved, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil || os.SameFile(info, reserved) {
 			return true
 		}
 	}
@@ -88,10 +115,10 @@ func isCliampReservedInode(info os.FileInfo) bool {
 
 func ownerAllowed(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && (st.Uid == uint32(os.Geteuid()) || st.Uid == 0)
+	return ok && (st.Uid == uint32(currentEUID()) || st.Uid == 0)
 }
 
 func socketOwnerAllowed(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && st.Uid == uint32(os.Geteuid())
+	return ok && st.Uid == uint32(currentEUID())
 }
