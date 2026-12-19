@@ -1231,6 +1231,41 @@ func TestClientFailsOverFromDeadRoute(t *testing.T) {
 	}
 }
 
+// A write that got no answer may have reached the server, so it is not sent
+// again. Its address is dropped all the same, so the next request looks the
+// server up.
+func TestClientSendsWriteOnce(t *testing.T) {
+	var writes atomic.Int32
+	count := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				writes.Add(1)
+			}
+			next(w, r)
+		}
+	}
+	n := fakeNet{
+		"dead.test":    count(failingServer(1, dropConnection)),
+		"alive.test":   count(aliveServer),
+		"plex.tv.test": plexTVLists(deadURL, aliveURL),
+	}
+	api, discoveries := useFakeNet(t, n)
+	c := connectedClient(api, deadURL)
+
+	if err := c.call(context.Background(), http.MethodPost, "/playQueues", nil, nil); err == nil {
+		t.Fatal("call error = nil, want the broken connection's failure")
+	}
+	if writes.Load() != 1 || discoveries.Load() != 0 {
+		t.Fatalf("writes = %d after %d discoveries, want 1 after 0", writes.Load(), discoveries.Load())
+	}
+	if sections, err := c.MusicSections(); err != nil || len(sections) != 1 {
+		t.Fatalf("MusicSections = %v, %v; want the live route's library", sections, err)
+	}
+	if writes.Load() != 1 || discoveries.Load() != 1 {
+		t.Fatalf("writes = %d after %d discoveries, want 1 after 1", writes.Load(), discoveries.Load())
+	}
+}
+
 func TestClientKeepsRouteOnHTTPError(t *testing.T) {
 	c, discoveries := failoverFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/identity" {

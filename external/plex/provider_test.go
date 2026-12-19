@@ -1,12 +1,19 @@
 package plex
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 const testServerID = "srv-1"
@@ -564,5 +571,408 @@ func TestNewFromConfig_Account(t *testing.T) {
 	}
 	if p := NewFromConfig(cfg); p == nil || p.client.account == nil {
 		t.Fatal("NewFromConfig() did not create an account-backed client")
+	}
+}
+
+// roundTripFunc is a fake transport, so a test needs no listening server.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// fakeTransport swaps the package HTTP client for one that answers from fn.
+func fakeTransport(t *testing.T, fn roundTripFunc) {
+	t.Helper()
+	old := apiClient
+	apiClient = &http.Client{Transport: fn}
+	t.Cleanup(func() { apiClient = old })
+}
+
+func fakeResponse(r *http.Request, status int, body string) *http.Response {
+	return &http.Response{
+		StatusCode: status,
+		Status:     strconv.Itoa(status) + " " + http.StatusText(status),
+		Header:     http.Header{},
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    r,
+	}
+}
+
+const testToken = "secret-token"
+
+// reportClients returns the two kinds of client: a manual one, which reads
+// the server ID from /identity, and one from a browser sign-in.
+func reportClients() map[string]func() *Client {
+	return map[string]func() *Client{
+		"manual": func() *Client { return NewClient("http://plex.test:32400", testToken) },
+		"account": func() *Client {
+			// The plex.tv lookups go through the fake transport of the test.
+			api := &AccountAPI{baseURL: "https://plex.tv.test", client: &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					return apiClient.Transport.RoundTrip(r)
+				}),
+			}}
+			c := newAccountClient("account-token", "client-1", testServerID, api)
+			// An HTTPS address needs no identity check before a request.
+			c.baseURL, c.token, c.account.connected = "https://plex.test:32400", testToken, true
+			return c
+		},
+	}
+}
+
+func TestProviderPlaybackReports(t *testing.T) {
+	track := playlist.Track{Path: TrackURIPrefix + testServerID + ":200", Title: "So What", DurationSecs: 202}
+	tests := []struct {
+		name   string
+		report func(*Provider) error
+		want   []string
+	}{
+		{
+			name:   "now playing",
+			report: func(p *Provider) error { return p.ReportNowPlaying(track, 0, true) },
+			want:   []string{"POST /:/timeline?duration=202000&key=%2Flibrary%2Fmetadata%2F200&ratingKey=200&state=playing&time=0"},
+		},
+		{
+			// A resumed track starts away from 0.
+			name:   "now playing at a position",
+			report: func(p *Provider) error { return p.ReportNowPlaying(track, 45*time.Second, true) },
+			want:   []string{"POST /:/timeline?duration=202000&key=%2Flibrary%2Fmetadata%2F200&ratingKey=200&state=playing&time=45000"},
+		},
+		{
+			name:   "progress",
+			report: func(p *Provider) error { return p.ReportProgress(track, 30500*time.Millisecond) },
+			want:   []string{"POST /:/timeline?duration=202000&key=%2Flibrary%2Fmetadata%2F200&ratingKey=200&state=playing&time=30500"},
+		},
+		{
+			// The track list knows a 202.945 s track as 202 s.
+			name:   "progress past the whole-second duration",
+			report: func(p *Provider) error { return p.ReportProgress(track, 202500*time.Millisecond) },
+			want:   []string{"POST /:/timeline?duration=202000&key=%2Flibrary%2Fmetadata%2F200&ratingKey=200&state=playing&time=202000"},
+		},
+		{
+			name:   "negative position",
+			report: func(p *Provider) error { return p.ReportProgress(track, -time.Second) },
+			want:   []string{"POST /:/timeline?duration=202000&key=%2Flibrary%2Fmetadata%2F200&ratingKey=200&state=playing&time=0"},
+		},
+		{
+			// Without a length the server cannot place the position.
+			name: "unknown length",
+			report: func(p *Provider) error {
+				noLength := playlist.Track{Path: track.Path}
+				return errors.Join(p.ReportNowPlaying(noLength, 0, true), p.ReportProgress(noLength, time.Minute))
+			},
+		},
+		{
+			name: "scrobble",
+			report: func(p *Provider) error {
+				return p.ReportScrobble(track, 203*time.Second, 202945*time.Millisecond, true)
+			},
+			want: []string{
+				"POST /:/timeline?duration=202945&key=%2Flibrary%2Fmetadata%2F200&ratingKey=200&state=stopped&time=202945",
+				"PUT /:/scrobble?identifier=com.plexapp.plugins.library&key=200",
+			},
+		},
+	}
+	for kind, newClient := range reportClients() {
+		for _, tt := range tests {
+			t.Run(kind+"/"+tt.name, func(t *testing.T) {
+				var got []string
+				fakeTransport(t, func(r *http.Request) (*http.Response, error) {
+					if r.URL.Path == "/identity" {
+						return fakeResponse(r, http.StatusOK, `{"MediaContainer":{"machineIdentifier":"`+testServerID+`"}}`), nil
+					}
+					if r.URL.Path == "/library/metadata/200" {
+						return fakeResponse(r, http.StatusOK, `{"MediaContainer":{"Metadata":[{"viewCount":3}]}}`), nil
+					}
+					if r.Header.Get("X-Plex-Token") != testToken || r.Header.Get("X-Plex-Client-Identifier") == "" {
+						t.Errorf("%s: headers = %v, want the token and a client identifier", r.URL.Path, r.Header)
+					}
+					if strings.Contains(r.URL.String(), testToken) {
+						t.Errorf("token in the request URL %s", r.URL)
+					}
+					got = append(got, r.Method+" "+r.URL.RequestURI())
+					if r.Method == http.MethodPut {
+						return fakeResponse(r, http.StatusNoContent, ""), nil
+					}
+					return fakeResponse(r, http.StatusOK, ""), nil
+				})
+				if err := tt.report(newProvider(newClient())); err != nil {
+					t.Fatalf("report: %v", err)
+				}
+				if !slices.Equal(got, tt.want) {
+					t.Errorf("requests =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
+				}
+			})
+		}
+	}
+}
+
+func TestProviderCanReportPlayback(t *testing.T) {
+	fakeTransport(t, func(r *http.Request) (*http.Response, error) {
+		t.Errorf("CanReportPlayback sent %s %s", r.Method, r.URL.Path)
+		return nil, errors.New("no network")
+	})
+	p := newProvider(NewClient("http://plex.test:32400", testToken))
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{TrackURIPrefix + testServerID + ":200", true},
+		// The reports refuse another server; this check does no I/O.
+		{TrackURIPrefix + "other:200", true},
+		{TrackURIPrefix + "200", false},
+		{TrackURIPrefix + testServerID + ":2/00", false},
+		{"http://plex.test:32400/library/parts/1/2/file.flac?X-Plex-Token=" + testToken, false},
+		{"/music/file.flac", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := p.CanReportPlayback(playlist.Track{Path: tt.path}); got != tt.want {
+			t.Errorf("CanReportPlayback(%q) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+}
+
+// A track path saved from another server must not report a play of the
+// track that has the same ratingKey on this one.
+func TestProviderReportsRefuseOtherServer(t *testing.T) {
+	for kind, newClient := range reportClients() {
+		t.Run(kind, func(t *testing.T) {
+			fakeTransport(t, func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path != "/identity" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				return fakeResponse(r, http.StatusOK, `{"MediaContainer":{"machineIdentifier":"`+testServerID+`"}}`), nil
+			})
+			p := newProvider(newClient())
+			track := playlist.Track{Path: TrackURIPrefix + "other:200", DurationSecs: 60}
+			if err := p.ReportNowPlaying(track, 0, true); err == nil {
+				t.Error("ReportNowPlaying accepted a track of another server")
+			}
+			if err := p.ReportProgress(track, time.Second); err == nil {
+				t.Error("ReportProgress accepted a track of another server")
+			}
+			if err := p.ReportScrobble(track, time.Minute, time.Minute, true); err == nil {
+				t.Error("ReportScrobble accepted a track of another server")
+			}
+			if err := p.ReportProgress(playlist.Track{Path: "/music/file.flac", DurationSecs: 60}, time.Second); err == nil {
+				t.Error("ReportProgress accepted a path that is not a Plex track")
+			}
+		})
+	}
+}
+
+// A failed report names neither the token nor the query, and the scrobble
+// still goes out when the timeline before it failed. A report that gets an
+// answer is sent once. So is one that gets no answer on a manual setup, which
+// has no other address to retry on.
+func TestProviderReportFailures(t *testing.T) {
+	track := playlist.Track{Path: TrackURIPrefix + testServerID + ":200", DurationSecs: 60}
+	tests := []struct {
+		name     string
+		client   string
+		answer   func(*http.Request) (*http.Response, error)
+		wantSubs []string
+	}{
+		{
+			name:   "timeout",
+			client: "manual",
+			answer: func(r *http.Request) (*http.Response, error) {
+				return nil, context.DeadlineExceeded
+			},
+			wantSubs: []string{"/:/timeline", "/:/scrobble", "server unreachable"},
+		},
+		{
+			name:   "bad request",
+			client: "account",
+			answer: func(r *http.Request) (*http.Response, error) {
+				return fakeResponse(r, http.StatusBadRequest, ""), nil
+			},
+			wantSubs: []string{"/:/timeline: HTTP 400", "/:/scrobble: HTTP 400"},
+		},
+		{
+			name:   "unauthorized",
+			client: "account",
+			answer: func(r *http.Request) (*http.Response, error) {
+				return fakeResponse(r, http.StatusUnauthorized, ""), nil
+			},
+			wantSubs: []string{"token invalid or expired"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			fakeTransport(t, func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/identity" {
+					return fakeResponse(r, http.StatusOK, `{"MediaContainer":{"machineIdentifier":"`+testServerID+`"}}`), nil
+				}
+				got = append(got, r.Method+" "+r.URL.Path)
+				return tt.answer(r)
+			})
+			err := newProvider(reportClients()[tt.client]()).ReportScrobble(track, time.Minute, time.Minute, true)
+			if err == nil {
+				t.Fatal("ReportScrobble error = nil")
+			}
+			if want := []string{"POST /:/timeline", "PUT /:/scrobble"}; !slices.Equal(got, want) {
+				t.Errorf("requests = %v, want %v: each write goes out once", got, want)
+			}
+			for _, sub := range tt.wantSubs {
+				if !strings.Contains(err.Error(), sub) {
+					t.Errorf("error %q misses %q", err, sub)
+				}
+			}
+			for _, ban := range []string{testToken, "X-Plex-Token", "ratingKey=", "?", "\n"} {
+				if strings.Contains(err.Error(), ban) {
+					t.Errorf("error %q leaks %q", err, ban)
+				}
+			}
+		})
+	}
+}
+
+// Every request of a report has a time limit, the server-ID lookup of a
+// manual setup included: reports run one at a time, so a silent server must
+// not hold back the reports behind it.
+func TestProviderReportsHaveTimeLimit(t *testing.T) {
+	track := playlist.Track{Path: TrackURIPrefix + testServerID + ":200", DurationSecs: 60}
+	var got []string
+	fakeTransport(t, func(r *http.Request) (*http.Response, error) {
+		deadline, ok := r.Context().Deadline()
+		if !ok || time.Until(deadline) > reportTimeout {
+			t.Errorf("%s %s has no time limit within %s", r.Method, r.URL.Path, reportTimeout)
+		}
+		got = append(got, r.URL.Path)
+		if r.URL.Path == "/identity" {
+			return fakeResponse(r, http.StatusOK, `{"MediaContainer":{"machineIdentifier":"`+testServerID+`"}}`), nil
+		}
+		return fakeResponse(r, http.StatusOK, ""), nil
+	})
+	p := newProvider(reportClients()["manual"]())
+	if err := p.ReportScrobble(track, time.Minute, time.Minute, true); err != nil {
+		t.Fatalf("ReportScrobble: %v", err)
+	}
+	// The last read is the start count of a replay.
+	if want := []string{"/identity", "/:/timeline", "/:/scrobble", "/library/metadata/200"}; !slices.Equal(got, want) {
+		t.Errorf("requests = %v, want %v", got, want)
+	}
+}
+
+// The play count read before a scrobble has its own time limit. A read that
+// used up a shared limit would leave none for the scrobble.
+func TestProviderScrobbleHasOwnTimeLimit(t *testing.T) {
+	track := playlist.Track{Path: TrackURIPrefix + testServerID + ":200", DurationSecs: 60}
+	var readDone <-chan struct{}
+	scrobbled := false
+	fakeTransport(t, func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/identity":
+			return fakeResponse(r, http.StatusOK, `{"MediaContainer":{"machineIdentifier":"`+testServerID+`"}}`), nil
+		case "/library/metadata/200":
+			readDone = r.Context().Done()
+			return fakeResponse(r, http.StatusOK, `{"MediaContainer":{"Metadata":[{"viewCount":3}]}}`), nil
+		case "/:/scrobble":
+			scrobbled = true
+			if r.Context().Done() == readDone {
+				t.Error("the scrobble shares the time limit of the play count read")
+			}
+		}
+		return fakeResponse(r, http.StatusOK, ""), nil
+	})
+	p := newProvider(reportClients()["manual"]())
+	if err := p.ReportNowPlaying(track, 0, false); err != nil {
+		t.Fatalf("ReportNowPlaying: %v", err)
+	}
+	if err := p.ReportScrobble(track, time.Minute, time.Minute, true); err != nil {
+		t.Fatalf("ReportScrobble: %v", err)
+	}
+	if !scrobbled {
+		t.Fatal("no scrobble was sent")
+	}
+}
+
+// The server counts some plays by itself from the playing reports. The
+// scrobble goes out only when the play count has not grown since the track
+// started, so one play is counted once.
+func TestProviderScrobbleCountsPlayOnce(t *testing.T) {
+	track := playlist.Track{Path: TrackURIPrefix + testServerID + ":200", DurationSecs: 60}
+	other := playlist.Track{Path: TrackURIPrefix + testServerID + ":201", DurationSecs: 60}
+	count := func(n int) string {
+		return `{"MediaContainer":{"Metadata":[{"viewCount":` + strconv.Itoa(n) + `}]}}`
+	}
+	tests := []struct {
+		name string
+		// counts are the answers to the play count reads, in order. An empty
+		// answer is a failed read.
+		counts       []string
+		start        []playlist.Track // tracks that report now playing, in order
+		scrobbles    int              // ReportScrobble calls for track
+		wantScrobble int
+	}{
+		{name: "the server counted the play", counts: []string{count(3), count(4)},
+			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 0},
+		{name: "the server did not count it", counts: []string{count(3), count(3), count(4)},
+			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 1},
+		{name: "a first play that the server did not count", counts: []string{count(0), count(0), count(1)},
+			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 1},
+		{name: "no count at the start", counts: []string{"", count(4)},
+			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 1},
+		{name: "no count at the end", counts: []string{count(3), "", count(4)},
+			start: []playlist.Track{track}, scrobbles: 1, wantScrobble: 1},
+		{name: "no start report", counts: []string{count(4)}, scrobbles: 1, wantScrobble: 1},
+		{name: "another track started last", counts: []string{count(3), count(7)},
+			start: []playlist.Track{track, other}, scrobbles: 1, wantScrobble: 1},
+		// A rewind with previous scrobbles the play and starts a replay with
+		// no new start report. The count after the play is its start count.
+		{name: "a replay that the server counted", counts: []string{count(3), count(3), count(4), count(5)},
+			start: []playlist.Track{track}, scrobbles: 2, wantScrobble: 1},
+		{name: "a replay that the server did not count", counts: []string{count(3), count(3), count(4), count(4), count(5)},
+			start: []playlist.Track{track}, scrobbles: 2, wantScrobble: 2},
+		{name: "a play and its replay that the server counted", counts: []string{count(3), count(4), count(5)},
+			start: []playlist.Track{track}, scrobbles: 2, wantScrobble: 0},
+		{name: "a counted play, then a replay that the server did not count", counts: []string{count(3), count(4), count(4), count(5)},
+			start: []playlist.Track{track}, scrobbles: 2, wantScrobble: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			counts, scrobbles := tt.counts, 0
+			fakeTransport(t, func(r *http.Request) (*http.Response, error) {
+				switch {
+				case strings.HasPrefix(r.URL.Path, "/library/metadata/"):
+					if len(counts) == 0 {
+						t.Errorf("unexpected play count read of %s", r.URL.Path)
+						return fakeResponse(r, http.StatusInternalServerError, ""), nil
+					}
+					answer := counts[0]
+					counts = counts[1:]
+					if answer == "" {
+						return fakeResponse(r, http.StatusInternalServerError, ""), nil
+					}
+					return fakeResponse(r, http.StatusOK, answer), nil
+				case r.URL.Path == "/:/scrobble":
+					if got := r.URL.Query().Get("key"); got != "200" {
+						t.Errorf("scrobble key = %q, want 200", got)
+					}
+					scrobbles++
+				}
+				return fakeResponse(r, http.StatusOK, ""), nil
+			})
+			p := newProvider(reportClients()["account"]())
+			for _, started := range tt.start {
+				// A failed count read must not fail the start report.
+				if err := p.ReportNowPlaying(started, 0, true); err != nil {
+					t.Fatalf("ReportNowPlaying: %v", err)
+				}
+			}
+			for range tt.scrobbles {
+				if err := p.ReportScrobble(track, time.Minute, time.Minute, true); err != nil {
+					t.Fatalf("ReportScrobble: %v", err)
+				}
+			}
+			if scrobbles != tt.wantScrobble {
+				t.Errorf("scrobbles sent = %d, want %d", scrobbles, tt.wantScrobble)
+			}
+			if len(counts) != 0 {
+				t.Errorf("%d play count reads were not made", len(counts))
+			}
+		})
 	}
 }
