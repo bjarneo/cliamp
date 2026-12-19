@@ -1,6 +1,7 @@
 package pluginipc
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -151,16 +152,16 @@ func TestPolicyAuthorizeRequiresManifestAndAllowlist(t *testing.T) {
 	if _, err := p.Authorize(manifest, allowed, `$TMPDIR/discord-ipc-0`); err != nil {
 		t.Fatalf("matching manifest and allowlist denied: %v", err)
 	}
-	if _, err := p.Authorize(nil, allowed, `$TMPDIR/discord-ipc-0`); err == nil || err.Error() != "ipc permission required" {
+	if _, err := p.Authorize(nil, allowed, `$TMPDIR/discord-ipc-0`); !errors.Is(err, errIPCPermissionRequired) {
 		t.Fatalf("missing manifest error = %v, want ipc permission required", err)
 	}
 	if _, err := p.Authorize(manifest, nil, `$TMPDIR/discord-ipc-0`); err == nil || err.Error() != "ipc allowlist required" {
 		t.Fatalf("missing allowlist error = %v, want ipc allowlist required", err)
 	}
-	if _, err := p.Authorize(manifest, allowed, `$TMPDIR/discord-ipc-1`); err == nil || err.Error() != "ipc allowlist does not allow this endpoint" {
+	if _, err := p.Authorize(manifest, allowed, `$TMPDIR/discord-ipc-1`); !errors.Is(err, errIPCAllowlistDenied) {
 		t.Fatalf("allowlist mismatch error = %v", err)
 	}
-	if _, err := p.Authorize(allowed, manifest, `$TMPDIR/discord-ipc-1`); err == nil || err.Error() != "ipc permission does not allow this endpoint" {
+	if _, err := p.Authorize(allowed, manifest, `$TMPDIR/discord-ipc-1`); !errors.Is(err, errIPCPermissionDenied) {
 		t.Fatalf("manifest mismatch error = %v", err)
 	}
 }
@@ -220,6 +221,42 @@ func TestPolicyMatchUsesEachDirectoryCaseRule(t *testing.T) {
 	}
 	if _, err := p.Allow(rightDir, `$TMPDIR/allowed/Discord-IPC-0`); err != nil {
 		t.Fatalf("final glob did not use endpoint directory case rule: %v", err)
+	}
+}
+
+func TestPolicyMatchFailsClosedOnUnknownNestedCaseRule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	root, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
+	allowedDir := filepath.Join(root, "Allowed")
+	endpoint := filepath.Join(allowedDir, "discord-ipc-0")
+	variant := filepath.Join(allowedDir, "Discord-ipc-0")
+	p := &Policy{
+		roots:    map[string]string{"$TMPDIR": root},
+		rootFold: map[string]bool{"$TMPDIR": true},
+		foldPath: func(path string) (bool, bool) {
+			switch path {
+			case allowedDir, endpoint, variant:
+				return false, false
+			default:
+				return true, true
+			}
+		},
+	}
+	wrongDir := mustPatterns(t, `ipc:$TMPDIR/allowed/discord-ipc-*`)
+	if _, err := p.Allow(wrongDir, `$TMPDIR/Allowed/discord-ipc-0`); err == nil {
+		t.Fatal("unknown nested rule inherited the case-insensitive root rule")
+	}
+	rightDir := mustPatterns(t, `ipc:$TMPDIR/Allowed/discord-ipc-*`)
+	if _, err := p.Allow(rightDir, `$TMPDIR/Allowed/Discord-ipc-0`); err == nil {
+		t.Fatal("unknown endpoint rule granted case-insensitive equivalence")
+	}
+	if _, err := p.Allow(rightDir, `$TMPDIR/Allowed/discord-ipc-0`); err != nil {
+		t.Fatalf("exact match rejected: %v", err)
 	}
 }
 

@@ -472,17 +472,24 @@ func (p *Policy) denied(path, root string) bool {
 	return false
 }
 
+var (
+	errIPCPermissionRequired = errors.New("ipc permission required")
+	errIPCPermissionDenied   = errors.New("ipc permission does not allow this endpoint")
+	errIPCAllowlistRequired  = errors.New("ipc allowlist required")
+	errIPCAllowlistDenied    = errors.New("ipc allowlist does not allow this endpoint")
+)
+
 // Allow resolves raw and checks it against one pattern list.
 func (p *Policy) Allow(patterns []Pattern, raw string) (Endpoint, error) {
 	if len(patterns) == 0 {
-		return Endpoint{}, errors.New("ipc permission required")
+		return Endpoint{}, errIPCPermissionRequired
 	}
 	endpoint, err := p.Resolve(raw)
 	if err != nil {
 		return Endpoint{}, err
 	}
 	if !p.matchAny(patterns, endpoint) {
-		return Endpoint{}, errors.New("ipc permission does not allow this endpoint")
+		return Endpoint{}, errIPCPermissionDenied
 	}
 	return endpoint, nil
 }
@@ -491,20 +498,20 @@ func (p *Policy) Allow(patterns []Pattern, raw string) (Endpoint, error) {
 // grants and the user allowlist.
 func (p *Policy) Authorize(manifest, allowed []Pattern, raw string) (Endpoint, error) {
 	if len(manifest) == 0 {
-		return Endpoint{}, errors.New("ipc permission required")
+		return Endpoint{}, errIPCPermissionRequired
 	}
 	if len(allowed) == 0 {
-		return Endpoint{}, errors.New("ipc allowlist required")
+		return Endpoint{}, errIPCAllowlistRequired
 	}
 	endpoint, err := p.Resolve(raw)
 	if err != nil {
 		return Endpoint{}, err
 	}
 	if !p.matchAny(manifest, endpoint) {
-		return Endpoint{}, errors.New("ipc permission does not allow this endpoint")
+		return Endpoint{}, errIPCPermissionDenied
 	}
 	if !p.matchAny(allowed, endpoint) {
-		return Endpoint{}, errors.New("ipc allowlist does not allow this endpoint")
+		return Endpoint{}, errIPCAllowlistDenied
 	}
 	return endpoint, nil
 }
@@ -531,7 +538,7 @@ func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
 			}
 			return matchGlob(pattern.segments[0], endpoint.segs[0], true)
 		}
-		fold := p.pathCaseFold(endpoint.Path)
+		fold := p.matchCaseFold(endpoint.Path)
 		for token, root := range p.roots {
 			rel, ok := p.relativeComponents(endpoint.Path, root, p.rootFold[token])
 			if !ok || len(rel) != 1 {
@@ -559,7 +566,7 @@ func (p *Policy) Match(pattern Pattern, endpoint Endpoint) bool {
 		if !ok || len(rel) != len(pattern.segments) {
 			return false
 		}
-		return p.matchRootSegments(pattern.segments, rel, endpoint.Path, len(splitPathSegments(root)), p.rootFold[pattern.root])
+		return p.matchRootSegments(pattern.segments, rel, endpoint.Path, len(splitPathSegments(root)))
 	}
 	return false
 }
@@ -576,17 +583,27 @@ func (p *Policy) relativeComponents(path, root string, fold bool) ([]string, boo
 	return pathParts[len(rootParts):], true
 }
 
+// matchCaseFold returns the endpoint directory's case-insensitive rule only
+// when it can be determined. Unknown rules compare case-sensitively rather
+// than inheriting an ancestor's rule.
+func (p *Policy) matchCaseFold(path string) bool {
+	fold, ok := p.caseFoldProbe(path)
+	return ok && fold
+}
+
 // matchRootSegments compares literal components with the case rule of their
 // containing directory, and the final glob with the endpoint's directory rule.
-func (p *Policy) matchRootSegments(pattern, rel []string, endpointPath string, rootParts int, fallback bool) bool {
+// Unknown directory rules compare case-sensitively so authorization never
+// grants case-insensitive equivalence from an ancestor's rule alone.
+func (p *Policy) matchRootSegments(pattern, rel []string, endpointPath string, rootParts int) bool {
 	sep := string(os.PathSeparator)
 	pathParts := splitPathSegments(endpointPath)
 	last := len(pattern) - 1
 	for i := range pattern {
 		if i == last {
-			return matchGlob(pattern[i], rel[i], p.pathCaseFold(endpointPath))
+			return matchGlob(pattern[i], rel[i], p.matchCaseFold(endpointPath))
 		}
-		fold := fallback
+		fold := false
 		if probed, ok := p.caseFoldProbe(strings.Join(pathParts[:rootParts+i+1], sep)); ok {
 			fold = probed
 		}
