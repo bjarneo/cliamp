@@ -183,6 +183,8 @@ Select a station to play it. cliamp asks the server for a new play queue, as
 Plexamp does, and loads its first tracks, up to 30. When the last loaded
 track starts, cliamp appends the next tracks of the same play queue, so the
 station plays on. Select the station again for a new selection of tracks.
+Each load of a station starts a new play queue on the server, also from
+`cliamp provider tracks`.
 
 The station continues only while its last loaded track ends the queue. If you
 add tracks after it, the queue ends where you ended it. If the last track ends
@@ -192,10 +194,15 @@ arrive.
 If the next tracks cannot be loaded, cliamp shows a warning and the queue
 stays as it is. Play the last track again to retry.
 
-The last track of each batch remembers where the server play queue continues.
-A station queue that you save as a playlist, or that cliamp restores after a
-restart, continues the same way while the server still keeps that play queue.
-A name in `stations` that no library has is written to `cliamp.log`.
+The station belongs to the queue of the running cliamp. A station track that
+you save as a favorite or in a playlist, or that you play from Recently
+Played, plays as one track and does not continue the station. After a
+restart, select the station again.
+
+If the stations of a library cannot be loaded, cliamp shows the other lists
+with a warning. Press `Ctrl+R` to load the stations again. With
+`stations = []`, cliamp sends no station request. A name in `stations` that
+no library has is written to `cliamp.log`.
 
 Start cliamp with Plex as the default provider:
 

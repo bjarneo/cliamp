@@ -201,7 +201,7 @@ The host sends these event methods only to subscribers:
 | `track.scrobble` | Track plus `played_secs` after at least half a track |
 | `playback.state` | Status, track, position and stream title on change and once per second during playback |
 | `playback.stop` | Empty object on an explicit stop |
-| `queue.end` | Last track that started when playback runs out of tracks |
+| `queue.end` | Last track that started when playback runs out of tracks. Playback can start again after this event, for example when the next tracks of a radio station arrive |
 | `queue.change` | `count`, `index`, `queued` |
 | `player.volume` | `db` |
 | `player.seek` | `position`, `duration` in seconds |
