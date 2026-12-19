@@ -94,7 +94,7 @@ type Player struct {
 	lifecycleMu     sync.Mutex // serializes source commits without covering setup or process waits
 	sr              beep.SampleRate
 	gapless         *gaplessStreamer
-	speeder         *speedStreamer
+	speeder         *atempoStreamer
 	current         *trackPipeline // active track's resources
 	nextPipeline    *trackPipeline // preloaded track's resources
 	started         bool           // true after first speaker.Play()
@@ -475,7 +475,7 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		p.gaplessAdvance.Store(false)
 
 		// Build the long-lived pipeline once
-		p.speeder = newSpeedStreamer(p.gapless, &p.speed)
+		p.speeder = newAtempoStreamer(p.gapless, &p.speed, int(p.sr))
 		var s beep.Streamer = newEQStreamer(p.speeder, &p.eqBands, &p.eqActive, float64(p.sr))
 
 		t := newTap(s, p.tapBufferFrames, int(p.sr), p.speakerBufferFrames)

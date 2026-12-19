@@ -1496,18 +1496,20 @@ func TestPlayerCloseWaitsForDetachedCloses(t *testing.T) {
 }
 
 func TestSpeederResetOnReplaceClearAndSeek(t *testing.T) {
-	seedSpeeder := func(ss *speedStreamer) {
-		ss.tailValid = true
-		ss.inN = 100
-		ss.inPos = 50
-		ss.outRd = 10
-		ss.outWr = 40
-		ss.tail[0] = [2]float64{1, 1}
+	seedSpeeder := func(ss *atempoStreamer) {
+		ss.st = newAtempoState(64)
+		ss.st.primed = true
+		ss.st.inN = 100
+		ss.st.prevPos = 50
+		ss.st.outRd = 10
+		ss.st.outWr = 40
+		ss.st.out[10] = [2]float64{1, 1}
 	}
-	assertCleared := func(t *testing.T, ss *speedStreamer) {
+	assertCleared := func(t *testing.T, ss *atempoStreamer) {
 		t.Helper()
-		if ss.tailValid || ss.inN != 0 || ss.inPos != 0 || ss.outRd != 0 || ss.outWr != 0 {
-			t.Fatalf("speeder not reset: tailValid=%v inN=%d inPos=%v outRd=%d outWr=%d", ss.tailValid, ss.inN, ss.inPos, ss.outRd, ss.outWr)
+		st := ss.st
+		if !st.idle() || st.inN != st.w || st.prevPos != -int64(st.w/2) || st.outRd != 0 || st.outWr != 0 {
+			t.Fatalf("speeder not reset: primed=%v inN=%d prevPos=%d outRd=%d outWr=%d", st.primed, st.inN, st.prevPos, st.outRd, st.outWr)
 		}
 	}
 
@@ -1558,7 +1560,7 @@ func TestSpeederResetOnReplaceClearAndSeek(t *testing.T) {
 			p := newTestPlayer()
 			p.sr = 100
 			p.gapless = &gaplessStreamer{}
-			p.speeder = newSpeedStreamer(p.gapless, &p.speed)
+			p.speeder = newAtempoStreamer(p.gapless, &p.speed, int(p.sr))
 			p.ctrl = &beep.Ctrl{}
 			p.started = true
 			p.suspended = true
@@ -1832,7 +1834,7 @@ func TestCommitPreparedSeekAbortsWhenGaplessTransitioned(t *testing.T) {
 	p := newTestPlayer()
 	p.sr = 100
 	p.gapless = &gaplessStreamer{}
-	p.speeder = newSpeedStreamer(p.gapless, &p.speed)
+	p.speeder = newAtempoStreamer(p.gapless, &p.speed, int(p.sr))
 	p.ctrl = &beep.Ctrl{}
 	p.started = true
 	p.suspended = true
@@ -1898,7 +1900,7 @@ func TestNativeSeekResetsResamplerAndClearsDrained(t *testing.T) {
 	p := newTestPlayer()
 	p.sr = 48000
 	p.gapless = &gaplessStreamer{}
-	p.speeder = newSpeedStreamer(p.gapless, &p.speed)
+	p.speeder = newAtempoStreamer(p.gapless, &p.speed, int(p.sr))
 	p.ctrl = &beep.Ctrl{}
 	p.started = true
 	p.suspended = true
@@ -1959,7 +1961,7 @@ func TestMuteAndRestoreYTDLSeekClearPreload(t *testing.T) {
 	p := newTestPlayer()
 	p.sr = 48000
 	p.gapless = &gaplessStreamer{}
-	p.speeder = newSpeedStreamer(p.gapless, &p.speed)
+	p.speeder = newAtempoStreamer(p.gapless, &p.speed, int(p.sr))
 	p.ctrl = &beep.Ctrl{}
 	p.started = true
 	p.suspended = true

@@ -135,6 +135,8 @@ func TestPlaybackControls(t *testing.T) {
 	s1, t1 := c.state(), time.Now()
 	time.Sleep(2 * time.Second)
 	s2, t2 := c.state(), time.Now()
+	// The stretch keeps the pitch of the tone.
+	e.sink.waitTone(t, e.sink.mark(), lib[0].freq, 3*time.Second)
 	// The checks up to the stop step need no playback. A paused player
 	// stays on the first track, however long the checks take.
 	c.do("player.pause")
