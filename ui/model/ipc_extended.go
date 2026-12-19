@@ -144,6 +144,27 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			page := makePage(ipcTracks(tracks[start:end], start, favorite), start, -1, end < len(tracks))
 			return page, nil
 		})
+	case "provider.related":
+		relater, ok := provider.As[provider.Relater](entry.Provider)
+		seed := ipcTrackToPlaylist(*p.Track)
+		if !ok || !relater.CanRelate(seed) {
+			j.fail(unsupported(entry, "related tracks for this track"))
+			return nil
+		}
+		limit := p.Limit
+		if limit <= 0 {
+			limit = defaultSearchLimit
+		}
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			ctx, cancel := context.WithTimeout(ctx, providerCallTimeout)
+			defer cancel()
+			tracks, err := relater.RelatedTracks(ctx, seed, limit)
+			if err != nil {
+				return nil, failed(err)
+			}
+			tracks = tracks[:min(len(tracks), limit)]
+			return makePage(ipcTracks(tracks, 0, favorite), 0, len(tracks), false), nil
+		})
 	case "provider.artists", "provider.artist_albums":
 		browser, ok := provider.As[provider.ArtistBrowser](entry.Provider)
 		if !ok {

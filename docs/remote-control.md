@@ -394,6 +394,7 @@ mode, so read `active` to find the mode in use.
 | `provider.playlists` | `provider`, `offset`, `limit` | A page of playlists. `warning` is set when the provider returned part of its list. |
 | `provider.tracks` | `provider`, `playlist`, `offset`, `limit` | A page of tracks |
 | `provider.search` | `provider`, `query`, `offset`, `limit` from 1 to 100 with default 25 | A page of tracks |
+| `provider.related` | `provider`, `track`, `limit` from 1 to 100 with default 25 | A page of tracks. The queue does not change. |
 | `provider.artists` | `provider`, `offset`, `limit` | A page of `{"id","name","album_count"}` |
 | `provider.artist_albums` | `provider`, `artist`, `offset`, `limit` | A page of albums |
 | `provider.albums` | `provider`, `sort`, `offset`, `limit` | A page of albums with `sort` and the `sorts` of the provider |
@@ -405,6 +406,23 @@ The flags of `provider.list` tell which methods each provider serves. A method
 that the provider cannot serve fails with `unsupported`. Use the IDs that
 `provider.playlists` returns in the other calls. Radio favorite IDs have the
 form `f:<station URL>`, so they stay the same when the list changes.
+
+`provider.related` returns the tracks that the provider relates to `track`,
+such as the song radio of Spotify. The provider is the one that owns the
+track. The call fails with `unsupported` when the provider has no such
+feature or cannot relate that track. A local file, a Spotify track on the
+`soloist` backend and a podcast episode all fail this way. A plugin with the
+`library` permission calls it as `library.provider.related`.
+
+```json
+{"version":3,"id":4,"method":"provider.related","params":{"provider":"spotify","track":{"path":"spotify:track:4uLU6hMCjMI75M1A2tKUQC"},"limit":2},"async":true}
+```
+
+The job result has the shape of a `provider.search` page:
+
+```json
+{"items":[{"path":"spotify:track:7qiZfU4dY1lWllzX7mPBI3","title":"Shape of You","artist":"Ed Sheeran","album":"Divide","duration":234,"index":0},{"path":"spotify:track:0VjIjW4GlUZAMYd2vXMi3b","title":"Blinding Lights","artist":"The Weeknd","album":"After Hours","duration":200,"index":1}],"offset":0,"total":2}
+```
 
 `provider.search` returns up to 100 matches across all pages. A provider can
 report a partial `total` until the last page.
