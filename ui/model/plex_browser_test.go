@@ -4,12 +4,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/plex"
+	"github.com/bjarneo/cliamp/external/podcast"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -45,9 +47,6 @@ func TestPlexBrowseCollections(t *testing.T) {
 	m := Model{provider: p, playlist: playlist.New(), player: &playbackFakeEngine{}, focus: focusProvider}
 	album := playlist.PlaylistInfo{ID: "101", Name: "Kind of Blue", Section: "Albums"}
 	list := playlist.PlaylistInfo{ID: "pl:7", Name: "Jazz", Section: "Playlists"}
-	if rows := providerListsWithBrowse(p, []playlist.PlaylistInfo{album}); len(rows) != 2 || rows[0].Name != "Browse collections" || rows[1].ID != album.ID {
-		t.Fatalf("Plex rows without playlists = %+v", rows)
-	}
 	m.provPane.lists = providerListsWithBrowse(p, []playlist.PlaylistInfo{list, album})
 	if rows := m.provPane.lists; len(rows) != 3 || rows[0].ID != list.ID ||
 		rows[1].Name != "Browse collections" || rows[1].Section != "Albums" || rows[2].ID != album.ID {
@@ -83,11 +82,91 @@ func TestPlexBrowseCollections(t *testing.T) {
 	}
 }
 
-func TestPlexCollectionLoadError(t *testing.T) {
-	m := keybindingTestModel()
-	m.openNavBrowserWith(&plex.Provider{})
-	next, _ := m.Update(navArtistsLoadedMsg{gen: m.requests.nav, err: errors.New("offline")})
-	if got := next.(Model).status.text; got != "Collection load failed: offline" {
-		t.Fatalf("status = %q", got)
+// The row that opens the collection browser is the first row of the Albums
+// section, whatever comes before the albums.
+func TestPlexCollectionsRowPlacement(t *testing.T) {
+	var (
+		list    = playlist.PlaylistInfo{ID: "pl:7", Name: "Jazz", Section: "Playlists"}
+		station = playlist.PlaylistInfo{ID: "st:1", Name: "Library Radio", Section: "Radio"}
+		albumA  = playlist.PlaylistInfo{ID: "100", Name: "Bitches Brew", Section: "Albums"}
+		albumB  = playlist.PlaylistInfo{ID: "101", Name: "Kind of Blue", Section: "Albums"}
+	)
+	const row = "browse:collections"
+	tests := []struct {
+		name  string
+		lists []playlist.PlaylistInfo
+		want  []string
+	}{
+		{name: "albums only", lists: []playlist.PlaylistInfo{albumA, albumB}, want: []string{row, "100", "101"}},
+		{name: "playlists and albums", lists: []playlist.PlaylistInfo{list, albumA}, want: []string{"pl:7", row, "100"}},
+		{name: "another section before the albums", lists: []playlist.PlaylistInfo{list, station, albumA}, want: []string{"pl:7", "st:1", row, "100"}},
+		{name: "no albums", lists: []playlist.PlaylistInfo{list}, want: []string{"pl:7"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rows := providerListsWithBrowse(&plex.Provider{}, tt.lists)
+			got := make([]string, 0, len(rows))
+			for _, r := range rows {
+				got = append(got, r.ID)
+				if r.ID == row && (r.Name != "Browse collections" || r.Section != "Albums") {
+					t.Errorf("collections row = %+v", r)
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Plex rows = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// A failed load names the level with the label of the provider.
+func TestBrowseLoadErrorNamesLevel(t *testing.T) {
+	offline := errors.New("offline")
+	tests := []struct {
+		name string
+		prov playlist.Provider
+		msg  func(gen uint64) tea.Msg
+		want string
+	}{
+		{
+			name: "Plex collections",
+			prov: &plex.Provider{},
+			msg:  func(gen uint64) tea.Msg { return navArtistsLoadedMsg{gen: gen, err: offline} },
+			want: "Collection load failed: offline",
+		},
+		{
+			name: "Plex albums",
+			prov: &plex.Provider{},
+			msg:  func(gen uint64) tea.Msg { return navAlbumsLoadedMsg{gen: gen, err: offline} },
+			want: "Album load failed: offline",
+		},
+		{
+			name: "default artists",
+			prov: commandsTestProvider{name: "Navidrome"},
+			msg:  func(gen uint64) tea.Msg { return navArtistsLoadedMsg{gen: gen, err: offline} },
+			want: "Artist load failed: offline",
+		},
+		{
+			name: "default albums",
+			prov: commandsTestProvider{name: "Navidrome"},
+			msg:  func(gen uint64) tea.Msg { return navAlbumsLoadedMsg{gen: gen, err: offline} },
+			want: "Album load failed: offline",
+		},
+		{
+			name: "podcast shows",
+			prov: &podcast.Provider{},
+			msg:  func(gen uint64) tea.Msg { return navAlbumsLoadedMsg{gen: gen, err: offline} },
+			want: "Show load failed: offline",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := keybindingTestModel()
+			m.openNavBrowserWith(tt.prov)
+			next, _ := m.Update(tt.msg(m.requests.nav))
+			if got := next.(Model).status.text; got != tt.want {
+				t.Errorf("status = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

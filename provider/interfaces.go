@@ -66,6 +66,12 @@ type BrowseEntry struct {
 	// entry is omitted rather than creating a section with no provider content.
 	// Other entries with a missing anchor remain at the top.
 	AfterSection string
+	// BeforeSection places this entry group before the first provider list in
+	// the named section, so the group starts that section whatever comes
+	// before it. It applies when AfterID and AfterSection find no anchor. If
+	// that section is absent and Section == BeforeSection, the entry is
+	// omitted, as for AfterSection.
+	BeforeSection string
 	// OpenInPlaylist makes the route's final track result replace the main
 	// playlist and close the browser instead of opening its track screen.
 	OpenInPlaylist bool

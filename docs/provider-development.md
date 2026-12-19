@@ -158,7 +158,7 @@ are in `provider/interfaces.go`.
 | `Relater` | Find up to `n` songs related to one of the provider's tracks, never the track itself. `CanRelate` must answer without network access | `CanRelate(track)`, `RelatedTracks(ctx, seed, n)` |
 | `ArtistBrowser` | Hierarchical artist browsing | `Artists()`, `ArtistAlbums(id)` |
 | `TrackArtistResolver` | Jump from a highlighted provider track to its artist or creator with `N` | `ArtistForTrack(track)` |
-| `BrowseEntryProvider` | Add non-playable shortcuts into the provider playlist pane | `BrowseEntries()`. Each entry can set `AfterID`, `AfterSection`, and `OpenInPlaylist` |
+| `BrowseEntryProvider` | Add non-playable shortcuts into the provider playlist pane | `BrowseEntries()`. Each entry can set `AfterID`, `AfterSection`, `BeforeSection`, and `OpenInPlaylist` |
 | `BrowseModeProvider` | Restrict the inferred browser routes. For example, podcast categories must open shows and not load every feed | `BrowseModes()` |
 | `DefaultBrowseModeProvider` | Open a browse route at once when the provider is selected | `DefaultBrowseMode()` |
 | `GenreBrowser` | Hierarchical category browsing with provider-defined sort views | `Genres()`, `GenreSortTypes()`, `GenreTracks(genreID, sortType)` |
@@ -404,10 +404,11 @@ provider implements to do the following:
   `ArtistBrowser`, `AlbumBrowser`, or `GenreBrowser`
 - Add `BrowseEntryProvider` routes to the provider pane without exposing them
   as playable playlists to IPC or other provider users. `AfterID` puts a route
-  after one list item. `AfterSection` is its section fallback. cliamp omits a
-  route that extends a missing section. `OpenInPlaylist` replaces the main
-  playlist with its non-empty final result instead of opening the browser track
-  screen
+  after one list item. `AfterSection` is its section fallback. `BeforeSection`
+  puts a route before the first list of a section, when the other two find no
+  anchor. cliamp omits a route that extends a missing section. `OpenInPlaylist`
+  replaces the main playlist with its non-empty final result instead of opening
+  the browser track screen
 - Jump from a highlighted track to its artist or creator when the source
   provider implements both `TrackArtistResolver` and `ArtistBrowser`
 - Add genre lists and sort views for `GenreBrowser`, the `f` action for

@@ -590,16 +590,19 @@ func (c *Client) Albums(sectionKey string) ([]Album, error) {
 	return c.albums(path, "section "+sectionKey+" albums", url.Values{"type": {"9"}})
 }
 
+// albumCollection is a Plex collection whose members are albums.
 type albumCollection struct {
 	RatingKey  string
 	Title      string
 	AlbumCount int
 }
 
+// albumCollections returns the album collections of the given music section.
+// It leaves out the artist collections and the track collections.
 func (c *Client) albumCollections(sectionKey string) ([]albumCollection, error) {
 	path := "/library/sections/" + url.PathEscape(sectionKey) + "/collections"
 	var collections []albumCollection
-	err := c.catalog(path, "collections", url.Values{}, func(m catalogItem) {
+	err := c.catalog(path, "section "+sectionKey+" collections", url.Values{}, func(m catalogItem) {
 		if m.Subtype != "album" || m.RatingKey == "" {
 			return
 		}
@@ -616,11 +619,15 @@ func (c *Client) albumCollections(sectionKey string) ([]albumCollection, error) 
 	return collections, nil
 }
 
+// collectionAlbums returns the albums of the collection with the given
+// ratingKey, in the order of the server.
 func (c *Client) collectionAlbums(id string) ([]Album, error) {
 	path := "/library/collections/" + url.PathEscape(id) + "/children"
-	return c.albums(path, "collection albums", url.Values{})
+	return c.albums(path, "collection "+id+" albums", url.Values{})
 }
 
+// albums reads every page of an album listing. It skips an item that names
+// another type. An item with no type counts as an album.
 func (c *Client) albums(path, label string, params url.Values) ([]Album, error) {
 	var albums []Album
 	err := c.catalog(path, label, params, func(m catalogItem) {
@@ -641,6 +648,8 @@ func (c *Client) albums(path, label string, params url.Values) ([]Album, error) 
 	return albums, nil
 }
 
+// catalogItem is one entry of a paged library listing: an album or a
+// collection.
 type catalogItem struct {
 	RatingKey   string      `json:"ratingKey"`
 	Title       string      `json:"title"`
@@ -652,7 +661,9 @@ type catalogItem struct {
 	ChildCount  json.Number `json:"childCount"` // album count for collections
 }
 
-// Plex paginates section albums, collections and collection members alike.
+// catalog reads every page of the listing at path and calls visit for each
+// item. Plex paginates section albums, collections and collection members
+// alike. label names the listing in an error.
 func (c *Client) catalog(path, label string, params url.Values, visit func(catalogItem)) error {
 	type catalogPage struct {
 		MediaContainer struct {

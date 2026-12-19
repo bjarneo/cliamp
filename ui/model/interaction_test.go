@@ -537,6 +537,84 @@ func TestBrowseEntryGroupingAndAnchorRules(t *testing.T) {
 	}
 }
 
+func TestBrowseEntryBeforeSection(t *testing.T) {
+	var (
+		list    = playlist.PlaylistInfo{ID: "list", Name: "List", Section: "Playlists"}
+		station = playlist.PlaylistInfo{ID: "station", Name: "Station", Section: "Radio"}
+		albumA  = playlist.PlaylistInfo{ID: "album-a", Name: "Album A", Section: "Albums"}
+		albumB  = playlist.PlaylistInfo{ID: "album-b", Name: "Album B", Section: "Albums"}
+		row     = provider.BrowseEntry{ID: "browse:row", Name: "Row", Section: "Albums", BeforeSection: "Albums"}
+	)
+	tests := []struct {
+		name    string
+		lists   []playlist.PlaylistInfo
+		entries []provider.BrowseEntry
+		want    []string
+	}{
+		{
+			name:    "the row starts its section",
+			lists:   []playlist.PlaylistInfo{list, station, albumA, albumB},
+			entries: []provider.BrowseEntry{row},
+			want:    []string{"list", "station", "browse:row", "album-a", "album-b"},
+		},
+		{
+			name:    "the section is the first one",
+			lists:   []playlist.PlaylistInfo{albumA, albumB},
+			entries: []provider.BrowseEntry{row},
+			want:    []string{"browse:row", "album-a", "album-b"},
+		},
+		{
+			name:    "a row for its own missing section is left out",
+			lists:   []playlist.PlaylistInfo{list, station},
+			entries: []provider.BrowseEntry{row},
+			want:    []string{"list", "station"},
+		},
+		{
+			name:    "a row of another section stays at the top",
+			lists:   []playlist.PlaylistInfo{list},
+			entries: []provider.BrowseEntry{{ID: "browse:row", Name: "Row", Section: "Browse", BeforeSection: "Albums"}},
+			want:    []string{"browse:row", "list"},
+		},
+		{
+			name:  "AfterSection comes first",
+			lists: []playlist.PlaylistInfo{list, station, albumA},
+			entries: []provider.BrowseEntry{
+				{ID: "browse:row", Name: "Row", Section: "Albums", AfterSection: "Playlists", BeforeSection: "Albums"},
+			},
+			want: []string{"list", "browse:row", "station", "album-a"},
+		},
+		{
+			name:  "BeforeSection serves a missing AfterSection",
+			lists: []playlist.PlaylistInfo{station, albumA},
+			entries: []provider.BrowseEntry{
+				{ID: "browse:row", Name: "Row", Section: "Albums", AfterSection: "Playlists", BeforeSection: "Albums"},
+			},
+			want: []string{"station", "browse:row", "album-a"},
+		},
+		{
+			name:  "two rows keep their order",
+			lists: []playlist.PlaylistInfo{list, albumA},
+			entries: []provider.BrowseEntry{
+				row,
+				{ID: "browse:second", Name: "Second", Section: "Albums", BeforeSection: "Albums"},
+			},
+			want: []string{"list", "browse:row", "browse:second", "album-a"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spliced := spliceBrowseGroups(tt.lists, groupBrowseEntries(tt.entries, tt.lists))
+			got := make([]string, 0, len(spliced))
+			for _, item := range spliced {
+				got = append(got, item.ID)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("spliced browse lists = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBrowsePlayableLeavesOpenInMainPlaylist(t *testing.T) {
 	browse := positionedBrowseProvider{providerPaneBrowseProvider{interactionBrowseProvider{commandsTestProvider{name: "Mixcloud"}}}}
 	lists := providerListsWithBrowse(browse, []playlist.PlaylistInfo{
