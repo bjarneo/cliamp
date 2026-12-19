@@ -34,7 +34,7 @@ func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (io.ReadWriteClos
 			return os.NewFile(uintptr(handle), endpoint.Path), nil
 		}
 		if !errors.Is(err, windows.ERROR_PIPE_BUSY) {
-			return nil, err
+			return nil, fmt.Errorf("open named pipe %s: %w", endpoint.Path, err)
 		}
 		select {
 		case <-ctx.Done():
