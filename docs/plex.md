@@ -139,7 +139,7 @@ the other computer so Plex lists it as a separate authorized device.
 
 After configuration, **Plex** appears in the cliamp provider list.
 
-Choose **Albums > Browse collections** to see collections in your configured music libraries. Press Enter on a collection to browse its albums in Plex order. Press Enter on an album to load its tracks into the main playlist. Artist collections are excluded.
+The provider shows audio playlists and the music library under two headers:
 
 ```text
 ── Playlists ──
@@ -153,6 +153,15 @@ Artist - Album Title (Year)
 ```
 
 Select a playlist or album to load its tracks. Smart playlists are included. They resolve to current server content.
+
+Choose **Browse collections** to see the album collections of your configured music libraries. Press `Enter` on a collection to see its albums in the order of the server. Press `Enter` on an album to load its tracks into the main playlist. cliamp does not list artist collections or track collections. `N` opens the same browser.
+
+From the command line, list the album collections and the albums of one collection:
+
+```bash
+cliamp provider artists plex
+cliamp provider albums plex --artist <collection ID>
+```
 
 Start cliamp with Plex as the default provider:
 
@@ -207,4 +216,4 @@ Fix: Open **System Settings > Privacy & Security > Local Network**. Enable acces
 - **Manual setups share one player name**: With a manual `url` and `token`, every cliamp reports as the same player. Two of them playing on one server at the same time can replace each other on the dashboard. A browser sign-in gives each installation its own identifier.
 - **No playlist write-back**: cliamp cannot create or change Plex playlists.
 - **Token is long-lived**: Store it safely. It gives full access to the Plex account.
-- **No artist browser**. The Albums section lists all albums regardless of collection membership.
+- **No artist browser**: The Albums section lists every album, also the albums of a collection.
