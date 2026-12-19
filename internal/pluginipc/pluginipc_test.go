@@ -376,29 +376,7 @@ func TestPolicyOverlappingRootsKnownCaseDoesNotOverDeny(t *testing.T) {
 	}
 }
 
-func TestSameInodeCaseFoldDistinguishesDirectoriesFromFiles(t *testing.T) {
-	dir := t.TempDir()
-	dirInfo, err := os.Stat(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fold, ok := sameInodeCaseFold(dirInfo, dirInfo); !ok || !fold {
-		t.Fatalf("same directory inode = %v, %v; want case-folding", fold, ok)
-	}
-	file := filepath.Join(dir, "endpoint")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	fileInfo, err := os.Stat(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fold, ok := sameInodeCaseFold(fileInfo, fileInfo); ok || fold {
-		t.Fatalf("same file inode = %v, %v; want unknown", fold, ok)
-	}
-}
-
-func TestProbePathCaseFoldedDirectoryAliasOnCaseFoldingHost(t *testing.T) {
+func TestProbePathCaseFoldedDoesNotInferFromLookupRace(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix case probe test")
 	}
@@ -418,8 +396,44 @@ func TestProbePathCaseFoldedDirectoryAliasOnCaseFoldingHost(t *testing.T) {
 	if err != nil || !os.SameFile(dirInfo, altInfo) || !dirInfo.IsDir() {
 		t.Skip("host temporary filesystem is case-sensitive")
 	}
-	if fold, ok := probePathCaseFolded(dir); !ok || !fold {
-		t.Fatalf("probePathCaseFolded(%q) = %v, %v; want case-folding", dir, fold, ok)
+	fold, ok := probePathCaseFolded(dir)
+	if runtime.GOOS == "darwin" {
+		// pathconf reports the volume's lookup rule without comparing entries.
+		if !ok || !fold {
+			t.Fatalf("probePathCaseFolded(%q) = %v, %v; want case-folding", dir, fold, ok)
+		}
+		return
+	}
+	if ok && fold {
+		t.Fatalf("probePathCaseFolded(%q) inferred case folding from separate lookups without native metadata", dir)
+	}
+}
+
+func TestPolicyMatchDoesNotFoldNonASCIIEndpoint(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	root, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
+	p := &Policy{
+		roots:    map[string]string{"$TMPDIR": root},
+		rootFold: map[string]bool{"$TMPDIR": false},
+		foldPath: func(string) (bool, bool) { return true, true },
+	}
+	exact := mustPatterns(t, `ipc:$TMPDIR/discord-ipc-0`)
+	for _, raw := range []string{`$TMPDIR/dİscord-ipc-0`, `$TMPDIR/dſscord-ipc-0`} {
+		if _, err := p.Allow(exact, raw); err == nil {
+			t.Errorf("non-ASCII endpoint %q matched ASCII grant through case folding", raw)
+		}
+	}
+	if _, err := p.Allow(exact, `$TMPDIR/Discord-IPC-0`); err != nil {
+		t.Fatalf("ASCII case alias rejected on case-folding path: %v", err)
+	}
+	wildcard := mustPatterns(t, `ipc:$TMPDIR/discord-ipc-*`)
+	if _, err := p.Allow(wildcard, `$TMPDIR/dİscord-ipc-0`); err == nil {
+		t.Fatal("non-ASCII endpoint matched ASCII wildcard grant through case folding")
 	}
 }
 
@@ -614,7 +628,8 @@ func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
 	got, ok := filesystemCaseFoldPath(file)
 	if runtime.GOOS != "darwin" && want {
 		// Without native case metadata, same-inode variants are ambiguous
-		// because distinct hardlinked entries look identical.
+		// because distinct hardlinks or a rename between lookups look
+		// identical.
 		if ok && got {
 			t.Fatalf("filesystemCaseFoldPath(%q) inferred case folding without native metadata", file)
 		}
@@ -631,7 +646,13 @@ func TestFilesystemCaseFoldPathMatchesActualLookup(t *testing.T) {
 	} else if ok {
 		t.Fatalf("filesystemCaseFoldPath(%q) = %v, true; want unknown", missing, got)
 	}
-	if fold := filesystemCaseFold(dir); fold != want {
+	if runtime.GOOS != "darwin" && want {
+		// Other Unix hosts without native metadata fail closed to
+		// case-sensitive matching when the volume folds case.
+		if fold := filesystemCaseFold(dir); fold {
+			t.Fatalf("filesystemCaseFold(%q) inferred case folding without native metadata", dir)
+		}
+	} else if fold := filesystemCaseFold(dir); fold != want {
 		t.Fatalf("filesystemCaseFold(%q) = %v, want %v", dir, fold, want)
 	}
 }
@@ -775,6 +796,9 @@ func TestPolicyDeniedFailsClosedOnUnknownCaseRule(t *testing.T) {
 	if _, err := p.Resolve(filepath.Join(root, "CLIAMP.SOCK")); err == nil {
 		t.Fatal("reserved basename with unknown case rule allowed")
 	}
+	if _, err := p.Resolve(filepath.Join(root, "clİamp.sock")); err == nil {
+		t.Fatal("Unicode-folded reserved basename with unknown case rule allowed")
+	}
 	if _, err := p.Resolve(filepath.Join(root, "service.sock")); err != nil {
 		t.Fatalf("unrelated endpoint with unknown case rule rejected: %v", err)
 	}
@@ -848,9 +872,28 @@ func TestMatchGlobHandlesWildcardBeforeLiteralStar(t *testing.T) {
 		{"a*b", "ac", false, false},
 		{"DISCORD-*", "discord-ipc-0", true, true},
 		{"DISCORD-*", "discord-ipc-0", false, false},
+		{"discord-ipc-*", "dİscord-ipc-0", true, false},
+		{"discord-ipc-*", "dſscord-ipc-0", true, false},
 	} {
 		if got := matchGlob(tc.pattern, tc.name, tc.fold); got != tc.want {
 			t.Errorf("matchGlob(%q, %q, %v) = %v, want %v", tc.pattern, tc.name, tc.fold, got, tc.want)
+		}
+	}
+}
+
+func TestEqualUsesASCIIOnlyCaseFolding(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		fold bool
+		want bool
+	}{
+		{"discord-ipc-0", "DISCORD-IPC-0", true, true},
+		{"discord-ipc-0", "DISCORD-IPC-0", false, false},
+		{"discord-ipc-0", "dİscord-ipc-0", true, false},
+		{"discord-ipc-0", "dſscord-ipc-0", true, false},
+	} {
+		if got := equal(tc.a, tc.b, tc.fold); got != tc.want {
+			t.Errorf("equal(%q, %q, %v) = %v, want %v", tc.a, tc.b, tc.fold, got, tc.want)
 		}
 	}
 }
