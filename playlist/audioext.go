@@ -23,6 +23,7 @@ var audioExtensions = map[string]bool{
 	".wma":  true,
 	".opus": true,
 	".webm": true,
+	".wv":   true,
 }
 
 // IsAudioFile reports whether path ends in an audio extension that cliamp
