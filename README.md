@@ -85,7 +85,8 @@ Download from [GitHub Releases](https://github.com/bjarneo/cliamp/releases/lates
 > extra codec packages are required. You can still need an ALSA bridge for your
 > sound server. See [Troubleshooting](#troubleshooting).
 >
-> **Windows:** Download and extract `cliamp-windows-amd64.zip` from Releases. It
+> **Windows:** Download and extract `cliamp-windows-amd64.zip` from Releases. On
+> Windows on Arm, use `cliamp-windows-arm64.zip` instead. Each zip file
 > includes the codec DLLs that Spotify requires. On Windows, cliamp stores
 > its config under `%APPDATA%\cliamp` unless `HOME` names another directory.
 

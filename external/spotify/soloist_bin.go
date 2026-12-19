@@ -251,7 +251,17 @@ func ResolveSoloistBinary(configuredPath string) (string, error) {
 	if found, err := exec.LookPath("soloist"); err == nil {
 		return found, nil
 	}
-	return "", ErrSoloistNotInstalled
+	return "", soloistMissingError(runtime.GOOS, runtime.GOARCH)
+}
+
+// soloistMissingError explains a missing Soloist binary. On a platform with
+// no official build, the install command cannot help, so the error says so
+// and names the librespot backend.
+func soloistMissingError(goos, goarch string) error {
+	if _, _, ok := SoloistDownloadArchive(goos, goarch); !ok {
+		return fmt.Errorf("%w (%s/%s); set backend = \"librespot\" in [spotify]", ErrSoloistUnsupportedPlatform, goos, goarch)
+	}
+	return ErrSoloistNotInstalled
 }
 
 // DownloadSoloist downloads the official Spotify Soloist archive for the

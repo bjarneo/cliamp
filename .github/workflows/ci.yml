@@ -81,6 +81,16 @@ jobs:
             goos: darwin
           - os: windows-2025
             goos: windows
+            goarch: amd64
+            msystem: MINGW64
+            msys_pkg: mingw-w64-x86_64
+            toolchain: gcc
+          - os: windows-11-arm
+            goos: windows
+            goarch: arm64
+            msystem: CLANGARM64
+            msys_pkg: mingw-w64-clang-aarch64
+            toolchain: clang
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -112,21 +122,23 @@ jobs:
         if: matrix.goos == 'windows'
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:
-          msystem: MINGW64
+          msystem: ${{ matrix.msystem }}
           path-type: inherit
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-pkg-config
-            mingw-w64-x86_64-libogg
-            mingw-w64-x86_64-libvorbis
-            mingw-w64-x86_64-flac
-            mingw-w64-x86_64-mpg123
+            zip
+            ${{ matrix.msys_pkg }}-${{ matrix.toolchain }}
+            ${{ matrix.msys_pkg }}-pkg-config
+            ${{ matrix.msys_pkg }}-libogg
+            ${{ matrix.msys_pkg }}-libvorbis
+            ${{ matrix.msys_pkg }}-flac
+            ${{ matrix.msys_pkg }}-mpg123
       - name: Test and build (Windows)
         if: matrix.goos == 'windows'
         shell: msys2 {0}
         env:
           CGO_ENABLED: "1"
+          CC: ${{ matrix.toolchain == 'clang' && 'clang' || 'gcc' }}
           # Some MSYS2 libogg builds ship a libogg-0.dll whose export table is
           # missing ogg_stream_iovecin, even though it's present in the static
           # libogg.a. Force just that library to link statically.
@@ -134,6 +146,15 @@ jobs:
         run: |
           go test -count=1 ./...
           go build -trimpath ./...
+      - name: Package and list the zip (Windows)
+        # Runs the script that the release workflow runs. It only builds the
+        # zip in the workspace and lists it. CI uploads nothing.
+        if: matrix.goos == 'windows'
+        shell: msys2 {0}
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CC: ${{ matrix.toolchain == 'clang' && 'clang' || 'gcc' }}
+        run: bash .github/scripts/package-windows.sh "$GOARCH" "ci-${GITHUB_SHA::7}"
       - name: Test and build (non-Windows)
         if: matrix.goos != 'windows'
         run: |

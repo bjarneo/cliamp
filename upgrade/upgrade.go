@@ -97,10 +97,7 @@ func Run(currentVersion string, prerelease bool) error {
 		fmt.Printf("Upgrading %s → %s\n", currentVersion, latest)
 	}
 
-	binaryName := fmt.Sprintf("cliamp-%s-%s", runtime.GOOS, runtime.GOARCH)
-	if runtime.GOOS == "windows" {
-		binaryName += ".exe"
-	}
+	binaryName := releaseAssetName(runtime.GOOS, runtime.GOARCH)
 
 	baseURL := fmt.Sprintf("https://github.com/%s/releases/download/%s", repo, url.PathEscape(latest))
 	checksumURL := baseURL + "/checksums.txt"
@@ -127,6 +124,16 @@ func Run(currentVersion string, prerelease bool) error {
 
 	fmt.Printf("Upgraded to %s\n", latest)
 	return nil
+}
+
+// releaseAssetName returns the name of the bare binary that a release holds
+// for goos and goarch.
+func releaseAssetName(goos, goarch string) string {
+	name := fmt.Sprintf("cliamp-%s-%s", goos, goarch)
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return name
 }
 
 func latestVersion(prerelease bool) (string, error) {
