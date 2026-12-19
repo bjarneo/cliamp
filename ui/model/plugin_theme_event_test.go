@@ -27,6 +27,8 @@ func TestThemeEventData(t *testing.T) {
 // the listed reports, in order.
 func TestThemeChangeEvent(t *testing.T) {
 	// The picker loads the themes from disk, so the test uses the same list.
+	// An empty config directory keeps the user themes of the developer out.
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
 	themes := theme.LoadAll()
 	if len(themes) < 2 {
 		t.Fatalf("got %d themes, want at least 2", len(themes))
