@@ -304,6 +304,35 @@ func TestPolicyMatchRejectsHardlinkCaseAlias(t *testing.T) {
 	}
 }
 
+func TestPolicyOverlappingRootsDenyReservedBetweenRoots(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix overlapping-root test")
+	}
+	base, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
+	innerRoot := filepath.Join(base, "outer", "cliamp.sock", "private")
+	if err := os.MkdirAll(innerRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := filepath.Join(innerRoot, "discord-ipc-0")
+	if err := os.WriteFile(endpoint, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := &Policy{
+		roots: map[string]string{
+			"$TMPDIR": innerRoot,
+			"/tmp":    filepath.Join(base, "Outer"),
+		},
+		rootFold:  map[string]bool{"$TMPDIR": false, "/tmp": false},
+		denyBases: []string{"cliamp.sock"},
+	}
+	if _, err := p.Resolve(endpoint); err == nil {
+		t.Fatal("reserved basename between overlapping roots allowed")
+	}
+}
+
 func TestPolicyRejectsEscapesAndReservedPaths(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink reservation test uses Unix paths")

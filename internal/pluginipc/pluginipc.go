@@ -449,6 +449,18 @@ func (p *Policy) denied(path, root string) bool {
 	if len(pathParts) < len(rootParts) {
 		return false
 	}
+	// Another configured root may contain the selected root. Scan from the
+	// outermost configured root whose spelling matches path case-insensitively
+	// so unknown case rules cannot narrow the reserved-name scan.
+	for _, candidate := range p.roots {
+		parts := splitPathSegments(candidate)
+		if len(parts) >= len(rootParts) || len(parts) > len(pathParts) {
+			continue
+		}
+		if pathPrefixEqualFold(pathParts, parts) {
+			rootParts = parts
+		}
+	}
 	// Refuse the reserved basename anywhere under the allowed root, including
 	// a directory with that name and anything below it. Each descendant segment
 	// uses the case rule of the directory that contains it.
@@ -790,6 +802,18 @@ func (p *Policy) isWithin(path, dir string, fallback, failClosed bool) bool {
 			fold = true
 		}
 		if !equal(pathParts[i], part, fold) {
+			return false
+		}
+	}
+	return true
+}
+
+func pathPrefixEqualFold(path, prefix []string) bool {
+	if len(path) < len(prefix) {
+		return false
+	}
+	for i := range prefix {
+		if !strings.EqualFold(path[i], prefix[i]) {
 			return false
 		}
 	}
