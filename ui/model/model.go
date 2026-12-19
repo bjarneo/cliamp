@@ -597,6 +597,7 @@ type Model struct {
 
 	showAlbumHeaders bool
 	headerManual     bool
+	headerPref       string // "always", "never" or "" for the automatic rule
 	// tracksPaging is true while a progressive track load still has pages in
 	// flight. Each page remixes the upcoming order, so preloading is held off
 	// until the order settles. A frontier-EOF deferral would use this too.

@@ -958,6 +958,27 @@ func TestLoadExpanded(t *testing.T) {
 	}
 }
 
+func TestLoadAlbumHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "always", body: "album_headers = \"always\"\n", want: "always"},
+		{name: "never", body: "album_headers = \"never\"\n", want: "never"},
+		{name: "mixed case", body: "album_headers = \"Never\"\n", want: "never"},
+		{name: "auto", body: "album_headers = \"auto\"\n", want: ""},
+		{name: "unknown", body: "album_headers = \"maybe\"\n", want: ""},
+		{name: "absent", body: "visualizer = \"Wave\"\n", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := loadConfigText(t, tc.body).AlbumHeaders; got != tc.want {
+				t.Errorf("AlbumHeaders = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestOverridesApplyExpanded(t *testing.T) {
 	cfg := defaultConfig()
 	expanded := true

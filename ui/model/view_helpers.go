@@ -386,6 +386,18 @@ func tracksHaveAlbumCohesion(tracks []playlist.Track) bool {
 	return float64(len(tracks))/float64(segments) >= minTracksPerAlbum
 }
 
+// headersFor reports whether a track list shows album headers at load. The
+// album_headers key decides first, then the cohesion rule.
+func (m *Model) headersFor(tracks []playlist.Track) bool {
+	switch m.headerPref {
+	case "always":
+		return len(tracks) > 0
+	case "never":
+		return false
+	}
+	return tracksHaveAlbumCohesion(tracks)
+}
+
 // setHeaderStateFromTracks resets the running counters and re-runs the
 // cohesion heuristic. A fresh load also clears any manual override.
 func (m *Model) setHeaderStateFromTracks(tracks []playlist.Track) {
@@ -425,6 +437,14 @@ func (m *Model) addToHeaderState(tracks []playlist.Track) {
 		return
 	}
 	if m.headerSegments == 0 {
+		m.showAlbumHeaders = false
+		return
+	}
+	switch m.headerPref {
+	case "always":
+		m.showAlbumHeaders = true
+		return
+	case "never":
 		m.showAlbumHeaders = false
 		return
 	}

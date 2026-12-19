@@ -491,6 +491,7 @@ type Config struct {
 	KeepSearchOpen   bool                         // keep the Ctrl+F results open after q (queue next) or a (append)
 	ShowMetadata     bool                         // expand highlighted-track metadata below settings (default false)
 	Expanded         bool                         // start with the playlist expanded (the Ctrl+X state)
+	AlbumHeaders     string                       // "always" or "never" fixes the album headers, "" follows the automatic rule
 	PaddingH         int                          // horizontal padding for the UI frame (default 3)
 	PaddingV         int                          // vertical padding for the UI frame (default 1)
 	AudioDevice      string                       // preferred audio output device name (empty = system default)
@@ -868,6 +869,13 @@ func (c *Config) setTopLevel(key, val string) {
 	case "expanded":
 		if v, ok := parseBool(val); ok {
 			c.Expanded = v
+		}
+	case "album_headers":
+		switch v := strings.ToLower(parseString(val)); v {
+		case "always", "never":
+			c.AlbumHeaders = v
+		default:
+			c.AlbumHeaders = ""
 		}
 	case "audio_device":
 		c.AudioDevice = parseString(val)

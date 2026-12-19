@@ -424,6 +424,7 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 	if cfg.Expanded {
 		m.SetExpanded(true)
 	}
+	m.SetAlbumHeaders(cfg.AlbumHeaders)
 }
 
 // startIPC serves the methods of the socket and sends their calls to the

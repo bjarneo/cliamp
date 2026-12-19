@@ -219,6 +219,16 @@ func (m *Model) SetExpanded(v bool) {
 	m.adjustScroll()
 }
 
+// SetAlbumHeaders sets the start rule of the album headers: "always" shows
+// them, "never" hides them, and any other value keeps the automatic rule.
+// Ctrl+H still toggles them for the session. Nothing saves the toggle.
+func (m *Model) SetAlbumHeaders(pref string) {
+	m.headerPref = pref
+	if m.playlist != nil {
+		m.setHeaderStateFromTracks(m.playlist.Tracks())
+	}
+}
+
 // SetInitialDirectory sets the initial directory for the file browser.
 func (m *Model) SetInitialDirectory(dir string) { m.initialDir = dir }
 
