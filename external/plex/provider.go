@@ -2,10 +2,12 @@ package plex
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/playlist"
@@ -35,6 +37,7 @@ var (
 	_ provider.BrowseModeProvider  = (*Provider)(nil)
 	_ provider.Searcher            = (*Provider)(nil)
 	_ provider.AlbumTrackLoader    = (*Provider)(nil)
+	_ provider.ProgressReporter    = (*Provider)(nil)
 )
 
 // Provider implements playlist.Provider for a Plex Media Server.
@@ -48,6 +51,10 @@ type Provider struct {
 	playlistCache []playlist.PlaylistInfo
 	trackCache    map[string][]playlist.Track
 	partKeys      map[string]string // ratingKey to stream part
+	// startedKey and startedPlays hold the track whose play started last and
+	// the plays that the server had counted for it by then.
+	startedKey   string
+	startedPlays int
 }
 
 // newProvider returns a Provider backed by the given Client.
@@ -250,20 +257,9 @@ func (p *Provider) convertTracks(plexTracks []Track, serverID string, limit int)
 // server is refused, and after a restart the part is read from the track's
 // metadata once.
 func (p *Provider) ResolveSource(uri string) (string, error) {
-	rest, ok := strings.CutPrefix(uri, TrackURIPrefix)
-	if !ok {
-		return "", fmt.Errorf("plex: invalid track uri %q", uri)
-	}
-	serverID, id, ok := strings.Cut(rest, ":")
-	if !ok || !validPlexID(serverID) || !validPlexID(id) {
-		return "", fmt.Errorf("plex: invalid track uri %q", uri)
-	}
-	current, err := p.client.MachineIdentifier()
+	id, err := p.trackRatingKey(context.Background(), uri)
 	if err != nil {
-		return "", fmt.Errorf("plex: resolve server id: %w", err)
-	}
-	if serverID != current {
-		return "", fmt.Errorf("plex: track %s belongs to server %s, not %s", id, serverID, current)
+		return "", err
 	}
 	// The address may have died while the last track played. The check
 	// comes before any request that carries the token.
@@ -290,6 +286,39 @@ func (p *Provider) ResolveSource(uri string) (string, error) {
 		p.mu.Unlock()
 	}
 	return p.client.StreamURL(partKey), nil
+}
+
+// parseTrackURI splits a plex:track:<serverID>:<ratingKey> URI. It does no I/O.
+func parseTrackURI(uri string) (serverID, ratingKey string, ok bool) {
+	rest, ok := strings.CutPrefix(uri, TrackURIPrefix)
+	if !ok {
+		return "", "", false
+	}
+	serverID, ratingKey, ok = strings.Cut(rest, ":")
+	if !ok || !validPlexID(serverID) || !validPlexID(ratingKey) {
+		return "", "", false
+	}
+	return serverID, ratingKey, true
+}
+
+// trackRatingKey returns the ratingKey of a track URI. A path saved from
+// another server is refused, so its ratingKey never names a different track
+// on this server.
+func (p *Provider) trackRatingKey(ctx context.Context, uri string) (string, error) {
+	serverID, id, ok := parseTrackURI(uri)
+	if !ok {
+		// The path is not quoted: an entry saved by an early cliamp version
+		// is a stream URL with the token in it.
+		return "", errors.New("plex: invalid track uri")
+	}
+	current, err := p.client.machineIdentifier(ctx)
+	if err != nil {
+		return "", fmt.Errorf("plex: resolve server id: %w", err)
+	}
+	if serverID != current {
+		return "", fmt.Errorf("plex: track %s belongs to server %s, not %s", id, serverID, current)
+	}
+	return id, nil
 }
 
 // validPlexID reports whether id is safe to put in a token-free track path.
@@ -369,4 +398,127 @@ func (p *Provider) ArtistAlbums(id string) ([]provider.AlbumInfo, error) {
 		})
 	}
 	return out, nil
+}
+
+// CanReportPlayback reports whether track has a Plex track path. It does no
+// I/O; the reports check that the path names this server.
+func (p *Provider) CanReportPlayback(track playlist.Track) bool {
+	_, _, ok := parseTrackURI(track.Path)
+	return ok
+}
+
+// ReportNowPlaying tells the server that track started, so its dashboard
+// shows it. It also notes how many plays the server has counted so far, for
+// ReportScrobble. Implements provider.PlaybackReporter.
+func (p *Provider) ReportNowPlaying(track playlist.Track, position time.Duration, _ bool) error {
+	id, err := p.reportKey(track)
+	if err != nil {
+		return err
+	}
+	err = p.reportPlaying(id, track, position)
+	p.noteStart(id)
+	return err
+}
+
+// noteStart reads how many plays the server has counted for the track at
+// ratingKey and keeps the number as the start count of its play. A failed
+// read leaves no start count.
+func (p *Provider) noteStart(ratingKey string) {
+	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+	defer cancel()
+	plays, err := p.client.PlayCount(ctx, ratingKey)
+	if err != nil {
+		ratingKey = ""
+	}
+	p.mu.Lock()
+	p.startedKey, p.startedPlays = ratingKey, plays
+	p.mu.Unlock()
+}
+
+// ReportProgress tells the server the position of the playing track.
+// Implements provider.ProgressReporter.
+func (p *Provider) ReportProgress(track playlist.Track, position time.Duration) error {
+	id, err := p.reportKey(track)
+	if err != nil {
+		return err
+	}
+	return p.reportPlaying(id, track, position)
+}
+
+// reportPlaying sends the playing state of track. A track of unknown length
+// sends none: the server needs the length to place the position.
+func (p *Provider) reportPlaying(id string, track playlist.Track, position time.Duration) error {
+	duration := time.Duration(track.DurationSecs) * time.Second
+	if duration <= 0 {
+		return nil
+	}
+	return p.timeline(id, timelinePlaying, position, duration)
+}
+
+// ReportScrobble ends the server's session for track and makes sure that the
+// play is counted once. The server counts some plays by itself from the
+// playing reports and others not, so the scrobble is sent only when the play
+// count has not grown since the track started. Without that count, as after
+// a failed start report, the scrobble is sent.
+//
+// The same track can play again with no new start report, as after a rewind
+// with previous. So the count after this play becomes the start count of the
+// next one, unless another track started in the meantime.
+// Implements provider.PlaybackReporter.
+func (p *Provider) ReportScrobble(track playlist.Track, elapsed, duration time.Duration, _ bool) error {
+	id, err := p.reportKey(track)
+	if err != nil {
+		return err
+	}
+	stopErr := p.timeline(id, timelineStopped, elapsed, duration)
+
+	p.mu.Lock()
+	known, before := p.startedKey == id, p.startedPlays
+	// The start count of another track stays: that track is playing.
+	replay := known || p.startedKey == ""
+	p.startedKey = ""
+	p.mu.Unlock()
+
+	if known {
+		// The read has its own time limit: one that used up a shared limit
+		// would leave none for the scrobble, and the play would be lost.
+		ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+		plays, err := p.client.PlayCount(ctx, id)
+		cancel()
+		if err == nil && plays > before {
+			p.mu.Lock()
+			p.startedKey, p.startedPlays = id, plays
+			p.mu.Unlock()
+			return stopErr
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+	err = p.client.Scrobble(ctx, id)
+	cancel()
+	if replay && err == nil {
+		p.noteStart(id)
+	}
+	if stopErr != nil && err != nil {
+		return fmt.Errorf("%w; %w", stopErr, err)
+	}
+	return errors.Join(stopErr, err)
+}
+
+// reportTimeout bounds one request of a playback report. Reports run one at
+// a time, so a server that does not answer must not hold back the reports
+// behind it.
+const reportTimeout = 10 * time.Second
+
+// reportKey returns the ratingKey to report track under.
+func (p *Provider) reportKey(track playlist.Track) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+	defer cancel()
+	return p.trackRatingKey(ctx, track.Path)
+}
+
+// timeline sends one timeline state of the track at ratingKey.
+func (p *Provider) timeline(ratingKey, state string, position, duration time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+	defer cancel()
+	return p.client.ReportTimeline(ctx, ratingKey, state, position, duration)
 }
