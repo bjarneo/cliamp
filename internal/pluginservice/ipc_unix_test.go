@@ -7,22 +7,38 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
-func TestSocketOwnerRejectsRootOwnedWhenNotRoot(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("running as root")
+type statInfo struct {
+	os.FileInfo
+	stat *syscall.Stat_t
+}
+
+func (s statInfo) Sys() any { return s.stat }
+
+func TestSocketOwnerAllowed(t *testing.T) {
+	euid := uint32(os.Geteuid())
+	tests := []struct {
+		name          string
+		uid           uint32
+		socket, owner bool
+	}{
+		{"current user", euid, true, true},
+		{"root", 0, euid == 0, true},
+		{"other user", euid + 1, false, false},
 	}
-	root, err := os.Stat("/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if socketOwnerAllowed(root) {
-		t.Fatal("root-owned endpoint accepted as current user")
-	}
-	if !ownerAllowed(root) {
-		t.Fatal("root-owned directory rejected")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			info := statInfo{stat: &syscall.Stat_t{Uid: tt.uid}}
+			if got := socketOwnerAllowed(info); got != tt.socket {
+				t.Fatalf("socketOwnerAllowed = %v, want %v", got, tt.socket)
+			}
+			if got := ownerAllowed(info); got != tt.owner {
+				t.Fatalf("ownerAllowed = %v, want %v", got, tt.owner)
+			}
+		})
 	}
 }
 
