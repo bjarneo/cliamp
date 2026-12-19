@@ -293,7 +293,7 @@ func TestAuthorizeResolvedPipe(t *testing.T) {
 		{"nested", `ipc:\\.\pipe\app\ipc-*`, `ipc:\\.\pipe\app\ipc-*`, `\\.\pipe\app\ipc-1`, false},
 		{"allowlist misses", `ipc:\\.\pipe\discord-ipc-*`, `ipc:\\.\pipe\other-*`, `\\.\pipe\discord-ipc-0`, true},
 		{"manifest misses", `ipc:\\.\pipe\other-*`, `ipc:\\.\pipe\discord-ipc-*`, `\\.\pipe\discord-ipc-0`, true},
-		{"reserved name", `ipc:\\.\pipe\*`, `ipc:\\.\pipe\*`, `\\.\pipe\cliamp.sock`, true},
+		{"reserved name", `ipc:\\.\pipe\cliamp*`, `ipc:\\.\pipe\cliamp*`, `\\.\pipe\cliamp.sock`, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
