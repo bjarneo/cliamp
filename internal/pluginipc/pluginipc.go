@@ -450,14 +450,16 @@ func (p *Policy) denied(path, root string) bool {
 		return false
 	}
 	// Another configured root may contain the selected root. Scan from the
-	// outermost configured root whose spelling matches path case-insensitively
-	// so unknown case rules cannot narrow the reserved-name scan.
-	for _, candidate := range p.roots {
+	// outermost configured root that contains path under fail-closed case
+	// rules: known case-sensitive distinct roots are ignored, while unknown or
+	// aliased roots keep the reserved-name scan covering segments between
+	// overlapping roots.
+	for token, candidate := range p.roots {
 		parts := splitPathSegments(candidate)
 		if len(parts) >= len(rootParts) || len(parts) > len(pathParts) {
 			continue
 		}
-		if pathPrefixEqualFold(pathParts, parts) {
+		if p.isWithin(path, candidate, p.rootFold[token], true) {
 			rootParts = parts
 		}
 	}
@@ -767,13 +769,7 @@ func probePathCaseFolded(path string) (bool, bool) {
 	a, errA := os.Lstat(path)
 	b, errB := os.Lstat(filepath.Join(dir, alt))
 	if errA == nil && errB == nil {
-		if !os.SameFile(a, b) {
-			return false, true
-		}
-		// Same-inode variants can be either case-insensitive lookups or
-		// distinct hardlinked names. Without native case metadata the rule
-		// is unknown, so grant matching requires the exact spelling.
-		return false, false
+		return sameInodeCaseFold(a, b)
 	}
 	if errA == nil && os.IsNotExist(errB) {
 		return false, true
@@ -808,16 +804,19 @@ func (p *Policy) isWithin(path, dir string, fallback, failClosed bool) bool {
 	return true
 }
 
-func pathPrefixEqualFold(path, prefix []string) bool {
-	if len(path) < len(prefix) {
-		return false
+// sameInodeCaseFold reports whether same-inode case variants prove a
+// case-insensitive lookup. Unix forbids hardlinks to directories, so two
+// directory names with the same inode refer to the same directory. Non-directory
+// pairs can be distinct hardlinks, so their case rule stays unknown without
+// native metadata.
+func sameInodeCaseFold(a, b os.FileInfo) (bool, bool) {
+	if !os.SameFile(a, b) {
+		return false, true
 	}
-	for i := range prefix {
-		if !strings.EqualFold(path[i], prefix[i]) {
-			return false
-		}
+	if a.IsDir() && b.IsDir() {
+		return true, true
 	}
-	return true
+	return false, false
 }
 
 // canonicalExistingPath resolves symlinks along path, including dangling

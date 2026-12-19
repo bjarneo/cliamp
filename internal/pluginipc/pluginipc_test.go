@@ -320,6 +320,7 @@ func TestPolicyOverlappingRootsDenyReservedBetweenRoots(t *testing.T) {
 	if err := os.WriteFile(endpoint, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	aliasComponent := filepath.Join(base, "outer")
 	p := &Policy{
 		roots: map[string]string{
 			"$TMPDIR": innerRoot,
@@ -327,9 +328,98 @@ func TestPolicyOverlappingRootsDenyReservedBetweenRoots(t *testing.T) {
 		},
 		rootFold:  map[string]bool{"$TMPDIR": false, "/tmp": false},
 		denyBases: []string{"cliamp.sock"},
+		foldPath: func(path string) (bool, bool) {
+			if path == aliasComponent {
+				return false, false
+			}
+			return false, true
+		},
 	}
 	if _, err := p.Resolve(endpoint); err == nil {
 		t.Fatal("reserved basename between overlapping roots allowed")
+	}
+}
+
+func TestPolicyOverlappingRootsKnownCaseDoesNotOverDeny(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix overlapping-root test")
+	}
+	base, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
+	upper := filepath.Join(base, "Outer")
+	lower := filepath.Join(base, "outer")
+	actualRoot := filepath.Join(upper, "cliamp.sock", "private")
+	if err := os.MkdirAll(actualRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if upperInfo, err := os.Lstat(upper); err == nil {
+		if lowerInfo, lerr := os.Lstat(lower); lerr == nil && os.SameFile(upperInfo, lowerInfo) {
+			t.Skip("temporary directory folds case")
+		}
+	}
+	endpoint := filepath.Join(actualRoot, "discord-ipc-0")
+	if err := os.WriteFile(endpoint, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := &Policy{
+		roots: map[string]string{
+			"$TMPDIR": actualRoot,
+			"/tmp":    lower,
+		},
+		rootFold:  map[string]bool{"$TMPDIR": false, "/tmp": false},
+		denyBases: []string{"cliamp.sock"},
+	}
+	if _, err := p.Resolve(endpoint); err != nil {
+		t.Fatalf("distinct case-sensitive root over-denied endpoint: %v", err)
+	}
+}
+
+func TestSameInodeCaseFoldDistinguishesDirectoriesFromFiles(t *testing.T) {
+	dir := t.TempDir()
+	dirInfo, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fold, ok := sameInodeCaseFold(dirInfo, dirInfo); !ok || !fold {
+		t.Fatalf("same directory inode = %v, %v; want case-folding", fold, ok)
+	}
+	file := filepath.Join(dir, "endpoint")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fileInfo, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fold, ok := sameInodeCaseFold(fileInfo, fileInfo); ok || fold {
+		t.Fatalf("same file inode = %v, %v; want unknown", fold, ok)
+	}
+}
+
+func TestProbePathCaseFoldedDirectoryAliasOnCaseFoldingHost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix case probe test")
+	}
+	dir := filepath.Join(t.TempDir(), "CaseDir")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alt := filepath.Join(filepath.Dir(dir), swapASCIILetterCase(filepath.Base(dir)))
+	if alt == dir {
+		t.Skip("temporary directory has no ASCII letters to case-swap")
+	}
+	dirInfo, err := os.Lstat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	altInfo, err := os.Lstat(alt)
+	if err != nil || !os.SameFile(dirInfo, altInfo) || !dirInfo.IsDir() {
+		t.Skip("host temporary filesystem is case-sensitive")
+	}
+	if fold, ok := probePathCaseFolded(dir); !ok || !fold {
+		t.Fatalf("probePathCaseFolded(%q) = %v, %v; want case-folding", dir, fold, ok)
 	}
 }
 
