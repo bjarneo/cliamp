@@ -11,6 +11,10 @@ list first. The keymap cannot run key pairs such as `Left` `Right`, the `N`
 then `j` seek, or a player command while another screen is open. For these
 entries, a status message tells you which key to press.
 
+Scripts read the same list with `cliamp keymap`. The `screen` field of
+`cliamp status --json` names the screen that owns the keyboard. See
+[Screens](remote-control.md#screens).
+
 ## Non-Latin keyboard layouts
 
 The keys also work from a layout that does not type Latin letters, such as

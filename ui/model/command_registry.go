@@ -55,6 +55,49 @@ const (
 
 const commandModeAny = ^commandMode(0)
 
+// commandModeIDs gives each commandMode the stable id that the IPC state
+// reports in its screen field. A test fails when a commandMode has no id.
+// Clients depend on these ids, so do not rename one.
+var commandModeIDs = map[commandMode]string{
+	commandModeMain:                 "playlist",
+	commandModeProvider:             "provider",
+	commandModeEQ:                   "equalizer",
+	commandModeVolume:               "volume",
+	commandModeShuffle:              "shuffle",
+	commandModeRepeat:               "repeat",
+	commandModeSpeed:                "speed",
+	commandModeProviderPill:         "source",
+	commandModeKeymap:               "keymap",
+	commandModeKeymapSearch:         "keymap_filter",
+	commandModeFileBrowser:          "file_browser",
+	commandModeFileBrowserSearch:    "file_browser_filter",
+	commandModeNavBrowser:           "nav_browser",
+	commandModeNavSearch:            "nav_browser_filter",
+	commandModePlaylistManager:      "playlist_manager",
+	commandModePlaylistManagerInput: "playlist_manager_input",
+	commandModePlaylistManagerDirs:  "playlist_manager_dirs",
+	commandModePlaylistPicker:       "playlist_picker",
+	commandModePlaylistPickerInput:  "playlist_picker_input",
+	commandModeQueue:                "queue",
+	commandModeSearch:               "playlist_filter",
+	commandModeNetSearch:            "online_search",
+	commandModeSearchOverlay:        "provider_search",
+	commandModeJump:                 "jump",
+	commandModeURL:                  "load_url",
+	commandModeAuthCode:             "auth_code",
+	commandModeLyrics:               "lyrics",
+	commandModeThemePicker:          "theme_picker",
+	commandModeVisPicker:            "visualizer_picker",
+	commandModeDevicePicker:         "audio_device",
+	commandModeInfo:                 "track_info",
+	commandModeThemePickerFilter:    "theme_picker_filter",
+	commandModeVisPickerFilter:      "visualizer_picker_filter",
+	commandModeProviderSearch:       "provider_filter",
+	commandModeSubs:                 "subscriptions",
+	commandModeSubsFilter:           "subscriptions_filter",
+	commandModeFullVis:              "full_visualizer",
+}
+
 const listeningModes = commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed | commandModeFullVis
 
 // commandSpec is the single source of metadata for in-app commands. Dispatch

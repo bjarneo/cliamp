@@ -2,10 +2,12 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -80,67 +82,116 @@ func ReservedKeys() map[string]bool {
 	return out
 }
 
-// buildKeymapEntries starts with commands for the screen that opened Ctrl+K,
-// then lists global player and library commands. The result is cached on open
-// so navigation (which calls keymapCount many times per frame) is allocation-free.
-func (m Model) buildKeymapEntries() []keymapEntry {
-	if prompt := m.promptCommands(); prompt != nil {
-		var entries []keymapEntry
-		for _, command := range prompt {
-			entries = append(entries, keymapEntry{key: command.KeyLabel, action: command.Label, run: command.runKey()})
-		}
-		return entries
+// The sections of a keymap row. The overlay groups its rows by them.
+const (
+	keymapSectionCurrent = "current"
+	keymapSectionMain    = "main"
+	keymapSectionPlugins = "plugins"
+)
+
+// keymapRow is one command of the keymap, in the form that the overlay and
+// keymap.get share. keys are the key names that a client can send. run is
+// the key that Enter sends. When run is empty, Enter shows hint instead.
+type keymapRow struct {
+	keys      []string
+	label     string
+	action    string
+	section   string
+	run, hint string
+}
+
+// keymapRows is the one walk over the commands that the keymap lists. It
+// returns the rows of the screen that opened Ctrl+K, then the global player
+// and library commands, then the plugin key bindings. The overlay and
+// keymap.get both read it, so they cannot drift.
+func (m Model) keymapRows() []keymapRow {
+	if _, rows, ok := m.pluginUI(); ok {
+		return rows
 	}
-	out := make([]keymapEntry, 0, len(commandRegistry)+6)
+	m = m.underKeymap()
+	if prompt := m.promptCommands(); prompt != nil {
+		rows := make([]keymapRow, 0, len(prompt))
+		for _, command := range prompt {
+			rows = append(rows, keymapRow{keys: command.Keys, label: command.KeyLabel, action: command.Label, section: keymapSectionCurrent, run: command.runKey()})
+		}
+		return rows
+	}
+	rows := make([]keymapRow, 0, len(commandRegistry)+6)
 	seen := make(map[string]bool)
 	mode, screen := m.keymapContext()
-	add := func(command commandSpec) {
+	add := func(command commandSpec, section string) {
 		label := command.label(&m)
 		id := command.KeyLabel + "\x00" + label
 		if seen[id] {
 			return
 		}
 		seen[id] = true
-		entry := keymapEntry{key: command.KeyLabel, action: label}
+		row := keymapRow{keys: command.Keys, label: command.KeyLabel, action: label, section: section}
 		switch run := command.runKey(); {
 		case run == "":
-			entry.hint = "Close the keymap. Then press " + command.KeyLabel + "."
+			row.hint = "Close the keymap. Then press " + command.KeyLabel + "."
 		case command.Mode&mode == 0:
-			entry.hint = label + " is not available in " + screen + "."
+			row.hint = label + " is not available in " + screen + "."
 		default:
-			entry.run = run
+			row.run = run
 		}
-		out = append(out, entry)
+		rows = append(rows, row)
 	}
 
 	if mode != commandModeMain {
-		out = append(out, keymapEntry{action: "— current: " + screen + " —", divider: true})
 		for _, command := range commandRegistry {
 			if command.Mode != commandModeAny && (command.Keymap || command.ContextHelp) && command.enabled(&m) && command.Mode&mode != 0 {
-				add(command)
+				add(command, keymapSectionCurrent)
 			}
 		}
-		out = append(out, keymapEntry{action: "— player & library —", divider: true})
 	}
 	for _, command := range commandRegistry {
 		if command.Keymap && command.Mode&commandModeMain != 0 && command.enabled(&m) {
-			add(command)
+			add(command, keymapSectionMain)
 		}
 	}
 	if mode != commandModeMain || m.pluginMgr == nil {
-		return out
+		return rows
 	}
-	binds := m.pluginMgr.KeyBindings()
-	if len(binds) == 0 {
-		return out
-	}
-	out = append(out, keymapEntry{action: "— plugins —", divider: true})
-	for _, b := range binds {
-		label := b.Description
+	for _, b := range m.pluginMgr.KeyBindings() {
+		action := b.Description
 		if b.Plugin != "" {
-			label += "  (" + b.Plugin + ")"
+			action += "  (" + b.Plugin + ")"
 		}
-		out = append(out, keymapEntry{key: b.Key, action: label, run: b.Key})
+		rows = append(rows, keymapRow{keys: []string{b.Key}, label: b.Key, action: action, section: keymapSectionPlugins, run: b.Key})
+	}
+	return rows
+}
+
+// buildKeymapEntries lays the keymap rows out for the Ctrl+K overlay, with a
+// title before each section. The result is cached on open so navigation
+// (which calls keymapCount many times per frame) is allocation-free.
+func (m Model) buildKeymapEntries() []keymapEntry {
+	rows := m.keymapRows()
+	mode, screen := m.keymapContext()
+	_, _, plugin := m.pluginUI()
+	prompt := plugin || m.underKeymap().promptCommands() != nil
+	out := make([]keymapEntry, 0, len(rows)+3)
+	if !prompt && mode != commandModeMain {
+		out = append(out, keymapEntry{action: "— current: " + screen + " —", divider: true})
+	}
+	section := keymapSectionCurrent
+	for _, row := range rows {
+		if row.section != section {
+			section = row.section
+			switch {
+			case prompt:
+			case section == keymapSectionMain && mode != commandModeMain:
+				out = append(out, keymapEntry{action: "— player & library —", divider: true})
+			case section == keymapSectionPlugins:
+				out = append(out, keymapEntry{action: "— plugins —", divider: true})
+			}
+		}
+		out = append(out, keymapEntry{key: row.label, action: row.action, run: row.run, hint: row.hint})
+	}
+	if !prompt && mode != commandModeMain && section == keymapSectionCurrent {
+		// No main row followed, but the overlay still shows its second title.
+		out = append(out, keymapEntry{action: "— player & library —", divider: true})
 	}
 	return out
 }
@@ -148,11 +199,67 @@ func (m Model) buildKeymapEntries() []keymapEntry {
 // keymapContext returns the command context that the keymap lists: the one
 // under the keymap itself.
 func (m Model) keymapContext() (commandMode, string) {
+	return m.underKeymap().commandContext()
+}
+
+// underKeymap returns a copy of the model as it was when the keymap opened.
+// The copy has no keymap, so the prompts and the contexts are the ones that
+// the user saw before Ctrl+K.
+func (m Model) underKeymap() Model {
 	if m.keymap.returnFullVis {
 		m.fullVis = true
 	}
 	m.keymap.visible = false
-	return m.commandContext()
+	return m
+}
+
+// The ids and labels of the screens that a Wasm plugin opens. A plugin can
+// set its own title, so the labels are fixed text.
+const (
+	pluginScreenID    = "plugin_screen"
+	pluginSelectID    = "plugin_selector"
+	pluginScreenLabel = "Plugin Screen"
+	pluginSelectLabel = "Plugin Selector"
+)
+
+// pluginUIIDs maps each Model field that holds a plugin screen to its id. A
+// test fails when a new plugin screen field has no id here.
+var pluginUIIDs = map[string]string{
+	"pluginScreen": pluginScreenID,
+	"pluginSelect": pluginSelectID,
+}
+
+// pluginUI reports an open plugin screen or selector. handleKey sends every
+// key to it before the global keys, except Ctrl+C, which quits cliamp. So
+// the rows are the keys that the plugin screen handles and nothing else.
+func (m Model) pluginUI() (ipc.Screen, []keymapRow, bool) {
+	row := func(label, action string, keys ...string) keymapRow {
+		return keymapRow{keys: keys, label: label, action: action, section: keymapSectionCurrent}
+	}
+	quit := row("Ctrl+C", "Quit", "ctrl+c")
+	switch {
+	case m.pluginScreen != nil:
+		return ipc.Screen{ID: pluginScreenID, Label: pluginScreenLabel}, []keymapRow{
+			row("Esc", "Cancel", "esc"),
+			row("Tab", "Next field", "tab"),
+			row("Shift+Tab", "Previous field", "shift+tab"),
+			row("Enter", "Next field or submit", "enter"),
+			row("Up", "Previous row", "up"),
+			row("Down", "Next row", "down"),
+			quit,
+		}, true
+	case m.pluginSelect != nil:
+		return ipc.Screen{ID: pluginSelectID, Label: pluginSelectLabel}, []keymapRow{
+			row("Esc", "Cancel", "esc", "q"),
+			row("Enter", "Select", "enter", "space"),
+			row("Up", "Previous option", "up", "k"),
+			row("Down", "Next option", "down", "j"),
+			row("Home", "First option", "home"),
+			row("End", "Last option", "end"),
+			quit,
+		}, true
+	}
+	return ipc.Screen{}, nil, false
 }
 
 // The printable help key belongs to the active text field or confirmation.
@@ -208,6 +315,31 @@ func (m Model) commandContext() (commandMode, string) {
 	default:
 		return commandModeMain, "Playlist"
 	}
+}
+
+// ipcScreen returns the screen or overlay that owns the keyboard now, for
+// the IPC state. While the keymap is open, the keymap owns the keyboard.
+func (m Model) ipcScreen() ipc.Screen {
+	if screen, _, ok := m.pluginUI(); ok {
+		return screen
+	}
+	mode, label := m.commandContext()
+	return ipc.Screen{ID: commandModeIDs[mode], Label: label}
+}
+
+// ipcKeymap returns the keymap.get result: the screen that the keymap lists
+// and its rows. When the keymap is open, that is the screen under it.
+func (m Model) ipcKeymap() ipc.Keymap {
+	mode, label := m.keymapContext()
+	screen := ipc.Screen{ID: commandModeIDs[mode], Label: label}
+	if plugin, _, ok := m.pluginUI(); ok {
+		screen = plugin
+	}
+	result := ipc.Keymap{Screen: screen, Items: []ipc.KeymapRow{}}
+	for _, row := range m.keymapRows() {
+		result.Items = append(result.Items, ipc.KeymapRow{Keys: slices.Clone(row.keys), Label: row.label, Action: row.action, Section: row.section})
+	}
+	return result
 }
 
 func (m *Model) keymapCount() int {

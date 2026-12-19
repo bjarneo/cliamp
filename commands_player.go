@@ -112,6 +112,32 @@ func plural(n int, one, many string) string {
 	return many
 }
 
+func keymapCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "keymap",
+		Usage: "show the keys of the active screen",
+		Description: "Shows the keys of the screen that owns the keyboard in the running cliamp,\n" +
+			"as the Ctrl+K keymap lists them. --json prints the screen and the rows,\n" +
+			"with the key names that a client can send. Headless mode has no keys.\n\n" +
+			"  cliamp keymap\n" +
+			"  cliamp keymap --json",
+		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: "json", Usage: "print the screen and the keys as JSON"},
+		},
+		Action: func(ctx context.Context, c *cli.Command) error {
+			var keymap ipc.Keymap
+			if err := callIPC(ctx, "keymap.get", nil, &keymap); err != nil {
+				return err
+			}
+			if c.Bool("json") {
+				return printJSON(keymap)
+			}
+			fmt.Println(renderKeymap(keymap))
+			return nil
+		},
+	}
+}
+
 func statusCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "status",

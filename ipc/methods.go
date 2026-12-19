@@ -528,11 +528,25 @@ func checkKnownTopics(topics []string) error {
 }
 
 // HeadlessUnavailable lists the methods that headless mode does not serve,
-// because it has no theme and no visualizer to show. HeadlessReason is the
-// reason in the error of these methods.
-var HeadlessUnavailable = []string{"theme.list", "theme.set", "visualizer.list", "visualizer.set", "visualizer.next"}
+// because it has no theme, no visualizer, no screen and no keys. The error of
+// each method has the reason from HeadlessReasonOf.
+var HeadlessUnavailable = []string{"theme.list", "theme.set", "visualizer.list", "visualizer.set", "visualizer.next", "keymap.get"}
 
-const HeadlessReason = "headless mode has no theme or visualizer to change"
+// HeadlessReason is the reason that headless mode gives for the theme and
+// visualizer methods. HeadlessKeymapReason is the reason for keymap.get.
+const (
+	HeadlessReason       = "headless mode has no theme or visualizer to change"
+	HeadlessKeymapReason = "headless mode has no screen and no keys"
+)
+
+// HeadlessReasonOf returns the reason that headless mode does not serve the
+// method, which is one of HeadlessUnavailable.
+func HeadlessReasonOf(method string) string {
+	if method == "keymap.get" {
+		return HeadlessKeymapReason
+	}
+	return HeadlessReason
+}
 
 // PluginMethods lists the methods that need the plugin manager.
 var PluginMethods = []string{"plugin.list", "plugin.call", "plugin.reload"}
@@ -613,6 +627,7 @@ func catalog() []Method {
 
 		{Name: "state.get", Description: "Read the runtime state."},
 		{Name: "spectrum.get", Description: "Read the visualizer bands."},
+		{Name: "keymap.get", Description: "Read the keys of the screen that owns the keyboard, as the keymap overlay lists them."},
 
 		control(state(Method{Name: "player.play", Description: "Start or resume playback."})),
 		control(state(Method{Name: "player.pause", Description: "Pause playback."})),
