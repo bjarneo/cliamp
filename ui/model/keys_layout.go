@@ -1,10 +1,13 @@
 package model
 
 import (
+	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // keyboardEnhancements asks the terminal (Kitty keyboard protocol) to send
@@ -116,4 +119,38 @@ func isModifierKey(code rune) bool {
 		return true
 	}
 	return false
+}
+
+// textFreeKey repairs the key sequence that Alacritty on macOS sends for a
+// named key when the terminal reports the associated text. Up arrives as
+// "\x1b[1;1;63232A". The third parameter is the text, a private-use
+// character from U+F700 to U+F8FF, and no event type is set. The input parser
+// does not know this form and returns it as unknown, so the key does nothing.
+// textFreeKey drops the third parameter and decodes the rest with the same
+// parser. Any other message returns false.
+func textFreeKey(msg tea.Msg) (tea.KeyPressMsg, bool) {
+	csi, ok := msg.(uv.UnknownCsiEvent)
+	if !ok {
+		return tea.KeyPressMsg{}, false
+	}
+	s := string(csi)
+	if len(s) < 3 || s[len(s)-1] == 'u' {
+		return tea.KeyPressMsg{}, false
+	}
+	params := strings.Split(s[2:len(s)-1], ";")
+	if len(params) != 3 {
+		return tea.KeyPressMsg{}, false
+	}
+	text, err := strconv.ParseUint(params[2], 10, 32)
+	if err != nil || text < 0xF700 || text > 0xF8FF {
+		return tea.KeyPressMsg{}, false
+	}
+	seq := "\x1b[" + params[0] + ";" + params[1] + s[len(s)-1:]
+	var d uv.EventDecoder
+	n, ev := d.Decode([]byte(seq))
+	key, ok := ev.(uv.KeyPressEvent)
+	if !ok || n != len(seq) {
+		return tea.KeyPressMsg{}, false
+	}
+	return tea.KeyPressMsg(key), true
 }
