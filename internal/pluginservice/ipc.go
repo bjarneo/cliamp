@@ -147,10 +147,11 @@ func (s *Service) ipcClose(id int64) (any, error) {
 		s.mu.Unlock()
 		return nil, errors.New("unknown ipc connection id")
 	}
+	if conn == nil {
+		s.mu.Unlock()
+		return nil, errors.New("ipc connection pending")
+	}
 	delete(s.ipcs, id)
 	s.mu.Unlock()
-	if conn == nil {
-		return true, nil
-	}
 	return success(conn.Close())
 }

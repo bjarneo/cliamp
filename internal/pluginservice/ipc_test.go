@@ -159,6 +159,22 @@ func TestIPCConnectionLimitAndServiceClose(t *testing.T) {
 	}
 }
 
+func TestIPCClosePendingConnection(t *testing.T) {
+	s := ipcService(t, "pending")
+	s.mu.Lock()
+	s.ipcs[1] = nil
+	s.mu.Unlock()
+	if err := callError(t, s, "ipc.close", args{"id": 1}); !strings.Contains(err, "pending") {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	_, ok := s.ipcs[1]
+	s.mu.Unlock()
+	if !ok {
+		t.Fatal("pending close removed reservation")
+	}
+}
+
 func TestIPCRejectsWritableParentDirectory(t *testing.T) {
 	dir := ipcTempDir(t)
 	unsafe := filepath.Join(dir, "writable")
