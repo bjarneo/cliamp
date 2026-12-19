@@ -331,6 +331,16 @@ The fields are `state`, `position`, `duration`, `volume`, `muted`, `speed`,
 `artist`, `album`, `path`, `station` and `stream_title`. An unknown field
 gives a usage error.
 
+To see the keys of the screen that owns the keyboard, run `cliamp keymap`. It
+lists the same rows as the `Ctrl+K` keymap, grouped by section. `--json` prints
+the screen and the rows, with the key names that a client can send. Headless
+mode has no keys, so the command fails there.
+
+```sh
+cliamp keymap                          # show the keys of the active screen
+cliamp keymap --json                   # print the screen and the rows as JSON
+```
+
 ### Queue
 
 ```sh

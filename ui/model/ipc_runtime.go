@@ -51,6 +51,7 @@ type ipcRuntimeFingerprint struct {
 	device           string
 	visualizer       string
 	theme            string
+	screen           string
 	sleepUntil       time.Time
 	streamTitle      string
 	streamError      string
@@ -144,7 +145,7 @@ func ipcApply[T any](j ipcJob, work func(context.Context) (T, error), apply func
 // them before its layout and its events run, because nothing changes.
 var ipcReadOnly = map[string]bool{
 	"state.get": true, "spectrum.get": true, "queue.list": true, "playnext.list": true,
-	"eq.get": true, "theme.list": true, "visualizer.list": true,
+	"eq.get": true, "theme.list": true, "visualizer.list": true, "keymap.get": true,
 }
 
 // handleIPCCall runs one call. It starts the job, checks the queue revision
@@ -165,7 +166,7 @@ func (m *Model) handleIPCCall(msg IPCCallMsg) tea.Cmd {
 	}
 	group, _, _ := strings.Cut(call.Method, ".")
 	switch group {
-	case "state", "spectrum":
+	case "state", "spectrum", "keymap":
 		return m.ipcRead(j, call.Method)
 	case "player":
 		return m.ipcPlayer(j, call.Method, p)
@@ -194,6 +195,8 @@ func (m *Model) ipcRead(j ipcJob, method string) tea.Cmd {
 		j.finish(m.ipcState(), nil)
 	case "spectrum.get":
 		j.finish(m.ipcSpectrum(), nil)
+	case "keymap.get":
+		j.finish(m.ipcKeymap(), nil)
 	}
 	return nil
 }
@@ -537,6 +540,10 @@ func (m *Model) ipcStateSnapshot() ipc.State {
 		}
 	}
 	state.Settings = m.ipcSettingsState()
+	if !m.headless {
+		screen := m.ipcScreen()
+		state.Screen = &screen
+	}
 	if m.player == nil {
 		return state
 	}
@@ -728,6 +735,10 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 		fingerprint.visualizer = m.vis.ModeName()
 	}
 	fingerprint.theme = m.ThemeName()
+	if !m.headless {
+		screen := m.ipcScreen()
+		fingerprint.screen = screen.ID + "\x00" + screen.Label
+	}
 	if err := m.playerStreamErr(); err != nil {
 		fingerprint.streamError = err.Error()
 	}

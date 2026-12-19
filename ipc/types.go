@@ -41,6 +41,34 @@ type State struct {
 	Track    *Track        `json:"track"`
 	Queue    QueueState    `json:"queue"`
 	Settings SettingsState `json:"settings"`
+	// Screen is the screen or overlay that owns the keyboard. Headless mode
+	// has no screen and leaves it out.
+	Screen *Screen `json:"screen,omitempty"`
+}
+
+// Screen names the screen or overlay that owns the keyboard. ID is stable
+// and meant for programs, for example "playlist" or "file_browser". Label is
+// the text that the interface shows, for example "Playlist" or "Files".
+type Screen struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// KeymapRow is one command of the keymap. Keys holds the key names that a
+// client can send, such as "space" or "ctrl+k". Label is the text of the keys
+// as the interface shows them. Section is current, main or plugins.
+type KeymapRow struct {
+	Keys    []string `json:"keys"`
+	Label   string   `json:"label"`
+	Action  string   `json:"action"`
+	Section string   `json:"section"`
+}
+
+// Keymap is the result of keymap.get: the screen and the rows that the
+// keymap overlay lists for it.
+type Keymap struct {
+	Screen Screen      `json:"screen"`
+	Items  []KeymapRow `json:"items"`
 }
 
 // PlayerState describes the playback. State is playing, paused or stopped.

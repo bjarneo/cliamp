@@ -175,7 +175,8 @@ of its result.
   "player": {"state":"playing","position":42.5,"duration":183,"seekable":true,"buffering":false,"detached":false},
   "track": {"path":"/music/song.flac","title":"Song","artist":"Artist","index":3},
   "queue": {"revision":7,"index":3,"length":12,"play_next":1,"shuffle":false,"repeat":"off","source":"navidrome:42"},
-  "settings": {"volume":-6,"muted":false,"speed":1,"mono":false,"eq":{"preset":"Flat","bands":[0,0,0,0,0,0,0,0,0,0]},"visualizer":"Bars","theme":{"name":"Nord"}}
+  "settings": {"volume":-6,"muted":false,"speed":1,"mono":false,"eq":{"preset":"Flat","bands":[0,0,0,0,0,0,0,0,0,0]},"visualizer":"Bars","theme":{"name":"Nord"}},
+  "screen": {"id":"playlist","label":"Playlist"}
 }
 ```
 
@@ -197,6 +198,7 @@ of its result.
 | `queue.current` | The selected queue track, even when playback stops or the player is detached. |
 | `settings.volume` | The volume in dB. |
 | `settings.eq` | The preset and the gain of the 10 bands in dB. |
+| `screen` | The screen or overlay that owns the keyboard: `id` is stable and `label` is the text that the interface shows. Headless mode has no screen and leaves this field out. See [Screens](#screens). |
 | `settings.device`, `settings.visualizer`, `settings.theme` | The output device, the visualizer, and the theme with its colors. |
 | `settings.sleep_until` | The RFC 3339 time at which the sleep timer stops playback. |
 
@@ -257,6 +259,7 @@ the length of the list. `next_offset` is left out on the last page.
 | `player.speed` | one of `ratio` from 0.25 to 2 or `delta` | ✓ |
 | `player.mono` | `enabled`. Without it, the method toggles. | ✓ |
 | `state.get` | none. It returns the state itself. | |
+| `keymap.get` | none. It returns `{"screen":{"id","label"},"items":[{"keys","label","action","section"}]}`. See [Screens](#screens). Headless mode fails with `unavailable`. | |
 | `spectrum.get` | none. It returns `{"visualizer":"Bars","bands":[…]}` with bands from 0 to 1. While Spotify Soloist plays without PCM capture, the bands come from a random signal, not from the audio. | |
 
 A seek ends after the decoder completes it. Overlapping decoder restarts share
@@ -535,6 +538,56 @@ with 3.
 30 times each second by default. Use `--fps` to set a rate from 1 to 60. It
 reads `spectrum.get`, for status bars and external visualizers.
 
+## Screens
+
+The `screen` field of the state names the screen or overlay that owns the
+keyboard now. Use it to show the keys of the focused app.
+
+| `screen.id` | Screen |
+| --- | --- |
+| `playlist` | The playlist, which is the main screen |
+| `provider`, `provider_filter`, `source` | The provider pane, its filter and the source selector |
+| `equalizer`, `volume`, `shuffle`, `repeat`, `speed` | The focused control of the main screen |
+| `file_browser`, `file_browser_filter` | The file browser and its filter |
+| `nav_browser`, `nav_browser_filter` | The provider browser and its filter |
+| `playlist_manager`, `playlist_manager_input`, `playlist_manager_dirs` | The playlist manager, its text field and its folders |
+| `playlist_picker`, `playlist_picker_input` | The save-to-playlist picker and its text field |
+| `queue`, `playlist_filter`, `online_search`, `provider_search` | The queue, the playlist filter and the two search screens |
+| `jump`, `load_url`, `auth_code` | The jump, URL and sign-in text fields |
+| `lyrics`, `track_info`, `audio_device` | The lyrics, track details and audio device screens |
+| `theme_picker`, `theme_picker_filter`, `visualizer_picker`, `visualizer_picker_filter` | The theme and visualizer pickers and their filters |
+| `subscriptions`, `subscriptions_filter` | The podcast subscriptions and their filter |
+| `full_visualizer` | The full-screen visualizer |
+| `keymap`, `keymap_filter` | The keymap overlay and its filter |
+
+The `state` event fires when the screen changes. While the keymap overlay is
+open, `screen` is `keymap`.
+
+`keymap.get` returns the rows that the `Ctrl+K` keymap overlay lists for the
+screen under it, in the same order. It leaves out commands that are disabled
+now. Each row has these fields:
+
+| Field | Description |
+| --- | --- |
+| `keys` | The key names that a client can send, such as `space` and `ctrl+k` |
+| `label` | The keys as the interface shows them, such as `Space` |
+| `action` | What the keys do |
+| `section` | `current` for the commands of the screen, `main` for the player and library commands, or `plugins` for the key bindings of Wasm plugins |
+
+```json
+{
+  "screen": {"id":"file_browser","label":"Files"},
+  "items": [
+    {"keys":["esc","q"],"label":"Esc","action":"Back","section":"current"},
+    {"keys":["enter"],"label":"Enter","action":"Open","section":"current"},
+    {"keys":["ctrl+z"],"label":"Ctrl+Z","action":"Undo playlist or queue edit","section":"main"}
+  ]
+}
+```
+
+Run `cliamp keymap` for the same list as text, or `cliamp keymap --json`.
+Plugins cannot call `keymap.get`.
+
 ## Headless Mode
 
 ```sh
@@ -542,7 +595,8 @@ cliamp --daemon --auto-play --playlist Lofi
 ```
 
 Headless mode runs the same player with no screen and serves the same
-protocol. It has no theme and no visualizer to change. So `theme.list`,
-`theme.set`, `visualizer.list`, `visualizer.set` and `visualizer.next` fail
-with `unavailable`, and `capabilities` leaves them out of `methods`.
+protocol. It has no theme, no visualizer, no screen and no keys. So `theme.list`,
+`theme.set`, `visualizer.list`, `visualizer.set`, `visualizer.next` and
+`keymap.get` fail with `unavailable`, and `capabilities` leaves them out of
+`methods`. The state has no `screen` field.
 `capabilities` returns `"mode":"headless"`. See [Headless mode](headless.md).

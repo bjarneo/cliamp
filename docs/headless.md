@@ -40,6 +40,9 @@ with `headless mode has no theme or visualizer to change`:
 and the built-in modes. A Wasm plugin gets the same error from `ipc.theme.set`
 and the `ipc.visualizer.*` calls.
 
+Headless mode has no screen and no keys either. `cliamp keymap` fails with
+`headless mode has no screen and no keys`, and the state has no `screen` field.
+
 The daemon enables MPRIS on Linux, NowPlaying on macOS, and hardware media key hotkeys on Windows when the platform service is available. You can also bind media keys directly to `cliamp` subcommands. See [Hotkeys](#hotkeys-window-manager--sxhkd--hyprland).
 
 ## Same behavior as the TUI

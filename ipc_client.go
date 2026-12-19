@@ -540,6 +540,34 @@ func renderStatus(state ipc.State) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
+// renderKeymap returns the text of cliamp keymap: the screen, then the rows
+// of each section under a title.
+func renderKeymap(keymap ipc.Keymap) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Screen: %s\n", keymap.Screen.Label)
+	titles := []struct{ section, title string }{
+		{"current", "Current: " + keymap.Screen.Label},
+		{"main", "Player and library"},
+		{"plugins", "Plugins"},
+	}
+	for _, t := range titles {
+		w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+		started := false
+		for _, row := range keymap.Items {
+			if row.Section != t.section {
+				continue
+			}
+			if !started {
+				fmt.Fprintf(&b, "\n%s\n", t.title)
+				started = true
+			}
+			fmt.Fprintf(w, "  %s\t%s\n", row.Label, row.Action)
+		}
+		_ = w.Flush()
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
 // advanceClock moves the position of a state that plays forward by the time
 // since at, so a watched status shows a live clock between events.
 func advanceClock(state ipc.State, at, now time.Time) ipc.State {

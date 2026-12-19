@@ -59,6 +59,8 @@ func TestIPCMethods(t *testing.T) {
 				case slices.Contains(tc.missing, name):
 					if failure == nil || failure.Code != ipc.CodeUnavailable {
 						t.Errorf("%s = %v, want unavailable", name, failure)
+					} else if want := ipc.HeadlessReasonOf(name); slices.Contains(ipc.HeadlessUnavailable, name) && !strings.Contains(failure.Message, want) {
+						t.Errorf("%s = %q, want the reason %q", name, failure.Message, want)
 					}
 				case failure != nil:
 					t.Errorf("%s = %v, want it served", name, failure)
