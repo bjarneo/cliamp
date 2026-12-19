@@ -406,7 +406,7 @@ func (p *Policy) outermostRoot(path string, includeRoot bool) (string, bool, boo
 		if path == root && !includeRoot {
 			continue
 		}
-		if !p.isWithin(path, root, fold, false) {
+		if !p.isWithin(path, root, false, false) {
 			continue
 		}
 		if bestLen < 0 || len(root) < bestLen || (len(root) == bestLen && (root < bestRoot || (root == bestRoot && token < bestToken))) {
@@ -770,7 +770,13 @@ func (p *Policy) isWithin(path, dir string, fallback, failClosed bool) bool {
 			if !deniedNameEqual(pathParts[i], part, fold, known) {
 				return false
 			}
-		} else if !equal(pathParts[i], part, fold) {
+		} else if known && fold {
+			// Configured-root containment keeps the conservative Unicode
+			// comparison when native metadata confirms case folding.
+			if !deniedNameEqual(pathParts[i], part, true, true) {
+				return false
+			}
+		} else if pathParts[i] != part {
 			return false
 		}
 	}

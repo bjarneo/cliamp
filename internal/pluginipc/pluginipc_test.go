@@ -738,6 +738,50 @@ func TestPolicyIsWithinUsesContainingDirectoryCaseRule(t *testing.T) {
 	}
 }
 
+func TestAllowedRootRequiresConfiguredSpellingWhenCaseRuleUnknown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix root matching test")
+	}
+	root, ok := canonicalExistingPath(t.TempDir())
+	if !ok {
+		t.Fatal("could not canonicalize root")
+	}
+	alias := swapASCIILetterCase(root)
+	if alias == root {
+		t.Fatal("temporary root has no ASCII letter to swap")
+	}
+	path := filepath.Join(alias, "discord-ipc-0")
+	unknown := &Policy{
+		roots:    map[string]string{"/tmp": root},
+		rootFold: map[string]bool{"/tmp": true},
+		foldPath: func(string) (bool, bool) { return false, false },
+	}
+	if got, ok := unknown.allowedRoot(path); ok {
+		t.Fatalf("allowedRoot(%q) = %q, true; want rejection when case rule is unknown", path, got)
+	}
+	known := &Policy{
+		roots:    map[string]string{"/tmp": root},
+		rootFold: map[string]bool{"/tmp": true},
+		foldPath: func(string) (bool, bool) { return true, true },
+	}
+	if got, ok := known.allowedRoot(path); !ok || got != root {
+		t.Fatalf("allowedRoot(%q) = %q, %v; want %q with known case folding", path, got, ok, root)
+	}
+	p := &Policy{
+		roots:    map[string]string{"/tmp": "/tmp/Service"},
+		rootFold: map[string]bool{"/tmp": true},
+		foldPath: func(string) (bool, bool) { return true, true },
+	}
+	if root, ok := p.allowedRoot("/tmp/ſervice/sock"); !ok || root != "/tmp/Service" {
+		t.Fatalf("allowedRoot with known folding = %q, %v; want Unicode containment", root, ok)
+	}
+	unknown.foldPath = func(string) (bool, bool) { return false, false }
+	unknown.roots["/tmp"] = "/tmp/Service"
+	if root, ok := unknown.allowedRoot("/tmp/ſervice/sock"); ok {
+		t.Fatalf("allowedRoot with unknown rule = %q, true; want exact spelling", root)
+	}
+}
+
 func TestPolicyDeniedUsesAncestorCaseRule(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix root matching test")
