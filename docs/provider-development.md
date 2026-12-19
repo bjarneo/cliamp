@@ -188,6 +188,7 @@ are in `provider/interfaces.go`.
 | `PlaylistDocumenter` | Snapshot and restore a playlist document for undo | `PlaylistDocument(name)`, `RestorePlaylistDocument(name, data)` |
 | `PlaylistDirSourceManager` | Directory sources of a playlist | `DirSources`, `AddDirSource`, `RemoveDirSource`, `SetDirRecursive` |
 | `TrackPager` | Fill the queue one page at a time | `TracksPage(playlistID, offset)` |
+| `QueueContinuer` | Lists that never end, such as radio stations, loaded in batches. When a track that ends a batch starts as the last track of the queue, the UI appends the next batch. `CanContinueAfter` must not do I/O. Mark the track that ends a batch with the `ProviderMeta` key `playlist.MetaQueueContinue`. cliamp does not save this key, so a favorite, a history entry or a saved playlist does not continue the list | `CanContinueAfter(track)`, `ContinueAfter(ctx, track)` |
 | `TrackWindow` | Fetch tracks around a saved resume index before loading the rest | `TrackWindow(playlistID, index)` |
 | `ArtworkProvider` | Resolve cover artwork on demand for the active track | `ArtworkFor(track)` |
 | `CodeAuthenticator` | Interactive code sign-in inside the provider pane | `Prompt()`, `Authenticate(code)` |

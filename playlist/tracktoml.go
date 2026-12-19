@@ -23,7 +23,8 @@ const legacyRestrictedMetaKey = "mixcloud.exclusive"
 // Empty optional fields are left out, and ProviderMeta keys come in sorted
 // order, so one track always gives the same bytes. A ProviderMeta key that
 // ValidMetaKey rejects is left out, because the key is written raw.
-// TrackFromTOML reads the lines back.
+// MetaQueueContinue is left out, because its value is valid only while
+// cliamp runs. TrackFromTOML reads the lines back.
 func WriteTrackTOML(w io.Writer, t Track) {
 	fmt.Fprintf(w, "path = %q\n", t.Path)
 	fmt.Fprintf(w, "title = %q\n", t.Title)
@@ -66,7 +67,7 @@ func WriteTrackTOML(w io.Writer, t Track) {
 		fmt.Fprintf(w, "album_art_url = %q\n", t.AlbumArtURL)
 	}
 	for _, k := range slices.Sorted(maps.Keys(t.ProviderMeta)) {
-		if !ValidMetaKey(k) {
+		if k == MetaQueueContinue || !ValidMetaKey(k) {
 			continue
 		}
 		fmt.Fprintf(w, "%s%s = %q\n", tomlMetaPrefix, k, t.ProviderMeta[k])

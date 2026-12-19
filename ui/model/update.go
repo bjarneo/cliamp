@@ -274,6 +274,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleCatalogSearch(msg)
 		return m, nil
 
+	case queueContinuedMsg:
+		return m, m.handleQueueContinued(msg)
+
 	case ytdlBatchMsg:
 		cmd := m.handleYTDLBatch(msg)
 		return m, cmd

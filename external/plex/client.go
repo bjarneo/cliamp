@@ -146,6 +146,8 @@ var responseHeaderTimeout = 10 * time.Second
 // Without retry the request goes out once: a write that got no answer may
 // have reached the server, so sending it again could apply it twice. Its
 // address is dropped all the same, so the next request finds another one.
+// A request that the address check stopped did not go out, so it goes to
+// the next address also without retry.
 func (c *Client) send(ctx context.Context, label string, retry bool, build func(baseURL, token string) (*http.Request, error)) (*http.Response, error) {
 	for retried := false; ; retried = true {
 		baseURL, token, err := c.endpoint(ctx)
@@ -157,7 +159,8 @@ func (c *Client) send(ctx context.Context, label string, retry bool, build func(
 			return nil, fmt.Errorf("plex: %s: %w", label, scrubURLError(err))
 		}
 		err = c.verifyPlainRoute(ctx, baseURL)
-		if err == nil {
+		sent := err == nil
+		if sent {
 			var resp *http.Response
 			if resp, err = c.do(req, baseURL, !retried); err == nil {
 				return resp, nil
@@ -166,7 +169,7 @@ func (c *Client) send(ctx context.Context, label string, retry bool, build func(
 		err = scrubURLError(err)
 		// The address goes even when this was the retry, so the next
 		// request does not wait on it again.
-		if ctx.Err() != nil || !c.dropRoute(baseURL) || retried || !retry {
+		if ctx.Err() != nil || !c.dropRoute(baseURL) || retried || (sent && !retry) {
 			return nil, fmt.Errorf("plex: %s: server unreachable: %w", label, netdiag.Explain(err))
 		}
 		applog.Info("plex: %s: %v; finding another server address", label, netdiag.Explain(err))
@@ -389,6 +392,21 @@ type Track struct {
 	PartKey     string // relative path, e.g. "/library/parts/67890/1234567890/file.flac"
 }
 
+// Station is a radio station of a Plex music library, such as Library Radio
+// or Random Album Radio. Playing one asks the server for a play queue.
+type Station struct {
+	Key   string // e.g. "/library/sections/3/stations/1"
+	Title string
+}
+
+// PlayQueuePage is one window of a server play queue. LastItemID is the
+// playQueueItemID of its last track, where the next window starts.
+type PlayQueuePage struct {
+	QueueID    int
+	LastItemID int
+	Tracks     []Track
+}
+
 // Playlist represents a Plex playlist (smart or user-created) of audio tracks.
 type Playlist struct {
 	RatingKey    string
@@ -418,9 +436,9 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, result
 }
 
 // call issues one authenticated request and decodes the JSON response into
-// result. A nil result is for a request with no answer to read: any 2xx
-// status is a success and the body is discarded. Only a GET is sent again
-// on another address; any other request goes out once, as send explains.
+// result. Any 2xx status is a success. A nil result is for a request with
+// no answer to read: the body is discarded. Only a GET is sent again on
+// another address; any other request goes out once, as send explains.
 func (c *Client) call(ctx context.Context, method, path string, params url.Values, result any) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -445,12 +463,9 @@ func (c *Client) call(ctx context.Context, method, path string, params url.Value
 	}
 	defer resp.Body.Close()
 
-	ok := resp.StatusCode == http.StatusOK
-	if result == nil {
-		ok = resp.StatusCode >= 200 && resp.StatusCode < 300
-	}
 	switch {
-	case ok:
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		// ok
 	case resp.StatusCode == http.StatusUnauthorized:
 		return fmt.Errorf("plex: token invalid or expired")
 	default:
@@ -977,4 +992,106 @@ func trackFromJSON(m trackJSON) Track {
 		Duration:    m.Duration,
 		PartKey:     partKey,
 	}
+}
+
+// stationKeyPrefix starts the key of every library station. Stations keeps
+// only such keys and StartStation refuses any other.
+const stationKeyPrefix = "/library/sections/"
+
+// Stations returns the radio stations of a music section from its hubs.
+func (c *Client) Stations(sectionKey string) ([]Station, error) {
+	var result struct {
+		MediaContainer struct {
+			Hub []struct {
+				Type     string `json:"type"`
+				Metadata []struct {
+					Key   string `json:"key"`
+					Title string `json:"title"`
+				} `json:"Metadata"`
+			} `json:"Hub"`
+		} `json:"MediaContainer"`
+	}
+	params := url.Values{"count": {"20"}, "includeStations": {"1"}}
+	if err := c.get(context.Background(), "/hubs/sections/"+url.PathEscape(sectionKey), params, &result); err != nil {
+		return nil, fmt.Errorf("plex: section %s stations: %w", sectionKey, err)
+	}
+	var stations []Station
+	for _, hub := range result.MediaContainer.Hub {
+		if hub.Type != "station" {
+			continue
+		}
+		for _, m := range hub.Metadata {
+			if strings.HasPrefix(m.Key, stationKeyPrefix) && m.Title != "" {
+				stations = append(stations, Station{Key: m.Key, Title: m.Title})
+			}
+		}
+	}
+	return stations, nil
+}
+
+// StartStation asks the server for a new play queue of the station at
+// stationKey, as Plexamp does, and returns its first limit tracks. Each call
+// starts a new queue with a fresh selection. PlayQueueAfter continues it.
+func (c *Client) StartStation(stationKey string, limit int) (PlayQueuePage, error) {
+	if !strings.HasPrefix(stationKey, stationKeyPrefix) {
+		return PlayQueuePage{}, fmt.Errorf("plex: invalid station %q", stationKey)
+	}
+	machineID, err := c.MachineIdentifier()
+	if err != nil {
+		return PlayQueuePage{}, err
+	}
+	var created struct {
+		MediaContainer struct {
+			PlayQueueID int `json:"playQueueID"`
+		} `json:"MediaContainer"`
+	}
+	params := url.Values{
+		"type": {"audio"},
+		"uri":  {"server://" + machineID + "/com.plexapp.plugins.library" + stationKey},
+	}
+	if err := c.call(context.Background(), http.MethodPost, "/playQueues", params, &created); err != nil {
+		return PlayQueuePage{}, fmt.Errorf("plex: start station: %w", err)
+	}
+	if created.MediaContainer.PlayQueueID == 0 {
+		return PlayQueuePage{}, fmt.Errorf("plex: start station: server returned no play queue")
+	}
+	// The window counts the selected first item as well.
+	return c.playQueuePage(context.Background(), created.MediaContainer.PlayQueueID, 0, url.Values{"window": {strconv.Itoa(limit - 1)}})
+}
+
+// PlayQueueAfter returns up to limit tracks of a play queue after the item
+// afterItemID. An empty page means that the queue has ended.
+func (c *Client) PlayQueueAfter(ctx context.Context, queueID, afterItemID, limit int) (PlayQueuePage, error) {
+	return c.playQueuePage(ctx, queueID, afterItemID, url.Values{
+		"window":        {strconv.Itoa(limit)},
+		"center":        {strconv.Itoa(afterItemID)},
+		"includeBefore": {"0"},
+		"includeAfter":  {"1"},
+	})
+}
+
+// playQueuePage reads one window of a play queue. It leaves out the item
+// skipItemID, so a server that sends the center item with the items after it
+// does not repeat a track.
+func (c *Client) playQueuePage(ctx context.Context, queueID, skipItemID int, params url.Values) (PlayQueuePage, error) {
+	var queue struct {
+		MediaContainer struct {
+			Metadata []struct {
+				trackJSON
+				PlayQueueItemID int `json:"playQueueItemID"`
+			} `json:"Metadata"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.get(ctx, "/playQueues/"+strconv.Itoa(queueID), params, &queue); err != nil {
+		return PlayQueuePage{}, fmt.Errorf("plex: play queue: %w", err)
+	}
+	page := PlayQueuePage{QueueID: queueID}
+	for _, m := range queue.MediaContainer.Metadata {
+		if skipItemID != 0 && m.PlayQueueItemID == skipItemID {
+			continue
+		}
+		page.Tracks = append(page.Tracks, trackFromJSON(m.trackJSON))
+		page.LastItemID = m.PlayQueueItemID
+	}
+	return page, nil
 }

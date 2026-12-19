@@ -1266,6 +1266,32 @@ func TestClientSendsWriteOnce(t *testing.T) {
 	}
 }
 
+// A write on an address that fails its check did not go out, so it goes to
+// the next address. It still goes out one time only.
+func TestClientSendsUnsentWriteToNextRoute(t *testing.T) {
+	var writes atomic.Int32
+	n := fakeNet{
+		"alive.test": func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				writes.Add(1)
+				return
+			}
+			aliveServer(w, r)
+		},
+		"plex.tv.test": plexTVLists(deadURL, aliveURL),
+	}
+	api, discoveries := useFakeNet(t, n)
+	c := connectedClient(api, deadURL)
+
+	if err := c.call(context.Background(), http.MethodPost, "/playQueues", nil, nil); err != nil {
+		t.Fatalf("call: %v, want the write sent to the live route", err)
+	}
+	if c.baseURL != aliveURL || writes.Load() != 1 || discoveries.Load() != 1 {
+		t.Fatalf("route = %q with %d writes after %d discoveries, want %q with 1 after 1",
+			c.baseURL, writes.Load(), discoveries.Load(), aliveURL)
+	}
+}
+
 func TestClientKeepsRouteOnHTTPError(t *testing.T) {
 	c, discoveries := failoverFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/identity" {

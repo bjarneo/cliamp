@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
@@ -24,9 +26,15 @@ const (
 	// path from resolving against a different server.
 	TrackURIPrefix       = "plex:track:"
 	prefixPlaylist       = "pl:"
+	prefixStation        = "st:"
 	sectionAlbums        = "Albums"
 	sectionPlaylists     = "Playlists"
+	sectionRadio         = "Radio"
 	maxTrackCacheEntries = 1000
+
+	// stationBatch is how many tracks a station loads at a time. When the
+	// last one starts, the next batch is appended.
+	stationBatch = 30
 )
 
 // Compile-time interface checks.
@@ -38,19 +46,22 @@ var (
 	_ provider.Searcher            = (*Provider)(nil)
 	_ provider.AlbumTrackLoader    = (*Provider)(nil)
 	_ provider.ProgressReporter    = (*Provider)(nil)
+	_ provider.QueueContinuer      = (*Provider)(nil)
 )
 
 // Provider implements playlist.Provider for a Plex Media Server.
-// Playlists() returns server audio playlists (Section "Playlists") followed
-// by albums from all music library sections (Section "Albums").
-// Tracks() returns the tracks for a playlist or album ratingKey; playlist IDs
-// are distinguished by the "pl:" prefix.
+// Playlists() returns server audio playlists (Section "Playlists"), then the
+// library radio stations (Section "Radio"), then albums from all music library
+// sections (Section "Albums").
+// Tracks() returns the tracks for a playlist, station or album; playlist IDs
+// are distinguished by the "pl:" prefix and station IDs by "st:".
 type Provider struct {
 	client        *Client
 	mu            sync.Mutex
 	playlistCache []playlist.PlaylistInfo
 	trackCache    map[string][]playlist.Track
 	partKeys      map[string]string // ratingKey to stream part
+	stations      []string          // [plex] stations: nil shows all, empty hides all
 	// startedKey and startedPlays hold the track whose play started last and
 	// the plays that the server had counted for it by then.
 	startedKey   string
@@ -69,16 +80,21 @@ func NewFromConfig(cfg config.PlexConfig) *Provider {
 	if !cfg.IsSet() {
 		return nil
 	}
+	var p *Provider
 	if cfg.ClientID != "" && cfg.ServerID != "" {
-		return newProvider(NewAccountClient(cfg.Token, cfg.ClientID, cfg.ServerID, cfg.Libraries...))
+		p = newProvider(NewAccountClient(cfg.Token, cfg.ClientID, cfg.ServerID, cfg.Libraries...))
+	} else {
+		p = newProvider(NewClient(cfg.URL, cfg.Token, cfg.Libraries...))
 	}
-	return newProvider(NewClient(cfg.URL, cfg.Token, cfg.Libraries...))
+	p.stations = cfg.Stations
+	return p
 }
 
 // Name returns the display name used in the provider selector.
 func (p *Provider) Name() string { return "Plex" }
 
-// Playlists returns the server's audio playlists first, then all albums
+// Playlists returns the server's audio playlists first, then the library
+// radio stations, then all albums
 // across all Plex music library sections, each tagged with its section so the
 // browse view renders them under headers. Results are cached after the first
 // successful call.
@@ -111,6 +127,8 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	stations, stationsErr := p.stationLists(sections)
+	lists = append(lists, stations...)
 	for _, sec := range sections {
 		albums, err := p.client.Albums(sec.Key)
 		if err != nil {
@@ -132,6 +150,12 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 
 	if len(lists) == 0 {
 		return nil, fmt.Errorf("plex: no matching music libraries or audio playlists found on this server")
+	}
+	if stationsErr != nil {
+		// Stations are extra. When they fail, show the other lists and
+		// report the error. The list is not cached, so the next load asks
+		// for the stations again.
+		return lists, stationsErr
 	}
 
 	p.mu.Lock()
@@ -159,8 +183,16 @@ func (p *Provider) Refresh() {
 // turns into a stream URL at play time. Tracks with no streamable part (missing Media/Part
 // data) are silently skipped. Album tracks are cached per album ID; playlist
 // tracks are intentionally not cached so smart playlists always reflect their
-// current server contents.
+// current server contents. A station ID (prefixed "st:") starts a new server
+// play queue on every call and returns its first batch.
 func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
+	if key, ok := strings.CutPrefix(playlistID, prefixStation); ok {
+		page, err := p.client.StartStation(key, stationBatch)
+		if err != nil {
+			return nil, err
+		}
+		return p.stationBatchTracks(page)
+	}
 	isPlaylist := strings.HasPrefix(playlistID, prefixPlaylist)
 
 	p.mu.Lock()
@@ -533,4 +565,123 @@ func (p *Provider) timeline(ratingKey, state string, position, duration time.Dur
 	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
 	defer cancel()
 	return p.client.ReportTimeline(ctx, ratingKey, state, position, duration)
+}
+
+// stationLists returns the radio stations of the music sections as list
+// entries, picked and ordered by the stations setting. A section whose
+// stations cannot be read is skipped. The stations of the other sections
+// then come with the error of the first such section.
+func (p *Provider) stationLists(sections []Section) ([]playlist.PlaylistInfo, error) {
+	if p.stations != nil && len(p.stations) == 0 {
+		return nil, nil
+	}
+	var lists []playlist.PlaylistInfo
+	var titles []string // station title without the library, by index of lists
+	var firstErr error
+	for _, sec := range sections {
+		stations, err := p.client.Stations(sec.Key)
+		if err != nil {
+			applog.Warn("%v", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, st := range stations {
+			name := st.Title
+			if len(sections) > 1 {
+				name += " · " + sec.Title
+			}
+			lists = append(lists, playlist.PlaylistInfo{ID: prefixStation + st.Key, Name: name, Section: sectionRadio})
+			titles = append(titles, st.Title)
+		}
+	}
+	if p.stations == nil {
+		return lists, firstErr
+	}
+	var picked []playlist.PlaylistInfo
+	for _, want := range p.stations {
+		found := false
+		for i, l := range lists {
+			if strings.EqualFold(titles[i], want) {
+				picked = append(picked, l)
+				found = true
+			}
+		}
+		// A station of a section that failed is not missing from the server.
+		if !found && firstErr == nil {
+			applog.Warn("plex: no radio station is named %q", want)
+		}
+	}
+	return picked, firstErr
+}
+
+// stationBatchTracks converts one station batch and marks its last track
+// with the place where the server play queue continues. The mark is the
+// ProviderMeta key playlist.MetaQueueContinue with the server play queue and
+// the item that the next batch follows, as "<queueID>:<itemID>". It stays
+// with the queue entry, so the same track in an album or a playlist continues
+// nothing. cliamp does not save the mark, so a favorite, a history entry or
+// a saved playlist holds the track and not the station.
+func (p *Provider) stationBatchTracks(page PlayQueuePage) ([]playlist.Track, error) {
+	serverID, err := p.client.MachineIdentifier()
+	if err != nil {
+		return nil, err
+	}
+	tracks := p.convertTracks(page.Tracks, serverID, 0)
+	if len(tracks) == 0 || page.LastItemID == 0 {
+		return tracks, nil
+	}
+	last := &tracks[len(tracks)-1]
+	if last.ProviderMeta == nil {
+		last.ProviderMeta = make(map[string]string, 1)
+	}
+	last.ProviderMeta[playlist.MetaQueueContinue] = strconv.Itoa(page.QueueID) + ":" + strconv.Itoa(page.LastItemID)
+	return tracks, nil
+}
+
+// playQueueMark reads the play queue and the item that track's mark names.
+func playQueueMark(track playlist.Track) (queueID, itemID int, ok bool) {
+	if !strings.HasPrefix(track.Path, TrackURIPrefix) {
+		return 0, 0, false
+	}
+	queue, item, ok := strings.Cut(track.Meta(playlist.MetaQueueContinue), ":")
+	if !ok {
+		return 0, 0, false
+	}
+	queueID, err := strconv.Atoi(queue)
+	if err != nil || queueID <= 0 {
+		return 0, 0, false
+	}
+	itemID, err = strconv.Atoi(item)
+	if err != nil || itemID <= 0 {
+		return 0, 0, false
+	}
+	return queueID, itemID, true
+}
+
+// CanContinueAfter reports whether track ends a station batch. It does no
+// I/O. Implements provider.QueueContinuer.
+func (p *Provider) CanContinueAfter(track playlist.Track) bool {
+	_, _, ok := playQueueMark(track)
+	return ok
+}
+
+// ContinueAfter returns the station batch after track, the last track of the
+// batch before. No tracks means that the station's queue has ended. A track
+// of another server is refused: its mark names a different play queue on
+// this server. Implements provider.QueueContinuer.
+func (p *Provider) ContinueAfter(ctx context.Context, track playlist.Track) ([]playlist.Track, error) {
+	queueID, itemID, ok := playQueueMark(track)
+	if !ok {
+		return nil, nil
+	}
+	if _, err := p.trackRatingKey(ctx, track.Path); err != nil {
+		return nil, err
+	}
+	page, err := p.client.PlayQueueAfter(ctx, queueID, itemID, stationBatch)
+	if err != nil {
+		return nil, err
+	}
+	return p.stationBatchTracks(page)
 }

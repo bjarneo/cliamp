@@ -201,7 +201,8 @@ func TestWriteTrackTOMLStreamKey(t *testing.T) {
 }
 
 // A ProviderMeta key goes into the file raw, so a key that could end the line
-// or the section must not reach the file.
+// or the section must not reach the file. The place where a queue continues
+// is valid only while cliamp runs, so it stays out too.
 func TestWriteTrackTOMLDropsUnsafeMetaKeys(t *testing.T) {
 	tests := []struct {
 		name string
@@ -209,6 +210,8 @@ func TestWriteTrackTOMLDropsUnsafeMetaKeys(t *testing.T) {
 		keep bool
 	}{
 		{name: "provider key", key: "navidrome.id", keep: true},
+		{name: "queue continuation", key: MetaQueueContinue},
+		{name: "key that starts as the queue continuation", key: MetaQueueContinue + ".id", keep: true},
 		{name: "mixed case", key: "albumID", keep: true},
 		{name: "dash and underscore", key: "x-y_z.1", keep: true},
 		{name: "empty", key: ""},

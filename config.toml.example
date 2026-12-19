@@ -220,6 +220,11 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # Restrict to specific music libraries (comma-separated, case-insensitive).
 # When omitted or empty, all music libraries are loaded.
 # libraries = ["Music", "Jazz"]
+#
+# Library radio stations in the Radio section of the Plex list, by name and in
+# this order (case-insensitive). When omitted, every station of the loaded
+# libraries is listed. An empty list ([]) lists none.
+# stations = ["Library Radio", "Random Album Radio"]
 
 # ---
 # Jellyfin server (optional)

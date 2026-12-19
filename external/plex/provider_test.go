@@ -65,6 +65,9 @@ func sectionsHandler(t *testing.T) http.HandlerFunc {
 			}`))
 		case strings.HasSuffix(r.URL.Path, "/library/sections"):
 			w.Write([]byte(`{"MediaContainer":{"Directory":[{"key":"3","type":"artist","title":"Music"}]}}`))
+		case r.URL.Path == "/hubs/sections/3":
+			// The section has no radio stations.
+			w.Write([]byte(`{"MediaContainer":{"Hub":[]}}`))
 		case strings.HasSuffix(r.URL.Path, "/library/sections/3/all"):
 			w.Write([]byte(`{
 				"MediaContainer": {
@@ -178,6 +181,8 @@ func TestProvider_Playlists_Cached(t *testing.T) {
 			w.Write([]byte(`{"MediaContainer":{"Directory":[{"key":"3","type":"artist","title":"Music"}]}}`))
 		case strings.HasSuffix(r.URL.Path, "/library/sections/3/all"):
 			w.Write([]byte(`{"MediaContainer":{"totalSize":1,"Metadata":[{"ratingKey":"1","title":"Album","parentTitle":"Artist","year":2020,"leafCount":1}]}}`))
+		case strings.HasPrefix(r.URL.Path, "/hubs/sections/"):
+			w.Write([]byte(`{"MediaContainer":{}}`))
 		}
 	}))
 	defer srv.Close()
@@ -530,6 +535,8 @@ func TestNewFromConfig_LibrariesWired(t *testing.T) {
 					w.Write([]byte(`{"MediaContainer":{"totalSize":1,"Metadata":[
 						{"ratingKey":"10","title":"Kind of Blue","parentTitle":"Miles Davis","year":1959,"leafCount":5}
 					]}}`))
+				case strings.HasPrefix(r.URL.Path, "/hubs/sections/"):
+					w.Write([]byte(`{"MediaContainer":{}}`))
 				default:
 					w.WriteHeader(http.StatusNotFound)
 				}
