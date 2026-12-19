@@ -116,7 +116,8 @@ func (m *Model) cancelQueueResume() {
 
 // handleQueueContinued appends the next batch when the queue still ends with
 // the track that it continues. A queue that changed its end in the meantime
-// keeps its content. An answer to a request that was given up is ignored, so
+// keeps its content, and a failed request for it shows no warning: the user
+// left that list. An answer to a request that was given up is ignored, so
 // it cannot end a newer request for the same track. When the queue ran out
 // while the batch was loading, playback goes on with the track that follows
 // in play order: with shuffle on that is not the first track of the batch.
@@ -131,10 +132,15 @@ func (m *Model) handleQueueContinued(msg queueContinuedMsg) tea.Cmd {
 	m.queueContinue.reset()
 	if msg.err != nil {
 		applog.Warn("continue queue: %v", msg.err)
+	}
+	if !m.endsQueue(msg.after) {
+		return nil
+	}
+	if msg.err != nil {
 		m.status.Warningf(statusTTLDefault, "Couldn't load more tracks: %s", msg.err)
 		return nil
 	}
-	if len(msg.tracks) == 0 || !m.endsQueue(msg.after) {
+	if len(msg.tracks) == 0 {
 		return nil
 	}
 	m.appendTracks(msg.tracks...)

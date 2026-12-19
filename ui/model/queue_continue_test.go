@@ -79,6 +79,8 @@ func TestContinueQueue(t *testing.T) {
 			wantPath: []string{"/music/a.mp3", "plex:track:s:2"}},
 		{name: "error appends nothing and warns", err: errors.New("offline"), wantCmd: true,
 			wantPath: both, wantStatus: true},
+		{name: "error for a replaced queue shows no warning", err: errors.New("offline"), wantCmd: true,
+			replace: []playlist.Track{{Path: "/music/a.mp3"}}, wantPath: []string{"/music/a.mp3"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
