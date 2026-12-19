@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -24,17 +25,21 @@ type Service struct {
 	allowed            []string
 	store, credentials *pluginStore
 
+	ipc ipcConfig
+
 	mu        sync.Mutex
 	wg        sync.WaitGroup
 	nextID    int64
 	processes map[int64]context.CancelFunc
 	sockets   map[int64]*websocket.Conn
 	dc        map[int64]net.Conn
+	ipcs      map[int64]io.ReadWriteCloser
 }
 
-// New captures the host policy before the plugin starts. emit must accept
-// concurrent events and return without waiting for the plugin to run.
-func New(id string, cfg map[string]map[string]string, emit func(string, any)) *Service {
+// New captures the host policy and approved manifest permissions before the
+// plugin starts. emit must accept concurrent events and return without waiting
+// for the plugin to run.
+func New(id string, cfg map[string]map[string]string, emit func(string, any), permissions []string) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	if emit == nil {
 		emit = func(string, any) {}
@@ -49,8 +54,10 @@ func New(id string, cfg map[string]map[string]string, emit func(string, any)) *S
 		allowed:     resolveAllowedBinaries(cfg),
 		store:       newPluginStore(id),
 		credentials: newCredentialStore(id),
+		ipc:         newIPCConfig(cfg, permissions),
 		processes:   make(map[int64]context.CancelFunc),
 		sockets:     make(map[int64]*websocket.Conn),
+		ipcs:        make(map[int64]io.ReadWriteCloser),
 	}
 }
 
@@ -96,6 +103,8 @@ func (s *Service) Call(ctx context.Context, method string, params json.RawMessag
 		return s.credentials.call(op, params)
 	case "websocket":
 		return s.websocketCall(ctx, op, params)
+	case "ipc":
+		return s.ipcCall(ctx, op, params)
 	}
 	return nil, fmt.Errorf("unknown plugin method %q", method)
 }
@@ -108,6 +117,12 @@ func (s *Service) Close() {
 		conn.Close()
 	}
 	clear(s.dc)
+	for _, conn := range s.ipcs {
+		if conn != nil {
+			conn.Close()
+		}
+	}
+	clear(s.ipcs)
 	s.mu.Unlock()
 	s.wg.Wait()
 	s.client.CloseIdleConnections()
