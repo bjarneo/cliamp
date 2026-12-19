@@ -248,3 +248,37 @@ func TestSaveAlbumSort(t *testing.T) {
 		})
 	}
 }
+
+func TestNewFromConfigHeaders(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1"}}`))
+	}))
+	defer srv.Close()
+
+	c := NewFromConfig(config.NavidromeConfig{
+		URL: srv.URL, User: "u", Password: "p",
+		Headers: map[string]string{"X-Good": "value-1", "Bad Name": "value-2", "X-Split": "a\r\nX-Evil: b", "Host": "evil"},
+	})
+	if err := c.Ping(); err != nil {
+		t.Fatalf("Ping() error: %v", err)
+	}
+	if got.Get("X-Good") != "value-1" {
+		t.Errorf("X-Good = %q, want value-1", got.Get("X-Good"))
+	}
+	for _, name := range []string{"Bad Name", "X-Split", "X-Evil"} {
+		if got.Get(name) != "" {
+			t.Errorf("header %q was sent", name)
+		}
+	}
+	if c.HostHeaders() == nil {
+		t.Error("HostHeaders() = nil, want the valid header")
+	}
+
+	none := NewFromConfig(config.NavidromeConfig{URL: srv.URL, User: "u", Password: "p"})
+	if none.HostHeaders() != nil {
+		t.Error("HostHeaders() must be nil without a table")
+	}
+}

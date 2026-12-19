@@ -216,6 +216,15 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # configured, otherwise the original file. "raw" always requests the original.
 # Other requested formats do not override per-player transcoding.
 # format = "raw"
+#
+# Custom HTTP headers for a server behind a proxy, such as Cloudflare Access.
+# cliamp sends them on API and stream requests to the server host and port
+# of "url", and never to another host, also after a redirect. A value that is
+# exactly $NAME or ${NAME} reads the environment variable. This table must
+# come after the other [navidrome] keys.
+# [navidrome.headers]
+# CF-Access-Client-Id     = "$CF_ACCESS_CLIENT_ID"
+# CF-Access-Client-Secret = "$CF_ACCESS_CLIENT_SECRET"
 
 # ---
 # Plex Media Server (optional)

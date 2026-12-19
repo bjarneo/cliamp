@@ -350,9 +350,12 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	remote := isURL(path)
 
 	// Buffered HTTP tracks (e.g. Subsonic streams) download in the background
-	// while they play.
-	if remote && (buffered || p.isBufferedURL(path)) {
-		nb, contentLen, err := newNavBuffer(path)
+	// while they play. A Subsonic stream URL on a server with custom headers
+	// takes this route: the download sends the headers, and ffmpeg never
+	// gets the URL. Other URLs on that server keep their usual route.
+	client, useBuffer := p.bufferedRoute(path, buffered)
+	if remote && useBuffer {
+		nb, contentLen, err := newNavBufferWith(client, path)
 		if err != nil {
 			return nil, fmt.Errorf("buffer source: %w", err)
 		}

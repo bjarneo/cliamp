@@ -5,7 +5,9 @@ package navidrome
 import (
 	"os"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/internal/subsonicapi"
 	"github.com/bjarneo/cliamp/playlist"
 )
@@ -52,5 +54,12 @@ func NewFromConfig(cfg config.NavidromeConfig) *NavidromeClient {
 		BrowseSort:       cfg.BrowseSort,
 		StreamFormat:     cfg.Format,
 		ScrobbleDisabled: cfg.ScrobbleDisabled,
+		Headers:          httpclient.NewHostHeaders(cfg.URL, cfg.Headers, warnHeader),
 	})
+}
+
+// warnHeader logs a dropped [navidrome.headers] entry. It names the header
+// and gives the reason. It never gets the value.
+func warnHeader(name, reason string) {
+	applog.Warn("navidrome: ignoring header %q in [navidrome.headers]: %s", name, reason)
 }

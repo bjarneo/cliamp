@@ -184,6 +184,35 @@ Navidrome scrobbling is enabled by default. To disable now-playing and scrobble 
 scrobble = false
 ```
 
+## Custom HTTP headers
+
+To reach a server behind a proxy that checks headers, such as Cloudflare Access, add a `[navidrome.headers]` table to `~/.config/cliamp/config.toml`. Put it after the other `[navidrome]` keys.
+
+```toml
+[navidrome]
+url = "https://music.example.com"
+user = "alice"
+password = "${NAVIDROME_PASSWORD}"
+
+[navidrome.headers]
+CF-Access-Client-Id     = "$CF_ACCESS_CLIENT_ID"
+CF-Access-Client-Secret = "$CF_ACCESS_CLIENT_SECRET"
+```
+
+Rules:
+
+- cliamp sends the headers on each API request and each stream request to the server of `url`. Stream requests include the download of a track, a seek and a gapless preload.
+- The scheme, host and port must equal those of `url`. If `url` has a path, such as `https://host/navidrome`, the request path must be under it. A request to another application on the same host gets none of the headers. If the server redirects to another origin, cliamp sends none of the headers there.
+- A value that is exactly `$NAME` or `${NAME}` reads the environment variable. See [Secrets from Environment Variables](configuration.md#secrets-from-environment-variables). Keep the secret out of `config.toml` this way.
+- A key can be bare or in quotes. cliamp keeps the letter case of the name. If 2 names differ only in letter case, cliamp keeps the first in sort order and writes a warning for the other.
+- cliamp skips a header and writes a warning to `cliamp.log` when the name is not a valid header name, when the value is empty or when the value has a control character such as a line break. The warning never shows a value. It never shows an invalid name either, and it gives the position of the entry in sorted order. A valid name that cliamp skips for another reason appears in the warning.
+- cliamp skips `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Proxy-Authorization`, `Proxy-Connection`, `Te`, `Trailer`, `Upgrade`, `Expect`, `Range`, `If-Range`, `User-Agent`, `Accept-Encoding` and `Icy-Metadata`, because cliamp or Go sets them. `Authorization` and `Cookie` are allowed.
+- The `NAVIDROME_URL`, `NAVIDROME_USER` and `NAVIDROME_PASS` variables work with this table. The headers go to the host of `NAVIDROME_URL`.
+- cliamp plays a track from this server through its own download. ffmpeg never gets the URL, so no header appears in a process list.
+- An `http://` server URL sends the header values in clear text. Use `https://`.
+- `cliamp setup` sends no custom headers. For a server that needs them, edit `config.toml` by hand.
+- Cover art for the system media controls and `cliamp setup` do not send the headers.
+
 ## Requirements
 
 You need only a running Navidrome instance. The client uses the Go standard `net/http` and `crypto/md5` packages. The Navidrome server must have the Subsonic API enabled. This is the default.

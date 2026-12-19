@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -361,6 +363,45 @@ func TestBuildProvidersNavidromeStartView(t *testing.T) {
 			}
 			if !found {
 				t.Fatal("no navidrome entry")
+			}
+		})
+	}
+}
+
+// TestNavidromeHostHeadersWithStartView checks that a stream request of the
+// player carries the headers of the Navidrome provider that buildProviders
+// registers, with and without a start_view wrapper.
+func TestNavidromeHostHeadersWithStartView(t *testing.T) {
+	for _, view := range []string{"", "artist"} {
+		t.Run("view="+view, func(t *testing.T) {
+			isolateProviderEnv(t)
+			t.Setenv("NO_PROXY", "127.0.0.1")
+			got := make(chan string, 4)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case got <- r.Header.Get("CF-Access-Client-Secret"):
+				default:
+				}
+				http.Error(w, "no audio", http.StatusNotFound)
+			}))
+			defer srv.Close()
+			set := buildProviders(config.Config{Navidrome: config.NavidromeConfig{
+				URL: srv.URL, User: "a", Password: "b", StartView: view,
+				Headers: map[string]string{"CF-Access-Client-Secret": "s3cret"},
+			}})
+			t.Cleanup(set.Close)
+			engine := &player.Player{}
+			set.registerPlayerHooks(engine)
+			engine.SetPlaybackGeneration(1)
+			// The server answers 404, so the play call fails. The header check follows.
+			_ = engine.PlayAtForGeneration(srv.URL+"/rest/stream?id=1", time.Minute, 0, 1)
+			select {
+			case v := <-got:
+				if v != "s3cret" {
+					t.Fatalf("stream request header = %q, want the configured value", v)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the server got no stream request")
 			}
 		})
 	}

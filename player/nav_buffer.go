@@ -61,8 +61,13 @@ type navBuffer struct {
 // Returns (buffer, contentLength, error). contentLength is -1 when the server
 // does not send a Content-Length header (e.g. chunked transfer encoding).
 func newNavBuffer(rawURL string) (*navBuffer, int64, error) {
+	return newNavBufferWith(httpClient, rawURL)
+}
+
+// newNavBufferWith is newNavBuffer with the client that fetches rawURL.
+func newNavBufferWith(client *http.Client, rawURL string) (*navBuffer, int64, error) {
 	return openNavBuffer(func(ctx context.Context) (io.ReadCloser, int64, error) {
-		resp, err := navBufferGet(ctx, rawURL)
+		resp, err := navBufferGetWith(ctx, client, rawURL)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -115,13 +120,18 @@ func newNavBufferSegments(urls []string) (*navBuffer, int64, error) {
 
 // navBufferGet performs the HTTP GET for a navBuffer download source.
 func navBufferGet(ctx context.Context, rawURL string) (*http.Response, error) {
+	return navBufferGetWith(ctx, httpClient, rawURL)
+}
+
+// navBufferGetWith is navBufferGet with the client that sends the request.
+func navBufferGetWith(ctx context.Context, client *http.Client, rawURL string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("nav buffer request: %w", err)
 	}
 	req.Header.Set("User-Agent", httpclient.UserAgent)
 
-	resp, err := httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("nav buffer connect: %w", err)
 	}
