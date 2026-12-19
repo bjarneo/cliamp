@@ -476,6 +476,11 @@ type TrackPager interface {
 // radio stations, and that load them in batches. When a track that ends a
 // batch starts as the last track of the queue, the UI asks for the next batch
 // and appends it.
+//
+// A provider marks the track that ends a batch with the ProviderMeta key
+// playlist.MetaQueueContinue. The mark is valid only while cliamp runs and
+// is not saved, so a favorite, a history entry or a saved playlist holds the
+// track and does not continue the list.
 type QueueContinuer interface {
 	// CanContinueAfter reports whether track ends a batch that has a next
 	// one. It must not do I/O because the UI calls it on the Update goroutine.

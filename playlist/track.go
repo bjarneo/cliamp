@@ -149,6 +149,12 @@ const (
 	MetaKindAlbum = "album"
 	// MetaAlbumID carries the provider-side album id of an album placeholder.
 	MetaAlbumID = "albumID"
+	// MetaQueueContinue holds the place where the provider of the track
+	// continues the queue after it, as a provider.QueueContinuer does for a
+	// radio station. The place is valid only while cliamp runs, so
+	// WriteTrackTOML leaves the key out. A favorite, a history entry or a
+	// saved playlist then holds the track and continues nothing.
+	MetaQueueContinue = "queue.continue"
 )
 
 // IsAlbum reports whether the track is an album placeholder rather than

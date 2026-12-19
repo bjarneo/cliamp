@@ -209,6 +209,15 @@ func TestQueueContinuedResumesAfterQueueEnd(t *testing.T) {
 			wantIndex: 1,
 		},
 		{
+			// A feed row plays only after its feed resolves.
+			name: "a feed row was started after the end",
+			between: func(m *Model, _ []playlist.Track) {
+				m.nextTrack()
+				m.playTrack(playlist.Track{Path: "https://example.com/feed.xml", Feed: true})
+			},
+			wantIndex: 1,
+		},
+		{
 			name: "the last track started again, then next pressed",
 			between: func(m *Model, batch []playlist.Track) {
 				_, cmd := m.beginPlaybackTrack(batch[1])

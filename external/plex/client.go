@@ -146,6 +146,8 @@ var responseHeaderTimeout = 10 * time.Second
 // Without retry the request goes out once: a write that got no answer may
 // have reached the server, so sending it again could apply it twice. Its
 // address is dropped all the same, so the next request finds another one.
+// A request that the address check stopped did not go out, so it goes to
+// the next address also without retry.
 func (c *Client) send(ctx context.Context, label string, retry bool, build func(baseURL, token string) (*http.Request, error)) (*http.Response, error) {
 	for retried := false; ; retried = true {
 		baseURL, token, err := c.endpoint(ctx)
@@ -157,7 +159,8 @@ func (c *Client) send(ctx context.Context, label string, retry bool, build func(
 			return nil, fmt.Errorf("plex: %s: %w", label, scrubURLError(err))
 		}
 		err = c.verifyPlainRoute(ctx, baseURL)
-		if err == nil {
+		sent := err == nil
+		if sent {
 			var resp *http.Response
 			if resp, err = c.do(req, baseURL, !retried); err == nil {
 				return resp, nil
@@ -166,7 +169,7 @@ func (c *Client) send(ctx context.Context, label string, retry bool, build func(
 		err = scrubURLError(err)
 		// The address goes even when this was the retry, so the next
 		// request does not wait on it again.
-		if ctx.Err() != nil || !c.dropRoute(baseURL) || retried || !retry {
+		if ctx.Err() != nil || !c.dropRoute(baseURL) || retried || (sent && !retry) {
 			return nil, fmt.Errorf("plex: %s: server unreachable: %w", label, netdiag.Explain(err))
 		}
 		applog.Info("plex: %s: %v; finding another server address", label, netdiag.Explain(err))

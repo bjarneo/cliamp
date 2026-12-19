@@ -35,11 +35,6 @@ const (
 	// stationBatch is how many tracks a station loads at a time. When the
 	// last one starts, the next batch is appended.
 	stationBatch = 30
-	// metaPlayQueue marks the last track of a station batch with the server
-	// play queue and the item that the next batch follows, as
-	// "<queueID>:<itemID>". The mark travels with the track, so the same
-	// track in an album or a playlist continues nothing.
-	metaPlayQueue = "plex.play_queue"
 )
 
 // Compile-time interface checks.
@@ -132,7 +127,8 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	lists = append(lists, p.stationLists(sections)...)
+	stations, stationsErr := p.stationLists(sections)
+	lists = append(lists, stations...)
 	for _, sec := range sections {
 		albums, err := p.client.Albums(sec.Key)
 		if err != nil {
@@ -154,6 +150,12 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 
 	if len(lists) == 0 {
 		return nil, fmt.Errorf("plex: no matching music libraries or audio playlists found on this server")
+	}
+	if stationsErr != nil {
+		// Stations are extra. When they fail, show the other lists and
+		// report the error. The list is not cached, so the next load asks
+		// for the stations again.
+		return lists, stationsErr
 	}
 
 	p.mu.Lock()
@@ -567,17 +569,22 @@ func (p *Provider) timeline(ratingKey, state string, position, duration time.Dur
 
 // stationLists returns the radio stations of the music sections as list
 // entries, picked and ordered by the stations setting. A section whose
-// stations cannot be read is skipped: stations are an extra, not the library.
-func (p *Provider) stationLists(sections []Section) []playlist.PlaylistInfo {
+// stations cannot be read is skipped. The stations of the other sections
+// then come with the error of the first such section.
+func (p *Provider) stationLists(sections []Section) ([]playlist.PlaylistInfo, error) {
 	if p.stations != nil && len(p.stations) == 0 {
-		return nil
+		return nil, nil
 	}
 	var lists []playlist.PlaylistInfo
 	var titles []string // station title without the library, by index of lists
+	var firstErr error
 	for _, sec := range sections {
 		stations, err := p.client.Stations(sec.Key)
 		if err != nil {
 			applog.Warn("%v", err)
+			if firstErr == nil {
+				firstErr = err
+			}
 			continue
 		}
 		for _, st := range stations {
@@ -590,7 +597,7 @@ func (p *Provider) stationLists(sections []Section) []playlist.PlaylistInfo {
 		}
 	}
 	if p.stations == nil {
-		return lists
+		return lists, firstErr
 	}
 	var picked []playlist.PlaylistInfo
 	for _, want := range p.stations {
@@ -601,15 +608,21 @@ func (p *Provider) stationLists(sections []Section) []playlist.PlaylistInfo {
 				found = true
 			}
 		}
-		if !found {
+		// A station of a section that failed is not missing from the server.
+		if !found && firstErr == nil {
 			applog.Warn("plex: no radio station is named %q", want)
 		}
 	}
-	return picked
+	return picked, firstErr
 }
 
 // stationBatchTracks converts one station batch and marks its last track
-// with the place where the server play queue continues.
+// with the place where the server play queue continues. The mark is the
+// ProviderMeta key playlist.MetaQueueContinue with the server play queue and
+// the item that the next batch follows, as "<queueID>:<itemID>". It stays
+// with the queue entry, so the same track in an album or a playlist continues
+// nothing. cliamp does not save the mark, so a favorite, a history entry or
+// a saved playlist holds the track and not the station.
 func (p *Provider) stationBatchTracks(page PlayQueuePage) ([]playlist.Track, error) {
 	serverID, err := p.client.MachineIdentifier()
 	if err != nil {
@@ -619,9 +632,11 @@ func (p *Provider) stationBatchTracks(page PlayQueuePage) ([]playlist.Track, err
 	if len(tracks) == 0 || page.LastItemID == 0 {
 		return tracks, nil
 	}
-	tracks[len(tracks)-1].ProviderMeta = map[string]string{
-		metaPlayQueue: strconv.Itoa(page.QueueID) + ":" + strconv.Itoa(page.LastItemID),
+	last := &tracks[len(tracks)-1]
+	if last.ProviderMeta == nil {
+		last.ProviderMeta = make(map[string]string, 1)
 	}
+	last.ProviderMeta[playlist.MetaQueueContinue] = strconv.Itoa(page.QueueID) + ":" + strconv.Itoa(page.LastItemID)
 	return tracks, nil
 }
 
@@ -630,7 +645,7 @@ func playQueueMark(track playlist.Track) (queueID, itemID int, ok bool) {
 	if !strings.HasPrefix(track.Path, TrackURIPrefix) {
 		return 0, 0, false
 	}
-	queue, item, ok := strings.Cut(track.Meta(metaPlayQueue), ":")
+	queue, item, ok := strings.Cut(track.Meta(playlist.MetaQueueContinue), ":")
 	if !ok {
 		return 0, 0, false
 	}
@@ -653,12 +668,16 @@ func (p *Provider) CanContinueAfter(track playlist.Track) bool {
 }
 
 // ContinueAfter returns the station batch after track, the last track of the
-// batch before. No tracks means that the station's queue has ended.
-// Implements provider.QueueContinuer.
+// batch before. No tracks means that the station's queue has ended. A track
+// of another server is refused: its mark names a different play queue on
+// this server. Implements provider.QueueContinuer.
 func (p *Provider) ContinueAfter(ctx context.Context, track playlist.Track) ([]playlist.Track, error) {
 	queueID, itemID, ok := playQueueMark(track)
 	if !ok {
 		return nil, nil
+	}
+	if _, err := p.trackRatingKey(ctx, track.Path); err != nil {
+		return nil, err
 	}
 	page, err := p.client.PlayQueueAfter(ctx, queueID, itemID, stationBatch)
 	if err != nil {

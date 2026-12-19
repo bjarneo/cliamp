@@ -1,17 +1,22 @@
 package plex
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/favorites"
+	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -34,9 +39,10 @@ func jsonResponse(r *http.Request, status int, body string) *http.Response {
 // stationPlex is a fake server with the music libraries Music (3) and Jazz
 // (4), their stations and play queues. It counts the play queues started.
 type stationPlex struct {
-	t         *testing.T
-	hubStatus int   // status of the station hubs, 200 when zero
-	queueErr  error // when set, reading a play queue fails
+	t           *testing.T
+	hubStatus   int   // status of the station hubs, 200 when zero
+	startStatus int   // status of the request that starts a play queue, 200 when zero
+	queueErr    error // when set, reading a play queue fails
 	// centerFirst makes a continuation window start with its center item.
 	centerFirst bool
 	// noItemIDs makes the play queue items come without a playQueueItemID.
@@ -98,8 +104,11 @@ func (s *stationPlex) RoundTrip(r *http.Request) (*http.Response, error) {
 		if got := q.Get("type"); got != "audio" {
 			s.t.Errorf("play queue type = %q, want audio", got)
 		}
+		if s.startStatus >= 300 {
+			return jsonResponse(r, s.startStatus, ""), nil
+		}
 		s.queues++
-		return jsonResponse(r, 200, fmt.Sprintf(`{"MediaContainer":{"playQueueID":%d}}`, 3300+s.queues)), nil
+		return jsonResponse(r, cmp.Or(s.startStatus, 200), fmt.Sprintf(`{"MediaContainer":{"playQueueID":%d}}`, 3300+s.queues)), nil
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/playQueues/"):
 		if s.queueErr != nil {
 			return nil, s.queueErr
@@ -161,13 +170,17 @@ func stationPath(item int) string {
 	return TrackURIPrefix + testServerID + ":7" + strconv.Itoa(item)
 }
 
+// A library whose stations fail to load gives a warning with the other
+// lists, and the next load asks for the stations again.
 func TestProviderStationLists(t *testing.T) {
+	const hubErr = "plex: section 3 stations: plex: /hubs/sections/3: HTTP 404 Not Found"
 	tests := []struct {
 		name      string
 		stations  []string
 		libraries []string
 		hubStatus int
 		want      []string
+		wantErr   string
 	}{
 		{name: "all by default", libraries: []string{"Music"},
 			want: []string{"Library Radio", "Deep Cuts Radio", "Random Album Radio"}},
@@ -175,20 +188,32 @@ func TestProviderStationLists(t *testing.T) {
 			stations: []string{"random album radio", "Library Radio", "Missing"},
 			want:     []string{"Random Album Radio", "Library Radio"}},
 		{name: "empty setting shows none", libraries: []string{"Music"}, stations: []string{}},
-		{name: "unreadable hubs are skipped", libraries: []string{"Music"}, hubStatus: http.StatusNotFound},
+		{name: "unreadable hubs are skipped", libraries: []string{"Music"}, hubStatus: http.StatusNotFound,
+			wantErr: hubErr},
 		{name: "one unreadable library keeps the others", hubStatus: http.StatusNotFound,
-			want: []string{"Library Radio · Jazz"}},
+			want: []string{"Library Radio · Jazz"}, wantErr: hubErr},
+		{name: "unreadable hubs with a picked station", libraries: []string{"Music"}, hubStatus: http.StatusNotFound,
+			stations: []string{"Library Radio"}, wantErr: hubErr},
 		{name: "only the selected library", libraries: []string{"jazz"}, want: []string{"Library Radio"}},
 		{name: "library name with several libraries", stations: []string{"Library Radio"},
 			want: []string{"Library Radio · Music", "Library Radio · Jazz"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newStationProvider(t, &stationPlex{hubStatus: tt.hubStatus}, tt.libraries...)
+			server := &stationPlex{hubStatus: tt.hubStatus}
+			p := newStationProvider(t, server, tt.libraries...)
 			p.stations = tt.stations
 			lists, err := p.Playlists()
-			if err != nil {
-				t.Fatalf("Playlists: %v", err)
+			if got := fmt.Sprint(err); got != cmp.Or(tt.wantErr, "<nil>") {
+				t.Fatalf("Playlists error = %v, want %q", err, tt.wantErr)
+			}
+			// A list with a warning is not cached. A complete list is.
+			asked := server.hubs
+			if _, err := p.Playlists(); (err != nil) != (tt.wantErr != "") {
+				t.Fatalf("second Playlists error = %v, want one: %v", err, tt.wantErr != "")
+			}
+			if again := server.hubs > asked; again != (tt.wantErr != "") {
+				t.Fatalf("stations asked again = %v, want %v", again, tt.wantErr != "")
 			}
 			var got, sections []string
 			for _, l := range lists {
@@ -251,6 +276,45 @@ func TestProviderStationTracksStartFreshQueues(t *testing.T) {
 	}
 }
 
+// The request that starts a play queue is a write, so each success status
+// counts and a failure starts no second request.
+func TestProviderStationStartStatus(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		wantErr string
+	}{
+		{name: "ok", status: http.StatusOK},
+		{name: "created", status: http.StatusCreated},
+		{name: "server error", status: http.StatusInternalServerError,
+			wantErr: "plex: start station: plex: /playQueues: HTTP 500 Internal Server Error"},
+		{name: "bad token", status: http.StatusUnauthorized,
+			wantErr: "plex: start station: plex: token invalid or expired"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := &stationPlex{startStatus: tt.status}
+			p := newStationProvider(t, server)
+			batch, err := p.Tracks(randomAlbumRadio)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("Tracks error = %v, want %q", err, tt.wantErr)
+				}
+				if server.queues != 0 {
+					t.Fatalf("play queues started = %d, want 0", server.queues)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Tracks: %v", err)
+			}
+			if got, want := trackPaths(batch), []string{stationPath(100), stationPath(101)}; !slices.Equal(got, want) {
+				t.Fatalf("first load = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestProviderStationRefusesForeignKey(t *testing.T) {
 	server := &stationPlex{}
 	p := newStationProvider(t, server)
@@ -298,7 +362,7 @@ func TestProviderStationContinuesAfterLastTrack(t *testing.T) {
 			if !p.CanContinueAfter(last) || p.CanContinueAfter(batch[0]) {
 				t.Fatal("CanContinueAfter does not single out the last track of the batch")
 			}
-			if got, want := last.Meta(metaPlayQueue), "3301:101"; got != want {
+			if got, want := last.Meta(playlist.MetaQueueContinue), "3301:101"; got != want {
 				t.Fatalf("mark = %q, want %q", got, want)
 			}
 			if p.CanContinueAfter(playlist.Track{Path: last.Path}) {
@@ -319,6 +383,61 @@ func TestProviderStationContinuesAfterLastTrack(t *testing.T) {
 				t.Fatal("the new batch does not continue after its last track only")
 			}
 		})
+	}
+}
+
+// A saved station track comes back without its mark. A favorite or a history
+// entry then holds the track, and continues no station in another queue.
+func TestProviderStationMarkIsNotSaved(t *testing.T) {
+	p := newStationProvider(t, &stationPlex{})
+	batch, err := p.Tracks(randomAlbumRadio)
+	if err != nil {
+		t.Fatalf("Tracks: %v", err)
+	}
+	last := batch[len(batch)-1]
+	if !p.CanContinueAfter(last) {
+		t.Fatal("the last track of the batch has no mark")
+	}
+
+	favs := favorites.NewAt(filepath.Join(t.TempDir(), "favorites.toml"))
+	if _, err := favs.Toggle(last); err != nil {
+		t.Fatalf("favorite: %v", err)
+	}
+	hist := history.NewAt(filepath.Join(t.TempDir(), "history.toml"))
+	if err := hist.Record(last, time.Now()); err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	favTracks, err := favs.Tracks()
+	if err != nil {
+		t.Fatalf("read favorites: %v", err)
+	}
+	histTracks, err := hist.Tracks(0)
+	if err != nil {
+		t.Fatalf("read history: %v", err)
+	}
+	for store, saved := range map[string][]playlist.Track{"favorites": favTracks, "history": histTracks} {
+		if len(saved) != 1 || saved[0].Path != last.Path {
+			t.Fatalf("%s = %+v, want the station track", store, saved)
+		}
+		if p.CanContinueAfter(saved[0]) {
+			t.Errorf("%s kept the mark %q", store, saved[0].Meta(playlist.MetaQueueContinue))
+		}
+	}
+}
+
+// A mark names a play queue of one server. A track of another server with a
+// mark starts no request for that queue on this server.
+func TestProviderStationRefusesOtherServer(t *testing.T) {
+	server := &stationPlex{}
+	p := newStationProvider(t, server)
+	foreign := playlist.Track{
+		Path:         TrackURIPrefix + "srv-2:7101",
+		ProviderMeta: map[string]string{playlist.MetaQueueContinue: "3301:101"},
+	}
+	server.queueErr = errors.New("the play queue was read")
+	_, err := p.ContinueAfter(context.Background(), foreign)
+	if err == nil || !strings.Contains(err.Error(), "belongs to server srv-2") {
+		t.Fatalf("ContinueAfter error = %v, want the track of srv-2 refused", err)
 	}
 }
 
@@ -345,7 +464,7 @@ func TestPlayQueueMark(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			track := playlist.Track{Path: tt.path}
 			if tt.mark != "" {
-				track.ProviderMeta = map[string]string{metaPlayQueue: tt.mark}
+				track.ProviderMeta = map[string]string{playlist.MetaQueueContinue: tt.mark}
 			}
 			queue, item, ok := playQueueMark(track)
 			if queue != tt.queue || item != tt.item || ok != tt.ok {

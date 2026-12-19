@@ -451,6 +451,10 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 func (m *Model) playTrack(track playlist.Track) tea.Cmd {
 	m.pausedAt = time.Time{}
 	if track.Feed || playlist.IsFeed(track.Path) {
+		// A feed row starts no track until its feed resolves, so
+		// continueQueueCmd does not see it. A batch that is still loading
+		// must not start another track in the meantime.
+		m.cancelQueueResume()
 		m.feedLoading = true
 		m.feedRequest = nextRequest(&m.requests.queue)
 		m.status.Activity("Loading feed...", statusTTLLong)
