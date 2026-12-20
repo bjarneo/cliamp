@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -1164,7 +1165,10 @@ func parseItunesDuration(s string) int {
 	// parseSec handles fractional seconds (e.g. "61.5" → 61).
 	parseSec := func(s string) (int, error) {
 		f, err := strconv.ParseFloat(s, 64)
-		return int(f), err
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f >= float64(math.MaxInt) {
+			return 0, strconv.ErrRange
+		}
+		return int(f), nil
 	}
 
 	parts := strings.Split(s, ":")
@@ -1179,7 +1183,7 @@ func parseItunesDuration(s string) int {
 	case 2:
 		m, err1 := strconv.Atoi(parts[0])
 		sec, err2 := parseSec(parts[1])
-		if err1 != nil || err2 != nil {
+		if err1 != nil || err2 != nil || m < 0 {
 			return 0
 		}
 		result = m*60 + sec
@@ -1187,7 +1191,7 @@ func parseItunesDuration(s string) int {
 		h, err1 := strconv.Atoi(parts[0])
 		m, err2 := strconv.Atoi(parts[1])
 		sec, err3 := parseSec(parts[2])
-		if err1 != nil || err2 != nil || err3 != nil {
+		if err1 != nil || err2 != nil || err3 != nil || h < 0 || m < 0 {
 			return 0
 		}
 		result = h*3600 + m*60 + sec
