@@ -437,14 +437,26 @@ func (p *guest) invoke(ctx context.Context, method string, data any) (json.RawMe
 		p.instance = i
 		p.deferred = nil
 	}
-	// wazero closes the module on deadline expiry. Restore the reactor on
-	// the next call without replaying the interrupted operation.
+	// wazero closes the module on deadline expiry. Release connection-scoped
+	// resources immediately, then restore the reactor on the next call without
+	// replaying the interrupted operation.
 	if p.instance.Closed() {
+		p.releaseClosedIPC()
 		if err := p.instance.Start(ctx, p.host); err != nil {
 			return nil, err
 		}
 	}
-	return p.instance.Invoke(ctx, method, data)
+	out, err := p.instance.Invoke(ctx, method, data)
+	p.releaseClosedIPC()
+	return out, err
+}
+
+// releaseClosedIPC closes streams that belonged to a reactor that expired after
+// a call deadline, even if the guest is never invoked again.
+func (p *guest) releaseClosedIPC() {
+	if p.instance != nil && p.instance.Closed() && p.service != nil {
+		p.service.ReleaseIPC()
+	}
 }
 
 func (p *guest) report(method string, err error) {

@@ -151,6 +151,7 @@ The host validates the manifest, exports and imports without executing the guest
 disabled = ["example"]
 allowed_private_addresses = ["127.0.0.1:4533"]
 allowed_binaries = "ffprobe"
+allowed_ipc = ["ipc:$XDG_RUNTIME_DIR/app.sock"]
 
 [plugins.hello]
 enabled = true
@@ -236,6 +237,10 @@ The host queues player controls in order. Read the next event for the new state.
 | `player.set_stream_format` | `codec`, `sample_rate` in Hz, `bit_depth` and `bitrate` in kbps: the format that the source really plays, for a stream that cliamp does not decode itself. Zero fields are unknown; `{}` clears it. Track start and stop clear it too | `control` |
 | `queue.add`, `queue.jump`, `queue.remove`, `queue.move` | `path` or `track` for add. Otherwise `index`, plus `to` for move. A move puts the track at `to`, and the tracks between move by one place | `control` |
 | `ipc.<method>` | A [protocol method](remote-control.md#methods) of `player.*`, `queue.*` except `queue.load`, `playnext.*`, `track.favorite`, `track.rate`, `eq.*`, `device.*`, `theme.*`, `visualizer.*` or `sleep.set`, such as `ipc.queue.shuffle` | `control` |
+| `ipc.connect` | `path`. Returns `id` and cliamp's `pid` | `ipc:<pattern>` |
+| `ipc.read` | `id`, optional `max_bytes` and `timeout_ms`. Returns base64 `data` and `eof` | `ipc:<pattern>` |
+| `ipc.write` | `id`, base64 `data`, optional `timeout_ms` | `ipc:<pattern>` |
+| `ipc.close` | `id` | `ipc:<pattern>` |
 | `library.<method>` | A protocol method of `provider.*`, `playlist.*`, `queue.load`, `lyrics.get` or `history.*`, such as `library.provider.search` | `library` |
 | `config`, `time` | Plugin config or Unix milliseconds | None |
 | `browser.open` | `url` for HTTP or HTTPS sign-in in interactive mode | `browser` |
@@ -251,9 +256,28 @@ The host queues player controls in order. Read the next event for the new state.
 | `layout.add`, `remove`, `list`, `set_weight`, `set_vis`, `set_builtin` | Use the `layout.` prefix. Supply `region`, `weight`, `position`, `vis` or `enabled` as applicable | `layout` |
 | `image.show`, `image.blocks`, `image.block`, `image.clear` | `source`, `cols`, `rows` for an image or `id` for a placement | `image` |
 
-See [host service arguments and limits](../internal/pluginservice/api.md) for `fs`, `http`, `websocket`, `notify`, `exec`, `store` and `credentials`.
+See [host service arguments and limits](../internal/pluginservice/api.md) for `fs`, `http`, `websocket`, `ipc`, `notify`, `exec`, `store` and `credentials`.
 Each service needs its matching permission except `store`. The `fs` permission can read local files. The `exec` permission runs allowed external programs with your user privileges.
-An `ipc.<method>` or `library.<method>` call takes the params object of the method and returns its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
+Protocol calls through `ipc.<method>` or `library.<method>` take the params object of the method and return its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
+
+### Local IPC
+
+A plugin opens a local socket with `ipc.connect`. The call needs 2 checks. The manifest must hold an approved `ipc:<pattern>` permission, and the `allowed_ipc` list of `[plugins]` in `config.toml` must match the path. cliamp reads `allowed_ipc` at start. Restart cliamp after you change it.
+
+```toml
+[plugins]
+allowed_ipc = ["$XDG_RUNTIME_DIR/discord-ipc-*"]
+```
+
+A pattern names a path under `$XDG_RUNTIME_DIR`, `$TMPDIR`, `$TMP`, `$TEMP` or `/tmp`. On Windows it can also name a path under `\\.\pipe\`. Only the last segment can hold `*`. A bare name such as `discord-ipc-*` has no root. On Unix, it matches a direct child of any of those roots. On Windows, it matches a pipe directly under `\\.\pipe\`, and the match ignores ASCII case. cliamp ignores a quoted `allowed_ipc` item that has a comma. If no other item remains, `ipc.connect` fails with `ipc allowlist required`.
+
+The host resolves symlinks before it checks a path. It refuses a resolved path outside the allowed roots. The manifest permission and the `allowed_ipc` list must both match the resolved path. On Unix, the host checks the allowed root and each directory between the root and the endpoint. It refuses such a directory when its owner is neither the current user nor root. It also refuses such a directory when the group or other users can write it and it has no sticky bit. `/tmp` has the sticky bit. It refuses TCP. It refuses the socket and the files of cliamp. It also refuses an endpoint that the current user does not own.
+
+Each plugin opens up to 8 connections. A connect waits at most 5 s. A read or a write moves up to 1 MiB, and a timeout is at most 5000 ms. `ipc.read` reads 4096 bytes and waits 100 ms by default. It returns base64 `data` and `eof`. After `eof` is true, the connection keeps its slot until the plugin calls `ipc.close`.
+
+The host closes the connections of a plugin when a callback passes its deadline, on `cliamp plugins reload` and when cliamp quits.
+
+Warning: if you add a socket such as a D-Bus session bus or an SSH agent, the plugin gets the rights of your user. Add only the sockets that the plugin needs.
 
 ### Interactive screens
 
@@ -370,5 +394,5 @@ A text frame keeps SGR escapes, so `\x1b[39m` and `\x1b[49m` select the default 
 
 The player loads at most 64 modules. The normal limits are 8 MiB per file, 64 MiB of linear memory and 256 queued events. A provider larger than 8 MiB can use a 64 MiB file and 256 MiB of linear memory. Messages have an 8 MiB limit.
 Events and keys run in order. A full queue drops new events. The host allows 5 seconds per hook, 50 ms per frame, 30 seconds per provider request and 5 minutes per command.
-The WASI runtime supplies no directories, terminal or environment. A timeout closes the instance. The next event or command starts a fresh instance.
+The WASI runtime supplies no directories, terminal or environment. A timeout closes the instance and its IPC connections. The next event or command starts a fresh instance.
 Read `plugins.log` in the config directory for errors.

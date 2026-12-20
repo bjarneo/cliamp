@@ -1,7 +1,7 @@
 // Command e2eplug is the test plugin of the e2e suite. The ping command
 // returns its arguments. The toggle command pauses or resumes playback. The
-// call command calls a host method, such as ipc.player.volume, with params
-// as JSON and returns the result as JSON.
+// call command calls a host method, such as ipc.player.volume or
+// ipc.connect, with params as JSON and returns the result as JSON.
 package main
 
 import (

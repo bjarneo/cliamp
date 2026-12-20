@@ -24,6 +24,10 @@ Create one `pluginservice.New(id, cfg, emit, permissions)` per installed plugin.
 | `websocket.connect` | `{"url":"wss://example.org","headers":{}}` | `{"id":2}` |
 | `websocket.send` | `{"id":2,"message":"text"}` | Send a text message |
 | `websocket.close` | `{"id":2}` | Close the connection |
+| `ipc.connect` | `{"path":"$XDG_RUNTIME_DIR/app.sock"}` | `{"id":3,"pid":1234}` |
+| `ipc.read` | `{"id":3,"max_bytes":4096,"timeout_ms":100}` | `{"data":"base64","eof":false}` |
+| `ipc.write` | `{"id":3,"data":"base64"}` | Write bytes |
+| `ipc.close` | `{"id":3}` | Close the connection |
 
 The filesystem write rules also apply to `cwd` and FFmpeg output paths. `fs.read` rejects credential files in the config directory.
 
@@ -33,8 +37,21 @@ HTTP and WebSocket calls accept optional headers. For HTTP, use an optional `bod
 
 Each plugin can open 4 sockets. Text messages have a 1 MiB limit.
 
+`ipc` grants a raw byte stream to a local Unix socket or Windows named pipe. The endpoint must match both an approved manifest `ipc:<pattern>` permission and `cfg[""]["allowed_ipc"]`. The allowlist uses the same syntax, with or without the `ipc:` prefix.
+
+A pattern names one of these:
+- A path under `$XDG_RUNTIME_DIR/`, `$TMPDIR/`, `$TMP/`, `$TEMP/` or `/tmp/`.
+- A path under `\\.\pipe\`.
+- A bare name. It matches a direct child of those Unix roots or a single-component named pipe.
+
+Only the final segment may contain `*`.
+
+The host resolves symlinks first. It rejects a resolved path outside the allowed roots, and both grants must match the resolved path. It rejects untrusted parent directories. It rejects TCP and the reserved paths and inodes of cliamp. Unix endpoints must be sockets that the current user owns. The host checks the peer user after it dials. Windows named pipes must belong to the current user.
+
+Each plugin can open 8 IPC connections. Reads and writes are limited to 1 MiB. `ipc.read` defaults to 4096 bytes and 100 ms, and timeouts are at most 5000 ms. A read timeout returns empty data and `eof:false`. `ipc.write` needs at least 1 byte and closes the connection after a partial write. `ipc.connect` waits at most 5 s. `data` is standard base64 with padding. After `ipc.read` returns `eof:true`, the connection keeps its slot until `ipc.close`. A write that fails before the first byte keeps the connection. A write that fails after the first byte closes it. `ReleaseIPC` closes the connections of a closed instance. The guest implements all framing and protocol logic.
+
 `exec.run` accepts optional `args`, `cwd` and `timeout` in seconds. The default and maximum timeout is 1800 seconds. `cfg[""]["allowed_binaries"]` extends `yt-dlp` and `ffmpeg`. Each plugin can run 4 processes. Both streams share a 4 MiB output limit. A line that reaches the 1 MiB scanner limit stops events for that stream.
 
 `emit` must accept concurrent calls and return promptly. Queue events without a synchronous call into the guest. Process events are `exec.stdout` and `exec.stderr` with `{"id":1,"line":"text"}`, then `exec.exit` with `{"id":1,"code":0}`. Code `-1` indicates cancellation or timeout. Code `-2` indicates a wait error. Socket events are `websocket.message` with `{"id":2,"message":"text"}` and `websocket.close` with `{"id":2}`.
 
-The call context bounds synchronous work. Process and socket handles outlive the call. Call `Close()` at plugin shutdown to cancel work and wait for final events.
+The call context bounds synchronous work. Process, WebSocket and IPC handles outlive the call, except that `Close()` closes IPC connections and a reactor restart releases them. Call `Close()` at plugin shutdown to cancel work and wait for final events.
