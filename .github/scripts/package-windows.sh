@@ -26,15 +26,49 @@ export CGO_CPPFLAGS="-DFLAC__NO_DLL"
 # but clang does not.
 STATIC_LIBS="-lvorbisenc -lvorbis -lFLAC -logg -lmpg123 -lshlwapi -lwinpthread"
 
-windres -i cliamp_windows.rc -o cliamp_windows.syso -O coff
+# Derive numeric and display versions for the Windows VERSIONINFO resource.
+# Semver tags (v3.0.3, v3.0.3-rc.1) fill major.minor.patch.0; CI builds
+# (ci-abcdef1) fall back to 0.0.0.0 while keeping the full display string.
+VER_MAJOR=0
+VER_MINOR=0
+VER_PATCH=0
+VER_BUILD=0
+if [[ "$VERSION" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+  VER_MAJOR=$((10#${BASH_REMATCH[1]}))
+  VER_MINOR=$((10#${BASH_REMATCH[2]}))
+  VER_PATCH=$((10#${BASH_REMATCH[3]}))
+fi
+VER_TEXT="${VERSION//[^A-Za-z0-9._-]/}"
+if [ -z "$VER_TEXT" ]; then
+  VER_TEXT="0.0.0.0"
+fi
+
+trap 'rm -f cliamp_windows.syso' EXIT
+windres -c 65001 \
+  -DCLIAMP_VER_MAJOR="$VER_MAJOR" \
+  -DCLIAMP_VER_MINOR="$VER_MINOR" \
+  -DCLIAMP_VER_PATCH="$VER_PATCH" \
+  -DCLIAMP_VER_BUILD="$VER_BUILD" \
+  -DCLIAMP_VER_TEXT="$VER_TEXT" \
+  -i cliamp_windows.rc -o cliamp_windows.syso -O coff
+
+# Keep Go symbol and DWARF tables on Windows instead of stripping with -s -w.
+# Stripped unsigned Go binaries trigger Windows Defender false positives much
+# more often because AV scanners lose package and symbol context.
 go build -trimpath \
-  -ldflags="-s -w -X main.version=${VERSION} -extldflags '-static ${STATIC_LIBS}'" \
+  -ldflags="-X main.version=${VERSION} -extldflags '-static ${STATIC_LIBS}'" \
   -o "$BINARY" .
 echo "Size of $BINARY: $(stat -c %s "$BINARY") bytes"
 
+SECTIONS=$(objdump -h "$BINARY")
+if ! grep -q '\.rsrc' <<<"$SECTIONS"; then
+  echo "$BINARY has no .rsrc section (missing icon, manifest, or VERSIONINFO)" >&2
+  exit 1
+fi
+
 # Each DLL that the exe imports must ship with Windows. Every exe imports
 # kernel32.dll, so a list without it means that objdump read no import table.
-IMPORTS=$(objdump -p "$BINARY" | awk '/DLL Name:/ { print $3 }')
+IMPORTS=$(objdump -p "$BINARY" | tr -d '\r' | awk '/DLL Name:/ { print $3 }')
 printf 'DLL imports of %s:\n%s\n' "$BINARY" "$IMPORTS"
 if ! grep -qix 'kernel32.dll' <<<"$IMPORTS"; then
   echo "objdump found no import of kernel32.dll in $BINARY" >&2

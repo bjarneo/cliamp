@@ -1,1 +1,52 @@
+#pragma code_page(65001)
+
+#ifndef CLIAMP_VER_MAJOR
+#define CLIAMP_VER_MAJOR 0
+#endif
+#ifndef CLIAMP_VER_MINOR
+#define CLIAMP_VER_MINOR 0
+#endif
+#ifndef CLIAMP_VER_PATCH
+#define CLIAMP_VER_PATCH 0
+#endif
+#ifndef CLIAMP_VER_BUILD
+#define CLIAMP_VER_BUILD 0
+#endif
+#ifndef CLIAMP_VER_TEXT
+#define CLIAMP_VER_TEXT 0.0.0.0
+#endif
+
+#define CLIAMP_STR_HELPER(x) #x
+#define CLIAMP_STR(x) CLIAMP_STR_HELPER(x)
+
 1 ICON "Cliamp.ico"
+1 24 "cliamp_windows.manifest"
+
+1 VERSIONINFO
+FILEVERSION     CLIAMP_VER_MAJOR,CLIAMP_VER_MINOR,CLIAMP_VER_PATCH,CLIAMP_VER_BUILD
+PRODUCTVERSION  CLIAMP_VER_MAJOR,CLIAMP_VER_MINOR,CLIAMP_VER_PATCH,CLIAMP_VER_BUILD
+FILEFLAGSMASK   0x3fL
+FILEFLAGS       0x0L
+FILEOS          0x00040004L
+FILETYPE        0x00000001L
+FILESUBTYPE     0x00000000L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "Bjarne Øverli"
+            VALUE "FileDescription",  "cliamp - Retro terminal music player"
+            VALUE "FileVersion",      CLIAMP_STR(CLIAMP_VER_TEXT)
+            VALUE "InternalName",     "cliamp"
+            VALUE "LegalCopyright",   "Copyright (c) Bjarne Øverli (MIT License)"
+            VALUE "OriginalFilename", "cliamp.exe"
+            VALUE "ProductName",      "cliamp"
+            VALUE "ProductVersion",   CLIAMP_STR(CLIAMP_VER_TEXT)
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
