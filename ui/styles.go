@@ -163,6 +163,7 @@ func ApplyThemeColors(t theme.Theme) {
 	refreshRedSectorANSI()
 	refreshYinYangANSI()
 	refreshEtherealANSI()
+	refreshMusicVisANSI(t)
 }
 
 const (

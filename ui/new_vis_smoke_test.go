@@ -19,6 +19,16 @@ func TestCharmVisualizersRender(t *testing.T) {
 		"RedSector",
 		"YinYang",
 		"Ethereal",
+		"DreamWarp",
+		"EmberScope",
+		"FractalBloom",
+		"LightSynth",
+		"PetalStream",
+		"ScopeForms",
+		"SmokeChasers",
+		"Transmute",
+		"WaveSheet",
+		"IonCloud",
 	}
 
 	signal := make([]float64, 2048)

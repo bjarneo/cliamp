@@ -116,7 +116,9 @@ func (v *Visualizer) driverFitsExactFrame(driver visModeDriver, cols, rows int) 
 	switch v.Mode {
 	case VisClassicPeak, VisWave, VisRetro, VisPulse, VisLogo, VisTerrain,
 		VisScope, VisHeartbeat, VisButterfly, VisMirror, VisOmarchy,
-		VisYinYang, VisEthereal:
+		VisYinYang, VisEthereal, VisDreamWarp, VisEmberScope, VisFractalBloom,
+		VisLightSynth, VisPetalStream, VisScopeForms, VisSmokeChasers,
+		VisTransmute, VisWaveSheet, VisIonCloud:
 		return true
 	case VisBars, VisBarsDot, VisRain, VisBarsOutline, VisBricks,
 		VisColumns, VisScatter, VisMatrix, VisBinary:
