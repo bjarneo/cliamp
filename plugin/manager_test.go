@@ -119,6 +119,59 @@ func TestHostAndIsolation(t *testing.T) {
 	}
 }
 
+func TestRenderVisReplaysInitAfterDeadline(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	t.Setenv("HOME", dir)
+	plugins := filepath.Join(dir, "plugins")
+	wasmtest.Install(t, plugins, wasm.Manifest{ID: "vis", Visualizer: true})
+	m, err := New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	p := m.plugins[0]
+	m.InitVis("vis", 5, 80)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if got := m.RenderVis("vis", [10]float64{.5}, 5, 80, 1); got == "80x5:0.5:init" {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("initial frame = %q, want initialized state", got)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	for p.rendering.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("initial render did not finish")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	m.RenderVis("vis", [10]float64{9}, 5, 79, 2)
+	for p.rendering.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("slow render did not finish")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !p.instance.Closed() {
+		t.Fatal("render deadline did not close the instance")
+	}
+	for {
+		got := m.RenderVis("vis", [10]float64{.5}, 5, 79, 3)
+		if got != "" {
+			if got != "79x5:0.5:init" {
+				t.Fatalf("frame after restart = %q, want vis.init replayed", got)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("render did not restart after deadline")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestRefuseChangedAndUnapprovedModules(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)

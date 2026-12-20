@@ -17,11 +17,15 @@ func init() {
 			for {
 			}
 		}
+		if visReady {
+			return fmt.Appendf(nil, "%dx%d:%.1f:init", f.Cols, f.Rows, f.Bands[0])
+		}
 		return fmt.Appendf(nil, "%dx%d:%.1f", f.Cols, f.Rows, f.Bands[0])
 	}
 }
 
 var signedIn bool
+var visReady bool
 
 func handle(method string, params json.RawMessage) (any, error) {
 	switch method {
@@ -45,6 +49,12 @@ func handle(method string, params json.RawMessage) (any, error) {
 		}
 	case "command.ping":
 		return "pong", nil
+	case "vis.init":
+		visReady = true
+		return true, nil
+	case "vis.destroy":
+		visReady = false
+		return true, nil
 	case "metadata":
 		return map[string]string{"title": "Enriched", "path": "ignored"}, nil
 	case "artwork":

@@ -189,13 +189,31 @@ func (m *Manager) visualizer(name string) *guest {
 }
 func (m *Manager) InitVis(name string, rows, cols int) {
 	if p := m.visualizer(name); p != nil {
-		p.emit("vis.init", map[string]int{"rows": rows, "cols": cols})
+		_ = p.enqueue(func() {
+			p.visActive = true
+			p.visReady = false
+			p.initVis(rows, cols)
+			p.visReady = !p.instance.Closed()
+		})
 	}
 }
 func (m *Manager) DestroyVis(name string) {
 	if p := m.visualizer(name); p != nil {
-		p.emit("vis.destroy", nil)
+		_ = p.enqueue(func() {
+			p.visActive = false
+			p.visReady = false
+			p.event(p.manager.ctx, "vis.destroy", nil)
+		})
 	}
+}
+
+// initVis runs vis.init on the worker. The selection state belongs to one
+// reactor, so a replacement reactor gets vis.init again before its next frame.
+func (p *guest) initVis(rows, cols int) {
+	ctx, cancel := context.WithTimeout(p.manager.ctx, hookTimeout)
+	defer cancel()
+	_, err := p.invoke(ctx, "vis.init", map[string]int{"rows": rows, "cols": cols})
+	p.report("vis.init", err)
 }
 
 // RenderVis queues at most one outstanding frame. Only the worker enters Wasm.
@@ -231,6 +249,14 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 				p.releaseClosedIPC()
 				p.report("vis.render", err)
 				return
+			}
+			if p.visActive && !p.visReady {
+				p.initVis(rows, cols)
+				if p.instance.Closed() {
+					p.releaseClosedIPC()
+					return
+				}
+				p.visReady = true
 			}
 			var out []byte
 			var err error

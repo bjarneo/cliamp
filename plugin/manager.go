@@ -71,6 +71,8 @@ type guest struct {
 	frame     atomic.Pointer[frame]
 	rendering atomic.Bool
 	enriched  atomic.Pointer[Track]
+	visActive bool // visualizer selected; worker-owned
+	visReady  bool // vis.init ran on the current reactor; worker-owned
 }
 
 type PluginFile struct{ Name, Path string }
@@ -315,6 +317,7 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		p.frame.Store(nil)
 		p.enriched.Store(nil)
 		p.lastErr = ""
+		p.visReady = false
 		p.instance = i
 		p.deferred = nil
 		p.service = pluginservice.New(p.ID, p.manager.settings, p.emit, p.Permissions)
@@ -448,11 +451,13 @@ func (p *guest) invoke(ctx context.Context, method string, data any) (json.RawMe
 }
 
 // ensureStarted restores a reactor that a deadline closed. The next call
-// starts a new reactor without replaying the interrupted operation.
+// starts a new reactor without replaying the interrupted operation. A fresh
+// reactor has no visualizer state, so vis.init must run again before a frame.
 func (p *guest) ensureStarted(ctx context.Context) error {
 	if !p.instance.Closed() {
 		return nil
 	}
+	p.visReady = false
 	p.releaseClosedIPC()
 	return p.instance.Start(ctx, p.host)
 }
