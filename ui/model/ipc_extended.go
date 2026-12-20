@@ -86,7 +86,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			return result, nil
 		})
 	case "provider.catalog":
-		loader, ok := entry.Provider.(provider.CatalogLoader)
+		loader, ok := provider.As[provider.CatalogLoader](entry.Provider)
 		if !ok {
 			j.fail(unsupported(entry, "a catalog"))
 			return nil
@@ -245,7 +245,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			return pageSlice(tracks, p.Offset, p.Limit, defaultPageLimit, trackConverter(favorite)), nil
 		})
 	case "provider.favorite":
-		toggler, ok := entry.Provider.(provider.FavoriteToggler)
+		toggler, ok := provider.As[provider.FavoriteToggler](entry.Provider)
 		if !ok {
 			j.fail(unsupported(entry, "favorites"))
 			return nil
@@ -277,8 +277,8 @@ func providerInfo(entry provider.Entry) ipc.Provider {
 	}
 	_, artists := provider.As[provider.ArtistBrowser](entry.Provider)
 	_, albums := provider.As[provider.AlbumBrowser](entry.Provider)
-	_, catalog := entry.Provider.(provider.CatalogLoader)
-	_, favorites := entry.Provider.(provider.FavoriteToggler)
+	_, catalog := provider.As[provider.CatalogLoader](entry.Provider)
+	_, favorites := provider.As[provider.FavoriteToggler](entry.Provider)
 	_, creator := provider.As[provider.PlaylistCreator](entry.Provider)
 	_, writer := provider.As[provider.PlaylistWriter](entry.Provider)
 	_, saver := provider.As[provider.PlaylistSaver](entry.Provider)
@@ -296,7 +296,7 @@ func providerPlaylists(entry provider.Entry) ([]ipc.Playlist, error) {
 	if err != nil && len(lists) == 0 {
 		return nil, err
 	}
-	sectioned, _ := entry.Provider.(provider.SectionedList)
+	sectioned, _ := provider.As[provider.SectionedList](entry.Provider)
 	items := make([]ipc.Playlist, len(lists))
 	for i, list := range lists {
 		items[i] = ipc.Playlist{ID: list.ID, Name: list.Name, Provider: entry.Key, Section: list.Section, TrackCount: list.TrackCount, Duration: playlist.KnownSecs(list.DurationSecs), Favorite: list.Favorite}

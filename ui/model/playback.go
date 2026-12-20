@@ -515,7 +515,7 @@ func (m *Model) isCustomStreamURI(path string) bool {
 		return true
 	}
 	for _, pe := range m.providers {
-		cs, ok := pe.Provider.(provider.CustomStreamer)
+		cs, ok := provider.As[provider.CustomStreamer](pe.Provider)
 		if !ok {
 			continue
 		}

@@ -11,14 +11,14 @@ import (
 // maybeLoadCatalogBatch triggers a catalog batch fetch when the cursor is near the
 // bottom of the provider list and more entries are available.
 func (m *Model) maybeLoadCatalogBatch() tea.Cmd {
-	loader, ok := m.provider.(provider.CatalogLoader)
+	loader, ok := provider.As[provider.CatalogLoader](m.provider)
 	if !ok {
 		return nil
 	}
 	if m.catalogBatch.loading || m.catalogBatch.done || m.provSearch.active || m.provSearch.loading {
 		return nil
 	}
-	if cs, ok := m.provider.(provider.CatalogSearcher); ok && cs.IsSearching() {
+	if cs, ok := provider.As[provider.CatalogSearcher](m.provider); ok && cs.IsSearching() {
 		return nil
 	}
 	if m.provPane.cursor >= len(m.provPane.lists)-10 {
@@ -32,7 +32,7 @@ func (m *Model) maybeLoadCatalogBatch() tea.Cmd {
 // and refreshes the pane, where the offer row is replaced by their country.
 func (m *Model) answerLocationPrompt(allowed bool) tea.Cmd {
 	m.provPane.askLoc = false
-	consenter, ok := m.provider.(provider.LocationConsenter)
+	consenter, ok := provider.As[provider.LocationConsenter](m.provider)
 	if !ok {
 		return nil
 	}
@@ -63,7 +63,7 @@ func (m *Model) toggleProviderFavorite() tea.Cmd {
 		return nil
 	}
 	id := m.provPane.lists[m.provPane.cursor].ID
-	if sl, ok := m.provider.(provider.SectionedList); ok {
+	if sl, ok := provider.As[provider.SectionedList](m.provider); ok {
 		if !sl.IsFavoritableID(id) {
 			return nil
 		}
@@ -78,7 +78,7 @@ func (m *Model) toggleProviderFavorite() tea.Cmd {
 
 // toggleFavorite shares persistence feedback without decorating item metadata.
 func (m *Model) toggleFavorite(prov playlist.Provider, id string) bool {
-	ft, ok := prov.(provider.FavoriteToggler)
+	ft, ok := provider.As[provider.FavoriteToggler](prov)
 	if !ok || id == "" {
 		return false
 	}

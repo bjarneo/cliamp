@@ -38,7 +38,7 @@ func (m *Model) openPlaylistPicker(tracks []playlist.Track, title string) {
 // provider.PlaylistTargetFilter. The local provider rejects its virtual
 // Favorites and Recently Played lists this way.
 func playlistTargets(prov playlist.Provider, lists []playlist.PlaylistInfo) []playlist.PlaylistInfo {
-	targets, ok := prov.(provider.PlaylistTargetFilter)
+	targets, ok := provider.As[provider.PlaylistTargetFilter](prov)
 	if !ok {
 		return lists
 	}
@@ -274,7 +274,7 @@ func (m *Model) writePickerTracks(name string) bool {
 
 // prependPickerTracks writes the picker's tracks to the front of a playlist.
 func (m *Model) prependPickerTracks(name string) bool {
-	pr, ok := m.localProvider.(provider.PlaylistPrepender)
+	pr, ok := provider.As[provider.PlaylistPrepender](m.localProvider)
 	if !ok {
 		m.plPicker.inputErr = "Adding to the start is not supported here"
 		return false

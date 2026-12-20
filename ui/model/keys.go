@@ -105,7 +105,7 @@ func (m *Model) providerRowsFromScroll(scroll, cursor int) int {
 	}
 
 	rows := 0
-	sl, isRadio := m.provider.(provider.SectionedList)
+	sl, isRadio := provider.As[provider.SectionedList](m.provider)
 	// Must resolve the same heading the renderer does, or the two disagree on
 	// how many rows a window holds and the cursor scrolls out of view.
 	headerAt := func(i int) string {
@@ -411,8 +411,8 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "esc", "backspace", "b":
 		// Clear completed results or cancel a search still in flight.
-		if m.providerCatalogSearching() {
-			return m.restoreCatalog(m.provider.(provider.CatalogSearcher))
+		if cs, ok := provider.As[provider.CatalogSearcher](m.provider); ok && (m.provSearch.loading || cs.IsSearching()) {
+			return m.restoreCatalog(cs)
 		}
 		// Leave even with an empty playlist. Starting with nothing to play
 		// is what opens this view (StartInProvider), so gating the way out
@@ -1099,7 +1099,7 @@ func (m *Model) handlePaste(content string) tea.Cmd {
 
 	if m.provSearch.active && m.focus == focusProvider {
 		m.insertText("provider-search", &m.provSearch.query, content)
-		if _, ok := m.provider.(provider.CatalogSearcher); !ok {
+		if _, ok := provider.As[provider.CatalogSearcher](m.provider); !ok {
 			m.updateProvSearch()
 		}
 		return nil

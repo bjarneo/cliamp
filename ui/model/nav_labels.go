@@ -27,7 +27,7 @@ func (m Model) navLabels() navLabels {
 	if browser := m.navGenreBrowser(); browser != nil {
 		genreSource = browser
 	}
-	if gl, ok := genreSource.(provider.GenreLabeler); ok {
+	if gl, ok := provider.As[provider.GenreLabeler](genreSource); ok {
 		if genre := gl.GenreLabel(); genre != "" {
 			l.genre = genre
 		}

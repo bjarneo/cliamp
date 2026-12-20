@@ -44,7 +44,7 @@ func (m *Model) StartInProvider() {
 	if m.provider != nil {
 		m.focus = focusProvider
 		m.resetProviderNav()
-		_, m.openDefaultProviderOnce = m.provider.(provider.DefaultBrowseModeProvider)
+		_, m.openDefaultProviderOnce = provider.As[provider.DefaultBrowseModeProvider](m.provider)
 		m.ensureLocalManager()
 		m.recomputeLayout()
 	}
@@ -76,7 +76,7 @@ func (m *Model) switchProvider(idx int) tea.Cmd {
 	// read-only provider pane list.
 	m.ensureLocalManager()
 	listsCmd := m.fetchProviderPlaylists()
-	if _, ok := m.provider.(provider.DefaultBrowseModeProvider); ok {
+	if _, ok := provider.As[provider.DefaultBrowseModeProvider](m.provider); ok {
 		return tea.Batch(listsCmd, m.openDefaultProviderBrowser())
 	}
 	return listsCmd
@@ -144,10 +144,10 @@ func (m *Model) refreshProviderListsAfterMutation() {
 }
 
 func (m *Model) startCatalogLoading() tea.Cmd {
-	if cs, ok := m.provider.(provider.CatalogSearcher); ok && cs.IsSearching() {
+	if cs, ok := provider.As[provider.CatalogSearcher](m.provider); ok && cs.IsSearching() {
 		return nil
 	}
-	if loader, ok := m.provider.(provider.CatalogLoader); ok && !m.catalogBatch.loading && !m.catalogBatch.done && !m.provSearch.active && !m.provSearch.loading {
+	if loader, ok := provider.As[provider.CatalogLoader](m.provider); ok && !m.catalogBatch.loading && !m.catalogBatch.done && !m.provSearch.active && !m.provSearch.loading {
 		m.catalogBatch.loading = true
 		return m.fetchCatalogBatch(loader)
 	}
@@ -177,7 +177,7 @@ func (m *Model) replaceProviderLists(lists []playlist.PlaylistInfo) {
 	}
 	m.providerMaybeAdjustScroll()
 	if m.provSearch.active {
-		if _, searchable := m.provider.(provider.CatalogSearcher); !searchable {
+		if _, searchable := provider.As[provider.CatalogSearcher](m.provider); !searchable {
 			m.updateProvSearch()
 			m.provSearchMaybeAdjustScroll()
 		}
@@ -224,7 +224,7 @@ func (m *Model) fetchProviderTracks(playlistID string) tea.Cmd {
 // session. Positional IDs, such as radio catalog indexes, do not stay valid.
 func (m *Model) refreshesInPlace() bool {
 	id := m.activeProviderPlaylistID
-	pr, ok := m.provider.(playlist.RefreshablePlaylist)
+	pr, ok := provider.As[playlist.RefreshablePlaylist](m.provider)
 	return ok && id != "" && pr.CanRefreshPlaylist(id)
 }
 
@@ -516,10 +516,10 @@ type browseEntryGroup struct {
 // provider's playable playlist list. Keeping these routes out of Playlists()
 // means IPC and other playlist consumers never mistake them for audio lists.
 func providerListsWithBrowse(prov playlist.Provider, lists []playlist.PlaylistInfo) []playlist.PlaylistInfo {
-	if cs, ok := prov.(provider.CatalogSearcher); ok && cs.IsSearching() {
+	if cs, ok := provider.As[provider.CatalogSearcher](prov); ok && cs.IsSearching() {
 		return lists
 	}
-	entries, ok := prov.(provider.BrowseEntryProvider)
+	entries, ok := provider.As[provider.BrowseEntryProvider](prov)
 	if !ok {
 		return lists
 	}
@@ -632,7 +632,7 @@ func spliceBrowseGroups(lists []playlist.PlaylistInfo, groups []browseEntryGroup
 }
 
 func providerBrowseEntryForID(prov playlist.Provider, id string) (provider.BrowseEntry, bool) {
-	entries, ok := prov.(provider.BrowseEntryProvider)
+	entries, ok := provider.As[provider.BrowseEntryProvider](prov)
 	if !ok {
 		return provider.BrowseEntry{}, false
 	}
@@ -645,7 +645,7 @@ func providerBrowseEntryForID(prov playlist.Provider, id string) (provider.Brows
 }
 
 func providerBrowseEntryForMode(prov playlist.Provider, mode provider.BrowseMode) (provider.BrowseEntry, bool) {
-	entries, ok := prov.(provider.BrowseEntryProvider)
+	entries, ok := provider.As[provider.BrowseEntryProvider](prov)
 	if !ok {
 		return provider.BrowseEntry{}, false
 	}
@@ -675,7 +675,7 @@ func (m *Model) openProviderList(index int) tea.Cmd {
 	// The location offer is a question, not a list. Selecting it raises the
 	// question; nothing about the listener's location is worked out until they
 	// answer it.
-	if consenter, ok := m.provider.(provider.LocationConsenter); ok {
+	if consenter, ok := provider.As[provider.LocationConsenter](m.provider); ok {
 		if id := consenter.LocationConsentID(); id != "" && id == item.ID {
 			m.provPane.askLoc = true
 			return nil
@@ -762,7 +762,7 @@ func (m Model) writableLoadedPlaylist() string {
 }
 
 func (m *Model) openDefaultProviderBrowser() tea.Cmd {
-	preferred, ok := m.provider.(provider.DefaultBrowseModeProvider)
+	preferred, ok := provider.As[provider.DefaultBrowseModeProvider](m.provider)
 	if !ok {
 		return nil
 	}
@@ -880,7 +880,7 @@ func (m *Model) openNavBrowserEntry(prov playlist.Provider, entry provider.Brows
 
 // openNavBrowserRoute resolves and loads one concrete provider browse route.
 func (m *Model) openNavBrowserRoute(prov playlist.Provider, mode provider.BrowseMode, entryID string, openInPlaylist bool) tea.Cmd {
-	if restricted, ok := prov.(provider.BrowseModeProvider); ok && !slices.Contains(restricted.BrowseModes(), mode) {
+	if restricted, ok := provider.As[provider.BrowseModeProvider](prov); ok && !slices.Contains(restricted.BrowseModes(), mode) {
 		return nil
 	}
 	m.openNavBrowserWith(prov)
@@ -910,7 +910,7 @@ func (m *Model) openNavBrowserRoute(prov playlist.Provider, mode provider.Browse
 		return fetchNavArtistsCmd(browser, m.nextNavRequest())
 	case provider.BrowseGenres:
 		browser := m.navBrowser.genreBrowser
-		if router, ok := prov.(provider.GenreBrowseRouter); ok && entryID != "" {
+		if router, ok := provider.As[provider.GenreBrowseRouter](prov); ok && entryID != "" {
 			browser = router.GenreBrowserFor(entryID)
 		}
 		if browser == nil {
@@ -951,7 +951,7 @@ func (m Model) selectedTrackArtistBrowserTarget() (selectedTrackArtistTarget, bo
 		}
 	}
 	for _, candidate := range candidates {
-		resolver, ok := candidate.(provider.TrackArtistResolver)
+		resolver, ok := provider.As[provider.TrackArtistResolver](candidate)
 		if !ok {
 			continue
 		}

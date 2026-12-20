@@ -469,14 +469,14 @@ func (m Model) hasPlaybackState() bool {
 // for every visible row.
 func (m Model) playbackStateReporters() []provider.PlaybackStateReporter {
 	var reporters []provider.PlaybackStateReporter
-	if r, ok := m.provider.(provider.PlaybackStateReporter); ok {
+	if r, ok := provider.As[provider.PlaybackStateReporter](m.provider); ok {
 		reporters = append(reporters, r)
 	}
 	for _, pe := range m.providers {
 		if pe.Provider == nil || pe.Provider == m.provider {
 			continue
 		}
-		if r, ok := pe.Provider.(provider.PlaybackStateReporter); ok {
+		if r, ok := provider.As[provider.PlaybackStateReporter](pe.Provider); ok {
 			reporters = append(reporters, r)
 		}
 	}

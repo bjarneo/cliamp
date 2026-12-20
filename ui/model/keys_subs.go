@@ -11,14 +11,14 @@ import (
 // subscriptionProvider returns the first provider that lists subscriptions
 // locally, preferring the active one.
 func (m Model) subscriptionProvider() provider.SubscriptionLister {
-	if sl, ok := m.provider.(provider.SubscriptionLister); ok {
+	if sl, ok := provider.As[provider.SubscriptionLister](m.provider); ok {
 		return sl
 	}
 	for _, pe := range m.providers {
 		if pe.Provider == nil {
 			continue
 		}
-		if sl, ok := pe.Provider.(provider.SubscriptionLister); ok {
+		if sl, ok := provider.As[provider.SubscriptionLister](pe.Provider); ok {
 			return sl
 		}
 	}
@@ -225,7 +225,7 @@ func (m Model) selectedProviderShow() (id, name string, ok bool) {
 	if m.selectedProviderListIsBrowseEntry() {
 		return "", "", false
 	}
-	sl, ok := m.provider.(provider.ShowLister)
+	sl, ok := provider.As[provider.ShowLister](m.provider)
 	if !ok {
 		return "", "", false
 	}

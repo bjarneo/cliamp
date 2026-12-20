@@ -28,7 +28,7 @@ func (m *Model) handleNavBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 	// Providers with a preferred route use N as the mode chooser while their
 	// hierarchy is open. Other providers retain N as the Navidrome quick-switch.
 	if !m.navBrowser.searching && key == "N" {
-		if _, ok := m.navBrowser.prov.(provider.DefaultBrowseModeProvider); ok {
+		if _, ok := provider.As[provider.DefaultBrowseModeProvider](m.navBrowser.prov); ok {
 			m.openNavBrowserWith(m.navBrowser.prov)
 			return nil
 		}
@@ -116,7 +116,7 @@ func (m Model) navMenuItems() []navMenuItem {
 	if _, ok := provider.As[provider.GenreBrowser](m.navBrowser.prov); ok {
 		items = append(items, navMenuItem{label: labels.genresTitle(), mode: provider.BrowseGenres})
 	}
-	if restricted, ok := m.navBrowser.prov.(provider.BrowseModeProvider); ok {
+	if restricted, ok := provider.As[provider.BrowseModeProvider](m.navBrowser.prov); ok {
 		modes := restricted.BrowseModes()
 		items = slices.DeleteFunc(items, func(item navMenuItem) bool { return !slices.Contains(modes, item.mode) })
 	}
@@ -412,7 +412,7 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 		m.navBrowser.albumLoading = true
 		m.navBrowser.albumDone = false
 		m.navClearSearch()
-		if saver, ok := m.navBrowser.prov.(provider.AlbumSortSaver); ok {
+		if saver, ok := provider.As[provider.AlbumSortSaver](m.navBrowser.prov); ok {
 			if err := saver.SaveAlbumSort(m.navBrowser.sortType); err != nil {
 				m.status.Errorf(statusTTLDefault, "Sort save failed: %s", err)
 			}

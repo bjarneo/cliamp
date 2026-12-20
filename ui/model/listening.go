@@ -289,7 +289,7 @@ func (m *Model) sourceFormat(t playlist.Track, room int) string {
 		if entry.Key != key {
 			continue
 		}
-		reporter, ok := entry.Provider.(provider.PlaybackFormatReporter)
+		reporter, ok := provider.As[provider.PlaybackFormatReporter](entry.Provider)
 		if !ok {
 			continue
 		}

@@ -1,6 +1,9 @@
 package model
 
-import "github.com/bjarneo/cliamp/playlist"
+import (
+	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
+)
 
 // handleNavArtistsLoaded shows the artist list in the nav browser.
 func (m *Model) handleNavArtistsLoaded(msg navArtistsLoadedMsg) {
@@ -90,7 +93,7 @@ func (m *Model) handleNavTracksLoaded(msg navTracksLoadedMsg) {
 		m.navBrowser.visible = false
 		m.retireTracksPaging()
 		m.replacePlayerPlaylist(msg.tracks)
-		if pr, ok := m.navBrowser.prov.(playlist.RefreshablePlaylist); ok &&
+		if pr, ok := provider.As[playlist.RefreshablePlaylist](m.navBrowser.prov); ok &&
 			m.isActiveProvider(m.navBrowser.prov.Name()) && pr.CanRefreshPlaylist(m.navBrowser.selAlbum.ID) {
 			m.activeProviderPlaylistID = m.navBrowser.selAlbum.ID
 		}

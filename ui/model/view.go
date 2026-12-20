@@ -106,7 +106,7 @@ func (m Model) renderProviderEmptyState(budget int) string {
 		dimStyle.Render(fmt.Sprintf("  No playlists in %s.", name)),
 		"",
 	}
-	if _, searchable := m.provider.(provider.CatalogSearcher); searchable {
+	if _, searchable := provider.As[provider.CatalogSearcher](m.provider); searchable {
 		lines = append(lines,
 			dimStyle.Render("  Press ")+helpKeyStyle.Render(" / ")+dimStyle.Render(" to search."))
 	} else if _, searchable := provider.As[provider.Searcher](m.provider); searchable {
@@ -1052,7 +1052,7 @@ func (m Model) renderPlaylistHeader() string {
 	}
 	if m.focus == focusProvider {
 		label := m.provider.Name() + " / Playlists"
-		_, catalog := m.provider.(provider.CatalogSearcher)
+		_, catalog := provider.As[provider.CatalogSearcher](m.provider)
 		switch {
 		case m.provSearch.active && catalog:
 			label += " / Search"
@@ -1255,11 +1255,11 @@ func (m Model) renderProviderList() string {
 		return m.renderProviderEmptyState(visibleBudget)
 	}
 
-	sl, sectioned := m.provider.(provider.SectionedList)
+	sl, sectioned := provider.As[provider.SectionedList](m.provider)
 	var lines []string
 
 	if m.provSearch.active {
-		_, searchable := m.provider.(provider.CatalogSearcher)
+		_, searchable := provider.As[provider.CatalogSearcher](m.provider)
 		mode := "Filter: "
 		if searchable {
 			mode = "Search: "
@@ -1407,7 +1407,7 @@ func dimWrapped(text string, width int) []string {
 // it would do with the answer and where the location would come from.
 func (m Model) renderLocationPrompt(budget int) string {
 	question := "Use your location?"
-	if consenter, ok := m.provider.(provider.LocationConsenter); ok {
+	if consenter, ok := provider.As[provider.LocationConsenter](m.provider); ok {
 		if prompt := consenter.LocationPrompt(); prompt != "" {
 			question = prompt
 		}
@@ -1428,7 +1428,7 @@ func (m Model) renderLocationPrompt(budget int) string {
 // live state a heading may need to carry, such as the radio catalog's active
 // country filter. A provider that supplies no title gets no heading.
 func (m Model) providerSectionTitle(prefix string) string {
-	titler, ok := m.provider.(provider.SectionTitler)
+	titler, ok := provider.As[provider.SectionTitler](m.provider)
 	if !ok {
 		return ""
 	}

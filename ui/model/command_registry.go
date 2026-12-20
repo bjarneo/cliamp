@@ -159,7 +159,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeMain, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Play selected track", Hint: "Play", Keymap: true, ContextHelp: true, Prominent: true},
 	{Mode: commandModeMain, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter/search list", Hint: "Filter", Keymap: true, ContextHelp: true, Prominent: true},
 	{Mode: commandModeProvider, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", LabelFor: func(m *Model) string {
-		if _, ok := m.provider.(provider.CatalogSearcher); ok {
+		if _, ok := provider.As[provider.CatalogSearcher](m.provider); ok {
 			return "Search"
 		}
 		return "Filter"
@@ -316,11 +316,11 @@ var commandRegistry = []commandSpec{
 		return ok
 	}},
 	{Mode: commandModeProvider, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
-		_, ok := m.provider.(provider.FavoriteToggler)
+		_, ok := provider.As[provider.FavoriteToggler](m.provider)
 		if !ok || m.provPane.loading || m.provPane.cursor < 0 || m.provPane.cursor >= len(m.provPane.lists) || m.selectedProviderListIsBrowseEntry() {
 			return false
 		}
-		if sl, ok := m.provider.(provider.SectionedList); ok {
+		if sl, ok := provider.As[provider.SectionedList](m.provider); ok {
 			return sl.IsFavoritableID(m.provPane.lists[m.provPane.cursor].ID)
 		}
 		return true
@@ -328,7 +328,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeNetSearch | commandModeSearchOverlay, Keys: []string{"a"}, KeyLabel: "a", Label: "Append", ContextHelp: true, Prominent: true, Enabled: hasSearchSelection},
 	{Mode: commandModeNetSearch | commandModeSearchOverlay, Keys: []string{"q"}, KeyLabel: "q", Label: "Play next", ContextHelp: true, Prominent: true, Enabled: hasSearchSelection},
 	{Mode: commandModeSearchOverlay, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite album", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
-		_, ok := m.searchOverlay.prov.(provider.FavoriteToggler)
+		_, ok := provider.As[provider.FavoriteToggler](m.searchOverlay.prov)
 		return ok && m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
 			m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < len(m.searchOverlay.results) &&
 			m.searchOverlay.results[m.searchOverlay.cursor].IsAlbum() && m.searchOverlay.results[m.searchOverlay.cursor].AlbumID() != ""
@@ -368,7 +368,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeURL, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Load", ContextHelp: true, Primary: true},
 	{Mode: commandModeJump, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Jump", ContextHelp: true, Primary: true},
 	{Mode: commandModeProviderSearch, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Select", LabelFor: func(m *Model) string {
-		if _, ok := m.provider.(provider.CatalogSearcher); ok {
+		if _, ok := provider.As[provider.CatalogSearcher](m.provider); ok {
 			return "Search"
 		}
 		return "Select"
@@ -407,7 +407,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModePlaylistManager, Keys: []string{"A"}, KeyLabel: "A", Label: "Add to the current playlist", Keymap: true, ContextHelp: true},
 	{Mode: commandModeNavBrowser, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Enabled: func(m *Model) bool { return m.navBrowser.mode != navBrowseModeMenu }},
 	{Mode: commandModeNavBrowser, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite album", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
-		_, ok := m.navBrowser.prov.(provider.FavoriteToggler)
+		_, ok := provider.As[provider.FavoriteToggler](m.navBrowser.prov)
 		idx := m.selectedNavRawIndex(len(m.navBrowser.albums))
 		return ok && m.navView() == navViewAlbums && !m.navBrowser.loading && !m.navBrowser.albumLoading &&
 			idx >= 0 && m.navBrowser.albums[idx].ID != ""

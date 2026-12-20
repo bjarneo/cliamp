@@ -90,7 +90,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 				if editor, ok := m.localProvider.(playlistRowEditor); ok {
 					undo.restore, err = editor.DeletePlaylistWithUndo(name)
 				} else if d, ok := provider.As[provider.PlaylistDeleter](m.localProvider); ok {
-					if docs, ok := m.localProvider.(provider.PlaylistDocumenter); ok {
+					if docs, ok := provider.As[provider.PlaylistDocumenter](m.localProvider); ok {
 						undo.doc, _ = docs.PlaylistDocument(name)
 					}
 					if undo.doc == nil {
@@ -447,7 +447,7 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 			i := m.plManager.cursor
 			if i >= 0 && i < count {
 				src := m.plManager.dirs[i]
-				if dm, ok := m.localProvider.(provider.PlaylistDirSourceManager); ok {
+				if dm, ok := provider.As[provider.PlaylistDirSourceManager](m.localProvider); ok {
 					if err := dm.RemoveDirSource(m.plManager.selPlaylist, src.Path); err != nil {
 						m.status.Errorf(statusTTLDefault, "Remove failed: %s", err)
 					} else {
@@ -488,7 +488,7 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		src := m.plManager.dirs[m.plManager.cursor]
-		if dm, ok := m.localProvider.(provider.PlaylistDirSourceManager); ok {
+		if dm, ok := provider.As[provider.PlaylistDirSourceManager](m.localProvider); ok {
 			next := !src.Recursive
 			if err := dm.SetDirRecursive(m.plManager.selPlaylist, src.Path, next); err != nil {
 				m.status.Errorf(statusTTLDefault, "Toggle recursive: %s", err)
@@ -644,7 +644,7 @@ func (m *Model) plMgrUndoLast() tea.Cmd {
 		return nil
 	}
 	if len(undo.doc) > 0 {
-		if r, ok := saver.(provider.PlaylistDocumenter); ok {
+		if r, ok := provider.As[provider.PlaylistDocumenter](saver); ok {
 			if err := r.RestorePlaylistDocument(undo.name, undo.doc); err != nil {
 				m.status.Errorf(statusTTLDefault, "Undo failed: %s", err)
 				return nil

@@ -94,7 +94,7 @@ func (m *Model) handleProvSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	// Catalog search: API-based search (no live client-side filtering).
-	if cs, ok := m.provider.(provider.CatalogSearcher); ok {
+	if cs, ok := provider.As[provider.CatalogSearcher](m.provider); ok {
 		return m.handleCatalogSearchKey(msg, cs)
 	}
 
@@ -169,7 +169,7 @@ func (m *Model) handleCatalogSearchKey(msg tea.KeyPressMsg, cs provider.CatalogS
 // providerCatalogSearching reports whether the provider pane shows catalog
 // search results, or waits for them. Esc then clears the search.
 func (m Model) providerCatalogSearching() bool {
-	cs, ok := m.provider.(provider.CatalogSearcher)
+	cs, ok := provider.As[provider.CatalogSearcher](m.provider)
 	return ok && (m.provSearch.loading || cs.IsSearching())
 }
 

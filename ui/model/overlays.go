@@ -417,7 +417,7 @@ func (m *Model) plMgrOpenDirs() {
 		m.status.Showf(statusTTLDefault, "%q is a virtual playlist with no directory sources", name)
 		return
 	}
-	dm, ok := m.localProvider.(provider.PlaylistDirSourceManager)
+	dm, ok := provider.As[provider.PlaylistDirSourceManager](m.localProvider)
 	if !ok {
 		m.status.Showf(statusTTLDefault, "%q does not support directory sources", m.plManager.selPlaylist)
 		return
@@ -439,7 +439,7 @@ func (m *Model) plMgrOpenDirs() {
 // plMgrReloadDirs re-reads the [[dir]] sources for the open playlist and
 // clamps the cursor so it stays valid after an add or remove.
 func (m *Model) plMgrReloadDirs() {
-	dm, ok := m.localProvider.(provider.PlaylistDirSourceManager)
+	dm, ok := provider.As[provider.PlaylistDirSourceManager](m.localProvider)
 	if !ok {
 		return
 	}
@@ -509,7 +509,7 @@ func (m *Model) fbAddDirSource() {
 // status bar. It returns how many sources were added and skipped as already
 // referenced.
 func (m *Model) plMgrAddDirSources(target string, dirs []string) (added, skipped int) {
-	dm, ok := m.localProvider.(provider.PlaylistDirSourceManager)
+	dm, ok := provider.As[provider.PlaylistDirSourceManager](m.localProvider)
 	if !ok {
 		m.status.Showf(statusTTLDefault, "This provider does not support directory sources")
 		return 0, 0
