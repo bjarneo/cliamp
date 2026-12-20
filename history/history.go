@@ -233,7 +233,7 @@ func mergeTrackMeta(prev, cur playlist.Track) playlist.Track {
 	if cur.TrackNumber == 0 {
 		cur.TrackNumber = prev.TrackNumber
 	}
-	if cur.DurationSecs == 0 {
+	if cur.KnownDurationSecs() == 0 {
 		cur.DurationSecs = prev.DurationSecs
 	}
 	if cur.AlbumArtURL == "" {

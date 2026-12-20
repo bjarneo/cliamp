@@ -26,7 +26,7 @@ func pluginStateProvider(clock engineClock, load func() model.PluginState) plugi
 		Theme:         func() any { return load().Theme },
 		PlayerState:   func() string { return load().Status },
 		Position:      func() float64 { return clock.Position().Seconds() },
-		Duration:      func() float64 { return clock.Duration().Seconds() },
+		Duration:      func() float64 { return playlist.KnownDuration(clock.Duration()).Seconds() },
 		Volume:        func() float64 { return load().Volume },
 		Speed:         func() float64 { return load().Speed },
 		Mono:          func() bool { return load().Mono },

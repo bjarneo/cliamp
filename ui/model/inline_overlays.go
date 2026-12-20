@@ -467,6 +467,7 @@ func (m Model) renderAuthCodeBody() string {
 func (m Model) renderJumpBody() string {
 	budget := m.effectivePlaylistVisible()
 	pos, dur := m.cachedClock()
+	dur = playlist.KnownDuration(dur)
 	inputLine := dimStyle.Render("  " + formatJumpPlaceholder(dur))
 	if m.jump.input != "" {
 		inputLine = playlistSelectedStyle.Render("  " + m.textWithCursor("jump", m.jump.input, m.layout.panelWidth-2))

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -64,12 +65,12 @@ func (m *Model) trackLine(track playlist.Track, row trackRow) string {
 	if row.number > 0 {
 		num = fmt.Sprintf(" %0*d. ", row.digits, row.number)
 	}
-	secs := track.DurationSecs
+	secs := track.KnownDurationSecs()
 	if secs <= 0 {
-		secs = m.listening.lengths[track.Path]
+		secs = playlist.KnownSecs(m.listening.lengths[track.Path])
 	}
-	if row.playing && m.cachedDur > 0 && !m.buffering {
-		secs = int(m.cachedDur.Seconds())
+	if dur := playlist.KnownDuration(m.cachedDur); row.playing && dur > 0 && !m.buffering {
+		secs = int(dur / time.Second)
 	}
 	clock := formatTrackTime(secs)
 	room := w - 1 - lipgloss.Width(row.markers) - len(num)

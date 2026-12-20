@@ -656,14 +656,14 @@ func (p *Playlist) Preview(limit int, detached bool, lengths map[string]int) ([]
 			next = append(next, cloneTrack(track))
 		}
 		if seconds >= 0 {
-			length := track.DurationSecs
+			length := track.KnownDurationSecs()
 			if length <= 0 {
-				length = lengths[track.Path]
+				length = KnownSecs(lengths[track.Path])
 			}
 			if length <= 0 || track.IsLive() {
 				seconds = -1
 			} else {
-				seconds += length
+				seconds = int(min(int64(seconds)+int64(length), MaxDurationSecs))
 			}
 		}
 	}

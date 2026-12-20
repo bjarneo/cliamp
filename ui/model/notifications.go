@@ -97,7 +97,7 @@ func (m *Model) playbackState() (playlist.Track, playback.State) {
 			UserRating:  track.UserRating,
 			URL:         track.Path,
 			ArtURL:      m.artworkURL(track),
-			Duration:    duration,
+			Duration:    playlist.KnownDuration(duration),
 		},
 		VolumeDB:    m.player.Volume(),
 		VolumeMinDB: m.player.VolumeMin(),
@@ -237,11 +237,12 @@ func trackToMap(track playlist.Track) map[string]any {
 
 // trackEventData returns the track table of a plugin event. A track with no
 // duration of its own, such as a scanned local file, gets dur in whole
-// seconds when dur is known.
+// seconds when dur is known. A dur above playlist.MaxDurationSecs seconds
+// counts as unknown.
 func trackEventData(track playlist.Track, dur time.Duration) map[string]any {
 	data := trackToMap(track)
-	if track.DurationSecs <= 0 && dur > 0 {
-		data["duration"] = int(dur.Seconds())
+	if secs := int(playlist.KnownDuration(dur) / time.Second); track.KnownDurationSecs() <= 0 && secs > 0 {
+		data["duration"] = secs
 	}
 	return data
 }
@@ -257,7 +258,7 @@ func pluginTrack(track playlist.Track) plugin.Track {
 		Path:     track.Path,
 		Year:     track.Year,
 		Number:   track.TrackNumber,
-		Duration: track.DurationSecs,
+		Duration: track.KnownDurationSecs(),
 		ArtURL:   track.AlbumArtURL,
 		Stream:   track.Stream,
 	}

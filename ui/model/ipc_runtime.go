@@ -568,7 +568,7 @@ func (m *Model) ipcStateSnapshot() ipc.State {
 	}
 	position, duration := m.playbackClock()
 	state.Player.Position = position.Seconds()
-	state.Player.Duration = duration.Seconds()
+	state.Player.Duration = playlist.KnownDuration(duration).Seconds()
 	state.Player.Seekable = !m.buffering && m.player.Seekable()
 	state.Player.Buffering = m.buffering
 	state.Player.Detached = m.playbackDetached
@@ -720,14 +720,14 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 	fingerprint.streamTitle = m.effectiveStreamTitle()
 	fingerprint.buffering = m.buffering
 	_, duration := m.cachedClock()
-	fingerprint.durationSecs = int64(duration / time.Second)
+	fingerprint.durationSecs = int64(playlist.KnownDuration(duration) / time.Second)
 	fingerprint.seekable = m.playerSeekable()
 	fingerprint.state = m.playerStatus()
 	if track, _ := m.currentPlaybackTrack(); track.Path != "" {
 		fingerprint.trackPath = track.Path
 		fingerprint.metadata = ipcTrackMetadata{
 			title: track.Title, artist: track.Artist, album: track.Album, genre: track.Genre,
-			artwork: track.AlbumArtURL, year: track.Year, number: track.TrackNumber, duration: track.DurationSecs,
+			artwork: track.AlbumArtURL, year: track.Year, number: track.TrackNumber, duration: track.KnownDurationSecs(),
 		}
 		fingerprint.favorite = m.playlistTrackFavorited(track)
 	}

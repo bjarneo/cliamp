@@ -71,12 +71,12 @@ func (m *Model) listeningLine() string {
 	if m.listening.showDetails && m.playlist != nil && m.player != nil {
 		_, seconds := m.preview()
 		track, _ := m.currentPlaybackTrack()
-		dur := m.cachedDur
+		dur := playlist.KnownDuration(m.cachedDur)
 		if dur <= 0 {
 			dur = track.Duration()
 		}
 		if dur <= 0 {
-			dur = time.Duration(m.listening.lengths[track.Path]) * time.Second
+			dur = time.Duration(playlist.KnownSecs(m.listening.lengths[track.Path])) * time.Second
 		}
 		left := "Playlist --:--"
 		if m.playlist.Repeat() != playlist.RepeatOff {
@@ -157,7 +157,7 @@ func (m *Model) probeLengths() tea.Cmd {
 		}
 		for i, n := 0, list.Len(); i < n && ctx.Err() == nil; i++ {
 			track, ok := list.Track(i)
-			if !ok || track.Stream || track.Unplayable || track.DurationSecs > 0 || !plainLocalPath(track.Path) {
+			if !ok || track.Stream || track.Unplayable || track.KnownDurationSecs() > 0 || !plainLocalPath(track.Path) {
 				continue
 			}
 			if _, seen := msg.lengths[track.Path]; seen {

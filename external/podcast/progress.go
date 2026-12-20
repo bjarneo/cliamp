@@ -267,7 +267,7 @@ func (s *progressStore) record(track playlist.Track, position, duration time.Dur
 	if position < 0 {
 		return
 	}
-	if duration <= 0 && track.DurationSecs > 0 {
+	if duration <= 0 && track.KnownDurationSecs() > 0 {
 		duration = track.Duration()
 	}
 

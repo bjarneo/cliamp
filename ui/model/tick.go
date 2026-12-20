@@ -501,7 +501,7 @@ func (m *Model) tickSampleClock() {
 	m.cachedPos, m.cachedDur = m.player.PositionAndDuration()
 	// Piped SSH streams report 0 duration. Use the metadata duration instead.
 	if m.cachedDur == 0 {
-		if track, _ := m.currentPlaybackTrack(); track.DurationSecs > 0 && strings.HasPrefix(track.Path, "ssh://") {
+		if track, _ := m.currentPlaybackTrack(); track.KnownDurationSecs() > 0 && strings.HasPrefix(track.Path, "ssh://") {
 			m.cachedDur = track.Duration()
 		}
 	}

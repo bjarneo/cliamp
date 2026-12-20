@@ -265,7 +265,7 @@ func savedRowOrder(saved, order []playlist.Track, rows []pathRow) []int {
 			continue
 		}
 		used[j] = true
-		if saved[j].DurationSecs == 0 {
+		if saved[j].KnownDurationSecs() == 0 {
 			saved[j].DurationSecs = order[i].DurationSecs
 		}
 		out = append(out, j)

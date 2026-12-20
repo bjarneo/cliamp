@@ -314,7 +314,7 @@ func PlaylistShow(name string, jsonOutput bool) error {
 				Genre:        t.Genre,
 				Year:         t.Year,
 				TrackNumber:  t.TrackNumber,
-				DurationSecs: t.DurationSecs,
+				DurationSecs: t.KnownDurationSecs(),
 				AlbumArtURL:  t.AlbumArtURL,
 				Bookmark:     t.Bookmark,
 			}
@@ -722,7 +722,7 @@ func PlaylistEnrich(name string, source string) error {
 		}
 		changed := false
 
-		if t.DurationSecs == 0 {
+		if t.KnownDurationSecs() == 0 {
 			dur := probeDuration(t.Path)
 			if dur > 0 {
 				tracks[i].DurationSecs = dur
@@ -775,7 +775,7 @@ func PlaylistEnrich(name string, source string) error {
 			if !ok || current[i].DirSourced {
 				continue
 			}
-			if current[i].DurationSecs == 0 {
+			if current[i].KnownDurationSecs() == 0 {
 				current[i].DurationSecs = e.DurationSecs
 			}
 			if current[i].Album == "" {
@@ -844,7 +844,7 @@ func parseProbeDuration(out []byte) int {
 	}
 	var dur float64
 	fmt.Sscanf(s, "%f", &dur)
-	if dur <= 0 {
+	if !(dur > 0 && dur <= playlist.MaxDurationSecs) {
 		return 0
 	}
 	return int(dur)
@@ -991,7 +991,7 @@ func writeM3U(w io.Writer, tracks []playlist.Track) error {
 		if title == "" {
 			title = path
 		}
-		duration := t.DurationSecs
+		duration := t.KnownDurationSecs()
 		if duration <= 0 {
 			duration = -1
 		}
@@ -1020,7 +1020,7 @@ func writePLS(w io.Writer, tracks []playlist.Track) error {
 				return err
 			}
 		}
-		length := t.DurationSecs
+		length := t.KnownDurationSecs()
 		if length <= 0 {
 			length = -1
 		}
