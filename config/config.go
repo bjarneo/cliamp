@@ -778,15 +778,23 @@ func pluginValue(plugin, key, val string) string {
 	case plugin == "" && (key == "disabled" || key == "allowed_binaries" || key == "allowed_private_addresses" || key == "allowed_ipc"):
 		if strings.HasPrefix(val, "[") {
 			items := parseStringSlice(val)
-			kept := items[:0]
-			for _, item := range items {
-				// Stored lists are comma-separated. Drop an item with a comma
-				// instead of letting it split into separate entries later.
-				if !strings.Contains(item, ",") {
-					kept = append(kept, item)
-				}
+			if key == "allowed_ipc" {
+				// The stored list separates entries with commas, so an item
+				// with a comma would split into more allowances.
+				items = slices.DeleteFunc(items, func(item string) bool {
+					return strings.Contains(item, ",")
+				})
 			}
-			return strings.Join(kept, ",")
+			return strings.Join(items, ",")
+		}
+		if key == "allowed_ipc" && (strings.HasPrefix(val, `"`) || strings.HasPrefix(val, `'`)) {
+			v := parseString(val)
+			// A quoted value without brackets is 1 item. Drop it if it has
+			// a comma, so it cannot split into allowances.
+			if strings.Contains(v, ",") {
+				return ""
+			}
+			return v
 		}
 	}
 	return parseString(val)
