@@ -767,8 +767,9 @@ func pluginSection(section string) (string, bool) {
 // as a string. cliamp reads five keys itself, so these follow the value
 // rules: enabled of a plugin is a bool, and disabled, allowed_binaries,
 // allowed_private_addresses and allowed_ipc of [plugins] are lists. Load stores
-// the bool as true or false, and a list in square brackets as names that commas
-// separate.
+// the bool as true or false and joins a list with commas. Allowlist items that
+// contain commas are dropped because their consumers split the stored value on
+// every comma.
 func pluginValue(plugin, key, val string) string {
 	switch {
 	case plugin != "" && key == "enabled":
@@ -776,29 +777,60 @@ func pluginValue(plugin, key, val string) string {
 			return strconv.FormatBool(v)
 		}
 	case plugin == "" && (key == "disabled" || key == "allowed_binaries" || key == "allowed_private_addresses" || key == "allowed_ipc"):
-		if strings.HasPrefix(val, "[") {
-			items := parseStringSlice(val)
-			if key != "disabled" {
-				// allowed_ipc, allowed_binaries and allowed_private_addresses
-				// are split on commas by their consumers, so an item with a
-				// comma would split into more allowances.
-				items = slices.DeleteFunc(items, func(item string) bool {
-					return strings.Contains(item, ",")
-				})
+		if key == "disabled" {
+			if strings.HasPrefix(val, "[") {
+				return strings.Join(parseStringSlice(val), ",")
 			}
-			return strings.Join(items, ",")
+			return parseString(val)
 		}
-		if key == "allowed_ipc" && (strings.HasPrefix(val, `"`) || strings.HasPrefix(val, `'`)) {
-			v := parseString(val)
-			// A quoted value without brackets is 1 item. Drop it if it has
-			// a comma, so it cannot split into allowances.
-			if strings.Contains(v, ",") {
-				return ""
-			}
-			return v
-		}
+		return allowlistValue(key, val)
 	}
 	return parseString(val)
+}
+
+// allowlistValue parses one of the plugin allowlists. Lists with or without
+// square brackets split only on commas outside quotes, and every item that
+// contains a comma is dropped so it cannot become more allowances in the
+// consumers. A quoted scalar allowed_ipc value is one item; a quoted scalar
+// allowed_binaries or allowed_private_addresses value still splits as a
+// comma-separated list for compatibility.
+func allowlistValue(key, val string) string {
+	if strings.HasPrefix(val, "[") {
+		return joinAllowlist(parseStringSlice(val))
+	}
+	parts := splitItems(val)
+	if len(parts) == 1 && (strings.HasPrefix(val, `"`) || strings.HasPrefix(val, `'`)) {
+		v := parseString(val)
+		if key == "allowed_ipc" && strings.Contains(v, ",") {
+			return ""
+		}
+		return v
+	}
+	quoted := false
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if strings.HasPrefix(part, `"`) || strings.HasPrefix(part, `'`) {
+			quoted = true
+			break
+		}
+	}
+	if !quoted {
+		return parseString(val)
+	}
+	items := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if item := unquote(strings.TrimSpace(part)); item != "" {
+			items = append(items, item)
+		}
+	}
+	return joinAllowlist(items)
+}
+
+func joinAllowlist(items []string) string {
+	items = slices.DeleteFunc(items, func(item string) bool {
+		return strings.Contains(item, ",")
+	})
+	return strings.Join(items, ",")
 }
 
 // setTopLevel applies one key before the first section header.
@@ -1362,8 +1394,9 @@ func listEnd(val string) int {
 
 // splitItems splits the items of a list on each comma outside quotes. An
 // item that starts with a quote ends its quoted text at the matching quote.
-// A quote inside an unquoted item is text, as in Jazz's. A backslash inside
-// double quotes hides the next byte, as in unquote.
+// A # comment after that quote ends the list. A quote inside an unquoted item
+// is text, as in Jazz's. A backslash inside double quotes hides the next
+// byte, as in unquote.
 func splitItems(items string) []string {
 	var parts []string
 	start, atStart := 0, true
@@ -1378,6 +1411,9 @@ func splitItems(items string) []string {
 				if c == '"' && items[i] == '\\' {
 					i++
 				}
+			}
+			if i < len(items) && afterClose(items[i+1:]) {
+				return append(parts, items[start:i+1])
 			}
 			atStart = false
 		default:

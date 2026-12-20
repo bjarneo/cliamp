@@ -289,6 +289,7 @@ func TestQuotedItemsAndCommentsAfterClose(t *testing.T) {
 		{"comma in a quoted item", parseStringSlice(`["a,b", "c"]`), []string{"a,b", "c"}},
 		{"comma in a single-quoted item", parseStringSlice(`['a, b', c]`), []string{"a, b", "c"}},
 		{"comma in a quoted item without brackets", parseStringSlice(`"a,b", c`), []string{"a,b", "c"}},
+		{"comment with a comma after a quoted item", parseStringSlice(`Music, "Jazz" # x, y`), []string{"Music", "Jazz"}},
 		{"escaped quote and comma in an item", parseStringSlice(`["a\",b", c]`), []string{`a",b`, "c"}},
 		{"apostrophe in an unquoted item", parseStringSlice(`Jazz's, Rock`), []string{"Jazz's", "Rock"}},
 		{"list comment after the bracket", parseStringSlice(`["Music"]#x`), []string{"Music"}},

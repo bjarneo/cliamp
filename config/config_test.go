@@ -1048,7 +1048,13 @@ func TestLoadPluginKeysThatCliampReads(t *testing.T) {
 		{"allowed_ipc quoted comma item is dropped", "[plugins]\nallowed_ipc = [\"discord-ipc-*\", \"$TMPDIR/a,b\"]\n", "", "allowed_ipc", "discord-ipc-*"},
 		{"allowed_ipc quoted comma string is dropped", "[plugins]\nallowed_ipc = \"$TMPDIR/a,b\"\n", "", "allowed_ipc", ""},
 		{"allowed_ipc single quoted comma string is dropped", "[plugins]\nallowed_ipc = '$TMPDIR/a,b'\n", "", "allowed_ipc", ""},
+		{"allowed_ipc unbracketed quoted item is kept", "[plugins]\nallowed_ipc = foo, \"$TMPDIR/a\"\n", "", "allowed_ipc", "foo,$TMPDIR/a"},
+		{"allowed_ipc unbracketed quoted comma item is dropped", "[plugins]\nallowed_ipc = foo, \"$TMPDIR/a,bar,baz\"\n", "", "allowed_ipc", "foo"},
+		{"allowed_ipc leading quoted comma item is dropped", "[plugins]\nallowed_ipc = \"$TMPDIR/a,bar,baz\", foo\n", "", "allowed_ipc", "foo"},
+		{"allowed_ipc quoted item comment hides commas", "[plugins]\nallowed_ipc = foo, \"bar\" # c, evil\n", "", "allowed_ipc", "foo,bar"},
 		{"allowed_ipc unquoted list is preserved", "[plugins]\nallowed_ipc = $TMPDIR/a, $TMPDIR/b\n", "", "allowed_ipc", "$TMPDIR/a, $TMPDIR/b"},
+		{"allowed_binaries unbracketed quoted comma item is dropped", "[plugins]\nallowed_binaries = ffprobe, \"/bin/a,b\"\n", "", "allowed_binaries", "ffprobe"},
+		{"allowed_private_addresses unbracketed quoted comma item is dropped", "[plugins]\nallowed_private_addresses = 127.0.0.1:8085, \"127.0.0.1:9000,10.0.0.1:80\"\n", "", "allowed_private_addresses", "127.0.0.1:8085"},
 		{"other plugin key keeps the brackets", "[plugins.lastfm]\ntags = [\"a\", \"b\"]\n", "lastfm", "tags", `["a", "b"]`},
 		{"disabled in a plugin section stays a string", "[plugins.lastfm]\ndisabled = [\"a\"]\n", "lastfm", "disabled", `["a"]`},
 	}
@@ -1059,6 +1065,21 @@ func TestLoadPluginKeysThatCliampReads(t *testing.T) {
 				t.Errorf("Plugins[%q][%q] = %q, want %q", tt.plugin, tt.key, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadPluginAllowlistEnvRefs(t *testing.T) {
+	t.Setenv("CLIAMP_TEST_IPC_SOCK", "$TMPDIR/discord-ipc-0")
+	if got := loadConfigText(t, "[plugins]\nallowed_ipc = \"$CLIAMP_TEST_IPC_SOCK\"\n").Plugins[""]["allowed_ipc"]; got != "$TMPDIR/discord-ipc-0" {
+		t.Errorf("allowed_ipc env ref = %q, want %q", got, "$TMPDIR/discord-ipc-0")
+	}
+	t.Setenv("CLIAMP_TEST_IPC_SOCKS", "$TMPDIR/a,$TMPDIR/b")
+	if got := loadConfigText(t, "[plugins]\nallowed_ipc = \"$CLIAMP_TEST_IPC_SOCKS\"\n").Plugins[""]["allowed_ipc"]; got != "" {
+		t.Errorf("allowed_ipc joined env ref = %q, want empty", got)
+	}
+	t.Setenv("CLIAMP_TEST_BINS", "ffprobe,curl")
+	if got := loadConfigText(t, "[plugins]\nallowed_binaries = \"$CLIAMP_TEST_BINS\"\n").Plugins[""]["allowed_binaries"]; got != "ffprobe,curl" {
+		t.Errorf("allowed_binaries env ref = %q, want %q", got, "ffprobe,curl")
 	}
 }
 
