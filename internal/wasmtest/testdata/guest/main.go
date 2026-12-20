@@ -12,7 +12,14 @@ import (
 func main() {}
 func init() {
 	cliamp.Handle = handle
-	cliamp.Render = func(f cliamp.Frame) []byte { return fmt.Appendf(nil, "%dx%d:%.1f", f.Cols, f.Rows, f.Bands[0]) }
+	cliamp.Render = func(f cliamp.Frame) []byte {
+		// Band 0 at 9 holds the render until the host deadline ends it.
+		if len(f.Bands) > 0 && f.Bands[0] == 9 {
+			for {
+			}
+		}
+		return fmt.Appendf(nil, "%dx%d:%.1f", f.Cols, f.Rows, f.Bands[0])
+	}
 }
 
 var signedIn bool
