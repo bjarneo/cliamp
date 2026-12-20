@@ -936,8 +936,10 @@ func (m Model) renderProgressBar() string {
 	if m.buffering {
 		return seekDimStyle.Render(strings.Repeat(seekEmptyGlyph, m.layout.panelWidth))
 	}
+	// A length above the bound counts as unknown.
+	dur := playlist.KnownDuration(m.cachedDur)
 	// Show a static streaming bar for non-seekable streams with no known duration.
-	if !m.playerSeekable() && m.player.IsPlaying() && m.cachedDur == 0 {
+	if !m.playerSeekable() && m.player.IsPlaying() && dur == 0 {
 		label := " STREAMING "
 		pad := m.layout.panelWidth - lipgloss.Width(label)
 		if pad < 0 {
@@ -949,7 +951,6 @@ func (m Model) renderProgressBar() string {
 	}
 
 	pos := m.cachedPos
-	dur := playlist.KnownDuration(m.cachedDur)
 
 	var progress float64
 	if dur > 0 {
@@ -1484,7 +1485,7 @@ func (m Model) renderPlaylist() string {
 			plPtr:            m.playlist,
 			playlistRev:      m.playlist.Revision(),
 			currentIdx:       currentIdx,
-			durationSecs:     int(m.cachedDur.Seconds()),
+			durationSecs:     int(playlist.KnownDuration(m.cachedDur) / time.Second),
 			isPlaying:        isPlaying,
 			paused:           m.isPaused(),
 			playbackDetached: m.playbackDetached,

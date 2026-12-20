@@ -2,6 +2,7 @@ package model
 
 import (
 	"math/bits"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,10 +104,10 @@ func TestTrackEventDataRuntimeLength(t *testing.T) {
 		want any
 	}{
 		{"valid", 90 * time.Second, 90},
-		{"zero", 0, trackEventData(track, 0)["duration"]},
-		{"negative", -time.Second, trackEventData(track, 0)["duration"]},
-		{"above bound", over, trackEventData(track, 0)["duration"]},
-		{"largest", time.Duration(1<<63 - 1), trackEventData(track, 0)["duration"]},
+		{"zero", 0, 0},
+		{"negative", -time.Second, 0},
+		{"above bound", over, 0},
+		{"largest", time.Duration(1<<63 - 1), 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := trackEventData(track, tt.dur)["duration"]; got != tt.want {
@@ -146,6 +147,62 @@ func TestRuntimeLengthAboveBoundIsUnknown(t *testing.T) {
 		m.clockFresh = false
 		if _, state := m.playbackState(); state.Track.Duration != 90*time.Second {
 			t.Fatalf("duration = %v, want 1m30s", state.Track.Duration)
+		}
+	})
+}
+
+func TestRuntimeLengthBoundInCompares(t *testing.T) {
+	atBound := playlist.MaxDurationSecs * time.Second
+	over := atBound + time.Millisecond
+	t.Run("stored length stays", func(t *testing.T) {
+		track := playlist.Track{Path: "/a.mp3", Title: "A", DurationSecs: 90}
+		m := newColumnTestModel(100, 30)
+		m.cachedDur = 0
+		want := (&m).trackLine(track, trackRow{playing: true})
+		m.cachedDur = over
+		if got := (&m).trackLine(track, trackRow{playing: true}); got != want {
+			t.Fatalf("row = %q, want %q", got, want)
+		}
+	})
+	t.Run("streaming bar", func(t *testing.T) {
+		m := newColumnTestModel(100, 30)
+		engine := m.player.(*playbackFakeEngine)
+		engine.playing = true
+		engine.seekable = false
+		m.layout.panelWidth = 40
+		m.cachedDur = 0
+		want := m.renderProgressBar()
+		if !strings.Contains(want, "STREAMING") {
+			t.Fatalf("bar = %q, want STREAMING", want)
+		}
+		m.cachedDur = over
+		if got := m.renderProgressBar(); got != want {
+			t.Fatalf("bar = %q, want %q", got, want)
+		}
+	})
+	t.Run("render cache key", func(t *testing.T) {
+		m := newColumnTestModel(100, 30)
+		m.playlist.Replace([]playlist.Track{{Path: "/a.mp3", Title: "A"}})
+		m.playlistCache = &playlistRenderCache{}
+		key := func(d time.Duration) playlistCacheKey {
+			m.cachedDur = d
+			m.playlistCache.valid = false
+			m.renderPlaylist()
+			return m.playlistCache.key
+		}
+		if key(atBound) == key(over) {
+			t.Fatal("cache key does not change across the bound")
+		}
+	})
+	t.Run("ipc fingerprint", func(t *testing.T) {
+		m := newColumnTestModel(100, 30)
+		m.clockFresh = true
+		m.cachedDur = atBound
+		a := m.runtimeFingerprint()
+		m.cachedDur = over
+		b := m.runtimeFingerprint()
+		if !playbackFingerprintChanged(a, b) {
+			t.Fatal("fingerprint does not change across the bound")
 		}
 	})
 }

@@ -720,7 +720,7 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 	fingerprint.streamTitle = m.effectiveStreamTitle()
 	fingerprint.buffering = m.buffering
 	_, duration := m.cachedClock()
-	fingerprint.durationSecs = int64(duration / time.Second)
+	fingerprint.durationSecs = int64(playlist.KnownDuration(duration) / time.Second)
 	fingerprint.seekable = m.playerSeekable()
 	fingerprint.state = m.playerStatus()
 	if track, _ := m.currentPlaybackTrack(); track.Path != "" {
