@@ -146,9 +146,10 @@ jobs:
         run: |
           go test -count=1 ./...
           go build -trimpath ./...
-      - name: Package and list the zip (Windows)
-        # Runs the script that the release workflow runs. It only builds the
-        # zip in the workspace and lists it. CI uploads nothing.
+      - name: Package and check the exe (Windows)
+        # Runs the script that the release workflow runs. The script links
+        # the exe statically, checks its DLL imports, runs it without MSYS2
+        # on PATH and lists the zip. CI uploads nothing.
         if: matrix.goos == 'windows'
         shell: msys2 {0}
         env:
