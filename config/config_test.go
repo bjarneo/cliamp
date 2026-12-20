@@ -1040,6 +1040,8 @@ func TestLoadPluginKeysThatCliampReads(t *testing.T) {
 		{"disabled as a quoted string", "[plugins]\ndisabled = \"webhook, x\" # two\n", "", "disabled", "webhook, x"},
 		{"allowed_binaries in square brackets", "[plugins]\nallowed_binaries = [\"ffprobe\", \"curl\"]\n", "", "allowed_binaries", "ffprobe,curl"},
 		{"allowed_private_addresses in square brackets", "[plugins]\nallowed_private_addresses = [\"127.0.0.1:8085\", \"[::1]:9000\"]\n", "", "allowed_private_addresses", "127.0.0.1:8085,[::1]:9000"},
+		{"allowed_binaries keeps a quoted comma item", "[plugins]\nallowed_binaries = [\"ffprobe,curl\"]\n", "", "allowed_binaries", "ffprobe,curl"},
+		{"allowed_private_addresses keeps a quoted comma item", "[plugins]\nallowed_private_addresses = [\"127.0.0.1:1,127.0.0.1:2\"]\n", "", "allowed_private_addresses", "127.0.0.1:1,127.0.0.1:2"},
 		{"allowed_ipc in square brackets", "[plugins]\nallowed_ipc = [\"discord-ipc-*\", \"$XDG_RUNTIME_DIR/discord-ipc-*\"]\n", "", "allowed_ipc", "discord-ipc-*,$XDG_RUNTIME_DIR/discord-ipc-*"},
 		{"allowed_ipc quoted comma item is dropped", "[plugins]\nallowed_ipc = [\"discord-ipc-*\", \"$TMPDIR/a,b\"]\n", "", "allowed_ipc", "discord-ipc-*"},
 		{"allowed_ipc quoted comma string is dropped", "[plugins]\nallowed_ipc = \"$TMPDIR/a,b\"\n", "", "allowed_ipc", ""},
