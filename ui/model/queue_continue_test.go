@@ -149,7 +149,7 @@ func TestQueueContinuedArmsNextTrack(t *testing.T) {
 	m.playlist.SetIndex(2)
 	player.hasPreload, m.preloadFor = false, ""
 	last, _ := m.playlist.Track(2)
-	m.queueContinue = queueContinueState{request: 1, after: last, loading: true}
+	m.queueContinue = queueContinueState{request: 1, after: &last, loading: true}
 
 	next, _ := m.Update(queueContinuedMsg{request: 1, after: last, tracks: []playlist.Track{{Title: "D", Path: "d.mp3", DurationSecs: 180}}})
 	m = next.(Model)

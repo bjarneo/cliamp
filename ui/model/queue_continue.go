@@ -22,7 +22,7 @@ type queueContinueState struct {
 	// earlier request for the same track is told apart from the current one.
 	request uint64
 	// after is the playing track whose next batch is loading.
-	after playlist.Track
+	after *playlist.Track
 	// loading is set while that batch is loading.
 	loading bool
 	// resume is set when the queue ended while that batch was loading, so
@@ -56,7 +56,7 @@ type queueContinuedMsg struct {
 // the queue is not the last one to play.
 func (m *Model) continueQueueCmd(track playlist.Track) tea.Cmd {
 	if !m.endsQueue(track) {
-		if m.queueContinue.loading && m.endsQueue(m.queueContinue.after) {
+		if m.queueContinue.loading && m.queueContinue.after != nil && m.endsQueue(*m.queueContinue.after) {
 			// Playback goes on, so the batch has nothing to start.
 			m.queueContinue.resume = false
 		} else {
@@ -64,7 +64,7 @@ func (m *Model) continueQueueCmd(track playlist.Track) tea.Cmd {
 		}
 		return nil
 	}
-	if m.queueContinue.loading && sameQueueEntry(m.queueContinue.after, track) {
+	if m.queueContinue.loading && m.queueContinue.after != nil && sameQueueEntry(*m.queueContinue.after, track) {
 		m.queueContinue.resume = false
 		return nil
 	}
@@ -76,7 +76,8 @@ func (m *Model) continueQueueCmd(track playlist.Track) tea.Cmd {
 		return nil
 	}
 	request := m.queueContinue.request + 1
-	m.queueContinue = queueContinueState{request: request, after: track, loading: true}
+	after := track
+	m.queueContinue = queueContinueState{request: request, after: &after, loading: true}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), queueContinueTimeout)
 		defer cancel()

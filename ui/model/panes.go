@@ -146,14 +146,15 @@ func (c *paneCache) prune(active []ui.PaneSpec) {
 func (m *Model) SetPaneSet(panes *ui.PaneSet) {
 	m.panes = panes
 	m.panePruned = false
-	if m.paneCache == nil {
-		m.paneCache = newPaneCache()
+	c := m.ensureCaches()
+	if c.pane == nil {
+		c.pane = newPaneCache()
 	}
-	if m.slotVis == nil {
-		m.slotVis = newSlotVisualizers()
+	if c.slotVis == nil {
+		c.slotVis = newSlotVisualizers()
 	}
-	if m.artRef == nil {
-		m.artRef = newArtRef()
+	if c.artRef == nil {
+		c.artRef = newArtRef()
 	}
 }
 
@@ -178,14 +179,14 @@ func paneWeights(panes []ui.PaneSpec) []int {
 // uses a shared-analysis Visualizer; anything else is a plugin visualizer.
 func (m Model) renderPaneVis(region ui.Region, pane, vis string, rows, cols int) string {
 	if mode, ok := ui.StringToVisModeExact(vis); ok {
-		if m.slotVis == nil {
+		if m.caches == nil || m.caches.slotVis == nil {
 			return ""
 		}
 		sr := 44100.0
 		if m.player != nil && m.player.SampleRate() > 0 {
 			sr = float64(m.player.SampleRate())
 		}
-		v := m.slotVis.get(slotVisKey{region: region, pane: pane}, mode, sr)
+		v := m.caches.slotVis.get(slotVisKey{region: region, pane: pane}, mode, sr)
 		v.Rows = rows
 		v.Cols = cols
 		if len(v.SmoothedBands()) == len(m.vis.SmoothedBands()) {
@@ -201,8 +202,12 @@ func (m Model) renderPluginPane(name string, rows, cols int) string {
 	if m.pluginMgr == nil || rows <= 0 || cols <= 0 {
 		return ""
 	}
-	if m.paneCache != nil {
-		if entry, ok := m.paneCache.get(name, rows, cols); ok && time.Since(entry.at) < paneRefreshInterval {
+	var pc *paneCache
+	if m.caches != nil {
+		pc = m.caches.pane
+	}
+	if pc != nil {
+		if entry, ok := pc.get(name, rows, cols); ok && time.Since(entry.at) < paneRefreshInterval {
 			return entry.text
 		}
 	}
@@ -213,8 +218,8 @@ func (m Model) renderPluginPane(name string, rows, cols int) string {
 	// A block with image placeholders must reach the renderer every frame: the
 	// API alternates an invisible reset so the line counts as changed, and the
 	// cache would swallow that and leave the image stale.
-	if m.paneCache != nil && !strings.Contains(text, "\U0010EEEE") {
-		m.paneCache.set(name, rows, cols, text)
+	if pc != nil && !strings.Contains(text, "\U0010EEEE") {
+		pc.set(name, rows, cols, text)
 	}
 	return text
 }
@@ -282,6 +287,9 @@ func (r *artRef) get() string {
 // CurrentArtFunc returns a func a plugin API can call to read the cover of the
 // current playback state. It is safe to call from any goroutine.
 func (m *Model) CurrentArtFunc() func() string {
-	ref := m.artRef
+	var ref *artRef
+	if m.caches != nil {
+		ref = m.caches.artRef
+	}
 	return ref.get
 }

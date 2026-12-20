@@ -307,21 +307,11 @@ const (
 type Model struct {
 	// panes is the runtime layout plugins add panes to. Nil means builtin only.
 	panes              *ui.PaneSet
-	paneCache          *paneCache
 	pluginSelect       *pluginSelectState
 	pluginScreen       *pluginScreen
-	artRef             *artRef
-	slotVis            *slotVisualizers
+	caches             *renderCaches
 	lastPrunedPaneGen  uint64
 	panePruned         bool
-	helpCache          *helpRenderCache
-	playlistCache      *playlistRenderCache
-	settingsCache      *settingsRenderCache
-	titleCache         *titleRenderCache
-	bodyCache          *bodyRenderCache
-	spectrumCache      *spectrumFrame
-	previewCache       *previewCache
-	visTick            *visTickScratch
 	downloadsDirectory string
 	// audioDevice names the output device that the last device switch or
 	// list reported. The runtime snapshot shows it.
@@ -369,7 +359,7 @@ type Model struct {
 	textInput       textEditor
 	layoutText      string // what the layout typed for the key physicalKey rewrote, while it is handled
 	layoutKeysOff   bool   // the terminal can't send the typed text with key positions; see handleKeyboardEnhancements
-	playlistUndo    playlistUndo
+	playlistUndo    *playlistUndo
 
 	// Provider state
 	provider                playlist.Provider
@@ -491,13 +481,7 @@ type Model struct {
 
 	// exitResume holds the playback state captured just before player.Close()
 	// so ResumeState() can read it after the player is shut down.
-	exitResume struct {
-		path         string
-		secs         int
-		playlist     string
-		context      []playlist.Track
-		contextIndex int
-	}
+	exitResume *exitResumeState
 
 	// preloading is true while a preloadStreamCmd goroutine is in-flight.
 	preloading bool
@@ -537,12 +521,11 @@ type Model struct {
 	// switches providers while it keeps playing.
 	playingProvider string
 
-	// artworkCache holds the last resolved non-empty cover URL for the active track.
-	artworkCache *artworkCache
-	notifier     playback.Notifier
+	notifier playback.Notifier
 	// notice is the playback state that the notifier and the playback.state
-	// plugin event got last. Update keeps it in the Model that it returns.
-	notice playbackNotice
+	// plugin event got last. Pointer-backed so value copies never copy it
+	// inline or drift.
+	notice *playbackNotice
 
 	// Wasm plugin manager (nil if no plugins loaded)
 	pluginMgr *plugin.Manager

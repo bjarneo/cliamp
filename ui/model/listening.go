@@ -51,7 +51,10 @@ func (m *Model) preview() ([]playlist.Track, int) {
 		return nil, -1
 	}
 	rev := m.playlist.Revision()
-	c := m.previewCache
+	var c *previewCache
+	if m.caches != nil {
+		c = &m.caches.preview
+	}
 	if c != nil && c.list == m.playlist && c.revision == rev && c.detached == m.playbackDetached && c.measure == m.listening.showDetails {
 		return c.next, c.seconds
 	}
@@ -128,11 +131,9 @@ func (m *Model) resetLengthProbe() {
 	if m.listening.probeCancel != nil {
 		m.listening.probeCancel()
 	}
-	if m.playlistCache != nil {
-		m.playlistCache.valid = false
-	}
-	if m.previewCache != nil {
-		m.previewCache.list = nil
+	if m.caches != nil {
+		m.caches.playlist.valid = false
+		m.caches.preview.list = nil
 	}
 	m.listening.probeCancel = nil
 	m.listening.probeGen++

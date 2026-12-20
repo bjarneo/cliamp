@@ -1460,12 +1460,12 @@ func TestRenderCachesHitInvalidateAndHandleNil(t *testing.T) {
 		firstSettings := m.renderSettingsBuiltin(m.effectivePlaylistVisible())
 		firstTitle := m.cachedWindowTitle()
 
-		if !m.helpCache.valid || !m.playlistCache.valid || !m.settingsCache.valid || !m.titleCache.valid {
+		if !m.caches.help.valid || !m.caches.playlist.valid || !m.caches.settings.valid || !m.caches.title.valid {
 			t.Fatal("expected all four render caches to populate")
 		}
 
 		// Sentinel value proves subsequent calls return the cached string.
-		m.helpCache.value = "CACHED_HELP"
+		m.caches.help.value = "CACHED_HELP"
 		if got := m.renderHelp(); got != "CACHED_HELP" {
 			t.Fatalf("helpCache missed on identical state: got %q", got)
 		}
@@ -1478,7 +1478,7 @@ func TestRenderCachesHitInvalidateAndHandleNil(t *testing.T) {
 			t.Fatalf("help mismatch after restore: got %q, want %q", got, firstHelp)
 		}
 
-		m.playlistCache.value = "CACHED_PLAYLIST"
+		m.caches.playlist.value = "CACHED_PLAYLIST"
 		if got := m.renderPlaylist(); got != "CACHED_PLAYLIST" {
 			t.Fatalf("playlistCache missed on identical state: got %q", got)
 		}
@@ -1488,7 +1488,7 @@ func TestRenderCachesHitInvalidateAndHandleNil(t *testing.T) {
 		}
 		m.plCursor = 0
 
-		m.settingsCache.value = "CACHED_SETTINGS"
+		m.caches.settings.value = "CACHED_SETTINGS"
 		if got := m.renderSettingsBuiltin(m.effectivePlaylistVisible()); got != "CACHED_SETTINGS" {
 			t.Fatalf("settingsCache missed on identical state: got %q", got)
 		}
@@ -1498,7 +1498,7 @@ func TestRenderCachesHitInvalidateAndHandleNil(t *testing.T) {
 		}
 		engine.volume = 0
 
-		m.titleCache.value = "CACHED_TITLE"
+		m.caches.title.value = "CACHED_TITLE"
 		if got := m.cachedWindowTitle(); got != "CACHED_TITLE" {
 			t.Fatalf("titleCache missed on identical state: got %q", got)
 		}

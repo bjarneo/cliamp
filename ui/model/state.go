@@ -290,7 +290,7 @@ type plManagerState struct {
 	marked           map[int]bool // real track indices marked on the tracks screen
 	sortMode         int
 	showAlbumHeaders bool
-	undo             plManagerUndo
+	undo             *plManagerUndo
 
 	// Filter (`/`) state. Reset on screen change. `filtered` indexes into
 	// `playlists` (list screen) or `tracks` (tracks screen).
@@ -447,7 +447,7 @@ type searchOverlayState struct {
 	// when the queue is non-empty.
 	confirmReplace bool
 	playlists      []playlist.PlaylistInfo // playlists of the searched provider for the picker
-	selTrack       playlist.Track          // track selected to add
+	selTrack       *playlist.Track         // track selected to add
 	newName        string                  // new playlist name input
 	err            string
 	cancel         func()
@@ -653,4 +653,13 @@ type terminalTitleState struct {
 	introActive bool
 	introOffset int
 	introTick   int
+}
+
+// exitResumeState holds the playback position and context captured at exit.
+type exitResumeState struct {
+	path         string
+	secs         int
+	playlist     string
+	context      []playlist.Track
+	contextIndex int
 }

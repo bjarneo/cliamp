@@ -35,7 +35,7 @@ func (m Model) renderBodyRegion() string {
 
 	leftBlock := m.renderPlaylistColumn()
 	rightBlock := m.renderSettingsPane(rows)
-	if m.bodyCache != nil {
+	if m.caches != nil {
 		key := bodyCacheKey{
 			left:          leftBlock,
 			right:         rightBlock,
@@ -43,13 +43,13 @@ func (m Model) renderBodyRegion() string {
 			settingsWidth: m.layout.settingsWidth,
 			rows:          rows,
 		}
-		if m.bodyCache.valid && m.bodyCache.key == key {
-			return m.bodyCache.value
+		if m.caches.body.valid && m.caches.body.key == key {
+			return m.caches.body.value
 		}
 		out := joinTwoColumns(leftBlock, rightBlock, m.layout.playlistWidth, m.layout.settingsWidth, rows)
-		m.bodyCache.key = key
-		m.bodyCache.value = out
-		m.bodyCache.valid = true
+		m.caches.body.key = key
+		m.caches.body.value = out
+		m.caches.body.valid = true
 		return out
 	}
 	return joinTwoColumns(leftBlock, rightBlock, m.layout.playlistWidth, m.layout.settingsWidth, rows)
@@ -153,7 +153,7 @@ func (m Model) renderSettingsPane(rows int) string {
 }
 
 func (m Model) renderSettingsBuiltin(rows int) string {
-	if m.settingsCache != nil && m.player != nil && m.playlist != nil {
+	if m.caches != nil && m.player != nil && m.playlist != nil {
 		provName := ""
 		if len(m.providers) > 1 && m.provPillIdx >= 0 && m.provPillIdx < len(m.providers) {
 			provName = m.providers[m.provPillIdx].Name
@@ -194,13 +194,13 @@ func (m Model) renderSettingsBuiltin(rows int) string {
 			key.isPlaying = m.isPlaying()
 			key.streamTitle = m.effectiveStreamTitle()
 		}
-		if m.settingsCache.valid && m.settingsCache.key == key {
-			return m.settingsCache.value
+		if m.caches.settings.valid && m.caches.settings.key == key {
+			return m.caches.settings.value
 		}
 		out := m.renderSettingsBuiltinUncached(rows)
-		m.settingsCache.key = key
-		m.settingsCache.value = out
-		m.settingsCache.valid = true
+		m.caches.settings.key = key
+		m.caches.settings.value = out
+		m.caches.settings.valid = true
 		return out
 	}
 	return m.renderSettingsBuiltinUncached(rows)

@@ -30,7 +30,9 @@ type playbackNotice struct {
 // current state.
 func (m *Model) attachNotifier(notifier playback.Notifier) {
 	m.notifier = notifier
-	m.notice.sent = false
+	if m.notice != nil {
+		m.notice.sent = false
+	}
 }
 
 // notifyPlaybackChange sends the playback state to the media controls and
@@ -45,16 +47,19 @@ func (m *Model) notifyPlaybackChange() {
 		return
 	}
 	track, state := m.playbackState()
-	if m.artRef != nil && m.artRef.get() != state.Track.ArtURL {
-		m.artRef.set(state.Track.ArtURL)
+	if m.caches != nil && m.caches.artRef != nil && m.caches.artRef.get() != state.Track.ArtURL {
+		m.caches.artRef.set(state.Track.ArtURL)
 	}
 	key := state
 	key.Position = key.Position.Truncate(time.Second)
 	streamTitle := m.effectiveStreamTitle()
-	if m.notice.sent && key == m.notice.state && streamTitle == m.notice.streamTitle {
+	if m.notice != nil && m.notice.sent && key == m.notice.state && streamTitle == m.notice.streamTitle {
 		return
 	}
-	m.notice = playbackNotice{sent: true, state: key, streamTitle: streamTitle}
+	if m.notice == nil {
+		m.notice = &playbackNotice{}
+	}
+	*m.notice = playbackNotice{sent: true, state: key, streamTitle: streamTitle}
 	if m.notifier != nil {
 		m.notifier.Update(state)
 	}
@@ -119,8 +124,8 @@ type artworkCache struct {
 }
 
 func (m *Model) clearArtworkCache() {
-	if m.artworkCache != nil {
-		*m.artworkCache = artworkCache{}
+	if m.caches != nil {
+		m.caches.artwork = artworkCache{}
 	}
 }
 
@@ -139,8 +144,8 @@ func (m *Model) artworkURL(track playlist.Track) string {
 		playingProvider: m.playingProvider,
 		providerName:    providerName(m.provider),
 	}
-	if m.artworkCache != nil && m.artworkCache.url != "" && m.artworkCache.key == key {
-		return m.artworkCache.url
+	if m.caches != nil && m.caches.artwork.url != "" && m.caches.artwork.key == key {
+		return m.caches.artwork.url
 	}
 	prov := m.provider
 	if name := m.playingProvider; name != "" && (prov == nil || prov.Name() != name) {
@@ -158,11 +163,9 @@ func (m *Model) artworkURL(track playlist.Track) string {
 		}
 	}
 	if resolved != "" {
-		if m.artworkCache == nil {
-			m.artworkCache = &artworkCache{}
-		}
-		m.artworkCache.key = key
-		m.artworkCache.url = resolved
+		c := m.ensureCaches()
+		c.artwork.key = key
+		c.artwork.url = resolved
 	} else {
 		m.clearArtworkCache()
 	}

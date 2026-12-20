@@ -183,12 +183,12 @@ func TestRuntimeLengthBoundInCompares(t *testing.T) {
 	t.Run("render cache key", func(t *testing.T) {
 		m := newColumnTestModel(100, 30)
 		m.playlist.Replace([]playlist.Track{{Path: "/a.mp3", Title: "A"}})
-		m.playlistCache = &playlistRenderCache{}
+		m.ensureCaches()
 		key := func(d time.Duration) playlistCacheKey {
 			m.cachedDur = d
-			m.playlistCache.valid = false
+			m.caches.playlist.valid = false
 			m.renderPlaylist()
-			return m.playlistCache.key
+			return m.caches.playlist.key
 		}
 		if key(atBound) == key(over) {
 			t.Fatal("cache key does not change across the bound")

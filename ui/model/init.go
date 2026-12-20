@@ -32,16 +32,8 @@ func applyThemeAll(t theme.Theme) {
 // favs and hist are the favorites and history stores that the local provider
 // also reads. Each can be nil.
 func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, defaultProvider string, localProv playlist.Provider, favs *favorites.Store, hist *history.Store, themes []theme.Theme, pluginMgr *plugin.Manager, cs ConfigSaver) Model {
-	rc := &renderCaches{}
 	m := Model{
-		helpCache:        &rc.help,
-		playlistCache:    &rc.playlist,
-		settingsCache:    &rc.settings,
-		titleCache:       &rc.title,
-		bodyCache:        &rc.body,
-		spectrumCache:    &rc.spectrum,
-		previewCache:     &previewCache{},
-		visTick:          &visTickScratch{},
+		caches:           &renderCaches{},
 		player:           p,
 		playlist:         pl,
 		configSaver:      cs,
@@ -60,7 +52,6 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		favStore:         favs,
 		showAlbumHeaders: false,
 		reports:          &reportQueue{},
-		artworkCache:     &artworkCache{},
 		lyricsCancel:     &cancelSlot{},
 		navCancel:        &cancelSlot{},
 	}
@@ -330,11 +321,17 @@ func (m *Model) ResumePlaylist(name string, tracks []playlist.Track) {
 // ResumeState returns the track path, playback position, and playlist name captured at exit.
 // Called after prog.Run() returns (player already closed).
 func (m Model) ResumeState() (path string, secs int, playlist string) {
+	if m.exitResume == nil {
+		return "", 0, ""
+	}
 	return m.exitResume.path, m.exitResume.secs, m.exitResume.playlist
 }
 
 // ResumeContext returns the complete list the active track was selected from.
 func (m Model) ResumeContext() ([]playlist.Track, int) {
+	if m.exitResume == nil {
+		return nil, 0
+	}
 	return cloneTracks(m.exitResume.context), m.exitResume.contextIndex
 }
 

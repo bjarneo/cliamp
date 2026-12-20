@@ -130,7 +130,9 @@ func (m *Model) finishSeek() {
 		m.leaveTrack(m.seek.rewindAt, m.seek.rewindDur)
 		m.playingTrackLeft = false
 	}
-	m.notice.sent = false
+	if m.notice != nil {
+		m.notice.sent = false
+	}
 	m.notifyPlaybackChange()
 	if m.notifier != nil {
 		m.notifier.Seeked(m.player.Position())

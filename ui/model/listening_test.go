@@ -121,8 +121,7 @@ func TestAlbumAndMixedPlaylistPresentation(t *testing.T) {
 
 func TestUpcomingAndTimeFollowQueueEdits(t *testing.T) {
 	m := newColumnTestModel(112, 38)
-	m.previewCache = &previewCache{}
-	m.settingsCache = &settingsRenderCache{}
+	m.ensureCaches()
 	m.playlist.Replace([]playlist.Track{{Title: "One", DurationSecs: 100}, {Title: "Two", DurationSecs: 30}, {Title: "Three", DurationSecs: 40}})
 	m.cachedPos, m.cachedDur = 10*time.Second, 100*time.Second
 	m.player.(*playbackFakeEngine).hasPreload = true
@@ -202,7 +201,7 @@ func TestInterruptedStreamBoundsRetries(t *testing.T) {
 
 func TestLengthResultsBelongToOneList(t *testing.T) {
 	m := newLayoutTestModel(100, 30)
-	m.previewCache = &previewCache{}
+	m.ensureCaches()
 	m.replacePlayerPlaylist([]playlist.Track{{Path: "first.flac", DurationSecs: 30}, {Path: "second.flac"}})
 	m.listeningControl("alt+l")
 	defer func() { m.resetLengthProbe() }()

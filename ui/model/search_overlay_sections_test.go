@@ -196,7 +196,7 @@ func TestSearchOverlayPickerShowsAddError(t *testing.T) {
 	m.searchOverlay = searchOverlayState{
 		visible:   true,
 		screen:    searchOverlayPlaylist,
-		selTrack:  playlist.Track{Artist: "NOFX", Title: "Linoleum"},
+		selTrack:  &playlist.Track{Artist: "NOFX", Title: "Linoleum"},
 		playlists: []playlist.PlaylistInfo{{ID: "mine", Name: "Mine"}},
 		err:       "Add failed: http status 403: Forbidden",
 	}

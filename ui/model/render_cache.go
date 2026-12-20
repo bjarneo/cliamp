@@ -146,8 +146,9 @@ type bodyRenderCache struct {
 	valid bool
 }
 
-// renderCaches groups the pointer-backed render caches so New allocates them
-// together.
+// renderCaches groups the pointer-backed render and per-frame UI caches behind
+// one pointer on Model so New allocates them together and value copies of
+// Model carry a single pointer instead of twelve.
 type renderCaches struct {
 	spectrum spectrumFrame
 	help     helpRenderCache
@@ -155,6 +156,19 @@ type renderCaches struct {
 	settings settingsRenderCache
 	title    titleRenderCache
 	body     bodyRenderCache
+	preview  previewCache
+	visTick  visTickScratch
+	artwork  artworkCache
+	pane     *paneCache
+	slotVis  *slotVisualizers
+	artRef   *artRef
+}
+
+func (m *Model) ensureCaches() *renderCaches {
+	if m.caches == nil {
+		m.caches = &renderCaches{}
+	}
+	return m.caches
 }
 
 // Keep the last visible frame separate from the audio analysis. On pause

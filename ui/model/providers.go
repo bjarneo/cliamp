@@ -725,7 +725,7 @@ func (m *Model) renameLoadedPlaylist(oldName, newName string) {
 		return
 	}
 	m.loadedPlaylist = newName
-	if m.playlistUndo.loaded == oldName {
+	if m.playlistUndo != nil && m.playlistUndo.loaded == oldName {
 		m.playlistUndo.loaded = newName
 	}
 }
@@ -735,7 +735,7 @@ func (m *Model) renameLoadedPlaylist(oldName, newName string) {
 func (m *Model) clearLoadedPlaylist() {
 	m.loadedPlaylist = ""
 	m.playlistSource = ""
-	m.playlistUndo = playlistUndo{}
+	m.playlistUndo = nil
 }
 
 // setLoadedLocalPlaylist records the list that a provider load put in the

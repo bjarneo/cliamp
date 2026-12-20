@@ -45,9 +45,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	spinning := m.spinnerVisible()
 	m.clockFresh = false
-	if m.artworkCache == nil {
-		m.artworkCache = &artworkCache{}
-	}
+	m.ensureCaches()
 	next, cmd := m.update(msg)
 	if nm, ok := next.(Model); ok {
 		if !nm.headless {
@@ -103,11 +101,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.listening.probeCancel()
 			}
 			m.listening.probeCancel = nil
-			if m.previewCache != nil {
-				m.previewCache.list = nil
-			}
-			if m.playlistCache != nil {
-				m.playlistCache.valid = false
+			if m.caches != nil {
+				m.caches.preview.list = nil
+				m.caches.playlist.valid = false
 			}
 		}
 		return m, nil

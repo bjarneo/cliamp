@@ -604,15 +604,15 @@ func init() {
 
 func (m Model) commandHelp(mode commandMode) string {
 	width := m.helpWidth()
-	if m.helpCache != nil && helpModeCacheable(mode) {
+	if m.caches != nil && helpModeCacheable(mode) {
 		key := m.helpCacheKey(mode, width)
-		if m.helpCache.valid && m.helpCache.key == key {
-			return m.helpCache.value
+		if m.caches.help.valid && m.caches.help.key == key {
+			return m.caches.help.value
 		}
 		rendered := m.buildCommandHelp(mode, width)
-		m.helpCache.key = key
-		m.helpCache.value = rendered
-		m.helpCache.valid = true
+		m.caches.help.key = key
+		m.caches.help.value = rendered
+		m.caches.help.valid = true
 		return rendered
 	}
 	return m.buildCommandHelp(mode, width)

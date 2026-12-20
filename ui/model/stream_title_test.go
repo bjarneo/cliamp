@@ -470,7 +470,7 @@ func TestCachedWindowTitleShowsOverride(t *testing.T) {
 	m := newPluginStateModel(&playbackFakeEngine{playing: true}, station)
 	m.setPlaybackTrack(station)
 	m.width = 80
-	m.titleCache = &titleRenderCache{}
+	m.ensureCaches()
 	before := m.cachedWindowTitle()
 
 	m.handlePluginStreamTitle(PluginStreamTitleMsg{Title: "Artist - One"})

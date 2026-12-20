@@ -82,7 +82,10 @@ func (m *Model) visualizerTickContext(now time.Time) ui.VisTickContext {
 	sampled := false
 	samplesRead := 0
 	sampledSize := 0
-	scratch := m.visTick
+	var scratch *visTickScratch
+	if m.caches != nil {
+		scratch = &m.caches.visTick
+	}
 	if scratch == nil {
 		scratch = &visTickScratch{}
 	} else {
@@ -294,24 +297,30 @@ func (m *Model) tickVisualizer(now time.Time) {
 	if m.pluginMgr != nil {
 		m.pluginMgr.Analyze(ctx, m.vis.ModeName())
 	}
+	var slotVis *slotVisualizers
+	var pc *paneCache
+	if m.caches != nil {
+		slotVis = m.caches.slotVis
+		pc = m.caches.pane
+	}
 	if m.panes != nil {
 		gen := m.panes.Generation()
 		if !m.panePruned || m.lastPrunedPaneGen != gen {
 			active := m.panes.List()
-			if m.slotVis != nil {
-				m.slotVis.prune(active)
+			if slotVis != nil {
+				slotVis.prune(active)
 			}
-			if m.paneCache != nil {
-				m.paneCache.prune(active)
+			if pc != nil {
+				pc.prune(active)
 			}
 			m.lastPrunedPaneGen = gen
 			m.panePruned = true
 		}
-		if m.slotVis != nil {
-			m.slotVis.tickAll(ctx, m.vis.WaveSamples())
+		if slotVis != nil {
+			slotVis.tickAll(ctx, m.vis.WaveSamples())
 		}
-	} else if m.slotVis != nil {
-		m.slotVis.tickAll(ctx, m.vis.WaveSamples())
+	} else if slotVis != nil {
+		slotVis.tickAll(ctx, m.vis.WaveSamples())
 	}
 }
 

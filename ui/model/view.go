@@ -823,7 +823,10 @@ func (m *Model) builtinSpectrum(cols int) string {
 	if vis.Mode >= ui.VisCount || cols <= 0 || vis.Rows <= 0 {
 		return vis.RenderAt(cols)
 	}
-	cache := m.spectrumCache
+	var cache *spectrumFrame
+	if m.caches != nil {
+		cache = &m.caches.spectrum
+	}
 	if !m.isPlaying() {
 		if cache != nil {
 			*cache = spectrumFrame{}
@@ -1474,7 +1477,7 @@ func (m Model) renderPlaylist() string {
 	queueLen := m.playlist.QueueLen()
 
 	var cacheKey playlistCacheKey
-	cacheable := m.playlistCache != nil && !hasPlayed
+	cacheable := m.caches != nil && !hasPlayed
 	if cacheable {
 		var radioFavRev uint64
 		if m.radioFavorites != nil {
@@ -1504,8 +1507,8 @@ func (m Model) renderPlaylist() string {
 			hasPlayed:        hasPlayed,
 			queueLen:         queueLen,
 		}
-		if m.playlistCache.valid && m.playlistCache.key == cacheKey {
-			return m.playlistCache.value
+		if m.caches.playlist.valid && m.caches.playlist.key == cacheKey {
+			return m.caches.playlist.value
 		}
 	}
 
@@ -1571,9 +1574,9 @@ func (m Model) renderPlaylist() string {
 
 	out := strings.Join(padLines(lines, budget, len(lines)), "\n")
 	if cacheable {
-		m.playlistCache.key = cacheKey
-		m.playlistCache.value = out
-		m.playlistCache.valid = true
+		m.caches.playlist.key = cacheKey
+		m.caches.playlist.value = out
+		m.caches.playlist.valid = true
 	}
 	return out
 }

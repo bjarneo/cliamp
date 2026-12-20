@@ -141,7 +141,7 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 				m.setSearchOverlayError("You cannot add a whole album to a playlist. Select a track, then press p.")
 				return nil
 			}
-			m.searchOverlay.selTrack = track
+			m.searchOverlay.selTrack = &track
 			m.searchOverlay.loading = true
 			m.searchOverlay.err = ""
 			return fetchSearchOverlayPlaylistsCmd(m.searchOverlay.prov, nextRequest(&m.requests.searchOverlayLists))
@@ -261,7 +261,10 @@ func (m *Model) handleSearchOverlayPlaylistKey(msg tea.KeyPressMsg) tea.Cmd {
 			pl := m.searchOverlay.playlists[m.searchOverlay.cursor]
 			m.searchOverlay.loading = true
 			m.searchOverlay.err = ""
-			return addToSearchOverlayPlaylistCmd(m.newSearchOverlayRequestContext(15*time.Second), w, pl.ID, m.searchOverlay.selTrack, m.searchOverlay.prov.Name(), pl.Name, nextRequest(&m.requests.searchOverlayMutation))
+			if m.searchOverlay.selTrack == nil {
+				return nil
+			}
+			return addToSearchOverlayPlaylistCmd(m.newSearchOverlayRequestContext(15*time.Second), w, pl.ID, *m.searchOverlay.selTrack, m.searchOverlay.prov.Name(), pl.Name, nextRequest(&m.requests.searchOverlayMutation))
 		}
 		// "+ New Playlist..." selected.
 		m.searchOverlay.screen = searchOverlayNewName
@@ -304,7 +307,10 @@ func (m *Model) handleSearchOverlayNewNameKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			m.searchOverlay.loading = true
 			m.searchOverlay.err = ""
-			return createSearchOverlayPlaylistCmd(m.newSearchOverlayRequestContext(15*time.Second), c, w, m.searchOverlay.prov.Name(), m.searchOverlay.newName, m.searchOverlay.selTrack, nextRequest(&m.requests.searchOverlayMutation))
+			if m.searchOverlay.selTrack == nil {
+				return nil
+			}
+			return createSearchOverlayPlaylistCmd(m.newSearchOverlayRequestContext(15*time.Second), c, w, m.searchOverlay.prov.Name(), m.searchOverlay.newName, *m.searchOverlay.selTrack, nextRequest(&m.requests.searchOverlayMutation))
 		}
 	default:
 		if m.editText("search-overlay-playlist-name", &m.searchOverlay.newName, msg) {

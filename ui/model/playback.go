@@ -42,7 +42,7 @@ func (m *Model) replacePlaylistAt(tracks []playlist.Track, start int) {
 	// A provider load sets its own after replacing.
 	m.activeProviderPlaylistID = ""
 	m.resetYTDLBatch()
-	m.playlistUndo = playlistUndo{}
+	m.playlistUndo = nil
 	if m.resumeSaver != nil {
 		tracks = playlist.WithPlaybackContext(tracks)
 	}
@@ -412,18 +412,18 @@ func (m *Model) recordPlaylistUndo(undo playlistUndo) {
 	undo.active = true
 	undo.revision = m.playlist.Revision()
 	undo.loaded = m.loadedPlaylist
-	m.playlistUndo = undo
+	m.playlistUndo = &undo
 }
 
 func (m *Model) undoPlaylistMutation() tea.Cmd {
-	undo := m.playlistUndo
-	if !undo.active {
+	if m.playlistUndo == nil || !m.playlistUndo.active {
 		m.status.Warning("Nothing to undo", statusTTLShort)
 		return nil
 	}
+	undo := *m.playlistUndo
 	if undo.revision != m.playlist.Revision() || undo.loaded != m.loadedPlaylist {
 		// Restoring the snapshot would drop every change since the edit.
-		m.playlistUndo = playlistUndo{}
+		m.playlistUndo = nil
 		m.status.Warning("Can't undo: the playlist changed since the edit", statusTTLDefault)
 		return nil
 	}
@@ -436,7 +436,7 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 	m.playlist.Restore(undo.snapshot)
 	m.recountHeaderState(m.playlist.Tracks())
 	m.normalizeQueueOverlay()
-	m.playlistUndo = playlistUndo{}
+	m.playlistUndo = nil
 	if m.plCursor >= m.playlist.Len() {
 		m.plCursor = max(0, m.playlist.Len()-1)
 	}

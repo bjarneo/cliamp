@@ -645,7 +645,10 @@ func (m Model) renderSearchOverlayBody() string {
 		if bodyBudget <= 0 {
 			break
 		}
-		track := m.searchOverlay.selTrack
+		var track playlist.Track
+		if m.searchOverlay.selTrack != nil {
+			track = *m.searchOverlay.selTrack
+		}
 		head := playlistItemStyle.Render("  " + truncate(trackViewName(track), m.layout.panelWidth-2))
 		count := len(m.searchOverlay.playlists) + 1
 		list := m.windowListFunc(count, m.searchOverlay.cursor, m.searchOverlay.scroll, max(0, bodyBudget-1), func(i int) string {

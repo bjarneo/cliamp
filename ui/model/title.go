@@ -157,9 +157,10 @@ func (m *Model) advanceTerminalTitle() {
 }
 
 func (m Model) cachedWindowTitle() string {
-	if m.titleCache == nil {
+	if m.caches == nil {
 		return currentTerminalTitle(m.termTitle, m.width, m.terminalTitleValues())
 	}
+	tc := &m.caches.title
 
 	key := titleCacheKey{
 		width:       m.width,
@@ -190,22 +191,22 @@ func (m Model) cachedWindowTitle() string {
 				}
 			}
 		}
-		if m.titleCache.valid && m.titleCache.key == key {
-			return m.titleCache.value
+		if tc.valid && tc.key == key {
+			return tc.value
 		}
 		if idx >= 0 {
 			values = terminalTitleValuesForTrack(track, m.effectiveStreamTitle(), playing, paused)
 		} else {
 			values = terminalTitleStateValues(playing, paused)
 		}
-	} else if m.titleCache.valid && m.titleCache.key == key {
-		return m.titleCache.value
+	} else if tc.valid && tc.key == key {
+		return tc.value
 	}
 
 	title := currentTerminalTitle(m.termTitle, m.width, values)
-	m.titleCache.key = key
-	m.titleCache.value = title
-	m.titleCache.valid = true
+	tc.key = key
+	tc.value = title
+	tc.valid = true
 	return title
 }
 

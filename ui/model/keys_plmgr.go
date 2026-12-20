@@ -105,7 +105,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 				if err != nil {
 					m.status.Errorf(statusTTLDefault, "Delete failed: %s", err)
 				} else {
-					m.plManager.undo = undo
+					m.plManager.undo = &undo
 					m.detachSavedPlaylist(name)
 					m.status.Showf(statusTTLDefault, "Ctrl+Z to undo. Deleted %q", name)
 				}
@@ -591,7 +591,7 @@ func (m *Model) plMgrCommitRename() bool {
 	}
 	m.status.Showf(statusTTLDefault, "Renamed %q to %q", oldName, newName)
 	m.renameLoadedPlaylist(oldName, newName)
-	if m.plManager.undo.name == oldName {
+	if m.plManager.undo != nil && m.plManager.undo.name == oldName {
 		m.plManager.undo.name = newName
 	}
 	m.plMgrRefreshList()
@@ -625,11 +625,11 @@ func (m *Model) plMgrTrackUndo() plManagerUndo {
 // returns a provider-pane refresh command when a playlist came back, so the
 // pane lists it without a pill switch.
 func (m *Model) plMgrUndoLast() tea.Cmd {
-	undo := m.plManager.undo
-	if undo.kind == plUndoNone || undo.name == "" {
+	if m.plManager.undo == nil || m.plManager.undo.kind == plUndoNone || m.plManager.undo.name == "" {
 		m.status.Warning("Nothing to undo", statusTTLShort)
 		return nil
 	}
+	undo := *m.plManager.undo
 	if undo.restore != nil {
 		if err := undo.restore(undo.name); err != nil {
 			m.status.Errorf(statusTTLDefault, "Undo failed: %s", err)
@@ -674,7 +674,7 @@ func (m *Model) undoRefreshCmd(undo plManagerUndo) tea.Cmd {
 // open tracks screen after a successful restore.
 func (m *Model) plMgrFinishUndo(undo plManagerUndo) {
 	m.detachSavedPlaylist(undo.name)
-	m.plManager.undo = plManagerUndo{}
+	m.plManager.undo = nil
 	m.plMgrRefreshList()
 	if m.plManager.screen == plMgrScreenTracks && m.plManager.selPlaylist == undo.name {
 		if undo.restore != nil {
@@ -788,7 +788,7 @@ func (m *Model) plMgrUpdateRows(undo plManagerUndo, status string, edit func([]p
 	if undo.restore != nil {
 		undo.tracks, undo.missingLocal = nil, nil
 	}
-	m.plManager.undo = undo
+	m.plManager.undo = &undo
 	m.detachSavedPlaylist(undo.name)
 	m.status.Show(status, statusTTLDefault)
 	return true

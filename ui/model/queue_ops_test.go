@@ -285,7 +285,7 @@ func queueOpStateOf(t *testing.T, m Model, lp *local.Provider, engine *playbackF
 		loaded:         m.loadedPlaylist,
 		headers:        m.showAlbumHeaders,
 		headerSegments: m.headerSegments,
-		undo:           m.playlistUndo.active,
+		undo:           m.playlistUndo != nil && m.playlistUndo.active,
 		undoHint:       strings.Contains(m.status.text, "Ctrl+Z"),
 		stops:          engine.stopCalls,
 	}
@@ -402,7 +402,7 @@ func TestPlaylistUndoRestoresOnlyTheLastEdit(t *testing.T) {
 			m, lp, engine := queueOpModel(t, false, "Mix", 1)
 			next, _ := m.Update(tea.KeyPressMsg{Text: "x"})
 			m = next.(Model)
-			if !m.playlistUndo.active {
+			if m.playlistUndo == nil || !m.playlistUndo.active {
 				t.Fatal("x recorded no undo")
 			}
 			if tc.between != nil {

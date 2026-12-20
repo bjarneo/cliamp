@@ -43,7 +43,7 @@ func TestSelectionAndPlaybackStayDistinctAcrossThemes(t *testing.T) {
 	m.playlist.Queue(1)
 	m.plCursor = 1
 	m.player.(*playbackFakeEngine).playing = true
-	m.playlistCache = &playlistRenderCache{}
+	m.ensureCaches()
 	for _, palette := range append(theme.LoadAll(), theme.Default()) {
 		applyThemeAll(palette)
 		lines := strings.Split(m.renderPlaylist(), "\n")
@@ -66,7 +66,7 @@ func TestSelectionAndPlaybackStayDistinctAcrossThemes(t *testing.T) {
 
 func TestSpectrumPauseAndStop(t *testing.T) {
 	m := newLayoutTestModel(80, 24)
-	m.spectrumCache = &spectrumFrame{}
+	m.ensureCaches()
 	p := m.player.(*playbackFakeEngine)
 	baseline := m.renderSpectrum()
 	if !strings.Contains(baseline, "▁") || m.vis.Frame() != 0 {

@@ -547,7 +547,7 @@ func TestOneRowBodyBudgetsDoNotOverflow(t *testing.T) {
 			visible:   true,
 			screen:    searchOverlayPlaylist,
 			playlists: []playlist.PlaylistInfo{{ID: "a", Name: "A"}},
-			selTrack:  playlist.Track{Artist: "Art", Title: "Title"},
+			selTrack:  &playlist.Track{Artist: "Art", Title: "Title"},
 			err:       "boom",
 		},
 	}
