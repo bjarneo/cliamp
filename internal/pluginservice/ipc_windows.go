@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"syscall"
 	"time"
@@ -15,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (io.ReadWriteCloser, error) {
+func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (ipcConn, error) {
 	name, err := syscall.UTF16PtrFromString(endpoint.Path)
 	if err != nil {
 		return nil, err

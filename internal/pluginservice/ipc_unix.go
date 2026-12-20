@@ -5,7 +5,6 @@ package pluginservice
 import (
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,7 +21,7 @@ var verifyIPCPeer = ipc.VerifyPeerUser
 // currentEUID returns the effective user ID of cliamp. Tests replace it.
 var currentEUID = os.Geteuid
 
-func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (io.ReadWriteCloser, error) {
+func dialIPC(ctx context.Context, endpoint pluginipc.Endpoint) (ipcConn, error) {
 	info, err := validateUnixEndpoint(endpoint.Path, endpoint.Root())
 	if err != nil {
 		return nil, err
