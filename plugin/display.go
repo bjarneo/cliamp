@@ -227,6 +227,11 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 			for _, v := range levels {
 				data = le.AppendUint32(data, math.Float32bits(float32(v)))
 			}
+			if err := p.ensureStarted(ctx); err != nil {
+				p.releaseClosedIPC()
+				p.report("vis.render", err)
+				return
+			}
 			var out []byte
 			var err error
 			if p.Music {
