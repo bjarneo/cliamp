@@ -85,10 +85,11 @@ Download from [GitHub Releases](https://github.com/bjarneo/cliamp/releases/lates
 > extra codec packages are required. You can still need an ALSA bridge for your
 > sound server. See [Troubleshooting](#troubleshooting).
 >
-> **Windows:** Download and extract `cliamp-windows-amd64.zip` from Releases. On
-> Windows on Arm, use `cliamp-windows-arm64.zip` instead. Each zip file
-> includes the codec DLLs that Spotify requires. On Windows, cliamp stores
-> its config under `%APPDATA%\cliamp` unless `HOME` names another directory.
+> **Windows:** Download `cliamp-windows-amd64.exe` from Releases. Rename it to
+> `cliamp.exe`. On Windows on Arm, use `cliamp-windows-arm64.exe` instead. The
+> exe needs no other files. The zip files hold the same `cliamp.exe`. On
+> Windows, cliamp stores its config under `%APPDATA%\cliamp` unless `HOME`
+> names another directory.
 
 **Optional runtime dependencies** for all platforms and install methods:
 
@@ -287,7 +288,7 @@ brew install flac libvorbis libogg mpg123 pkg-config
    CGO_LDFLAGS="-Wl,-Bstatic -logg -Wl,-Bdynamic" CGO_ENABLED=1 go build -o cliamp.exe .
    ```
 
-4. `cliamp.exe` links dynamically to codec and MinGW runtime DLLs. Keep `C:\msys64\mingw64\bin` on `PATH` at runtime, or copy each `/mingw64/bin/*.dll` that `ldd cliamp.exe` shows next to `cliamp.exe`.
+4. `cliamp.exe` links dynamically to codec and MinGW runtime DLLs. Keep `C:\msys64\mingw64\bin` on `PATH` at runtime, or copy each `/mingw64/bin/*.dll` that `ldd cliamp.exe` shows next to `cliamp.exe`. The release build links these libraries statically, so its `cliamp.exe` needs no DLL. `.github/scripts/package-windows.sh` holds the flags.
 
 **Clone and build:**
 
