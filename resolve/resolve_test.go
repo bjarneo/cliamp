@@ -154,6 +154,15 @@ func TestParseItunesDuration(t *testing.T) {
 		// Negative — clamp to 0
 		{"-1", 0},
 		{"0:-10", 0},
+		{"1:-10", 0},
+		{"-1:90", 0},
+		{"1:-10:00", 0},
+		{"1:00:-10", 0},
+		{"-1:100:00", 0},
+		{"NaN", 0},
+		{"+Inf", 0},
+		{"-Inf", 0},
+		{"1e30", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
