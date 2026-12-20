@@ -1633,29 +1633,33 @@ func TestSlowServerAnswersOnRetry(t *testing.T) {
 	// fail the address check before the request.
 	const deadline = 400 * time.Millisecond
 	shortHeaderDeadline(t, deadline)
-	var waiting, hung atomic.Bool
+	// The check before the request ends before the request starts. The
+	// check at half of the deadline is the next check, and it always comes
+	// before the lookup at plex.tv. The test hangs that one check, and it
+	// does not depend on when a handler starts.
+	var checks atomic.Int32
+	var lookedUp atomic.Bool
+	lists := plexTVLists(aliveURL)
 	api, discoveries := useFakeNet(t, fakeNet{
 		"alive.test": func(w http.ResponseWriter, r *http.Request) {
-			switch {
-			case r.URL.Path != "/identity":
+			if r.URL.Path != "/identity" {
 				// Every request answers after 2 times the deadline. A
 				// request that the client cancels returns at once.
-				waiting.Store(true)
 				select {
 				case <-time.After(2 * deadline):
 				case <-r.Context().Done():
 					return
 				}
-			case waiting.Load() && hung.CompareAndSwap(false, true):
-				// The first check after a request starts gets no answer.
-				// The check before the first request and the later checks
-				// pass.
+			} else if !lookedUp.Load() && checks.Add(1) == 2 {
 				hang(w, r)
 				return
 			}
 			aliveServer(w, r)
 		},
-		"plex.tv.test": plexTVLists(aliveURL),
+		"plex.tv.test": func(w http.ResponseWriter, r *http.Request) {
+			lookedUp.Store(true)
+			lists(w, r)
+		},
 	})
 	c := connectedClient(api, aliveURL)
 	sections, err := c.MusicSections()
