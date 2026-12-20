@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/lyrics"
@@ -304,7 +303,7 @@ func authenticateCodeCmd(ca provider.CodeAuthenticator, code, providerName strin
 type radioListsRefreshMsg struct{ gen uint64 }
 
 func fetchPlaylistsCmd(prov playlist.Provider, gen uint64) tea.Cmd {
-	if _, ok := prov.(*radio.Provider); ok {
+	if _, ok := provider.As[provider.LocalPlaylistProjector](prov); ok {
 		return func() tea.Msg { return radioListsRefreshMsg{gen: gen} }
 	}
 	return func() tea.Msg {
@@ -324,11 +323,11 @@ type radioListenersLoadedMsg struct {
 // A failure stays silent: the provider rows simply show no listener counts.
 const radioListenersTimeout = 30 * time.Second
 
-func fetchRadioListenersCmd(gen uint64) tea.Cmd {
+func fetchRadioListenersCmd(lc provider.ListenerCounter, gen uint64) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), radioListenersTimeout)
 		defer cancel()
-		counts, err := radio.FetchListenerCounts(ctx)
+		counts, err := lc.ListenerCounts(ctx)
 		if err != nil {
 			return radioListenersLoadedMsg{gen: gen}
 		}
@@ -450,7 +449,7 @@ func resolveWrapperURLs(tracks []playlist.Track) ([]playlist.Track, bool) {
 				expanded = true
 				// Preserve station identity separately from the resolved playback
 				// URL. Do not turn arbitrary provider wrappers into radio stations.
-				_, radioStation := radio.StationFromTrack(t)
+				radioStation := provider.IsRadioStationTrack(t)
 				for i := range resolved {
 					if radioStation {
 						resolved[i].ProviderMeta = maps.Clone(t.ProviderMeta)

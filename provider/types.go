@@ -6,6 +6,7 @@
 package provider
 
 import (
+	"net/url"
 	"strconv"
 
 	"github.com/bjarneo/cliamp/playlist"
@@ -85,3 +86,18 @@ const (
 	// MetaPodcastPublished is the episode publication date as YYYY-MM-DD.
 	MetaPodcastPublished = "podcast.published"
 )
+
+// IsRadioStationTrack reports whether track carries directory radio station
+// identity (radio.name and HTTP(S) radio.url and path on a realtime stream).
+func IsRadioStationTrack(track playlist.Track) bool {
+	if !track.Stream || !track.Realtime || track.Meta("radio.name") == "" {
+		return false
+	}
+	for _, rawURL := range []string{track.Meta("radio.url"), track.Path} {
+		u, err := url.Parse(rawURL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return false
+		}
+	}
+	return true
+}

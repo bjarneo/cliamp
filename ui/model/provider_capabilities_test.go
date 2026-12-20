@@ -54,3 +54,31 @@ func TestProviderCapabilitiesUseProviderAs(t *testing.T) {
 		})
 	}
 }
+
+// TestModelDoesNotImportExternalProviders guards that ui/model stays decoupled
+// from concrete external/* provider packages and interacts through provider.*
+// capability interfaces instead.
+func TestModelDoesNotImportExternalProviders(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatalf("glob *.go: %v", err)
+	}
+	fset := token.NewFileSet()
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(fset, file, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("parse %s: %v", file, err)
+		}
+		for _, imp := range parsed.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			if strings.HasPrefix(path, "github.com/bjarneo/cliamp/external/") {
+				pos := fset.Position(imp.Pos())
+				t.Errorf("%s:%d: ui/model must not import concrete provider package %q; use a provider.* capability interface",
+					pos.Filename, pos.Line, path)
+			}
+		}
+	}
+}

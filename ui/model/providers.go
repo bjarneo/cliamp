@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/playlist"
@@ -89,7 +88,7 @@ func (m *Model) fetchProviderPlaylists() tea.Cmd {
 		return nil
 	}
 	gen := nextRequest(&m.requests.provider)
-	if _, ok := m.provider.(*radio.Provider); ok {
+	if _, ok := provider.As[provider.LocalPlaylistProjector](m.provider); ok {
 		return m.refreshRadioLists()
 	}
 	return fetchPlaylistsCmd(m.provider, gen)
@@ -103,13 +102,14 @@ func (m *Model) maybeFetchRadioListeners() tea.Cmd {
 	if m.headless {
 		return nil
 	}
-	if _, ok := m.provider.(*radio.ChannelProvider); !ok {
+	lc, ok := provider.As[provider.ListenerCounter](m.provider)
+	if !ok {
 		return nil
 	}
 	if time.Since(m.radioListenersAt) < radioListenersTTL {
 		return nil
 	}
-	return fetchRadioListenersCmd(nextRequest(&m.requests.radioListeners))
+	return fetchRadioListenersCmd(lc, nextRequest(&m.requests.radioListeners))
 }
 
 // refreshRadioLists projects local Radio state on the Update owner. Only
@@ -692,7 +692,7 @@ func (m *Model) openProviderList(index int) tea.Cmd {
 	m.provPane.loading = true
 	m.activeProviderPlaylistID = item.ID
 	cmd := m.fetchProviderTracks(item.ID)
-	if _, ok := m.provider.(*radio.ChannelProvider); ok {
+	if opener, ok := provider.As[provider.ImmediateListOpener](m.provider); ok && opener.OpenListImmediately() {
 		// Jump to the playlist immediately and render the feed loading
 		// state there, instead of waiting on the channel list for the
 		// song list to arrive.

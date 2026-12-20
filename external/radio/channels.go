@@ -13,6 +13,7 @@ import (
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 // ChannelsURL lists the cliamp radio channels in the order the server runs
@@ -34,8 +35,10 @@ var channelClient = httpclient.NewAPI(channelTimeout)
 
 // Compile-time interface checks.
 var (
-	_ playlist.Provider  = (*ChannelProvider)(nil)
-	_ playlist.Refresher = (*ChannelProvider)(nil)
+	_ playlist.Provider            = (*ChannelProvider)(nil)
+	_ playlist.Refresher           = (*ChannelProvider)(nil)
+	_ provider.ListenerCounter     = (*ChannelProvider)(nil)
+	_ provider.ImmediateListOpener = (*ChannelProvider)(nil)
 )
 
 // Channel is one cliamp radio channel. A channel with Tracks > 0 opens as a
@@ -65,6 +68,14 @@ type ChannelProvider struct {
 func NewChannels() *ChannelProvider { return &ChannelProvider{} }
 
 func (*ChannelProvider) Name() string { return "cliamp radio" }
+
+// ListenerCounts fetches live audience counts per channel slug.
+func (*ChannelProvider) ListenerCounts(ctx context.Context) (map[string]int, error) {
+	return FetchListenerCounts(ctx)
+}
+
+// OpenListImmediately switches focus to the playlist view while channel songs load.
+func (*ChannelProvider) OpenListImmediately() bool { return true }
 
 // Playlists returns one row per channel. The playlist ID is the channel slug.
 // The first call downloads the channel list, so call it off the UI thread.

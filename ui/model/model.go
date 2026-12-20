@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/playback"
@@ -579,7 +578,7 @@ type Model struct {
 
 	// Local station favorites. A directory radio station row shows these
 	// instead of the track favorites in favSet.
-	radioFavorites *radio.Favorites
+	radioFavorites provider.StationFavoriteStore
 
 	// favSet is a cached set of favorited paths for O(1) lookup during
 	// rendering. Refreshed on init and after every toggle.

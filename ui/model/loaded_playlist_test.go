@@ -850,7 +850,7 @@ func TestStationRowInFavoritesTogglesTrackFavorite(t *testing.T) {
 	if favs.IsFavorited(station.Path) {
 		t.Fatal("f did not remove the station from Favorites")
 	}
-	if m.radioFavorites.Count() != 0 {
+	if testRadioFavs(m).Count() != 0 {
 		t.Fatal("f toggled the station favorite for a row in Favorites")
 	}
 	if m.playlistTrackFavorited(row) {

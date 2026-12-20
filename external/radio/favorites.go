@@ -14,7 +14,11 @@ import (
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/internal/tomlutil"
+	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
+
+var _ provider.StationFavoriteStore = (*Favorites)(nil)
 
 const favoritesFile = "radio_favorites.toml"
 
@@ -59,6 +63,31 @@ func (f *Favorites) Contains(url string) bool {
 	defer f.mu.RUnlock()
 	_, ok := f.byURL[url]
 	return ok
+}
+
+// IsStationTrack reports whether track carries directory station identity.
+func (*Favorites) IsStationTrack(track playlist.Track) bool {
+	_, ok := StationFromTrack(track)
+	return ok
+}
+
+// ContainsTrack reports whether track's station is currently favorited.
+func (f *Favorites) ContainsTrack(track playlist.Track) bool {
+	station, ok := StationFromTrack(track)
+	if !ok {
+		return false
+	}
+	return f.Contains(station.URL)
+}
+
+// ToggleTrack toggles the favorite status of track's station.
+func (f *Favorites) ToggleTrack(track playlist.Track) (added bool, name string, err error) {
+	station, ok := StationFromTrack(track)
+	if !ok {
+		return false, "", errors.New("not a directory radio station")
+	}
+	added, err = f.Toggle(station)
+	return added, station.Name, err
 }
 
 // Count returns the number of saved stations.

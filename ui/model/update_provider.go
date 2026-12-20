@@ -7,7 +7,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -62,7 +61,7 @@ func (m *Model) handleRadioListenersLoaded(msg radioListenersLoadedMsg) {
 	if msg.gen != m.requests.radioListeners {
 		return
 	}
-	if _, ok := m.provider.(*radio.ChannelProvider); !ok {
+	if _, ok := provider.As[provider.ListenerCounter](m.provider); !ok {
 		return
 	}
 	if msg.counts != nil {

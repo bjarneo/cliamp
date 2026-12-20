@@ -3,7 +3,6 @@ package model
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -111,7 +110,7 @@ func (m Model) selectedPlaylistStarAction() playlistStarAction {
 		return starUnavailable
 	}
 	track, _ := m.playlist.Track(m.plCursor)
-	if _, ok := m.favoriteStation(track, m.loadedPlaylist != ""); ok {
+	if m.isFavoriteStationTrack(track, m.loadedPlaylist != "") {
 		return starRadioFavorite
 	}
 	if m.favStore != nil {
@@ -120,14 +119,14 @@ func (m Model) selectedPlaylistStarAction() playlistStarAction {
 	return starUnavailable
 }
 
-// favoriteStation returns the station whose favorite the ♥ of track shows.
-// savedPlaylist is true for a row of a loaded saved playlist. ok is false when
-// the track uses the favorites store. It is the rule of trackFavorited.
-func (m Model) favoriteStation(track playlist.Track, savedPlaylist bool) (radio.CatalogStation, bool) {
+// isFavoriteStationTrack reports whether track uses the local station
+// favorites store. savedPlaylist is true for a row of a loaded saved playlist.
+// It is the rule of trackFavorited.
+func (m Model) isFavoriteStationTrack(track playlist.Track, savedPlaylist bool) bool {
 	if savedPlaylist || m.radioFavorites == nil {
-		return radio.CatalogStation{}, false
+		return false
 	}
-	return radio.StationFromTrack(track)
+	return m.radioFavorites.IsStationTrack(track)
 }
 
 // savedPlaylistRow reports whether track is a row of a loaded saved playlist.
@@ -164,19 +163,18 @@ func (m *Model) togglePlaylistStar() tea.Cmd {
 // favorite. Every other track toggles the favorites store. The f key and the
 // IPC method track.favorite use it.
 func (m *Model) togglePlaylistTrackFavorite(track playlist.Track, savedPlaylist bool) (tea.Cmd, error) {
-	station, ok := m.favoriteStation(track, savedPlaylist)
-	if !ok {
+	if !m.isFavoriteStationTrack(track, savedPlaylist) {
 		return m.toggleTrackFavorite(track)
 	}
-	added, err := m.radioFavorites.Toggle(station)
+	added, name, err := m.radioFavorites.ToggleTrack(track)
 	if err != nil {
 		return nil, err
 	}
 	m.favGen++
 	if added {
-		m.status.Showf(statusTTLMedium, "Favorited station: %s", station.Name)
+		m.status.Showf(statusTTLMedium, "Favorited station: %s", name)
 	} else {
-		m.status.Showf(statusTTLMedium, "Removed station: %s", station.Name)
+		m.status.Showf(statusTTLMedium, "Removed station: %s", name)
 	}
 	// Only the displayed Radio pane needs refreshing. Switching back from
 	// another provider fetches its list normally; never replace that provider's
@@ -210,11 +208,9 @@ func (m Model) trackFavoriteLookup(playback bool) func(playlist.Track) bool {
 // trackFavorited reports the ♥ state of track. A directory radio station
 // outside a saved playlist uses its station favorite. Every other track uses
 // the favorites store.
-func trackFavorited(track playlist.Track, favSet map[string]struct{}, stations *radio.Favorites, savedPlaylist bool) bool {
-	if !savedPlaylist && stations != nil {
-		if station, ok := radio.StationFromTrack(track); ok {
-			return stations.Contains(station.URL)
-		}
+func trackFavorited(track playlist.Track, favSet map[string]struct{}, stations provider.StationFavoriteStore, savedPlaylist bool) bool {
+	if !savedPlaylist && stations != nil && stations.IsStationTrack(track) {
+		return stations.ContainsTrack(track)
 	}
 	_, ok := favSet[track.Path]
 	return ok

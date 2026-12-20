@@ -26,19 +26,20 @@ import (
 
 // Compile-time interface checks.
 var (
-	_ provider.FavoriteToggler      = (*Provider)(nil)
-	_ provider.CatalogLoader        = (*Provider)(nil)
-	_ provider.CatalogSearcher      = (*Provider)(nil)
-	_ provider.SectionedList        = (*Provider)(nil)
-	_ provider.SectionTitler        = (*Provider)(nil)
-	_ provider.GenreBrowser         = (*Provider)(nil)
-	_ provider.GenreBrowseRouter    = (*Provider)(nil)
-	_ provider.GenreFavoriteToggler = (*Provider)(nil)
-	_ provider.GenreLabeler         = (*Provider)(nil)
-	_ provider.LocationConsenter    = (*Provider)(nil)
-	_ provider.BrowseEntryProvider  = (*Provider)(nil)
-	_ provider.StationRefresher     = (*Provider)(nil)
-	_ playlist.Refresher            = (*Provider)(nil)
+	_ provider.FavoriteToggler        = (*Provider)(nil)
+	_ provider.CatalogLoader          = (*Provider)(nil)
+	_ provider.CatalogSearcher        = (*Provider)(nil)
+	_ provider.SectionedList          = (*Provider)(nil)
+	_ provider.SectionTitler          = (*Provider)(nil)
+	_ provider.GenreBrowser           = (*Provider)(nil)
+	_ provider.GenreBrowseRouter      = (*Provider)(nil)
+	_ provider.GenreFavoriteToggler   = (*Provider)(nil)
+	_ provider.GenreLabeler           = (*Provider)(nil)
+	_ provider.LocationConsenter      = (*Provider)(nil)
+	_ provider.BrowseEntryProvider    = (*Provider)(nil)
+	_ provider.StationRefresher       = (*Provider)(nil)
+	_ provider.LocalPlaylistProjector = (*Provider)(nil)
+	_ playlist.Refresher              = (*Provider)(nil)
 )
 
 const builtinName = "cliamp radio"
@@ -332,20 +333,18 @@ func stationTrack(s CatalogStation) playlist.Track {
 	return track
 }
 
+// ProjectPlaylistsLocally signals that Playlists() reads in-memory state and
+// should be projected synchronously on the UI loop.
+func (*Provider) ProjectPlaylistsLocally() {}
+
 // StationFromTrack recovers directory station identity, not its decorated title
 // or the current ICY song. A wrapper station keeps its original URL even when
 // playback resolves to a different stream. Both URLs must remain HTTP(S).
 func StationFromTrack(track playlist.Track) (CatalogStation, bool) {
-	name, path := track.Meta("radio.name"), track.Meta("radio.url")
-	if !track.Stream || !track.Realtime || name == "" {
+	if !provider.IsRadioStationTrack(track) {
 		return CatalogStation{}, false
 	}
-	for _, rawURL := range []string{path, track.Path} {
-		u, err := url.Parse(rawURL)
-		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-			return CatalogStation{}, false
-		}
-	}
+	name, path := track.Meta("radio.name"), track.Meta("radio.url")
 	bitrate, _ := strconv.Atoi(track.Meta("radio.bitrate"))
 	return CatalogStation{
 		StationUUID: track.Meta("radio.stationuuid"),

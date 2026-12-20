@@ -9,7 +9,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
@@ -157,7 +156,7 @@ func (m Model) providerRowLabel(prefix string, p playlist.PlaylistInfo) string {
 		}
 		prefix += box
 	}
-	if _, ok := m.provider.(*radio.ChannelProvider); !ok {
+	if _, ok := provider.As[provider.ListenerCounter](m.provider); !ok {
 		return playlistLabel(prefix, p)
 	}
 	if suffix := m.radioListenerSuffix(p.ID); suffix != "" {

@@ -7,7 +7,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/player"
@@ -396,7 +395,7 @@ func (m *Model) refreshFavSet() {
 }
 
 // SetRadioFavorites shares the Radio provider's local station favorites store.
-func (m *Model) SetRadioFavorites(favorites *radio.Favorites) {
+func (m *Model) SetRadioFavorites(favorites provider.StationFavoriteStore) {
 	m.radioFavorites = favorites
 	m.favGen++
 }

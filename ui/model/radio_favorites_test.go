@@ -19,6 +19,10 @@ import (
 	"github.com/bjarneo/cliamp/provider"
 )
 
+func testRadioFavs(m Model) *radio.Favorites {
+	return m.radioFavorites.(*radio.Favorites)
+}
+
 func radioFavoriteTestModel(t *testing.T) (Model, *radio.Provider, []playlist.Track) {
 	t.Helper()
 	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
@@ -75,7 +79,7 @@ func TestRadioFavoriteAfterBrowseLoadsPlaylist(t *testing.T) {
 			if cmd != nil {
 				t.Fatal("in-memory favorite refresh unexpectedly scheduled work")
 			}
-			favorites := m.radioFavorites.Stations()
+			favorites := testRadioFavs(m).Stations()
 			if len(favorites) != 1 || favorites[0].Name != "Selected FM" || favorites[0].URL != tracks[1].Path {
 				t.Fatalf("favorited wrong station: %+v", favorites)
 			}
@@ -103,7 +107,7 @@ func TestRadioFavoriteAfterBrowseLoadsPlaylist(t *testing.T) {
 			}
 
 			m.handleKey(tea.KeyPressMsg{Text: "f"})
-			if m.radioFavorites.Count() != 0 || m.playlistTrackFavorited(track) || radio.LoadFavorites().Count() != 0 {
+			if testRadioFavs(m).Count() != 0 || m.playlistTrackFavorited(track) || radio.LoadFavorites().Count() != 0 {
 				t.Fatal("second f did not remove the favorite")
 			}
 		})
@@ -118,7 +122,7 @@ func TestRadioFavoriteFollowsTrackAfterProviderSwitch(t *testing.T) {
 	other := commandsTestProvider{name: "Other"}
 	m.provider = other
 	cmd := m.handleKey(tea.KeyPressMsg{Text: "f"})
-	if cmd != nil || !m.radioFavorites.Contains(tracks[1].Path) || m.provider.Name() != "Other" {
+	if cmd != nil || !testRadioFavs(m).Contains(tracks[1].Path) || m.provider.Name() != "Other" {
 		t.Fatal("radio favorite depended on or refreshed the active provider")
 	}
 	// The Catalog adapter sees exactly the same favorite and removes it.
@@ -134,7 +138,7 @@ func TestRadioFavoriteFollowsTrackAfterProviderSwitch(t *testing.T) {
 		t.Fatal("ordinary mixed-queue track was treated as a radio station")
 	}
 	m.handleKey(tea.KeyPressMsg{Text: "f"})
-	if m.radioFavorites.Count() != 0 {
+	if testRadioFavs(m).Count() != 0 {
 		t.Fatal("ordinary track changed radio favorites")
 	}
 }
@@ -183,7 +187,7 @@ func TestRadioRowFavoriteDispatch(t *testing.T) {
 			}
 
 			m.handleKey(tea.KeyPressMsg{Text: "f"})
-			if got := m.radioFavorites.Contains(tracks[0].Path); got != tc.wantStation {
+			if got := testRadioFavs(m).Contains(tracks[0].Path); got != tc.wantStation {
 				t.Fatalf("station favorite = %v, want %v", got, tc.wantStation)
 			}
 			if got := hearts.IsFavorited(tracks[0].Path); got != tc.wantTrack {
@@ -200,7 +204,7 @@ func TestRadioRowFavoriteDispatch(t *testing.T) {
 			}
 
 			m.handleKey(tea.KeyPressMsg{Text: "f"})
-			if m.radioFavorites.Count() != 0 || hearts.Count() != 0 || m.playlistTrackFavorited(tracks[0]) {
+			if testRadioFavs(m).Count() != 0 || hearts.Count() != 0 || m.playlistTrackFavorited(tracks[0]) {
 				t.Fatal("second f did not remove the favorite")
 			}
 		})
@@ -256,7 +260,7 @@ func TestIPCFavoriteStationRowMatchesReportedFavorite(t *testing.T) {
 				if got := listed.Items[0].Favorite; got != want {
 					t.Fatalf("reported favorite = %v, want %v", got, want)
 				}
-				if got := m.radioFavorites.Contains(tracks[0].Path); got != (want && tc.wantStation) {
+				if got := testRadioFavs(m).Contains(tracks[0].Path); got != (want && tc.wantStation) {
 					t.Fatalf("station favorite = %v, want %v", got, want && tc.wantStation)
 				}
 				if got := store.IsFavorited(tracks[0].Path); got != (want && !tc.wantStation) {
@@ -278,7 +282,7 @@ func TestRadioFavoriteWriteFailure(t *testing.T) {
 	if cmd := m.handleKey(tea.KeyPressMsg{Text: "f"}); cmd != nil {
 		t.Fatal("failed write requested a list refresh")
 	}
-	if m.radioFavorites.Count() != 0 || m.playlistTrackFavorited(tracks[0]) {
+	if testRadioFavs(m).Count() != 0 || m.playlistTrackFavorited(tracks[0]) {
 		t.Fatal("failed write published favorite state")
 	}
 	if m.renderPlaylist() != before {
@@ -353,7 +357,7 @@ func TestRadioWrapperFavoritesKeepStationIdentity(t *testing.T) {
 			updated, _ = m.Update(reloaded)
 			m = updated.(Model)
 			m.handleKey(tea.KeyPressMsg{Text: "f"})
-			if m.radioFavorites.Count() != 0 || radio.LoadFavorites().Count() != 0 {
+			if testRadioFavs(m).Count() != 0 || radio.LoadFavorites().Count() != 0 {
 				t.Fatal("reloaded wrapper could not be unfavorited")
 			}
 		})
@@ -428,7 +432,7 @@ func TestRadioFavoriteRefreshKeepsSurvivingFavoriteSelection(t *testing.T) {
 				{Name: "Same name", URL: "https://radio.example/third"},
 			}
 			for _, station := range stations[:count] {
-				if added, err := m.radioFavorites.Toggle(station); err != nil || !added {
+				if added, err := testRadioFavs(m).Toggle(station); err != nil || !added {
 					t.Fatalf("toggle = %v, %v", added, err)
 				}
 			}
@@ -461,7 +465,7 @@ func TestRadioFavoriteRefreshKeepsSurvivingFavoriteSelection(t *testing.T) {
 				if err != nil || len(got) != 1 || got[0].Path != tracks[1].Path {
 					t.Fatalf("highlighted tracks = %+v, %v; want %s", got, err, tracks[1].Path)
 				}
-				if m.radioFavorites.Contains(tracks[0].Path) != wantFavorite {
+				if testRadioFavs(m).Contains(tracks[0].Path) != wantFavorite {
 					t.Fatal("unexpected mutation of the playback-selected station")
 				}
 				m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -498,7 +502,7 @@ func TestRadioProviderToggleRejectsDelayedPlaybackRefresh(t *testing.T) {
 		t.Fatal("could not select the existing favorite in the provider pane")
 	}
 	m.handleKey(tea.KeyPressMsg{Text: "f"})
-	if m.radioFavorites.Contains(tracks[0].Path) {
+	if testRadioFavs(m).Contains(tracks[0].Path) {
 		t.Fatal("provider toggle did not remove the favorite")
 	}
 	updated, _ := m.Update(delayed)
@@ -707,7 +711,7 @@ func TestRadioFavoriteDoesNotStartCatalogLoading(t *testing.T) {
 				if m.requests.provider == providerGen {
 					t.Fatal("favorite did not invalidate pending provider refreshes")
 				}
-				if m.radioFavorites.Contains(tracks[0].Path) == remove {
+				if testRadioFavs(m).Contains(tracks[0].Path) == remove {
 					t.Fatal("favorite did not change")
 				}
 				if m.provPane.lists[m.provPane.cursor].ID != "c:0" {
@@ -752,7 +756,7 @@ func TestRadioPlaybackFavoritePreservesPendingTrackLoad(t *testing.T) {
 	if cmd != nil || !m.provPane.loading || m.requests.tracks != trackGen {
 		t.Fatal("favorite changed the pending track load")
 	}
-	if !m.radioFavorites.Contains(tracks[0].Path) {
+	if !testRadioFavs(m).Contains(tracks[0].Path) {
 		t.Fatal("playback favorite did not persist")
 	}
 	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})

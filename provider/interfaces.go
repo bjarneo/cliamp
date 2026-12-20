@@ -510,3 +510,37 @@ type ChatFilter interface {
 	Chats() []string
 	SetChats(chats []string) error
 }
+
+// LocalPlaylistProjector is implemented by providers whose Playlists() call
+// projects in-memory state synchronously and should run on the UI loop rather
+// than asynchronously off-thread.
+type LocalPlaylistProjector interface {
+	ProjectPlaylistsLocally()
+}
+
+// ListenerCounter is implemented by providers that expose live audience counts
+// keyed by playlist ID (for example cliamp radio channels).
+type ListenerCounter interface {
+	ListenerCounts(ctx context.Context) (map[string]int, error)
+}
+
+// ImmediateListOpener is implemented by providers whose lists should switch
+// focus to the playlist view immediately while tracks load.
+type ImmediateListOpener interface {
+	OpenListImmediately() bool
+}
+
+// StationFavoriteStore manages local favorite state for directory radio
+// stations identified by track metadata.
+type StationFavoriteStore interface {
+	// IsStationTrack reports whether track carries directory station identity.
+	IsStationTrack(track playlist.Track) bool
+	// ContainsTrack reports whether track's station is currently favorited.
+	// Called on the render path; must not perform I/O.
+	ContainsTrack(track playlist.Track) bool
+	// ToggleTrack toggles the favorite status of track's station and returns
+	// the new state along with the station's display name.
+	ToggleTrack(track playlist.Track) (added bool, name string, err error)
+	// Revision changes whenever the stored station favorites change.
+	Revision() uint64
+}
