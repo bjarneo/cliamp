@@ -40,10 +40,10 @@ func (m *Model) emitPlugin(event string, data map[string]any) {
 // the speaker lock, e.g. Volume/EQBands) only happen when a plugin is actually
 // listening for that event.
 func (m *Model) emitPluginEvents() {
-	if m.pluginMgr == nil || m.pluginEmit == nil {
+	if m.pluginMgr == nil || m.rt == nil || m.rt.pluginEmit == nil {
 		return
 	}
-	pe := m.pluginEmit
+	pe := m.rt.pluginEmit
 
 	// First call: snapshot current state without emitting so a freshly started
 	// app doesn't fire spurious "changed" events.

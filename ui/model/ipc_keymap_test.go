@@ -82,7 +82,7 @@ func TestIPCScreen(t *testing.T) {
 
 func TestIPCScreenChangePublishesState(t *testing.T) {
 	m := keybindingTestModel()
-	m.ipcRuntime = &ipcRuntimeState{}
+	m.ensureRuntime().ipc = &ipcRuntimeState{}
 	before := m.runtimeFingerprint()
 	m.fileBrowser.visible = true
 	if after := m.runtimeFingerprint(); after == before {
@@ -268,7 +268,7 @@ func TestPluginUIOwnsTheKeyboard(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := keybindingTestModel()
-			m.ipcRuntime = &ipcRuntimeState{}
+			m.ensureRuntime().ipc = &ipcRuntimeState{}
 			before := m.runtimeFingerprint()
 			tt.setup(&m)
 			if m.runtimeFingerprint() == before {

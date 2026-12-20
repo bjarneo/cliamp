@@ -66,7 +66,7 @@ func TestThemeChangeEvent(t *testing.T) {
 			engine := &playbackFakeEngine{}
 			m := newPluginStateModel(engine, playlist.Track{Title: "A", Path: "a.mp3"})
 			m.pluginMgr = mgr
-			m.pluginEmit = &pluginEmitState{}
+			m.ensureRuntime().pluginEmit = &pluginEmitState{}
 			m.themes = themes
 			m.SetTheme(one.Name)
 			m.emitPluginEvents() // the first call snapshots

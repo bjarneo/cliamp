@@ -72,10 +72,12 @@ type ipcTrackMetadata struct {
 // program starts.
 func (m *Model) SetIPCBroker(broker *ipc.Broker) {
 	if broker == nil {
-		m.ipcRuntime = nil
+		if m.rt != nil {
+			m.rt.ipc = nil
+		}
 		return
 	}
-	m.ipcRuntime = &ipcRuntimeState{broker: broker}
+	m.ensureRuntime().ipc = &ipcRuntimeState{broker: broker}
 }
 
 // IPCCallMsg carries a call of the socket or of a plugin to the Model.
@@ -523,8 +525,8 @@ func (m *Model) ipcStateSnapshot() ipc.State {
 		Player: ipc.PlayerState{State: "stopped"},
 		Queue:  ipc.QueueState{Index: -1, Repeat: repeatName(playlist.RepeatOff), Source: m.runtimePlaylist()},
 	}
-	if m.ipcRuntime != nil {
-		state.Revision = m.ipcRuntime.revision
+	if m.rt != nil && m.rt.ipc != nil {
+		state.Revision = m.rt.ipc.revision
 	}
 	if m.playlist != nil {
 		meta := m.playlist.Meta()
@@ -626,24 +628,25 @@ func (m *Model) publishIPCRuntimeState() {
 // publication. The state topic fires on each change, and the player, queue
 // and settings topics fire on a change to their part.
 func (m *Model) publishIPCState() (ipc.State, bool) {
-	if m.ipcRuntime == nil || m.ipcRuntime.broker == nil || m.player == nil || m.playlist == nil {
+	if m.rt == nil || m.rt.ipc == nil || m.rt.ipc.broker == nil || m.player == nil || m.playlist == nil {
 		return ipc.State{}, false
 	}
+	rtIPC := m.rt.ipc
 	fingerprint := m.runtimeFingerprint()
-	wasInit := m.ipcRuntime.initialized
-	prev := m.ipcRuntime.last
+	wasInit := rtIPC.initialized
+	prev := rtIPC.last
 	if wasInit && fingerprint == prev {
 		return ipc.State{}, false
 	}
-	m.ipcRuntime.initialized = true
-	m.ipcRuntime.last = fingerprint
-	m.ipcRuntime.revision++
+	rtIPC.initialized = true
+	rtIPC.last = fingerprint
+	rtIPC.revision++
 	state := m.ipcStateSnapshot()
 	payload, err := json.Marshal(state)
 	if err != nil {
 		return state, true
 	}
-	broker := m.ipcRuntime.broker
+	broker := rtIPC.broker
 	_ = broker.Publish(ipc.TopicState, payload, true)
 	if !wasInit || playbackFingerprintChanged(prev, fingerprint) {
 		_ = broker.Publish(ipc.TopicPlayer, payload, true)

@@ -34,6 +34,7 @@ func applyThemeAll(t theme.Theme) {
 func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, defaultProvider string, localProv playlist.Provider, favs *favorites.Store, hist *history.Store, themes []theme.Theme, pluginMgr *plugin.Manager, cs ConfigSaver) Model {
 	m := Model{
 		caches:           &renderCaches{},
+		rt:               newRuntimeServices(),
 		player:           p,
 		playlist:         pl,
 		configSaver:      cs,
@@ -51,9 +52,6 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		historyStore:     hist,
 		favStore:         favs,
 		showAlbumHeaders: false,
-		reports:          &reportQueue{},
-		lyricsCancel:     &cancelSlot{},
-		navCancel:        &cancelSlot{},
 	}
 	m.refreshFavSet()
 	if pl != nil && pl.Len() > 0 {
@@ -61,9 +59,9 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		m.setHeaderStateFromTracks(tracks)
 	}
 	if pluginMgr != nil {
-		m.pluginEmit = &pluginEmitState{}
+		m.rt.pluginEmit = &pluginEmitState{}
 		if pluginMgr.PluginCount() > 0 {
-			m.pluginState = new(atomic.Pointer[PluginState])
+			m.rt.pluginState = new(atomic.Pointer[PluginState])
 			m.publishPluginState()
 		}
 	}

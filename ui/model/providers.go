@@ -987,17 +987,18 @@ func (m *Model) openSelectedTrackArtistBrowser() (tea.Cmd, bool) {
 }
 
 func (m *Model) newNavContext() (context.Context, context.CancelFunc) {
-	if m.navCancel == nil {
-		m.navCancel = &cancelSlot{}
+	rt := m.ensureRuntime()
+	if rt.navCancel == nil {
+		rt.navCancel = &cancelSlot{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m.navCancel.replace(cancel)
+	rt.navCancel.replace(cancel)
 	return ctx, cancel
 }
 
 func (m *Model) cancelNavContext() {
-	if m.navCancel != nil {
-		m.navCancel.cancelActive()
+	if m.rt != nil && m.rt.navCancel != nil {
+		m.rt.navCancel.cancelActive()
 	}
 }
 

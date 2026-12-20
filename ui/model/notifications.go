@@ -311,10 +311,11 @@ func (m *Model) nowPlaying(track playlist.Track) {
 // which a newer progress report of that track replaces while it waits. The
 // other reports pass "".
 func (m *Model) queueReport(progress string, report func()) {
-	if m.reports == nil {
-		m.reports = &reportQueue{}
+	rt := m.ensureRuntime()
+	if rt.reports == nil {
+		rt.reports = &reportQueue{}
 	}
-	m.reports.add(progress, report)
+	rt.reports.add(progress, report)
 }
 
 // WaitReports waits up to timeout for the playback reports that Update
@@ -322,10 +323,10 @@ func (m *Model) queueReport(progress string, report func()) {
 // whether they all ran. main calls it after the program ends, so the
 // process does not exit before the reports reach the providers.
 func (m Model) WaitReports(timeout time.Duration) bool {
-	if m.reports == nil {
+	if m.rt == nil || m.rt.reports == nil {
 		return true
 	}
-	return m.reports.wait(timeout)
+	return m.rt.reports.wait(timeout)
 }
 
 // recordListenedTrack adds a starting track to local history and refreshes

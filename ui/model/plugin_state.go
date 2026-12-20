@@ -2,6 +2,7 @@ package model
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/plugin"
@@ -45,7 +46,10 @@ type PluginState struct {
 // The func is safe to call from any goroutine. Every copy of the Model
 // publishes to the store that it reads.
 func (m *Model) PluginStateLoader() func() PluginState {
-	store := m.pluginState
+	var store *atomic.Pointer[PluginState]
+	if m.rt != nil {
+		store = m.rt.pluginState
+	}
 	return func() PluginState {
 		if store != nil {
 			if state := store.Load(); state != nil {
@@ -59,7 +63,7 @@ func (m *Model) PluginStateLoader() func() PluginState {
 // publishPluginState stores the state that Wasm plugins read. It makes a new
 // Queue only when the playlist revision changed.
 func (m *Model) publishPluginState() {
-	if m.pluginState == nil || m.player == nil || m.playlist == nil {
+	if m.rt == nil || m.rt.pluginState == nil || m.player == nil || m.playlist == nil {
 		return
 	}
 	track, _ := m.currentPlaybackTrack()
@@ -84,7 +88,7 @@ func (m *Model) publishPluginState() {
 	revision := meta.Revision
 	colors := m.activeTheme()
 
-	prev := m.pluginState.Load()
+	prev := m.rt.pluginState.Load()
 	if prev != nil &&
 		prev.Theme == colors &&
 		prev.Status == status &&
@@ -125,7 +129,7 @@ func (m *Model) publishPluginState() {
 		pl := m.playlist
 		state.Queue = sync.OnceValue(func() []plugin.QueueEntry { return pluginQueue(pl) })
 	}
-	m.pluginState.Store(state)
+	m.rt.pluginState.Store(state)
 }
 
 // pluginQueue returns pl as cliamp.queue.list reports it.

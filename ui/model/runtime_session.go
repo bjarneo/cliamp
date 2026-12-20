@@ -1,0 +1,272 @@
+package model
+
+import (
+	"sync/atomic"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/favorites"
+	"github.com/bjarneo/cliamp/internal/playback"
+	"github.com/bjarneo/cliamp/ui"
+)
+
+// runtimeServices holds the pointer-owned session runtime services that must
+// survive Bubbletea value copies of Model (IPC broker/revision state, plugin
+// event diffing & published snapshot, ordered provider report/favorite/rating
+// queues, and in-flight request cancel slots).
+type runtimeServices struct {
+	ipc          *ipcRuntimeState
+	pluginEmit   *pluginEmitState
+	pluginState  *atomic.Pointer[PluginState]
+	reports      *reportQueue
+	favSync      *favorites.SyncQueue
+	ratingSync   *favorites.SyncQueue
+	lyricsCancel *cancelSlot
+	navCancel    *cancelSlot
+}
+
+func newRuntimeServices() *runtimeServices {
+	return &runtimeServices{
+		reports:      &reportQueue{},
+		lyricsCancel: &cancelSlot{},
+		navCancel:    &cancelSlot{},
+	}
+}
+
+func (m *Model) ensureRuntime() *runtimeServices {
+	if m.rt == nil {
+		m.rt = newRuntimeServices()
+	}
+	return m.rt
+}
+
+// publishRuntimeState emits plugin delta events and publishes the updated IPC
+// and Wasm plugin snapshots at the end of a state transition.
+func (m *Model) publishRuntimeState() {
+	m.emitPluginEvents()
+	m.publishIPCRuntimeState()
+	m.publishPluginState()
+}
+
+// reconcileRuntimeAfterUpdate drops any stale gapless preload and notifies
+// media controls / playback.state hooks after an Update completes.
+func (m *Model) reconcileRuntimeAfterUpdate() {
+	m.dropStalePreload()
+	m.notifyPlaybackChange()
+}
+
+// handleRuntimeMsg dispatches session-level messages that belong to the
+// playback, queue, IPC, media-control, and plugin runtime. Both TUI and
+// headless mode process these messages identically.
+func (m *Model) handleRuntimeMsg(msg tea.Msg) (tea.Cmd, bool) {
+	switch msg := msg.(type) {
+	case autoPlayMsg:
+		if m.playlist.Len() > 0 && !m.player.IsPlaying() {
+			return m.playCurrentTrack(), true
+		}
+		return nil, true
+
+	case seekTickMsg:
+		return m.handleSeekTick(msg), true
+
+	case ytdlUnpauseReconnectMsg:
+		m.handleYTDLUnpauseReconnect(msg)
+		return nil, true
+
+	case tickMsg:
+		return m.handleTick(msg), true
+
+	case tracksLoadedMsg:
+		return m.handleTracksLoaded(msg), true
+
+	case queueContinuedMsg:
+		return m.handleQueueContinued(msg), true
+
+	case ytdlBatchMsg:
+		return m.handleYTDLBatch(msg), true
+
+	case feedTrackResolvedMsg:
+		return m.handleFeedTrackResolved(msg), true
+
+	case feedsLoadedMsg:
+		return m.handleFeedsLoaded(msg), true
+
+	case ytdlArtistMsg:
+		return m.handleYTDLArtist(msg), true
+
+	case embeddedMetaRefreshedMsg:
+		return m.handleEmbeddedMetaRefreshed(msg), true
+
+	case stationRefreshedMsg:
+		return m.handleStationRefreshed(msg), true
+
+	case streamPlayedMsg:
+		return m.handleStreamPlayed(msg), true
+
+	case streamPreloadedMsg:
+		if msg.gen != m.requests.preload {
+			return nil, true
+		}
+		m.preloading = false
+		if msg.err != nil {
+			// Playback falls back to a non-gapless start for this track.
+			// Retrying on the next tick would rebuild the failing pipeline.
+			m.preloadFailed = msg.path
+		}
+		return nil, true
+
+	case trackSavedMsg:
+		m.handleTrackSaved(msg)
+		return nil, true
+
+	case deviceSwitchedMsg:
+		return m.finishDeviceSwitch(msg), true
+
+	case attachNotifierMsg:
+		m.attachNotifier(msg.notifier)
+		return nil, true
+
+	case playback.PlayPauseMsg:
+		return m.togglePlayPause(), true
+
+	case playback.PlayMsg:
+		return m.play(), true
+
+	case playback.PauseMsg:
+		m.pause()
+		return nil, true
+
+	case playback.NextMsg:
+		return m.skipNext(), true
+
+	case playback.PrevMsg:
+		return m.skipPrev(), true
+
+	case playback.SeekMsg:
+		return m.seekRelative(msg.Offset, 0), true
+
+	case playback.SetPositionMsg:
+		return m.seekAbsolute(msg.Position), true
+
+	case playback.SetVolumeMsg:
+		m.setVolume(msg.VolumeDB)
+		return nil, true
+
+	case playback.SetSpeedMsg:
+		m.setSpeed(msg.Ratio)
+		return nil, true
+
+	case playback.ToggleMonoMsg:
+		m.player.ToggleMono()
+		return nil, true
+
+	case playback.StopMsg:
+		m.stopByUser()
+		return nil, true
+
+	case playback.QuitMsg:
+		// Media controls and the signals of headless mode quit like the q
+		// key, so the resume position is kept too.
+		return m.quit(), true
+
+	case SetEQPresetMsg:
+		m.SetEQPreset(msg.Name, msg.Bands)
+		m.scheduleEQSave()
+		return nil, true
+
+	case SetEQBandMsg:
+		m.setCustomEQBand(msg.Band, msg.Gain)
+		return nil, true
+
+	case PluginQueueMsg:
+		return m.handlePluginQueue(msg), true
+
+	case PluginStreamTitleMsg:
+		return m.handlePluginStreamTitle(msg), true
+
+	case PluginStreamFormatMsg:
+		m.handlePluginStreamFormat(msg)
+		return nil, true
+
+	case pluginQueueAddedMsg:
+		return m.appendPluginTracks(msg.tracks...), true
+
+	case trackFavoriteSyncedMsg:
+		m.handleTrackFavoriteSynced(msg)
+		return nil, true
+
+	case trackRatingSyncedMsg:
+		m.handleTrackRatingSynced(msg)
+		return nil, true
+
+	case ShowStatusMsg:
+		ttl := statusTTLDefault
+		if msg.Duration > 0 {
+			ttl = statusTTL(msg.Duration)
+		}
+		m.status.Show(msg.Text, ttl)
+		return nil, true
+
+	case IPCCallMsg:
+		return m.handleIPCCall(msg), true
+
+	case ipcDoneMsg:
+		return msg.apply(m), true
+	}
+
+	return nil, false
+}
+
+// uiUpdateSnapshot captures pre-Update TUI state needed by postUpdateUI to
+// detect visualizer, theme-color, and spinner transitions.
+type uiUpdateSnapshot struct {
+	screen            topLevelScreen
+	terminalColors    bool
+	visualizerVisible bool
+	visMode           ui.VisMode
+	playing           bool
+	paused            bool
+	spinning          bool
+}
+
+func (m Model) captureUISnapshot() uiUpdateSnapshot {
+	snap := uiUpdateSnapshot{
+		screen:            m.activeScreen(),
+		terminalColors:    m.usesTerminalColors(),
+		visualizerVisible: m.visualizerVisible(),
+		visMode:           ui.VisNone,
+		spinning:          m.spinnerVisible(),
+	}
+	if m.vis != nil {
+		snap.visMode = m.vis.Mode
+	}
+	if m.player != nil {
+		snap.playing = m.player.IsPlaying()
+		snap.paused = m.player.IsPaused()
+	}
+	return snap
+}
+
+// postUpdateUI reconciles TUI-only state (layout, visualizer refresh, deferred
+// probes, terminal color queries, and spinner ticks) after a message runs.
+func (m *Model) postUpdateUI(msg tea.Msg, snap uiUpdateSnapshot, cmd tea.Cmd) tea.Cmd {
+	if m.plManager.refreshCounts {
+		cmd = tea.Batch(cmd, m.refreshLocalCounts())
+	}
+	if m.listening.showDetails && m.listening.lengths == nil && !m.quitting && !m.tracksPaging {
+		cmd = tea.Batch(cmd, m.probeLengths())
+	}
+	if !snap.terminalColors && m.usesTerminalColors() {
+		// The renderer first resets the colors that the last theme set.
+		cmd = tea.Batch(cmd, terminalColorsLaterCmd(ui.TerminalColorsResetDelay))
+	}
+	m.recomputeLayout()
+	m.maybeRequestVisualizerRefresh(msg, snap.screen, snap.visualizerVisible, snap.visMode, snap.playing, snap.paused)
+	// A load that starts now gets its own redraws at once. The main tick
+	// can still wait up to ui.TickIdle before it runs at the spinner rate.
+	if !snap.spinning && !m.spinnerTicking && m.spinnerVisible() {
+		m.spinnerTicking = true
+		cmd = tea.Batch(cmd, spinnerTickCmd())
+	}
+	return cmd
+}

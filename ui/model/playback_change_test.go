@@ -234,8 +234,8 @@ func TestPlaybackChangesNotifyAndScrobbleOnce(t *testing.T) {
 					m = next.(Model)
 				}
 			}
-			if m.reports != nil {
-				m.reports.waitIdle(t)
+			if m.rt != nil && m.rt.reports != nil {
+				m.rt.reports.waitIdle(t)
 			}
 			wantUpdates := 0
 			if tt.notify {
@@ -270,7 +270,7 @@ func TestPlaybackStateEventFiresOncePerChange(t *testing.T) {
 	c := newPlaybackChange()
 	mgr, messages, _ := newReportTestPlugin(t, "playback.state", "event_status")
 	c.m.pluginMgr = mgr
-	c.m.pluginEmit = &pluginEmitState{}
+	c.m.ensureRuntime().pluginEmit = &pluginEmitState{}
 
 	next, _ := c.m.Update(playback.PauseMsg{})
 	next, _ = next.(Model).Update(tickMsg(time.Now()))
@@ -299,8 +299,8 @@ func TestLeaveTrackReportsEachStartOnce(t *testing.T) {
 	m.leaveTrack(180*time.Second, 180*time.Second)
 	m.stopPlayback()
 	m.leaveTrack(180*time.Second, 180*time.Second)
-	if m.reports != nil {
-		m.reports.waitIdle(t)
+	if m.rt != nil && m.rt.reports != nil {
+		m.rt.reports.waitIdle(t)
 	}
 	if got := c.reporter.scrobbled(); len(got) != 1 {
 		t.Fatalf("scrobbles = %v, want one", got)
@@ -353,8 +353,8 @@ func TestRewindStartsAReplayWhenItLands(t *testing.T) {
 				c.engine.position = 170 * time.Second
 				m.nextTrack()
 			}
-			if m.reports != nil {
-				m.reports.waitIdle(t)
+			if m.rt != nil && m.rt.reports != nil {
+				m.rt.reports.waitIdle(t)
 			}
 			if got := c.reporter.scrobbled(); len(got) != tt.want {
 				t.Fatalf("scrobbles = %v, want %d", got, tt.want)

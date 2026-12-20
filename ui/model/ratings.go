@@ -59,8 +59,9 @@ func (m *Model) rateTrack(track playlist.Track, rating int, job *ipcJob) tea.Cmd
 		m.status.Warningf(statusTTLMedium, "Rating is not available for %s", track.DisplayName())
 		return nil
 	}
-	if m.ratingSync == nil {
-		m.ratingSync = &favorites.SyncQueue{}
+	rt := m.ensureRuntime()
+	if rt.ratingSync == nil {
+		rt.ratingSync = &favorites.SyncQueue{}
 	}
 	identity := ratingTrackIdentity(track)
 	syncKey := name + "\x00" + identity
@@ -70,7 +71,7 @@ func (m *Model) rateTrack(track playlist.Track, rating int, job *ipcJob) tea.Cmd
 	m.ratingRequest++
 	request := m.ratingRequest
 	m.ratingLatest[syncKey] = request
-	run := m.ratingSync.Enqueue(syncKey, func() error {
+	run := rt.ratingSync.Enqueue(syncKey, func() error {
 		// A canceled call can still have waited behind another write.
 		if job != nil && !job.active() {
 			return context.Canceled

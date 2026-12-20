@@ -651,17 +651,18 @@ func (m *Model) handleEmbeddedMetaRefreshed(msg embeddedMetaRefreshedMsg) tea.Cm
 }
 
 func (m *Model) newLyricsContext() (context.Context, context.CancelFunc) {
-	if m.lyricsCancel == nil {
-		m.lyricsCancel = &cancelSlot{}
+	rt := m.ensureRuntime()
+	if rt.lyricsCancel == nil {
+		rt.lyricsCancel = &cancelSlot{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m.lyricsCancel.replace(cancel)
+	rt.lyricsCancel.replace(cancel)
 	return ctx, cancel
 }
 
 func (m *Model) cancelLyricsRequest() {
-	if m.lyricsCancel != nil {
-		m.lyricsCancel.cancelActive()
+	if m.rt != nil && m.rt.lyricsCancel != nil {
+		m.rt.lyricsCancel.cancelActive()
 	}
 }
 

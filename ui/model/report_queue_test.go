@@ -160,7 +160,7 @@ func TestPlaybackReportsKeepOrder(t *testing.T) {
 	m.maybeScrobble(a, 40*time.Second, time.Minute)
 	m.nowPlaying(b)
 	close(reporter.hold)
-	m.reports.waitIdle(t)
+	m.rt.reports.waitIdle(t)
 
 	want := []string{"now-playing a.mp3", "progress 40s a.mp3", "scrobble a.mp3", "now-playing b.mp3"}
 	reporter.mu.Lock()

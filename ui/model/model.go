@@ -3,7 +3,6 @@ package model
 
 import (
 	"context"
-	"sync/atomic"
 	"time"
 
 	"github.com/bjarneo/cliamp/favorites"
@@ -334,7 +333,6 @@ type Model struct {
 	// Primed rating chord: `*` followed by 0..5 rates the selected track.
 	pendingRatingActive    bool
 	pendingRatingExpiresAt time.Time
-	ratingSync             *favorites.SyncQueue
 	ratingRequest          uint64
 	ratingLatest           map[string]uint64
 	ratingSaved            map[string]uint64
@@ -418,10 +416,6 @@ type Model struct {
 	// ytdlArtistCancel stops the uploader lookup of the playing track. The
 	// next track start calls it, so a fast skip ends the yt-dlp process.
 	ytdlArtistCancel context.CancelFunc
-	// lyricsCancel stops the active lyrics lookup.
-	lyricsCancel *cancelSlot
-	// navCancel stops the active provider browser batch load.
-	navCancel *cancelSlot
 	// ipcProviderLoadGen tracks the latest IPC provider load request.
 	ipcProviderLoadGen uint64
 	// ipcQueueLinks holds the completion signals of overlapping queue links.
@@ -530,18 +524,10 @@ type Model struct {
 	// Wasm plugin manager (nil if no plugins loaded)
 	pluginMgr *plugin.Manager
 
-	// pluginEmit tracks last-emitted player/queue state so Update can fire
-	// delta events to plugins from one place. Held behind a pointer so the
-	// snapshot survives Update's value-receiver copy.
-	pluginEmit *pluginEmitState
-
-	// pluginState holds the state that Wasm plugins read. It is nil when no
-	// plugin is loaded. See publishPluginState.
-	pluginState *atomic.Pointer[PluginState]
-
-	// ipcRuntime publishes GUI-facing runtime snapshots from the Update owner.
-	// It is shared by value-receiver copies of Model.
-	ipcRuntime *ipcRuntimeState
+	// rt holds the pointer-owned session runtime services (IPC state, plugin
+	// emit/snapshot state, ordered report/sync queues, and cancel slots) shared
+	// across Bubbletea value copies of Model.
+	rt *runtimeServices
 
 	// historyStore records Recently Played. It is nil when the config
 	// directory is unavailable. buildProviders in package main shares it with
@@ -552,12 +538,6 @@ type Model struct {
 	// unavailable. buildProviders in package main shares it with the local
 	// provider, which lists it as the Favorites playlist.
 	favStore *favorites.Store
-	// favSync orders the calls that copy favorite changes to providers. It
-	// is created on first use and shared across Model value copies.
-	favSync *favorites.SyncQueue
-	// reports orders the now-playing, progress and scrobble reports to
-	// providers. It is shared across Model value copies.
-	reports *reportQueue
 
 	// Local station favorites. A directory radio station row shows these
 	// instead of the track favorites in favSet.

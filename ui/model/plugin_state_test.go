@@ -21,11 +21,11 @@ func newPluginStateModel(engine *playbackFakeEngine, tracks ...playlist.Track) M
 	pl.Replace(tracks)
 	pl.SetIndex(0)
 	return Model{
-		player:      engine,
-		playlist:    pl,
-		provider:    commandsTestProvider{name: "Test"},
-		vis:         ui.NewVisualizer(float64(engine.SampleRate())),
-		pluginState: new(atomic.Pointer[PluginState]),
+		player:   engine,
+		playlist: pl,
+		provider: commandsTestProvider{name: "Test"},
+		vis:      ui.NewVisualizer(float64(engine.SampleRate())),
+		rt:       &runtimeServices{pluginState: new(atomic.Pointer[PluginState])},
 	}
 }
 
@@ -232,7 +232,7 @@ func TestPluginHookReadsTheChangeOfItsEvent(t *testing.T) {
 			engine := &playbackFakeEngine{playing: true}
 			m := newPluginStateModel(engine, a, b)
 			m.pluginMgr = mgr
-			m.pluginEmit = &pluginEmitState{}
+			m.ensureRuntime().pluginEmit = &pluginEmitState{}
 			m.setPlaybackTrack(a)
 			load := m.PluginStateLoader()
 			mgr.SetStateProvider(plugin.StateProvider{

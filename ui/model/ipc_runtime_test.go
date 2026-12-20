@@ -392,17 +392,17 @@ func TestIPCStateRevisionFollowsSourceAndDevice(t *testing.T) {
 	m := Model{player: &playbackFakeEngine{}, playlist: pl, configSaver: &recordingSaver{}}
 	m.SetIPCBroker(ipc.NewBroker())
 	m.publishIPCRuntimeState()
-	revision := m.ipcRuntime.revision
+	revision := m.rt.ipc.revision
 
 	m.loadedPlaylist = "Lofi"
 	m.publishIPCRuntimeState()
-	if got := m.ipcState().Queue.Source; got != "Lofi" || m.ipcRuntime.revision != revision+1 {
-		t.Fatalf("source = %q at revision %d, want Lofi at %d", got, m.ipcRuntime.revision, revision+1)
+	if got := m.ipcState().Queue.Source; got != "Lofi" || m.rt.ipc.revision != revision+1 {
+		t.Fatalf("source = %q at revision %d, want Lofi at %d", got, m.rt.ipc.revision, revision+1)
 	}
 	_ = m.deviceSwitched("usb", nil)
 	m.publishIPCRuntimeState()
-	if m.ipcRuntime.revision != revision+2 {
-		t.Fatalf("revision = %d after a device change, want %d", m.ipcRuntime.revision, revision+2)
+	if m.rt.ipc.revision != revision+2 {
+		t.Fatalf("revision = %d after a device change, want %d", m.rt.ipc.revision, revision+2)
 	}
 }
 

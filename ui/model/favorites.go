@@ -76,10 +76,11 @@ func (m *Model) syncTrackFavoriteCmd(track playlist.Track, favorite bool) tea.Cm
 	if fav == nil {
 		return nil
 	}
-	if m.favSync == nil {
-		m.favSync = &favorites.SyncQueue{}
+	rt := m.ensureRuntime()
+	if rt.favSync == nil {
+		rt.favSync = &favorites.SyncQueue{}
 	}
-	run := m.favSync.Enqueue(track.Path, func() error {
+	run := rt.favSync.Enqueue(track.Path, func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), trackFavoriteSyncTimeout)
 		defer cancel()
 		return fav.SetTrackFavorite(ctx, track, favorite)

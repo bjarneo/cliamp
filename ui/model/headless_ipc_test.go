@@ -93,8 +93,8 @@ func TestHeadlessStateSnapshot(t *testing.T) {
 	m.publishIPCRuntimeState()
 
 	state := ipcResult[ipc.State](t, runIPC(t, &m, "state.get", ipc.Params{}))
-	if state.Revision != m.ipcRuntime.revision || state.Revision == 0 || state.Queue.Revision != m.playlist.Revision() {
-		t.Fatalf("revisions = %d/%d, want %d/%d", state.Revision, state.Queue.Revision, m.ipcRuntime.revision, m.playlist.Revision())
+	if state.Revision != m.rt.ipc.revision || state.Revision == 0 || state.Queue.Revision != m.playlist.Revision() {
+		t.Fatalf("revisions = %d/%d, want %d/%d", state.Revision, state.Queue.Revision, m.rt.ipc.revision, m.playlist.Revision())
 	}
 	if state.Player.State != "playing" || !state.Player.Seekable || state.Player.Position != 12 || state.Player.Duration != 180 || state.Queue.Length != 2 || state.Queue.PlayNext != 1 {
 		t.Fatalf("state = %+v", state)
