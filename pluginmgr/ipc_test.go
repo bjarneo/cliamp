@@ -20,4 +20,7 @@ func TestShowApprovalShowsExactIPCPattern(t *testing.T) {
 			t.Errorf("approval output missing %q:\n%s", want, text)
 		}
 	}
+	if strings.Contains(text, "not available"+" yet") {
+		t.Errorf("approval output says that local IPC is not available:\n%s", text)
+	}
 }

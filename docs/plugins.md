@@ -260,6 +260,25 @@ See [host service arguments and limits](../internal/pluginservice/api.md) for `f
 Each service needs its matching permission except `store`. The `fs` permission can read local files. The `exec` permission runs allowed external programs with your user privileges.
 Protocol calls through `ipc.<method>` or `library.<method>` take the params object of the method and return its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
 
+### Local IPC
+
+A plugin opens a local socket with `ipc.connect`. The call needs 2 checks. The manifest must hold an approved `ipc:<pattern>` permission, and the `allowed_ipc` list of `[plugins]` in `config.toml` must match the path. cliamp reads `allowed_ipc` at start. Restart cliamp after you change it.
+
+```toml
+[plugins]
+allowed_ipc = ["$XDG_RUNTIME_DIR/discord-ipc-*"]
+```
+
+A pattern names a path under `$XDG_RUNTIME_DIR`, `$TMPDIR`, `$TMP`, `$TEMP` or `/tmp`. On Windows it can also name a path under `\\.\pipe\`. Only the last segment can hold `*`. cliamp ignores a quoted `allowed_ipc` item that has a comma. If no other item remains, `ipc.connect` fails with `ipc allowlist required`.
+
+The host refuses a path with a symlink that leaves the root. It refuses a path with a parent directory that the current user does not own. It refuses TCP. It refuses the socket and the files of cliamp. It also refuses an endpoint that the current user does not own.
+
+Each plugin opens up to 8 connections. A connect waits at most 5 s. A read or a write moves up to 1 MiB, and a timeout is at most 5000 ms. `ipc.read` reads 4096 bytes and waits 100 ms by default. It returns base64 `data` and `eof`. After `eof` is true, the connection keeps its slot until the plugin calls `ipc.close`.
+
+The host closes the connections of a plugin when a callback passes its deadline, on `cliamp plugins reload` and when cliamp quits.
+
+Warning: if you add a socket such as a D-Bus session bus or an SSH agent, the plugin gets the rights of your user. Add only the sockets that the plugin needs.
+
 ### Interactive screens
 
 Pass a screen description to `ui.screen`. For example:
@@ -375,5 +394,5 @@ A text frame keeps SGR escapes, so `\x1b[39m` and `\x1b[49m` select the default 
 
 The player loads at most 64 modules. The normal limits are 8 MiB per file, 64 MiB of linear memory and 256 queued events. A provider larger than 8 MiB can use a 64 MiB file and 256 MiB of linear memory. Messages have an 8 MiB limit.
 Events and keys run in order. A full queue drops new events. The host allows 5 seconds per hook, 50 ms per frame, 30 seconds per provider request and 5 minutes per command.
-The WASI runtime supplies no directories, terminal or environment. A timeout closes the instance. The next event or command starts a fresh instance.
+The WASI runtime supplies no directories, terminal or environment. A timeout closes the instance and its IPC connections. The next event or command starts a fresh instance.
 Read `plugins.log` in the config directory for errors.

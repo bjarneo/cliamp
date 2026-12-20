@@ -37,9 +37,18 @@ HTTP and WebSocket calls accept optional headers. For HTTP, use an optional `bod
 
 Each plugin can open 4 sockets. Text messages have a 1 MiB limit.
 
-`ipc` grants a raw byte stream to a local Unix socket or Windows named pipe. The endpoint must match both an approved manifest `ipc:<pattern>` permission and `cfg[""]["allowed_ipc"]`. The allowlist uses the same syntax, with or without the `ipc:` prefix. Patterns name a path under `$XDG_RUNTIME_DIR/`, `$TMPDIR/`, `$TMP/`, `$TEMP/` or `/tmp/`, a path under `\\.\pipe\`, or a bare name matching a direct child of those Unix roots or a single-component named pipe. Only the final segment may contain `*`. The host rejects symlink escapes, untrusted parent directories, TCP, and cliamp's reserved paths and inodes. Unix endpoints must be sockets owned by the current user, and the host checks the peer user after dialing. Windows named pipes must be owned by the current user.
+`ipc` grants a raw byte stream to a local Unix socket or Windows named pipe. The endpoint must match both an approved manifest `ipc:<pattern>` permission and `cfg[""]["allowed_ipc"]`. The allowlist uses the same syntax, with or without the `ipc:` prefix.
 
-Each plugin can open 8 IPC connections. Reads and writes are limited to 1 MiB. `ipc.read` defaults to 4096 bytes and 100 ms, and timeouts are at most 5000 ms. A read timeout returns empty data and `eof:false`. `ipc.write` needs at least 1 byte and closes the connection after a partial write. The guest implements all framing and protocol logic.
+A pattern names one of these:
+- A path under `$XDG_RUNTIME_DIR/`, `$TMPDIR/`, `$TMP/`, `$TEMP/` or `/tmp/`.
+- A path under `\\.\pipe\`.
+- A bare name. It matches a direct child of those Unix roots or a single-component named pipe.
+
+Only the final segment may contain `*`.
+
+The host rejects symlink escapes and untrusted parent directories. It rejects TCP and the reserved paths and inodes of cliamp. Unix endpoints must be sockets that the current user owns. The host checks the peer user after it dials. Windows named pipes must belong to the current user.
+
+Each plugin can open 8 IPC connections. Reads and writes are limited to 1 MiB. `ipc.read` defaults to 4096 bytes and 100 ms, and timeouts are at most 5000 ms. A read timeout returns empty data and `eof:false`. `ipc.write` needs at least 1 byte and closes the connection after a partial write. `ipc.connect` waits at most 5 s. `data` is standard base64 with padding. After `ipc.read` returns `eof:true`, the connection keeps its slot until `ipc.close`. A write that fails before the first byte keeps the connection. A write that fails after the first byte closes it. `ReleaseIPC` closes the connections of a closed instance. The guest implements all framing and protocol logic.
 
 `exec.run` accepts optional `args`, `cwd` and `timeout` in seconds. The default and maximum timeout is 1800 seconds. `cfg[""]["allowed_binaries"]` extends `yt-dlp` and `ffmpeg`. Each plugin can run 4 processes. Both streams share a 4 MiB output limit. A line that reaches the 1 MiB scanner limit stops events for that stream.
 
