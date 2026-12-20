@@ -1,1 +1,1 @@
-{"abi":1,"id":"e2e","version":"1.0.0","description":"Test plugin of the e2e suite","permissions":["control","library"],"commands":["ping","toggle","call"]}
+{"abi":1,"id":"e2e","version":"1.0.0","description":"Test plugin of the e2e suite","permissions":["control","library","ipc:discord-ipc-*"],"commands":["ping","toggle","call"]}
