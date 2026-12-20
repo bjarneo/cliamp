@@ -1,6 +1,8 @@
 package playlist
 
 import (
+	"math"
+	"math/bits"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -275,6 +277,55 @@ func TestRepeatModeString(t *testing.T) {
 		t.Run(tt.want, func(t *testing.T) {
 			if got := tt.mode.String(); got != tt.want {
 				t.Errorf("String() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTrackDuration(t *testing.T) {
+	tests := []struct {
+		name string
+		secs int
+		want time.Duration
+	}{
+		{"zero", 0, 0},
+		{"one", 1, time.Second},
+		{"typical", 208, 208 * time.Second},
+		{"max", MaxDurationSecs, MaxDurationSecs * time.Second},
+		{"minus one", -1, 0},
+		{"smallest int", math.MinInt, 0},
+	}
+	// These values do not fit an int on a 32-bit platform. The conversion
+	// from a variable keeps the file compiling there.
+	if bits.UintSize == 64 {
+		over, wrap, low := int64(MaxDurationSecs)+1, int64(18446744074), int64(-9223372037)
+		tests = append(tests,
+			struct {
+				name string
+				secs int
+				want time.Duration
+			}{"max plus one", int(over), 0},
+			struct {
+				name string
+				secs int
+				want time.Duration
+			}{"wraps to 290 ms", int(wrap), 0},
+			struct {
+				name string
+				secs int
+				want time.Duration
+			}{"negative wraps to 292 years", int(low), 0},
+			struct {
+				name string
+				secs int
+				want time.Duration
+			}{"largest int", math.MaxInt, 0},
+		)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (Track{DurationSecs: tt.secs}).Duration(); got != tt.want {
+				t.Errorf("Duration() with %d secs = %v, want %v", tt.secs, got, tt.want)
 			}
 		})
 	}
