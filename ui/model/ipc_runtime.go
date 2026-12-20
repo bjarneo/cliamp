@@ -727,7 +727,7 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 		fingerprint.trackPath = track.Path
 		fingerprint.metadata = ipcTrackMetadata{
 			title: track.Title, artist: track.Artist, album: track.Album, genre: track.Genre,
-			artwork: track.AlbumArtURL, year: track.Year, number: track.TrackNumber, duration: track.DurationSecs,
+			artwork: track.AlbumArtURL, year: track.Year, number: track.TrackNumber, duration: track.KnownDurationSecs(),
 		}
 		fingerprint.favorite = m.playlistTrackFavorited(track)
 	}

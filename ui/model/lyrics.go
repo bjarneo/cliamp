@@ -154,7 +154,7 @@ func (m *Model) lyricsSyncable() bool {
 	// can follow them. Exclude streams without a known duration (e.g. YouTube
 	// Live), where the position is not relative to the song.
 	if playlist.IsYTDL(track.Path) {
-		return track.DurationSecs > 0
+		return track.KnownDurationSecs() > 0
 	}
 	// For unclassified streams, retain the conservative fallback: bare HTTP
 	// streams may be radio, while on-demand providers supply track metadata.

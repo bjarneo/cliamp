@@ -219,7 +219,7 @@ func playlistLabel(prefix string, p playlist.PlaylistInfo) string {
 		parts = append(parts, count)
 	}
 	if p.DirSourceCount == 0 {
-		if d := formatPlaylistDuration(p.DurationSecs); d != "" {
+		if d := formatPlaylistDuration(playlist.KnownSecs(p.DurationSecs)); d != "" {
 			parts = append(parts, d)
 		}
 	}
@@ -425,7 +425,7 @@ func (m Model) renderSimplifiedTrackInfo() string {
 
 	duration := formatTrackTime(int(m.cachedDur.Seconds()))
 	if duration == "" {
-		duration = formatTrackTime(track.DurationSecs)
+		duration = formatTrackTime(track.KnownDurationSecs())
 	}
 	if duration == "" {
 		duration = "LIVE"
@@ -774,11 +774,11 @@ func (m Model) renderTimeStatus() string {
 func (m Model) playbackReadout(track playlist.Track) (string, string) {
 	pos := m.cachedPos
 	dur := m.cachedDur
-	if dur <= 0 && track.DurationSecs > 0 {
+	if dur <= 0 && track.KnownDurationSecs() > 0 {
 		dur = track.Duration()
 	}
 	if dur <= 0 {
-		dur = time.Duration(m.listening.lengths[track.Path]) * time.Second
+		dur = time.Duration(playlist.KnownSecs(m.listening.lengths[track.Path])) * time.Second
 	}
 
 	timeStr := m.transportClock(pos, dur, track.Stream && !m.playerSeekable() && (track.IsLive() || dur <= 0))

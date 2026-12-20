@@ -299,7 +299,7 @@ func providerPlaylists(entry provider.Entry) ([]ipc.Playlist, error) {
 	sectioned, _ := entry.Provider.(provider.SectionedList)
 	items := make([]ipc.Playlist, len(lists))
 	for i, list := range lists {
-		items[i] = ipc.Playlist{ID: list.ID, Name: list.Name, Provider: entry.Key, Section: list.Section, TrackCount: list.TrackCount, Duration: list.DurationSecs, Favorite: list.Favorite}
+		items[i] = ipc.Playlist{ID: list.ID, Name: list.Name, Provider: entry.Key, Section: list.Section, TrackCount: list.TrackCount, Duration: playlist.KnownSecs(list.DurationSecs), Favorite: list.Favorite}
 		if sectioned != nil {
 			items[i].Favoritable = sectioned.IsFavoritableID(list.ID)
 		}
@@ -543,7 +543,7 @@ func ipcTracks(tracks []playlist.Track, offset int, favorite func(playlist.Track
 func ipcTrack(track playlist.Track, index, playNext int, favorite bool) ipc.Track {
 	return ipc.Track{
 		Path: track.Path, Title: track.Title, Artist: track.Artist, Album: track.Album, Genre: track.Genre,
-		Year: track.Year, TrackNumber: track.TrackNumber, Duration: track.DurationSecs,
+		Year: track.Year, TrackNumber: track.TrackNumber, Duration: track.KnownDurationSecs(),
 		AlbumArtURL: track.AlbumArtURL, Index: index, PlayNext: playNext,
 		Stream: track.Stream, Live: track.Realtime, Feed: track.Feed, Favorite: favorite,
 		Restricted: track.Restricted, Unplayable: track.Unplayable, DirSourced: track.DirSourced,

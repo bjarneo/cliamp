@@ -67,8 +67,8 @@ func (m Model) metadataFields() []metadataField {
 	if track.TrackNumber > 0 {
 		add(number, strconv.Itoa(track.TrackNumber))
 	}
-	if track.DurationSecs > 0 {
-		add("Length", formatTrackTime(track.DurationSecs))
+	if secs := track.KnownDurationSecs(); secs > 0 {
+		add("Length", formatTrackTime(secs))
 	}
 	add("ReplayGain", m.replayGainText(track))
 	add("Country", track.Meta("radio.country"))

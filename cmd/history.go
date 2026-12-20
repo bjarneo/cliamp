@@ -53,7 +53,7 @@ func writeHistory(w io.Writer, entries []history.Entry, jsonOutput bool, now tim
 				Genre:        e.Track.Genre,
 				Year:         e.Track.Year,
 				TrackNumber:  e.Track.TrackNumber,
-				DurationSecs: e.Track.DurationSecs,
+				DurationSecs: e.Track.KnownDurationSecs(),
 				ProviderMeta: e.Track.ProviderMeta,
 				Restricted:   e.Track.Restricted,
 			}

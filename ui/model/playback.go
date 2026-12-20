@@ -554,7 +554,7 @@ type playlistUpdater interface {
 // never stores those tracks.
 func (m *Model) backfillLoadedPlaylistDuration(track playlist.Track) tea.Cmd {
 	name := m.writableLoadedPlaylist()
-	if name == "" || track.DurationSecs > 0 || track.Stream || playlist.IsURL(track.Path) || strings.HasPrefix(track.Path, "ssh://") || m.isCustomStreamURI(track.Path) {
+	if name == "" || track.KnownDurationSecs() > 0 || track.Stream || playlist.IsURL(track.Path) || strings.HasPrefix(track.Path, "ssh://") || m.isCustomStreamURI(track.Path) {
 		return nil
 	}
 	dur := int(m.player.Duration().Seconds())
@@ -577,7 +577,7 @@ func (m *Model) backfillLoadedPlaylistDuration(track playlist.Track) tea.Cmd {
 	return func() tea.Msg {
 		_ = updater.UpdatePlaylist(name, func(tracks []playlist.Track) ([]playlist.Track, error) {
 			for i := range tracks {
-				if tracks[i].DirSourced || tracks[i].Path != track.Path || tracks[i].DurationSecs != 0 {
+				if tracks[i].DirSourced || tracks[i].Path != track.Path || tracks[i].KnownDurationSecs() != 0 {
 					continue
 				}
 				tracks[i].DurationSecs = dur

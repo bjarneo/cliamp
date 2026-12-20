@@ -15,15 +15,28 @@ import (
 // values set 0, which means unknown, for a larger or a negative value.
 const MaxDurationSecs = math.MaxInt32
 
+// KnownSecs returns secs when it is from 0 to MaxDurationSecs. It returns 0,
+// which means unknown, for any other value.
+func KnownSecs(secs int) int {
+	if secs < 0 || int64(secs) > MaxDurationSecs {
+		return 0
+	}
+	return secs
+}
+
+// KnownDurationSecs returns DurationSecs, or 0 when the value is negative or
+// larger than MaxDurationSecs. Use it in place of DurationSecs where the value
+// is shown, summed, compared, exported or sent.
+func (t Track) KnownDurationSecs() int {
+	return KnownSecs(t.DurationSecs)
+}
+
 // Duration returns DurationSecs as a time.Duration. It returns 0, which means
 // unknown, when DurationSecs is negative or larger than MaxDurationSecs. Use it
 // in place of time.Duration(t.DurationSecs) * time.Second, which wraps for a
 // large value.
 func (t Track) Duration() time.Duration {
-	if t.DurationSecs < 0 || t.DurationSecs > MaxDurationSecs {
-		return 0
-	}
-	return time.Duration(t.DurationSecs) * time.Second
+	return time.Duration(t.KnownDurationSecs()) * time.Second
 }
 
 // Track represents a single audio file or HTTP stream.
@@ -71,16 +84,14 @@ func (t Track) Meta(key string) string {
 	return t.ProviderMeta[key]
 }
 
-// TotalDurationSecs sums DurationSecs across a slice of tracks, skipping
-// entries with unknown duration (zero).
+// TotalDurationSecs sums DurationSecs across a slice of tracks. It skips
+// unknown lengths. The sum stops at MaxDurationSecs.
 func TotalDurationSecs(tracks []Track) int {
-	total := 0
+	var total int64
 	for _, t := range tracks {
-		if t.DurationSecs > 0 {
-			total += t.DurationSecs
-		}
+		total = min(total+int64(t.KnownDurationSecs()), MaxDurationSecs)
 	}
-	return total
+	return int(total)
 }
 
 // CompareTracks defines the saved playlist sort order for the CLI and the manager.

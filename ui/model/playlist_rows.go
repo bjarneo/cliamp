@@ -64,9 +64,9 @@ func (m *Model) trackLine(track playlist.Track, row trackRow) string {
 	if row.number > 0 {
 		num = fmt.Sprintf(" %0*d. ", row.digits, row.number)
 	}
-	secs := track.DurationSecs
+	secs := track.KnownDurationSecs()
 	if secs <= 0 {
-		secs = m.listening.lengths[track.Path]
+		secs = playlist.KnownSecs(m.listening.lengths[track.Path])
 	}
 	if row.playing && m.cachedDur > 0 && !m.buffering {
 		secs = int(m.cachedDur.Seconds())

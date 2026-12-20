@@ -240,7 +240,7 @@ func trackToMap(track playlist.Track) map[string]any {
 // seconds when dur is known.
 func trackEventData(track playlist.Track, dur time.Duration) map[string]any {
 	data := trackToMap(track)
-	if track.DurationSecs <= 0 && dur > 0 {
+	if track.KnownDurationSecs() <= 0 && dur > 0 {
 		data["duration"] = int(dur.Seconds())
 	}
 	return data
@@ -257,7 +257,7 @@ func pluginTrack(track playlist.Track) plugin.Track {
 		Path:     track.Path,
 		Year:     track.Year,
 		Number:   track.TrackNumber,
-		Duration: track.DurationSecs,
+		Duration: track.KnownDurationSecs(),
 		ArtURL:   track.AlbumArtURL,
 		Stream:   track.Stream,
 	}
