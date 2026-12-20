@@ -1154,54 +1154,60 @@ func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, 
 	return e.Filename, nil
 }
 
+// maxItunesSecs is the largest duration that parseItunesDuration returns. It
+// is the bound that parseEXTINF uses for an #EXTINF duration. It fits an int
+// on every platform, and time.Duration(secs)*time.Second stays in range.
+const maxItunesSecs = math.MaxInt32
+
 // parseItunesDuration parses an <itunes:duration> value into seconds.
 // Accepts "HH:MM:SS", "MM:SS", or a plain seconds string (integer or float).
-// Returns 0 for any invalid or negative input.
+// Returns 0 for any invalid, negative, non-finite or out-of-range input.
 func parseItunesDuration(s string) int {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return 0
 	}
-	// parseSec handles fractional seconds (e.g. "61.5" → 61).
+	// parseSec handles fractional seconds (e.g. "61.5" → 61). The range check
+	// is false for NaN, so it rejects NaN as well as the infinities.
 	parseSec := func(s string) (int, error) {
 		f, err := strconv.ParseFloat(s, 64)
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f >= float64(math.MaxInt) {
+		if err != nil || !(f >= 0 && f <= maxItunesSecs) {
 			return 0, strconv.ErrRange
 		}
 		return int(f), nil
 	}
 
 	parts := strings.Split(s, ":")
-	var result int
+	var result int64
 	switch len(parts) {
 	case 1:
 		n, err := parseSec(parts[0])
 		if err != nil {
 			return 0
 		}
-		result = n
+		result = int64(n)
 	case 2:
 		m, err1 := strconv.Atoi(parts[0])
 		sec, err2 := parseSec(parts[1])
-		if err1 != nil || err2 != nil || m < 0 {
+		if err1 != nil || err2 != nil || m < 0 || m > maxItunesSecs {
 			return 0
 		}
-		result = m*60 + sec
+		result = int64(m)*60 + int64(sec)
 	case 3:
 		h, err1 := strconv.Atoi(parts[0])
 		m, err2 := strconv.Atoi(parts[1])
 		sec, err3 := parseSec(parts[2])
-		if err1 != nil || err2 != nil || err3 != nil || h < 0 || m < 0 {
+		if err1 != nil || err2 != nil || err3 != nil || h < 0 || h > maxItunesSecs || m < 0 || m > maxItunesSecs {
 			return 0
 		}
-		result = h*3600 + m*60 + sec
+		result = int64(h)*3600 + int64(m)*60 + int64(sec)
 	default:
 		return 0
 	}
-	if result < 0 {
+	if result > maxItunesSecs {
 		return 0
 	}
-	return result
+	return int(result)
 }
 
 // humanizeBasename converts a URL basename like "clr-podcast-467" into "clr podcast 467".
