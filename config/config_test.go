@@ -1040,6 +1040,7 @@ func TestLoadPluginKeysThatCliampReads(t *testing.T) {
 		{"allowed_binaries in square brackets", "[plugins]\nallowed_binaries = [\"ffprobe\", \"curl\"]\n", "", "allowed_binaries", "ffprobe,curl"},
 		{"allowed_private_addresses in square brackets", "[plugins]\nallowed_private_addresses = [\"127.0.0.1:8085\", \"[::1]:9000\"]\n", "", "allowed_private_addresses", "127.0.0.1:8085,[::1]:9000"},
 		{"allowed_ipc in square brackets", "[plugins]\nallowed_ipc = [\"discord-ipc-*\", \"$XDG_RUNTIME_DIR/discord-ipc-*\"]\n", "", "allowed_ipc", "discord-ipc-*,$XDG_RUNTIME_DIR/discord-ipc-*"},
+		{"allowed_ipc quoted comma item is dropped", "[plugins]\nallowed_ipc = [\"discord-ipc-*\", \"$TMPDIR/a,b\"]\n", "", "allowed_ipc", "discord-ipc-*"},
 		{"other plugin key keeps the brackets", "[plugins.lastfm]\ntags = [\"a\", \"b\"]\n", "lastfm", "tags", `["a", "b"]`},
 		{"disabled in a plugin section stays a string", "[plugins.lastfm]\ndisabled = [\"a\"]\n", "lastfm", "disabled", `["a"]`},
 	}

@@ -777,7 +777,19 @@ func pluginValue(plugin, key, val string) string {
 		}
 	case plugin == "" && (key == "disabled" || key == "allowed_binaries" || key == "allowed_private_addresses" || key == "allowed_ipc"):
 		if strings.HasPrefix(val, "[") {
-			return strings.Join(parseStringSlice(val), ",")
+			items := parseStringSlice(val)
+			if key == "allowed_ipc" {
+				kept := items[:0]
+				for _, item := range items {
+					// The stored list is comma-separated. Drop an item with a
+					// comma instead of letting it split into IPC allowances.
+					if !strings.Contains(item, ",") {
+						kept = append(kept, item)
+					}
+				}
+				items = kept
+			}
+			return strings.Join(items, ",")
 		}
 	}
 	return parseString(val)
