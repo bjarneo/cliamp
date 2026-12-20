@@ -78,13 +78,23 @@ func TestHostAndIsolation(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
+	p := m.plugins[0]
 	renderDeadline := time.Now().Add(2 * time.Second)
-	m.RenderVis("one", [10]float64{9}, 5, 79, 2)
-	for m.plugins[0].rendering.Load() {
+	for p.rendering.Load() {
 		if time.Now().After(renderDeadline) {
-			t.Fatal("render did not finish")
+			t.Fatal("first render did not finish")
 		}
 		time.Sleep(time.Millisecond)
+	}
+	m.RenderVis("one", [10]float64{9}, 5, 79, 2)
+	for p.rendering.Load() {
+		if time.Now().After(renderDeadline) {
+			t.Fatal("slow render did not finish")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !p.instance.Closed() {
+		t.Fatal("render deadline did not close the instance")
 	}
 	for m.RenderVis("one", [10]float64{.5}, 5, 79, 3) != "79x5:0.5" {
 		if time.Now().After(renderDeadline) {
