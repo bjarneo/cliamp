@@ -557,7 +557,7 @@ func (m *Model) backfillLoadedPlaylistDuration(track playlist.Track) tea.Cmd {
 	if name == "" || track.KnownDurationSecs() > 0 || track.Stream || playlist.IsURL(track.Path) || strings.HasPrefix(track.Path, "ssh://") || m.isCustomStreamURI(track.Path) {
 		return nil
 	}
-	dur := int(m.player.Duration().Seconds())
+	dur := int(playlist.KnownDuration(m.player.Duration()) / time.Second)
 	if dur <= 0 {
 		return nil
 	}

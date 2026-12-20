@@ -568,7 +568,7 @@ func (m *Model) ipcStateSnapshot() ipc.State {
 	}
 	position, duration := m.playbackClock()
 	state.Player.Position = position.Seconds()
-	state.Player.Duration = duration.Seconds()
+	state.Player.Duration = playlist.KnownDuration(duration).Seconds()
 	state.Player.Seekable = !m.buffering && m.player.Seekable()
 	state.Player.Buffering = m.buffering
 	state.Player.Detached = m.playbackDetached

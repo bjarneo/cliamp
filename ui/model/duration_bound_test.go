@@ -93,3 +93,59 @@ func TestSavedRowOrderFillsUnknownDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestTrackEventDataRuntimeLength(t *testing.T) {
+	track := playlist.Track{Path: "/a.mp3", Title: "A"}
+	over := playlist.MaxDurationSecs*time.Second + 1
+	for _, tt := range []struct {
+		name string
+		dur  time.Duration
+		want any
+	}{
+		{"valid", 90 * time.Second, 90},
+		{"zero", 0, trackEventData(track, 0)["duration"]},
+		{"negative", -time.Second, trackEventData(track, 0)["duration"]},
+		{"above bound", over, trackEventData(track, 0)["duration"]},
+		{"largest", time.Duration(1<<63 - 1), trackEventData(track, 0)["duration"]},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := trackEventData(track, tt.dur)["duration"]; got != tt.want {
+				t.Fatalf("duration = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRuntimeLengthAboveBoundIsUnknown(t *testing.T) {
+	over := playlist.MaxDurationSecs*time.Second + 1
+	t.Run("clock text", func(t *testing.T) {
+		track := playlist.Track{Path: "/a.mp3", Title: "A"}
+		m := newColumnTestModel(100, 30)
+		m.cachedDur = over
+		a := (&m).trackLine(track, trackRow{playing: true})
+		m.cachedDur = 0
+		b := (&m).trackLine(track, trackRow{playing: true})
+		if a != b {
+			t.Fatalf("clock text = %q, want %q", a, b)
+		}
+		m.cachedDur = 90 * time.Second
+		if c := (&m).trackLine(track, trackRow{playing: true}); c == b {
+			t.Fatalf("a valid length does not show: %q", c)
+		}
+	})
+	t.Run("playback state", func(t *testing.T) {
+		engine := &playbackFakeEngine{playing: true, seekable: true, duration: over}
+		pl := playlist.New()
+		pl.Add(playlist.Track{Path: "/a.mp3", Title: "A"})
+		pl.SetIndex(0)
+		m := Model{player: engine, playlist: pl}
+		if _, state := m.playbackState(); state.Track.Duration != 0 {
+			t.Fatalf("duration = %v, want 0", state.Track.Duration)
+		}
+		engine.duration = 90 * time.Second
+		m.clockFresh = false
+		if _, state := m.playbackState(); state.Track.Duration != 90*time.Second {
+			t.Fatalf("duration = %v, want 1m30s", state.Track.Duration)
+		}
+	})
+}

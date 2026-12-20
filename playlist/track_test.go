@@ -330,3 +330,27 @@ func TestTrackDuration(t *testing.T) {
 		})
 	}
 }
+
+func TestKnownDuration(t *testing.T) {
+	limit := MaxDurationSecs * time.Second
+	tests := []struct {
+		name string
+		in   time.Duration
+		want time.Duration
+	}{
+		{"zero", 0, 0},
+		{"one second", time.Second, time.Second},
+		{"max", limit, limit},
+		{"one ns above", limit + 1, 0},
+		{"negative", -time.Second, 0},
+		{"largest", math.MaxInt64, 0},
+		{"smallest", math.MinInt64, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := KnownDuration(tt.in); got != tt.want {
+				t.Fatalf("KnownDuration(%v) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+}

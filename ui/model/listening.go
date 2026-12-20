@@ -71,7 +71,7 @@ func (m *Model) listeningLine() string {
 	if m.listening.showDetails && m.playlist != nil && m.player != nil {
 		_, seconds := m.preview()
 		track, _ := m.currentPlaybackTrack()
-		dur := m.cachedDur
+		dur := playlist.KnownDuration(m.cachedDur)
 		if dur <= 0 {
 			dur = track.Duration()
 		}

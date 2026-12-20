@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -136,7 +137,7 @@ func (m *Model) finishSeek() {
 	}
 	m.emitPlugin(plugin.EventPlayerSeek, map[string]any{
 		"position": m.player.Position().Seconds(),
-		"duration": m.player.Duration().Seconds(),
+		"duration": playlist.KnownDuration(m.player.Duration()).Seconds(),
 	})
 }
 

@@ -24,6 +24,16 @@ func KnownSecs(secs int) int {
 	return secs
 }
 
+// KnownDuration returns d when it is from 0 to MaxDurationSecs seconds. It
+// returns 0, which means unknown, for any other value. Use it on a length that
+// the player reports before the Model shows, sends or writes the length.
+func KnownDuration(d time.Duration) time.Duration {
+	if d < 0 || d > MaxDurationSecs*time.Second {
+		return 0
+	}
+	return d
+}
+
 // KnownDurationSecs returns DurationSecs, or 0 when the value is negative or
 // larger than MaxDurationSecs. Use it in place of DurationSecs where the value
 // is shown, summed, compared, exported or sent.

@@ -423,7 +423,7 @@ func (m Model) renderSimplifiedTrackInfo() string {
 	track, _ := m.currentPlaybackTrack()
 	name := trackInfoName(track, m.effectiveStreamTitle())
 
-	duration := formatTrackTime(int(m.cachedDur.Seconds()))
+	duration := formatTrackTime(int(playlist.KnownDuration(m.cachedDur) / time.Second))
 	if duration == "" {
 		duration = formatTrackTime(track.KnownDurationSecs())
 	}
@@ -773,7 +773,7 @@ func (m Model) renderTimeStatus() string {
 
 func (m Model) playbackReadout(track playlist.Track) (string, string) {
 	pos := m.cachedPos
-	dur := m.cachedDur
+	dur := playlist.KnownDuration(m.cachedDur)
 	if dur <= 0 && track.KnownDurationSecs() > 0 {
 		dur = track.Duration()
 	}
@@ -915,13 +915,13 @@ func (m Model) fullVisTopLine() string {
 }
 
 func (m *Model) clockOnBar() bool {
-	return m.listening.clock != 0 && m.cachedDur > 0 && !m.buffering && !m.fullVis &&
+	return m.listening.clock != 0 && playlist.KnownDuration(m.cachedDur) > 0 && !m.buffering && !m.fullVis &&
 		m.layout.tier >= layoutCompact && m.layout.panelWidth >= 36 && !m.usesSimplifiedLayout() && m.playerSeekable()
 }
 
 func (m Model) renderSeekBar() string {
 	if m.clockOnBar() {
-		left, right, _ := strings.Cut(m.transportClock(m.cachedPos, m.cachedDur, false), " / ")
+		left, right, _ := strings.Cut(m.transportClock(m.cachedPos, playlist.KnownDuration(m.cachedDur), false), " / ")
 		m.layout.panelWidth -= len(left) + len(right) + 2
 		return timeStyle.Render(left) + " " + m.renderProgressBar() + " " + timeStyle.Render(right)
 	}
@@ -949,7 +949,7 @@ func (m Model) renderProgressBar() string {
 	}
 
 	pos := m.cachedPos
-	dur := m.cachedDur
+	dur := playlist.KnownDuration(m.cachedDur)
 
 	var progress float64
 	if dur > 0 {
