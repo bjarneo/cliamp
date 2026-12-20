@@ -778,9 +778,10 @@ func pluginValue(plugin, key, val string) string {
 	case plugin == "" && (key == "disabled" || key == "allowed_binaries" || key == "allowed_private_addresses" || key == "allowed_ipc"):
 		if strings.HasPrefix(val, "[") {
 			items := parseStringSlice(val)
-			if key == "allowed_ipc" {
-				// The stored list separates entries with commas, so an item
-				// with a comma would split into more allowances.
+			if key != "disabled" {
+				// allowed_ipc, allowed_binaries and allowed_private_addresses
+				// are split on commas by their consumers, so an item with a
+				// comma would split into more allowances.
 				items = slices.DeleteFunc(items, func(item string) bool {
 					return strings.Contains(item, ",")
 				})
