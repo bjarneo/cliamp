@@ -119,6 +119,9 @@ func TrackFromTOML(f map[string]string) Track {
 		t.TrackNumber = n
 	}
 	if n, err := strconv.Atoi(f["duration_secs"]); err == nil {
+		if n < 0 || n > MaxDurationSecs {
+			n = 0
+		}
 		t.DurationSecs = n
 	}
 	if n, err := strconv.Atoi(f["user_rating"]); err == nil {

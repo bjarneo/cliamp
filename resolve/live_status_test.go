@@ -38,3 +38,33 @@ func TestParseYTDLTracksMarksLiveStreams(t *testing.T) {
 		}
 	}
 }
+
+// A duration that is negative, above the bound or not finite is unknown.
+func TestParseYTDLTracksDurationBound(t *testing.T) {
+	tests := []struct {
+		duration string
+		want     int
+	}{
+		{"237", 237},
+		{"237.9", 237},
+		{"0", 0},
+		{"2147483647", 2147483647},
+		{"2147483648", 0},
+		{"18446744074", 0},
+		{"1e30", 0},
+		{"-5", 0},
+		{"null", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.duration, func(t *testing.T) {
+			input := `{"url":"https://www.youtube.com/watch?v=x1","title":"T","duration":` + tt.duration + "}\n"
+			tracks, _, _, err := parseYTDLTracks(strings.NewReader(input))
+			if err != nil {
+				t.Fatalf("parseYTDLTracks: %v", err)
+			}
+			if len(tracks) != 1 || tracks[0].DurationSecs != tt.want {
+				t.Errorf("tracks = %+v, want 1 track with DurationSecs %d", tracks, tt.want)
+			}
+		})
+	}
+}
