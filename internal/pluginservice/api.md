@@ -46,7 +46,7 @@ A pattern names one of these:
 
 Only the final segment may contain `*`.
 
-The host rejects symlink escapes and untrusted parent directories. It rejects TCP and the reserved paths and inodes of cliamp. Unix endpoints must be sockets that the current user owns. The host checks the peer user after it dials. Windows named pipes must belong to the current user.
+The host resolves symlinks first. It rejects a resolved path outside the allowed roots, and both grants must match the resolved path. It rejects untrusted parent directories. It rejects TCP and the reserved paths and inodes of cliamp. Unix endpoints must be sockets that the current user owns. The host checks the peer user after it dials. Windows named pipes must belong to the current user.
 
 Each plugin can open 8 IPC connections. Reads and writes are limited to 1 MiB. `ipc.read` defaults to 4096 bytes and 100 ms, and timeouts are at most 5000 ms. A read timeout returns empty data and `eof:false`. `ipc.write` needs at least 1 byte and closes the connection after a partial write. `ipc.connect` waits at most 5 s. `data` is standard base64 with padding. After `ipc.read` returns `eof:true`, the connection keeps its slot until `ipc.close`. A write that fails before the first byte keeps the connection. A write that fails after the first byte closes it. `ReleaseIPC` closes the connections of a closed instance. The guest implements all framing and protocol logic.
 

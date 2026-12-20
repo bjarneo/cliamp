@@ -269,9 +269,9 @@ A plugin opens a local socket with `ipc.connect`. The call needs 2 checks. The m
 allowed_ipc = ["$XDG_RUNTIME_DIR/discord-ipc-*"]
 ```
 
-A pattern names a path under `$XDG_RUNTIME_DIR`, `$TMPDIR`, `$TMP`, `$TEMP` or `/tmp`. On Windows it can also name a path under `\\.\pipe\`. Only the last segment can hold `*`. cliamp ignores a quoted `allowed_ipc` item that has a comma. If no other item remains, `ipc.connect` fails with `ipc allowlist required`.
+A pattern names a path under `$XDG_RUNTIME_DIR`, `$TMPDIR`, `$TMP`, `$TEMP` or `/tmp`. On Windows it can also name a path under `\\.\pipe\`. Only the last segment can hold `*`. A bare name such as `discord-ipc-*` has no root. On Unix, it matches a direct child of any of those roots. On Windows, it matches a pipe directly under `\\.\pipe\`, and the match ignores ASCII case. cliamp ignores a quoted `allowed_ipc` item that has a comma. If no other item remains, `ipc.connect` fails with `ipc allowlist required`.
 
-The host refuses a path with a symlink that leaves the root. On Unix, it refuses a path with a parent directory that neither the current user nor root owns. It also refuses a parent directory that other users can write, unless it has the sticky bit, as `/tmp` has. It refuses TCP. It refuses the socket and the files of cliamp. It also refuses an endpoint that the current user does not own.
+The host resolves symlinks before it checks a path. It refuses a resolved path outside the allowed roots. The manifest permission and the `allowed_ipc` list must both match the resolved path. On Unix, the host checks the allowed root and each directory between the root and the endpoint. It refuses such a directory when its owner is neither the current user nor root. It also refuses such a directory when the group or other users can write it and it has no sticky bit. `/tmp` has the sticky bit. It refuses TCP. It refuses the socket and the files of cliamp. It also refuses an endpoint that the current user does not own.
 
 Each plugin opens up to 8 connections. A connect waits at most 5 s. A read or a write moves up to 1 MiB, and a timeout is at most 5000 ms. `ipc.read` reads 4096 bytes and waits 100 ms by default. It returns base64 `data` and `eof`. After `eof` is true, the connection keeps its slot until the plugin calls `ipc.close`.
 
