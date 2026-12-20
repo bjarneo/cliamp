@@ -297,3 +297,30 @@ func TestTrackFromTOMLIgnoresUnknownKeysAndBadNumbers(t *testing.T) {
 		t.Errorf("TrackFromTOML = %+v, want %+v", got, want)
 	}
 }
+
+func TestTrackFromTOMLDurationBound(t *testing.T) {
+	tests := []struct {
+		value string
+		want  int
+	}{
+		{"208", 208},
+		{"0", 0},
+		{"2147483647", 2147483647},
+		{"2147483648", 0},
+		{"18446744073", 0},
+		{"9223372036854775807", 0},
+		{"-5", 0},
+		{"-1", 0},
+		{"-9223372037", 0},
+		{"-18446744073", 0},
+		{"-9223372036854775808", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			got := TrackFromTOML(map[string]string{"path": "/a.mp3", "duration_secs": tt.value})
+			if got.DurationSecs != tt.want {
+				t.Errorf("DurationSecs = %d, want %d", got.DurationSecs, tt.want)
+			}
+		})
+	}
+}

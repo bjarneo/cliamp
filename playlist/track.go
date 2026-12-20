@@ -2,10 +2,17 @@ package playlist
 
 import (
 	"cmp"
+	"math"
 	"net/url"
 	pathpkg "path"
 	"strings"
 )
+
+// MaxDurationSecs is the largest DurationSecs that a duration parser accepts.
+// It fits an int on every platform, and time.Duration(secs)*time.Second stays
+// in range. The parsers of TOML, PLS, yt-dlp, ISO 8601 and itunes:duration
+// values set 0, which means unknown, for a larger or a negative value.
+const MaxDurationSecs = math.MaxInt32
 
 // Track represents a single audio file or HTTP stream.
 type Track struct {

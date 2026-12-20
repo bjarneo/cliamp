@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -1089,7 +1088,7 @@ func parseYTDLTracks(r io.Reader) ([]playlist.Track, int, map[int]string, error)
 			Artist:       artist,
 			Stream:       true,
 			Realtime:     e.LiveStatus == "is_live",
-			DurationSecs: int(e.Duration),
+			DurationSecs: ytdlDurationSecs(e.Duration),
 		})
 	}
 	return tracks, entries, enrichURLs, scanner.Err()
@@ -1154,10 +1153,19 @@ func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, 
 	return e.Filename, nil
 }
 
+// ytdlDurationSecs converts the yt-dlp duration field to whole seconds. A
+// value that is NaN, negative or above the bound gives 0, which is unknown.
+func ytdlDurationSecs(d float64) int {
+	if !(d >= 0 && d <= playlist.MaxDurationSecs) {
+		return 0
+	}
+	return int(d)
+}
+
 // maxItunesSecs is the largest duration that parseItunesDuration returns. It
 // is the bound that parseEXTINF uses for an #EXTINF duration. It fits an int
 // on every platform, and time.Duration(secs)*time.Second stays in range.
-const maxItunesSecs = math.MaxInt32
+const maxItunesSecs = playlist.MaxDurationSecs
 
 // parseItunesDuration parses an <itunes:duration> value into seconds.
 // Accepts "HH:MM:SS", "MM:SS", or a plain seconds string (integer or float).

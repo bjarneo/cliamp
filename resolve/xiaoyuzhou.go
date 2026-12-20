@@ -128,21 +128,20 @@ func parseISODurationSeconds(raw string) int {
 	if len(m) == 0 {
 		return 0
 	}
-	var total int
-	if m[1] != "" {
-		if hours, err := strconv.Atoi(m[1]); err == nil {
-			total += hours * 3600
+	// Each part is at most the bound, so the sum of 3 scaled parts fits an int64.
+	var total int64
+	for i, scale := range [...]int64{3600, 60, 1} {
+		if m[i+1] == "" {
+			continue
 		}
-	}
-	if m[2] != "" {
-		if minutes, err := strconv.Atoi(m[2]); err == nil {
-			total += minutes * 60
+		part, err := strconv.ParseInt(m[i+1], 10, 64)
+		if err != nil || part > playlist.MaxDurationSecs {
+			return 0
 		}
+		total += part * scale
 	}
-	if m[3] != "" {
-		if seconds, err := strconv.Atoi(m[3]); err == nil {
-			total += seconds
-		}
+	if total > playlist.MaxDurationSecs {
+		return 0
 	}
-	return total
+	return int(total)
 }

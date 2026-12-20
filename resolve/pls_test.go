@@ -309,3 +309,36 @@ func TestParsePLSBOMOnlyStrippedOnFirstLine(t *testing.T) {
 		t.Fatalf("got entries %+v, want 1 entry for stream1", entries)
 	}
 }
+
+func TestParsePLSLengthBound(t *testing.T) {
+	tests := []struct {
+		length   string
+		want     int
+		realtime bool
+	}{
+		{"237", 237, false},
+		{"0", 0, false},
+		{"2147483647", 2147483647, false},
+		{"2147483648", 0, false},
+		{"18446744074", 0, false},
+		{"9223372036854775807", 0, false},
+		{"-1", 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.length, func(t *testing.T) {
+			input := "[playlist]\nFile1=http://radio.example.com/s\nTitle1=S\nLength1=" + tt.length + "\n"
+			entries, err := parsePLS(strings.NewReader(input))
+			if err != nil {
+				t.Fatalf("parsePLS: %v", err)
+			}
+			tracks := remotePLSEntriesToTracks(entries)
+			if len(tracks) != 1 {
+				t.Fatalf("got %d tracks, want 1", len(tracks))
+			}
+			if tracks[0].DurationSecs != tt.want || tracks[0].Realtime != tt.realtime {
+				t.Errorf("DurationSecs = %d, Realtime = %v, want %d, %v",
+					tracks[0].DurationSecs, tracks[0].Realtime, tt.want, tt.realtime)
+			}
+		})
+	}
+}

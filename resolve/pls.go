@@ -69,6 +69,9 @@ func parsePLS(r io.Reader) ([]plsEntry, error) {
 		case strings.HasPrefix(lower, "length"):
 			if n, err := strconv.Atoi(key[6:]); err == nil {
 				if length, err := strconv.Atoi(val); err == nil {
+					if length > playlist.MaxDurationSecs {
+						length = 0
+					}
 					lengths[n] = length
 				}
 			}
