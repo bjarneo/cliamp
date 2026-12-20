@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -353,9 +354,6 @@ func TestIPCCallsReadWriteClose(t *testing.T) {
 		t.Fatalf("eof read = %#v", eof)
 	}
 
-	callError(t, s, "ipc.read", args{"id": id, "max_bytes": maxIPCBytes + 1})
-	callError(t, s, "ipc.read", args{"id": id, "timeout_ms": 5001})
-	callError(t, s, "ipc.write", args{"id": id, "data": make([]byte, maxIPCBytes+1)})
 	if got := call(t, s, "ipc.close", args{"id": id}); got != true {
 		t.Fatalf("close = %v, want true", got)
 	}
@@ -364,33 +362,107 @@ func TestIPCCallsReadWriteClose(t *testing.T) {
 	}
 }
 
-func TestIPCReadHonorsCancellation(t *testing.T) {
-	dir := ipcTempDir(t)
-	sock := filepath.Join(dir, "discord.sock")
-	listener := ipcListen(t, sock)
-	peerDone := make(chan struct{})
-	defer close(peerDone)
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		<-peerDone
-	}()
+// deadlineIPCConn blocks a Read until a deadline in the past ends it.
+type deadlineIPCConn struct {
+	partialIPCConn
+	entered chan struct{}
+	expired chan struct{}
+	once    sync.Once
+}
 
-	s := ipcService(t, "test", "ipc:$TMPDIR/discord.sock")
-	h := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord.sock"}).(args)
-	id := h["id"]
+func (c *deadlineIPCConn) Read([]byte) (int, error) {
+	close(c.entered)
+	<-c.expired
+	return 0, os.ErrDeadlineExceeded
+}
+
+func (c *deadlineIPCConn) SetReadDeadline(deadline time.Time) error {
+	if !deadline.After(time.Now()) {
+		c.once.Do(func() { close(c.expired) })
+	}
+	return nil
+}
+
+// Close ends a blocked Read, so Service.Close does not wait for it.
+func (c *deadlineIPCConn) Close() error {
+	c.once.Do(func() { close(c.expired) })
+	return c.partialIPCConn.Close()
+}
+
+func TestIPCReadHonorsCancellation(t *testing.T) {
+	s := New("test", nil, nil, nil)
+	t.Cleanup(s.Close)
+	conn := &deadlineIPCConn{entered: make(chan struct{}), expired: make(chan struct{})}
+	s.mu.Lock()
+	s.ipcs[1] = conn
+	s.mu.Unlock()
 
 	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		params, _ := json.Marshal(args{"id": id, "max_bytes": 16, "timeout_ms": 5000})
+		params, _ := json.Marshal(args{"id": 1, "max_bytes": 16, "timeout_ms": 5000})
 		_, err := s.Call(ctx, "ipc.read", params)
 		done <- err
 	}()
-	time.Sleep(20 * time.Millisecond)
+	select {
+	case <-conn.entered:
+	case err := <-done:
+		t.Fatalf("the read ended before it blocked: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the read did not block")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("read error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ipc.read did not return after cancellation")
+	}
+}
+
+// readDeadlineIPCConn wraps a real connection and signals on the first
+// SetReadDeadline call, which ipc.read makes before it blocks in Read.
+type readDeadlineIPCConn struct {
+	ipcConn
+	set  chan struct{}
+	once sync.Once
+}
+
+func (c *readDeadlineIPCConn) SetReadDeadline(deadline time.Time) error {
+	c.once.Do(func() { close(c.set) })
+	return c.ipcConn.SetReadDeadline(deadline)
+}
+
+// TestIPCReadCancelEndsBlockedRealRead cancels a read on a real socket. The
+// peer sends no data. The cancel can come before or during the Read. In both
+// cases the cancel moves the read deadline to now, so the read returns the
+// context error.
+func TestIPCReadCancelEndsBlockedRealRead(t *testing.T) {
+	s, id, _ := ipcPeer(t)
+	connID := id.(int64)
+	s.mu.Lock()
+	conn := &readDeadlineIPCConn{ipcConn: s.ipcs[connID], set: make(chan struct{})}
+	s.ipcs[connID] = conn
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		params, _ := json.Marshal(args{"id": connID, "max_bytes": 16, "timeout_ms": 5000})
+		_, err := s.Call(ctx, "ipc.read", params)
+		done <- err
+	}()
+	select {
+	case <-conn.set:
+	case err := <-done:
+		t.Fatalf("the read ended before it set a deadline: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the read did not set a deadline")
+	}
 	cancel()
 	select {
 	case err := <-done:
@@ -500,13 +572,28 @@ type cancelIPCConn struct {
 	partialIPCConn
 	cancel           context.CancelFunc
 	entered, release chan struct{}
+	closed           chan struct{}
+	closeOnce        sync.Once
+	releaseOnce      sync.Once
 }
 
 func (c *cancelIPCConn) Read([]byte) (int, error) {
 	c.cancel()
-	<-c.entered
-	return 1, nil
+	select {
+	case <-c.entered:
+		return 1, nil
+	case <-c.closed:
+		return 0, net.ErrClosed
+	}
 }
+
+// Close ends a blocked Read, so Service.Close does not wait for it.
+func (c *cancelIPCConn) Close() error {
+	c.closeOnce.Do(func() { close(c.closed) })
+	return c.partialIPCConn.Close()
+}
+
+func (c *cancelIPCConn) free() { c.releaseOnce.Do(func() { close(c.release) }) }
 
 func (c *cancelIPCConn) SetReadDeadline(deadline time.Time) error {
 	if !deadline.After(time.Now()) {
@@ -518,9 +605,10 @@ func (c *cancelIPCConn) SetReadDeadline(deadline time.Time) error {
 
 func TestIPCReadWaitsForCancelCallback(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	conn := &cancelIPCConn{cancel: cancel, entered: make(chan struct{}), release: make(chan struct{})}
+	conn := &cancelIPCConn{cancel: cancel, entered: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
 	s := New("test", nil, nil, nil)
 	t.Cleanup(s.Close)
+	t.Cleanup(conn.free)
 	s.mu.Lock()
 	s.ipcs[1] = conn
 	s.mu.Unlock()
@@ -534,14 +622,17 @@ func TestIPCReadWaitsForCancelCallback(t *testing.T) {
 		_, err := s.Call(ctx, "ipc.read", params)
 		done <- err
 	}()
-	<-conn.entered
+	select {
+	case <-conn.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancel did not move the read deadline")
+	}
 	select {
 	case err := <-done:
-		close(conn.release)
 		t.Fatalf("read returned before cancel callback finished: %v", err)
 	case <-time.After(20 * time.Millisecond):
 	}
-	close(conn.release)
+	conn.free()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -549,5 +640,209 @@ func TestIPCReadWaitsForCancelCallback(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("ipc.read did not return after cancellation")
+	}
+}
+
+func TestIPCReadWriteRejectBadParameters(t *testing.T) {
+	s := New("test", nil, nil, nil)
+	t.Cleanup(s.Close)
+	conn := &partialIPCConn{}
+	s.mu.Lock()
+	s.ipcs[1] = conn
+	s.ipcs[2] = nil // a dial that has not ended
+	s.mu.Unlock()
+
+	tests := []struct {
+		name, method string
+		params       args
+		want         string
+	}{
+		{"read size over the limit", "ipc.read", args{"id": 1, "max_bytes": maxIPCBytes + 1}, "max_bytes must be between"},
+		{"read size below 1", "ipc.read", args{"id": 1, "max_bytes": -1}, "max_bytes must be between"},
+		{"read timeout over the limit", "ipc.read", args{"id": 1, "timeout_ms": 5001}, "ipc timeout must be between"},
+		{"read timeout below 0", "ipc.read", args{"id": 1, "timeout_ms": -1}, "ipc timeout must be between"},
+		{"write size over the limit", "ipc.write", args{"id": 1, "data": make([]byte, maxIPCBytes+1)}, "ipc write needs 1 to 1048576 bytes of data"},
+		{"write with no data key", "ipc.write", args{"id": 1}, "ipc write needs 1 to"},
+		{"write with null data", "ipc.write", args{"id": 1, "data": nil}, "ipc write needs 1 to"},
+		{"write with empty data", "ipc.write", args{"id": 1, "data": ""}, "ipc write needs 1 to"},
+		{"write timeout over the limit", "ipc.write", args{"id": 1, "data": "YQ==", "timeout_ms": 5001}, "ipc timeout must be between"},
+		{"read of an unknown ID", "ipc.read", args{"id": 99}, "unknown ipc connection id"},
+		{"write to an unknown ID", "ipc.write", args{"id": 99, "data": "YQ=="}, "unknown ipc connection id"},
+		{"read of a negative ID", "ipc.read", args{"id": -1}, "unknown ipc connection id"},
+		{"read of a pending ID", "ipc.read", args{"id": 2}, "unknown ipc connection id"},
+		{"write to a pending ID", "ipc.write", args{"id": 2, "data": "YQ=="}, "unknown ipc connection id"},
+		{"ID that is not an integer", "ipc.read", args{"id": 1.5}, "cannot unmarshal"},
+		{"data that is not base64", "ipc.write", args{"id": 1, "data": "%"}, "illegal base64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := callError(t, s, tt.method, tt.params); !strings.Contains(err, tt.want) {
+				t.Fatal(err)
+			}
+		})
+	}
+	if conn.closed || !conn.readDeadline.IsZero() || !conn.writeDeadline.IsZero() {
+		t.Fatal("a refused call reached the connection")
+	}
+}
+
+// scriptIPCConn returns 1 fixed result from each Write.
+type scriptIPCConn struct {
+	partialIPCConn
+	n   int
+	err error
+}
+
+func (c *scriptIPCConn) Write([]byte) (int, error) { return c.n, c.err }
+
+func TestIPCWriteErrorDropsOnlyAfterProgress(t *testing.T) {
+	tests := []struct {
+		name     string
+		n        int
+		err      error
+		want     string
+		wantDrop bool
+	}{
+		{"timeout before the first byte", 0, os.ErrDeadlineExceeded, "ipc write timed out", false},
+		{"timeout after 1 byte", 1, os.ErrDeadlineExceeded, "ipc connection closed after a partial write: ipc write timed out", true},
+		{"error before the first byte", 0, errors.New("broken pipe"), "broken pipe", false},
+		{"no progress and no error", 0, nil, "short write", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := New("test", nil, nil, nil)
+			t.Cleanup(s.Close)
+			conn := &scriptIPCConn{n: tt.n, err: tt.err}
+			s.mu.Lock()
+			s.ipcs[1] = conn
+			s.mu.Unlock()
+			if err := callError(t, s, "ipc.write", args{"id": 1, "data": "aGVsbG8="}); !strings.Contains(err, tt.want) {
+				t.Fatal(err)
+			}
+			s.mu.Lock()
+			_, open := s.ipcs[1]
+			s.mu.Unlock()
+			if open == tt.wantDrop || conn.closed != tt.wantDrop {
+				t.Fatalf("open = %v, closed = %v, want drop = %v", open, conn.closed, tt.wantDrop)
+			}
+		})
+	}
+}
+
+// ipcPeer connects a service to a socket. It returns the service, the ID and
+// the server side of the connection. The server side does nothing by itself.
+func ipcPeer(t *testing.T) (*Service, any, net.Conn) {
+	t.Helper()
+	dir := ipcTempDir(t)
+	listener := ipcListen(t, filepath.Join(dir, "discord.sock"))
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		if conn, err := listener.Accept(); err == nil {
+			accepted <- conn
+		}
+	}()
+	s := ipcService(t, "test", "ipc:$TMPDIR/discord.sock")
+	id := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord.sock"}).(args)["id"]
+	select {
+	case peer := <-accepted:
+		t.Cleanup(func() { _ = peer.Close() })
+		return s, id, peer
+	case <-time.After(2 * time.Second):
+		t.Fatal("the listener saw no connection")
+		return nil, nil, nil
+	}
+}
+
+// blockIPCConn blocks a Read until Close.
+type blockIPCConn struct {
+	partialIPCConn
+	entered, done chan struct{}
+	once          sync.Once
+}
+
+func (c *blockIPCConn) Read([]byte) (int, error) {
+	close(c.entered)
+	<-c.done
+	return 0, net.ErrClosed
+}
+
+func (c *blockIPCConn) Close() error {
+	c.once.Do(func() { close(c.done) })
+	return nil
+}
+
+func TestIPCServiceCloseEndsBlockedRead(t *testing.T) {
+	s := New("test", nil, nil, nil)
+	conn := &blockIPCConn{entered: make(chan struct{}), done: make(chan struct{})}
+	s.mu.Lock()
+	s.ipcs[1] = conn
+	s.mu.Unlock()
+	params, err := json.Marshal(args{"id": 1, "timeout_ms": 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		_, err := s.Call(context.Background(), "ipc.read", params)
+		read <- err
+	}()
+	select {
+	case <-conn.entered:
+	case err := <-read:
+		t.Fatalf("the read ended before it blocked: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the read did not block")
+	}
+	closed := make(chan struct{})
+	go func() {
+		s.Close()
+		close(closed)
+	}()
+	select {
+	case err := <-read:
+		if err == nil {
+			t.Fatal("the read returned no error after Close")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ipc.read did not return after Close")
+	}
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close did not return")
+	}
+}
+
+func TestIPCWriteHonorsCancellation(t *testing.T) {
+	s, id, peer := ipcPeer(t)
+	// The peer reads 1 byte only, so 1 MiB fills the socket buffer and the
+	// write waits with a part of the data sent.
+	params, err := json.Marshal(args{"id": id, "data": make([]byte, maxIPCBytes), "timeout_ms": 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Call(ctx, "ipc.write", params)
+		done <- err
+	}()
+	_ = peer.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.ReadFull(peer, make([]byte, 1)); err != nil {
+		t.Fatalf("the peer got no data: %v", err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "closed after a partial write") {
+			t.Fatalf("write error = %v, want a partial write error that wraps context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ipc.write did not return after cancellation")
+	}
+	// A part of the frame reached the peer, so the service closed the connection.
+	if err := callError(t, s, "ipc.read", args{"id": id}); !strings.Contains(err, "unknown") {
+		t.Fatal(err)
 	}
 }
