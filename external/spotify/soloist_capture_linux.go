@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/player"
 )
 
 const (
@@ -66,7 +67,7 @@ type soloistCapture struct {
 }
 
 func newSoloistCapture() (*soloistCapture, error) {
-	sinkName := fmt.Sprintf("cliamp_soloist_%d_%d", os.Getpid(), soloistSinkSeq.Add(1))
+	sinkName := fmt.Sprintf("%s%d_%d", player.CaptureSinkPrefix, os.Getpid(), soloistSinkSeq.Add(1))
 
 	ctx, cancel := context.WithTimeout(context.Background(), soloistCaptureCmdTimeout)
 	defer cancel()
@@ -142,6 +143,8 @@ func buildCaptureCommand(sinkName string) (*exec.Cmd, string, error) {
 			"-P", "stream.capture.sink=true",
 			"-",
 		)
+		// PIPEWIRE_NODE from audio_device would replace --target.
+		cmd.Env = soloistEnv(os.Environ(), sinkName)
 		return cmd, "pw-record", nil
 	}
 	return nil, "", fmt.Errorf("neither parec nor pw-record found on PATH")

@@ -160,3 +160,55 @@ EOF
 		t.Fatalf("ListAudioDevices() = %+v, want 1 active device", devices)
 	}
 }
+
+func TestListAudioDevicesHidesCaptureSinks(t *testing.T) {
+	dir := t.TempDir()
+	writeExecutable(t, filepath.Join(dir, "pactl"), `#!/bin/sh
+if [ "$1" = "get-default-sink" ]; then
+	echo "speakers"
+	exit 0
+fi
+cat <<'OUT'
+Sink #1
+	Name: speakers
+	Description: Speakers
+Sink #2
+	Name: cliamp_soloist_4242_1
+	Description: cliamp-soloist-capture
+Sink #3
+	Name: music_soloist_77_1
+	Description: music-soloist-capture
+OUT
+`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	devices, err := ListAudioDevices()
+	if err != nil {
+		t.Fatalf("ListAudioDevices() error = %v", err)
+	}
+	var names []string
+	for _, d := range devices {
+		names = append(names, d.Name)
+	}
+	if got, want := strings.Join(names, ","), "speakers,music_soloist_77_1"; got != want {
+		t.Fatalf("ListAudioDevices() names = %q, want %q", got, want)
+	}
+}
+
+func TestSwitchAudioDeviceRefusesCaptureSink(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "pactl.log")
+	writeExecutable(t, filepath.Join(dir, "pactl"), `#!/bin/sh
+printf '%s\n' "$*" >> "$TEST_PACTL_LOG"
+`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TEST_PACTL_LOG", logPath)
+
+	if err := SwitchAudioDevice(CaptureSinkPrefix + "4242_1"); err == nil {
+		t.Fatal("SwitchAudioDevice() error = nil, want an error for a capture sink")
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		raw, _ := os.ReadFile(logPath)
+		t.Fatalf("SwitchAudioDevice() ran pactl for a capture sink: %q", raw)
+	}
+}

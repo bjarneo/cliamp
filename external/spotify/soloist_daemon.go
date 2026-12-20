@@ -427,6 +427,22 @@ type soloistDaemon struct {
 	closeOnce sync.Once
 }
 
+// soloistEnv returns base with PIPEWIRE_NODE and PULSE_SINK both set to sink.
+// cliamp sets PIPEWIRE_NODE to audio_device for its own output, and
+// libpipewire lets that variable replace the target that Soloist gives its
+// stream. Soloist then plays past the capture sink, and the visualizer gets
+// silence.
+func soloistEnv(base []string, sink string) []string {
+	env := make([]string, 0, len(base)+2)
+	for _, kv := range base {
+		if strings.HasPrefix(kv, "PIPEWIRE_NODE=") || strings.HasPrefix(kv, "PULSE_SINK=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, "PIPEWIRE_NODE="+sink, "PULSE_SINK="+sink)
+}
+
 func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink string) (*soloistDaemon, error) {
 	apiKey, _ := ResolveSoloistAPIKey(opts.APIKey)
 	if apiKey == "" {
@@ -496,9 +512,9 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 	// SECURITY: never log cmd.Args because it carries the user's API key.
 	cmd := exec.Command(binPath, args...)
 	if pipewireSink != "" {
-		cmd.Env = append(os.Environ(), "PULSE_SINK="+pipewireSink)
+		cmd.Env = soloistEnv(os.Environ(), pipewireSink)
 	} else if runtime.GOOS == "linux" && strings.TrimSpace(opts.AudioDevice) != "" {
-		cmd.Env = append(os.Environ(), "PULSE_SINK="+strings.TrimSpace(opts.AudioDevice))
+		cmd.Env = soloistEnv(os.Environ(), strings.TrimSpace(opts.AudioDevice))
 	}
 
 	stderrPipe, err := cmd.StderrPipe()
@@ -533,11 +549,15 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 		return nil, err
 	}
 	d.ws = ws
+	// The WebSocket read goroutine already calls handleEvent, which reads
+	// onAutoplay under mu.
+	tracker.mu.Lock()
 	tracker.onAutoplay = func() {
 		pctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = ws.Pause(pctx)
 	}
+	tracker.mu.Unlock()
 
 	if err := d.waitLoggedIn(ctx); err != nil {
 		d.Close()

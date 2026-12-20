@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +60,9 @@ func ListAudioDevices() ([]AudioDevice, error) {
 		}
 	}
 
-	return devices, nil
+	return slices.DeleteFunc(devices, func(d AudioDevice) bool {
+		return strings.HasPrefix(d.Name, CaptureSinkPrefix)
+	}), nil
 }
 
 // PrepareAudioDevice sets PIPEWIRE_NODE so the PipeWire ALSA plugin
@@ -80,6 +83,9 @@ func PrepareAudioDevice(device string) func() {
 // SwitchAudioDevice moves cliamp's audio stream to a different sink.
 // It falls back to changing the system default sink when no stream matches.
 func SwitchAudioDevice(deviceName string) error {
+	if strings.HasPrefix(deviceName, CaptureSinkPrefix) {
+		return fmt.Errorf("%s is a cliamp capture sink: playing into it makes an audio loop", deviceName)
+	}
 	ctxList, cancelList := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
 	defer cancelList()
 	out, err := pactlCommand(ctxList, "list", "sink-inputs").Output()
