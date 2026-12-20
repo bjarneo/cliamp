@@ -433,7 +433,7 @@ func (m *Model) handleTick(msg tickMsg) tea.Cmd {
 func (m *Model) playbackClock() (time.Duration, time.Duration) {
 	if m.buffering {
 		track, _ := m.currentPlaybackTrack()
-		return 0, time.Duration(track.DurationSecs) * time.Second
+		return 0, track.Duration()
 	}
 	return m.player.PositionAndDuration()
 }
@@ -502,7 +502,7 @@ func (m *Model) tickSampleClock() {
 	// Piped SSH streams report 0 duration. Use the metadata duration instead.
 	if m.cachedDur == 0 {
 		if track, _ := m.currentPlaybackTrack(); track.DurationSecs > 0 && strings.HasPrefix(track.Path, "ssh://") {
-			m.cachedDur = time.Duration(track.DurationSecs) * time.Second
+			m.cachedDur = track.Duration()
 		}
 	}
 	m.clockFresh = true
@@ -661,7 +661,7 @@ func (m *Model) tickGapless() (cmds []tea.Cmd, playing bool) {
 	finishedTrack, _ := m.currentPlaybackTrack()
 	fullDur := m.player.LastPlayedDuration()
 	if fullDur <= 0 {
-		fullDur = time.Duration(finishedTrack.DurationSecs) * time.Second
+		fullDur = finishedTrack.Duration()
 	}
 	m.leaveTrack(fullDur, fullDur)
 
@@ -705,7 +705,7 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 	// even when playlist metadata (DurationSecs) is unknown.
 	drainDur := m.player.Duration()
 	if drainDur <= 0 {
-		drainDur = time.Duration(finishedTrack.DurationSecs) * time.Second
+		drainDur = finishedTrack.Duration()
 	}
 	m.leaveTrack(drainDur, drainDur)
 

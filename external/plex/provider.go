@@ -492,7 +492,7 @@ func (p *Provider) ReportProgress(track playlist.Track, position time.Duration) 
 // reportPlaying sends the playing state of track. A track of unknown length
 // sends none: the server needs the length to place the position.
 func (p *Provider) reportPlaying(id string, track playlist.Track, position time.Duration) error {
-	duration := time.Duration(track.DurationSecs) * time.Second
+	duration := track.Duration()
 	if duration <= 0 {
 		return nil
 	}

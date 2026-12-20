@@ -66,7 +66,7 @@ func (m *Model) preloadNext() tea.Cmd {
 				return nil
 			}
 		}
-		nextDur := time.Duration(next.DurationSecs) * time.Second
+		nextDur := next.Duration()
 		m.preloading, m.preloadFor = true, next.Path
 		return preloadStreamCmd(m.player, next.Path, nextDur, nextRequest(&m.requests.preload), m.player.BeginPreload())
 	}
@@ -83,13 +83,13 @@ func (m *Model) preloadNext() tea.Cmd {
 			// Too early — caller should retry from the tick loop.
 			return nil
 		}
-		nextDur := time.Duration(next.DurationSecs) * time.Second
+		nextDur := next.Duration()
 		// Mark in-flight so the tick loop doesn't dispatch a second concurrent
 		// preload before this goroutine has finished arming gapless.SetNext.
 		m.preloading, m.preloadFor = true, next.Path
 		return preloadStreamCmd(m.player, next.Path, nextDur, nextRequest(&m.requests.preload), m.player.BeginPreload())
 	}
-	nextDur := time.Duration(next.DurationSecs) * time.Second
+	nextDur := next.Duration()
 	m.preloading, m.preloadFor = true, next.Path
 	return preloadStreamCmd(m.player, next.Path, nextDur, nextRequest(&m.requests.preload), m.player.BeginPreload())
 }

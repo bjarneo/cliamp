@@ -6,6 +6,7 @@ import (
 	"net/url"
 	pathpkg "path"
 	"strings"
+	"time"
 )
 
 // MaxDurationSecs is the largest DurationSecs that a duration parser accepts.
@@ -13,6 +14,17 @@ import (
 // in range. The parsers of TOML, PLS, yt-dlp, ISO 8601 and itunes:duration
 // values set 0, which means unknown, for a larger or a negative value.
 const MaxDurationSecs = math.MaxInt32
+
+// Duration returns DurationSecs as a time.Duration. It returns 0, which means
+// unknown, when DurationSecs is negative or larger than MaxDurationSecs. Use it
+// in place of time.Duration(t.DurationSecs) * time.Second, which wraps for a
+// large value.
+func (t Track) Duration() time.Duration {
+	if t.DurationSecs < 0 || t.DurationSecs > MaxDurationSecs {
+		return 0
+	}
+	return time.Duration(t.DurationSecs) * time.Second
+}
 
 // Track represents a single audio file or HTTP stream.
 type Track struct {

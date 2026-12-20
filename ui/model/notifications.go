@@ -361,7 +361,7 @@ func (m *Model) refreshHistoryViews() tea.Cmd {
 func (m *Model) maybeScrobble(track playlist.Track, elapsed, duration time.Duration) {
 	if duration <= 0 {
 		// Unknown duration: use DurationSecs metadata as fallback.
-		duration = time.Duration(track.DurationSecs) * time.Second
+		duration = track.Duration()
 	}
 	if duration <= 0 || elapsed < duration/2 {
 		return // unknown duration, or less than 50% played

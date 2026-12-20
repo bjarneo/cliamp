@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"math/bits"
 	"strings"
 	"testing"
 	"time"
@@ -582,5 +583,27 @@ func TestVirtualPlaylistBlocksFileBrowserOAndEmptyFBConfirmIsNoop(t *testing.T) 
 	}
 	if cmd := m.fbConfirm(false); cmd != nil {
 		t.Fatal("fbConfirm with empty selection returned non-nil command")
+	}
+}
+
+func TestPlaybackClockBufferingIgnoresHugeDuration(t *testing.T) {
+	p := playlist.New()
+	p.Replace([]playlist.Track{{Path: "a.mp3", Title: "A", DurationSecs: 1}})
+	p.SetIndex(0)
+	m := Model{player: &playbackFakeEngine{}, playlist: p, buffering: true}
+	startedPlaybackTrack(&m, p.Tracks()[0])
+	if _, dur := m.playbackClock(); dur != time.Second {
+		t.Fatalf("playbackClock duration = %v, want 1s", dur)
+	}
+	// A server value above the bound gives an unknown length, not a wrapped one.
+	// The value does not fit an int on a 32-bit platform.
+	if bits.UintSize == 64 {
+		huge := int64(18446744074)
+		tr := p.Tracks()[0]
+		tr.DurationSecs = int(huge)
+		startedPlaybackTrack(&m, tr)
+		if _, dur := m.playbackClock(); dur != 0 {
+			t.Fatalf("playbackClock duration = %v, want 0", dur)
+		}
 	}
 }

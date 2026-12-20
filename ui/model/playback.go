@@ -465,7 +465,7 @@ func (m *Model) playTrack(track playlist.Track) tea.Cmd {
 	m.leaveTrack(m.player.PositionAndDuration())
 	track, fetchCmd := m.beginPlaybackTrack(track)
 
-	dur := time.Duration(track.DurationSecs) * time.Second
+	dur := track.Duration()
 	// A stream, a yt-dlp page, a provider URI, or a local file can block
 	// the Update goroutine. A file on a network share can block for minutes.
 	// Start those opens in a command.
