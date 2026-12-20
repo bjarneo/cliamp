@@ -1629,29 +1629,45 @@ func TestSlowServerKeepsItsRequest(t *testing.T) {
 // gives up and looks the address up again. The retry waits for the answer of
 // a slow server.
 func TestSlowServerAnswersOnRetry(t *testing.T) {
-	shortHeaderDeadline(t, 50*time.Millisecond)
+	// The deadline is long enough that a stall of a slow runner does not
+	// fail the address check before the request.
+	const deadline = 400 * time.Millisecond
+	shortHeaderDeadline(t, deadline)
+	// The check before the request ends before the request starts. The
+	// check at half of the deadline is the next check, and it always comes
+	// before the lookup at plex.tv. The test hangs that one check, and it
+	// does not depend on when a handler starts.
 	var checks atomic.Int32
+	var lookedUp atomic.Bool
+	lists := plexTVLists(aliveURL)
 	api, discoveries := useFakeNet(t, fakeNet{
 		"alive.test": func(w http.ResponseWriter, r *http.Request) {
-			switch {
-			case r.URL.Path != "/identity":
-				time.Sleep(250 * time.Millisecond)
-			case checks.Add(1) == 2:
-				// Check 1 comes before the request. Check 2 comes during the
-				// wait for its headers.
+			if r.URL.Path != "/identity" {
+				// Every request answers after 2 times the deadline. A
+				// request that the client cancels returns at once.
+				select {
+				case <-time.After(2 * deadline):
+				case <-r.Context().Done():
+					return
+				}
+			} else if !lookedUp.Load() && checks.Add(1) == 2 {
 				hang(w, r)
 				return
 			}
 			aliveServer(w, r)
 		},
-		"plex.tv.test": plexTVLists(aliveURL),
+		"plex.tv.test": func(w http.ResponseWriter, r *http.Request) {
+			lookedUp.Store(true)
+			lists(w, r)
+		},
 	})
 	c := connectedClient(api, aliveURL)
 	sections, err := c.MusicSections()
 	if err != nil || len(sections) != 1 {
 		t.Fatalf("MusicSections = %v, %v; want one library", sections, err)
 	}
-	// One discovery proves the header deadline cut the first attempt.
+	// The first attempt must fail at the deadline. Then one discovery
+	// happens, and the retry waits past the deadline for its answer.
 	if discoveries.Load() != 1 {
 		t.Fatalf("discoveries = %d, want 1", discoveries.Load())
 	}
