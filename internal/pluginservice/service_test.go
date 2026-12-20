@@ -60,7 +60,8 @@ func wantEvent(t *testing.T, events <-chan event, name string, want args) {
 		if got.name != name || !reflect.DeepEqual(got.data, want) {
 			t.Fatalf("event = %s %v, want %s %v", got.name, got.data, name, want)
 		}
-	case <-time.After(8 * time.Second):
+	// The limit is high for a slow runner. A passing run does not wait for it.
+	case <-time.After(30 * time.Second):
 		t.Fatalf("no %s event", name)
 	}
 }

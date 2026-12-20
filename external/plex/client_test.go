@@ -1629,16 +1629,27 @@ func TestSlowServerKeepsItsRequest(t *testing.T) {
 // gives up and looks the address up again. The retry waits for the answer of
 // a slow server.
 func TestSlowServerAnswersOnRetry(t *testing.T) {
-	shortHeaderDeadline(t, 50*time.Millisecond)
-	var checks atomic.Int32
+	// The deadline is long enough that a stall of a slow runner does not
+	// fail the address check before the request.
+	const deadline = 400 * time.Millisecond
+	shortHeaderDeadline(t, deadline)
+	var waiting, hung atomic.Bool
 	api, discoveries := useFakeNet(t, fakeNet{
 		"alive.test": func(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case r.URL.Path != "/identity":
-				time.Sleep(250 * time.Millisecond)
-			case checks.Add(1) == 2:
-				// Check 1 comes before the request. Check 2 comes during the
-				// wait for its headers.
+				// Every request answers after 2 times the deadline. A
+				// request that the client cancels returns at once.
+				waiting.Store(true)
+				select {
+				case <-time.After(2 * deadline):
+				case <-r.Context().Done():
+					return
+				}
+			case waiting.Load() && hung.CompareAndSwap(false, true):
+				// The first check after a request starts gets no answer.
+				// The check before the first request and the later checks
+				// pass.
 				hang(w, r)
 				return
 			}
@@ -1651,7 +1662,8 @@ func TestSlowServerAnswersOnRetry(t *testing.T) {
 	if err != nil || len(sections) != 1 {
 		t.Fatalf("MusicSections = %v, %v; want one library", sections, err)
 	}
-	// One discovery proves the header deadline cut the first attempt.
+	// The first attempt must fail at the deadline. Then one discovery
+	// happens, and the retry waits past the deadline for its answer.
 	if discoveries.Load() != 1 {
 		t.Fatalf("discoveries = %d, want 1", discoveries.Load())
 	}
