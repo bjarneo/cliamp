@@ -1035,6 +1035,7 @@ func TestLoadPluginKeysThatCliampReads(t *testing.T) {
 		{"enabled as a quoted string", "[plugins.lastfm]\nenabled = \"false\"\n", "lastfm", "enabled", "false"},
 		{"enabled with another value", "[plugins.lastfm]\nenabled = no\n", "lastfm", "enabled", "no"},
 		{"disabled in square brackets", "[plugins]\ndisabled = [\"webhook\", 'x'] # two\n", "", "disabled", "webhook,x"},
+		{"disabled quoted comma item is dropped", "[plugins]\ndisabled = [\"webhook\", \"x,y\"]\n", "", "disabled", "webhook"},
 		{"disabled without brackets", "[plugins]\ndisabled = webhook, discord-rpc\n", "", "disabled", "webhook, discord-rpc"},
 		{"disabled as a quoted string", "[plugins]\ndisabled = \"webhook, x\" # two\n", "", "disabled", "webhook, x"},
 		{"allowed_binaries in square brackets", "[plugins]\nallowed_binaries = [\"ffprobe\", \"curl\"]\n", "", "allowed_binaries", "ffprobe,curl"},
