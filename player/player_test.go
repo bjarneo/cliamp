@@ -73,7 +73,7 @@ func TestRestoreYTDLSeekSource(t *testing.T) {
 	}
 
 	p.gapless.Replace(replacement)
-	p.seekGen.Add(1)
+	p.ytdl.seekGen.Add(1)
 	p.restoreYTDLSeekSource(cur, 0)
 	p.gapless.mu.Lock()
 	got = p.gapless.current
@@ -128,7 +128,7 @@ func TestMuteYTDLSeekSource(t *testing.T) {
 			newer := &trackPipeline{decoder: newerDecoder, stream: newerDecoder}
 			p := &Player{gapless: &gaplessStreamer{}, current: cur}
 			p.gapless.Replace(cur.stream)
-			gen := p.seekGen.Load()
+			gen := p.ytdl.seekGen.Load()
 			want := beep.Streamer(cur.stream)
 			if tt.change != nil {
 				tt.change(p, newer)
@@ -177,7 +177,7 @@ func TestMuteYTDLSeekSourceReadsPlayedPosition(t *testing.T) {
 			}
 			p := &Player{gapless: &gaplessStreamer{}, current: cur}
 
-			got, ok := p.muteYTDLSeekSource(cur, p.seekGen.Load())
+			got, ok := p.muteYTDLSeekSource(cur, p.ytdl.seekGen.Load())
 			if !ok || got != tt.want {
 				t.Fatalf("muteYTDLSeekSource() = (%v, %v), want (%v, true)", got, ok, tt.want)
 			}
@@ -1331,7 +1331,7 @@ func TestPreloadGenInvalidatedOnCommitAndSeek(t *testing.T) {
 				cur := p.current
 				repDec := newPlaybackTestDecoder()
 				rep := &trackPipeline{decoder: repDec, stream: repDec, ytdlSeek: true}
-				p.commitYTDLSeek(cur, rep, p.seekGen.Load())
+				p.commitYTDLSeek(cur, rep, p.ytdl.seekGen.Load())
 			},
 		},
 	}
@@ -1978,7 +1978,7 @@ func TestMuteAndRestoreYTDLSeekClearPreload(t *testing.T) {
 	p.gapless.SetNext(next.stream)
 	p.mu.Unlock()
 
-	gen := p.seekGen.Load()
+	gen := p.ytdl.seekGen.Load()
 	beforePreloadGen := p.preloadGen.Load()
 	if _, ok := p.muteYTDLSeekSource(cur, gen); !ok {
 		t.Fatal("muteYTDLSeekSource() = false, want true")

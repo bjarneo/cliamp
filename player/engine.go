@@ -2,9 +2,8 @@ package player
 
 import "time"
 
-// Engine is the interface used by the TUI model to control audio playback.
-// It is satisfied by *Player and can be replaced with a mock for testing.
-type Engine interface {
+// Transport controls track playback, preloading, seeking, and stream state.
+type Transport interface {
 	// Playback control. The player picks the pipeline for each path.
 	PlayAt(path string, knownDuration, offset time.Duration) error
 	SetPlaybackGeneration(generation uint64)
@@ -32,12 +31,22 @@ type Engine interface {
 	GaplessAdvanced() bool
 	LastPlayedDuration() time.Duration
 
-	// Position and duration
+	// Stream info
+	StreamErr() error
+	StreamTitle() string
+	StreamTitleICY() bool
+	StreamBytes() (downloaded, total int64)
+}
+
+// Clock reports the live playback position and track duration.
+type Clock interface {
 	Position() time.Duration
 	Duration() time.Duration
 	PositionAndDuration() (time.Duration, time.Duration)
+}
 
-	// Volume
+// AudioControls adjusts volume, playback speed, mono downmix, and the 10-band EQ.
+type AudioControls interface {
 	SetVolumeMin(db float64)
 	VolumeMin() float64
 	SetVolume(db float64)
@@ -45,25 +54,18 @@ type Engine interface {
 	SetMuted(bool)
 	Muted() bool
 
-	// Speed
 	SetSpeed(ratio float64)
 	Speed() float64
 
-	// Mono
 	ToggleMono()
 	Mono() bool
 
-	// EQ
 	SetEQBand(band int, dB float64)
 	EQBands() [10]float64
+}
 
-	// Stream info
-	StreamErr() error
-	StreamTitle() string
-	StreamTitleICY() bool
-	StreamBytes() (downloaded, total int64)
-
-	// Audio samples for visualizer
+// VisualizerTap extracts recent audio samples and sample rates for visualizers.
+type VisualizerTap interface {
 	SamplesInto(dst []float64) int
 	WaveformSamplesInto(dst []float64) int
 	StereoSamplesInto(dst [][2]float64) int
@@ -71,5 +73,21 @@ type Engine interface {
 	DecodedSampleRate() int
 }
 
-// Compile-time check that *Player satisfies Engine.
-var _ Engine = (*Player)(nil)
+// Engine is the full playback interface used by the TUI model. It composes
+// Transport, Clock, AudioControls, and VisualizerTap, is satisfied by *Player,
+// and can be replaced with a mock for testing.
+type Engine interface {
+	Transport
+	Clock
+	AudioControls
+	VisualizerTap
+}
+
+// Compile-time checks that *Player satisfies Engine and each role interface.
+var (
+	_ Transport     = (*Player)(nil)
+	_ Clock         = (*Player)(nil)
+	_ AudioControls = (*Player)(nil)
+	_ VisualizerTap = (*Player)(nil)
+	_ Engine        = (*Player)(nil)
+)

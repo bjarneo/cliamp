@@ -88,7 +88,7 @@ var ErrPreloadUnsupported = errors.New("preload unsupported for source")
 // streams, and the gapless swap callback takes mu on that goroutine. So a
 // path that holds mu must not call speaker.Lock. suspendMu is taken with no
 // lock held or with only lifecycleMu held. speaker.Drop takes the speaker lock
-// under suspendMu. navBuffer.mu is a leaf lock. A decoder interrupt runs
+// under suspendMu. navBuffer.mu and ytdl.mu are leaf locks. A decoder interrupt runs
 // before speaker.Lock, so it must not take a lock that Stream holds.
 // Close pipelines and wait for processes only after these locks are released.
 type Player struct {
@@ -124,15 +124,12 @@ type Player struct {
 	speakerBufferFrames int
 
 	gaplessAdvance atomic.Bool   // set when gapless transition fires
-	seekGen        atomic.Int64  // generation counter for yt-dlp seeks; incremented to cancel stale seeks
 	playGen        atomic.Uint64 // current UI playback request; rejects stale asynchronous starts
 	preloadGen     atomic.Uint64 // current preload request; rejects stale background preloads
 
 	lastPlayedDuration time.Duration // real duration of the track finished by the last gapless swap
 
-	// ytdlDirectFailed is the YouTube page whose direct media read failed
-	// mid-track. Its next start plays through the yt-dlp pipe. Guarded by mu.
-	ytdlDirectFailed string
+	ytdl ytdlCoordinator
 
 	streamTitle atomic.Value // stores string, set by ICY reader callback
 
@@ -145,7 +142,6 @@ type Player struct {
 	hostClientCache  *http.Client               // httpClient with hostHeaders; nil when hostHeaders is nil
 	bufferedURLMatch func(string) bool          // optional: returns true for URLs needing navBuffer pipeline
 	sourceResolvers  map[string]SourceResolver  // URI scheme prefix -> play-time source resolver (e.g. "tidal://")
-	ytdlURLMatch     func(string) bool          // optional: returns true for page URLs that play through yt-dlp
 
 	activeExt     ExternalPlayer     // active external player when playing outside Beep; guarded by mu
 	extActive     atomic.Bool        // lock-free mirror of activeExt != nil for visualizer sample reads
@@ -846,145 +842,6 @@ func (p *Player) commitPreparedSeek(cur *trackPipeline, seeker preparedFFmpegSee
 	return nil
 }
 
-// CancelSeekYTDL increments the seek generation, causing any in-flight
-// SeekYTDL to discard its result instead of swapping streams.
-func (p *Player) CancelSeekYTDL() {
-	p.seekGen.Add(1)
-}
-
-// SeekYTDL seeks a yt-dlp stream by restarting the pipeline at the target
-// position. Must NOT be called with the speaker lock held.
-// If a newer seek is requested (via CancelSeekYTDL) while this one is
-// building, the result is discarded.
-func (p *Player) SeekYTDL(d time.Duration) error {
-	gen := p.seekGen.Load()
-
-	// Snapshot current state without speaker lock.
-	p.mu.Lock()
-	cur := p.current
-	p.mu.Unlock()
-	if cur == nil || !cur.ytdlSeek {
-		return nil
-	}
-
-	// Read position, then mute the current stream so the speaker outputs
-	// silence while the new pipeline is being built (which blocks on Peek
-	// waiting for yt-dlp data). Without this, the old audio keeps playing
-	// at the pre-seek position during the rebuild.
-	curPos, ok := p.muteYTDLSeekSource(cur, gen)
-	if !ok {
-		// Another track or a newer seek replaced cur after the snapshot.
-		return nil
-	}
-
-	newPos := max(curPos+d, 0)
-	if cur.knownDuration > 0 && newPos >= cur.knownDuration {
-		newPos = max(0, cur.knownDuration-time.Second)
-	}
-	startSec := int(newPos.Seconds())
-
-	// Build pipeline WITHOUT speaker lock (this is the slow part — it may
-	// spawn yt-dlp).
-	tp, err := p.buildYTDLSeekPipeline(cur, startSec)
-	if err != nil {
-		p.restoreYTDLSeekSource(cur, gen)
-		return fmt.Errorf("yt-dlp seek: %w", err)
-	}
-	tp.knownDuration = cur.knownDuration
-	tp.ytdlSeek = true
-
-	if !p.commitYTDLSeek(cur, tp, gen) {
-		// The seek was cancelled or another track started while the new pipeline
-		// was being built.
-		p.closeAsync(tp)
-	}
-	return nil
-}
-
-// muteYTDLSeekSource reads the position of cur and silences it while SeekYTDL
-// builds the replacement. It returns false and leaves the source alone when
-// another track or a newer seek replaced cur after the snapshot. It checks
-// under the same locks that commitYTDLSeek uses.
-func (p *Player) muteYTDLSeekSource(cur *trackPipeline, gen int64) (time.Duration, bool) {
-	speaker.Lock()
-	p.mu.Lock()
-	if p.current != cur || p.seekGen.Load() != gen {
-		p.mu.Unlock()
-		speaker.Unlock()
-		return 0, false
-	}
-	p.preloadGen.Add(1)
-	oldNext := p.nextPipeline
-	p.nextPipeline = nil
-	p.gapless.Replace(nil)
-	p.speeder.Reset()
-	p.gaplessAdvance.Store(false)
-	// The decoder of a prefetched pipeline reads ahead of the speaker. Seek
-	// from the audio that played, as the Position that the caller read does.
-	pos, _ := cur.positionAndDuration()
-	p.mu.Unlock()
-	speaker.Unlock()
-	p.closeAsync(oldNext)
-	return pos, true
-}
-
-// commitYTDLSeek swaps in a rebuilt seek pipeline only when it still belongs
-// to the active track. It must validate under the same locks used for the swap
-// because playback can change while yt-dlp is starting.
-func (p *Player) commitYTDLSeek(cur, replacement *trackPipeline, gen int64) bool {
-	speaker.Lock()
-	p.mu.Lock()
-	if p.seekGen.Load() != gen || p.current != cur {
-		p.mu.Unlock()
-		speaker.Unlock()
-		return false
-	}
-	p.preloadGen.Add(1)
-	p.gapless.Replace(replacement.stream)
-	p.speeder.Reset()
-	p.gapless.SetNext(nil)
-	p.gaplessAdvance.Store(false)
-	old := p.current
-	oldNext := p.nextPipeline
-	p.current = replacement
-	p.nextPipeline = nil
-	p.mu.Unlock()
-	speaker.Unlock()
-	p.closeAsync(old, oldNext)
-	return true
-}
-
-// restoreYTDLSeekSource puts the original stream back after a replacement
-// pipeline fails to start. The generation and current-pipeline checks prevent
-// an obsolete seek from overwriting a newer seek or track change.
-func (p *Player) restoreYTDLSeekSource(cur *trackPipeline, gen int64) {
-	if cur == nil || p.seekGen.Load() != gen {
-		return
-	}
-	speaker.Lock()
-	p.mu.Lock()
-	var oldNext *trackPipeline
-	if p.current == cur && p.seekGen.Load() == gen {
-		p.preloadGen.Add(1)
-		oldNext = p.nextPipeline
-		p.nextPipeline = nil
-		p.gapless.Replace(cur.stream)
-		p.speeder.Reset()
-		p.gaplessAdvance.Store(false)
-	}
-	p.mu.Unlock()
-	speaker.Unlock()
-	p.closeAsync(oldNext)
-}
-
-// IsYTDLSeek reports whether the current track uses yt-dlp seek-by-restart.
-func (p *Player) IsYTDLSeek() bool {
-	p.mu.Lock()
-	cur := p.current
-	p.mu.Unlock()
-	return cur != nil && cur.ytdlSeek
-}
-
 // Position returns the current playback position.
 // streamOffset is added for yt-dlp streams restarted at a time offset.
 func (p *Player) Position() time.Duration {
@@ -1517,15 +1374,6 @@ func (p *Player) hostClient(path string) (*http.Client, bool) {
 func (p *Player) bufferedRoute(path string, buffered bool) (*http.Client, bool) {
 	client, hasHeaders := p.hostClient(path)
 	return client, buffered || hasHeaders || p.isBufferedURL(path)
-}
-
-// RegisterYTDLMatcher registers a function that identifies page URLs, such
-// as YouTube or SoundCloud pages, that play through the yt-dlp | ffmpeg
-// pipe chain.
-func (p *Player) RegisterYTDLMatcher(match func(string) bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.ytdlURLMatch = match
 }
 
 // ResolvedSource is a playable source produced by a SourceResolver at play
