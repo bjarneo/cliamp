@@ -158,10 +158,10 @@ func TestRenderVisReplaysInitAfterDeadline(t *testing.T) {
 		t.Fatal("render deadline did not close the instance")
 	}
 	for {
-		got := m.RenderVis("vis", [10]float64{.5}, 5, 79, 3)
+		got := m.RenderVis("vis", [10]float64{.5}, 6, 79, 3)
 		if got != "" {
-			if got != "79x5:0.5:init" {
-				t.Fatalf("frame after restart = %q, want vis.init replayed", got)
+			if got != "79x6:0.5:init" {
+				t.Fatalf("frame after restart = %q, want vis.init replayed before the frame budget", got)
 			}
 			return
 		}

@@ -225,8 +225,6 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 	if p.rendering.CompareAndSwap(false, true) {
 		err := p.enqueue(func() {
 			defer p.rendering.Store(false)
-			ctx, cancel := context.WithTimeout(m.ctx, 50*time.Millisecond)
-			defer cancel()
 			le := binary.LittleEndian
 			data := le.AppendUint32(make([]byte, 0, 56), uint32(rows))
 			data = le.AppendUint32(data, uint32(cols))
@@ -245,9 +243,12 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 			for _, v := range levels {
 				data = le.AppendUint32(data, math.Float32bits(float32(v)))
 			}
-			if err := p.ensureStarted(ctx); err != nil {
+			startCtx, cancelStart := context.WithTimeout(m.ctx, hookTimeout)
+			startErr := p.ensureStarted(startCtx)
+			cancelStart()
+			if startErr != nil {
 				p.releaseClosedIPC()
-				p.report("vis.render", err)
+				p.report("vis.render", startErr)
 				return
 			}
 			if p.visActive && !p.visReady {
@@ -258,6 +259,8 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 				}
 				p.visReady = true
 			}
+			ctx, cancel := context.WithTimeout(m.ctx, 50*time.Millisecond)
+			defer cancel()
 			var out []byte
 			var err error
 			if p.Music {

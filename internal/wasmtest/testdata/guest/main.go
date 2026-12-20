@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	cliamp "github.com/bjarneo/cliamp/sdk/go"
 )
@@ -50,6 +51,13 @@ func handle(method string, params json.RawMessage) (any, error) {
 	case "command.ping":
 		return "pong", nil
 	case "vis.init":
+		var in struct{ Rows, Cols int }
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, err
+		}
+		if in.Rows == 6 {
+			time.Sleep(60 * time.Millisecond)
+		}
 		visReady = true
 		return true, nil
 	case "vis.destroy":

@@ -371,7 +371,7 @@ Return UTF-8 text or byte `0xff` and one cell per position in row order. Each ce
 Set bit 24 of the code point for the default foreground of the terminal, and bit 25 for the default background. The host then ignores that palette byte.
 A theme with a background sets the default colors. Keep bits 26 to 31 at zero. cliamp 3.0.0 does not read these bits and draws `�` in the cell.
 A text frame keeps SGR escapes, so `\x1b[39m` and `\x1b[49m` select the default colors there.
-`vis.init` supplies `rows,cols`. cliamp calls it again on a fresh reactor after a timeout before the next frame. `vis.destroy` runs on deselection. Render calls run off the UI thread. A busy plugin keeps its previous frame.
+`vis.init` supplies `rows,cols` and `vis.destroy` runs on deselection. When a timeout replaces the reactor, cliamp calls `vis.init` again before the next frame for a selected plugin visualizer. Plugin visualizers rendered only in layout panes skip `vis.init`. Render calls run off the UI thread. A busy plugin keeps its previous frame.
 
 The player loads at most 64 modules. The normal limits are 8 MiB per file, 64 MiB of linear memory and 256 queued events. A provider larger than 8 MiB can use a 64 MiB file and 256 MiB of linear memory. Messages have an 8 MiB limit.
 Events and keys run in order. A full queue drops new events. The host allows 5 seconds per hook, 50 ms per frame, 30 seconds per provider request and 5 minutes per command.
