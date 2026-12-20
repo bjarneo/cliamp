@@ -129,6 +129,12 @@ func ipcDeadline(ctx context.Context, timeout time.Duration) time.Time {
 	return deadline
 }
 
+// setIPCTimeout sets one deadline for one direction of a connection and moves
+// it to now when ctx ends. A connection has 1 read deadline and 1 write
+// deadline. Two calls in the same direction on 1 ID would share the deadline.
+// The plugin worker runs 1 host call at a time, so this cannot occur. The
+// function adds no guard. The returned function waits for a cancel callback
+// that already started.
 func setIPCTimeout(ctx context.Context, set func(time.Time) error, timeout time.Duration) (func(), error) {
 	if err := set(ipcDeadline(ctx, timeout)); err != nil {
 		return nil, err
@@ -251,8 +257,8 @@ func (s *Service) ipcRead(ctx context.Context, id int64, maxBytes, timeoutMS int
 }
 
 func (s *Service) ipcWrite(ctx context.Context, id int64, data []byte, timeoutMS int) (any, error) {
-	if len(data) > maxIPCBytes {
-		return nil, fmt.Errorf("ipc write exceeds %d bytes", maxIPCBytes)
+	if len(data) < 1 || len(data) > maxIPCBytes {
+		return nil, fmt.Errorf("ipc write needs 1 to %d bytes of data", maxIPCBytes)
 	}
 	timeout, err := ipcTimeout(timeoutMS, requestTimeout)
 	if err != nil {
@@ -276,24 +282,35 @@ func (s *Service) ipcWrite(ctx context.Context, id int64, data []byte, timeoutMS
 		n, err := conn.Write(data[written:])
 		written += n
 		if err != nil {
-			if written > 0 {
-				// A partial frame reached the peer; the guest must reconnect.
-				s.dropIPC(id, conn)
+			switch {
+			case ctx.Err() != nil:
+				err = ctx.Err()
+			case isIPCTimeout(err):
+				err = errors.New("ipc write timed out")
 			}
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			if isIPCTimeout(err) {
-				return nil, errors.New("ipc write timed out")
-			}
-			return nil, err
+			return nil, s.failIPCWrite(id, conn, written, err)
 		}
 		if n == 0 {
-			s.dropIPC(id, conn)
-			return nil, io.ErrShortWrite
+			return nil, s.failIPCWrite(id, conn, written, io.ErrShortWrite)
 		}
 	}
 	return true, nil
+}
+
+// failIPCWrite returns the error of a failed write. After a partial write the
+// peer holds a part of a frame, so the function closes the connection and
+// wraps the error. A failure before the first byte keeps the connection. When
+// the error is io.ErrShortWrite, the function closes the connection in both
+// cases.
+func (s *Service) failIPCWrite(id int64, conn ipcConn, written int, err error) error {
+	if written > 0 {
+		s.dropIPC(id, conn)
+		return fmt.Errorf("ipc connection closed after a partial write: %w", err)
+	}
+	if errors.Is(err, io.ErrShortWrite) {
+		s.dropIPC(id, conn)
+	}
+	return err
 }
 
 func (s *Service) ipcClose(id int64) (any, error) {
