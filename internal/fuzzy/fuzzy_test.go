@@ -13,6 +13,7 @@ func TestHighlights(t *testing.T) {
 		{"second first", "First and Second", "FirstSecond"},
 		{"天使テーゼ", "残酷な天使のテーゼ", "天使テーゼ"},
 		{"'love story", "A Love Story", "Love Story"},
+		{"'load", "Reload - Load", "Load"},
 		{"^love", "A Love Story", ""},
 		{"x", "", ""},
 	} {
@@ -89,6 +90,7 @@ func TestMatchRanking(t *testing.T) {
 		{"word start beats a later letter", "load", "Metallica — Load (1996)", "Metallica — Reload (1997)"},
 		{"word start beats substring", "lica", "Lica Lu", "Metallica"},
 		{"contains phrase at a word start beats mid-word", "'load", "Metallica — Load (1996)", "Metallica — Reload (1997)"},
+		{"later word-start phrase beats mid-word", "'load", "Reload - Load (1996)", "Metallica - Reload (1997)"},
 		{"adjacent cjk runes beat scattered ones", "天使", "残酷な天使のテーゼ", "天の使い"},
 	}
 	for _, tt := range tests {
