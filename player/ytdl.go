@@ -40,6 +40,10 @@ const ytdlCauseGrace = 3 * time.Second
 // monitorExit to report a mid-stream yt-dlp or ffmpeg error.
 const ytdlStreamCauseGrace = 100 * time.Millisecond
 
+// ytdlWaitDelay bounds the wait for the error pipe after the yt-dlp process has
+// ended. A child process that still runs keeps the pipe open.
+var ytdlWaitDelay = time.Second
+
 const ytdlPipelineMaxAttempts = 3
 
 // ytdlAudioFormat is the yt-dlp format selector for playback. It prefers
@@ -209,8 +213,11 @@ func (y *ytdlPipeStreamer) interrupt() {
 	// Stop and source replacement interrupt before Close reaps the children.
 	y.closing.Store(true)
 	_ = y.pipe.Close()
-	if y.ytdlCmd.Process != nil {
-		_ = y.ytdlCmd.Process.Kill()
+	select {
+	case <-y.ytdlDone:
+		// yt-dlp has ended, so another process group can have its id.
+	default:
+		killProcessGroup(y.ytdlCmd)
 	}
 	if y.ffmpegCmd.Process != nil {
 		_ = y.ffmpegCmd.Process.Kill()
@@ -282,7 +289,9 @@ func monitorExitWithCleanup(cmd *exec.Cmd, stderr *limitedBuffer, name string, c
 		if cleanup != nil {
 			cleanup()
 		}
-		if err == nil {
+		// With ErrWaitDelay the process ended well, and a child process that
+		// it left behind still holds the pipe.
+		if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 			ch <- nil
 			return
 		}
@@ -352,6 +361,8 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 	}
 	ytdlArgs = append(ytdlArgs, "--", pageURL)
 	ytdlCmd := ytdlbin.Command(ytdlArgs...)
+	startProcessGroup(ytdlCmd)
+	ytdlCmd.WaitDelay = ytdlWaitDelay
 	ytdlCmd.Stdout = pw
 	var ytdlStderr limitedBuffer
 	ytdlCmd.Stderr = &ytdlStderr
@@ -382,7 +393,7 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 	if err != nil {
 		pw.Close()
 		pr.Close()
-		ytdlCmd.Process.Kill()
+		killProcessGroup(ytdlCmd)
 		ytdlCmd.Wait()
 		return nil, beep.Format{}, fmt.Errorf("os.Pipe: %w", err)
 	}
@@ -392,7 +403,7 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 		pr.Close()
 		pcmR.Close()
 		pcmW.Close()
-		ytdlCmd.Process.Kill()
+		killProcessGroup(ytdlCmd)
 		ytdlCmd.Wait()
 		return nil, beep.Format{}, fmt.Errorf("ffmpeg start: %w", err)
 	}

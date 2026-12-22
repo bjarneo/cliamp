@@ -520,6 +520,91 @@ func TestYTDLPipeDeliversTailAfterFFmpegExits(t *testing.T) {
 	}
 }
 
+// A wrapper script without exec runs yt-dlp as its child process. A stalled
+// download keeps the child and its end of the error pipe open for a long time.
+// Close must not wait for that, because Stop and the quit run it.
+func TestYTDLPipeCloseEndsAWrappedDownload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX process fixtures")
+	}
+	tests := []struct {
+		name  string
+		start string // what the wrapper puts before the command of the child
+		delay time.Duration
+	}{
+		// With this delay, only the end of the child can close the pipe in time.
+		{name: "child of the wrapper", delay: time.Minute},
+		{name: "child in its own session", start: "setsid ", delay: 100 * time.Millisecond},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tool := strings.TrimSpace(tt.start); tool != "" {
+				if _, err := exec.LookPath(tool); err != nil {
+					t.Skipf("%s is not installed", tool)
+				}
+			}
+			delay := ytdlWaitDelay
+			ytdlWaitDelay = tt.delay
+			t.Cleanup(func() { ytdlWaitDelay = delay })
+			dir := t.TempDir()
+			pidFile := filepath.Join(dir, "pid")
+			writeExecutable(t, filepath.Join(dir, "yt-dlp"), "#!/bin/sh\n"+tt.start+`sh -c 'echo $$ > "$CHILD_PID"; exec sleep 30'`+"\n")
+			writeExecutable(t, filepath.Join(dir, "ffmpeg"), "#!/bin/sh\nexec cat\n")
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv(ytdlbin.EnvVar, "")
+			t.Setenv("CHILD_PID", pidFile)
+
+			y, _, err := decodeYTDLPipe("https://soundcloud.com/artist/track", beep.SampleRate(44100), 16, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var pid int
+			for deadline := time.Now().Add(5 * time.Second); pid == 0; time.Sleep(5 * time.Millisecond) {
+				data, _ := os.ReadFile(pidFile)
+				pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+				if time.Now().After(deadline) {
+					t.Fatal("the child did not start")
+				}
+			}
+			t.Cleanup(func() {
+				if child, err := os.FindProcess(pid); err == nil {
+					_ = child.Kill()
+				}
+			})
+
+			closed := make(chan struct{})
+			go func() {
+				_ = y.Close()
+				close(closed)
+			}()
+			select {
+			case <-closed:
+			case <-time.After(10 * time.Second):
+				t.Fatal("Close waits for the child of the wrapper")
+			}
+		})
+	}
+}
+
+// yt-dlp can end well and leave a process that still holds the error pipe. The
+// track then has not failed.
+func TestYTDLExitWithAnOpenErrorPipe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX process fixtures")
+	}
+	cmd := exec.Command("sh", "-c", "sleep 2 & exit 0")
+	var stderr limitedBuffer
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = 50 * time.Millisecond
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := monitorExit(cmd, &stderr, "yt-dlp", nil)
+	if err := <-result; err != nil {
+		t.Fatalf("exit error = %v, want nil", err)
+	}
+}
+
 // When ffmpeg exits before playback has read all of its output, the rest of
 // the PCM is still in the pipe and must play out, ending in a clean EOF. The
 // last track in a queue ends exactly this way; a read error here would be
