@@ -608,13 +608,15 @@ func isInvalidGrant(err error) bool {
 	return rerr.ErrorCode == "invalid_grant"
 }
 
-// oauthCallbackHTML is the response sent to the browser after a successful OAuth2 callback.
+// oauthCallbackHTML is the page after the last callback. The browser gets it
+// before the token exchange and the login, which can still fail. The page
+// therefore says that cliamp has the result.
 const oauthCallbackHTML = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>cliamp</title></head>
 <body style="font-family:system-ui;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;background:#1a1a2e;color:#e0e0e0">
 <div style="text-align:center">
-<h2>✅ Authenticated!</h2>
-<p>You can close this tab now.</p>
+<h2>Return to cliamp</h2>
+<p>cliamp completes the sign-in and shows the result. You can close this tab.</p>
 <script>setTimeout(function(){window.close()},1500)</script>
 </div></body></html>`
 

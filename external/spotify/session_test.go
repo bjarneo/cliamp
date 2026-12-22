@@ -222,6 +222,10 @@ func TestOAuthCallbackHandlerChainsFlows(t *testing.T) {
 	if playbackResponse.Code != http.StatusOK {
 		t.Fatalf("playback callback status = %d, want %d", playbackResponse.Code, http.StatusOK)
 	}
+	// The token exchange comes after this page and can fail.
+	if page := playbackResponse.Body.String(); !strings.Contains(page, "Return to cliamp") {
+		t.Errorf("last page = %q, want the user to look at cliamp", page)
+	}
 	if callback := <-callbacks; callback.flow != 1 || callback.code != "playback-code" || callback.err != nil {
 		t.Errorf("playback callback = %+v, want flow 1 with playback-code", callback)
 	}
