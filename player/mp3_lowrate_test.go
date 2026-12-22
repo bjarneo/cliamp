@@ -2,12 +2,16 @@ package player
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -169,7 +173,8 @@ func TestBuildPipelineRoutesLowRateMP3(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
 		p := newTestPlayer()
 
-		// Build padded MPEG-2 frames large enough for go-mp3's initial decode read.
+		// go-mp3 plays frames without padding correctly. Its first read needs
+		// more than 8 of them.
 		path := filepath.Join(t.TempDir(), "radio22k.mp3")
 		if err := os.WriteFile(path, makeMP3Frames([4]byte{0xff, 0xf3, 0x30, 0xc0}, 32), 0o644); err != nil {
 			t.Fatal(err)
@@ -248,4 +253,94 @@ exec sleep 30
 		}
 		t.Fatalf("ICY StreamTitle = %q, want %q", tp.meta.latest.Load(), "U7 Radio - Old Time Show")
 	})
+}
+
+func TestParseMP3ProbeMisread(t *testing.T) {
+	// go-mp3 plays files with these bit rates as noise at 22.05 kHz.
+	misread := []int{8, 16, 24, 32, 80, 96, 144, 160}
+	for i, kbps := range mp3BitratesMPEG2[1:15] {
+		for rate, hz := range []int{22050, 24000, 16000} {
+			// The first padded frame can follow 8 frames without padding.
+			plain := [4]byte{0xff, 0xf3, byte(i+1)<<4 | byte(rate)<<2, 0xc0}
+			padded := plain
+			padded[2] |= 2
+			data := makeMP3Frames(plain, 8)
+			if got := parseMP3Probe(bytes.NewReader(data)).misread; got {
+				t.Errorf("%d kb/s at %d Hz without padding: misread = true, want false", kbps, hz)
+			}
+			data = append(data, makeMP3Frames(padded, 2)...)
+			want := hz == 22050 && slices.Contains(misread, kbps)
+			if got := parseMP3Probe(bytes.NewReader(data)).misread; got != want {
+				t.Errorf("%d kb/s at %d Hz: misread = %v, want %v", kbps, hz, got, want)
+			}
+		}
+	}
+}
+
+// go-mp3 plays these files as noise, so no route may fall back to it.
+func TestPaddedMP3NeedsFFmpeg(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fixtures require Unix")
+	}
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Skip("cat is not installed")
+	}
+	// The tag is as large as one with a cover.
+	data := makeID3v2MP3(4*mp3SyncScan, makeMP3Frames([4]byte{0xff, 0xf3, 0x32, 0xc0}, 32))
+	file := filepath.Join(t.TempDir(), "speech.mp3")
+	noExt := strings.TrimSuffix(file, ".mp3")
+	for _, path := range []string{file, noExt} {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/length.mp3" {
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.(http.Flusher).Flush()
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+
+	tests := []struct {
+		name, path  string
+		wantDecoder string
+	}{
+		{"local", file, "*player.localFFmpegStreamer"},
+		{"local without an extension", noExt, "*player.localFFmpegStreamer"},
+		{"http with a length", srv.URL + "/length.mp3", "*player.navFFmpegStreamer"},
+		{"http without a length", srv.URL + "/chunked.mp3", "*player.ffmpegPipeStreamer"},
+		{"ssh", "ssh://host/music/speech.mp3", "*player.ffmpegPipeStreamer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := installPipelineRouteFixtures(t)
+			writeExecutable(t, filepath.Join(dir, "ssh"), fmt.Sprintf("#!/bin/sh\nexec %s '%s'\n", cat, file))
+			p := newTestPlayer()
+			tp, err := p.buildPipeline(tt.path, 0, nil)
+			if err != nil {
+				t.Fatalf("with ffmpeg: %v", err)
+			}
+			tp.close()
+			if got := decoderType(tp.decoder); got != tt.wantDecoder {
+				t.Errorf("with ffmpeg: decoder = %s, want %s", got, tt.wantDecoder)
+			}
+
+			if err := os.Remove(filepath.Join(dir, "ffmpeg")); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir)
+			tp, err = p.buildPipeline(tt.path, 0, nil)
+			if err == nil {
+				tp.close()
+				t.Fatalf("without ffmpeg: decoder = %s, want an error", decoderType(tp.decoder))
+			}
+			if !strings.Contains(err.Error(), "ffmpeg is required") {
+				t.Errorf("without ffmpeg: error = %q, want it to name ffmpeg", err)
+			}
+		})
+	}
 }

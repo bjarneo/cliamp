@@ -57,7 +57,7 @@ Host mac-mini-ts
 
 SSH streaming supports formats that native decoders support:
 
-- `.mp3` (native decoder)
+- `.mp3` (native decoder, or ffmpeg at a sample rate of 24 kHz or less)
 - `.flac` (native decoder)
 - `.ogg` / `.opus` (native decoder)
 - `.wav` up to 2 GiB (native decoder)

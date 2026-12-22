@@ -495,15 +495,16 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 
 	// Probe MP3 streams once for gapless metadata and low-rate MPEG-2/2.5
 	// frames. go-mp3 miscomputes padded MPEG-2 frame sizes and outputs garbled
-	// audio without erroring, so route low-rate MP3s through ffmpeg when
-	// available while keeping go-mp3 as fallback when ffmpeg is absent.
+	// audio without erroring, so such a stream needs ffmpeg. Route the other
+	// low-rate MP3s through ffmpeg when available while keeping go-mp3 as
+	// fallback when ffmpeg is absent. An unknown extension plays as MP3.
 	var probedMP3 *mp3Probe
 	useFFmpeg := needsFFmpeg(ext)
-	if !useFFmpeg && ext == ".mp3" {
+	if !useFFmpeg && (ext == ".mp3" || !isKnownAudioExt(ext)) {
 		var probe mp3Probe
 		rc, probe = probeMP3(rc)
 		probedMP3 = &probe
-		if probe.lowRate && ffmpegAvailable() {
+		if probe.misread || (probe.lowRate && ffmpegAvailable()) {
 			useFFmpeg = true
 		}
 	}

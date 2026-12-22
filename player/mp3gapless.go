@@ -29,6 +29,10 @@ const mp3SyncScan = 64 << 10
 // reads. It covers the header, the side info, the Xing fields and the LAME tag.
 const mp3FrameProbe = 256
 
+// mp3PaddingScan is the number of frames that the probe checks for padding. A
+// constant bit rate that needs padding has it in at least 1 of 9 frames.
+const mp3PaddingScan = 16
+
 // mp3Gapless holds the samples that a gapless decoder drops.
 type mp3Gapless struct {
 	skip    int // at the start: the header frame, the encoder delay and the decoder delay
@@ -38,7 +42,8 @@ type mp3Gapless struct {
 // mp3Probe holds the header metadata found at the start of an MP3 stream.
 type mp3Probe struct {
 	gapless mp3Gapless
-	lowRate bool // MPEG-2 or MPEG-2.5 Layer III; go-mp3 miscomputes padded frame sizes
+	lowRate bool // MPEG-2 or MPEG-2.5 Layer III
+	misread bool // go-mp3 plays the stream as noise
 }
 
 // decodeMP3 decodes MP3 with go-mp3 and trims the samples that the gapless
@@ -58,8 +63,8 @@ func decodeMP3WithGapless(rc io.ReadCloser, g mp3Gapless) (_ beep.StreamSeekClos
 }
 
 // probeMP3 reads the leading MP3 frame metadata at the start of rc and returns
-// a reader that starts where rc started. A seekable rc is seeked back, so
-// go-mp3 can still seek it. Otherwise the bytes read are replayed.
+// a reader for the decoder. A seekable rc is seeked back, so go-mp3 can still
+// seek it. Otherwise the reader replays the bytes read, without the ID3v2 tag.
 func probeMP3(rc io.ReadCloser) (io.ReadCloser, mp3Probe) {
 	if s, ok := rc.(io.ReadSeeker); ok {
 		start, err := s.Seek(0, io.SeekCurrent)
@@ -72,9 +77,11 @@ func probeMP3(rc io.ReadCloser) (io.ReadCloser, mp3Probe) {
 		}
 		return rc, p
 	}
+	// No decoder needs the tag, and a cover can make it megabytes long.
+	src := skipID3v2(rc)
 	var prefix bytes.Buffer
-	p := parseMP3Probe(io.TeeReader(rc, &prefix))
-	return replayReadCloser{Reader: io.MultiReader(&prefix, rc), Closer: rc}, p
+	p := parseMP3Probe(io.TeeReader(src, &prefix))
+	return replayReadCloser{Reader: io.MultiReader(&prefix, src), Closer: rc}, p
 }
 
 // replayReadCloser reads a replayed prefix and then the rest of the source.
@@ -98,37 +105,29 @@ func id3v2TagSize(hdr []byte) int {
 	return size
 }
 
-// parseMP3Probe skips an ID3v2 tag, finds the first MPEG Layer III frame, and
-// returns its gapless metadata and whether it is a low-rate MPEG-2 or MPEG-2.5
-// stream. Seekable readers jump over ID3v2 tags with Seek. Non-seekable readers
-// skip probing when the ID3v2 tag exceeds mp3SyncScan.
-func parseMP3Probe(r io.Reader) mp3Probe {
+// skipID3v2 returns a reader that starts after the ID3v2 tag of r. It jumps
+// over the tag when r can seek, and discards the tag otherwise. The next read
+// reports an error of r.
+func skipID3v2(r io.Reader) io.Reader {
 	var hdr [10]byte
-	n, err := io.ReadFull(r, hdr[:])
-	if n == 0 || (err != nil && err != io.ErrUnexpectedEOF) {
-		return mp3Probe{}
+	n, _ := io.ReadFull(r, hdr[:])
+	if n < len(hdr) || string(hdr[:3]) != "ID3" {
+		return io.MultiReader(bytes.NewReader(hdr[:n]), r)
 	}
-	var src io.Reader
-	if n == len(hdr) && string(hdr[:3]) == "ID3" {
-		size := id3v2TagSize(hdr[:])
-		if s, ok := r.(io.ReadSeeker); ok {
-			if _, err := s.Seek(int64(size-len(hdr)), io.SeekCurrent); err != nil {
-				return mp3Probe{}
-			}
-			src = s
-		} else {
-			if size > mp3SyncScan {
-				return mp3Probe{}
-			}
-			if _, err := io.CopyN(io.Discard, r, int64(size-len(hdr))); err != nil {
-				return mp3Probe{}
-			}
-			src = r
-		}
+	rest := int64(id3v2TagSize(hdr[:]) - len(hdr))
+	if s, ok := r.(io.Seeker); ok {
+		_, _ = s.Seek(rest, io.SeekCurrent)
 	} else {
-		src = io.MultiReader(bytes.NewReader(hdr[:n]), r)
+		_, _ = io.CopyN(io.Discard, r, rest)
 	}
-	br := bufio.NewReaderSize(src, 4096)
+	return r
+}
+
+// parseMP3Probe skips an ID3v2 tag, finds the first MPEG Layer III frame, and
+// returns its gapless metadata, whether it is a low-rate MPEG-2 or MPEG-2.5
+// stream, and whether go-mp3 misreads it.
+func parseMP3Probe(r io.Reader) mp3Probe {
+	br := bufio.NewReaderSize(skipID3v2(r), 4096)
 	var fallback mp3Probe
 	hasFallback := false
 	for range mp3SyncScan {
@@ -148,6 +147,7 @@ func parseMP3Probe(r io.Reader) mp3Probe {
 				hasFallback = true
 			}
 			if mp3FrameConfirmed(br, fh) {
+				candidate.misread = goMP3Misreads(br)
 				return candidate
 			}
 		}
@@ -171,6 +171,28 @@ func mp3FrameConfirmed(br *bufio.Reader, fh []byte) bool {
 	}
 	next := buf[fsize : fsize+4]
 	return mp3FrameHeaderValid(next) && ((next[1]>>3)&3) == ((fh[1]>>3)&3)
+}
+
+// goMP3Misreads reports whether go-mp3 plays the frames in br as noise. go-mp3
+// adds the padding byte of an MPEG-2 frame before it halves the frame size, so
+// an even size loses the byte. The next frames then take wrong data from the
+// bit reservoir. Only 22.05 kHz needs padding, and 8 of its 14 bit rates have
+// an even size.
+func goMP3Misreads(br *bufio.Reader) bool {
+	for range mp3PaddingScan {
+		h, _ := br.Peek(4)
+		if !mp3FrameHeaderValid(h) || (h[1]>>3)&3 != 2 || (h[2]>>2)&3 != 0 {
+			return false
+		}
+		padded := h[2]&2 != 0
+		if padded && (144000*mp3BitratesMPEG2[h[2]>>4]/22050)%2 == 0 {
+			return true
+		}
+		if _, err := br.Discard(mp3FrameSize(h)); err != nil {
+			return false
+		}
+	}
+	return false
 }
 
 var (

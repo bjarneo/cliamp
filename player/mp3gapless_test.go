@@ -256,11 +256,11 @@ func TestReadMP3GaplessID3LimitsAndSeek(t *testing.T) {
 			maxBytesRead: 8192,
 		},
 		{
-			name:         "non-seekable giant ID3 caps RAM buffering",
+			name:         "non-seekable giant ID3 parses gapless",
 			seekable:     false,
 			tagBodySize:  256 << 10,
-			wantGapless:  mp3Gapless{},
-			maxBytesRead: 64,
+			wantGapless:  wantGapless,
+			maxBytesRead: 256<<10 + 8192,
 		},
 	}
 
@@ -289,18 +289,19 @@ func TestReadMP3GaplessID3LimitsAndSeek(t *testing.T) {
 				t.Fatalf("readMP3Gapless() = %+v, want %+v", got, tt.wantGapless)
 			}
 			if src.bytesRead > tt.maxBytesRead {
-				t.Fatalf("non-seekable buffered %d bytes during giant ID3 check, want <= %d", src.bytesRead, tt.maxBytesRead)
+				t.Fatalf("non-seekable read %d bytes, want <= %d", src.bytesRead, tt.maxBytesRead)
 			}
+			// The replay drops the tag, so the probe never holds it in memory.
 			replayed, err := io.ReadAll(rc)
-			if err != nil || !bytes.Equal(replayed, raw) {
-				t.Fatalf("replayed bytes mismatch (len=%d, want %d, err=%v)", len(replayed), len(raw), err)
+			if err != nil || !bytes.Equal(replayed, frame) {
+				t.Fatalf("replayed bytes mismatch (len=%d, want %d, err=%v)", len(replayed), len(frame), err)
 			}
 		})
 	}
 }
 
 // readMP3Gapless reads the gapless metadata at the start of rc and returns a
-// reader that starts where rc started.
+// reader for the decoder.
 func readMP3Gapless(rc io.ReadCloser) (io.ReadCloser, mp3Gapless) {
 	rc, p := probeMP3(rc)
 	return rc, p.gapless
