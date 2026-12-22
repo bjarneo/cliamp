@@ -294,44 +294,88 @@ func ProviderManifest(data []byte) (Manifest, bool) {
 // ApprovedManifest extracts setup metadata from a file whose digest the
 // caller has already checked. Music modules have no cliamp section.
 func ApprovedManifest(data []byte) (Manifest, bool) {
-	if len(data) < 8 || string(data[:8]) != "\x00asm\x01\x00\x00\x00" {
+	sections, ok := cliampSections(data)
+	if !ok {
 		return Manifest{}, false
 	}
-	var manifest Manifest
-	var found, haveSetup bool
-	for rest := data[8:]; len(rest) > 0; {
-		kind := rest[0]
-		size, n := binary.Uvarint(rest[1:])
-		if n <= 0 || size > uint64(len(rest)-n-1) {
-			return Manifest{}, false
+	m, found, err := decodeSections(sections)
+	if err != nil || !found || m.validate() != nil {
+		return Manifest{}, false
+	}
+	return m, true
+}
+
+// cliampSection is a section of a module that holds a manifest and no code.
+type cliampSection struct {
+	name       string
+	data       []byte
+	start, end int // place of the whole section in the module
+}
+
+// cliampSections finds the cliamp sections of a module. It returns false for
+// a broken module.
+func cliampSections(module []byte) ([]cliampSection, bool) {
+	if len(module) < 8 || string(module[:8]) != "\x00asm\x01\x00\x00\x00" {
+		return nil, false
+	}
+	var sections []cliampSection
+	for start := 8; start < len(module); {
+		size, n := binary.Uvarint(module[start+1:])
+		if n <= 0 || size > uint64(len(module)-start-1-n) {
+			return nil, false
 		}
-		body := rest[n+1:][:size]
-		rest = rest[n+1:][size:]
-		if kind != 0 {
-			continue
-		}
-		length, start := binary.Uvarint(body)
-		if start <= 0 || length > uint64(len(body)-start) {
-			return Manifest{}, false
-		}
-		raw := body[start:][length:]
-		switch string(body[start:][:length]) {
-		case section:
-			if found || len(raw) > maxManifest || decodeManifest(raw, &manifest) != nil {
-				return Manifest{}, false
+		body := module[start+1+n:][:size]
+		end := start + 1 + n + len(body)
+		if module[start] == 0 {
+			length, n := binary.Uvarint(body)
+			if n <= 0 || length > uint64(len(body)-n) {
+				return nil, false
 			}
-			found = true
-		case setupSection:
-			if haveSetup || len(raw) > maxManifest || decodeManifest(raw, &manifest.Setup) != nil {
-				return Manifest{}, false
+			name, data := string(body[n:][:length]), body[n:][length:]
+			if name == section || name == setupSection {
+				sections = append(sections, cliampSection{name, data, start, end})
+			}
+		}
+		start = end
+	}
+	return sections, true
+}
+
+// withoutSections returns the code of a module. The compile cache hashes each
+// byte that it gets, so a module with only another manifest keeps its
+// compiled code.
+func withoutSections(module []byte, sections []cliampSection) []byte {
+	code, from := make([]byte, 0, len(module)), 0
+	for _, s := range sections {
+		code, from = append(code, module[from:s.start]...), s.end
+	}
+	return append(code, module[from:]...)
+}
+
+// decodeSections reads the manifest of a module. found is false when the
+// module has no cliamp section.
+func decodeSections(sections []cliampSection) (m Manifest, found bool, err error) {
+	haveSetup := false
+	for _, s := range sections {
+		if s.name == setupSection {
+			if haveSetup || len(s.data) > maxManifest {
+				return m, found, errors.New("duplicate or oversized cliamp.setup section")
 			}
 			haveSetup = true
+			if err := decodeManifest(s.data, &m.Setup); err != nil {
+				return m, found, fmt.Errorf("setup: %w", err)
+			}
+			continue
+		}
+		if found || len(s.data) > maxManifest {
+			return m, found, errors.New("duplicate or oversized cliamp section")
+		}
+		found = true
+		if err := decodeManifest(s.data, &m); err != nil {
+			return m, found, err
 		}
 	}
-	if !found || manifest.validate() != nil {
-		return Manifest{}, false
-	}
-	return manifest, true
+	return m, found, nil
 }
 
 func decodeManifest(data []byte, m any) error {
@@ -346,30 +390,10 @@ func decodeManifest(data []byte, m any) error {
 	return nil
 }
 
-func readManifest(compiled wazero.CompiledModule, id string) (Manifest, error) {
-	var m Manifest
-	var found, haveSetup bool
-	for _, s := range compiled.CustomSections() {
-		if s.Name() == setupSection {
-			if haveSetup || len(s.Data()) > maxManifest {
-				return m, errors.New("duplicate or oversized cliamp.setup section")
-			}
-			haveSetup = true
-			if err := decodeManifest(s.Data(), &m.Setup); err != nil {
-				return m, fmt.Errorf("setup: %w", err)
-			}
-			continue
-		}
-		if s.Name() != section {
-			continue
-		}
-		if found || len(s.Data()) > maxManifest {
-			return m, errors.New("duplicate or oversized cliamp section")
-		}
-		found = true
-		if err := decodeManifest(s.Data(), &m); err != nil {
-			return m, err
-		}
+func readManifest(compiled wazero.CompiledModule, sections []cliampSection, id string) (Manifest, error) {
+	m, found, err := decodeSections(sections)
+	if err != nil {
+		return m, err
 	}
 	if !found {
 		if compiled.ExportedFunctions()["music_vis_abi"] != nil {

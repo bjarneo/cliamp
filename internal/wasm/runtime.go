@@ -62,7 +62,7 @@ func compile(data []byte, config wazero.RuntimeConfig, id string) (*Instance, er
 	if len(data) > 8<<20 {
 		pages = 4096
 	}
-	r := wazero.NewRuntimeWithConfig(ctx, config.WithMemoryLimitPages(pages).WithCustomSections(true).WithCloseOnContextDone(true))
+	r := wazero.NewRuntimeWithConfig(ctx, config.WithMemoryLimitPages(pages).WithCloseOnContextDone(true))
 	i := &Instance{runtime: r}
 	ok := false
 	defer func() {
@@ -70,12 +70,13 @@ func compile(data []byte, config wazero.RuntimeConfig, id string) (*Instance, er
 			i.Close()
 		}
 	}()
-	c, err := r.CompileModule(experimental.WithCompilationWorkers(ctx, compileWorkers()), data)
+	sections, _ := cliampSections(data) // the compiler reports a broken module
+	c, err := r.CompileModule(experimental.WithCompilationWorkers(ctx, compileWorkers()), withoutSections(data, sections))
 	if err != nil {
 		return nil, fmt.Errorf("compile wasm: %w", err)
 	}
 	i.compiled = c
-	i.Manifest, err = readManifest(c, id)
+	i.Manifest, err = readManifest(c, sections, id)
 	if err != nil {
 		return nil, err
 	}
