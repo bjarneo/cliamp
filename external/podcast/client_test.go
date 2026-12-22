@@ -249,7 +249,10 @@ func TestClientTop(t *testing.T) {
 			]}}`)
 		case "/lookup":
 			lookupCalls.Add(1)
-			want := url.Values{"id": {"9007199254740993,2,3,4,5,6,7,2"}, "entity": {"podcast"}}
+			// Without the country, Apple omits the shows of the local store.
+			want := url.Values{
+				"id": {"9007199254740993,2,3,4,5,6,7,2"}, "entity": {"podcast"}, "country": {"no"}, "lang": {"en_us"},
+			}
 			if got := r.URL.Query(); !reflect.DeepEqual(got, want) {
 				t.Errorf("lookup query = %v, want %v", got, want)
 			}

@@ -122,9 +122,13 @@ func (c *client) top(ctx context.Context, country string) ([]show, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	// A lookup without a country asks the US store, which lacks some shows of
+	// other charts. The language keeps the genre names English for every store.
 	shows, err := c.fetchShows(ctx, "lookup", url.Values{
-		"id":     {strings.Join(ids, ",")},
-		"entity": {"podcast"},
+		"id":      {strings.Join(ids, ",")},
+		"entity":  {"podcast"},
+		"country": {strings.ToLower(country)},
+		"lang":    {"en_us"},
 	})
 	if err != nil {
 		return nil, err
