@@ -735,6 +735,87 @@ func TestYTDLUnpauseReconnectFollowsThePlayback(t *testing.T) {
 	}
 }
 
+// After a long pause, a yt-dlp track needs a new stream before it plays on. A
+// seek makes a new stream too, so it takes over the end of the pause.
+func TestSeekAndUnpauseAfterALongPause(t *testing.T) {
+	const page = "https://music.youtube.com/watch?v=dQw4w9WgXcQ"
+	space, right := tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}, tea.KeyPressMsg{Code: tea.KeyRight}
+	type step func(t *testing.T, m *Model) tea.Cmd
+	key := func(k tea.KeyPressMsg) step { return func(t *testing.T, m *Model) tea.Cmd { return m.handleKey(k) } }
+	delay := func(t *testing.T, m *Model) tea.Cmd { return m.tickSeek(seekDebounceTicks * ui.TickFast) }
+	pause := func(t *testing.T, m *Model) tea.Cmd { m.pause(); return nil }
+	stop := func(t *testing.T, m *Model) tea.Cmd { m.stopByUser(); return nil }
+	for _, tt := range []struct {
+		name       string
+		steps      []step
+		seekErr    error
+		wantPaused bool
+		want       time.Duration
+	}{
+		{name: "space", steps: []step{key(space)}, want: 90 * time.Second},
+		{name: "right", steps: []step{key(right), delay}, wantPaused: true, want: 95 * time.Second},
+		{name: "space, right", steps: []step{key(space), key(right), delay}, want: 95 * time.Second},
+		{name: "right, space", steps: []step{key(right), key(space)}, want: 95 * time.Second},
+		{name: "right, delay, space", steps: []step{key(right), delay, key(space)}, want: 95 * time.Second},
+		{name: "right, delay, right, space", steps: []step{key(right), delay, key(right), key(space)}, want: 100 * time.Second},
+		{name: "space, right, failed seek", steps: []step{key(space), key(right), delay}, seekErr: errors.New("no network"), want: 90 * time.Second},
+		{name: "space, pause", steps: []step{key(space), pause}, wantPaused: true, want: 90 * time.Second},
+		{name: "space, right, pause", steps: []step{key(space), key(right), pause, delay}, wantPaused: true, want: 95 * time.Second},
+		{name: "space, right, stop", steps: []step{key(space), key(right), stop, delay}, want: 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			eng := &playbackFakeEngine{
+				playing: true, paused: true, ytdlSeek: true, seekable: true,
+				position: 90 * time.Second, duration: 3 * time.Minute,
+			}
+			p := playlist.New()
+			p.Replace([]playlist.Track{{Title: "One", Path: page, Stream: true, DurationSecs: 180}})
+			m := Model{
+				player:   eng,
+				playlist: p,
+				vis:      ui.NewVisualizer(float64(eng.SampleRate())),
+				pausedAt: time.Now().Add(-ytdlReconnectPauseThreshold),
+			}
+			m.setPlaybackTrack(p.Tracks()[0])
+
+			// The commands run after all keys, and an older one is superseded.
+			var cmds []tea.Cmd
+			for _, do := range tt.steps {
+				if cmd := do(t, &m); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			}
+			for len(cmds) > 0 {
+				cmd := cmds[0]
+				cmds = cmds[1:]
+				before := len(eng.seekYTDLCalls)
+				eng.seekYTDLErr = tt.seekErr
+				msg := cmd()
+				if done, ok := msg.(seekTickMsg); ok && done.err == nil && len(eng.seekYTDLCalls) > before {
+					eng.position += eng.seekYTDLCalls[before]
+				}
+				switch msg := msg.(type) {
+				case seekTickMsg:
+					if next := m.handleSeekTick(msg); next != nil && m.seek.inFlight {
+						cmds = append(cmds, next)
+					}
+				case ytdlUnpauseReconnectMsg:
+					m.handleYTDLUnpauseReconnect(msg)
+				}
+			}
+			if eng.paused != tt.wantPaused {
+				t.Errorf("paused = %v, want %v", eng.paused, tt.wantPaused)
+			}
+			if tt.want != 0 && eng.position != tt.want {
+				t.Errorf("position = %v, want %v", eng.position, tt.want)
+			}
+			if m.seek.unpause {
+				t.Error("an unpause still waits")
+			}
+		})
+	}
+}
+
 func TestPlayCurrentTrackUnplayableUsesSelectionOrder(t *testing.T) {
 	player := &playbackFakeEngine{}
 	p := playlist.New()

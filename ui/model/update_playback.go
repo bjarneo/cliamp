@@ -183,6 +183,8 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 		m.resume.path = ""
 		m.resume.secs = 0
 	}
+	// A failed seek leaves the old stream in place, and that plays on.
+	m.finishUnpause()
 	if msg.err != nil {
 		// A failed rewind plays on as the same play.
 		m.finishIPCSeek(msg.err)
@@ -218,10 +220,21 @@ func (m *Model) handleYTDLUnpauseReconnect(msg ytdlUnpauseReconnectMsg) {
 		return
 	}
 	if msg.err != nil {
+		m.seek.unpause = false
 		m.err = msg.err
 		return
 	}
 	m.err = nil
+	m.finishUnpause()
+}
+
+// finishUnpause ends the pause of a track whose stream had to restart first. A
+// pause that came after the unpause stays.
+func (m *Model) finishUnpause() {
+	if !m.seek.unpause {
+		return
+	}
+	m.seek.unpause = false
 	if m.player.IsPaused() {
 		m.togglePlayerPause()
 	}

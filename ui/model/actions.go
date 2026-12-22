@@ -41,6 +41,7 @@ func (m *Model) play() tea.Cmd {
 // pause pauses the track that plays, or the start of a track that loads or
 // waits for a restart. It does nothing when no track plays.
 func (m *Model) pause() {
+	m.seek.unpause = false
 	if m.startPending() {
 		m.holdStart()
 	} else if m.playerStatus() == "playing" {

@@ -199,6 +199,7 @@ func (m *Model) resetSeek() {
 	m.seek.active = false
 	m.seek.inFlight = false
 	m.seek.pending = false
+	m.seek.unpause = false
 	m.seek.gen++
 	m.seek.reconnectGen++
 	m.seek.timer = 0

@@ -810,7 +810,18 @@ func (m *Model) togglePlayerPause() {
 	m.pausedAt = time.Time{}
 }
 
+// reconnectYTDLOnUnpause restarts the yt-dlp stream of a track after a long
+// pause, and the pause ends when the stream is back. A seek that waits or runs
+// restarts the stream too, so the pause then ends when the seek lands.
 func (m *Model) reconnectYTDLOnUnpause() tea.Cmd {
+	m.seek.unpause = true
+	if m.seek.timer > 0 {
+		m.seek.timer, m.seek.timerFor = 0, 0
+		return m.commitPendingSeek()
+	}
+	if m.seek.inFlight {
+		return nil
+	}
 	m.seek.active = true
 	m.seek.targetPos = m.player.Position()
 	m.seek.timer = 0

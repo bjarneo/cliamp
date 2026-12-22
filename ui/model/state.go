@@ -131,6 +131,7 @@ type seekState struct {
 	gen          uint64        // bumped per track; completions from older tracks are ignored
 	reconnectGen uint64        // bumped per yt-dlp unpause reconnect or seek override
 	pending      bool          // targetPos still needs a commit once inFlight clears
+	unpause      bool          // the pause ends when the reconnect or the seek lands
 	targetPos    time.Duration // absolute target position
 	timer        int           // tick countdown for debounce (0 = idle)
 	grace        int           // ticks to suppress reconnect after seek completes
