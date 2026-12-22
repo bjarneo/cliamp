@@ -92,6 +92,7 @@ func (m *Model) handleNavTracksLoaded(msg navTracksLoadedMsg) {
 		}
 		m.cancelNavContext()
 		m.navBrowser.visible = false
+		undo := m.replaceUndo()
 		m.retireTracksPaging()
 		m.replacePlayerPlaylist(msg.tracks)
 		if pr, ok := provider.As[playlist.RefreshablePlaylist](m.navBrowser.prov); ok &&
@@ -102,7 +103,7 @@ func (m *Model) handleNavTracksLoaded(msg navTracksLoadedMsg) {
 		if resolve.AtFeedLimit(msg.tracks) {
 			loaded = episodeCount(msg.tracks, m.navBrowser.selAlbum.TrackCount)
 		}
-		m.status.Successf(statusTTLDefault, "Replaced queue with %s", loaded)
+		m.status.Successf(statusTTLDefault, "%sReplaced queue with %s", m.offerReplaceUndo(undo), loaded)
 		return
 	}
 	m.navClearSearch()

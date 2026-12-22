@@ -418,6 +418,7 @@ func (m *Model) plMgrLoadAndPlay(startIdx int) tea.Cmd {
 	if startIdx < 0 || startIdx >= len(m.plManager.tracks) {
 		startIdx = 0
 	}
+	undo := m.replaceUndo()
 	m.stopPlayback()
 	m.player.ClearPreload()
 	m.retireTracksPaging()
@@ -429,6 +430,7 @@ func (m *Model) plMgrLoadAndPlay(startIdx int) tea.Cmd {
 		localName = m.localProvider.Name()
 	}
 	m.setLoadedLocalPlaylist(localName, m.plManager.selPlaylist)
+	m.offerReplaceUndo(undo)
 	m.plCursor = startIdx
 	m.adjustScroll()
 	m.plManager.visible = false

@@ -119,6 +119,7 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		m.loadFailed(msg.err)
 		return nil
 	}
+	undoHint := ""
 	if later {
 		m.playlist.Add(msg.tracks...)
 		m.normalizeQueueOverlay()
@@ -133,12 +134,14 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 			m.clearPreload()
 		}
 	} else {
+		undo := m.replaceUndo()
 		m.retireTracksPaging()
 		m.replacePlayerPlaylist(msg.tracks)
 		m.activeProviderPlaylistID = msg.playlistID
 		if msg.playlistExact {
 			m.setLoadedLocalPlaylist(msg.providerName, msg.playlistID)
 		}
+		undoHint = m.offerReplaceUndo(undo)
 	}
 	if msg.next > 0 {
 		m.tracksPaging = true
@@ -150,15 +153,15 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 	}
 	m.applyTracksResume(msg)
 	if active {
-		m.showFeedLimit(msg)
+		m.showFeedLimit(msg, undoHint)
 	}
 	m.adjustScroll()
 	return nil
 }
 
 // showFeedLimit tells the listener why the list of a show ends before the
-// number of episodes in the row of the show.
-func (m *Model) showFeedLimit(msg tracksLoadedMsg) {
+// number of episodes in the row of the show. undoHint goes first.
+func (m *Model) showFeedLimit(msg tracksLoadedMsg, undoHint string) {
 	shows, ok := provider.As[provider.ShowLister](m.provider)
 	if !ok || !shows.IsShowID(msg.playlistID) || !resolve.AtFeedLimit(msg.tracks) {
 		return
@@ -169,7 +172,7 @@ func (m *Model) showFeedLimit(msg tracksLoadedMsg) {
 			total = row.TrackCount
 		}
 	}
-	m.status.Showf(statusTTLDefault, "Loaded %s", episodeCount(msg.tracks, total))
+	m.status.Showf(statusTTLDefault, "%sLoaded %s", undoHint, episodeCount(msg.tracks, total))
 }
 
 // handleCatalogBatch adds a batch of catalog entries to the provider pane.

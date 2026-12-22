@@ -65,6 +65,7 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 		m.status.Warning("No episodes found in feed.", statusTTLDefault)
 		return nil
 	}
+	undo := m.replaceUndo()
 	m.retireTracksPaging()
 	m.replacePlaylist(msg.tracks)
 	m.clearLoadedPlaylist()
@@ -73,7 +74,7 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 	m.plScroll = 0
 	m.applyHeightMode()
 	m.adjustScroll()
-	m.status.Showf(statusTTLDefault, "Loaded %s", episodeCount(msg.tracks, 0))
+	m.status.Showf(statusTTLDefault, "%sLoaded %s", m.offerReplaceUndo(undo), episodeCount(msg.tracks, 0))
 	return m.playCurrentTrack()
 }
 

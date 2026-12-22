@@ -197,6 +197,65 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 	return m.rearmStalePreload(), nil
 }
 
+// replaceUndo captures the queue before a replace that asks no question. A
+// saved playlist can load again, so its queue needs no undo.
+func (m *Model) replaceUndo() playlistUndo {
+	if m.playlist.Len() == 0 || m.loadedPlaylist != "" {
+		return playlistUndo{}
+	}
+	return playlistUndo{snapshot: m.playlist.Snapshot(), replaced: &replacedQueue{
+		cursor:      m.plCursor,
+		source:      m.playlistSource,
+		queueSource: m.listening.queueSource,
+		detached:    m.playbackDetached,
+		loading:     m.tracksPaging || m.ytdlBatch.loading,
+	}}
+}
+
+// offerReplaceUndo lets Ctrl+Z take back the replace that just ran, and says
+// so in the status line. It returns the hint for a caller that says more about
+// the new list. Without a captured queue it does nothing.
+func (m *Model) offerReplaceUndo(undo playlistUndo) string {
+	if undo.replaced == nil {
+		return ""
+	}
+	m.recordPlaylistUndo(undo)
+	m.status.Success(undoKeyHint+" Replaced the queue", statusTTLDefault)
+	return undoKeyHint + " "
+}
+
+// undoReplace brings the queue back that a replace took away. The track that
+// plays goes on. Shuffle and repeat keep their present values.
+func (m *Model) undoReplace(undo playlistUndo) tea.Cmd {
+	old := undo.replaced
+	detached, shuffled, repeat := m.playbackDetached, m.playlist.Shuffled(), m.playlist.Repeat()
+	m.retireTracksPaging()
+	m.replacePlayerPlaylist(nil)
+	m.playlist.Restore(undo.snapshot)
+	if m.playlist.Shuffled() != shuffled {
+		m.playlist.ToggleShuffle()
+	}
+	m.playlist.SetRepeat(repeat)
+	if track, _ := m.playlist.Current(); track.Feed || playlist.IsFeed(track.Path) {
+		// The feed row played its episodes. To select it again would load
+		// the feed and replace the queue once more.
+		m.playbackDetached = false
+	} else if detached && m.playbackDetached {
+		// The track from before the replace still plays.
+		m.playbackDetached = old.detached
+	}
+	m.playlistSource, m.listening.queueSource = old.source, old.queueSource
+	m.setHeaderStateFromTracks(m.playlist.Tracks())
+	m.plCursor = old.cursor
+	m.adjustScroll()
+	if old.loading {
+		m.status.Warning("Restored only the tracks that had loaded", statusTTLDefault)
+	} else {
+		m.status.Show("Restored previous playlist state", statusTTLDefault)
+	}
+	return m.rearmStalePreload()
+}
+
 type playlistRowEditor interface {
 	EditPlaylistRows(string, func([]playlist.Track) ([]int, error)) (func(string) error, error)
 	DeletePlaylistWithUndo(string) (func(string) error, error)

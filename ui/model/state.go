@@ -56,7 +56,8 @@ type searchState struct {
 // out. The other values hold the state right after the edit. When listRevision
 // or loaded changes, the undo is stale and refused. When only revision
 // changes, playback moved on, and the undo keeps the current track. restore
-// checks the saved file too.
+// checks the saved file too. replaced is set when another list replaced the
+// queue.
 type playlistUndo struct {
 	active       bool
 	snapshot     playlist.Snapshot
@@ -66,6 +67,16 @@ type playlistUndo struct {
 	listRevision uint64
 	loaded       string
 	restore      func(string) error
+	replaced     *replacedQueue
+}
+
+// replacedQueue holds what belongs to a replaced queue besides its tracks.
+type replacedQueue struct {
+	cursor      int
+	source      string // playlistSource
+	queueSource string // listening.queueSource
+	detached    bool   // playbackDetached
+	loading     bool   // the rest of its list did not arrive
 }
 
 // netSearchScreenType identifies which screen of the net search overlay is active.

@@ -368,7 +368,7 @@ other view to open it as an overlay:
 12. **Write tracks elsewhere**: Press `w` to copy marked or selected tracks to another playlist. cliamp skips duplicate paths.
 13. **Add files**: Press `o` inside a playlist to browse and add files to it.
 14. **Play this**: Press `Enter` in the track list to start at the selected track. The rest of the playlist follows.
-15. **Play all**: Press `p` to start from the top, regardless of cursor position.
+15. **Play all**: Press `p` to start from the top, regardless of cursor position. The playlist replaces the queue. When the old queue was not a saved playlist, `Ctrl+Z` brings it back.
 16. **New playlist**: Select "+ New Playlist...", enter a name, and press `Enter`. The file browser opens so you can add tracks immediately. If a `/` filter is active, cliamp fills the new playlist name with the filter text.
 
 Tracks with an `album` field are grouped by album with separator headers in the

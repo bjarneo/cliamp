@@ -434,6 +434,9 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 		m.status.Warning("Can't undo: the playlist changed since the edit", statusTTLDefault)
 		return nil
 	}
+	if undo.replaced != nil {
+		return m.undoReplace(undo)
+	}
 	if undo.restore != nil {
 		if err := undo.restore(undo.loaded); err != nil {
 			m.status.Errorf(statusTTLDefault, "Undo failed: %s", err)

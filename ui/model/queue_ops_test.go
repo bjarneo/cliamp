@@ -637,3 +637,178 @@ func TestUndoHintFollowsTheScreen(t *testing.T) {
 		})
 	}
 }
+
+// Some replaces of the queue ask no question. Ctrl+Z brings a queue back that
+// no saved playlist holds, and the track that plays goes on.
+func TestUndoBringsTheReplacedQueueBack(t *testing.T) {
+	list := []playlist.Track{{Path: "/music/x.mp3", Title: "X"}, {Path: "/music/y.mp3", Title: "Y"}}
+	update := func(m *Model, msg tea.Msg) tea.Cmd {
+		next, cmd := m.Update(msg)
+		*m = next.(Model)
+		return cmd
+	}
+	press := func(m *Model, keys ...string) {
+		for _, key := range keys {
+			msg, _ := keyPressFor(key)
+			update(m, msg)
+		}
+	}
+	openList := func(_ *testing.T, m *Model) {
+		update(m, tracksLoadedMsg{tracks: list, playlistID: "list", providerName: m.provider.Name(), gen: m.requests.tracks})
+	}
+	playSaved := func(t *testing.T, m *Model) {
+		if err := m.localProvider.(*local.Provider).SavePlaylist("Road Trip", list); err != nil {
+			t.Fatal(err)
+		}
+		press(m, "p")
+		m.plManager.cursor = slices.IndexFunc(m.plManager.playlists, func(p playlist.PlaylistInfo) bool { return p.Name == "Road Trip" })
+		enter, _ := keyPressFor("enter")
+		for _, msg := range runCmd(update(m, enter)) {
+			update(m, msg)
+		}
+		press(m, "p")
+	}
+	feed := playlist.Track{Path: "https://example.com/feed.xml", Title: "Feed", Feed: true}
+	for _, tc := range []struct {
+		name string
+		// loaded is the list that the old queue mirrors, and setup changes
+		// that queue.
+		loaded  string
+		setup   func(m *Model)
+		replace func(t *testing.T, m *Model)
+		// then runs between the replace and Ctrl+Z.
+		then func(m *Model)
+		// want is the status after the replace, and undone the status after
+		// Ctrl+Z.
+		want, undone string
+		// queue holds the paths after Ctrl+Z, and next the track that plays
+		// after the current one.
+		queue, next string
+	}{
+		{
+			name: "a list of the source", replace: openList,
+			want: "Ctrl+Z to undo. Replaced the queue", undone: "Restored previous playlist state", queue: "a b c", next: "c",
+		},
+		{
+			name: "an album of the browser",
+			replace: func(_ *testing.T, m *Model) {
+				m.navBrowser = navBrowserState{visible: true, openInPlaylist: true, prov: m.provider}
+				update(m, navTracksLoadedMsg{tracks: list, gen: m.requests.nav})
+			},
+			want: "Ctrl+Z to undo. Replaced queue with 2 tracks", undone: "Restored previous playlist state", queue: "a b c", next: "c",
+		},
+		{
+			name: "a playlist of the manager", replace: playSaved,
+			want: "Ctrl+Z to undo. Replaced the queue", undone: "Restored previous playlist state", queue: "a b c", next: "a",
+		},
+		{
+			name: "a feed row",
+			setup: func(m *Model) {
+				tracks := m.playlist.Tracks()
+				tracks[1] = feed
+				m.playlist.ReplaceAt(tracks, 1)
+			},
+			replace: func(_ *testing.T, m *Model) {
+				update(m, feedTrackResolvedMsg{tracks: list, gen: m.requests.stream, queue: m.requests.queue})
+			},
+			want: "Ctrl+Z to undo. Loaded 2 episodes", undone: "Restored previous playlist state", queue: "a " + feed.Path + " c", next: "c",
+		},
+		{
+			name: "a list, then the next track", replace: openList,
+			then: func(m *Model) { settlePlay(t, m, m.nextTrack()) },
+			want: "Ctrl+Z to undo. Replaced the queue", undone: "Restored previous playlist state", queue: "a b c", next: "a",
+		},
+		{
+			name: "a list, then a removal", replace: openList,
+			then: func(m *Model) { m.removeTrack(0, false) },
+			want: "Ctrl+Z to undo. Replaced the queue", undone: "Can't undo: the playlist changed since the edit", queue: "y", next: "y",
+		},
+		{
+			name: "a list, then a new track", replace: openList,
+			then: func(m *Model) { m.appendTracks(playlist.Track{Path: "/music/z.mp3"}) },
+			want: "Ctrl+Z to undo. Replaced the queue", undone: "Nothing to undo", queue: "x y z", next: "x",
+		},
+		{
+			name: "a list while the queue loads", replace: openList,
+			setup: func(m *Model) { m.tracksPaging = true },
+			want:  "Ctrl+Z to undo. Replaced the queue", undone: "Restored only the tracks that had loaded", queue: "a b c", next: "c",
+		},
+		{
+			name: "a list over a saved playlist", loaded: "Mix", replace: openList,
+			undone: "Nothing to undo", queue: "x y", next: "x",
+		},
+		{
+			name: "a remote load",
+			replace: func(t *testing.T, m *Model) {
+				runIPC(t, m, "queue.load", ipc.Params{Provider: "local", Playlist: "Mix"}).mustOK(t)
+			},
+			undone: "Nothing to undo", queue: "a b c", next: "b",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _, _ := queueOpModel(t, false, tc.loaded, 1)
+			m.playlist.Queue(2)
+			if tc.setup != nil {
+				tc.setup(&m)
+			}
+			playNext, cursor := m.playlist.QueueTracks(), m.plCursor
+			tc.replace(t, &m)
+			if m.status.text != tc.want {
+				t.Fatalf("status = %q, want %q", m.status.text, tc.want)
+			}
+			if tc.then != nil {
+				tc.then(&m)
+			}
+			playing, _ := m.currentPlaybackTrack()
+
+			press(&m, "ctrl+z")
+			if m.status.text != tc.undone {
+				t.Fatalf("status after Ctrl+Z = %q, want %q", m.status.text, tc.undone)
+			}
+			if got := queueOpPaths(m.playlist.Tracks()); got != tc.queue {
+				t.Fatalf("queue = %q, want %q", got, tc.queue)
+			}
+			if now, _ := m.currentPlaybackTrack(); now.Path != playing.Path {
+				t.Errorf("Ctrl+Z changed the track that plays from %s to %s", playing.Path, now.Path)
+			}
+			if strings.HasPrefix(tc.undone, "Restored") {
+				if got := m.playlist.QueueTracks(); queueOpPaths(got) != queueOpPaths(playNext) {
+					t.Errorf("play-next = %q, want %q", queueOpPaths(got), queueOpPaths(playNext))
+				}
+				if m.plCursor != cursor {
+					t.Errorf("cursor = %d, want %d", m.plCursor, cursor)
+				}
+			}
+			if next, _ := m.preloadTarget(); queueOpPaths([]playlist.Track{next}) != tc.next {
+				t.Errorf("next track = %s, want %s", next.Path, tc.next)
+			}
+		})
+	}
+}
+
+// Shuffle and repeat are settings and no part of the queue, so the undo of a
+// replace keeps them. Later pages of the new list do not reach the old queue.
+func TestUndoOfAReplaceKeepsTheModes(t *testing.T) {
+	m, _, _ := queueOpModel(t, false, "", 1)
+	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("x"), pageOf("y")}}
+	m.provider = prov
+	page := loadPages(t, &m, m.fetchProviderTracks("list"), 1)
+	m.setShuffle(true)
+	m.setRepeat(playlist.RepeatAll)
+
+	undo, _ := keyPressFor("ctrl+z")
+	updated, _ := m.Update(undo)
+	m = updated.(Model)
+	loadPages(t, &m, page, 1)
+	got := strings.Fields(queueOpPaths(m.playlist.Tracks()))
+	slices.Sort(got)
+	if want := []string{"a", "b", "c"}; !slices.Equal(got, want) {
+		t.Errorf("queue = %v, want %v", got, want)
+	}
+	if current, _ := m.playlist.Current(); current.Title != "A" || m.playbackDetached {
+		t.Errorf("current track = %q, detached %v, want A", current.Title, m.playbackDetached)
+	}
+	if !m.playlist.Shuffled() || m.playlist.Repeat() != playlist.RepeatAll {
+		t.Errorf("shuffle = %v, repeat = %v, want both on", m.playlist.Shuffled(), m.playlist.Repeat())
+	}
+}
