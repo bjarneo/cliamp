@@ -35,6 +35,8 @@ jobs:
         env:
           PKGVER: ${{ steps.version.outputs.pkgver }}
           REPO: ${{ github.repository }}
+        # This shell uses pipefail, so a failed download stops the job.
+        shell: bash
         run: |
           SOURCE_URL="https://github.com/${REPO}/archive/refs/tags/v${PKGVER}.tar.gz"
           SHA256=$(curl -fsSL "$SOURCE_URL" | sha256sum | cut -d' ' -f1)
