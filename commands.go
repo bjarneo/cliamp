@@ -662,6 +662,10 @@ func spotifySoloistCommand() *cli.Command {
 	}
 }
 
+// stdinIsTerminal reports whether a user can answer a question. Tests replace
+// it.
+var stdinIsTerminal = func() bool { return isCharDevice(os.Stdin) }
+
 func confirmPrompt(in io.Reader, out io.Writer, prompt string) bool {
 	fmt.Fprint(out, prompt)
 	line, err := bufio.NewReader(in).ReadString('\n')
@@ -694,7 +698,7 @@ func runSpotifySoloistInstall(ctx context.Context, assumeYes bool) error {
 		return err
 	}
 	if !assumeYes {
-		if !isCharDevice(os.Stdin) {
+		if !stdinIsTerminal() {
 			return fmt.Errorf("non-interactive terminal: pass --yes to install Spotify Soloist")
 		}
 		fmt.Fprintf(os.Stderr, "Spotify Soloist binary will be downloaded from:\n  %s\n", rawURL)
@@ -702,8 +706,7 @@ func runSpotifySoloistInstall(ctx context.Context, assumeYes bool) error {
 		fmt.Fprintf(os.Stderr, "By installing Soloist you accept the Spotify Terms of Use (%s).\n", spotify.SoloistTermsURL)
 		fmt.Fprintf(os.Stderr, "Builds expire 90 days after release; run 'cliamp spotify soloist update' to refresh.\n\n")
 		if !confirmPrompt(os.Stdin, os.Stderr, "Download and install Spotify Soloist now? [Y/n] ") {
-			fmt.Fprintln(os.Stderr, "Cancelled.")
-			return nil
+			return errors.New("install cancelled")
 		}
 	}
 
@@ -741,7 +744,7 @@ func runSpotifySoloistPair(ctx context.Context, assumeYes bool) error {
 		return fmt.Errorf("%w\nGenerate a key at %s and run 'cliamp setup spotify'", spotify.ErrSoloistNoAPIKey, spotify.SoloistDashboardURL)
 	}
 	if _, err := spotify.ResolveSoloistBinary(opts.BinaryPath); errors.Is(err, spotify.ErrSoloistNotInstalled) {
-		if assumeYes || isCharDevice(os.Stdin) {
+		if assumeYes || stdinIsTerminal() {
 			if err := runSpotifySoloistInstall(ctx, assumeYes); err != nil {
 				return err
 			}

@@ -88,3 +88,41 @@ func TestSpotifySoloistUpdateWithOwnPath(t *testing.T) {
 		t.Errorf("update error = %v, want the path and the advice", err)
 	}
 }
+
+// A user who declines the install has no Soloist to pair.
+func TestSpotifySoloistDeclinedInstall(t *testing.T) {
+	if !spotify.SoloistSupportedPlatform() {
+		t.Skip("no official Soloist build for this platform")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_CONFIG_DIR", home)
+	t.Setenv("PATH", home)
+	t.Setenv("SOLOIST_API_KEY", "key")
+	origStdin, origTerminal := os.Stdin, stdinIsTerminal
+	t.Cleanup(func() { os.Stdin, stdinIsTerminal = origStdin, origTerminal })
+	stdinIsTerminal = func() bool { return true }
+	answer := filepath.Join(home, "answer")
+	if err := os.WriteFile(answer, []byte("n\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"install", "update", "pair"} {
+		t.Run(name, func(t *testing.T) {
+			in, err := os.Open(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer in.Close()
+			os.Stdin = in
+			_, out := captureOutput(t, func() {
+				err = buildApp().Run(t.Context(), []string{"cliamp", "spotify", "soloist", name})
+			})
+			if err == nil || err.Error() != "install cancelled" {
+				t.Errorf("error = %v, want install cancelled", err)
+			}
+			if strings.Contains(out, "pairing") {
+				t.Errorf("the command goes on after the answer:\n%s", out)
+			}
+		})
+	}
+}
