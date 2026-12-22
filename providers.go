@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -273,7 +274,7 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 	// A saved track of a server that is not configured gets a clear error. A
 	// configured server replaces its resolver below.
 	for _, key := range []string{"navidrome", "plex", "jellyfin", "emby"} {
-		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), func(string) (player.ResolvedSource, error) {
+		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), func(context.Context, string) (player.ResolvedSource, error) {
 			return player.ResolvedSource{}, fmt.Errorf("%s is not configured", providerName(key))
 		})
 	}
@@ -281,13 +282,13 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 	// replaces the resolver, or its longer prefix wins.
 	for _, known := range plugin.ProviderPlugins {
 		if known.LegacyPrefix != "" {
-			p.RegisterSourceResolver(known.LegacyPrefix, func(string) (player.ResolvedSource, error) {
+			p.RegisterSourceResolver(known.LegacyPrefix, func(context.Context, string) (player.ResolvedSource, error) {
 				return player.ResolvedSource{}, s.plugins.TrackError(known.ID)
 			})
 		}
 	}
 	for _, prefix := range []string{"plugin://", "plugin+"} {
-		p.RegisterSourceResolver(prefix, func(uri string) (player.ResolvedSource, error) {
+		p.RegisterSourceResolver(prefix, func(_ context.Context, uri string) (player.ResolvedSource, error) {
 			_, rest, _ := strings.Cut(uri, "://")
 			id, _, _ := strings.Cut(rest, "/")
 			return player.ResolvedSource{}, s.plugins.TrackError(id)
@@ -305,7 +306,7 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 	}
 	addServer := func(key string, server *embyapi.Provider) {
 		servers = append(servers, server)
-		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), func(uri string) (player.ResolvedSource, error) {
+		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), func(_ context.Context, uri string) (player.ResolvedSource, error) {
 			return serverSource(server, uri)
 		})
 	}
@@ -332,7 +333,7 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 		case *plex.Provider:
 			// Plex tracks carry token-free plex:track: URIs; the provider
 			// adds the token in memory when playback starts.
-			p.RegisterSourceResolver(plex.TrackURIPrefix, func(uri string) (player.ResolvedSource, error) {
+			p.RegisterSourceResolver(plex.TrackURIPrefix, func(_ context.Context, uri string) (player.ResolvedSource, error) {
 				u, err := prov.ResolveSource(uri)
 				if err != nil {
 					return player.ResolvedSource{}, fmt.Errorf("resolve Plex source: %w", err)
@@ -345,7 +346,7 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 			p.RegisterHostHeaders(prov.HostHeaders())
 			// Navidrome tracks carry token-free navidrome:track: URIs, as
 			// Plex tracks do.
-			p.RegisterSourceResolver(playlist.ServerTrackURI(e.Key, ""), func(uri string) (player.ResolvedSource, error) {
+			p.RegisterSourceResolver(playlist.ServerTrackURI(e.Key, ""), func(_ context.Context, uri string) (player.ResolvedSource, error) {
 				u, err := prov.ResolveSource(uri)
 				return player.ResolvedSource{URL: u, Buffered: true}, err
 			})
@@ -358,7 +359,7 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 	if len(servers) > 0 {
 		// A feed or a plugin can give a Jellyfin or Emby URL. Refresh it without
 		// changing its logical path. The URL of another server plays as is.
-		refresh := func(rawURL string) (player.ResolvedSource, error) {
+		refresh := func(_ context.Context, rawURL string) (player.ResolvedSource, error) {
 			for _, server := range servers {
 				if server.OwnsSource(rawURL) {
 					return serverSource(server, rawURL)

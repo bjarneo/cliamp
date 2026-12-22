@@ -550,13 +550,23 @@ func (p *guest) request(parent context.Context, l limit, method string, data any
 		out json.RawMessage
 		err error
 	}
-	done := make(chan response, 1)
+	done := make(chan response)
+	// reply reports whether the caller took the result.
+	reply := func(out json.RawMessage, err error) bool {
+		select {
+		case done <- response{out, err}:
+			return true
+		case <-parent.Done():
+		case <-run.Done():
+		}
+		return false
+	}
 	if err := p.enqueue(func() {
 		if parent.Err() != nil || run.Err() != nil {
 			return
 		}
 		if err := p.compile(); err != nil {
-			done <- response{nil, err}
+			reply(nil, err)
 			return
 		}
 		// The caller can leave during the compile.
@@ -574,7 +584,9 @@ func (p *guest) request(parent context.Context, l limit, method string, data any
 		p.caller, p.progress = caller, func() { idle.Reset(l.idle) }
 		defer func() { p.caller, p.progress = nil, nil }()
 		out, err := p.invoke(run, method, data)
-		done <- response{out, err}
+		if !reply(out, err) && method == "provider.resolve" {
+			p.closeLate(out)
+		}
 		if context.Cause(run) == errAbandoned {
 			p.report(method, errAbandoned)
 		}

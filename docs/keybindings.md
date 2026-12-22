@@ -81,7 +81,7 @@ short sidebar can omit Shuffle and Repeat together, removing both Tab stops.
 Metadata is read-only and never a separate Tab stop.
 
 The provider pane remembers the selected playlist for each provider. When you leave an album or artist, the browser restores the parent selection and filter.
-While a playlist loads, press `Enter` on another playlist to load that one instead.
+While a playlist loads, press `Enter` on another playlist to load that one instead. To stop the load and keep the current playlist, press `Esc`.
 The heavy segment of a long list's header shows the cursor position. In the playlist header, the number before the slash is the position of the current track. Filter results underline matched characters.
 
 In a window without the Settings sidebar, the playlist header shows a badge for shuffle and for repeat while they are on.

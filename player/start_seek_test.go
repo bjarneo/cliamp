@@ -2,6 +2,7 @@ package player
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -162,6 +164,47 @@ func TestStartSeekEndsWhenSuperseded(t *testing.T) {
 	case <-dropped:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the download went on after the wait ended")
+	}
+}
+
+// A plugin resolves 1 track at a time, so a newer request must end the resolve
+// of the track that it replaces.
+func TestResolveEndsWhenSuperseded(t *testing.T) {
+	p := newTestPlayer()
+	started := make(chan struct{}, 1)
+	p.RegisterSourceResolver("slow://", func(ctx context.Context, _ string) (ResolvedSource, error) {
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return ResolvedSource{}, ctx.Err()
+		case <-time.After(5 * time.Second):
+			t.Error("the resolve goes on")
+			return ResolvedSource{}, errors.New("late")
+		}
+	})
+	tests := []struct {
+		name    string
+		current *atomic.Uint64
+		run     func() error
+		want    error
+	}{
+		{"start", &p.playGen, func() error {
+			_, err := p.buildSource("slow://track", 0, 0, false, staleFor(&p.playGen, 1))
+			return err
+		}, errSourceSuperseded},
+		{"preload", &p.preloadGen, func() error { return p.PreloadForGeneration("slow://track", 0, 1) }, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.current.Store(1)
+			go func() {
+				<-started
+				tt.current.Store(2)
+			}()
+			if err := tt.run(); !errors.Is(err, tt.want) {
+				t.Fatalf("error = %v, want %v", err, tt.want)
+			}
+		})
 	}
 }
 

@@ -26,6 +26,7 @@ var (
 	signedIn bool
 	searches int
 	covers   int
+	streams  int // the byte streams that are open
 )
 
 func handle(method string, params json.RawMessage) (any, error) {
@@ -139,10 +140,23 @@ func handle(method string, params json.RawMessage) (any, error) {
 	case "playlist.export":
 		return "#EXTM3U", nil
 	case "provider.resolve":
-		if strings.Contains(string(params), "finite") {
-			return map[string]any{"stream": "bytes", "size": 6}, nil
+		// The ID can hold an HTTP method and a URL. The byte stream then waits
+		// for the answer of the server.
+		var in struct{ ID string }
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, err
 		}
-		return map[string]string{"url": "https://example.org/song.mp3"}, nil
+		if op, url, ok := strings.Cut(in.ID, " "); ok {
+			if err := cliamp.Call("http."+op, map[string]string{"url": url}, nil); err != nil {
+				return nil, err
+			}
+		} else if in.ID != "finite" {
+			return map[string]string{"url": "https://example.org/song.mp3"}, nil
+		}
+		streams++
+		return map[string]any{"stream": "bytes", "size": 6}, nil
+	case "command.streams":
+		return streams, nil
 	case "provider.read":
 		var r struct{ Offset, Limit int }
 		if err := json.Unmarshal(params, &r); err != nil {
@@ -150,6 +164,7 @@ func handle(method string, params json.RawMessage) (any, error) {
 		}
 		return []byte("abcdef")[r.Offset : r.Offset+r.Limit], nil
 	case "provider.close":
+		streams--
 		return nil, nil
 	case "command.host":
 		var args []string

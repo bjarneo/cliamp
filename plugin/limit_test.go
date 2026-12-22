@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -263,6 +264,61 @@ func TestCancelKeepsInstance(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(dir, pluginLogName))
 	if err != nil || !strings.Contains(string(log), "[library] error: spin: "+errAbandoned.Error()) {
 		t.Fatalf("log = %q, %v", log, err)
+	}
+}
+
+// The user can skip tracks faster than a server resolves them. The next track
+// must not wait for the skipped ones, and their byte streams must close.
+func TestSkipEndsTheResolve(t *testing.T) {
+	reached, release := make(chan string, 8), make(chan struct{})
+	m, _, url := limitManager(t, func(w http.ResponseWriter, r *http.Request) {
+		reached <- r.Method
+		// The host ends a GET with its caller. It waits for the end of a POST.
+		ended := r.Context().Done()
+		if r.Method == http.MethodPost {
+			ended = release
+		}
+		select {
+		case <-ended:
+		case <-time.After(10 * time.Second):
+			t.Errorf("the %s continues after the skip", r.Method)
+		}
+	})
+	s := &Source{guest: m.plugins[0]}
+	for _, op := range []string{"get", "post"} {
+		ctx, skip := context.WithCancel(t.Context())
+		skipped := make(chan error, 4)
+		for range 4 {
+			go func() {
+				_, err := s.Resolve(ctx, s.prefix()+neturl.PathEscape(op+" "+url))
+				skipped <- err
+			}()
+		}
+		<-reached // 1 resolve runs, and the others wait for the worker
+		skip()
+		for range 4 {
+			if err := <-skipped; !errors.Is(err, context.Canceled) {
+				t.Fatalf("%s: skipped track: %v, want a cancel", op, err)
+			}
+		}
+		if op == "post" {
+			close(release) // the guest opens the stream after the skip
+		}
+		src, err := s.Resolve(t.Context(), s.prefix()+"finite")
+		if err != nil {
+			t.Fatalf("%s: next track: %v", op, err)
+		}
+		if len(reached) != 0 {
+			t.Errorf("%s: a skipped track started after the skip", op)
+		}
+		if open, err := s.guest.request(t.Context(), providerLimit, "command.streams", nil); err != nil || string(open) != "1" {
+			t.Errorf("%s: %s open streams, %v, want 1", op, open, err)
+		}
+		body, _, err := src.Open(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body.Close()
 	}
 }
 

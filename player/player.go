@@ -1544,7 +1544,8 @@ type ResolvedSource struct {
 // SourceResolver turns a custom URI (e.g. "tidal://track/123") into a
 // ResolvedSource when playback starts. Resolving at play time keeps
 // short-lived signed URLs fresh no matter how long a track sat in the queue.
-type SourceResolver func(uri string) (ResolvedSource, error)
+// ctx ends when a newer request replaces the start.
+type SourceResolver func(ctx context.Context, uri string) (ResolvedSource, error)
 
 // RegisterSourceResolver registers a resolver for a custom URI scheme prefix.
 // Unlike RegisterStreamerFactory, the provider only supplies bytes to fetch;

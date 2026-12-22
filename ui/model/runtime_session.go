@@ -36,6 +36,7 @@ type runtimeServices struct {
 	jumped       time.Duration     // how far the seeks of the listener moved the track in this play
 	rewound      bool              // the last seek of the listener in this play landed at 0:00
 	genreToggle  playlist.Provider // the provider that still toggles a genre favorite
+	openList     string            // activeProviderPlaylistID before the load of the list that opens
 }
 
 // resumePoint is the track and the position that the resume saver got last.

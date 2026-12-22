@@ -470,6 +470,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		if cs, ok := provider.As[provider.CatalogSearcher](m.provider); ok && (m.provSearch.loading || cs.IsSearching()) {
 			return m.restoreCatalog(cs)
 		}
+		m.leaveOpeningList()
 		// Leave even with an empty playlist. Starting with nothing to play
 		// is what opens this view (StartInProvider), so gating the way out
 		// on a loaded playlist made the launch screen inescapable.

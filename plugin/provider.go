@@ -331,7 +331,9 @@ func (s *Source) Register(p *player.Player) {
 		p.RegisterSourceResolver("plugin+"+scheme+"://"+s.guest.ID+"/", s.Resolve)
 	}
 }
-func (s *Source) Resolve(uri string) (player.ResolvedSource, error) {
+
+// Resolve ends with ctx, because each skipped track holds the worker.
+func (s *Source) Resolve(ctx context.Context, uri string) (player.ResolvedSource, error) {
 	_, raw, ok := strings.Cut(uri, "://"+s.guest.ID+"/")
 	if !ok && s.guest.Provider != nil && s.guest.Provider.LegacyPrefix != "" {
 		raw, ok = strings.CutPrefix(uri, s.guest.Provider.LegacyPrefix)
@@ -343,12 +345,12 @@ func (s *Source) Resolve(uri string) (player.ResolvedSource, error) {
 	if err != nil {
 		return player.ResolvedSource{}, err
 	}
-	resolved, err := fetch[struct {
+	var resolved struct {
 		player.ResolvedSource
 		Stream string
 		Size   int64
-	}](s, "resolve", args{"id": id, "uri": uri})
-	if err != nil {
+	}
+	if err := s.call(ctx, "resolve", args{"id": id, "uri": uri}, &resolved); err != nil {
 		return player.ResolvedSource{}, err
 	}
 	src := resolved.ResolvedSource
@@ -370,6 +372,15 @@ func (s *Source) Resolve(uri string) (player.ResolvedSource, error) {
 		}
 	}
 	return src, nil
+}
+
+// closeLate closes the byte stream of a resolve whose caller left. A provider
+// can limit the number of its open streams.
+func (p *guest) closeLate(resolved json.RawMessage) {
+	var late struct{ Stream string }
+	if json.Unmarshal(resolved, &late) == nil && late.Stream != "" {
+		p.emit("provider.close", args{"stream": late.Stream})
+	}
 }
 
 type byteStream struct {

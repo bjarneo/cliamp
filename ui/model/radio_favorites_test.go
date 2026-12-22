@@ -749,7 +749,9 @@ func TestRadioPlaybackFavoritePreservesPendingTrackLoad(t *testing.T) {
 		t.Fatal("provider selection did not start a track load")
 	}
 	trackGen := m.requests.tracks
-	// Leave the provider pane while its result is still pending.
+	// Leave the provider pane while its result is still pending. Esc in the
+	// pane stops the load, so leave with Tab and go back from the setting.
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyTab})
 	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.focus != focusPlaylist {
 		t.Fatal("did not return to playback")

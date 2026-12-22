@@ -100,11 +100,11 @@ func TestSubsonicGuest(t *testing.T) {
 		t.Fatal("no player hook")
 	}
 	source := s.(*plugin.Source)
-	first, err := source.Resolve(uri)
+	first, err := source.Resolve(t.Context(), uri)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := source.Resolve(uri)
+	second, err := source.Resolve(t.Context(), uri)
 	if err != nil {
 		t.Fatal(err)
 	}

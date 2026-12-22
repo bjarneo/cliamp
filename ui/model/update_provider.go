@@ -97,7 +97,6 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		}
 		failed := &loadError{error: msg.err, provider: msg.providerName, retry: func(m *Model) tea.Cmd {
 			m.provPane.loading = true
-			m.activeProviderPlaylistID = msg.playlistID
 			m.status.Activityf(statusTTLShort, "Loading %s…", msg.providerName)
 			return m.fetchProviderTracks(msg.playlistID)
 		}}

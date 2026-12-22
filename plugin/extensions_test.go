@@ -67,7 +67,7 @@ func TestStandaloneExtensions(t *testing.T) {
 		t.Fatal("expected a resolver without a provider")
 	}
 	source := &Source{guest: m.plugins[0]}
-	resolved, err := source.Resolve("plugin://extra/finite")
+	resolved, err := source.Resolve(t.Context(), "plugin://extra/finite")
 	if err != nil || resolved.Open == nil {
 		t.Fatalf("byte stream unavailable: %v", err)
 	}

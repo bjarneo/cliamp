@@ -584,7 +584,7 @@ func TestIsLiveStream(t *testing.T) {
 
 func TestHasSourceResolver(t *testing.T) {
 	p := newTestPlayer()
-	p.RegisterSourceResolver("qobuz://track/", func(string) (ResolvedSource, error) {
+	p.RegisterSourceResolver("qobuz://track/", func(context.Context, string) (ResolvedSource, error) {
 		return ResolvedSource{}, nil
 	})
 	tests := []struct {
@@ -607,13 +607,13 @@ func TestHasSourceResolver(t *testing.T) {
 func TestSourceResolverLongestPrefix(t *testing.T) {
 	p := newTestPlayer()
 	for _, prefix := range []string{"plugin://", "plugin://test/"} {
-		p.RegisterSourceResolver(prefix, func(string) (ResolvedSource, error) {
+		p.RegisterSourceResolver(prefix, func(context.Context, string) (ResolvedSource, error) {
 			return ResolvedSource{URL: prefix}, nil
 		})
 	}
 	for path, want := range map[string]string{"plugin://test/42": "plugin://test/", "plugin://other/42": "plugin://"} {
 		for range 20 {
-			if got, err := p.matchSourceResolver(path)(path); err != nil || got.URL != want {
+			if got, err := p.matchSourceResolver(path)(t.Context(), path); err != nil || got.URL != want {
 				t.Fatalf("%s has the resolver of %q, %v, want %q", path, got.URL, err, want)
 			}
 		}
@@ -696,7 +696,7 @@ func TestRegistryReadsHoldTheLock(t *testing.T) {
 	factory := func(string) (beep.StreamSeekCloser, beep.Format, time.Duration, error) {
 		return nil, beep.Format{}, 0, nil
 	}
-	resolver := func(string) (ResolvedSource, error) { return ResolvedSource{}, nil }
+	resolver := func(context.Context, string) (ResolvedSource, error) { return ResolvedSource{}, nil }
 	tests := []struct {
 		name     string
 		register func(p *Player, i int)

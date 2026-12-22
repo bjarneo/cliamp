@@ -410,7 +410,12 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	buffered := false
 	var refused, missing func(error) (string, error)
 	if resolver := p.matchSourceResolver(path); resolver != nil {
-		src, err := resolver(path)
+		ctx, stop := staleContext(stale)
+		src, err := resolver(ctx, path)
+		stop()
+		if err != nil && stale != nil && stale() {
+			return nil, errSourceSuperseded
+		}
 		if err != nil {
 			return nil, fmt.Errorf("resolve source: %w", err)
 		}

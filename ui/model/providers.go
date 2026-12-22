@@ -221,13 +221,37 @@ func (m *Model) nextTracksRequest() uint64 {
 	return nextRequest(&m.requests.tracks)
 }
 
+// leaveOpeningList ends the load of the list that opens in the pane. The queue
+// keeps the list that it has.
+func (m *Model) leaveOpeningList() {
+	opened := m.provPane.opening
+	if opened == "" {
+		return
+	}
+	m.nextTracksRequest()
+	m.provPane.loading = false
+	m.keepOpenList(opened)
+	m.status.Show("Stopped the playlist load.", statusTTLShort)
+}
+
+// keepOpenList marks the list that the queue still has, because the tracks of
+// the list opened did not load.
+func (m *Model) keepOpenList(opened string) {
+	if m.activeProviderPlaylistID == opened {
+		m.activeProviderPlaylistID = m.ensureRuntime().openList
+	}
+}
+
 func (m *Model) fetchProviderTracks(playlistID string) tea.Cmd {
 	if m.provider == nil {
 		return nil
 	}
 	m.clearLoadError()
+	if m.provPane.opening == "" {
+		m.ensureRuntime().openList = m.activeProviderPlaylistID
+	}
 	gen := m.nextTracksRequest()
-	m.provPane.opening = playlistID
+	m.provPane.opening, m.activeProviderPlaylistID = playlistID, playlistID
 	if pager, ok := provider.As[provider.TrackPager](m.provider); ok {
 		return fetchTracksPageCmd(pager, m.provider.Name(), playlistID, 0, gen)
 	}
@@ -807,7 +831,6 @@ func (m *Model) openProviderList(index int) tea.Cmd {
 		return cmd
 	}
 	m.provPane.loading = true
-	m.activeProviderPlaylistID = item.ID
 	cmd := m.fetchProviderTracks(item.ID)
 	if opener, ok := provider.As[provider.ImmediateListOpener](m.provider); ok && opener.OpenListImmediately() {
 		// Jump to the playlist immediately and render the feed loading

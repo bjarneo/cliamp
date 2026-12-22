@@ -157,7 +157,7 @@ func TestBuildPipelineRoutes(t *testing.T) {
 	garbageLen := int64(len(bytes.Repeat([]byte("not audio "), 64)))
 	refusedSource := func(route string, refused func(error) (string, error)) func(p *Player) {
 		return func(p *Player) {
-			p.RegisterSourceResolver("buf://", func(string) (ResolvedSource, error) {
+			p.RegisterSourceResolver("buf://", func(context.Context, string) (ResolvedSource, error) {
 				return ResolvedSource{URL: srv.URL + route, Buffered: true, Refused: refused}, nil
 			})
 		}
@@ -194,7 +194,7 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			name: "provider byte stream",
 			path: "plugin://test/1",
 			register: func(p *Player) {
-				p.RegisterSourceResolver("plugin://test/", func(string) (ResolvedSource, error) {
+				p.RegisterSourceResolver("plugin://test/", func(context.Context, string) (ResolvedSource, error) {
 					return ResolvedSource{Open: func(context.Context) (io.ReadCloser, int64, error) {
 						return io.NopCloser(strings.NewReader("stream")), 6, nil
 					}}, nil
@@ -206,7 +206,7 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			name: "source resolver segments",
 			path: "segs://track/1",
 			register: func(p *Player) {
-				p.RegisterSourceResolver("segs://", func(string) (ResolvedSource, error) {
+				p.RegisterSourceResolver("segs://", func(context.Context, string) (ResolvedSource, error) {
 					return ResolvedSource{Segments: []string{srv.URL + "/seg0", srv.URL + "/seg1"}}, nil
 				})
 			},
@@ -220,7 +220,7 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			name: "source resolver url",
 			path: "res://radio/1",
 			register: func(p *Player) {
-				p.RegisterSourceResolver("res://", func(string) (ResolvedSource, error) {
+				p.RegisterSourceResolver("res://", func(context.Context, string) (ResolvedSource, error) {
 					return ResolvedSource{URL: srv.URL + "/radio.aac"}, nil
 				})
 			},
@@ -235,7 +235,7 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			name: "source resolver buffered url",
 			path: "buf://track/1",
 			register: func(p *Player) {
-				p.RegisterSourceResolver("buf://", func(string) (ResolvedSource, error) {
+				p.RegisterSourceResolver("buf://", func(context.Context, string) (ResolvedSource, error) {
 					return ResolvedSource{URL: srv.URL + "/buffered", Buffered: true}, nil
 				})
 			},
@@ -281,7 +281,7 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			name: "source resolver replaces a missing url",
 			path: "buf://track/1",
 			register: func(p *Player) {
-				p.RegisterSourceResolver("buf://", func(string) (ResolvedSource, error) {
+				p.RegisterSourceResolver("buf://", func(context.Context, string) (ResolvedSource, error) {
 					return ResolvedSource{URL: srv.URL + "/missing", Buffered: true, Missing: func(error) (string, error) {
 						return srv.URL + "/buffered", nil
 					}}, nil
@@ -577,7 +577,7 @@ printf 'page bytes'
 			name: "yt-dlp matcher wins over an http source resolver",
 			path: page,
 			register: func(t *testing.T, p *Player) {
-				p.RegisterSourceResolver("http://", func(uri string) (ResolvedSource, error) {
+				p.RegisterSourceResolver("http://", func(_ context.Context, uri string) (ResolvedSource, error) {
 					t.Errorf("source resolver called for %s", uri)
 					return ResolvedSource{URL: uri}, nil
 				})

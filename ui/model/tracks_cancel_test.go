@@ -42,6 +42,43 @@ func (longListProvider) Artists() ([]provider.ArtistInfo, error) { return nil, n
 
 func (longListProvider) ArtistAlbums(string) ([]provider.AlbumInfo, error) { return nil, nil }
 
+// openLongList opens the first of 3 rows in the pane and waits for the call of
+// the provider. The channel gets the message of the load.
+func openLongList(t *testing.T) (Model, longListProvider, <-chan tea.Msg) {
+	t.Helper()
+	prov := newLongListProvider()
+	m := keybindingTestModel()
+	m.provider = prov
+	m.providers = append(m.providers, provider.Entry{Key: "long", Name: "Long", Provider: prov})
+	m.provPillIdx = len(m.providers) - 1
+	m.focus = focusProvider
+	m.provPane.setLists([]playlist.PlaylistInfo{{ID: "1", Name: "First"}, {ID: "2", Name: "Second"}, {ID: "artists", Name: "Artists"}})
+	m.activeProviderPlaylistID = "2"
+
+	load := m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if load == nil {
+		t.Fatal("Enter did not start the load")
+	}
+	loaded := make(chan tea.Msg, 1)
+	go func() { loaded <- load() }()
+	waitClosed(t, prov.started, "the provider call did not start")
+	return m, prov, loaded
+}
+
+// Esc leaves the pane. The list must not replace the queue later.
+func TestEscStopsTheLoadOfAList(t *testing.T) {
+	m, prov, loaded := openLongList(t)
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	waitClosed(t, prov.stopped, "the load did not stop")
+	m.handleTracksLoaded((<-loaded).(tracksLoadedMsg))
+	if m.focus != focusPlaylist || m.provPane.loading || m.err != nil {
+		t.Errorf("after Esc: focus %v, loading %v, error %v", m.focus, m.provPane.loading, m.err)
+	}
+	if m.activeProviderPlaylistID != "2" {
+		t.Errorf("open list = %q, want the list that the queue still has", m.activeProviderPlaylistID)
+	}
+}
+
 func TestLeavingAListStopsItsLoad(t *testing.T) {
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	for _, tc := range []struct {
@@ -68,22 +105,7 @@ func TestLeavingAListStopsItsLoad(t *testing.T) {
 		{"open the same list again", func(m *Model) tea.Cmd { return m.handleKey(enter) }, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prov := newLongListProvider()
-			m := keybindingTestModel()
-			m.provider = prov
-			m.providers = append(m.providers, provider.Entry{Key: "long", Name: "Long", Provider: prov})
-			m.provPillIdx = len(m.providers) - 1
-			m.focus = focusProvider
-			m.provPane.setLists([]playlist.PlaylistInfo{{ID: "1", Name: "First"}, {ID: "2", Name: "Second"}, {ID: "artists", Name: "Artists"}})
-
-			load := m.handleKey(enter)
-			if load == nil {
-				t.Fatal("Enter did not start the load")
-			}
-			loaded := make(chan tea.Msg, 1)
-			go func() { loaded <- load() }()
-			waitClosed(t, prov.started, "the provider call did not start")
-
+			m, prov, loaded := openLongList(t)
 			next := tc.leave(&m)
 			if !tc.stops {
 				if next != nil {
