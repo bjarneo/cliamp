@@ -79,7 +79,7 @@ cliamp plugins remove hello
 
 `install`, `trust` and `remove` take 1 or more arguments, for example `cliamp plugins install cliamp/provider-lyrion cliamp/provider-qobuz`. They handle each argument, also after a failure.
 
-Install one source per ID. A repository supplies `<id>.wasm` in its root. The repository name can start with `cliamp-plugin-`.
+Install one source per ID. A repository supplies `<id>.wasm` in its root. The repository name can start with `cliamp-plugin-`. The web address of a repository on GitHub, GitLab or Codeberg also works.
 The installer records the source for updates. A manual copy needs `trust` and manual updates.
 
 In a terminal, `cliamp plugins setup subsonic` opens the same wizard. With piped input it reads one line per field in manifest order. Blank lines keep saved values.

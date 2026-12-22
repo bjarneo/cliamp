@@ -1,6 +1,7 @@
 package pluginmgr
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -82,6 +83,45 @@ func TestResolveSourceRawURL(t *testing.T) {
 	}
 	if urls[0] != "https://example.com/my-plugin.wasm" {
 		t.Fatalf("url = %q", urls[0])
+	}
+}
+
+// A page of a repository gives the same download as the source.
+func TestResolveSourceWebPage(t *testing.T) {
+	for _, tt := range []struct{ page, source string }{
+		{"https://github.com/cliamp/provider-lyrion", "cliamp/provider-lyrion"},
+		{"https://www.github.com/cliamp/provider-lyrion/", "cliamp/provider-lyrion"},
+		{"http://GitHub.com/cliamp/provider-lyrion.git", "cliamp/provider-lyrion"},
+		{"https://github.com/cliamp/provider-lyrion?tab=readme-ov-file#install", "cliamp/provider-lyrion"},
+		{"https://github.com/cliamp/provider-lyrion/tree/v1.0.0", "cliamp/provider-lyrion@v1.0.0"},
+		{"https://github.com/cliamp/provider-lyrion/releases/tag/v1.0.0", "cliamp/provider-lyrion@v1.0.0"},
+		{"https://github.com/user/repo/blob/main/dist/eq.wasm?raw=true", "https://github.com/user/repo/raw/main/dist/eq.wasm"},
+		{"https://gitlab.com/user/cliamp-plugin-vis", "gitlab:user/cliamp-plugin-vis"},
+		{"https://gitlab.com/user/cliamp-plugin-vis/-/tree/v1", "gitlab:user/cliamp-plugin-vis@v1"},
+		{"https://gitlab.com/user/repo/-/blob/main/vis.wasm?ref_type=heads", "https://gitlab.com/user/repo/-/raw/main/vis.wasm"},
+		{"https://codeberg.org/user/cliamp-plugin-eq", "codeberg:user/cliamp-plugin-eq"},
+		{"https://codeberg.org/user/cliamp-plugin-eq/src/tag/v2", "codeberg:user/cliamp-plugin-eq@v2"},
+		{"https://codeberg.org/user/repo/src/branch/main/eq.wasm", "https://codeberg.org/user/repo/raw/branch/main/eq.wasm"},
+		// These addresses give a file. They stay as they are.
+		{"https://github.com/user/repo/releases/download/v1/eq.wasm", "https://github.com/user/repo/releases/download/v1/eq.wasm"},
+		{"https://github.com/user/repo/raw/main/eq.wasm", "https://github.com/user/repo/raw/main/eq.wasm"},
+		{"https://example.org/user/eq.wasm?token=1", "https://example.org/user/eq.wasm?token=1"},
+	} {
+		urls, name, err := resolveSource(tt.page)
+		if err != nil {
+			t.Errorf("resolveSource(%q): %v", tt.page, err)
+			continue
+		}
+		want := []string{tt.source}
+		if !strings.HasPrefix(tt.source, "https:") {
+			var wantName string
+			if want, wantName, err = resolveSource(tt.source); err != nil || name != wantName {
+				t.Errorf("resolveSource(%q) name = %q, want %q (%v)", tt.page, name, wantName, err)
+			}
+		}
+		if !slices.Equal(urls, want) {
+			t.Errorf("resolveSource(%q) = %q, want %q", tt.page, urls, want)
+		}
 	}
 }
 

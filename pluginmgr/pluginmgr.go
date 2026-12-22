@@ -3,6 +3,7 @@
 package pluginmgr
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -255,6 +256,9 @@ func install(source, updateID string, yes bool) error {
 		return fmt.Errorf("could not download plugin from any of: %s: %w", strings.Join(urls, ", "), err)
 	}
 
+	if !local && !bytes.HasPrefix(body, []byte("\x00asm")) {
+		return fmt.Errorf("%s is not a Wasm module. Use the address of the .wasm file, or user/repo for a repository", printable(source))
+	}
 	md, err := wasm.Inspect(body, name)
 	if err != nil {
 		return fmt.Errorf("inspect plugin metadata: %w", err)

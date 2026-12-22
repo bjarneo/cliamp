@@ -19,6 +19,7 @@ import (
 //	codeberg:user/repo    -> Codeberg (main)
 //	codeberg:user/repo@v1 -> Codeberg (tag)
 //	https://example.com/plugin.wasm -> raw URL
+//	https://github.com/user/repo    -> the source of the web page
 func resolveSource(source string) (urls []string, name string, err error) {
 	// Raw URL.
 	if strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://") {
@@ -31,6 +32,9 @@ func resolveSource(source string) (urls []string, name string, err error) {
 		}
 		if u.Host == "" {
 			return nil, "", fmt.Errorf("invalid URL %q: missing host", printable(source))
+		}
+		if page := webPage(u); page != "" {
+			return resolveSource(page)
 		}
 		base := path.Base(u.Path)
 		name = strings.TrimSuffix(base, ".wasm")
@@ -95,6 +99,33 @@ func resolveSource(source string) (urls []string, name string, err error) {
 		return nil, "", err
 	}
 	return []string{u}, short, nil
+}
+
+// webPage returns the source of a web page on GitHub, GitLab or Codeberg. The
+// page of a repository or a tag gives the short form. The page of a module
+// gives the address of the file. Any other address gives "".
+func webPage(u *url.URL) string {
+	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+	prefix, ok := map[string]string{"github.com": "", "gitlab.com": "gitlab:", "codeberg.org": "codeberg:"}[host]
+	parts := strings.Split(strings.Trim(u.EscapedPath(), "/"), "/")
+	if !ok || len(parts) < 2 {
+		return ""
+	}
+	repo, page := parts[0]+"/"+strings.TrimSuffix(parts[1], ".git"), parts[2:]
+	files := "https://" + host + "/" + repo
+	if len(page) > 0 && page[0] == "-" { // GitLab
+		page = page[1:]
+		files += "/-"
+	}
+	switch {
+	case len(page) == 0:
+		return prefix + repo
+	case (page[0] == "blob" || page[0] == "src") && strings.HasSuffix(u.Path, ".wasm"):
+		return files + "/raw/" + strings.Join(page[1:], "/")
+	case len(page) == 2 && page[0] == "tree", len(page) == 3 && page[1] == "tag":
+		return prefix + repo + "@" + page[len(page)-1]
+	}
+	return ""
 }
 
 // validateForgeSegment rejects path traversal, query or fragment separators,

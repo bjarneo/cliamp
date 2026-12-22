@@ -280,6 +280,30 @@ func TestInstallFromRawURL(t *testing.T) {
 	}
 }
 
+// The address of a repository installs its module. Any other web page gives an
+// error that names the sources that work.
+func TestInstallFromWebPage(t *testing.T) {
+	withTempHome(t)
+	silenceOutput(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/cliamp/provider-lyrion/HEAD/lyrion.wasm" {
+			_, _ = w.Write(wasmtest.Module(t, wasm.Manifest{ID: "lyrion"}))
+			return
+		}
+		_, _ = io.WriteString(w, "<!DOCTYPE html>")
+	}))
+	defer srv.Close()
+	installTestClient(t, srv.URL)
+
+	if err := Install("https://github.com/cliamp/provider-lyrion", true); err != nil {
+		t.Errorf("Install of a repository address: %v", err)
+	}
+	err := Install("https://git.example.org/user/eq", true)
+	if err == nil || !strings.Contains(err.Error(), "is not a Wasm module") || !strings.Contains(err.Error(), "user/repo") {
+		t.Errorf("Install of a web page = %v, want an error that names the sources", err)
+	}
+}
+
 func TestInstallAlreadyExists(t *testing.T) {
 	home := withTempHome(t)
 	plugDir := filepath.Join(home, ".config", "cliamp", "plugins")
