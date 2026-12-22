@@ -753,8 +753,9 @@ func idPrefix(id string) string {
 	return prefix
 }
 
-// parseStationID splits a prefixed ID like "c:42" into its prefix and index.
-// Legacy numeric IDs (no colon) are treated as "l:" local station indices.
+// parseStationID splits the ID of a local station, such as "l:2", into its
+// prefix and index. Legacy numeric IDs (no colon) are treated as "l:" local
+// station indices.
 func parseStationID(id string) (prefix string, idx int, err error) {
 	raw := id
 	prefix, idxStr, ok := strings.Cut(id, ":")
