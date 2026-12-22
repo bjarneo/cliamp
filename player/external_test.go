@@ -238,6 +238,54 @@ func TestExternalPlayerCancelledByNewGeneration(t *testing.T) {
 	}
 }
 
+// A start can succeed after a newer start cancelled it. The player then stops
+// it, and that stop must not reach the track of the newer start.
+func TestExternalPlayerStopsLateStartBeforeNewerOne(t *testing.T) {
+	p := newTestPlayer()
+	p.gapless = &gaplessStreamer{}
+	p.suspended = true
+
+	ext := &fakeExternalPlayer{}
+	started := make(chan struct{})
+	newer := make(chan struct{})
+	var stopsAtNewer int
+	ext.playHook = func(ctx context.Context, uri string) error {
+		if uri == "spotify:track:new" {
+			ext.mu.Lock()
+			stopsAtNewer = ext.stopped
+			ext.mu.Unlock()
+			close(newer)
+			return nil
+		}
+		close(started)
+		<-ctx.Done()
+		select {
+		case <-newer:
+		case <-time.After(50 * time.Millisecond):
+		}
+		return nil
+	}
+	p.RegisterExternalPlayer("spotify:", ext)
+
+	p.SetPlaybackGeneration(1)
+	errCh := make(chan error, 2)
+	go func() { errCh <- p.PlayAtForGeneration("spotify:track:old", 0, 0, 1) }()
+	<-started
+	p.SetPlaybackGeneration(2)
+	go func() { errCh <- p.PlayAtForGeneration("spotify:track:new", 0, 0, 2) }()
+	for range 2 {
+		if err := <-errCh; err != nil {
+			t.Fatalf("PlayAtForGeneration() = %v, want nil", err)
+		}
+	}
+	if stopsAtNewer != 1 || ext.stopped != 1 {
+		t.Fatalf("stops before the newer start = %d, in total = %d, want 1 and 1", stopsAtNewer, ext.stopped)
+	}
+	if !p.IsPlaying() {
+		t.Fatal("the newer start does not play")
+	}
+}
+
 func TestNoPreloadSchemeSkipsPreload(t *testing.T) {
 	p := newTestPlayer()
 	p.RegisterNoPreloadScheme("spotify:")

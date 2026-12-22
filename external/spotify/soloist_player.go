@@ -131,8 +131,10 @@ func (c *soloistController) NewCaptureStreamer(uri string) (beep.StreamSeekClose
 			err = errors.New("spotify: Soloist did not open its audio output")
 		}
 		if err != nil {
-			d.tracker.clearTrack()
-			_ = d.ws.Pause(ctx)
+			if c.activeStreamer.Load() == token {
+				d.tracker.clearTrack()
+				d.pause()
+			}
 			return nil, beep.Format{}, 0, err
 		}
 		_ = d.ws.SetVolume(ctx, 100)

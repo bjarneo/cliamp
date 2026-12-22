@@ -153,6 +153,7 @@ type Player struct {
 	extActive     atomic.Bool        // lock-free mirror of activeExt != nil for visualizer sample reads
 	extPlayCancel context.CancelFunc // cancels an in-flight ExternalPlayer.Play; guarded by mu
 	extPlayGen    uint64             // identifies the active ExternalPlayer.Play call; guarded by mu
+	extPlayMu     sync.Mutex         // held for each ExternalPlayer.Play call; taken before lifecycleMu
 
 	streamMetaResolver StreamMetadataResolver // optional: API-based now-playing for streams without ICY
 	metaCancel         context.CancelFunc     // cancels the active metadata poller; guarded by mu
@@ -374,6 +375,12 @@ func (p *Player) playExternalForGeneration(ext ExternalPlayer, path string, know
 	}
 	p.closeAsync(oldCurrent, oldNext)
 
+	// The start before this one ends first, because it can still stop ext.
+	p.extPlayMu.Lock()
+	defer p.extPlayMu.Unlock()
+	if ctx.Err() != nil {
+		return nil
+	}
 	p.syncExternalVolume(ext)
 	err := ext.Play(ctx, path, knownDuration, offset)
 

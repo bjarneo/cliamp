@@ -128,7 +128,16 @@ func (c *soloistClient) send(ctx context.Context, payload map[string]any) error 
 	if c.ctx.Err() != nil {
 		return errors.New("spotify: Soloist WebSocket closed")
 	}
-	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// A context that ends during a write closes the connection. This write
+	// keeps the deadline of ctx, but a cancelled request does not end it.
+	limit := 5 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(deadline))
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
 	return c.conn.Write(wctx, websocket.MessageText, data)
 }

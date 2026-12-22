@@ -57,8 +57,16 @@ type soloistTrackTracker struct {
 	posSpeed      float64
 	lastErr       error
 
+	// request counts the play requests, so the end of an old request does not
+	// touch the track of a newer one.
+	request uint64
+	// abandonedUntil is the time until which Soloist can still start a track
+	// that cliamp gave up.
+	abandonedUntil time.Time
+
 	// Optional hook invoked outside lock when Soloist moves to another URI
-	// (e.g. Spotify Autoplay) so the daemon can pause it immediately.
+	// (e.g. Spotify Autoplay) or starts a track that cliamp gave up, so the
+	// daemon can pause it immediately.
 	onAutoplay func()
 }
 
@@ -80,10 +88,13 @@ func (t *soloistTrackTracker) notify() <-chan struct{} {
 	return ch
 }
 
-// beginTrack prepares the tracker for a new `play {uri}` request.
-func (t *soloistTrackTracker) beginTrack(uri string, knownDuration time.Duration) {
+// beginTrack prepares the tracker for a new `play {uri}` request and returns
+// the number of that request.
+func (t *soloistTrackTracker) beginTrack(uri string, knownDuration time.Duration) uint64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.request++
+	t.abandonedUntil = time.Time{}
 	t.active = true
 	t.targetURI = uri
 	t.playingURI = ""
@@ -103,12 +114,32 @@ func (t *soloistTrackTracker) beginTrack(uri string, knownDuration time.Duration
 	t.posSpeed = 0
 	t.lastErr = nil
 	t.signalLocked()
+	return t.request
 }
 
 // clearTrack detaches tracking on Stop or Close.
 func (t *soloistTrackTracker) clearTrack() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.clearLocked()
+}
+
+// dropTrack detaches the track of request. It returns false when the request
+// has no track, because a stop or a newer request took it away.
+func (t *soloistTrackTracker) dropTrack(request uint64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.active || t.request != request {
+		return false
+	}
+	t.clearLocked()
+	return true
+}
+
+func (t *soloistTrackTracker) clearLocked() {
+	if t.awaitingStart {
+		t.abandonedUntil = time.Now().Add(soloistTrackStartWait)
+	}
 	t.active = false
 	t.targetURI = ""
 	t.playingURI = ""
@@ -195,6 +226,13 @@ func (t *soloistTrackTracker) isFinished() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.finished
+}
+
+// hasTrack reports whether cliamp loads or plays a track on Soloist.
+func (t *soloistTrackTracker) hasTrack() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.active && !t.finished
 }
 
 func (t *soloistTrackTracker) err() error {
@@ -351,6 +389,9 @@ func (t *soloistTrackTracker) applyPositionLocked(pos *soloistPosition, now time
 
 func (t *soloistTrackTracker) applyStatusLocked(status string, item, ctxEntity *soloistEntity, pos *soloistPosition, now time.Time, stopAutoplay *bool) {
 	if !t.active {
+		if status == "playing" && now.Before(t.abandonedUntil) {
+			*stopAutoplay = true
+		}
 		return
 	}
 	if item != nil {
@@ -419,6 +460,10 @@ type soloistDaemon struct {
 	done     chan struct{}
 	exitErr  error
 	exitCode int
+
+	// playMu keeps the pause of an old track before the play command of the
+	// next one.
+	playMu sync.Mutex
 
 	stderrMu     sync.Mutex
 	busyDir      bool
@@ -543,21 +588,10 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 		return nil, err
 	}
 
-	ws, err := dialSoloistWS(ctx, wsURL, tracker.handleEvent)
-	if err != nil {
+	if err := d.connect(ctx, wsURL); err != nil {
 		d.Close()
 		return nil, err
 	}
-	d.ws = ws
-	// The WebSocket read goroutine already calls handleEvent, which reads
-	// onAutoplay under mu.
-	tracker.mu.Lock()
-	tracker.onAutoplay = func() {
-		pctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = ws.Pause(pctx)
-	}
-	tracker.mu.Unlock()
 
 	if err := d.waitLoggedIn(ctx); err != nil {
 		d.Close()
@@ -567,12 +601,27 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 	// Cliamp owns shuffle and repeat for the queue.
 	optCtx, optCancel := context.WithTimeout(ctx, 3*time.Second)
 	defer optCancel()
-	_ = ws.SetShuffle(optCtx, false)
-	_ = ws.SetRepeatTrack(optCtx, false)
-	_ = ws.SetRepeatContext(optCtx, false)
+	_ = d.ws.SetShuffle(optCtx, false)
+	_ = d.ws.SetRepeatTrack(optCtx, false)
+	_ = d.ws.SetRepeatContext(optCtx, false)
 
 	applog.Info("spotify: Soloist daemon ready (device=%q pipewire_sink=%q)", device, pipewireSink)
 	return d, nil
+}
+
+// connect opens the WebSocket of Soloist.
+func (d *soloistDaemon) connect(ctx context.Context, wsURL string) error {
+	ws, err := dialSoloistWS(ctx, wsURL, d.tracker.handleEvent)
+	if err != nil {
+		return err
+	}
+	d.ws = ws
+	// The WebSocket read goroutine already calls handleEvent, which reads
+	// onAutoplay under mu.
+	d.tracker.mu.Lock()
+	d.tracker.onAutoplay = d.pauseStray
+	d.tracker.mu.Unlock()
+	return nil
 }
 
 // Discard raw diagnostics. They can contain account data. Drain even oversized
@@ -731,12 +780,60 @@ func (d *soloistDaemon) alive() bool {
 
 // playTrack starts uri on Soloist and waits for playback confirmation.
 func (d *soloistDaemon) playTrack(ctx context.Context, uri string, knownDuration, offset time.Duration) error {
-	d.tracker.beginTrack(uri, knownDuration)
-	if err := d.ws.Play(ctx, uri); err != nil {
-		d.tracker.clearTrack()
-		return fmt.Errorf("spotify: Soloist play: %w", err)
+	d.playMu.Lock()
+	request := d.tracker.beginTrack(uri, knownDuration)
+	err := d.ws.Play(ctx, uri)
+	d.playMu.Unlock()
+	if err != nil {
+		err = fmt.Errorf("spotify: Soloist play: %w", err)
+	} else {
+		err = d.waitStart(ctx, uri)
 	}
+	if err != nil {
+		d.abandonTrack(request)
+		return err
+	}
+	if offset > 0 {
+		ms := offset.Milliseconds()
+		d.tracker.setOptimisticSeek(ms)
+		_ = d.ws.Seek(ctx, ms)
+	}
+	return nil
+}
 
+// abandonTrack gives up the track of request. Soloist still has its play
+// command and can start the track later, so Soloist gets a pause. A newer
+// request needs none, because its play command replaces the track.
+func (d *soloistDaemon) abandonTrack(request uint64) {
+	d.playMu.Lock()
+	defer d.playMu.Unlock()
+	if d.tracker.dropTrack(request) {
+		d.pause()
+	}
+}
+
+// pauseStray pauses a track that Soloist plays by itself: the next track of
+// Spotify Autoplay, or a track that cliamp gave up.
+func (d *soloistDaemon) pauseStray() {
+	d.playMu.Lock()
+	defer d.playMu.Unlock()
+	if !d.tracker.hasTrack() {
+		d.pause()
+	}
+}
+
+// pause uses its own context, because the context of a caller can be over.
+func (d *soloistDaemon) pause() {
+	if !d.alive() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_ = d.ws.Pause(ctx)
+}
+
+// waitStart waits until Soloist confirms that uri plays.
+func (d *soloistDaemon) waitStart(ctx context.Context, uri string) error {
 	deadline := time.NewTimer(soloistTrackStartWait)
 	defer deadline.Stop()
 	poll := time.NewTicker(time.Second)
@@ -750,15 +847,9 @@ func (d *soloistDaemon) playTrack(ctx context.Context, uri string, knownDuration
 		d.tracker.mu.Unlock()
 
 		if err != nil {
-			d.tracker.clearTrack()
 			return err
 		}
 		if started {
-			if offset > 0 {
-				ms := offset.Milliseconds()
-				d.tracker.setOptimisticSeek(ms)
-				_ = d.ws.Seek(ctx, ms)
-			}
 			return nil
 		}
 
@@ -767,13 +858,10 @@ func (d *soloistDaemon) playTrack(ctx context.Context, uri string, knownDuration
 		case <-poll.C:
 			_ = d.ws.GetState(ctx)
 		case <-d.done:
-			d.tracker.clearTrack()
 			return d.startupFailureError()
 		case <-ctx.Done():
-			d.tracker.clearTrack()
 			return ctx.Err()
 		case <-deadline.C:
-			d.tracker.clearTrack()
 			return fmt.Errorf("spotify: timed out waiting for Soloist to start %s", uri)
 		}
 	}
