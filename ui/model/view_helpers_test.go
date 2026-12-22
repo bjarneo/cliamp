@@ -216,6 +216,34 @@ func TestFormatTrackRow(t *testing.T) {
 	}
 }
 
+// A title without an artist keeps the title column of the list, unless the title
+// needs the empty artist column.
+func TestTitleWithoutArtistUsesTheArtistColumn(t *testing.T) {
+	m := newLayoutTestModel(80, 24)
+	column := func(track playlist.Track) (int, string) {
+		row := ansi.Strip(m.trackLine(track, trackRow{number: 3, artistColumn: true}))
+		before, _, found := strings.Cut(row, track.Title)
+		if !found {
+			return -1, row
+		}
+		return ansi.StringWidth(before), row
+	}
+	titles, row := column(playlist.Track{Artist: "Artist", Title: "Song"})
+	if titles < 20 {
+		t.Fatalf("title starts at cell %d in %q, want an artist column before it", titles, row)
+	}
+	if got, row := column(playlist.Track{Title: "Song", DurationSecs: 222}); got != titles {
+		t.Errorf("short title starts at cell %d in %q, want %d", got, row, titles)
+	}
+	long := strings.Repeat("long title ", 5) + "end"
+	if got, row := column(playlist.Track{Title: long, DurationSecs: 222}); got < 0 || got >= titles {
+		t.Errorf("long title starts at cell %d in %q, want the artist column", got, row)
+	}
+	if got, row := column(playlist.Track{Artist: "Artist", Title: long}); got >= 0 {
+		t.Errorf("long title with an artist starts at cell %d in %q, want a cut title", got, row)
+	}
+}
+
 // window returns what the marquee shows for a name at a given tick, with the
 // "♫ " prefix stripped.
 func marqueeWindow(t *testing.T, m Model) string {

@@ -97,8 +97,9 @@ func (m *Model) trackLine(track playlist.Track, row trackRow) string {
 			column = false // Episode titles already omit the show name.
 		}
 	}
-	if column {
-		artist += repeatSpaces(artistWidth + 2 - lipgloss.Width(artist))
+	// Without an artist, a long title starts in the artist column.
+	if pad := artistWidth + 2 - lipgloss.Width(artist); column && (artist != "" || lipgloss.Width(name) <= room-pad) {
+		artist += repeatSpaces(pad)
 	}
 	room -= lipgloss.Width(artist)
 	name = truncate(name, room)
