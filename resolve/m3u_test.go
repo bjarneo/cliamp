@@ -400,6 +400,63 @@ func TestM3UEntryToTrackFile(t *testing.T) {
 	}
 }
 
+// localEntry is an entry of a local list and the path that it must give. Both
+// can hold {dir} for the folder of the list.
+type localEntry struct {
+	name, entry, want string
+}
+
+// checkLocalEntries reads each entry from an M3U and a PLS file in dir.
+func checkLocalEntries(t *testing.T, dir string, tests []localEntry) {
+	t.Helper()
+	inDir := strings.NewReplacer("{dir}", filepath.ToSlash(dir))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entry, want := inDir.Replace(tt.entry), filepath.FromSlash(inDir.Replace(tt.want))
+			for name, content := range map[string]string{
+				"list.m3u": "#EXTM3U\n" + entry + "\n",
+				"list.pls": "[playlist]\nFile1=" + entry + "\n",
+			} {
+				path := filepath.Join(dir, name)
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				tracks, err := LocalPlaylist(path)
+				if err != nil {
+					t.Fatalf("%s: LocalPlaylist: %v", name, err)
+				}
+				if got := trackPaths(tracks); len(got) != 1 || got[0] != want {
+					t.Errorf("%s: entry %q gives %q, want %q", name, entry, got, want)
+				}
+			}
+		})
+	}
+}
+
+// VLC writes the files next to a list as relative URIs with percent codes.
+func TestLocalListPercentCodes(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"My Song.mp3", "Sigur Rós/Hoppípolla.mp3", "100%25.mp3", "100% Pure.mp3", "A%20B.mp3", "A B.mp3"} {
+		writeFiles(t, filepath.Join(dir, filepath.FromSlash(name)))
+	}
+	file := "file://{dir}/"
+	if filepath.VolumeName(dir) != "" {
+		file = "file:///{dir}/"
+	}
+	checkLocalEntries(t, dir, []localEntry{
+		{"space", "My%20Song.mp3", "{dir}/My Song.mp3"},
+		{"accents in a folder", "Sigur%20R%C3%B3s/Hopp%C3%ADpolla.mp3", "{dir}/Sigur Rós/Hoppípolla.mp3"},
+		{"absolute path", "{dir}/My%20Song.mp3", "{dir}/My Song.mp3"},
+		{"no percent code", "My Song.mp3", "{dir}/My Song.mp3"},
+		{"file with a percent code in its name", "100%25.mp3", "{dir}/100%25.mp3"},
+		{"file with a percent sign in its name", "100% Pure.mp3", "{dir}/100% Pure.mp3"},
+		{"both names exist", "A%20B.mp3", "{dir}/A%20B.mp3"},
+		{"missing file", "No%20Song.mp3", "{dir}/No%20Song.mp3"},
+		{"file URI", file + "My%20Song.mp3", "{dir}/My Song.mp3"},
+		{"file URI with a bare percent sign", file + "100% Pure.mp3", "{dir}/100% Pure.mp3"},
+	})
+}
+
 func TestResolveM3UPathWindows(t *testing.T) {
 	tests := []struct {
 		name    string

@@ -190,13 +190,11 @@ func resolveLocalM3U(path string) ([]playlist.Track, error) {
 	return entriesToTracks(entries), nil
 }
 
-// resolveM3UPath resolves an M3U entry path against a base directory.
-// It returns the entry unchanged for URLs or empty paths.
-// It checks for explicit Windows or POSIX absolute paths via
-// isWindowsAbsolutePath and isPOSIXAbsolutePath, falling back to filepath.IsAbs.
-// If usesWindowsPathSemantics(baseDir) is true, it resolves the path with Windows
-// filepath semantics (filepath.Join and filepath.FromSlash); otherwise, it uses
-// POSIX semantics via pathpkg.Join.
+// resolveM3UPath resolves an entry of a local M3U or PLS file against the
+// directory of that file. It returns the entry unchanged for URLs or empty
+// paths. The text of the entry is the name of the file when such a file
+// exists. Other players also write names in another form, so otherSpellings
+// gives the names to try next. When no file exists, the text stands.
 func resolveM3UPath(baseDir, entry string) string {
 	if entry == "" || playlist.IsURL(entry) {
 		return entry
@@ -207,6 +205,42 @@ func resolveM3UPath(baseDir, entry string) string {
 	if URIScheme(entry) != "" && strings.Contains(entry, "://") {
 		return entry
 	}
+	path := joinM3UPath(baseDir, entry)
+	spellings := otherSpellings(entry)
+	if len(spellings) == 0 || pathExists(path) {
+		return path
+	}
+	for _, spelling := range spellings {
+		if other := joinM3UPath(baseDir, spelling); pathExists(other) {
+			return other
+		}
+	}
+	return path
+}
+
+// otherSpellings returns the names that a list entry can mean when no file has
+// the text of the entry as its name.
+func otherSpellings(entry string) []string {
+	var spellings []string
+	// VLC writes the files next to a list as relative URIs.
+	if decoded, err := url.PathUnescape(entry); err == nil && decoded != entry {
+		spellings = append(spellings, decoded)
+	}
+	return spellings
+}
+
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// joinM3UPath joins a list entry without a scheme to a base directory.
+// It checks for explicit Windows or POSIX absolute paths via
+// isWindowsAbsolutePath and isPOSIXAbsolutePath, falling back to filepath.IsAbs.
+// If usesWindowsPathSemantics(baseDir) is true, it resolves the path with Windows
+// filepath semantics (filepath.Join and filepath.FromSlash); otherwise, it uses
+// POSIX semantics via pathpkg.Join.
+func joinM3UPath(baseDir, entry string) string {
 	if isWindowsAbsolutePath(entry) {
 		return filepath.Clean(entry)
 	}
@@ -239,7 +273,9 @@ func fileURIPath(entry string) (string, bool) {
 	}
 	path, err := url.PathUnescape(rest[slash:])
 	if err != nil {
-		return "", false
+		// A bare percent sign, as in "100% Pure.mp3", shows that the writer
+		// did not encode the path.
+		path = rest[slash:]
 	}
 	if hasWindowsDrivePrefix(path[1:]) {
 		path = filepath.FromSlash(path[1:])
