@@ -331,6 +331,9 @@ Shift-letter keys do not switch providers then.
 `Enter` adds the file or the selected files to the end of the playlist. When
 nothing plays, the first added track starts.
 
+A selection can hold files and folders from more than one folder. It stays when
+you open another folder. cliamp clears it when you open the file browser again.
+
 A folder on a slow disk shows `Loading folder…` until its files arrive. `h` opens
 the parent folder and `Esc` closes the browser at any time.
 

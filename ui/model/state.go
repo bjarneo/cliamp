@@ -366,7 +366,8 @@ type fileBrowserState struct {
 	dir            string
 	loading        string // the folder that a command reads now, or ""
 	entries        []fbEntry
-	selected       map[string]bool
+	selected       map[string]bool // paths of the marked rows in every folder
+	otherMarks     []fbEntry       // marked rows of the folders that are not open
 	err            string
 	targetPlaylist string
 	confirmReplace bool

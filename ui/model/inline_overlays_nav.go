@@ -260,7 +260,7 @@ func (m Model) renderFileBrowserBody() string {
 	for i := scroll; i < count && len(lines) < budget; i++ {
 		e := m.fbEntry(i)
 		check := "  "
-		if m.fileBrowser.selected[e.path] {
+		if !e.isParent && m.fileBrowser.selected[e.path] {
 			check = "✓ "
 		}
 		suffix := ""

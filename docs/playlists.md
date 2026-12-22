@@ -388,8 +388,9 @@ Select an existing playlist or `+ New Playlist...`. cliamp skips and reports
 exact duplicate paths.
 
 In the file browser, use `Space` to select files. Use `a` to select all visible
-audio files. Press `w` to write the selection to a saved playlist. The loaded
-playlist does not change.
+audio files. A selection can hold files and folders from more than one folder.
+Press `w` to write the selection to a saved playlist. The loaded playlist does
+not change.
 
 ### Command Line Management
 

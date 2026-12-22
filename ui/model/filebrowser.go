@@ -1,6 +1,8 @@
 package model
 
 import (
+	"cmp"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,6 +67,7 @@ func (m *Model) openFileBrowser() tea.Cmd {
 	fb := &m.fileBrowser
 	fb.filterList = filterList{}
 	fb.selected = make(map[string]bool)
+	fb.otherMarks = nil
 	fb.err = ""
 	fb.targetPlaylist = ""
 	fb.confirmReplace = false
@@ -111,15 +114,16 @@ type fbDirLoadedMsg struct {
 
 // loadFBDir shows dir without rows and returns the command that reads them. A
 // folder on a slow disk then never stops the keys and the screen. When the
-// start folder is not a folder, the command reads the home folder instead.
+// start folder is not a folder, the command reads the home folder instead. The
+// marks of the other folders stay.
 func (m *Model) loadFBDir(dir, reveal string) tea.Cmd {
 	fb := &m.fileBrowser
 	start := fb.dir == ""
+	fb.otherMarks = m.fbMarked()
 	fb.dir, fb.loading = dir, dir
 	fb.entries = nil
 	fb.err = ""
 	fb.filterList = filterList{}
-	clear(fb.selected)
 	msg := fbDirLoadedMsg{gen: nextRequest(&m.requests.folder), dir: dir, reveal: reveal}
 	return func() tea.Msg {
 		if start {
@@ -454,33 +458,78 @@ func (m *Model) fbDescend() tea.Cmd {
 	return nil
 }
 
-// fbConfirm collects selected paths, closes the overlay, and returns an async
-// command that resolves the paths into tracks. Paths are emitted in the
-// directory listing's natural (alphabetical) order so albums play in track
-// order rather than the random map iteration order.
+// fbMarked returns the marked rows of every folder, folder by folder. The rows
+// of a folder keep the order of the browser, so albums play in track order.
+func (m *Model) fbMarked() []fbEntry {
+	fb := &m.fileBrowser
+	rows := slices.DeleteFunc(slices.Concat(fb.otherMarks, fb.entries), func(e fbEntry) bool {
+		return e.isParent || !fb.selected[e.path]
+	})
+	slices.SortFunc(rows, func(a, b fbEntry) int {
+		return cmp.Or(
+			strings.Compare(filepath.Dir(a.path), filepath.Dir(b.path)),
+			compareDirsFirst(a, b),
+			strings.Compare(a.path, b.path),
+		)
+	})
+	return slices.CompactFunc(rows, func(a, b fbEntry) bool { return a.path == b.path })
+}
+
+func compareDirsFirst(a, b fbEntry) int {
+	switch {
+	case a.isDir == b.isDir:
+		return 0
+	case a.isDir:
+		return -1
+	}
+	return 1
+}
+
+// fbMarkedToAdd returns the marked rows without those inside a marked folder,
+// because that folder brings them.
+func (m *Model) fbMarkedToAdd() []fbEntry {
+	return slices.DeleteFunc(m.fbMarked(), func(e fbEntry) bool {
+		dir := filepath.Dir(e.path)
+		for !m.fileBrowser.selected[dir] {
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				return false
+			}
+			dir = parent
+		}
+		return true
+	})
+}
+
+// fbUnmarkFolder drops the mark of a folder that the playlist now holds, and
+// the marks inside it. Esc must not add them again.
+func (m *Model) fbUnmarkFolder(dir string) {
+	if !m.fileBrowser.selected[dir] {
+		return
+	}
+	maps.DeleteFunc(m.fileBrowser.selected, func(path string, _ bool) bool {
+		return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
+	})
+}
+
+// fbConfirm collects the marked paths, closes the overlay, and returns an async
+// command that resolves the paths into tracks.
 //
 // When the browser targets a playlist, selected directories become [[dir]]
 // sources instead of being expanded into explicit tracks; only audio files
 // are resolved as tracks.
 func (m *Model) fbConfirm(replace bool) tea.Cmd {
-	paths := make([]string, 0, len(m.fileBrowser.selected))
-	for _, e := range m.fileBrowser.entries {
-		if m.fileBrowser.selected[e.path] {
-			paths = append(paths, e.path)
-		}
-	}
+	rows := m.fbMarkedToAdd()
 	m.fileBrowser.visible = false
-	if len(paths) == 0 {
-		return nil
-	}
 
 	target := m.fileBrowser.targetPlaylist
 	if target != "" && plMgrVirtualPlaylistName(target) == "" {
-		paths = m.fbSplitDirSources(target, paths)
-		if len(paths) == 0 {
-			return nil
-		}
+		rows = m.fbSplitDirSources(target, rows)
 	}
+	if len(rows) == 0 {
+		return nil
+	}
+	paths := fbPaths(rows)
 
 	var queue uint64
 	if replace {
@@ -495,36 +544,33 @@ func (m *Model) fbConfirm(replace bool) tea.Cmd {
 	}
 }
 
-// fbSplitDirSources adds every directory in paths to target as a [[dir]]
-// source and returns the remaining audio-file paths. Paths that are neither an
-// entry in the current listing nor directories (e.g. loose files already
-// gone from disk) stay untouched for resolution to report.
-func (m *Model) fbSplitDirSources(target string, paths []string) []string {
-	isDir := make(map[string]bool, len(m.fileBrowser.entries))
-	for _, e := range m.fileBrowser.entries {
-		isDir[e.path] = e.isDir && !e.isParent
-	}
-	var dirs, files []string
-	for _, p := range paths {
-		if isDir[p] {
-			dirs = append(dirs, p)
+// fbSplitDirSources adds every directory in rows to target as a [[dir]] source
+// and returns the audio files.
+func (m *Model) fbSplitDirSources(target string, rows []fbEntry) []fbEntry {
+	var dirs, files []fbEntry
+	for _, e := range rows {
+		if e.isDir {
+			dirs = append(dirs, e)
 		} else {
-			files = append(files, p)
+			files = append(files, e)
 		}
 	}
 	if len(dirs) > 0 {
-		m.plMgrAddDirSources(target, dirs)
+		m.plMgrAddDirSources(target, fbPaths(dirs))
 	}
 	return files
 }
 
-func (m *Model) fbConfirmToPlaylist() tea.Cmd {
-	paths := make([]string, 0, len(m.fileBrowser.selected))
-	for _, e := range m.fileBrowser.entries {
-		if m.fileBrowser.selected[e.path] {
-			paths = append(paths, e.path)
-		}
+func fbPaths(rows []fbEntry) []string {
+	paths := make([]string, len(rows))
+	for i, e := range rows {
+		paths[i] = e.path
 	}
+	return paths
+}
+
+func (m *Model) fbConfirmToPlaylist() tea.Cmd {
+	paths := fbPaths(m.fbMarkedToAdd())
 	m.fileBrowser.visible = false
 
 	return func() tea.Msg {

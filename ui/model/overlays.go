@@ -461,8 +461,8 @@ func (m *Model) fbAddDirSource() {
 		return
 	}
 	var dirs []string
-	for _, e := range m.fileBrowser.entries {
-		if m.fileBrowser.selected[e.path] && e.isDir && !e.isParent {
+	for _, e := range m.fbMarkedToAdd() {
+		if e.isDir {
 			dirs = append(dirs, e.path)
 		}
 	}
@@ -477,7 +477,10 @@ func (m *Model) fbAddDirSource() {
 		}
 		dirs = []string{m.fileBrowser.dir}
 	}
-	m.plMgrAddDirSources(target, dirs)
+	added, skipped := m.plMgrAddDirSources(target, dirs)
+	for _, dir := range dirs[:added+skipped] {
+		m.fbUnmarkFolder(dir)
+	}
 }
 
 // plMgrAddDirSources adds dirs to the target playlist via the local provider,
