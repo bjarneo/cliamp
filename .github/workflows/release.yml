@@ -417,6 +417,11 @@ jobs:
             head do
               url "https://github.com/bjarneo/cliamp.git", branch: "main"
               depends_on "go" => :build
+              depends_on "pkgconf" => :build
+
+              on_linux do
+                depends_on "alsa-lib"
+              end
             end
 
             depends_on "flac"
@@ -464,7 +469,7 @@ jobs:
             def install
               if build.head?
                 # Build from source for HEAD
-                system "go", "build", "-ldflags", "-s -w", "-o", bin/"cliamp", "."
+                system "go", "build", "-ldflags", "-s -w -X main.version=#{version}", "-o", bin/"cliamp", "."
               else
                 # Use pre-built binary for stable releases
                 binary = Dir["cliamp-*"].first
