@@ -243,6 +243,12 @@ The address in `url` redirects to the address in the error. cliamp sends your lo
 
 Fix: Set `url` to the address in the error. If that address is a sign-in page in front of the server, see [Custom HTTP headers](#custom-http-headers).
 
+### `the server sent an error: ...`
+
+The server refuses to send a song. The text after the colon is the message of the server, for example `Wrong username or password`. cliamp also writes it to `cliamp.log`.
+
+Fix: After a password change, set the new `password` in the `[navidrome]` section and start cliamp again. When the server no longer has the song, press `Ctrl+R` to load the list again.
+
 ### macOS: `dial tcp ... connect: no route to host`
 
 If cliamp reports `no route to host` for a Navidrome server on the LAN, but `curl` works with the same URL, macOS likely denies Local Network access to the app. cliamp then adds a hint to the error.

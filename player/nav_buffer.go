@@ -85,6 +85,10 @@ func newNavBufferWith(client *http.Client, rawURL string) (*navBuffer, int64, er
 		if err != nil {
 			return nil, 0, err
 		}
+		if err := subsonicStreamError(rawURL, resp); err != nil {
+			resp.Body.Close()
+			return nil, 0, err
+		}
 		return resp.Body, resp.ContentLength, nil
 	})
 }
