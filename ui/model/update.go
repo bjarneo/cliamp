@@ -114,6 +114,10 @@ func (m *Model) handleUIMsg(msg tea.Msg) tea.Cmd {
 		m.handleChatPickerLoaded(msg)
 		return nil
 
+	case providerPickSavedMsg:
+		m.handleChatPickerSaved(msg)
+		return nil
+
 	case tea.PasteMsg:
 		return m.handlePaste(msg.Content)
 

@@ -527,7 +527,8 @@ type CodeAuthenticator interface {
 // ChatFilter is implemented by a provider whose list can be narrowed to a set
 // of sources, such as the chats of an account. Dialogs returns every source,
 // Chats the current filter, and SetChats persists and applies a new one. An
-// empty filter lists everything.
+// empty filter lists everything. Each call can wait for the provider, so the UI
+// makes it off the event loop.
 type ChatFilter interface {
 	Dialogs() ([]playlist.PlaylistInfo, error)
 	Chats() []string

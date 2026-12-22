@@ -333,7 +333,7 @@ Optional `provider` manifest fields:
 - Track results can include a `meta` map keyed by the provider ID prefix. They can also include `unplayable` and `restricted` flags.
 - A bad row does not stop the list. The host leaves out a value of a wrong type, a `duration` below 0 and a `rating` outside 0 to 5. A row without a valid `path` or `id` stays in the list as unavailable. `cliamp plugins logs <id>` names the first bad row. When no row can play, the request returns an error.
 
-`window` enables `provider.window` with `id,offset,limit` and a `tracks,more` result. `chats` enables `dialogs`, `chats` and `set_chats` with `ids`.
+`window` enables `provider.window` with `id,offset,limit` and a `tracks,more` result. `chats` enables `dialogs`, `chats` and `set_chats` with `ids`. The pane shows the new filter after `set_chats` returns, and an error keeps the old filter.
 `genre_search` and `genre_favorite` enable server search and a saved category toggle.
 
 `catalog` allows `catalog.batch` to resolve a supported media URL or search with yt-dlp. YouTube uses `catalog.playlists` for account lists.

@@ -293,3 +293,28 @@ func TestBadRowKeepsTheList(t *testing.T) {
 		})
 	}
 }
+
+// The chat picker shows the new filter only after the plugin saved it, so
+// SetChats waits for the answer.
+func TestSetChatsReturnsTheError(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{
+		ID: "chat", Permissions: []string{"provider"}, Provider: &wasm.Provider{Features: []string{"chats"}},
+	})
+	m, err := New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	chats, ok := provider.As[provider.ChatFilter](m.Providers()[0].Provider)
+	if !ok {
+		t.Fatal("the plugin has no chat filter")
+	}
+	if err := chats.SetChats([]string{"1", "2"}); err != nil {
+		t.Errorf("SetChats: %v", err)
+	}
+	if err := chats.SetChats([]string{"full"}); err == nil || !strings.Contains(err.Error(), "disk is full") {
+		t.Errorf("SetChats = %v, want the error of the plugin", err)
+	}
+}

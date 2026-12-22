@@ -477,7 +477,7 @@ func (f features) Dialogs() ([]playlist.PlaylistInfo, error) {
 }
 func (f features) Chats() []string { chats, _ := fetch[[]string](f.Source, "chats", nil); return chats }
 func (f features) SetChats(ids []string) error {
-	return f.guest.enqueue(func() { f.guest.event(f.guest.manager.ctx, "provider.set_chats", args{"ids": ids}) })
+	return f.call(context.Background(), "set_chats", args{"ids": ids}, nil)
 }
 func (f features) GenreTracks(id, sort string) ([]playlist.Track, error) {
 	return f.tracks(context.Background(), "genre_tracks", args{"id": id, "sort": sort})

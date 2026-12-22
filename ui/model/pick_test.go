@@ -1,8 +1,10 @@
 package model
 
 import (
+	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -14,6 +16,8 @@ type chatFilterProvider struct {
 	dialogs []playlist.PlaylistInfo
 	chats   []string
 	saved   []string
+	err     error
+	release chan struct{} // SetChats waits for it
 }
 
 func (p *chatFilterProvider) Name() string { return "Telegram" }
@@ -38,6 +42,12 @@ func (p *chatFilterProvider) Dialogs() ([]playlist.PlaylistInfo, error) { return
 func (p *chatFilterProvider) Chats() []string { return p.chats }
 
 func (p *chatFilterProvider) SetChats(chats []string) error {
+	if p.release != nil {
+		<-p.release
+	}
+	if p.err != nil {
+		return p.err
+	}
 	p.chats = append([]string(nil), chats...)
 	p.saved = append([]string(nil), chats...)
 	return nil
@@ -53,6 +63,7 @@ func TestChatPickerMarksAndApplies(t *testing.T) {
 		chats: []string{"u:2:2"},
 	}
 	m := &Model{
+		player:   &playbackFakeEngine{},
 		provider: p,
 		playlist: playlist.New(),
 		provPane: providerPane{lists: []playlist.PlaylistInfo{{ID: "u:2:2", Name: "B"}}},
@@ -76,7 +87,7 @@ func TestChatPickerMarksAndApplies(t *testing.T) {
 		t.Fatal("space did not mark the row under the cursor")
 	}
 
-	m.handleChatPickerKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	run(m, m.handleChatPickerKey(tea.KeyPressMsg{Code: tea.KeyEnter}))
 	if m.provPane.picking {
 		t.Fatal("enter should close the picker")
 	}
@@ -112,18 +123,68 @@ func TestChatPickerAllMeansNoFilter(t *testing.T) {
 	p := &chatFilterProvider{
 		dialogs: []playlist.PlaylistInfo{{ID: "u:1:1", Name: "A"}, {ID: "u:2:2", Name: "B"}},
 	}
-	m := &Model{provider: p, playlist: playlist.New(), provPane: providerPane{}}
+	m := &Model{player: &playbackFakeEngine{}, provider: p, playlist: playlist.New(), provPane: providerPane{}}
 
 	cmd := m.startChatPicker()
 	m.handleChatPickerLoaded(cmd().(providerPickLoadedMsg))
 	m.handleChatPickerKey(tea.KeyPressMsg{Text: "a"})
-	m.handleChatPickerKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	run(m, m.handleChatPickerKey(tea.KeyPressMsg{Code: tea.KeyEnter}))
 
 	if len(p.saved) != 0 {
 		t.Fatalf("saved = %v, want no filter for every chat", p.saved)
 	}
 	if len(m.provPane.lists) != 2 {
 		t.Fatalf("rows = %d, want every chat", len(m.provPane.lists))
+	}
+}
+
+// A provider can take a long time to save the filter, and the save can fail. The
+// keys keep working in that time, and the pane shows the filter that the
+// provider has.
+func TestChatPickerWaitsForTheSave(t *testing.T) {
+	all := []playlist.PlaylistInfo{{ID: "u:1:1", Name: "A"}, {ID: "u:2:2", Name: "B"}}
+	for _, tt := range []struct {
+		name   string
+		esc    bool
+		err    error
+		status string
+		rows   []playlist.PlaylistInfo
+	}{
+		{name: "saved", status: "Showing 1 chat.", rows: all[1:]},
+		{name: "failed", err: errors.New("disk is full"), status: "Chats not saved: disk is full", rows: all},
+		{name: "saved after esc", esc: true, status: "Showing 1 chat.", rows: all[1:]},
+		{name: "failed after esc", esc: true, err: errors.New("disk is full"), status: "Chats not saved: disk is full", rows: all},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &chatFilterProvider{dialogs: slices.Clone(all), err: tt.err, release: make(chan struct{})}
+			m := newLayoutTestModel(80, 24)
+			m.provider, m.focus = p, focusProvider
+			m.provPane.setLists(slices.Clone(all))
+			run(&m, press(t, &m, "ctrl+p"))
+			press(t, &m, "down", "space")
+
+			pressed := make(chan tea.Cmd, 1)
+			go func() { pressed <- press(t, &m, "enter") }()
+			var save tea.Cmd
+			select {
+			case save = <-pressed:
+			case <-time.After(5 * time.Second):
+				close(p.release)
+				<-pressed
+				t.Fatal("the key waits for the provider")
+			}
+			if want := "Saving the chats…"; m.status.text != want {
+				t.Errorf("status = %q, want %q", m.status.text, want)
+			}
+			if tt.esc {
+				press(t, &m, "esc")
+			}
+			close(p.release)
+			run(&m, save)
+			if m.status.text != tt.status || !slices.Equal(m.provPane.lists, tt.rows) || m.provPane.picking || m.provPane.loading {
+				t.Errorf("status %q, rows %v, picking %v, loading %v, want %q and %v", m.status.text, m.provPane.lists, m.provPane.picking, m.provPane.loading, tt.status, tt.rows)
+			}
+		})
 	}
 }
 

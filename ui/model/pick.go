@@ -16,6 +16,16 @@ type providerPickLoadedMsg struct {
 	err      error
 }
 
+// providerPickSavedMsg says that the provider saved the checked chats, or why it
+// did not.
+type providerPickSavedMsg struct {
+	prov  playlist.Provider
+	rows  []playlist.PlaylistInfo // the rows of the new filter
+	chats int                     // 0 means every chat
+	gen   uint64
+	err   error
+}
+
 // startChatPicker swaps the provider pane into selection mode. The pane shows
 // every dialog with a checkbox and keeps the current filter marked; enter
 // writes the checked ids through provider.ChatFilter.
@@ -154,21 +164,42 @@ func (m *Model) applyChatPicker() tea.Cmd {
 		ids = nil
 		rows = m.provPane.lists
 	}
-	if err := cf.SetChats(ids); err != nil {
-		m.err = err
-		m.cancelChatPicker()
-		return nil
+	m.provPane.pickLoad = true
+	m.provPane.loading = true
+	m.status.Activityf(statusTTLShort, "Saving the chats…")
+	saved := providerPickSavedMsg{prov: m.provider, rows: rows, chats: len(ids), gen: m.requests.pick}
+	return func() tea.Msg {
+		saved.err = cf.SetChats(ids)
+		return saved
 	}
-	m.provPane.picking = false
-	m.provPane.pickLoad = false
-	m.provPane.loading = false
-	m.provPane.picked = nil
-	m.provPane.pickPrev = nil
-	m.replaceProviderLists(rows)
-	if everything {
+}
+
+// handleChatPickerSaved closes the picker and shows the rows of the new filter.
+// After esc the provider still has that filter, so the pane shows it too. An
+// error puts back the rows from before the picker.
+func (m *Model) handleChatPickerSaved(msg providerPickSavedMsg) {
+	current := msg.gen == m.requests.pick && msg.prov == m.provider
+	if msg.err != nil {
+		m.status.Errorf(statusTTLDefault, "Chats not saved: %v", msg.err)
+		if current && m.provPane.picking {
+			m.cancelChatPicker()
+		}
+		return
+	}
+	if !current {
+		return
+	}
+	if m.provPane.picking {
+		m.provPane.picking = false
+		m.provPane.pickLoad = false
+		m.provPane.loading = false
+		m.provPane.picked = nil
+		m.provPane.pickPrev = nil
+	}
+	m.replaceProviderLists(msg.rows)
+	if msg.chats == 0 {
 		m.status.Show("Showing every chat.", statusTTLShort)
 	} else {
-		m.status.Showf(statusTTLShort, "Showing %s.", countOf(len(ids), "chat"))
+		m.status.Showf(statusTTLShort, "Showing %s.", countOf(msg.chats, "chat"))
 	}
-	return nil
 }

@@ -62,6 +62,11 @@ func handle(method string, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return json.RawMessage(in.ID), nil
+	case "provider.set_chats":
+		if !strings.Contains(string(params), `"full"`) {
+			return true, nil
+		}
+		return nil, errors.New("disk is full")
 	case "provider.search":
 		// The query holds the URL of a server. Swap the token first, store the
 		// new one and search with it. The title is the number of searches, so
