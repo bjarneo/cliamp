@@ -37,13 +37,18 @@ html[data-omarchy-theme] {
   --accent: var(--omarchy-accent, #bda6ff);
   --peak: var(--omarchy-yellow, #ffab80);
   --secondary: color-mix(in srgb, var(--fg) 85%, var(--bg));
-  --muted: color-mix(in srgb, var(--fg) 68%, var(--bg));
+  --muted: color-mix(in srgb, var(--fg) 76%, var(--bg));
   --panel: color-mix(in srgb, var(--bg) 93%, var(--fg));
   --screen: color-mix(in srgb, var(--bg) 98%, var(--fg));
   --line: color-mix(in srgb, var(--bg) 85%, var(--fg));
   --rim: color-mix(in srgb, var(--bg) 72%, var(--fg));
 }
 html[data-omarchy-mode='light'] { color-scheme: light; }
+/* Some light palettes have a weak foreground. The limit on the lightness keeps gray text at 4.5:1. */
+html[data-omarchy-theme][data-omarchy-mode='light'] {
+  --secondary: oklab(from color-mix(in srgb, var(--fg) 85%, var(--bg)) min(l, .5) a b);
+  --muted: oklab(from color-mix(in srgb, var(--fg) 68%, var(--bg)) min(l, .53) a b);
+}
 *, *::before, *::after { box-sizing: border-box; }
 body, h1, h2, h3, p, ul, pre, dl, dd { margin: 0; }
 body { line-height: 1.6; }

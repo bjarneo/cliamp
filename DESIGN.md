@@ -82,7 +82,7 @@ Live green marks the active playlist cursor and the `Streaming` status. Omarchy 
 
 ### Neutral
 
-Midnight blue supports two lighter surfaces: screen for the player and command, panel for the title bar, menus and code. Use foreground for names, secondary for prose and muted for metadata. Use line for dividers and rim for control borders.
+Midnight blue supports two lighter surfaces: screen for the player and command, panel for the title bar, menus and code. Use foreground for names, secondary for prose and muted for metadata. Keep both grays at a contrast of 4.5:1 or more with each Omarchy theme. Use line for dividers and rim for control borders.
 
 **The Station Rule.** Update the accent, peak, playlist position and selected directory row together. Omarchy Theme Sync takes precedence over station colors.
 
