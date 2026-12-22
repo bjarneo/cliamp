@@ -60,11 +60,8 @@ func (m *Model) preloadNext() tea.Cmd {
 	// Preload yt-dlp tracks with the same lead-time deferral as HTTP streams.
 	if isYTDL {
 		pos, dur := m.cachedClock()
-		if dur > 0 {
-			remaining := dur - pos
-			if remaining > ytdlPreloadLeadTime {
-				return nil
-			}
+		if dur > 0 && m.playTime(dur-pos) > ytdlPreloadLeadTime {
+			return nil
 		}
 		nextDur := next.Duration()
 		m.preloading, m.preloadFor = true, next.Path
@@ -78,8 +75,7 @@ func (m *Model) preloadNext() tea.Cmd {
 		if dur <= 0 {
 			return nil
 		}
-		remaining := dur - pos
-		if remaining > streamPreloadLeadTime {
+		if m.playTime(dur-pos) > streamPreloadLeadTime {
 			// Too early — caller should retry from the tick loop.
 			return nil
 		}
@@ -92,6 +88,14 @@ func (m *Model) preloadNext() tea.Cmd {
 	nextDur := next.Duration()
 	m.preloading, m.preloadFor = true, next.Path
 	return preloadStreamCmd(m.player, next.Path, nextDur, nextRequest(&m.requests.preload), m.player.BeginPreload())
+}
+
+// playTime returns how long the active track takes to play d of its audio.
+func (m *Model) playTime(d time.Duration) time.Duration {
+	if speed := m.player.TrackSpeed(); speed > 0 {
+		return time.Duration(float64(d) / speed)
+	}
+	return d
 }
 
 // preloadTarget returns the track the gapless pipeline should hold next. It is

@@ -271,6 +271,43 @@ func TestPreloadNextWaitsForLeadTimeOnSourceResolverURI(t *testing.T) {
 	}
 }
 
+// At a higher speed the track ends sooner, so the preload of the next track
+// starts at an earlier position.
+func TestPreloadLeadTimeFollowsTheSpeed(t *testing.T) {
+	const stream, page = "https://music.example/b.mp3", "https://www.mixcloud.com/dj/mix/"
+	for _, tt := range []struct {
+		name        string
+		next        string
+		speed       float64
+		realTime    bool // the source ignores the speed
+		left        time.Duration
+		wantPreload bool
+	}{
+		{name: "stream", next: stream, speed: 1, left: 4 * time.Second},
+		{name: "stream at 2x", next: stream, speed: 2, left: 6 * time.Second, wantPreload: true},
+		{name: "stream at 2x, early", next: stream, speed: 2, left: 7 * time.Second},
+		{name: "stream at 0.5x", next: stream, speed: 0.5, left: 2 * time.Second},
+		{name: "yt-dlp", next: page, speed: 1, left: 16 * time.Second},
+		{name: "yt-dlp at 2x", next: page, speed: 2, left: 30 * time.Second, wantPreload: true},
+		{name: "yt-dlp at 2x, early", next: page, speed: 2, left: 31 * time.Second},
+		{name: "after a real-time track", next: page, speed: 2, realTime: true, left: 30 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			player := &playbackFakeEngine{playing: true, speed: tt.speed, realTime: tt.realTime, duration: time.Minute, position: time.Minute - tt.left}
+			p := playlist.New()
+			p.Replace([]playlist.Track{
+				{Title: "Current", Path: "/music/a.mp3", DurationSecs: 60},
+				{Title: "Next", Path: tt.next, Stream: true, DurationSecs: 60},
+			})
+			p.SetIndex(0)
+			m := Model{player: player, playlist: p}
+			if got := m.preloadNext() != nil; got != tt.wantPreload {
+				t.Fatalf("preload starts = %v with %v left at %vx, want %v", got, tt.left, tt.speed, tt.wantPreload)
+			}
+		})
+	}
+}
+
 func TestStreamPlayedNeedsAuthAsksForSignIn(t *testing.T) {
 	player := &playbackFakeEngine{}
 	m := newCustomStreamModel(player)
