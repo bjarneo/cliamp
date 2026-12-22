@@ -59,6 +59,10 @@ func (m *Manager) Enrich(t playlist.Track) {
 		}
 		p.enriched.Store(nil)
 		p.enqueue(func() {
+			if err := p.compile(); err != nil {
+				p.report("compile", err)
+				return
+			}
 			result := Track{}
 			for _, op := range []string{"metadata", "artwork"} {
 				if !p.supports(op) {

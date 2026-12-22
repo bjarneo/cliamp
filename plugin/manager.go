@@ -442,21 +442,29 @@ func (p *guest) enqueue(job func()) error {
 	}
 }
 
+// compile compiles the module of a provider before its first call. That takes
+// minutes on a slow computer, so do it before the limit of a call starts.
+func (p *guest) compile() error {
+	if p.deferred == nil {
+		return nil
+	}
+	i, err := p.deferred()
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(i.Manifest, p.Manifest) {
+		i.Close()
+		return errors.New("provider manifest changed")
+	}
+	p.instance = i
+	p.deferred = nil
+	return nil
+}
+
+// invoke calls the guest. The caller runs compile first.
 func (p *guest) invoke(ctx context.Context, method string, data any) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	if p.deferred != nil {
-		i, err := p.deferred()
-		if err != nil {
-			return nil, err
-		}
-		if !reflect.DeepEqual(i.Manifest, p.Manifest) {
-			i.Close()
-			return nil, errors.New("provider manifest changed")
-		}
-		p.instance = i
-		p.deferred = nil
 	}
 	// wazero closes the module on deadline expiry. Release connection-scoped
 	// resources immediately, then restore the reactor on the next call without
@@ -493,6 +501,10 @@ func (p *guest) report(method string, err error) {
 }
 
 func (p *guest) event(parent context.Context, method string, data any) {
+	if err := p.compile(); err != nil {
+		p.report(method, err)
+		return
+	}
 	ctx, cancel := context.WithTimeout(parent, hookTimeout)
 	defer cancel()
 	_, err := p.invoke(ctx, method, data)
@@ -504,8 +516,8 @@ func (p *guest) emit(method string, data any) {
 }
 
 // request runs a call and waits for its result. The limit starts when the
-// worker runs the call, so a call can wait for a long list to load. Canceled
-// requests never run later.
+// worker runs the call, so a call can wait for a long list to load and for the
+// compile of the module. Canceled requests never run later.
 //
 // When the caller leaves, request returns at once, and the guest gets the grace
 // time to return. The end of run closes the instance, so the plugin loses its
@@ -520,6 +532,14 @@ func (p *guest) request(parent context.Context, l limit, method string, data any
 	}
 	done := make(chan response, 1)
 	if err := p.enqueue(func() {
+		if parent.Err() != nil || run.Err() != nil {
+			return
+		}
+		if err := p.compile(); err != nil {
+			done <- response{nil, err}
+			return
+		}
+		// The caller can leave during the compile.
 		if parent.Err() != nil {
 			return
 		}

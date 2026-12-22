@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/wasm"
@@ -19,17 +20,25 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
+// installLimitPlugin installs the test provider and returns its config
+// directory. The tests share 1 manifest, so they compile the module once.
+func installLimitPlugin(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	t.Setenv("HOME", dir)
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{
+		ID: "library", Commands: []string{"host", "ping", "run"}, Extensions: []string{"metadata"}, Permissions: []string{"provider", "http", "websocket", "credentials"}, Provider: &wasm.Provider{},
+	})
+	return dir
+}
+
 // limitManager runs the test provider with a server for its HTTP requests.
 func limitManager(t *testing.T, serve http.HandlerFunc) (m *Manager, dir, url string) {
 	t.Helper()
 	srv := httptest.NewServer(serve)
 	t.Cleanup(srv.Close)
-	dir = t.TempDir()
-	t.Setenv("CLIAMP_CONFIG_DIR", dir)
-	t.Setenv("HOME", dir)
-	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{
-		ID: "library", Commands: []string{"host", "ping", "run"}, Permissions: []string{"provider", "http", "websocket", "credentials"}, Provider: &wasm.Provider{},
-	})
+	dir = installLimitPlugin(t)
 	m, err := New(map[string]map[string]string{"": {"allowed_private_addresses": srv.Listener.Addr().String()}, "library": {"url": srv.URL}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +85,84 @@ func TestRequestLimit(t *testing.T) {
 			if err != nil || !strings.Contains(string(log), "[library] error: provider.tracks: "+tc.want) {
 				t.Fatalf("log = %q, %v, want %q", log, err, tc.want)
 			}
+		})
+	}
+}
+
+// The first call of a provider compiles its module, which takes minutes on a
+// slow computer. The limits of the call start after that.
+func TestCompileIsOutsideTheLimits(t *testing.T) {
+	// after waits for the jobs before it and returns the result of check.
+	after := func(p *guest, check func() error) error {
+		done := make(chan error, 1)
+		if err := p.enqueue(func() { done <- check() }); err != nil {
+			return err
+		}
+		return <-done
+	}
+	for _, tc := range []struct {
+		name string
+		call func(p *guest) error
+	}{
+		{"request", func(p *guest) error {
+			_, err := p.request(context.Background(), providerLimit, "command.ping", nil)
+			return err
+		}},
+		{"command", func(p *guest) error {
+			_, err := p.request(context.Background(), commandLimit, "command.ping", nil)
+			return err
+		}},
+		{"event", func(p *guest) error {
+			p.emit("command.ping", nil)
+			return after(p, func() error {
+				if p.lastErr != "" {
+					return errors.New(p.lastErr)
+				}
+				return nil
+			})
+		}},
+		{"metadata", func(p *guest) error {
+			track := playlist.Track{Path: "a.mp3"}
+			p.manager.Enrich(track)
+			return after(p, func() error {
+				if title := p.manager.Enriched(track).Title; title != "Enriched" {
+					return fmt.Errorf("title = %q, last error = %q", title, p.lastErr)
+				}
+				return nil
+			})
+		}},
+		{"canceled request", func(p *guest) error {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if _, err := p.request(ctx, providerLimit, "command.ping", nil); !errors.Is(err, context.DeadlineExceeded) {
+				return fmt.Errorf("error = %w, want the deadline of the caller", err)
+			}
+			return after(p, func() error {
+				if p.instance == nil || !p.instance.Closed() {
+					return errors.New("want a compiled module without a call")
+				}
+				return nil
+			})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			installLimitPlugin(t)
+			synctest.Test(t, func(t *testing.T) {
+				m, err := New(nil, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer m.Close()
+				p := m.plugins[0]
+				compile := p.deferred
+				p.deferred = func() (*wasm.Instance, error) {
+					time.Sleep(time.Hour)
+					return compile()
+				}
+				if err := tc.call(p); err != nil {
+					t.Fatal(err)
+				}
+			})
 		})
 	}
 }
