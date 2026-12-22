@@ -43,7 +43,9 @@ func (m *Model) scheduleReconnect(now time.Time) bool {
 		}
 		track, _ := m.currentPlaybackTrack()
 		m.reconnect.live = m.currentPlaybackIsLive(track)
-		if !m.reconnect.live {
+		// The clock of a station starts at 0 with each connection, so each
+		// connection counts on its own.
+		if !m.reconnect.live && !m.lengthUnknown(track) {
 			m.reconnect.failedAt = pos
 			if pos = m.savedPosition(pos); m.player.Seekable() && pos > 0 {
 				m.reconnect.position = int(pos.Seconds())
@@ -75,9 +77,16 @@ func (m *Model) restartCause() error {
 	return m.startErr
 }
 
+// lengthUnknown reports a stream that can be a station without a live flag. The
+// engine cannot seek in it, and nothing gives its length or its size.
+func (m *Model) lengthUnknown(track playlist.Track) bool {
+	_, size := m.player.StreamBytes()
+	return size <= 0 && !m.player.Seekable() && m.player.Duration() <= 0 && track.Duration() <= 0
+}
+
 // streamLost ends the restarts of a stream that gives no more audio. A live
-// station stays, so that Space can retry it, and so does a video that fails to
-// start with an error that the next video can hit too. The queue moves past
+// station stays, so that Space can retry it. A video also stays when it fails
+// to start with an error that the next video can hit too. The queue moves past
 // any other track, and past a yt-dlp live stream that drained.
 func (m *Model) streamLost(track playlist.Track, cause error) tea.Cmd {
 	err := errors.New("stream lost")

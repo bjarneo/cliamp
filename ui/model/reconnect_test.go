@@ -25,6 +25,7 @@ type flakyEngine struct {
 	headlessEngine
 	play      func(path string, offset time.Duration) flakyPlay
 	streamErr error
+	size      int64 // the content length that the server sends
 }
 
 // flakyPlay is the result of one start. The zero value plays without an end.
@@ -57,6 +58,8 @@ func (e *flakyEngine) Stop() {
 }
 
 func (e *flakyEngine) StreamErr() error { return e.streamErr }
+
+func (e *flakyEngine) StreamBytes() (downloaded, total int64) { return 0, e.size }
 
 // IsLiveStream knows the stream only while the engine has it.
 func (e *flakyEngine) IsLiveStream() bool { return e.live && e.playing }
@@ -125,6 +128,7 @@ func TestStreamWithoutAudioGetsBoundedRestarts(t *testing.T) {
 	station := playlist.Track{Path: bad, Title: "Station", Stream: true, Realtime: true}
 	broadcast := playlist.Track{Path: "https://www.youtube.com/watch?v=live", Title: "Live", Stream: true, Realtime: true}
 	next := playlist.Track{Path: "https://music.example/next.mp3", Title: "Next", Stream: true, DurationSecs: 180}
+	link := playlist.Track{Path: bad, Title: "Link", Stream: true}
 	other := song
 	other.Path = "https://music.example/other.mp3"
 	broken := errors.New("ffmpeg decode: exit status 183")
@@ -136,12 +140,15 @@ func TestStreamWithoutAudioGetsBoundedRestarts(t *testing.T) {
 		until    time.Duration
 		err      error
 		seekable bool
+		size     int64
 		starts   int
 		want     string // the path that plays at the end, "" when playback stops
 	}{
 		{name: "page instead of a song", tracks: []playlist.Track{song, next}, err: broken, seekable: true, starts: 1 + streamRestarts, want: next.Path},
 		{name: "file that breaks at one byte", tracks: []playlist.Track{song, next}, until: time.Minute, err: broken, seekable: true, starts: 1 + streamRestarts, want: next.Path},
 		{name: "file without ranges that breaks at one byte", tracks: []playlist.Track{song, next}, until: time.Minute, err: broken, starts: 1 + streamRestarts, want: next.Path},
+		{name: "link to a file that breaks at one byte", tracks: []playlist.Track{link, next}, until: time.Minute, err: broken, size: 1 << 20, starts: 1 + streamRestarts, want: next.Path},
+		{name: "link to a page", tracks: []playlist.Track{link, next}, err: broken, starts: 1 + streamRestarts, want: next.Path},
 		{name: "last track of the queue", tracks: []playlist.Track{song}, err: broken, seekable: true, starts: 1 + streamRestarts},
 		{name: "single track with repeat all", tracks: []playlist.Track{song}, repeat: playlist.RepeatAll, err: broken, seekable: true, starts: 1 + streamRestarts},
 		{name: "repeat one", tracks: []playlist.Track{song, next}, repeat: playlist.RepeatOne, err: broken, seekable: true, starts: 1 + streamRestarts},
@@ -152,7 +159,7 @@ func TestStreamWithoutAudioGetsBoundedRestarts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			engine := &flakyEngine{}
+			engine := &flakyEngine{size: tt.size}
 			engine.seekable = tt.seekable
 			engine.play = func(path string, _ time.Duration) flakyPlay {
 				if path == next.Path {
@@ -183,13 +190,14 @@ func TestStreamWithoutAudioGetsBoundedRestarts(t *testing.T) {
 	}
 }
 
-// Ten seconds of new audio past the last failure count as a recovery, so a
-// long track or a station can lose its connection any number of times.
+// Ten seconds of new audio past the last failure count as a recovery. A long
+// track or a station can then lose its connection any number of times.
 func TestRecoveredStreamGetsNewRestarts(t *testing.T) {
 	const drops = 12
 	path := "https://music.example/long.mp3"
 	song := playlist.Track{Path: path, Title: "Long", Stream: true, DurationSecs: 7200}
 	station := playlist.Track{Path: path, Title: "Station", Stream: true, Realtime: true}
+	unflagged := playlist.Track{Path: path, Title: "Station", Stream: true}
 	tests := []struct {
 		name      string
 		track     playlist.Track
@@ -201,6 +209,7 @@ func TestRecoveredStreamGetsNewRestarts(t *testing.T) {
 		{name: "song with less audio than a recovery", track: song, seekable: true, progress: 9 * time.Second},
 		{name: "station that drops each minute", track: station, progress: time.Minute, recovered: true},
 		{name: "station that plays a moment", track: station, progress: 9 * time.Second},
+		{name: "station without a live flag", track: unflagged, progress: time.Minute, recovered: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
