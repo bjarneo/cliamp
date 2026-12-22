@@ -163,15 +163,18 @@ func (r *pcmRing) Buffered() int {
 	return n
 }
 
-// Fail marks the capture source failed and wakes any waiters.
-func (r *pcmRing) Fail(err error) {
+// Fail marks the capture source failed and wakes any waiters. It returns
+// false when cliamp closed the ring before, so the end is no failure.
+func (r *pcmRing) Fail(err error) bool {
 	r.mu.Lock()
 	if r.err == nil && err != nil {
 		r.err = err
 	}
 	r.eof = true
+	closed := r.closed
 	r.mu.Unlock()
 	r.signal()
+	return !closed
 }
 
 // clearFailure removes the error of an ended capture source, so a new source

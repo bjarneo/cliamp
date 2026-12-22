@@ -1,0 +1,144 @@
+//go:build linux
+
+package spotify
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeAudioTools makes PATH hold only fake programs, so no test touches the
+// audio server of the user.
+type fakeAudioTools struct {
+	dir   string
+	sleep string
+}
+
+func newFakeAudioTools(t *testing.T) *fakeAudioTools {
+	t.Helper()
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip(err)
+	}
+	f := &fakeAudioTools{dir: t.TempDir(), sleep: sleep}
+	t.Setenv("PATH", f.dir)
+	f.write(t, "modules", "")
+	f.write(t, "seq", "100")
+	f.script(t, "pactl", `echo "$*" >> DIR/pactl.log
+case "$1" in
+load-module) read -r n < DIR/seq; echo $((n + 1)) > DIR/seq; echo "$n"
+  printf '%s\t%s\t%s\t\n' "$n" "$2" "$3 $4" >> DIR/modules ;;
+list) while IFS= read -r line; do printf '%s\n' "$line"; done < DIR/modules ;;
+esac`)
+	f.script(t, "parec", "exec SLEEP 60")
+	return f
+}
+
+func (f *fakeAudioTools) write(t *testing.T, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(f.dir, name), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fakeAudioTools) script(t *testing.T, name, body string) string {
+	t.Helper()
+	body = strings.NewReplacer("DIR", f.dir, "SLEEP", f.sleep).Replace(body)
+	path := filepath.Join(f.dir, name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// pactl returns the module commands so far, without the audio parameters.
+func (f *fakeAudioTools) pactl(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.dir, "pactl.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cmds []string
+	for line := range strings.Lines(string(data)) {
+		if cmd, _, _ := strings.Cut(strings.TrimSpace(line), " rate="); strings.Contains(cmd, "load-module") {
+			cmds = append(cmds, cmd)
+		}
+	}
+	return cmds
+}
+
+// options returns the options for a fake Soloist that srv answers.
+func (f *fakeAudioTools) options(t *testing.T, srv *fakeSoloistWSServer) SoloistOptions {
+	t.Helper()
+	u, err := url.Parse(srv.srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := f.script(t, "soloist", fmt.Sprintf(`if [ "$1" = --version ]; then echo "soloist 2.1.0 build %s"; exit 0; fi
+while [ $# -gt 0 ]; do [ "$1" = --data-dir ] && data=$2; shift; done
+printf %s > "$data/ws.addr"
+printf %s > "$data/ws.port"
+exec SLEEP 60`, time.Now().Format(time.DateOnly), u.Hostname(), u.Port()))
+	return SoloistOptions{APIKey: "key", BinaryPath: bin, DataDir: t.TempDir(), CacheDir: t.TempDir()}
+}
+
+// A restart of the audio server ends the capture process and removes the sink
+// that Soloist plays to. The next track needs a new sink, capture and Soloist.
+func TestSoloistRestartsEndedCapture(t *testing.T) {
+	tools := newFakeAudioTools(t)
+	c := newSoloistController(tools.options(t, newFakeSoloistWSServer(t)))
+	defer c.Close()
+	if !c.UsesPCMCapture() {
+		t.Fatal("UsesPCMCapture() = false, want true")
+	}
+	oldDaemon, oldCapture, err := c.ensureDaemon(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, capObj, err := c.ensureDaemon(t.Context(), true); err != nil || d != oldDaemon || capObj != oldCapture {
+		t.Fatalf("second ensureDaemon() = (%p, %p, %v), want the same daemon and capture", d, capObj, err)
+	}
+
+	_ = oldCapture.cmd.Process.Kill()
+	<-oldCapture.readDone
+	d, capObj, err := c.ensureDaemon(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := capObj.Ring().Err(); err != nil {
+		t.Errorf("capture of the next track = %v, want no error", err)
+	}
+	if d == oldDaemon || oldDaemon.alive() {
+		t.Error("the old Soloist runs on without its sink")
+	}
+	want := []string{
+		"load-module module-null-sink sink_name=" + oldCapture.sinkName,
+		"unload-module 100",
+		"load-module module-null-sink sink_name=" + capObj.sinkName,
+	}
+	if got := tools.pactl(t); !slices.Equal(got, want) {
+		t.Errorf("pactl commands = %q, want %q", got, want)
+	}
+}
+
+// A restarted audio server counts its modules from the start again, so the id
+// of the lost sink can belong to a module of another program.
+func TestSoloistCaptureKeepsForeignModule(t *testing.T) {
+	tools := newFakeAudioTools(t)
+	c, err := newSoloistCapture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools.write(t, "modules", c.moduleID+"\tmodule-null-sink\tsink_name=other rate=48000\t\n")
+	c.Close()
+	if got := tools.pactl(t); len(got) != 1 {
+		t.Errorf("pactl commands = %q, want only the load-module command", got)
+	}
+}

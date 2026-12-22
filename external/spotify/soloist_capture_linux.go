@@ -152,12 +152,18 @@ func buildCaptureCommand(sinkName string) (*exec.Cmd, string, error) {
 
 func (c *soloistCapture) readLoop(toolName string) {
 	defer close(c.readDone)
-	if err := c.ring.readFloat32LE(c.stdout); err != io.EOF {
-		c.ring.Fail(fmt.Errorf("spotify: %s capture read: %w", toolName, err))
-	} else {
-		c.ring.Fail(fmt.Errorf("spotify: %s capture ended", toolName))
+	err := fmt.Errorf("spotify: %s capture ended", toolName)
+	if rerr := c.ring.readFloat32LE(c.stdout); rerr != io.EOF {
+		err = fmt.Errorf("spotify: %s capture read: %w", toolName, rerr)
+	}
+	if c.ring.Fail(err) {
+		applog.Warn("%v", err)
 	}
 }
+
+// ended reports whether the capture process is gone, for example after a
+// restart of the audio server, which also removes the sink.
+func (c *soloistCapture) ended() bool { return c.ring.Err() != nil }
 
 // attach and waitReady serve the macOS tap, which follows the Soloist
 // process. The PipeWire sink exists before Soloist starts, so the capture is
@@ -195,8 +201,30 @@ func (c *soloistCapture) Close() {
 		if c.cmd != nil {
 			_ = c.cmd.Wait()
 		}
-		unloadCaptureModule(c.moduleID)
+		// After a restart of the audio server, the id can belong to a module
+		// of another program.
+		if captureModules()[c.sinkName] == c.moduleID {
+			unloadCaptureModule(c.moduleID)
+		}
 	})
+}
+
+// captureModules returns the module id of each capture sink of cliamp by the
+// name of the sink.
+func captureModules() map[string]string {
+	ctx, cancel := context.WithTimeout(context.Background(), soloistCaptureCmdTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "pactl", "list", "short", "modules")
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, _ := cmd.Output()
+	modules := make(map[string]string)
+	for line := range strings.Lines(string(out)) {
+		id, args, _ := strings.Cut(line, "\tmodule-null-sink\tsink_name=")
+		if name, _, _ := strings.Cut(args, " "); strings.HasPrefix(name, player.CaptureSinkPrefix) {
+			modules[name] = id
+		}
+	}
+	return modules
 }
 
 func unloadCaptureModule(moduleID string) {

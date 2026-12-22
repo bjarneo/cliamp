@@ -254,6 +254,9 @@ func (c *soloistCapture) waitReady(ctx context.Context, wait time.Duration) (rat
 	}
 }
 
+// ended returns false, because attach starts a new tap after one ended.
+func (c *soloistCapture) ended() bool { return false }
+
 func (c *soloistCapture) SinkName() string { return "" }
 
 func (c *soloistCapture) Ring() *pcmRing {

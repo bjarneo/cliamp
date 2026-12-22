@@ -26,6 +26,7 @@ func (c *soloistCapture) waitReady(context.Context, time.Duration) (rate int, er
 	return soloistCaptureSampleRate, nil
 }
 
+func (c *soloistCapture) ended() bool      { return false }
 func (c *soloistCapture) SinkName() string { return "" }
 func (c *soloistCapture) Ring() *pcmRing   { return nil }
 func (c *soloistCapture) Close()           {}

@@ -63,6 +63,13 @@ func (c *soloistController) ensureDaemon(ctx context.Context, withCapture bool) 
 	if c.closed {
 		return nil, nil, fmt.Errorf("spotify: provider closed")
 	}
+	if c.capture != nil && c.capture.ended() {
+		// Soloist plays into the sink of this capture, so both start again.
+		c.daemon.Close()
+		c.daemon = nil
+		c.capture.Close()
+		c.capture = nil
+	}
 	if c.daemon != nil && c.daemon.alive() {
 		return c.daemon, c.capture, nil
 	}
