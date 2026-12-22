@@ -9,7 +9,7 @@ import (
 // resampleHeadroomGain is the linear gain folded into the resampler filter
 // coefficients. Windowed-sinc interpolation can overshoot a full-scale signal
 // such as a loudness-normalized radio stream. A -2 dB gain in the taps keeps
-// intersample peaks below 1.0 before the int16 output stage.
+// intersample peaks below 1.0 before the output stage.
 const resampleHeadroomGain = 0.7943282347242815 // 10^(-2/20)
 
 const (

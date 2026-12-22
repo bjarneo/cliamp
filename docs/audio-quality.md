@@ -33,6 +33,10 @@ All settings are optional. The defaults are shown above.
 
 cliamp sends 32-bit float samples to the audio device for each value of `bit_depth`. It mixes files with more than 2 channels to stereo.
 
+An EQ band above 0 dB or a volume above 0 dB can push loud music over the full
+scale of the audio device. cliamp then lowers the level until the peaks fit. The
+level rises again over the next seconds. Quiet music keeps its full boost.
+
 ## Quick recipes
 
 **Lossless / high-resolution setup** (good DAC, high CPU capacity):

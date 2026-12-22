@@ -63,7 +63,7 @@ func (o *audioOutput) Init(sampleRate beep.SampleRate, bufferSize int) error {
 		return fmt.Errorf("failed to initialize speaker: %w", err)
 	}
 	<-ready
-	queue := ctx.NewPlayer(&mixerReader{out: o})
+	queue := ctx.NewPlayer(&mixerReader{out: o, limit: newLimiter(sampleRate)})
 	queue.SetBufferSize(bufferSize / 2 * outputBytesPerFrame)
 	queue.Play()
 	o.device, o.queue = ctx, queue
@@ -206,9 +206,10 @@ func (o *audioOutput) Drop() {
 // mixerReader is the source of the oto player. It reads the mixer and
 // encodes the samples as 32-bit little-endian stereo float PCM.
 type mixerReader struct {
-	out *audioOutput
-	mu  sync.Mutex // oto reads on two goroutines while Drop fills the queue
-	buf [][2]float64
+	out   *audioOutput
+	mu    sync.Mutex // oto reads on two goroutines while Drop fills the queue
+	buf   [][2]float64
+	limit limiter
 }
 
 // clampSample converts one sample to 32-bit float PCM and returns its bits.
@@ -246,6 +247,7 @@ func (r *mixerReader) Read(p []byte) (int, error) {
 		clear(p)
 		return len(p), nil
 	}
+	r.limit.apply(r.buf[:n])
 	out := p[:n*outputBytesPerFrame]
 	for i, frame := range r.buf[:n] {
 		l, r := clampSample(frame[0]), clampSample(frame[1])
