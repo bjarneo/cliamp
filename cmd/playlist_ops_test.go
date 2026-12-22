@@ -108,6 +108,43 @@ func TestPlaylistCreateAndList(t *testing.T) {
 	}
 }
 
+// The files of a folder have the same order when the playlist lists them and
+// when it has the folder as a source.
+func TestPlaylistOrderOfFolder(t *testing.T) {
+	setupTestEnv(t)
+	dir := t.TempDir()
+	want := []string{"apple", "Track 1", "Track 2", "Track 10", "Zebra"}
+	for _, title := range want {
+		writeAudioFile(t, filepath.Join(dir, title+".mp3"))
+	}
+	prov, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []struct {
+		name        string
+		files, dirs []string
+	}{
+		{name: "Files", files: []string{dir}},
+		{name: "Source", dirs: []string{dir}},
+	} {
+		if _, err := captureStdout(t, func() error { return PlaylistCreate(source.name, source.files, "", source.dirs) }); err != nil {
+			t.Fatal(err)
+		}
+		tracks, err := prov.Tracks(source.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, track := range tracks {
+			got = append(got, track.Title)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("playlist %s holds %q, want %q", source.name, got, want)
+		}
+	}
+}
+
 func TestPlaylistCreateNoAudio(t *testing.T) {
 	home := setupTestEnv(t)
 	emptyDir := filepath.Join(home, "empty")

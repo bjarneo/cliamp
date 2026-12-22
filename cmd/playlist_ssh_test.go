@@ -138,7 +138,10 @@ func TestSSHFindAudioGivesAbsolutePaths(t *testing.T) {
 
 // A remote folder gives the same files, in the same order, as a local one.
 func TestSSHFindAudioMatchesLocalScan(t *testing.T) {
-	login := t.TempDir()
+	login, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	root := filepath.Join(login, ".music")
 	for _, name := range []string{"10.mp3", "2.MP3", "Three.Flac", "sub/four.FLAC", "sub/._four.FLAC", "._2.mp3", ".trash/old.mp3", "cover.jpg"} {
 		writeAudioFile(t, filepath.Join(root, name))

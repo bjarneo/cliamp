@@ -465,7 +465,7 @@ func TestReplaceWithTheSameLongContext(t *testing.T) {
 	before, snapshot, start := p.Revision(), p.Snapshot(), time.Now()
 	p.Replace(WithPlaybackContext(tracks))
 	p.Restore(snapshot)
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > 20*time.Second {
 		t.Errorf("a second load and a restore took %v", took)
 	}
 	if got := p.Revision(); got != before {

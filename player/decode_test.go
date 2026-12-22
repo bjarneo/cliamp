@@ -69,7 +69,7 @@ func TestSSHGuideNamesTheFormats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, section, _ := strings.Cut(string(data), "\n## Supported Formats\n")
+	_, section, _ := strings.Cut(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n## Supported Formats\n")
 	section, _, _ = strings.Cut(section, "\n## ")
 	for _, ext := range playlist.AudioExtensions() {
 		if got, want := strings.Contains(section, "\n- `"+ext+"`"), PlaysOverSSH("/music/song"+ext); got != want {
