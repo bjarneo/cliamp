@@ -33,6 +33,7 @@ Some providers open a page in your browser to sign in. If you closed the page, s
 cliamp compiles a provider plugin when you first use it after a start. On a slow computer, the first list can take more than a minute.
 The YouTube Music module supplies three views: `yt`, `youtube` and `ytmusic`. `abs` selects the Audiobookshelf module.
 Direct links and public `yt-dlp` search work without a provider plugin.
+Playlists, ♥ favorites and Recently Played keep the tracks of a plugin that you remove. When such a track needs the plugin, the error shows the install command.
 
 To add a service that is not in the table, write a provider plugin in your own repository. See [Add a music provider](plugin-development.md#add-a-music-provider).
 

@@ -41,6 +41,8 @@ type providerSet struct {
 	favorites      *favorites.Store
 	history        *history.Store
 	radioFavorites *radio.Favorites
+	// plugins names the step for a track whose plugin does not run.
+	plugins *plugin.Manager
 }
 
 // providerKey is one provider that --provider and the provider config key
@@ -107,6 +109,7 @@ func parseProviderKey(v string) (string, error) {
 }
 
 func (s *providerSet) addPlugins(m *plugin.Manager) {
+	s.plugins = m
 	reserved := map[string]bool{"local": true, "abs": true}
 	for _, pk := range providerKeys {
 		reserved[pk.key] = true
@@ -272,6 +275,22 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 	for _, key := range []string{"navidrome", "plex", "jellyfin", "emby"} {
 		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), func(string) (player.ResolvedSource, error) {
 			return player.ResolvedSource{}, fmt.Errorf("%s is not configured", providerName(key))
+		})
+	}
+	// So does a saved track of a plugin that does not run. A plugin that runs
+	// replaces the resolver, or its longer prefix wins.
+	for _, known := range plugin.ProviderPlugins {
+		if known.LegacyPrefix != "" {
+			p.RegisterSourceResolver(known.LegacyPrefix, func(string) (player.ResolvedSource, error) {
+				return player.ResolvedSource{}, s.plugins.TrackError(known.ID)
+			})
+		}
+	}
+	for _, prefix := range []string{"plugin://", "plugin+"} {
+		p.RegisterSourceResolver(prefix, func(uri string) (player.ResolvedSource, error) {
+			_, rest, _ := strings.Cut(uri, "://")
+			id, _, _ := strings.Cut(rest, "/")
+			return player.ResolvedSource{}, s.plugins.TrackError(id)
 		})
 	}
 	// Jellyfin and Emby tracks carry token-free URIs, as Plex tracks do. The

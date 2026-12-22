@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,8 @@ func TestProviderDistributions(t *testing.T) {
 	if dir == "" {
 		t.Skip("set CLIAMP_TEST_PROVIDER_ROOT to the directory of provider repositories")
 	}
-	for _, id := range strings.Fields("audiobookshelf bandcamp ibroadcast lyrion mixcloud netease qobuz soundcloud telegram tidal yandex ytmusic") {
+	for _, known := range ProviderPlugins {
+		id := known.ID
 		t.Run(id, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(dir, "provider-"+id, id+".wasm"))
 			if err != nil {
@@ -36,6 +38,13 @@ func TestProviderDistributions(t *testing.T) {
 			defer instance.Close()
 			if instance.ID != id || instance.Provider == nil {
 				t.Fatalf("invalid manifest: %+v", instance.Manifest)
+			}
+			var views []string
+			for _, v := range instance.Provider.Views {
+				views = append(views, v.ID)
+			}
+			if instance.Name != known.Name || instance.Provider.LegacyPrefix != known.LegacyPrefix || !slices.Equal(views, known.Views) {
+				t.Errorf("the manifest is %+v, want %+v", instance.Manifest, known)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()

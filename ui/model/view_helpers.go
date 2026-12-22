@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"iter"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -174,9 +176,13 @@ func truncate(s string, maxW int) string {
 }
 
 // errorLine fits prefix and an error into maxW cells. A long error loses its
-// middle part, because the innermost error at the end names the cause.
+// middle part, because the innermost error at the end names the cause. For a
+// track of a missing plugin, the step that helps gets the line.
 func errorLine(prefix string, err error, maxW int) string {
 	text := terminalText(prefix + err.Error())
+	if e, ok := errors.AsType[*plugin.MissingError](err); ok && lipgloss.Width(text) > maxW {
+		return truncate(terminalText(prefix+e.Step), maxW)
+	}
 	cause := terminalText(": " + rootCause(err))
 	room := maxW - lipgloss.Width(cause)
 	if room < maxW/3 || !strings.HasSuffix(text, cause) {

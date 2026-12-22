@@ -16,6 +16,7 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/tracksave"
 )
@@ -364,6 +365,9 @@ func streamFailure(err error) string {
 	}
 	if e, ok := errors.AsType[*player.BufferError](err); ok {
 		return e.Error() // It names the full disk.
+	}
+	if e, ok := errors.AsType[*plugin.MissingError](err); ok {
+		return e.Reason // Only the error line has room for the command.
 	}
 	return strings.TrimSuffix(ytdlErrorPrefix.ReplaceAllString(rootCause(err), ""), ".")
 }

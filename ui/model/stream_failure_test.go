@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 // processError is an error of the player for a process that failed.
@@ -109,6 +110,45 @@ func TestErrorLineKeepsTheCause(t *testing.T) {
 				t.Errorf("errorLine = %q with %d cells, want %q in %d cells", got, ansi.StringWidth(got), tt.want, tt.width)
 			}
 		})
+	}
+}
+
+// A track of a plugin that is not installed shows the install command. At 80
+// columns the longest command fits in the error row.
+func TestTrackOfMissingPluginShowsTheCommand(t *testing.T) {
+	const command = "Run `cliamp plugins install cliamp/provider-audiobookshelf`."
+	err := fmt.Errorf("play at 0s: resolve source: %w", (*plugin.Manager)(nil).TrackError("audiobookshelf"))
+	track := playlist.Track{Path: "plugin://audiobookshelf/42", Title: strings.Repeat("Name ", 30), Stream: true}
+	row := func(m Model) string { return strings.TrimSpace(ansi.Strip(m.renderTransient())) }
+
+	m := keybindingTestModel()
+	m.layout.panelWidth = 74
+	m.playlist.Add(track)
+	m.playTrack(track)
+	m.handleStreamPlayed(streamPlayedMsg{gen: m.requests.stream, path: track.Path, err: err})
+	if got, want := row(m), "ERR: Couldn't play Name Name Name Name… — Audiobookshelf is not installed."; got != want {
+		t.Errorf("status row = %q, want %q", got, want)
+	}
+	m.status.Clear()
+	if got, want := row(m), "ERR: "+command; got != want {
+		t.Errorf("error row = %q, want %q", got, want)
+	}
+	m.layout.panelWidth = 140
+	if got, want := row(m), "ERR: play at 0s: resolve source: Audiobookshelf is not installed. "+command; got != want {
+		t.Errorf("wide error row = %q, want %q", got, want)
+	}
+
+	// The queue moves past the track by itself.
+	m = keybindingTestModel()
+	m.layout.panelWidth = 74
+	m.playlist.Add(track, playlist.Track{Path: "/music/next.mp3", Title: "Next"})
+	m.playFollowing(track)
+	m.handleStreamPlayed(streamPlayedMsg{gen: m.requests.stream, path: track.Path, err: err})
+	if got, want := row(m), "WARN: Skipped Name Name Name Name Name N…: Audiobookshelf is not installed"; got != want {
+		t.Errorf("status row = %q, want %q", got, want)
+	}
+	if next, _ := m.currentPlaybackTrack(); next.Title != "Next" {
+		t.Errorf("the queue is at %q, want the next track", next.Title)
 	}
 }
 

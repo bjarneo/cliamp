@@ -117,7 +117,7 @@ When the address is not in the list, the error contains `blocked request to non-
 
 Playlists, ♥ favorites and Recently Played keep the tracks of the moved providers.
 
-- Tracks with a `qobuz://`, `tidal://`, `lyrion://`, `telegram:` or `yandex:track:` path play again after you install and set up the plugin.
+- Tracks with a `qobuz://`, `tidal://`, `lyrion://`, `telegram:` or `yandex:track:` path play again after you install and set up the plugin. Later versions show the install command when you play such a track without the plugin.
 - YouTube, YouTube Music, SoundCloud, Mixcloud and NetEase tracks use a web link as the path. They play through yt-dlp without the plugin.
 
 ### Removed commands

@@ -25,8 +25,11 @@ import (
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/resume"
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/ui/model"
 )
@@ -215,6 +218,62 @@ func TestProviderSetRegistersPlexSourceResolver(t *testing.T) {
 	set.registerPlayerHooks(engine)
 	if !engine.HasSourceResolver(plex.TrackURIPrefix + "srv:42") {
 		t.Fatal("Plex source resolver was not registered")
+	}
+}
+
+// A saved track of a plugin that does not run names the step that helps. It
+// never opens as a local file.
+func TestTrackOfPluginThatDoesNotRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	plugins := filepath.Join(dir, "plugins")
+	for _, m := range []wasm.Manifest{
+		{ID: "tidal", Name: "Tidal", Provider: &wasm.Provider{Features: []string{"resolve"}, LegacyPrefix: "tidal://track/"}},
+		{ID: "yandex", Name: "Yandex Music", Provider: &wasm.Provider{Features: []string{"resolve"}, LegacyPrefix: "yandex:track:"}},
+		{ID: "soundcloud", Name: "SoundCloud", Provider: &wasm.Provider{}},
+	} {
+		m.Permissions = []string{"provider"}
+		wasmtest.Install(t, plugins, m)
+	}
+	mgr, err := plugin.New(map[string]map[string]string{"tidal": {"enabled": "false"}}, nil, nil)
+	t.Cleanup(mgr.Close)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set providerSet
+	set.addPlugins(mgr)
+	engine := &player.Player{}
+	set.registerPlayerHooks(engine)
+	mgr.RegisterResolvers(engine)
+	engine.SetPlaybackGeneration(1)
+
+	missing := func(name, id string) string {
+		return "resolve source: " + name + " is not installed. Run `cliamp plugins install cliamp/provider-" + id + "`."
+	}
+	for path, want := range map[string]string{
+		"qobuz://track/42":       missing("Qobuz", "qobuz"),
+		"lyrion://track/42":      missing("Lyrion", "lyrion"),
+		"ibroadcast://track/42":  missing("iBroadcast", "ibroadcast"),
+		"telegram:channel/42":    missing("Telegram", "telegram"),
+		"plugin://lyrion/42":     missing("Lyrion", "lyrion"),
+		"plugin+hls://qobuz/42":  missing("Qobuz", "qobuz"),
+		"tidal://track/42":       "resolve source: Tidal does not run. tidal is disabled. Run `cliamp plugins enable tidal`.",
+		"plugin://tidal/42":      "resolve source: Tidal does not run. tidal is disabled. Run `cliamp plugins enable tidal`.",
+		"plugin://other/42":      `resolve source: plugin "other" is not installed.`,
+		"plugin://soundcloud/42": "resolve source: SoundCloud does not play this track",
+		// The resolver of the plugin refuses this ID, so the plugin still owns
+		// its paths.
+		"plugin://yandex/%zz": "invalid URL escape",
+		"yandex:track:%zz":    "invalid URL escape",
+	} {
+		// The player keeps the prefixes in a map, which has no fixed order.
+		for range 20 {
+			err := engine.PlayAtForGeneration(path, time.Minute, 0, 1)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("play %s = %v, want %q", path, err, want)
+				break
+			}
+		}
 	}
 }
 

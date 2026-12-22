@@ -163,17 +163,19 @@ func (p *Player) matchCustomURI(path string) StreamerFactory {
 	return nil
 }
 
-// matchSourceResolver returns the SourceResolver for the given path if it
-// matches a registered scheme prefix, or nil if no scheme matches.
+// matchSourceResolver returns the SourceResolver with the longest registered
+// scheme prefix of path, or nil if no scheme matches.
 func (p *Player) matchSourceResolver(path string) SourceResolver {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var match SourceResolver
+	longest := 0
 	for scheme, r := range p.sourceResolvers {
-		if strings.HasPrefix(path, scheme) {
-			return r
+		if len(scheme) > longest && strings.HasPrefix(path, scheme) {
+			match, longest = r, len(scheme)
 		}
 	}
-	return nil
+	return match
 }
 
 // matchExternalPlayer returns the ExternalPlayer for path if it matches a

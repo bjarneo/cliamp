@@ -602,6 +602,24 @@ func TestHasSourceResolver(t *testing.T) {
 	}
 }
 
+// A general prefix does not take the tracks of a more exact one. The map of
+// the resolvers has no fixed order, so 1 lookup can give the right one by luck.
+func TestSourceResolverLongestPrefix(t *testing.T) {
+	p := newTestPlayer()
+	for _, prefix := range []string{"plugin://", "plugin://test/"} {
+		p.RegisterSourceResolver(prefix, func(string) (ResolvedSource, error) {
+			return ResolvedSource{URL: prefix}, nil
+		})
+	}
+	for path, want := range map[string]string{"plugin://test/42": "plugin://test/", "plugin://other/42": "plugin://"} {
+		for range 20 {
+			if got, err := p.matchSourceResolver(path)(path); err != nil || got.URL != want {
+				t.Fatalf("%s has the resolver of %q, %v, want %q", path, got.URL, err, want)
+			}
+		}
+	}
+}
+
 func TestSampleRate(t *testing.T) {
 	p := &Player{sr: 44100}
 	if p.SampleRate() != 44100 {
