@@ -519,3 +519,48 @@ func TestPlayNowKeepsTheShuffledTracksThatWait(t *testing.T) {
 		})
 	}
 }
+
+// The player and the playlist manager keep separate undo records. The status
+// line offers Ctrl+Z only while the key undoes the edit that it names.
+func TestUndoHintFollowsTheScreen(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// keys runs from the player. The queue mirrors Mix.
+		keys []string
+		// want is the status after keys, and undone the status after Ctrl+Z.
+		want, undone string
+	}{
+		{name: "a removal in the player", keys: []string{"x"}, want: `Ctrl+Z to undo. Playback stopped. Removed from "Mix": A`, undone: "Restored previous playlist state"},
+		{name: "a removal in the player, then the manager", keys: []string{"x", "p"}, want: `Playback stopped. Removed from "Mix": A`, undone: "Nothing to undo"},
+		{name: "a queue edit in the player, then the manager", keys: []string{"a", "p"}, want: "Queued at 1.", undone: "Nothing to undo"},
+		{name: "a delete in the manager", keys: []string{"p", "x", "y"}, want: `Ctrl+Z to undo. Deleted "Mix"`, undone: `Restored "Mix"`},
+		{name: "a delete in the manager, then the player", keys: []string{"p", "x", "y", "esc"}, want: `Deleted "Mix"`, undone: "Nothing to undo"},
+		{name: "a delete in the manager, then its filter", keys: []string{"p", "x", "y", "/"}, want: `Ctrl+Z to undo. Deleted "Mix"`, undone: `Restored "Mix"`},
+		{name: "a delete in the manager, then the device picker", keys: []string{"p", "x", "y", "d"}, want: `Ctrl+Z to undo. Deleted "Mix"`, undone: `Restored "Mix"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, lp, _ := queueOpModel(t, false, "Mix", 0)
+			press := func(keys ...string) {
+				for _, key := range keys {
+					msg, ok := keyPressFor(key)
+					if !ok {
+						t.Fatalf("unknown key %q", key)
+					}
+					next, _ := m.Update(msg)
+					m = next.(Model)
+				}
+			}
+			press(tc.keys...)
+			if m.status.text != tc.want {
+				t.Fatalf("status = %q, want %q", m.status.text, tc.want)
+			}
+			press("ctrl+z")
+			if m.status.text != tc.undone {
+				t.Fatalf("status after Ctrl+Z = %q, want %q", m.status.text, tc.undone)
+			}
+			if tracks, err := lp.Tracks("Mix"); strings.HasPrefix(tc.undone, "Restored") && (err != nil || len(tracks) != 3) {
+				t.Fatalf("Mix holds %d tracks, error %v, want 3", len(tracks), err)
+			}
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -188,5 +189,23 @@ func TestBandKeyWithoutACustomCurveHasNoUndo(t *testing.T) {
 	m.handleKey(tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.eqUndo != nil || m.status.text != "" {
 		t.Fatalf("undo %v and status %q, want none", m.eqUndo, m.status.text)
+	}
+}
+
+// Ctrl+Z undoes a queue edit again when the EQ loses the focus, so the hint
+// for the EQ curve must go.
+func TestEQUndoHintEndsWithTheFocus(t *testing.T) {
+	custom := [eqBandCount]float64{6, 4, 2, 0, -2, 1, 3, 5, 4, 2}
+	m := newEQTestModel(custom, &recordingSaver{})
+	m.RestoreEQ("Rock", custom)
+	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	m = next.(Model)
+	if !strings.HasPrefix(m.status.text, undoKeyHint) {
+		t.Fatalf("status = %q, want the undo hint", m.status.text)
+	}
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	m = next.(Model)
+	if want := "Rock replaced your Custom EQ curve."; m.focus == focusEQ || m.status.text != want {
+		t.Fatalf("status = %q with the focus on %s, want %q", m.status.text, m.focus.label(), want)
 	}
 }

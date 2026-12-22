@@ -654,6 +654,14 @@ func (s *statusMsg) Clear() {
 	*s = statusMsg{}
 }
 
+// undoKeyHint offers the undo key in the status line after an edit.
+const undoKeyHint = "Ctrl+Z to undo."
+
+// dropUndoHint removes the undo hint and keeps the rest of the text.
+func (s *statusMsg) dropUndoHint() {
+	s.text = strings.TrimSpace(strings.Replace(s.text, undoKeyHint, "", 1))
+}
+
 // logLine is a timestamped log message shown in the footer.
 type logLine struct {
 	text      string

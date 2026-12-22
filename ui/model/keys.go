@@ -307,6 +307,25 @@ func (m *Model) handleAuthCodeKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// undoScope names the edit that Ctrl+Z undoes. Each scope has its own record.
+type undoScope uint8
+
+const (
+	undoQueueEdit undoScope = iota
+	undoManagerEdit
+	undoEQCurve
+)
+
+func (m Model) undoScope() undoScope {
+	if m.plManager.visible {
+		return undoManagerEdit
+	}
+	if mode, _ := m.commandContext(); mode == commandModeEQ && m.eqUndo != nil {
+		return undoEQCurve
+	}
+	return undoQueueEdit
+}
+
 // handleGlobalKey processes the keys that work over every overlay and focus:
 // quit, undo and the keymap. While the terminal is too small, it takes every
 // key and quits on q or ctrl+c. The screen shows only the too-small notice
@@ -327,10 +346,10 @@ func (m *Model) handleGlobalKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 		if m.promptCommands() != nil {
 			return nil, true
 		}
-		switch mode, _ := m.commandContext(); {
-		case mode == commandModePlaylistManager:
+		switch m.undoScope() {
+		case undoManagerEdit:
 			return m.plMgrUndoLast(), true
-		case mode == commandModeEQ && m.eqUndo != nil:
+		case undoEQCurve:
 			m.undoEQ()
 			return nil, true
 		}

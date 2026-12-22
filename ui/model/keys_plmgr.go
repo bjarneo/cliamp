@@ -108,7 +108,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 				} else {
 					m.plManager.undo = &undo
 					m.detachSavedPlaylist(name)
-					m.status.Showf(statusTTLDefault, "Ctrl+Z to undo. Deleted %q", name)
+					m.status.Showf(statusTTLDefault, undoKeyHint+" Deleted %q", name)
 				}
 				m.plMgrRefreshList()
 				// The provider pane lists playlists too; re-pull so the

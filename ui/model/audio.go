@@ -99,7 +99,7 @@ type eqReplaced struct {
 func (m *Model) eqBandKey(delta float64) {
 	if m.eqPresetIdx >= 0 && m.eqCustomBands != ([eqBandCount]float64{}) {
 		m.eqUndo = &eqReplaced{preset: m.eqPresetIdx, custom: m.eqCustomBands}
-		m.status.Showf(statusTTLMedium, "Ctrl+Z to undo. %s replaced your Custom EQ curve.", m.EQPresetName())
+		m.status.Showf(statusTTLMedium, undoKeyHint+" %s replaced your Custom EQ curve.", m.EQPresetName())
 	}
 	m.setCustomEQBand(m.eqCursor, m.player.EQBands()[m.eqCursor]+delta)
 }

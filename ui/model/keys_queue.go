@@ -10,10 +10,10 @@ func (m *Model) toggleQueuedTrack(index int) tea.Cmd {
 	}
 	before := m.playlist.QueueSnapshot()
 	if m.playlist.Dequeue(index) {
-		m.status.Show("Dequeued. Ctrl+Z to undo.", statusTTLShort)
+		m.status.Show("Dequeued. "+undoKeyHint, statusTTLShort)
 	} else {
 		m.playlist.Queue(index)
-		m.status.Showf(statusTTLShort, "Queued at %d. Ctrl+Z to undo.", m.playlist.QueueLen())
+		m.status.Showf(statusTTLShort, "Queued at %d. "+undoKeyHint, m.playlist.QueueLen())
 	}
 	m.recordPlaylistUndo(playlistUndo{snapshot: before})
 	m.normalizeQueueOverlay()
@@ -79,7 +79,7 @@ func (m *Model) handleQueueKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.recordPlaylistUndo(playlistUndo{snapshot: before})
 			m.queue.cursor = to
 			m.normalizeQueueOverlay()
-			m.status.Show("Queue reordered. Ctrl+Z to undo.", statusTTLShort)
+			m.status.Show("Queue reordered. "+undoKeyHint, statusTTLShort)
 			return m.rearmStalePreload()
 		}
 	case "d":
@@ -91,7 +91,7 @@ func (m *Model) handleQueueKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.playlist.RemoveQueueAt(m.queue.cursor)
 			m.recordPlaylistUndo(playlistUndo{snapshot: snapshot})
 			removed = true
-			m.status.Show("Dequeued. Ctrl+Z to undo.", statusTTLDefault)
+			m.status.Show("Dequeued. "+undoKeyHint, statusTTLDefault)
 		} else {
 			m.status.Warning("The queue is empty.", statusTTLDefault)
 		}
@@ -111,7 +111,7 @@ func (m *Model) handleQueueKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.recordPlaylistUndo(playlistUndo{snapshot: snapshot})
 			m.queue.confirmClear = false
 			m.normalizeQueueOverlay()
-			m.status.Show("Queue cleared. Ctrl+Z to undo.", statusTTLDefault)
+			m.status.Show("Queue cleared. "+undoKeyHint, statusTTLDefault)
 			return m.rearmStalePreload()
 		}
 		m.queue.confirmClear = true

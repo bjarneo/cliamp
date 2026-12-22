@@ -170,7 +170,7 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 	note := ""
 	if recordUndo {
 		m.recordPlaylistUndo(playlistUndo{snapshot: snapshot, restore: restore})
-		note = "Ctrl+Z to undo. "
+		note = undoKeyHint + " "
 	}
 	if wasActive {
 		if m.buffering || m.isPlaying() {

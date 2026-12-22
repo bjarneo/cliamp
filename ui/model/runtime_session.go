@@ -220,9 +220,11 @@ func (m *Model) handleRuntimeMsg(msg tea.Msg) (tea.Cmd, bool) {
 }
 
 // uiUpdateSnapshot captures pre-Update TUI state needed by postUpdateUI to
-// detect visualizer, theme-color, and spinner transitions.
+// detect visualizer, theme-color, spinner, and undo-hint transitions.
 type uiUpdateSnapshot struct {
 	screen            topLevelScreen
+	undoScope         undoScope
+	status            statusMsg
 	terminalColors    bool
 	visualizerVisible bool
 	visMode           ui.VisMode
@@ -234,6 +236,8 @@ type uiUpdateSnapshot struct {
 func (m Model) captureUISnapshot() uiUpdateSnapshot {
 	snap := uiUpdateSnapshot{
 		screen:            m.activeScreen(),
+		undoScope:         m.undoScope(),
+		status:            m.status,
 		terminalColors:    m.usesTerminalColors(),
 		visualizerVisible: m.visualizerVisible(),
 		visMode:           ui.VisNone,
@@ -254,6 +258,10 @@ func (m Model) captureUISnapshot() uiUpdateSnapshot {
 func (m *Model) postUpdateUI(msg tea.Msg, snap uiUpdateSnapshot, cmd tea.Cmd) tea.Cmd {
 	if m.plManager.refreshCounts {
 		cmd = tea.Batch(cmd, m.refreshLocalCounts())
+	}
+	// A hint for Ctrl+Z no longer applies when the key now undoes another edit.
+	if m.undoScope() != snap.undoScope && m.status == snap.status {
+		m.status.dropUndoHint()
 	}
 	if m.listening.showDetails && m.listening.lengths == nil && !m.quitting && !m.tracksPaging {
 		cmd = tea.Batch(cmd, m.probeLengths())
