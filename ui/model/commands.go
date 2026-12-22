@@ -106,11 +106,13 @@ type feedsLoadedMsg struct {
 	autoPlay bool     // whether to start playback automatically
 	gen      uint64
 	err      error
+	load     func() ([]playlist.Track, error) // runs the same load again
 }
 
 // feedTrackResolvedMsg carries episodes resolved from a feed track in the
 // playlist. gen and queue hold the stream and queue generations at the start.
 type feedTrackResolvedMsg struct {
+	url    string
 	tracks []playlist.Track
 	err    error
 	gen    uint64
@@ -351,28 +353,32 @@ func fetchYTDLBatchCmd(gen uint64, pageURL string, start, count int) tea.Cmd {
 func resolveFeedTrackCmd(feedURL string, gen, queue uint64) tea.Cmd {
 	return func() tea.Msg {
 		tracks, err := resolve.Remote([]string{feedURL})
-		return feedTrackResolvedMsg{tracks: tracks, err: err, gen: gen, queue: queue}
+		return feedTrackResolvedMsg{url: feedURL, tracks: tracks, err: err, gen: gen, queue: queue}
+	}
+}
+
+func loadFeedsCmd(urls []string, autoPlay bool, gen uint64, load func() ([]playlist.Track, error)) tea.Cmd {
+	return func() tea.Msg {
+		tracks, err := load()
+		return feedsLoadedMsg{tracks: tracks, urls: urls, autoPlay: autoPlay, gen: gen, err: err, load: load}
 	}
 }
 
 func resolveRemoteCmd(urls []string, autoPlay bool) tea.Cmd {
-	return func() tea.Msg {
-		tracks, err := resolve.Remote(urls)
-		return feedsLoadedMsg{tracks: tracks, urls: urls, autoPlay: autoPlay, err: err}
-	}
+	return loadFeedsCmd(urls, autoPlay, 0, func() ([]playlist.Track, error) { return resolve.Remote(urls) })
 }
 
 // resolveURLCmdGen resolves a single URL typed by the user. It classifies the
 // input the same way command-line arguments are classified, so raw stream and
 // audio-file addresses load as tracks instead of being parsed as feeds.
 func resolveURLCmdGen(rawURL string, autoPlay bool, gen uint64) tea.Cmd {
-	return func() tea.Msg {
+	return loadFeedsCmd([]string{rawURL}, autoPlay, gen, func() ([]playlist.Track, error) {
 		tracks, err := resolve.URL(rawURL)
 		if err != nil {
-			return feedsLoadedMsg{gen: gen, err: fmt.Errorf("resolving URL: %w", err)}
+			return nil, fmt.Errorf("resolving URL: %w", err)
 		}
-		return feedsLoadedMsg{tracks: tracks, urls: []string{rawURL}, autoPlay: autoPlay, gen: gen}
-	}
+		return tracks, nil
+	})
 }
 
 func refreshEmbeddedMetaCmd(track playlist.Track, gen uint64) tea.Cmd {

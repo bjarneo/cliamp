@@ -104,7 +104,7 @@ func TestErrorLineKeepsTheCause(t *testing.T) {
 		{"control characters", fmt.Errorf("open\n: %w", errors.New("\x1b[31mred")), 74, "ERR: open : red"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := errorLine(tt.err, tt.width)
+			got := errorLine("ERR: ", tt.err, tt.width)
 			if got != tt.want || ansi.StringWidth(got) > tt.width {
 				t.Errorf("errorLine = %q with %d cells, want %q in %d cells", got, ansi.StringWidth(got), tt.want, tt.width)
 			}

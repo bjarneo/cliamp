@@ -27,6 +27,7 @@ type fbEntry struct {
 
 // fbTracksResolvedMsg carries tracks resolved from file browser selections.
 type fbTracksResolvedMsg struct {
+	paths          []string
 	tracks         []playlist.Track
 	replace        bool
 	toPlaylist     bool
@@ -529,18 +530,20 @@ func (m *Model) fbConfirm(replace bool) tea.Cmd {
 	if len(rows) == 0 {
 		return nil
 	}
-	paths := fbPaths(rows)
+	return m.resolveFBPaths(fbTracksResolvedMsg{paths: fbPaths(rows), replace: replace, targetPlaylist: target})
+}
 
-	var queue uint64
-	if replace {
-		queue = nextRequest(&m.requests.queue)
+// resolveFBPaths resolves the paths of msg and sends msg with the tracks or
+// the error.
+func (m *Model) resolveFBPaths(msg fbTracksResolvedMsg) tea.Cmd {
+	m.clearLoadError()
+	if msg.replace {
+		msg.queue = nextRequest(&m.requests.queue)
 	}
 	return func() tea.Msg {
-		r, err := resolve.Args(paths)
-		if err != nil {
-			return fbTracksResolvedMsg{err: err, replace: replace, queue: queue}
-		}
-		return fbTracksResolvedMsg{tracks: r.Tracks, replace: replace, targetPlaylist: target, queue: queue}
+		r, err := resolve.Args(msg.paths)
+		msg.tracks, msg.err = r.Tracks, err
+		return msg
 	}
 }
 
@@ -572,12 +575,5 @@ func fbPaths(rows []fbEntry) []string {
 func (m *Model) fbConfirmToPlaylist() tea.Cmd {
 	paths := fbPaths(m.fbMarkedToAdd())
 	m.fileBrowser.visible = false
-
-	return func() tea.Msg {
-		r, err := resolve.Args(paths)
-		if err != nil {
-			return fbTracksResolvedMsg{err: err}
-		}
-		return fbTracksResolvedMsg{tracks: r.Tracks, toPlaylist: true}
-	}
+	return m.resolveFBPaths(fbTracksResolvedMsg{paths: paths, toPlaylist: true})
 }

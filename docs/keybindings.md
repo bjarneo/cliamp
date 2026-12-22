@@ -177,6 +177,7 @@ and `Esc` clears it.
 | `*` then `0`-`5` | Set the selected Navidrome track's rating. `0` clears it. The playing track shows `★N`, and Linux MPRIS reports the normalized rating. |
 | `Ctrl+F` | Search with the active provider (Podcasts, Spotify, Navidrome, Jellyfin, Emby, Plex, Local), an installed Wasm search provider or YouTube. Available in playlist and provider-browser views. The search line names the source. See [Search and filter modes](#search-and-filter-modes). |
 | `u` | Load URL (stream/playlist) |
+| `Ctrl+R` | Start a failed load again: a URL, a feed, files or a provider playlist. The key works in the playlist while the message line shows `Ctrl+R to retry`. |
 | `d` | Open the audio device picker |
 | `y` | Show or close lyrics |
 | `r` | Retry lyrics lookup while lyrics are open |

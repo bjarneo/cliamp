@@ -36,6 +36,7 @@ type helpCacheKey struct {
 	distinctKeys   bool
 	playing        bool
 	paused         bool
+	loadFailed     bool
 	layoutTier     layoutTier
 }
 
@@ -297,6 +298,7 @@ func (m Model) helpCacheKey(mode commandMode, width int) helpCacheKey {
 		distinctKeys:   m.distinctKeys,
 		playing:        m.isPlaying() || m.startPending(),
 		paused:         m.isPaused(),
+		loadFailed:     m.retryableLoad() != nil,
 		layoutTier:     m.layout.tier,
 	}
 }

@@ -612,6 +612,9 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "q":
 		return m.quit()
 	case "ctrl+r":
+		if failed := m.retryableLoad(); failed != nil {
+			return failed.retry(m)
+		}
 		// The playlist view reloads only an open provider playlist that
 		// keeps its ID across Refresh.
 		return m.refreshActiveProvider(true)
@@ -1232,10 +1235,7 @@ func (m *Model) handleURLInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		input := strings.TrimSpace(m.urlInput.input)
 		if input != "" {
 			m.urlInput.active = false
-			m.feedLoading = true
-			m.feedRequest = nextRequest(&m.requests.queue)
-			m.status.Activity("Loading URL...", statusTTLLong)
-			return resolveURLCmdGen(input, true, m.feedRequest)
+			return resolveURLCmdGen(input, true, m.startFeedLoad("Loading URL..."))
 		}
 		m.urlInput.err = "Enter a URL."
 	default:

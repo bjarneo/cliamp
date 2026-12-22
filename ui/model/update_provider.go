@@ -12,22 +12,6 @@ import (
 	"github.com/bjarneo/cliamp/resolve"
 )
 
-// Put the retry key first so it survives truncation on narrow terminals.
-func withRetryHint(err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf("Ctrl+R to retry: %w", err)
-}
-
-// loadFailed shows the error of a load in place of its "Loading" message.
-func (m *Model) loadFailed(err error) {
-	if m.status.kind == feedbackActivity {
-		m.status.Clear()
-	}
-	m.err = withRetryHint(err)
-}
-
 // handlePlaylistsLoaded shows the lists of the active provider, or asks for
 // sign-in when the provider needs it.
 func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
@@ -106,17 +90,29 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 			m.status.Warningf(statusTTLDefault, "Playlist changed while loading — reopen current playlist to reload")
 			return nil
 		}
-		if !active {
-			// The sign-in prompt and Ctrl+R act on the active source.
-			m.status.Errorf(statusTTLLong, "%s stopped the playlist load: %v", msg.providerName, msg.err)
-			return nil
-		}
-		if errors.Is(msg.err, playlist.ErrNeedsAuth) {
+		if active && errors.Is(msg.err, playlist.ErrNeedsAuth) {
 			m.provPane.signIn = true
 			m.err = nil
 			return nil
 		}
-		m.loadFailed(msg.err)
+		failed := &loadError{error: msg.err, provider: msg.providerName, retry: func(m *Model) tea.Cmd {
+			m.provPane.loading = true
+			m.activeProviderPlaylistID = msg.playlistID
+			m.status.Activityf(statusTTLShort, "Loading %s…", msg.providerName)
+			return m.fetchProviderTracks(msg.playlistID)
+		}}
+		if later {
+			// The queue holds the pages before this one, so only the rest loads
+			// again. It needs no open source.
+			failed = &loadError{
+				error: fmt.Errorf("%s stopped the playlist load: %w", msg.providerName, msg.err),
+				retry: func(m *Model) tea.Cmd {
+					m.clearLoadError()
+					return m.fetchLaterTracks(msg, msg.offset)
+				},
+			}
+		}
+		m.failLoad(failed)
 		return nil
 	}
 	undoHint := ""
@@ -144,9 +140,8 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		undoHint = m.offerReplaceUndo(undo)
 	}
 	if msg.next > 0 {
-		m.tracksPaging = true
 		m.adjustScroll()
-		return fetchTracksPageCmd(msg.pager, msg.providerName, msg.playlistID, msg.next, m.requests.pages)
+		return m.fetchLaterTracks(msg, msg.next)
 	}
 	if later {
 		msg.tracks = m.playlist.Tracks()
@@ -157,6 +152,13 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 	}
 	m.adjustScroll()
 	return nil
+}
+
+// fetchLaterTracks loads the page at offset of the list that msg belongs to.
+// The page goes to the end of the queue.
+func (m *Model) fetchLaterTracks(msg tracksLoadedMsg, offset int) tea.Cmd {
+	m.tracksPaging = true
+	return fetchTracksPageCmd(msg.pager, msg.providerName, msg.playlistID, offset, m.requests.pages)
 }
 
 // showFeedLimit tells the listener why the list of a show ends before the

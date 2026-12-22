@@ -11,6 +11,54 @@ import (
 	"github.com/bjarneo/cliamp/resolve"
 )
 
+// loadError is the error of a failed load. retry starts the same load again.
+type loadError struct {
+	error
+	retry    func(*Model) tea.Cmd
+	provider string // the provider whose list did not open, or ""
+}
+
+func (e *loadError) Unwrap() error { return e.error }
+
+// retryableLoad returns the failed load that Ctrl+R helps with here, or nil.
+// In the playlist, the key starts the load again. In the provider pane, it
+// reloads the provider, so there it helps only with a list of that provider.
+func (m *Model) retryableLoad() *loadError {
+	failed, ok := m.err.(*loadError)
+	if !ok || failed.provider != "" && !m.isActiveProvider(failed.provider) {
+		return nil
+	}
+	if m.focus == focusPlaylist || m.focus == focusProvider && failed.provider != "" {
+		return failed
+	}
+	return nil
+}
+
+// failLoad shows the error of a load in place of its loading message.
+func (m *Model) failLoad(failed *loadError) {
+	if m.status.kind == feedbackActivity {
+		m.status.Clear()
+	}
+	m.err = failed
+}
+
+// clearLoadError drops the error of a failed load when another load starts.
+func (m *Model) clearLoadError() {
+	if _, failed := m.err.(*loadError); failed {
+		m.err = nil
+	}
+}
+
+// startFeedLoad marks the start of a URL or feed load and returns its request
+// number. The result of an older load is dropped.
+func (m *Model) startFeedLoad(text string) uint64 {
+	m.clearLoadError()
+	m.feedLoading = true
+	m.feedRequest = nextRequest(&m.requests.queue)
+	m.status.Activity(text, statusTTLLong)
+	return m.feedRequest
+}
+
 // handleYTDLBatch appends a batch of a YouTube radio playlist to the queue
 // and asks for the next batch.
 func (m *Model) handleYTDLBatch(msg ytdlBatchMsg) tea.Cmd {
@@ -58,7 +106,9 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 		return m.skipFailedTrack(track, err)
 	}
 	if msg.err != nil {
-		m.loadFailed(msg.err)
+		m.failLoad(&loadError{error: msg.err, retry: func(m *Model) tea.Cmd {
+			return m.playTrack(playlist.Track{Path: msg.url, Feed: true})
+		}})
 		return nil
 	}
 	if len(msg.tracks) == 0 {
@@ -99,7 +149,9 @@ func (m *Model) handleFeedsLoaded(msg feedsLoadedMsg) tea.Cmd {
 	}
 	m.feedLoading = false
 	if msg.err != nil {
-		m.loadFailed(msg.err)
+		m.failLoad(&loadError{error: msg.err, retry: func(m *Model) tea.Cmd {
+			return loadFeedsCmd(msg.urls, msg.autoPlay, m.startFeedLoad("Loading URL..."), msg.load)
+		}})
 		applog.Warn("load URLs: %v", msg.err)
 		return nil
 	}
@@ -148,7 +200,7 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 		return nil
 	}
 	if msg.err != nil {
-		m.loadFailed(msg.err)
+		m.failLoad(&loadError{error: msg.err, retry: func(m *Model) tea.Cmd { return m.resolveFBPaths(msg) }})
 		return nil
 	}
 	if len(msg.tracks) == 0 {

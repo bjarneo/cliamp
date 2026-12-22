@@ -539,7 +539,11 @@ func (m Model) renderTransient() string {
 		return ui.FitRect(style.Render(truncate(text, m.layout.panelWidth)), m.layout.panelWidth, 1)
 	}
 	if m.err != nil {
-		return ui.FitRect(errorStyle.Render(errorLine(m.err, m.layout.panelWidth)), m.layout.panelWidth, 1)
+		prefix := "ERR: "
+		if m.activeScreen() == screenMain && m.retryableLoad() != nil {
+			prefix += "Ctrl+R to retry: " // The key comes first, so a narrow terminal shows it.
+		}
+		return ui.FitRect(errorStyle.Render(errorLine(prefix, m.err, m.layout.panelWidth)), m.layout.panelWidth, 1)
 	}
 	if m.focus == focusProvider && m.provPane.listErr != nil && len(m.provPane.lists) > 0 && !m.provPane.loading {
 		return errorStyle.Render(truncate("Ctrl+R to retry: "+terminalText(m.provPane.listErr.Error()), m.layout.panelWidth))

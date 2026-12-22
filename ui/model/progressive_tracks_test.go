@@ -338,16 +338,17 @@ func TestPagesArriveAfterThePaneMovesOn(t *testing.T) {
 	}
 }
 
-// The sign-in prompt and the retry key act on the active source, so an error
-// of the source before it goes to the status line.
+// The queue owns the later pages. After a switch to another source, an error
+// of such a page leaves the pane alone, and Ctrl+R in the playlist loads the
+// rest.
 func TestPageErrorAfterASourceSwitch(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
 		want string
 	}{
-		{playlist.ErrNeedsAuth, "Pager stopped the playlist load: sign-in required"},
-		{errStubLoad, "Pager stopped the playlist load: stub load failure"},
-		{playlist.ErrListChanged, "Playlist changed while loading — reopen current playlist to reload"},
+		{playlist.ErrNeedsAuth, retryHint + "Pager stopped the playlist load: sign-in required"},
+		{errStubLoad, retryHint + "Pager stopped the playlist load: stub load failure"},
+		{playlist.ErrListChanged, "WARN: Playlist changed while loading — reopen current playlist to reload"},
 	} {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a"), pageOf("b")}, pageErr: tc.err}
@@ -360,14 +361,29 @@ func TestPageErrorAfterASourceSwitch(t *testing.T) {
 			m.switchProvider(1)
 
 			cmd = loadPages(t, &m, cmd, 1)
-			if m.status.text != tc.want {
-				t.Errorf("status = %q, want %q", m.status.text, tc.want)
-			}
-			if m.err != nil || m.provPane.signIn || !m.provPane.loading {
-				t.Errorf("the other source shows error %v, sign-in %v, loading %v", m.err, m.provPane.signIn, m.provPane.loading)
+			if m.provPane.signIn || !m.provPane.loading {
+				t.Errorf("the other source shows sign-in %v, loading %v", m.provPane.signIn, m.provPane.loading)
 			}
 			if cmd != nil || m.tracksPaging {
 				t.Error("the load goes on after the error")
+			}
+			m.focus = focusPlaylist
+			m.layout.panelWidth = 120
+			if got := messageLine(&m); got != tc.want {
+				t.Errorf("message = %q, want %q", got, tc.want)
+			}
+
+			prov.pageErr = nil
+			cmd = loadPages(t, &m, press(t, &m, "ctrl+r"), 1)
+			want := []string{"a", "b"}
+			if errors.Is(tc.err, playlist.ErrListChanged) {
+				want = want[:1] // The list has to open again from its start.
+			}
+			if got := trackPaths(m.playlist.Tracks()); cmd != nil || !slices.Equal(got, want) {
+				t.Errorf("queue = %q after Ctrl+R, want %q", got, want)
+			}
+			if m.err != nil || !m.provPane.loading {
+				t.Errorf("after Ctrl+R: error %v, loading %v", m.err, m.provPane.loading)
 			}
 		})
 	}
@@ -517,5 +533,20 @@ func TestOtherLoadFailuresStillPersist(t *testing.T) {
 	})
 	if updated.(Model).err == nil {
 		t.Error("a real load failure was downgraded to a transient status message")
+	}
+}
+
+// A page error offers to load the rest of the list in the queue. When another
+// queue replaces that list, the offer goes too.
+func TestPageErrorEndsWithItsQueue(t *testing.T) {
+	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a"), pageOf("b")}, pageErr: errStubLoad}
+	m := newPagingModel(prov)
+	loadPages(t, &m, m.fetchProviderTracks("list"), 2)
+	if m.retryableLoad() == nil {
+		t.Fatalf("error = %v, want one with a retry", m.err)
+	}
+	m.replaceQueue(pageOf("c"))
+	if m.err != nil {
+		t.Errorf("error = %v after a new queue, want none", m.err)
 	}
 }

@@ -196,10 +196,12 @@ func (m *Model) refreshPaneAfterLocalWrite() tea.Cmd {
 // retireTracksPaging drops any in-flight paged load. A wholesale playlist
 // replacement makes its later pages stale: they would otherwise still pass
 // the generation guard and append onto the list loaded here. A paged list
-// that still opens goes too, and the pane is free for the next list.
+// that still opens goes too, and the pane is free for the next list. The error
+// of a failed load belongs to the replaced queue.
 func (m *Model) retireTracksPaging() {
 	nextRequest(&m.requests.pages)
 	m.tracksPaging = false
+	m.clearLoadError()
 	if _, paged := provider.As[provider.TrackPager](m.provider); paged && m.provPane.opening != "" {
 		m.nextTracksRequest()
 		m.provPane.loading = false
@@ -219,6 +221,7 @@ func (m *Model) fetchProviderTracks(playlistID string) tea.Cmd {
 	if m.provider == nil {
 		return nil
 	}
+	m.clearLoadError()
 	gen := m.nextTracksRequest()
 	m.provPane.opening = playlistID
 	if pager, ok := provider.As[provider.TrackPager](m.provider); ok {
@@ -257,6 +260,9 @@ func (m *Model) refreshActiveProvider(tracksOnly bool) tea.Cmd {
 	inPlace := m.refreshesInPlace()
 	if tracksOnly && !inPlace {
 		return nil
+	}
+	if m.retryableLoad() != nil {
+		m.err = nil
 	}
 	if r, ok := provider.As[playlist.Refresher](m.provider); ok {
 		r.Refresh()

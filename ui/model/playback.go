@@ -498,10 +498,7 @@ func (m *Model) startTrack(track playlist.Track) tea.Cmd {
 		// continueQueueCmd does not see it. A batch that is still loading
 		// must not start another track in the meantime.
 		m.cancelQueueResume()
-		m.feedLoading = true
-		m.feedRequest = nextRequest(&m.requests.queue)
-		m.status.Activity("Loading feed...", statusTTLLong)
-		return resolveFeedTrackCmd(track.Path, m.requests.stream, m.feedRequest)
+		return resolveFeedTrackCmd(track.Path, m.requests.stream, m.startFeedLoad("Loading feed..."))
 	}
 	// The track that plays now is left, so it can scrobble before the
 	// engine moves on.

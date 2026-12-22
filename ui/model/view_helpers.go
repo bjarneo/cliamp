@@ -173,10 +173,10 @@ func truncate(s string, maxW int) string {
 	return ansi.Truncate(s, maxW, "…")
 }
 
-// errorLine fits an error into maxW cells. A long error loses its middle part,
-// because the innermost error at the end names the cause.
-func errorLine(err error, maxW int) string {
-	text := terminalText("ERR: " + err.Error())
+// errorLine fits prefix and an error into maxW cells. A long error loses its
+// middle part, because the innermost error at the end names the cause.
+func errorLine(prefix string, err error, maxW int) string {
+	text := terminalText(prefix + err.Error())
 	cause := terminalText(": " + rootCause(err))
 	room := maxW - lipgloss.Width(cause)
 	if room < maxW/3 || !strings.HasSuffix(text, cause) {
