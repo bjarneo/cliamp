@@ -83,14 +83,34 @@ what changed. For the other changes of cliamp 3, see
 | `history` | `history.list` |
 | `plugin.commands` | `plugin.list` |
 | `plugin.call` with `name`, `sub` and `args` | `plugin.call` with `plugin`, `command` and `args` |
-| `plugin.reload` with `name` | `plugin.reload` with `plugin` |
 | `subscribe` with `topics` | `events.subscribe` with `params.topics` |
-| `job.get`, `job.wait`, `job.cancel` with `job_id` | The same names with `params.id`. `job.wait` takes `timeout` up to 600 seconds. |
-| `runtime.*` | The method without the `runtime.` prefix, as this table maps it |
+| `job.get`, `job.cancel` with `job_id` | The same names with `params.id`. The new `job.wait` waits for the end of a job. |
+| `runtime.status`, `runtime.snapshot` | `state.get` |
+| `runtime.library.search` | `provider.search` |
+| The other `runtime.*` names | The method without the `runtime.` prefix, as this table maps it |
 
 The other `provider.*` methods, `playlist.delete`, `playlist.remove`,
 `playlist.replace`, `history.clear` and `capabilities` keep their names and
 their parameters.
+
+## Result Map
+
+Version 2 had a field for each kind of data and an `ok` field in each result.
+Version 3 has one shape for lists: the entries are in `items`.
+
+| Version 2 result | Version 3 result |
+| --- | --- |
+| `tracks`, `playlists`, `providers`, `artists`, `albums`, `history` and `devices` | `items` |
+| `items` of the theme and visualizer lists, with names only | `items`, with `name` and `active` |
+| `lyrics` | `lines`, with `synced` next to it |
+| `output` of `save` | `path` of `track.save` |
+| `total` | `total`. It is absent when the source does not know the length. `next_offset` is the offset of the next page. |
+| `total` and `skipped:<n>` of `playlist.add_many` | `added` and `skipped` of `playlist.add` |
+| `playlists` and `total` of `provider.catalog` | `added` counts the new playlists, and `total` counts all of them. Get the list from `provider.playlists`. |
+| Provider `searchable`, `browse_artists`, `browse_albums` | Provider `search`, `artists`, `albums`. `favorites` and `writable` are new. |
+| Playlist `duration_secs` | Playlist `duration` |
+
+The fields of a track are in the state map below.
 
 ## State Map
 
