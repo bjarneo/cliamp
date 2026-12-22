@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -322,7 +323,8 @@ func control(c *ControlProvider, method string, params json.RawMessage, failed f
 	case "player.set_speed":
 		c.SetSpeed(min(2, max(.25, a.Ratio)))
 	case "player.seek":
-		c.Seek(a.Seconds)
+		const limit = float64(math.MaxInt64 / int64(time.Second)) // what a time.Duration holds
+		c.Seek(min(limit, max(-limit, a.Seconds)))
 	case "player.set_stream_title":
 		c.SetStreamTitle(a.Title)
 	case "player.set_stream_format":

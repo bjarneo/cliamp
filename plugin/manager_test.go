@@ -318,6 +318,19 @@ func TestEQBandRange(t *testing.T) {
 	}
 }
 
+// A longer seek would overflow a time.Duration and move the other way.
+func TestSeekRange(t *testing.T) {
+	var secs float64
+	c := ControlProvider{Seek: func(v float64) { secs = v }}
+	for params, want := range map[string]float64{
+		`{"seconds":-1.5}`: -1.5, `{"seconds":1e12}`: 9223372036, `{"seconds":-1e12}`: -9223372036,
+	} {
+		if err := control(&c, "player.seek", json.RawMessage(params), nil); err != nil || secs != want {
+			t.Errorf("%s: seek by %f, %v, want %f", params, secs, err, want)
+		}
+	}
+}
+
 func TestSetStreamFormat(t *testing.T) {
 	var got StreamFormat
 	c := ControlProvider{SetStreamFormat: func(f StreamFormat) { got = f }}

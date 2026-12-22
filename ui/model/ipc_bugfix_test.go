@@ -111,6 +111,24 @@ func TestIPCSeekJob(t *testing.T) {
 	}
 }
 
+// A player adds the offset to its position, which moves on in the meantime. The
+// longest seek of the protocol must not overflow there, because the sum is then
+// before the start.
+func TestIPCLongestSeekGoesForward(t *testing.T) {
+	for name, startsDecoder := range map[string]bool{"in place": false, "new decoder": true} {
+		t.Run(name, func(t *testing.T) {
+			engine := &playbackFakeEngine{playing: true, seekable: true, seekWaits: startsDecoder, position: 20 * time.Second}
+			m := Model{player: engine, playlist: playlist.New()}
+			if outcome := runIPC(t, &m, "player.seek", ipc.Params{Delta: new(9223372036.0)}); outcome.code() != "" || len(engine.seekCalls) != 1 {
+				t.Fatalf("seek: %s: %s, %d seek calls", outcome.code(), outcome.message(), len(engine.seekCalls))
+			}
+			if target := engine.position + time.Second + engine.seekCalls[0]; target < 0 {
+				t.Errorf("target = %v, want a position after the start", target)
+			}
+		})
+	}
+}
+
 // The revision of a queue that never changed is 1, so if_revision 0 is a
 // stale revision and not an absent one.
 func TestIPCIfRevisionZeroDetectsConflict(t *testing.T) {

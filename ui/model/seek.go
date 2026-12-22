@@ -115,9 +115,13 @@ func (m *Model) trySeekAbsolute(target time.Duration) (tea.Cmd, error) {
 	return m.queueSeekTarget(target, 0), nil
 }
 
+// maxSeekOffset is 146 years. A player can add it to each position without an
+// overflow, which would move to the start of the track.
+const maxSeekOffset = math.MaxInt64 / 2
+
 func (m *Model) seekInPlace(delta time.Duration) error {
 	from := m.player.Position()
-	if err := m.player.Seek(delta); err != nil {
+	if err := m.player.Seek(min(delta, maxSeekOffset)); err != nil {
 		return err
 	}
 	m.noteJump(m.player.Position() - from)
@@ -244,7 +248,7 @@ func (m *Model) clampPosition(pos time.Duration) time.Duration {
 	if dur > 0 && pos >= dur {
 		return max(0, dur-time.Second)
 	}
-	return pos
+	return min(pos, maxSeekOffset)
 }
 
 // tickSeek is called from the main tick loop. It advances the debounce timer with elapsed
