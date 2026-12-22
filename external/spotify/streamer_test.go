@@ -291,14 +291,14 @@ func TestSpotifyStreamerCloseConcurrentOperations(t *testing.T) {
 
 	select {
 	case err := <-closeDone:
-		t.Fatalf("Close() returned before decoder read completed: %v", err)
-	default:
+		if err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close() waited for the decoder read")
 	}
 	close(source.releaseRead)
 	<-streamDone
-	if err := <-closeDone; err != nil {
-		t.Fatalf("Close() error = %v", err)
-	}
 	if position := <-positionDone; position != 0 {
 		t.Errorf("Position() after close request = %d, want 0", position)
 	}
