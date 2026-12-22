@@ -76,7 +76,10 @@ function disconnect() {
 function stop(message = '') {
   disconnect();
   if (context?.state === 'running') void context.suspend();
-  if (navigator.mediaSession) navigator.mediaSession.playbackState = 'none';
+  if (navigator.mediaSession) {
+    navigator.mediaSession.playbackState = 'none';
+    navigator.mediaSession.metadata = null;
+  }
   get('playback-status').textContent = message;
   playbackState('idle');
   (get('eq') as HTMLButtonElement).disabled = !window.AudioContext;
@@ -87,6 +90,7 @@ function stop(message = '') {
 
 function start(withSpectrum = true, retry = true) {
   disconnect();
+  takeMediaKeys(true);
   playbackState('loading', fail);
   get('playback-status').textContent = '';
   const stream = new Audio();
@@ -294,17 +298,24 @@ document.addEventListener('keydown', (event) => {
     tune(selected);
   }
 });
-document.querySelector('#demo video')?.addEventListener('play', () => {
-  if (audio) stop();
-});
-if (navigator.mediaSession) {
-  navigator.mediaSession.setActionHandler('play', () => {
+// Without these handlers, the browser sends the media keys to the demo video.
+function takeMediaKeys(take: boolean) {
+  if (!navigator.mediaSession) return;
+  const handle = (key: MediaSessionAction, action: () => void) =>
+    navigator.mediaSession.setActionHandler(key, take ? action : null);
+  handle('play', () => {
     if (!on) start();
   });
-  navigator.mediaSession.setActionHandler('pause', () => stop());
-  navigator.mediaSession.setActionHandler('stop', () => stop());
-  navigator.mediaSession.setActionHandler('nexttrack', () => tune(selected + 1));
-  navigator.mediaSession.setActionHandler('previoustrack', () => tune(selected - 1));
+  handle('pause', () => stop());
+  handle('stop', () => stop());
+  handle('nexttrack', () => tune(selected + 1));
+  handle('previoustrack', () => tune(selected - 1));
 }
+const demo = document.querySelector('#demo');
+demo?.querySelector('video')?.addEventListener('play', () => {
+  if (audio) stop();
+  takeMediaKeys(false);
+});
+demo?.addEventListener('close', () => takeMediaKeys(true));
 
 changeVolume();
