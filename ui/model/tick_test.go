@@ -696,3 +696,42 @@ func TestModeChangeWithoutSound(t *testing.T) {
 		}
 	}
 }
+
+// The rate must fall when a download stalls and end when it is complete. Each
+// step is 1 second.
+func TestNetworkSpeed(t *testing.T) {
+	type sample struct {
+		downloaded, total int64
+		want              string
+	}
+	const mb = 1 << 20
+	for _, tt := range []struct {
+		name    string
+		samples []sample
+	}{
+		{"complete download", []sample{{mb, 2 * mb, "↓ 1.0 / 2.0 MB (50%)  1.0 MB/s"}, {2 * mb, 2 * mb, "↓ 2.0 / 2.0 MB (100%)"}, {2 * mb, 2 * mb, "↓ 2.0 / 2.0 MB (100%)"}}},
+		{"stalled download", []sample{
+			{mb, 2 * mb, "↓ 1.0 / 2.0 MB (50%)  1.0 MB/s"}, {mb, 2 * mb, "↓ 1.0 / 2.0 MB (50%)  614 KB/s"}, {mb, 2 * mb, "↓ 1.0 / 2.0 MB (50%)  369 KB/s"},
+		}},
+		{"live stream", []sample{{16 << 10, 0, "↓ 0.0 MB  16 KB/s"}, {32 << 10, 0, "↓ 0.0 MB  16 KB/s"}}},
+		{"next track", []sample{{mb, 2 * mb, "↓ 1.0 / 2.0 MB (50%)  1.0 MB/s"}, {512 << 10, mb, "↓ 0.5 / 1.0 MB (50%)  512 KB/s"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			player := &perfStreamBytesEngine{}
+			m := Model{player: player}
+			for i, s := range tt.samples {
+				player.downloaded, player.total = s.downloaded, s.total
+				m.tickNetwork(time.Second)
+				if got := m.networkStatsText(); got != s.want {
+					t.Fatalf("after %d s: %q, want %q", i+1, got, s.want)
+				}
+			}
+			for range 20 {
+				m.tickNetwork(time.Second)
+			}
+			if m.network.speed != 0 {
+				t.Fatalf("the rate is %.0f bytes per second after 20 s without new bytes, want 0", m.network.speed)
+			}
+		})
+	}
+}

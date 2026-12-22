@@ -617,25 +617,29 @@ func (m *Model) tickStreamTitle() tea.Cmd {
 	return m.fetchLyricsForTrack(track, artist, song)
 }
 
-// tickNetwork updates the average download rate once per second.
+// minNetworkSpeed is the lowest download rate that the display rounds to 1 KB/s.
+const minNetworkSpeed = 512
+
+// tickNetwork updates the average download rate once per second. The rate falls
+// while no bytes arrive, and it is 0 when the download is complete.
 func (m *Model) tickNetwork(dt time.Duration) {
 	m.network.sampleFor += dt
 	if m.network.sampleFor < time.Second {
 		return
 	}
-	downloaded, _ := m.player.StreamBytes()
-	delta := downloaded - m.network.lastBytes
-	if delta > 0 {
-		// Exponential moving average for smooth display.
-		instant := float64(delta) / m.network.sampleFor.Seconds() // bytes/sec
-		if m.network.speed == 0 {
-			m.network.speed = instant
-		} else {
-			m.network.speed = m.network.speed*0.6 + instant*0.4
-		}
-	} else if downloaded == 0 {
-		m.network.speed = 0
+	downloaded, total := m.player.StreamBytes()
+	if downloaded < m.network.lastBytes { // another stream
+		m.network.speed, m.network.lastBytes = 0, 0
 	}
+	instant := float64(downloaded-m.network.lastBytes) / m.network.sampleFor.Seconds() // bytes/sec
+	if m.network.speed > 0 {
+		// Exponential moving average for smooth display.
+		instant = m.network.speed*0.6 + instant*0.4
+	}
+	if instant < minNetworkSpeed || total > 0 && downloaded >= total {
+		instant = 0
+	}
+	m.network.speed = instant
 	m.network.lastBytes = downloaded
 	m.network.sampleFor = 0
 }
