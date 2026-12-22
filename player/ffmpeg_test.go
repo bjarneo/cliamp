@@ -961,6 +961,49 @@ printf '\000\100\000\300'
 	}
 }
 
+// ffmpeg exits 0 when it gets no data for the limit. Only the wait tells a
+// stalled stream from the end of a file.
+func TestFFmpegStreamReportsAStall(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	dir := t.TempDir()
+	writeExecutable(t, filepath.Join(dir, "ffmpeg"), `#!/bin/sh
+printf '\000\100\000\300'
+exec sleep "$TEST_FFMPEG_WAIT"
+`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	for _, tt := range []struct {
+		name  string
+		wait  string
+		limit time.Duration
+		want  bool
+	}{
+		{name: "stalled stream", wait: "1", limit: 100 * time.Millisecond, want: true},
+		{name: "end of a file", wait: "0", limit: streamStallTimeout},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("TEST_FFMPEG_WAIT", tt.wait)
+			s, _, err := decodeFFmpegStream("https://example.com/radio.opus", 44100, 16)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+			if err := s.waitForInitialAudio(5 * time.Second); err != nil {
+				t.Fatal(err)
+			}
+			s.readLimit = tt.limit
+			for ok := true; ok; {
+				_, ok = s.Stream(make([][2]float64, 64))
+			}
+			if got := s.Err() != nil; got != tt.want {
+				t.Errorf("Err() = %v, want an error: %v", s.Err(), tt.want)
+			}
+		})
+	}
+}
+
 func TestProbeFrames(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixtures")

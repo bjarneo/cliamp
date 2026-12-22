@@ -383,7 +383,7 @@ func decodeFFmpegStream(path string, sr beep.SampleRate, bitDepth int) (*ffmpegP
 	// Without a limit, ffmpeg waits forever for data on a connection that stays
 	// open. The unit is microseconds.
 	inputArgs := []string{"-rw_timeout", strconv.FormatInt(streamStallTimeout.Microseconds(), 10), "-i", path}
-	s := &ffmpegPipeStreamer{}
+	s := &ffmpegPipeStreamer{ffmpegPipe: ffmpegPipe{readLimit: streamStallTimeout}}
 	format, err := initFFmpegPipeArgs(&s.ffmpegPipe, inputArgs, nil, sr, bitDepth)
 	if err != nil {
 		return nil, beep.Format{}, err
@@ -471,11 +471,16 @@ type ffmpegPipe struct {
 	// input without audio then fails, also when ffmpeg reports its error too
 	// late.
 	minFrames int64
+	// readLimit, when above zero, is the time that ffmpeg waits for data of its
+	// input. ffmpeg exits 0 after it, so an EOF after such a wait is an error.
+	readLimit time.Duration
 }
 
 func (f *ffmpegPipe) Stream(samples [][2]float64) (int, bool) {
 	state := f.state.Load()
+	begin := time.Now()
 	n, ok := streamFromReader(f.reader, samples, &f.pcmBuf, f.f32, state)
+	waited := time.Since(begin)
 	state.pos.Add(int64(n))
 	if !ok || n < len(samples) {
 		if state.err.load() == nil {
@@ -493,6 +498,11 @@ func (f *ffmpegPipe) Stream(samples [][2]float64) (int, bool) {
 		if f.live && state.err.load() == nil {
 			// A live stream never ends cleanly, so EOF indicates a dropped connection.
 			state.err.publish(io.ErrUnexpectedEOF)
+		}
+		// This read starts after the wait of ffmpeg, because the pipe still
+		// holds audio then. It is thus shorter than the limit.
+		if f.readLimit > 0 && waited > f.readLimit/2 {
+			state.err.publish(fmt.Errorf("no data for %v", f.readLimit))
 		}
 	}
 	if !ok && state.pos.Load() < f.minFrames && state.err.load() == nil {
