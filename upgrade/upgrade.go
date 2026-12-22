@@ -378,8 +378,6 @@ var checkStart = func(path string) error {
 	if ctx.Err() != nil {
 		err = fmt.Errorf("no answer within %s", startTimeout)
 	}
-	// The text is a new error, because the command line takes the exit code of
-	// a wrapped process error for a usage error.
 	return errors.New(strings.TrimSpace(err.Error() + "\n" + string(out)))
 }
 

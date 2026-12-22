@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -763,6 +764,9 @@ func TestExitCodesAndCallErrors(t *testing.T) {
 	}
 	if got := exitCode(errors.New("other")); got != exitFailed {
 		t.Errorf("exitCode(other) = %d, want %d", got, exitFailed)
+	}
+	if got := exitCode(fmt.Errorf("build plugin: %w", &exec.ExitError{})); got != exitFailed {
+		t.Errorf("exitCode(failed child process) = %d, want %d", got, exitFailed)
 	}
 
 	failure := ipc.Errorf(ipc.CodeNotFound, "no theme named %q", "x")

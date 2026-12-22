@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -80,6 +81,10 @@ func exitCode(err error) int {
 	var exit *exitError
 	if errors.As(err, &exit) {
 		return exit.code
+	}
+	// The error of a failed child process has an exit code too.
+	if errors.As(err, new(*exec.ExitError)) {
+		return exitFailed
 	}
 	var coder cli.ExitCoder
 	if errors.As(err, &coder) || errors.As(err, new(*cmd.UsageError)) {
