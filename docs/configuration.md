@@ -696,8 +696,8 @@ cliamp reads the proxy variables `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and
 `NO_PROXY`. The lowercase names also work. Audio streams, the API and sign-in
 requests of the built-in providers, lyrics, radio and podcast directories,
 feeds, remote playlists, plugin installs and `cliamp upgrade` use them. Wasm
-plugins do not use them. This includes the provider plugins, such as Tidal,
-Qobuz and NetEase.
+plugins do not use them for their own requests. This includes the provider
+plugins, such as Tidal, Qobuz and NetEase.
 
 ```sh
 ALL_PROXY=socks5h://127.0.0.1:1080 cliamp
@@ -713,7 +713,8 @@ HTTPS_PROXY=http://proxy.example:3128 cliamp
 - API requests accept a user and password in a SOCKS5 proxy URL, such as
   `socks5h://user:pass@proxy.example:1080`. Audio streams refuse a SOCKS5 proxy
   URL with a user and password, because SOCKS5 sends them as clear text.
-- yt-dlp reads these variables itself.
+- yt-dlp reads these variables itself, also when it loads a list for a plugin
+  such as SoundCloud.
 - ffmpeg opens HLS streams, and remote streams in a format that cliamp does
   not decode itself. ffmpeg reads only the lowercase `http_proxy` and
   `no_proxy` variables. It uses only an `http://` proxy, and it ignores

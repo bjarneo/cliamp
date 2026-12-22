@@ -445,17 +445,17 @@ func TestDownloadIdleTimeout(t *testing.T) {
 		wantErr  string
 	}{
 		{"slow body that keeps sending", 14, true, ""},
-		{"body stops sending", 2, false, "no data for 300ms"},
-		{"server sends no headers", 0, false, "no data for 300ms"},
+		{"body stops sending", 2, false, "no data for 1s"},
+		{"server sends no headers", 0, false, "no data for 1s"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				// 14 chunks with 50 ms between them take longer than the
+				// 14 chunks with 100 ms between them take longer than the
 				// idle timeout, but no single gap reaches it.
 				for i := range tc.chunks {
 					_, _ = io.WriteString(w, module[2*i:2*i+2])
 					w.(http.Flusher).Flush()
-					time.Sleep(50 * time.Millisecond)
+					time.Sleep(100 * time.Millisecond)
 				}
 				if !tc.complete {
 					select {
@@ -466,7 +466,7 @@ func TestDownloadIdleTimeout(t *testing.T) {
 			}))
 			defer srv.Close()
 			old := downloadIdleTimeout
-			downloadIdleTimeout = 300 * time.Millisecond
+			downloadIdleTimeout = time.Second
 			t.Cleanup(func() { downloadIdleTimeout = old })
 
 			body, err := download(srv.URL + "/x.wasm")
