@@ -53,11 +53,6 @@ const ytdlPipelineMaxAttempts = 3
 // so "best" is the last resort; ffmpeg outputs PCM audio and drops the video.
 const ytdlAudioFormat = "bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio[protocol!=m3u8_native][protocol!=m3u8]/bestaudio/best"
 
-func appendYTDLCookieArgs(args []string, pageURL string) ([]string, func(), error) {
-	cookieArgs, cleanup, err := ytdlcookies.Args(pageURL)
-	return append(args, cookieArgs...), cleanup, err
-}
-
 // probeYTDLDuration runs a quick yt-dlp --print duration to obtain
 // the track duration when --flat-playlist did not provide it.
 func probeYTDLDuration(parent context.Context, pageURL string) time.Duration {
@@ -67,11 +62,7 @@ func probeYTDLDuration(parent context.Context, pageURL string) time.Duration {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	args := []string{"--skip-download", "--no-playlist", "--socket-timeout", "10", "--print", "duration"}
-	args, cleanup, err := appendYTDLCookieArgs(args, pageURL)
-	defer cleanup()
-	if err != nil || ctx.Err() != nil {
-		return 0
-	}
+	args = append(args, ytdlcookies.Args(pageURL)...)
 	// "--" stops yt-dlp parsing pageURL as a flag. Callers gate on
 	// playlist.IsURL, but keep the terminator so a future caller cannot turn
 	// a crafted URL into --exec and reach arbitrary command execution.
@@ -275,20 +266,11 @@ func ytdlFatalDiagnostic(stderr string) string {
 // closing, when set, marks the exit as intentional teardown rather than a
 // playback failure; it is nil for callers that never tear a process down.
 func monitorExit(cmd *exec.Cmd, stderr *limitedBuffer, name string, closing *atomic.Bool) (<-chan error, <-chan struct{}) {
-	return monitorExitWithCleanup(cmd, stderr, name, closing, nil)
-}
-
-// monitorExitWithCleanup is monitorExit that also runs cleanup after cmd exits,
-// before closing done.
-func monitorExitWithCleanup(cmd *exec.Cmd, stderr *limitedBuffer, name string, closing *atomic.Bool, cleanup func()) (<-chan error, <-chan struct{}) {
 	ch := make(chan error, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		err := cmd.Wait()
-		if cleanup != nil {
-			cleanup()
-		}
 		// With ErrWaitDelay the process ended well, and a child process that
 		// it left behind still holds the pipe.
 		if err == nil || errors.Is(err, exec.ErrWaitDelay) {
@@ -346,19 +328,7 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 		"--socket-timeout", "15",
 		"-o", "-",
 	}
-	ytdlArgs, cookieCleanup, err := appendYTDLCookieArgs(ytdlArgs, pageURL)
-	// The cookie copy outlives this call only once yt-dlp is running.
-	ownCookies := true
-	defer func() {
-		if ownCookies {
-			cookieCleanup()
-		}
-	}()
-	if err != nil {
-		pr.Close()
-		pw.Close()
-		return nil, beep.Format{}, fmt.Errorf("yt-dlp cookies: %w", err)
-	}
+	ytdlArgs = append(ytdlArgs, ytdlcookies.Args(pageURL)...)
 	ytdlArgs = append(ytdlArgs, "--", pageURL)
 	ytdlCmd := ytdlbin.Command(ytdlArgs...)
 	ytdlCmd.WaitDelay = ytdlWaitDelay
@@ -423,10 +393,8 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 	}
 	streamer.setState(newPipeStreamState(0))
 	// The monitors read closing to tell teardown from a playback failure, so
-	// the streamer that Close sets it on must exist before they start. The
-	// yt-dlp monitor removes the cookie copy before closing ytdlDone.
-	streamer.ytdlErr, streamer.ytdlDone = monitorExitWithCleanup(ytdlCmd, &ytdlStderr, "yt-dlp", &streamer.closing, cookieCleanup)
-	ownCookies = false
+	// the streamer that Close sets it on must exist before they start.
+	streamer.ytdlErr, streamer.ytdlDone = monitorExit(ytdlCmd, &ytdlStderr, "yt-dlp", &streamer.closing)
 	streamer.ffmpegErr, streamer.ffmpegDone = monitorExit(ffmpegCmd, &ffmpegStderr, "ffmpeg", &streamer.closing)
 
 	format := beep.Format{

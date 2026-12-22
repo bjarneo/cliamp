@@ -648,27 +648,6 @@ func TestYTDLPipeDrainsOutputAfterFFmpegExits(t *testing.T) {
 	}
 }
 
-func TestMonitorExitWithCleanupRunsBeforeDone(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses POSIX process fixture")
-	}
-	cmd := exec.Command("sh", "-c", "exit 0")
-	var stderr limitedBuffer
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	var cleaned atomic.Bool
-	_, done := monitorExitWithCleanup(cmd, &stderr, "yt-dlp", nil, func() {
-		time.Sleep(15 * time.Millisecond)
-		cleaned.Store(true)
-	})
-	<-done
-	if !cleaned.Load() {
-		t.Fatal("ytdlDone closed before cookieCleanup completed")
-	}
-}
-
 func TestBuildYTDLSourceAndProbeRespectStaleCancellation(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixtures")

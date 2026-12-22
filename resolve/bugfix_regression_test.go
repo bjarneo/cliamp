@@ -33,16 +33,12 @@ func TestParseXiaoyuzhouSchemaJSONPreservesHTMLEntitiesInRawScript(t *testing.T)
 	}
 }
 
-func TestFetchUserPlaylistsHonorsCookiesFile(t *testing.T) {
+func TestFetchUserPlaylistsReadsTheBrowserCookies(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixture")
 	}
 	dir := t.TempDir()
 	argsFile := filepath.Join(dir, "ytdl.args")
-	cookieFile := filepath.Join(dir, "cookies.txt")
-	if err := os.WriteFile(cookieFile, []byte("# Netscape HTTP Cookie File\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	script := filepath.Join(dir, "yt-dlp")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$TEST_YTDL_ARGS\"\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -50,8 +46,8 @@ func TestFetchUserPlaylistsHonorsCookiesFile(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("TEST_YTDL_ARGS", argsFile)
 
-	SetYTDLCookiesFileForHost("www.youtube.com", cookieFile)
-	t.Cleanup(func() { SetYTDLCookiesFileForHost("www.youtube.com", "") })
+	SetYTDLCookiesForHost("www.youtube.com", "firefox")
+	t.Cleanup(func() { SetYTDLCookiesForHost("www.youtube.com", "") })
 
 	if _, err := FetchUserPlaylists(""); err != nil {
 		t.Fatalf("FetchUserPlaylists() error = %v", err)
@@ -60,8 +56,8 @@ func TestFetchUserPlaylistsHonorsCookiesFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), "\n--cookies\n") {
-		t.Fatalf("yt-dlp args = %q, want --cookies flag", string(raw))
+	if !strings.Contains(string(raw), "\n--cookies-from-browser\nfirefox\n") {
+		t.Fatalf("yt-dlp args = %q, want the cookies of firefox", string(raw))
 	}
 }
 

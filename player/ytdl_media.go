@@ -16,6 +16,7 @@ import (
 
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
+	"github.com/bjarneo/cliamp/internal/ytdlcookies"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -103,11 +104,7 @@ func resolveYTDLMedia(parent context.Context, pageURL string) (*ytdlMedia, error
 		"--print", "urls",
 		"--print", "%(http_headers)j",
 	}
-	args, cleanup, err := appendYTDLCookieArgs(args, pageURL)
-	defer cleanup()
-	if err != nil {
-		return nil, fmt.Errorf("yt-dlp cookies: %w", err)
-	}
+	args = append(args, ytdlcookies.Args(pageURL)...)
 	// "--" stops yt-dlp parsing pageURL as a flag, as in probeYTDLDuration.
 	args = append(args, "--", pageURL)
 	cmd := ytdlbin.CommandContext(ctx, args...)

@@ -42,13 +42,6 @@ func SetYTDLCookiesForHost(host, browser string) {
 	ytdlcookies.SetForHost(host, browser)
 }
 
-// SetYTDLCookiesFileForHost configures yt-dlp to read cookies from a
-// Netscape-format file when resolving or playing URLs for host. It takes
-// precedence over browser cookies. Passing an empty path disables it.
-func SetYTDLCookiesFileForHost(host, path string) {
-	ytdlcookies.SetFileForHost(host, path)
-}
-
 // httpClient is used for feed, M3U and YouTube page resolution. It has a
 // generous but finite timeout to prevent hanging on unresponsive servers.
 // httpclient.NewAPI sends the cliamp User-Agent and follows the proxy
@@ -1065,17 +1058,9 @@ func ResolveYTDLBatchPageContext(ctx context.Context, pageURL string, start, cou
 		return nil, 0, ytdlbin.NotFoundErrorWithAdvice(err, "see https://github.com/yt-dlp/yt-dlp#installation")
 	}
 
-	var cookieArgs []string
+	cookieArgs := ytdlcookies.Args(pageURL)
 	if b := strings.TrimSpace(browser); b != "" {
 		cookieArgs = []string{"--cookies-from-browser", b}
-	} else {
-		var cleanup func()
-		var err error
-		cookieArgs, cleanup, err = ytdlcookies.Args(pageURL)
-		defer cleanup()
-		if err != nil {
-			return nil, 0, fmt.Errorf("yt-dlp: %w", err)
-		}
 	}
 
 	rangeArgs := ytdlRangeArgs(start, count)
@@ -1262,12 +1247,7 @@ func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, 
 		"--trim-filenames", "0",
 		"-o", outTemplate,
 	}
-	cookieArgs, cleanup, err := ytdlcookies.Args(pageURL)
-	defer cleanup()
-	if err != nil {
-		return "", fmt.Errorf("yt-dlp: %w", err)
-	}
-	args = append(args, cookieArgs...)
+	args = append(args, ytdlcookies.Args(pageURL)...)
 	args = append(args, "--", pageURL)
 	cmd := ytdlbin.CommandContext(ctx, args...)
 	cmd.WaitDelay = 3 * time.Second

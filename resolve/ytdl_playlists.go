@@ -105,12 +105,7 @@ func FetchUserPlaylistsContext(parent context.Context, browser string) ([]playli
 	if b := strings.TrimSpace(browser); b != "" {
 		args = append(args, "--cookies-from-browser", b)
 	} else {
-		cookieArgs, cleanup, err := ytdlcookies.Args("https://www.youtube.com/feed/playlists")
-		defer cleanup()
-		if err != nil {
-			return nil, fmt.Errorf("yt-dlp: %w", err)
-		}
-		args = append(args, cookieArgs...)
+		args = append(args, ytdlcookies.Args("https://www.youtube.com/feed/playlists")...)
 	}
 	args = append(args, "--", "https://www.youtube.com/feed/playlists")
 

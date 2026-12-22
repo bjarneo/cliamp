@@ -123,71 +123,49 @@ func TestYTDLMediaInputArgs(t *testing.T) {
 	}
 }
 
-// TestResolveYTDLMediaCookieFile checks the cookies file of a page. yt-dlp
-// reads a private copy, which exists while yt-dlp runs and is gone once the
-// resolve returns. A file that cannot be read fails the resolve before yt-dlp
-// runs.
-func TestResolveYTDLMediaCookieFile(t *testing.T) {
+// Each yt-dlp command of the player reads the cookies from the browser that is
+// set for the host of the page.
+func TestYTDLCommandsReadTheBrowserCookies(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX process fixtures")
 	}
 	dir := t.TempDir()
 	runLog := filepath.Join(dir, "runs.log")
-	// Each run logs the --cookies path that exists when yt-dlp reads it.
-	writeExecutable(t, filepath.Join(dir, "yt-dlp"), `#!/bin/sh
-cookies=none
-while [ $# -gt 0 ]; do
-	if [ "$1" = --cookies ] && [ -f "$2" ]; then
-		cookies=$2
-	fi
-	shift
-done
-printf '%s\n' "$cookies" >> "$RUN_LOG"
-printf '240\nhttps://media.example/a\n{}\n'
-`)
+	writeExecutable(t, filepath.Join(dir, "yt-dlp"), "#!/bin/sh\nprintf '%s ' \"$@\" >> \"$RUN_LOG\"\nprintf '240\\nhttps://media.example/a\\n{}\\n'\n")
+	writeExecutable(t, filepath.Join(dir, "ffmpeg"), "#!/bin/sh\ncat > /dev/null\n")
 	t.Setenv("RUN_LOG", runLog)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv(ytdlbin.EnvVar, "")
-	t.Cleanup(func() { ytdlcookies.SetFileForHost("youtube.com", "") })
-	const page = "https://www.youtube.com/watch?v=a"
+	ytdlcookies.SetForHost("mixcloud.com", "firefox")
+	t.Cleanup(func() { ytdlcookies.SetForHost("mixcloud.com", "") })
 
-	t.Run("copy", func(t *testing.T) {
-		cookies := filepath.Join(dir, "cookies.txt")
-		if err := os.WriteFile(cookies, []byte("# Netscape HTTP Cookie File\n"), 0o600); err != nil {
-			t.Fatal(err)
+	for name, run := range map[string]func(page string){
+		"resolve": func(page string) { _, _ = resolveYTDLMedia(context.Background(), page) },
+		"length":  func(page string) { probeYTDLDuration(context.Background(), page) },
+		"pipe": func(page string) {
+			s, _, err := decodeYTDLPipe(page, 44100, 16, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-s.ytdlDone
+			s.Close()
+		},
+	} {
+		for page, want := range map[string]bool{
+			"https://www.mixcloud.com/creator/show/": true,
+			"https://www.youtube.com/watch?v=a":      false,
+		} {
+			_ = os.Remove(runLog)
+			run(page)
+			args, err := os.ReadFile(runLog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(args), " --cookies-from-browser firefox -- "+page); got != want {
+				t.Errorf("%s of %s ran yt-dlp with %q, want the cookies of firefox = %t", name, page, args, want)
+			}
 		}
-		ytdlcookies.SetFileForHost("youtube.com", cookies)
-
-		if _, err := resolveYTDLMedia(context.Background(), page); err != nil {
-			t.Fatalf("resolveYTDLMedia() error = %v", err)
-		}
-		b, err := os.ReadFile(runLog)
-		if err != nil {
-			t.Fatal(err)
-		}
-		copyPath := strings.TrimSpace(string(b))
-		if copyPath == "none" || copyPath == cookies {
-			t.Fatalf("yt-dlp read cookies %q, want a private copy of %q", copyPath, cookies)
-		}
-		if _, err := os.Stat(copyPath); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("cookie copy %s remains after the resolve: %v", copyPath, err)
-		}
-	})
-
-	t.Run("unreadable file", func(t *testing.T) {
-		if err := os.Remove(runLog); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		ytdlcookies.SetFileForHost("youtube.com", filepath.Join(dir, "missing.txt"))
-
-		_, err := resolveYTDLMedia(context.Background(), page)
-		if err == nil || !strings.Contains(err.Error(), "yt-dlp cookies") {
-			t.Fatalf("resolveYTDLMedia() error = %v, want the cookies error", err)
-		}
-		if got := fixtureLineCount(t, runLog); got != 0 {
-			t.Fatalf("yt-dlp runs = %d, want 0", got)
-		}
-	})
+	}
 }
 
 // A seek that a newer seek, another track or a quit replaces must end its
