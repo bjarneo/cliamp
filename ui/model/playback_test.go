@@ -393,6 +393,49 @@ func TestQuitMsgCapturesResumePosition(t *testing.T) {
 	}
 }
 
+// closingEngine stops when it closes, as the real player does.
+type closingEngine struct {
+	*playbackFakeEngine
+	closed bool
+}
+
+func (e *closingEngine) Close() { e.playing, e.closed = false, true }
+
+// Quit saves the position before it closes the player, because a closed
+// terminal can end cliamp during the close. A second quit message saves
+// nothing more.
+func TestQuitSavesThePositionFirst(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		track playlist.Track
+		want  []int
+	}{
+		{name: "local file", track: playlist.Track{Path: "/music/song.flac"}, want: []int{42}},
+		{name: "radio station", track: playlist.Track{Path: "https://radio.example.com/live", Stream: true, Realtime: true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &closingEngine{playbackFakeEngine: &playbackFakeEngine{playing: true, position: 42 * time.Second}}
+			m := Model{player: engine, playingTrack: tt.track, playingTrackActive: true}
+			var saved []int
+			m.SetExitSaver(func(m Model) {
+				if engine.closed {
+					t.Error("the player closed before the save")
+				}
+				if path, secs, _ := m.ResumeState(); path == tt.track.Path {
+					saved = append(saved, secs)
+				}
+			})
+			for range 2 {
+				next, _ := m.Update(playback.QuitMsg{})
+				m = next.(Model)
+			}
+			if !engine.closed || !slices.Equal(saved, tt.want) {
+				t.Fatalf("closed = %v, saved positions = %v, want %v", engine.closed, saved, tt.want)
+			}
+		})
+	}
+}
+
 func TestNavTrackPlaybackKeepsCompleteAlbumContext(t *testing.T) {
 	player := &playbackFakeEngine{}
 	p := playlist.New()

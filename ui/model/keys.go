@@ -53,6 +53,11 @@ func (m *Model) keepExitResume() {
 				context:      cloneTracks(context),
 				contextIndex: contextIndex,
 			}
+			// Save before the slower steps below. A closed terminal or a
+			// logout can end cliamp before the last of them.
+			if m.exitSaver != nil {
+				m.exitSaver(*m)
+			}
 		}
 	}
 }

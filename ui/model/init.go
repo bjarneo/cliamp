@@ -296,6 +296,10 @@ func (m *Model) SetResumeSaver(save ResumeSaver) {
 	}
 }
 
+// SetExitSaver sets save to run when the Model quits with a position to
+// resume. ResumeState and ResumeContext then return that position.
+func (m *Model) SetExitSaver(save func(Model)) { m.exitSaver = save }
+
 // SetInitialTrack selects the restored track without starting playback.
 func (m *Model) SetInitialTrack(index int) {
 	if m.playlist == nil || index < 0 || index >= m.playlist.Len() {
@@ -317,7 +321,7 @@ func (m *Model) ResumePlaylist(name string, tracks []playlist.Track) {
 }
 
 // ResumeState returns the track path, playback position, and playlist name captured at exit.
-// Called after prog.Run() returns (player already closed).
+// The exit saver reads it while the Model quits.
 func (m Model) ResumeState() (path string, secs int, playlist string) {
 	if m.exitResume == nil {
 		return "", 0, ""

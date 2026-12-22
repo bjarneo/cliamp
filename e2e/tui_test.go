@@ -30,12 +30,21 @@ func openPTY(rows, cols uint16) (*os.File, *os.File, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	fd := int(master.Fd())
-	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
+	// SyscallConn keeps the master in the poller. Then Close ends a pending
+	// read and closes the terminal at once, which Fd would prevent.
+	conn, err := master.SyscallConn()
+	if err != nil {
 		master.Close()
 		return nil, nil, err
 	}
-	n, err := unix.IoctlGetUint32(fd, unix.TIOCGPTN)
+	var n uint32
+	if ctlErr := conn.Control(func(fd uintptr) {
+		if err = unix.IoctlSetPointerInt(int(fd), unix.TIOCSPTLCK, 0); err == nil {
+			n, err = unix.IoctlGetUint32(int(fd), unix.TIOCGPTN)
+		}
+	}); ctlErr != nil {
+		err = ctlErr
+	}
 	if err != nil {
 		master.Close()
 		return nil, nil, err
@@ -269,6 +278,49 @@ func TestTUIStartModes(t *testing.T) {
 			t.Fatal("SIGHUP did not save the resume position")
 		}
 	})
+}
+
+// TestTUIClosedTerminal ends the TUI as a closed terminal window, tmux, sshd
+// and a logout do it. Each one must save the resume position.
+func TestTUIClosedTerminal(t *testing.T) {
+	track := fx.library[0]
+	signalEach := func(tu *tui, pause time.Duration, sigs ...syscall.Signal) {
+		for _, sig := range sigs {
+			tu.cmd.Process.Signal(sig)
+			time.Sleep(pause)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		end  func(tu *tui)
+	}{
+		{"closed terminal", func(tu *tui) { tu.master.Close() }},
+		{"SIGHUP from the terminal and the shell", func(tu *tui) {
+			signalEach(tu, time.Millisecond, syscall.SIGHUP, syscall.SIGHUP, syscall.SIGHUP)
+		}},
+		{"SIGHUP until cliamp ends", func(tu *tui) {
+			for !tu.exited() {
+				signalEach(tu, 10*time.Millisecond, syscall.SIGHUP)
+			}
+		}},
+		{"SIGHUP and SIGTERM at a logout", func(tu *tui) {
+			signalEach(tu, time.Millisecond, syscall.SIGHUP, syscall.SIGTERM)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			tu := e.startTUI("--auto-play", track.path)
+			e.waitSocket(tu.proc)
+			e.waitState("playing", func(s state) bool { return s.Player.State == "playing" })
+			e.do("player.seek", map[string]any{"position": 5})
+			e.waitState("playing after 5 s", func(s state) bool { return s.Player.State == "playing" && s.Player.Position > 5 })
+			tc.end(tu)
+			tu.wait(15 * time.Second)
+			if path, secs := e.savedResume(); path != track.path || secs < 5 {
+				t.Fatalf("resume.json has %q at %d s, want %q after 5 s", path, secs, track.path)
+			}
+		})
+	}
 }
 
 // TestTUIQuitKeepsTheTheme quits the TUI with a theme on the screen that the

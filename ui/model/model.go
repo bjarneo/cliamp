@@ -482,6 +482,7 @@ type Model struct {
 	// exitResume holds the playback state captured just before player.Close()
 	// so ResumeState() can read it after the player is shut down.
 	exitResume *exitResumeState
+	exitSaver  func(Model) // saves exitResume, see quit
 
 	// preloading is true while a preloadStreamCmd goroutine is in-flight.
 	preloading bool

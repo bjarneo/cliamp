@@ -3,11 +3,17 @@
 package main
 
 import (
+	"bufio"
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -43,6 +49,7 @@ func (quitRecorder) View() tea.View { return tea.NewView("") }
 // the program with no Update, and on SIGINT with an error. A closed terminal
 // sends SIGHUP.
 func TestSignalQuitsThroughTheModel(t *testing.T) {
+	catchSignals(t)
 	// The TUI program runs with no terminal here, as headless mode does.
 	noTerminal := []tea.ProgramOption{tea.WithInput(nil), tea.WithoutRenderer(), tea.WithOutput(io.Discard)}
 	type signalCase struct {
@@ -104,32 +111,123 @@ func TestSignalQuitsThroughTheModel(t *testing.T) {
 	}
 }
 
-// nohup starts a program with SIGHUP ignored, and a shell script starts a
-// background program with SIGINT ignored. cliamp keeps such a signal ignored,
-// and the other signals still quit.
-func TestIgnoredSignalStaysIgnored(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGINT} {
-		t.Run(sig.String(), func(t *testing.T) {
-			signal.Ignore(sig)
-			defer signal.Reset(sig)
-			sent := make(chan tea.Msg, 1)
-			stop := quitOnSignals(func(msg tea.Msg) { sent <- msg })
-			defer stop()
+// catchSignals turns on the signals that quit cliamp when the test run ignores
+// them, as nohup and a background job of a shell script do. A child process
+// then starts with their default action.
+func catchSignals(t *testing.T) {
+	t.Helper()
+	caught := make(chan os.Signal, 1)
+	signal.Notify(caught, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	t.Cleanup(func() { signal.Stop(caught) })
+}
 
-			if !signal.Ignored(sig) {
-				t.Fatalf("cliamp turned the ignored signal %q on", sig)
-			}
-			if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+// A closed terminal sends SIGHUP more than once, and a logout adds SIGTERM.
+// None of them ends cliamp while it quits. A second SIGINT or SIGTERM ends a
+// program that does not quit. A signal that is ignored at the start stays
+// ignored: nohup ignores SIGHUP, and a shell script starts a background
+// program with SIGINT ignored. The signals go to a child process, because
+// they can end it and because Go cannot undo signal.Ignore.
+func TestSignalsWhileQuitting(t *testing.T) {
+	const childEnv = "CLIAMP_TEST_IGNORED_SIGNAL"
+	if ignored, err := strconv.Atoi(os.Getenv(childEnv)); err == nil {
+		if ignored != 0 {
+			signal.Ignore(syscall.Signal(ignored))
+		}
+		quitOnSignals(func(tea.Msg) { fmt.Println("quit") })
+		fmt.Println("ready")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+	}
+	catchSignals(t)
+	const hup, term, intr = syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT
+	for _, tt := range []struct {
+		name    string
+		ignored syscall.Signal
+		sigs    []syscall.Signal
+		quits   bool // the first signal asks the Model to quit
+		killed  bool // the last signal ends the program
+	}{
+		{name: "closed terminal", sigs: []syscall.Signal{hup, hup, hup}, quits: true},
+		{name: "logout", sigs: []syscall.Signal{hup, term}, quits: true},
+		{name: "stopped service", sigs: []syscall.Signal{term, hup}, quits: true},
+		{name: "second SIGINT", sigs: []syscall.Signal{intr, intr}, quits: true, killed: true},
+		{name: "second SIGTERM", sigs: []syscall.Signal{term, term}, quits: true, killed: true},
+		{name: "second SIGTERM after SIGHUP", sigs: []syscall.Signal{hup, term, term}, quits: true, killed: true},
+		{name: "closed terminal with nohup", ignored: hup, sigs: []syscall.Signal{hup, hup}},
+		{name: "SIGTERM with nohup", ignored: hup, sigs: []syscall.Signal{term}, quits: true},
+		{name: "SIGINT to a background job", ignored: intr, sigs: []syscall.Signal{intr, intr}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestSignalsWhileQuitting$")
+			cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d", childEnv, tt.ignored))
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case msg := <-sent:
-				if _, ok := msg.(playback.QuitMsg); !ok {
-					t.Fatalf("SIGTERM sent %T, want a quit message", msg)
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			lines := bufio.NewScanner(stdout)
+			if !lines.Scan() || lines.Text() != "ready" {
+				t.Fatalf("the child printed %q, want ready", lines.Text())
+			}
+			for i, sig := range tt.sigs {
+				if err := cmd.Process.Signal(sig); err != nil {
+					t.Fatalf("signal %d: %v", i+1, err)
 				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("SIGTERM sent no quit message")
+				if i == 0 && tt.quits && (!lines.Scan() || lines.Text() != "quit") {
+					t.Fatalf("the child printed %q after %v, want quit", lines.Text(), sig)
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if !tt.killed {
+				stdin.Close()
+			}
+			for lines.Scan() {
+				t.Errorf("the child printed %q, want no quit message", lines.Text())
+			}
+			_ = cmd.Wait()
+			status := cmd.ProcessState.Sys().(syscall.WaitStatus)
+			if last := tt.sigs[len(tt.sigs)-1]; tt.killed && (!status.Signaled() || status.Signal() != last) {
+				t.Fatalf("the child ended with %v, want %v", cmd.ProcessState, last)
+			}
+			if !tt.killed && !cmd.ProcessState.Success() {
+				t.Fatalf("the child ended with %v, want a clean exit", cmd.ProcessState)
 			}
 		})
+	}
+}
+
+// A closed terminal can end the program with a read error before SIGHUP
+// arrives. The Model then still gets the quit message, and run reports the
+// error.
+func TestLostTerminalQuitsThroughTheModel(t *testing.T) {
+	prog := tea.NewProgram(quitRecorder{started: make(chan struct{})},
+		tea.WithInput(iotest.ErrReader(syscall.EIO)), tea.WithoutRenderer(), tea.WithOutput(io.Discard), tea.WithoutSignalHandler())
+	final, err := runProgram(prog, nil)
+	if !errors.Is(err, syscall.EIO) {
+		t.Fatalf("error = %v, want the read error", err)
+	}
+	if !final.(quitRecorder).quit {
+		t.Fatal("the model got no quit message")
+	}
+}
+
+type panicModel struct{ quitRecorder }
+
+func (panicModel) Update(tea.Msg) (tea.Model, tea.Cmd) { panic("broken update") }
+
+// After a panic the model gets no message, and run reports the panic.
+func TestPanicEndsTheProgramWithoutQuitMessage(t *testing.T) {
+	var err error
+	captureStderr(t, func() {
+		_, err = runProgram(tea.NewProgram(panicModel{quitRecorder{started: make(chan struct{})}}, headlessProgramOptions()...), nil)
+	})
+	if !errors.Is(err, tea.ErrProgramPanic) {
+		t.Fatalf("error = %v, want the panic of the program", err)
 	}
 }

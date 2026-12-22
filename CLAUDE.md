@@ -77,10 +77,10 @@ Other directories: `docs/` holds the user docs, one `.md` per feature. `docs/REA
    5. Open the `player.Player` in `newPlayer`. `registerPlayerHooks` adds the stream factories, source resolvers and URL matchers of the providers.
    6. Register Wasm source resolvers with the other player hooks.
    7. Build the Model with `model.New` and `config.SaveFunc{}`. `configureModel` applies the settings. In headless mode it calls `SetHeadless(true)`.
-   8. Create the Bubbletea program with `programOptions`. In both modes `quitOnSignals` turns SIGINT, SIGTERM and SIGHUP into `playback.QuitMsg`, so the exit save runs.
+   8. Create the Bubbletea program with `programOptions`. In both modes `quitOnSignals` turns SIGINT, SIGTERM and SIGHUP into `playback.QuitMsg`, so the exit save runs. Each further SIGHUP has no effect, because a closed terminal sends more than one.
    9. Attach the sign-in URL observers, the media controls in `wireMediaCtl`, and the Wasm control and UI providers from `plugin_wiring.go`.
    10. Start the IPC server in `startIPC`. In headless mode a failed bind ends the run.
-   11. `mediactl.Run` runs the program until it quits. `saveOnExit` then saves the resume position.
+   11. `runProgram` runs the program until it quits. The Model calls `saveOnExit` before it closes the player, so a closed terminal does not lose the resume position. `runProgram` also sends the quit message when a lost terminal ends the program with a read error.
 
 ### Headless mode
 

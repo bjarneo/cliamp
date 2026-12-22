@@ -219,6 +219,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if resumeServer != nil {
 		m.SetResumeSaver(serverResumeSaver(resumeServer, welcomePath))
 	}
+	m.SetExitSaver(func(m model.Model) { saveOnExit(m, resumeServer, welcomePath) })
 	if restoredContext {
 		m.SetInitialTrack(restoredIndex)
 	}
@@ -294,16 +295,24 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 		applog.Info("running headless")
 	}
 
-	finalModel, err := mediactl.Run(prog, svc)
+	finalModel, err := runProgram(prog, svc)
 	stopIPC()
-	if err != nil {
-		return err
-	}
-	saveOnExit(finalModel, resumeServer, welcomePath)
 	if fm, ok := finalModel.(model.Model); ok {
 		fm.WaitReports(reportsExitWait)
 	}
-	return nil
+	return err
+}
+
+// runProgram runs prog until it ends. A closed terminal can end the program
+// with a read error before SIGHUP asks the Model to quit. The Model then
+// quits here, so it still saves the resume position. After a panic the state
+// of the Model is not known, so it gets no message.
+func runProgram(prog *tea.Program, svc *mediactl.Service) (tea.Model, error) {
+	final, err := mediactl.Run(prog, svc)
+	if err != nil && !errors.Is(err, tea.ErrProgramPanic) {
+		final, _ = final.Update(playback.QuitMsg{})
+	}
+	return final, err
 }
 
 // reportsExitWait bounds the wait at exit for the playback reports that the
@@ -463,17 +472,13 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, m
 	}), nil
 }
 
-// saveOnExit keeps the resume position of the final Model. When a Jellyfin or
-// Emby server is the default provider, it also keeps the list that the track
-// played from. The theme needs no save here, because the Model saves each
-// theme that the user picks.
-func saveOnExit(final tea.Model, resumeServer *embyapi.Provider, welcomePath string) {
-	fm, ok := final.(model.Model)
-	if !ok {
-		return
-	}
-	path, secs, playlistName := fm.ResumeState()
-	saveExitResume(path, secs, playlistName, fm.ResumeContext, resumeServer, welcomePath)
+// saveOnExit keeps the resume position of a Model that quits. When a Jellyfin
+// or Emby server is the default provider, it also keeps the list that the
+// track played from. The theme needs no save here, because the Model saves
+// each theme that the user picks.
+func saveOnExit(m model.Model, resumeServer *embyapi.Provider, welcomePath string) {
+	path, secs, playlistName := m.ResumeState()
+	saveExitResume(path, secs, playlistName, m.ResumeContext, resumeServer, welcomePath)
 }
 
 // saveExitResume saves the track and the position of the exit. When
@@ -520,34 +525,48 @@ func headlessProgramOptions() []tea.ProgramOption {
 	}
 }
 
-// quitOnSignals sends SIGINT, SIGTERM and SIGHUP to quitOnSignal until stop
-// is called. A signal that is ignored at the start stays ignored. nohup
-// ignores SIGHUP, and signal.Notify would turn it on again.
+// quitOnSignals asks the Model to quit on SIGINT, SIGTERM and SIGHUP until
+// stop is called, so it saves the resume position as the q key does. The
+// signal handler of Bubbletea ends the program with no Update, and on SIGINT
+// it also returns an error.
 func quitOnSignals(send func(tea.Msg)) (stop func()) {
-	signals := make(chan os.Signal, 1)
-	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
-		if !signal.Ignored(sig) {
-			signal.Notify(signals, sig)
+	quit := sync.OnceFunc(func() { send(playback.QuitMsg{}) })
+	stops := notifySignals(syscall.SIGINT, syscall.SIGTERM)
+	hangups := notifySignals(syscall.SIGHUP)
+	go func() {
+		if _, ok := <-stops; ok {
+			// The default action is back, so a second signal ends a program
+			// that does not quit.
+			signal.Stop(stops)
+			quit()
 		}
-	}
-	go quitOnSignal(signals, send)
+	}()
+	go func() {
+		// A closed terminal sends SIGHUP more than once. A further one must
+		// not end the program before it has quit.
+		for range hangups {
+			quit()
+		}
+	}()
 	return func() {
-		signal.Stop(signals)
-		close(signals)
+		for _, c := range []chan os.Signal{stops, hangups} {
+			signal.Stop(c)
+			close(c)
+		}
 	}
 }
 
-// quitOnSignal asks the Model to quit on the first SIGINT, SIGTERM or
-// SIGHUP, so it saves the resume position as the q key does. A closed
-// terminal sends SIGHUP. The signal handler of Bubbletea ends the program
-// with no Update, and on SIGINT it also returns an error. After the first
-// signal the default action is back, so a second signal ends a program that
-// does not quit.
-func quitOnSignal(signals chan os.Signal, send func(tea.Msg)) {
-	if _, ok := <-signals; ok {
-		signal.Stop(signals)
-		send(playback.QuitMsg{})
+// notifySignals returns a channel that gets each of sigs. A signal that is
+// ignored at the start stays ignored. nohup ignores SIGHUP, and signal.Notify
+// would turn it on again.
+func notifySignals(sigs ...os.Signal) chan os.Signal {
+	c := make(chan os.Signal, 1)
+	for _, sig := range sigs {
+		if !signal.Ignored(sig) {
+			signal.Notify(c, sig)
+		}
 	}
+	return c
 }
 
 // ipcMethods returns the methods that this runtime serves. Headless mode has
