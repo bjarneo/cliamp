@@ -2,15 +2,21 @@ package tomlutil
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 )
 
 // CheckFields checks each line before a store rewrites a document. The
-// permissive reader can still show the valid sections of a damaged file.
-// A header calls check with an empty key and value. Values keep their quotes.
-func CheckFields(data []byte, check func(section, key, value string) bool) error {
+// permissive reader can still show the valid sections of a damaged file. Each
+// section needs one of the given names and a path. Each value must end on its
+// line, because an open string or array takes the sections below it. check
+// gets the header of the section and each other field. Values keep their quotes.
+func CheckFields(data []byte, sections []string, check func(section, key, value string) bool) error {
 	var section string
+	hasPath := true
 	seen := make(map[string]bool)
+	var lines lineScanner
 	n := 0
 	for raw := range strings.SplitSeq(trimUTF8BOM(data), "\n") {
 		n++
@@ -18,22 +24,59 @@ func CheckFields(data []byte, check func(section, key, value string) bool) error
 		if line == "" {
 			continue
 		}
+		lines.next(line)
 		if strings.HasPrefix(line, "[") {
 			section = headerKey(line)
-			if !check(section, "", "") {
+			known := slices.ContainsFunc(sections, func(name string) bool { return section == "[["+name+"]]" })
+			if !hasPath || !known {
 				return fmt.Errorf("line %d: invalid section or incomplete previous section", n)
 			}
+			hasPath = false
 			clear(seen)
 			continue
 		}
 		key, val, ok := strings.Cut(line, "=")
-		key = strings.TrimSpace(key)
-		if !ok || key == "" || seen[key] || !check(section, key, strings.TrimSpace(val)) {
+		key, val = strings.TrimSpace(key), strings.TrimSpace(val)
+		switch {
+		case !ok || key == "" || section == "" || seen[key] || lines.open():
+			ok = false
+		case key == "path":
+			hasPath = ValidString(val) && Unquote(val) != ""
+			ok = hasPath
+		default:
+			ok = check(section, key, val)
+		}
+		if !ok {
 			return fmt.Errorf("line %d: invalid, duplicate or unsupported field %q", n, key)
 		}
 		seen[key] = true
 	}
+	if !hasPath {
+		return fmt.Errorf("the last section has no path")
+	}
 	return nil
+}
+
+// CheckEntries is CheckFields for a store of [[entry]] sections. It accepts
+// each key, because a later version can add one.
+func CheckEntries(data []byte) error {
+	return CheckFields(data, []string{"entry"}, func(_, _, value string) bool {
+		quoted := strings.HasPrefix(value, `"`) || strings.HasPrefix(value, "'")
+		return value != "" && (!quoted || ValidString(value))
+	})
+}
+
+// ValidString reports whether value is a complete string on one line, with its
+// quotes.
+func ValidString(value string) bool {
+	if len(value) < 2 {
+		return false
+	}
+	if value[0] == '\'' {
+		return value[len(value)-1] == '\'' && !strings.Contains(value[1:len(value)-1], "'")
+	}
+	_, err := strconv.Unquote(value)
+	return value[0] == '"' && err == nil
 }
 
 // ParseSections parses a minimal TOML document made up of repeated
@@ -166,10 +209,15 @@ type lineScanner struct {
 	depth  int    // brackets still open in a multi-line array
 }
 
+// open reports whether a multi-line value continues on the next line.
+func (s *lineScanner) open() bool {
+	return s.closer != "" || s.depth > 0
+}
+
 // next reports whether line starts outside any multi-line value, then
 // consumes it. line must already be trimmed.
 func (s *lineScanner) next(line string) bool {
-	outside := s.closer == "" && s.depth == 0
+	outside := !s.open()
 	if outside && strings.HasPrefix(line, "[") {
 		// A header line; its brackets open no array.
 		return true

@@ -81,7 +81,7 @@ func (s *Store) Toggle(track playlist.Track) (bool, error) {
 	}
 	defer func() { _ = unlock() }()
 
-	entries, err := s.loadLocked()
+	entries, err := s.loadForWriteLocked()
 	if err != nil {
 		return false, fmt.Errorf("load favorites: %w", err)
 	}
@@ -119,7 +119,7 @@ func (s *Store) Import(tracks []playlist.Track) (int, error) {
 	}
 	defer func() { _ = unlock() }()
 
-	entries, err := s.loadLocked()
+	entries, err := s.loadForWriteLocked()
 	if err != nil {
 		return 0, fmt.Errorf("load favorites: %w", err)
 	}
@@ -271,14 +271,30 @@ func (s *Store) setSummaryLocked(entries []Entry, info os.FileInfo) {
 }
 
 func (s *Store) loadLocked() ([]Entry, error) {
-	data, err := os.ReadFile(s.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
+	data, err := s.readLocked()
+	return parse(data), err
+}
+
+// loadForWriteLocked is loadLocked for a caller that writes the entries back.
+// It fails when the file holds a line that the write would lose.
+func (s *Store) loadForWriteLocked() ([]Entry, error) {
+	data, err := s.readLocked()
 	if err != nil {
-		return nil, fmt.Errorf("read favorites: %w", err)
+		return nil, err
+	}
+	if err := tomlutil.CheckEntries(data); err != nil {
+		return nil, fmt.Errorf("cannot edit %s: %w", filepath.Base(s.path), err)
 	}
 	return parse(data), nil
+}
+
+// readLocked returns the content of the file, or nil when it does not exist.
+func (s *Store) readLocked() ([]byte, error) {
+	data, err := os.ReadFile(s.path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read favorites: %w", err)
+	}
+	return data, nil
 }
 
 func (s *Store) saveLocked(entries []Entry) error {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -496,4 +497,33 @@ func TestRecordCreatesMissingConfigDir(t *testing.T) {
 			t.Errorf("history.toml mode = %o, want 600", got)
 		}
 	}
+}
+
+// Record must not drop the entries that the parser cannot read. Clear still
+// removes the file.
+func TestRecordRefusesDamagedFile(t *testing.T) {
+	const damaged = `[[entry]]
+path = "/a.mp3"
+
+[entry]
+path = "/b.mp3"
+`
+	s := newTestStore(t)
+	if err := os.WriteFile(s.Path(), []byte(damaged), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := s.Record(playlist.Track{Path: "/c.mp3"}, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "cannot edit history.toml: line 4") {
+		t.Errorf("Record() error = %v, want the file and the line", err)
+	}
+	if data, err := os.ReadFile(s.Path()); err != nil || string(data) != damaged {
+		t.Errorf("file = %q, %v, want no change", data, err)
+	}
+	if recent, err := s.Recent(0); err != nil || len(recent) != 1 {
+		t.Errorf("Recent() = %v, %v, want the entry that is not damaged", recent, err)
+	}
+	if err := s.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	mustRecord(t, s, playlist.Track{Path: "/c.mp3"}, time.Now())
 }

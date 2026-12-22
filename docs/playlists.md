@@ -521,6 +521,10 @@ stores the "Favorites" playlist. Like "Recently Played", it is a virtual
 playlist that you cannot rename, delete, or change in the playlist. Use
 `f` again to remove a favorite.
 
+cliamp does not write `favorites.toml` while the file holds a damaged section
+or an entry without a path. The other entries still show. The error after `f`
+names the line. Correct the line to use `f` again.
+
 Favorite tracks show a small red `♥` marker in the track list. The marker
 column is always reserved, so a toggle does not move the titles.
 

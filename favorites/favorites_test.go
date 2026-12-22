@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -528,5 +529,41 @@ title = "A Old"
 	}
 	if len(tracks) != 1 || tracks[0].Path != "/b.mp3" {
 		t.Fatalf("Tracks after Toggle = %+v, want [/b.mp3]", tracks)
+	}
+}
+
+// A write must not drop the entries that the parser cannot read.
+func TestWriteRefusesDamagedFile(t *testing.T) {
+	const damaged = `[[entry]]
+path = "/a.mp3"
+
+[entry]
+path = "/b.mp3"
+`
+	added := playlist.Track{Path: "/c.mp3"}
+	tests := []struct {
+		name  string
+		write func(s *Store) error
+	}{
+		{"toggle", func(s *Store) error { _, err := s.Toggle(added); return err }},
+		{"import", func(s *Store) error { _, err := s.Import([]playlist.Track{added}); return err }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStore(t)
+			if err := os.WriteFile(s.Path(), []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := tt.write(s)
+			if err == nil || !strings.Contains(err.Error(), "cannot edit favorites.toml: line 4") {
+				t.Errorf("error = %v, want the file and the line", err)
+			}
+			if data, err := os.ReadFile(s.Path()); err != nil || string(data) != damaged {
+				t.Errorf("file = %q, %v, want no change", data, err)
+			}
+			if tracks, err := s.Tracks(); err != nil || len(tracks) != 1 {
+				t.Errorf("Tracks() = %v, %v, want the entry that is not damaged", tracks, err)
+			}
+		})
 	}
 }

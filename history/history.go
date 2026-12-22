@@ -84,7 +84,7 @@ func (s *Store) Record(track playlist.Track, playedAt time.Time) error {
 	}
 	defer func() { _ = unlock() }()
 
-	entries, err := s.loadLocked()
+	entries, err := s.loadForWriteLocked()
 	if err != nil {
 		// Don't clobber existing on-disk history on a transient read failure:
 		// proceeding would rewrite the file with only the new entry.
@@ -169,14 +169,33 @@ func (s *Store) lockFile() (func() error, error) {
 }
 
 func (s *Store) loadLocked() ([]Entry, error) {
-	data, err := os.ReadFile(s.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	data, err := s.readLocked()
+	if err != nil || data == nil {
 		return nil, err
 	}
 	return dedupeNewestFirst(parse(data)), nil
+}
+
+// loadForWriteLocked is loadLocked for a caller that writes the entries back.
+// It fails when the file holds a line that the write would lose.
+func (s *Store) loadForWriteLocked() ([]Entry, error) {
+	data, err := s.readLocked()
+	if err != nil {
+		return nil, err
+	}
+	if err := tomlutil.CheckEntries(data); err != nil {
+		return nil, fmt.Errorf("cannot edit %s: %w", filepath.Base(s.path), err)
+	}
+	return dedupeNewestFirst(parse(data)), nil
+}
+
+// readLocked returns the content of the file, or nil when it does not exist.
+func (s *Store) readLocked() ([]byte, error) {
+	data, err := os.ReadFile(s.path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return data, nil
 }
 
 // dedupeNewestFirst collapses repeated paths, keeping the newest occurrence.

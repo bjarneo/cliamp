@@ -2,7 +2,9 @@ package tomlutil
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func TestParseSections(t *testing.T) {
@@ -375,6 +377,48 @@ func TestParseNamedSectionsUTF8BOM(t *testing.T) {
 			}
 			if unknown := UnknownHeaders(tt.data, "track", "dir"); !reflect.DeepEqual(unknown, tt.wantUnknown) {
 				t.Fatalf("UnknownHeaders = %#v, want %#v", unknown, tt.wantUnknown)
+			}
+		})
+	}
+}
+
+// Each damage loses an entry when a store writes the parsed entries back.
+func TestCheckEntries(t *testing.T) {
+	const first = "[[entry]]\nfavorited_at = \"2026-05-06T22:09:11Z\"\npath = \"/a.mp3\"\ntitle = \"A\"\n"
+	utf16LE := func(s string) string {
+		b := []byte{0xff, 0xfe}
+		for _, u := range utf16.Encode([]rune(s)) {
+			b = append(b, byte(u), byte(u>>8))
+		}
+		return string(b)
+	}
+	tests := []struct {
+		name    string
+		data    string
+		wantErr string // empty when a store can write the file
+	}{
+		{name: "empty file"},
+		{name: "two entries", data: first + "\n" + first},
+		{name: "comments, blank lines and CRLF", data: "\uFEFF# mine\r\n[[entry]] # first\r\n\r\npath = '/a.mp3' # song\r\n"},
+		{name: "keys of another version", data: first + "bookmark = true\nyear = 1979\nprovider_meta.navidrome.id = \"42\"\nadded = 2026-05-06T22:09:11Z\ntags = [\"a\", \"b\"]\n"},
+		{name: "single brackets", data: first + "[entry]\npath = \"/b.mp3\"\n", wantErr: "line 5: invalid section"},
+		{name: "header of a playlist", data: "[[track]]\npath = \"/b.mp3\"\n", wantErr: "line 1: invalid section"},
+		{name: "open header", data: first + "[[entry\npath = \"/b.mp3\"\n", wantErr: "line 5: invalid section"},
+		{name: "lost header", data: first + "\npath = \"/b.mp3\"\n", wantErr: `line 6: invalid, duplicate or unsupported field "path"`},
+		{name: "lost first header", data: "path = \"/a.mp3\"\n", wantErr: `line 1: invalid, duplicate or unsupported field "path"`},
+		{name: "no path", data: "[[entry]]\ntitle = \"A\"\n" + first, wantErr: "line 3: invalid section or incomplete previous section"},
+		{name: "no path at the end", data: first + "[[entry]]\ntitle = \"B\"\n", wantErr: "the last section has no path"},
+		{name: "open path", data: "[[entry]]\npath = \"/a.mp3\n", wantErr: `line 2: invalid, duplicate or unsupported field "path"`},
+		{name: "open multi-line string", data: "[[entry]]\npath = \"/b.mp3\"\ntitle = \"\"\"B\"\n" + first, wantErr: `line 3: invalid, duplicate or unsupported field "title"`},
+		{name: "open array", data: "[[entry]]\npath = \"/b.mp3\"\ntags = [\n" + first, wantErr: `line 3: invalid, duplicate or unsupported field "tags"`},
+		{name: "merge conflict", data: "<<<<<<< HEAD\n" + first, wantErr: "line 1: invalid"},
+		{name: "UTF-16", data: utf16LE(first), wantErr: "line 1: invalid"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := CheckEntries([]byte(tt.data))
+			if (err != nil) != (tt.wantErr != "") || err != nil && !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("CheckEntries() = %v, want %q", err, tt.wantErr)
 			}
 		})
 	}

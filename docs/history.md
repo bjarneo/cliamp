@@ -52,6 +52,10 @@ With these keys, a Navidrome or Jellyfin track that you replay from Recently
 Played still scrobbles, a Navidrome or Spotify track still shows its cover, and
 cliamp still recognizes a radio station or a podcast episode.
 
+cliamp does not write the file while it holds a damaged section or an entry
+without a path. The list then gets no new entries, and `cliamp.log` names the
+line. Correct the line, or run `cliamp history clear`.
+
 The default limit is 200 entries. cliamp removes the oldest entries first.
 
 The list holds each path one time only. When a track that is already in the
