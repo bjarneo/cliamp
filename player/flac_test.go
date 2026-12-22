@@ -134,6 +134,11 @@ func TestFLACSeek(t *testing.T) {
 		{name: "tag at the end", total: flacTestLen, edit: func(data []byte, _ []int) []byte {
 			return append(append(data, "TAG"...), make([]byte, 125)...)
 		}},
+		{name: "tag at the start", total: flacTestLen, edit: func(data []byte, _ []int) []byte {
+			// The FLAC library opens the file only when this tag ends at a
+			// multiple of 4096 bytes.
+			return append(append([]byte("ID3\x04\x00\x00\x00\x00\x1f\x76"), make([]byte, 4086)...), data...)
+		}},
 		{name: "damaged frame", total: flacTestLen, edit: func(data []byte, frames []int) []byte {
 			data[frames[damaged]+200] ^= 0x10
 			return data

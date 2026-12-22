@@ -74,13 +74,19 @@ func (d *flacDecoder) readHeader(file *os.File) error {
 	if _, err := file.ReadAt(d.header, 0); err != nil {
 		return err
 	}
+	if bytes.HasPrefix(d.header, []byte("ID3")) {
+		d.start = int64(id3v2TagSize(d.header))
+		if _, err := file.ReadAt(d.header, d.start); err != nil {
+			return err
+		}
+	}
 	if !bytes.HasPrefix(d.header, []byte("fLaC")) {
 		return errors.New("no signature")
 	}
 	d.header[4] |= 0x80 // no metadata block follows in a new decoder
 
 	var buf [4]byte
-	d.start = 4
+	d.start += 4
 	for last := false; !last; {
 		if _, err := file.ReadAt(buf[:], d.start); err != nil {
 			return err
@@ -138,11 +144,7 @@ func (d *flacDecoder) Position() int { return d.pos }
 // where it was.
 func (d *flacDecoder) Seek(p int) error {
 	if d.file == nil {
-		if err := d.StreamSeekCloser.Seek(p); err != nil {
-			return err
-		}
-		d.pos = d.StreamSeekCloser.Position()
-		return nil
+		return errors.New("flac: the source cannot seek")
 	}
 	target, after, err := d.find(p)
 	if err != nil {
