@@ -169,6 +169,9 @@ type Player struct {
 
 	closing  atomic.Int32 // detached pipeline closes in flight; Close waits for them
 	building atomic.Int32 // starts, preloads and yt-dlp seeks in flight; Close waits for them
+
+	closeOnce sync.Once // sets closeEnd
+	closeEnd  time.Time // end of the wait of Close for building
 }
 
 // StreamMetadataResolver matches a stream URL to a now-playing fetcher for
@@ -1652,7 +1655,8 @@ func (p *Player) resumeSpeaker(drop bool) {
 }
 
 // closeBuildLimit limits the wait of Close for the starts in flight. A start
-// that connects to a server does not check whether it is stale.
+// that connects to a server does not check whether it is stale. A quit calls
+// Close 2 times, and both calls share the limit.
 const closeBuildLimit = 500 * time.Millisecond
 
 // Close stops the speaker, clears all active streams, and waits for detached
@@ -1662,7 +1666,8 @@ func (p *Player) Close() {
 	p.playGen.Add(1)
 	p.Stop()
 	speaker.Clear()
-	for end := time.Now().Add(closeBuildLimit); p.building.Load() > 0 && time.Now().Before(end); {
+	p.closeOnce.Do(func() { p.closeEnd = time.Now().Add(closeBuildLimit) })
+	for p.building.Load() > 0 && time.Now().Before(p.closeEnd) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	for p.closing.Load() > 0 {

@@ -198,6 +198,20 @@ func TestCloseEndsAStartInFlight(t *testing.T) {
 	}
 }
 
+// A quit closes the player 2 times. A start that still connects holds it for
+// 1 limit in all.
+func TestSecondCloseDoesNotWaitAgain(t *testing.T) {
+	useTestOutput(t)
+	p := &Player{gapless: &gaplessStreamer{}}
+	p.building.Add(1)
+	p.Close()
+	begin := time.Now()
+	p.Close()
+	if took := time.Since(begin); took >= closeBuildLimit {
+		t.Errorf("the second Close took %v, want less than %v", took, closeBuildLimit)
+	}
+}
+
 // MissedStart keeps the position that the track was to start at.
 func TestMissedStartOfTheCurrentTrack(t *testing.T) {
 	useTestOutput(t)
