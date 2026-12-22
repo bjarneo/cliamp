@@ -612,6 +612,61 @@ func TestDeletePlaylist(t *testing.T) {
 	}
 }
 
+// The undo of a deleted symbolic link creates the link again, so a later edit
+// still reaches its target. Without the target, the undo writes a normal file.
+func TestDeletePlaylistUndoKeepsTheLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	const content, other = "[[track]]\npath = \"/a.mp3\"\n", "[[track]]\npath = \"/b.mp3\"\n"
+	tests := []struct {
+		name     string
+		change   func(target, path string) error // between the delete and the undo
+		wantErr  bool
+		wantLink bool
+		want     string
+	}{
+		{name: "target stays", change: func(string, string) error { return nil }, wantLink: true, want: content},
+		{name: "target is gone", change: func(target, _ string) error { return os.Remove(target) }, want: content},
+		{name: "name in use", change: func(_, path string) error { return os.WriteFile(path, []byte(other), 0o600) }, wantErr: true, want: other},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newTestProvider(t)
+			target, path := filepath.Join(t.TempDir(), "synced.toml"), filepath.Join(p.dir, "Mix.toml")
+			if err := os.MkdirAll(p.dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(target, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, path); err != nil {
+				t.Fatal(err)
+			}
+			undo, err := p.DeletePlaylistWithUndo("Mix")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.change(target, path); err != nil {
+				t.Fatal(err)
+			}
+			if err := undo("Mix"); (err != nil) != tt.wantErr {
+				t.Fatalf("undo error = %v, want an error: %v", err, tt.wantErr)
+			}
+			info, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if isLink := info.Mode()&os.ModeSymlink != 0; isLink != tt.wantLink {
+				t.Errorf("symbolic link after the undo = %v, want %v", isLink, tt.wantLink)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != tt.want {
+				t.Errorf("playlist after the undo = %q, %v, want %q", data, err, tt.want)
+			}
+		})
+	}
+}
+
 // --- SavePlaylist ---
 
 func TestSavePlaylistOverwrites(t *testing.T) {

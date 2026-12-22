@@ -75,6 +75,37 @@ func (p *Provider) EditPlaylistRows(name string, edit func([]playlist.Track) ([]
 	return p.undoDocument(before, after, rows, false), nil
 }
 
+// undoLink returns the undo of a deleted playlist that was a symbolic link. It
+// creates the link again. When the target is gone, it writes a normal file.
+func (p *Provider) undoLink(link string, before []byte) func(string) error {
+	return func(name string) error {
+		if err := writable(name); err != nil {
+			return err
+		}
+		unlock, err := p.lock()
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		path, err := p.safePath(name)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(path); err == nil {
+			return fmt.Errorf("playlist %q already exists", name)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if os.Symlink(link, path) == nil {
+			if _, err := os.Stat(path); err == nil {
+				return nil
+			}
+			_ = os.Remove(path)
+		}
+		return fileutil.WriteFileAtomicInExistingDir(path, before, 0o600)
+	}
+}
+
 // DeletePlaylistWithUndo captures the file and deletes it under one lock.
 func (p *Provider) DeletePlaylistWithUndo(name string) (func(string) error, error) {
 	if err := writable(name); err != nil {
@@ -92,6 +123,12 @@ func (p *Provider) DeletePlaylistWithUndo(name string) (func(string) error, erro
 	before, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
+	}
+	if link, err := os.Readlink(path); err == nil {
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+		return p.undoLink(link, before), nil
 	}
 	if err := os.Remove(path); err != nil {
 		return nil, err
