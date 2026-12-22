@@ -871,7 +871,7 @@ func installSoloist(ctx context.Context, cfg config.Config, assumeYes bool) erro
 	if info, vErr := spotify.CheckSoloistVersion(ctx, installed); vErr == nil && info.Raw != "" {
 		fmt.Printf("Version: %s\n", info.Raw)
 		if !info.ExpiresAt.IsZero() {
-			fmt.Printf("Expires: %s (%d days remaining)\n", info.ExpiresAt.Format("2006-01-02"), info.DaysLeft)
+			fmt.Printf("Expires: %s (%d %s remaining)\n", info.ExpiresAt.Format("2006-01-02"), info.DaysLeft, plural(info.DaysLeft, "day", "days"))
 		}
 	}
 	return nil
@@ -953,7 +953,7 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 		} else if st.BinaryErr != nil {
 			fmt.Printf("Version:  unknown (%s)\n", termtext.Clean(st.BinaryErr.Error()))
 		} else if !st.BuildInfo.ExpiresAt.IsZero() {
-			fmt.Printf("Lifetime: expires %s (%d days remaining)\n", st.BuildInfo.ExpiresAt.Format("2006-01-02"), st.BuildInfo.DaysLeft)
+			fmt.Printf("Lifetime: expires %s (%d %s remaining)\n", st.BuildInfo.ExpiresAt.Format("2006-01-02"), st.BuildInfo.DaysLeft, plural(st.BuildInfo.DaysLeft, "day", "days"))
 		}
 	} else {
 		fmt.Printf("Binary:   not installed (%v)\n", st.BinaryErr)

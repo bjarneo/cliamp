@@ -131,7 +131,7 @@ func TestPlaylistCommands(t *testing.T) {
 
 	t.Log("favorites")
 	e.ok("playlist", "favorite", "Road", "--index", "2")
-	if out := e.ok("playlist", "favorites"); !strings.Contains(out, fx.library[2].title) || !strings.Contains(out, "1 favorites") {
+	if out := e.ok("playlist", "favorites"); !strings.Contains(out, fx.library[2].title) || !strings.Contains(out, "1 favorite.") {
 		t.Fatalf("favorites:\n%s", out)
 	}
 	e.ok("playlist", "favorite", "Road", "--index", "2")

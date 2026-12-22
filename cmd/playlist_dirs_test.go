@@ -163,7 +163,7 @@ func TestPlaylistFavoriteDirTrack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PlaylistFavorites: %v", err)
 	}
-	if !strings.Contains(out, "1 favorites") {
+	if !strings.Contains(out, "1 favorite.") {
 		t.Errorf("PlaylistFavorites = %q, want 1 favorite", out)
 	}
 }

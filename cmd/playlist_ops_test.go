@@ -249,17 +249,21 @@ func TestPlaylistAddAppends(t *testing.T) {
 func TestPlaylistAddSkipsDuplicates(t *testing.T) {
 	home := setupTestEnv(t)
 	a := filepath.Join(home, "a.mp3")
+	b := filepath.Join(home, "b.mp3")
 	writeAudioFile(t, a)
+	writeAudioFile(t, b)
 
-	if err := PlaylistCreate("mix", []string{a}, "", nil); err != nil {
+	if err := PlaylistCreate("mix", []string{a, b}, "", nil); err != nil {
 		t.Fatalf("PlaylistCreate: %v", err)
 	}
-	out, err := captureStdout(t, func() error { return PlaylistAdd("mix", []string{a}, nil) })
-	if err != nil {
-		t.Fatalf("PlaylistAdd duplicate: %v", err)
-	}
-	if !strings.Contains(out, "0 tracks") || !strings.Contains(out, "1 duplicate skipped") {
-		t.Fatalf("output = %q, want duplicate skip count", out)
+	for want, paths := range map[string][]string{"1 duplicate skipped": {a}, "2 duplicates skipped": {a, b}} {
+		out, err := captureStdout(t, func() error { return PlaylistAdd("mix", paths, nil) })
+		if err != nil {
+			t.Fatalf("PlaylistAdd duplicate: %v", err)
+		}
+		if !strings.Contains(out, "0 tracks") || !strings.Contains(out, want) {
+			t.Errorf("output = %q, want %q", out, want)
+		}
 	}
 }
 
@@ -452,8 +456,9 @@ func TestPlaylistDedupeAndSort(t *testing.T) {
 	if err := p.SavePlaylist("mix", []playlist.Track{{Path: b, Title: "B"}, {Path: a, Title: "A"}, {Path: a, Title: "A dup"}}); err != nil {
 		t.Fatalf("SavePlaylist: %v", err)
 	}
-	if err := PlaylistDedupe("mix"); err != nil {
-		t.Fatalf("PlaylistDedupe: %v", err)
+	out, err := captureStdout(t, func() error { return PlaylistDedupe("mix") })
+	if err != nil || !strings.Contains(out, `Removed 1 duplicate track from "mix".`) {
+		t.Fatalf("PlaylistDedupe = %v, output %q", err, out)
 	}
 	if err := PlaylistSort("mix", "title"); err != nil {
 		t.Fatalf("PlaylistSort: %v", err)
@@ -765,12 +770,20 @@ func TestPlaylistDoctorKeepsUnavailableFolders(t *testing.T) {
 		}
 		want := kept("drive") + "  [mix] missing: " + deleted + "\n" + kept("mix")
 		if fix {
-			want += fmt.Sprintf("Pruned 1 missing tracks from \"mix\".\nKept %d unavailable files. Their folders are missing or empty, as on a disconnected drive. To remove one, run cliamp playlist remove \"Name\" --index N.\n", 2*len(stay))
+			want += fmt.Sprintf("Pruned 1 missing track from \"mix\".\nKept %d unavailable files. Their folders are missing or empty, as on a disconnected drive. To remove one, run cliamp playlist remove \"Name\" --index N.\n", 2*len(stay))
 		}
 		out, err := captureStdout(t, func() error { return PlaylistDoctor("", fix) })
 		if err != nil || out != want {
 			t.Errorf("doctor with fix %v: %v, output:\n%swant:\n%s", fix, err, out, want)
 		}
+	}
+
+	if err := p.SavePlaylist("one", tracks[2:3]); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error { return PlaylistDoctor("one", true) })
+	if want := "Kept 1 unavailable file. Its folder is missing or empty"; err != nil || !strings.Contains(out, want) {
+		t.Errorf("doctor of 1 file: %v, output:\n%swant %q", err, out, want)
 	}
 
 	for name, want := range map[string][]string{"mix": append([]string{at("music", "a.mp3")}, stay...), "drive": stay} {
@@ -1254,7 +1267,7 @@ func TestPlaylistFavoriteToggle(t *testing.T) {
 		wantListing  string
 		rejectToggle string
 	}{
-		{name: "favorite", wantToggle: "♥ ", wantListing: "1 favorites", rejectToggle: "Removed"},
+		{name: "favorite", wantToggle: "♥ ", wantListing: "1 favorite.", rejectToggle: "Removed"},
 		{name: "unfavorite", wantToggle: "Removed ♥ ", wantListing: "No favorites yet"},
 	} {
 		t.Run(step.name, func(t *testing.T) {
@@ -1300,7 +1313,7 @@ func TestPlaylistFavoritesMigratesBookmarks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PlaylistFavorites: %v", err)
 	}
-	if !strings.Contains(out, "Old Song") || !strings.Contains(out, "1 favorites") {
+	if !strings.Contains(out, "Old Song") || !strings.Contains(out, "1 favorite.") {
 		t.Errorf("output = %q, want the migrated bookmark", out)
 	}
 }
