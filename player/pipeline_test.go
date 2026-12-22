@@ -583,6 +583,7 @@ printf 'page bytes'
 			offset:       5 * time.Millisecond,
 			register:     func(_ *testing.T, p *Player) { claimPage(p) },
 			wantDecoder:  "*wav.decoder",
+			wantPrefetch: true,
 			wantDuration: time.Minute,
 			wantPosition: beep.SampleRate(44100).D(220),
 		},

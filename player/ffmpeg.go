@@ -729,10 +729,9 @@ func (s *localFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 
 func (s *localFFmpegStreamer) Stream(samples [][2]float64) (int, bool) {
 	n, ok := s.ffmpegPipe.Stream(samples)
-	if !ok || n < len(samples) {
-		if s.total.Load() == 0 {
-			s.total.CompareAndSwap(0, int64(s.Position()))
-		}
+	// A seek or a stop also cuts the pipe, but it leaves an error.
+	if (!ok || n < len(samples)) && s.Err() == nil {
+		s.total.CompareAndSwap(0, int64(s.Position()))
 	}
 	return n, ok
 }

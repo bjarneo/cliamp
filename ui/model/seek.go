@@ -32,11 +32,11 @@ type ytdlUnpauseReconnectMsg struct {
 	reconnectGen uint64
 }
 
-// doSeek handles a seek keypress. Seeks that restart a decoder accumulate into
-// one target. Those of a stream also debounce. Local files seek immediately.
+// doSeek handles a seek keypress. Seeks that wait for a decoder accumulate into
+// one target. Those of a stream also debounce.
 func (m *Model) doSeek(d time.Duration) tea.Cmd {
 	if !m.seeksStream() {
-		// ffmpeg opens a local file fast, so the first press seeks at once. The
+		// A local file answers fast, so the first press seeks at once. The
 		// presses of a held key add up while that seek runs.
 		return m.seekRelative(d, 0)
 	}
@@ -69,11 +69,12 @@ func (m *Model) trySeekRelative(d time.Duration, debounceTicks int) (tea.Cmd, er
 	return m.queueSeekTarget(target+d, debounceTicks), nil
 }
 
-// needsDebouncedSeek reports whether seeking restarts a decoder, making a burst
+// needsDebouncedSeek reports whether a seek waits for a decoder, making a burst
 // of keypresses worth summing into one. Such a seek is too slow for the event
-// loop. ffmpeg also decodes some local files, such as M4A and Opus.
+// loop, also in a local file: ffmpeg decodes some of them, and a disk or a
+// network share can be slow.
 func (m *Model) needsDebouncedSeek() bool {
-	return m.seeksStream() || m.player.SeekStartsDecoder()
+	return m.seeksStream() || m.player.SeekWaits()
 }
 
 // seeksStream reports whether a stream plays that can seek. A provider URI that

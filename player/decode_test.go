@@ -80,14 +80,13 @@ func TestSSHGuideNamesTheFormats(t *testing.T) {
 
 func TestOpenSourceClassifiesHTTPResponse(t *testing.T) {
 	tests := []struct {
-		name     string
-		chunked  bool
-		icy      bool
-		prefetch bool
-		live     bool
+		name    string
+		chunked bool
+		icy     bool
+		live    bool
 	}{
-		{name: "chunked radio", chunked: true, icy: true, prefetch: true, live: true},
-		{name: "finite chunked file", chunked: true, prefetch: true},
+		{name: "chunked radio", chunked: true, icy: true, live: true},
+		{name: "finite chunked file", chunked: true},
 		{name: "content length"},
 	}
 
@@ -116,14 +115,14 @@ func TestOpenSourceClassifiesHTTPResponse(t *testing.T) {
 				t.Fatalf("openSource: %v", err)
 			}
 			defer src.body.Close()
-			if src.prefetch != tt.prefetch || src.live != tt.live {
-				t.Fatalf("prefetch/live = %v/%v, want %v/%v (Content-Length %d)", src.prefetch, src.live, tt.prefetch, tt.live, src.contentLength)
+			if src.live != tt.live {
+				t.Fatalf("live = %v, want %v (Content-Length %d)", src.live, tt.live, src.contentLength)
 			}
 		})
 	}
 }
 
-func TestOpenSSHSourcePrefetchInterruptAndDoubleClose(t *testing.T) {
+func TestOpenSSHSourceInterruptAndDoubleClose(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixture")
 	}
@@ -134,9 +133,6 @@ func TestOpenSSHSourcePrefetchInterruptAndDoubleClose(t *testing.T) {
 	src, err := openSSHSource("ssh://host/music/song.wav")
 	if err != nil {
 		t.Fatalf("openSSHSource() error = %v", err)
-	}
-	if !src.prefetch {
-		t.Fatal("openSSHSource() prefetch = false, want true")
 	}
 	rc, ok := src.body.(*sshReadCloser)
 	if !ok {

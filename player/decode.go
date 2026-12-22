@@ -147,7 +147,7 @@ func openSSHSource(path string) (sourceResult, error) {
 		defer close(rc.drained)
 		_, _ = io.Copy(&rc.stderr, stderr)
 	}()
-	return sourceResult{body: rc, contentLength: -1, prefetch: true}, nil
+	return sourceResult{body: rc, contentLength: -1}, nil
 }
 
 // matchCustomURI returns the StreamerFactory for the given path if it matches
@@ -207,7 +207,6 @@ type sourceResult struct {
 	body          io.ReadCloser
 	contentType   string // e.g. "audio/aacp"; empty for local files
 	contentLength int64  // -1 if unknown; from Content-Length header for HTTP
-	prefetch      bool   // true when network decoding must be kept off the speaker callback
 	live          bool   // true when ICY headers identify a live radio response
 }
 
@@ -349,7 +348,6 @@ func openSource(path string, onMeta func(string)) (sourceResult, error) {
 		body:          body,
 		contentType:   resp.Header.Get("Content-Type"),
 		contentLength: resp.ContentLength,
-		prefetch:      live || resp.ContentLength < 0,
 		live:          live,
 	}, nil
 }

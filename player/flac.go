@@ -26,8 +26,8 @@ const flacFixedBits = 0xffff0f0f
 // not decode, the library also drops the samples before it in the same read.
 const flacReadFrames = 512
 
-// flacMaxSkips limits the damaged parts that 1 call of Stream passes, because
-// the audio callback waits for it.
+// flacMaxSkips limits the damaged parts that 1 call of Stream passes, because a
+// seek and a close wait for it.
 const flacMaxSkips = 4
 
 // flacDecoder plays a FLAC source. It counts its position, because the FLAC

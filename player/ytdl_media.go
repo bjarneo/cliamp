@@ -317,5 +317,5 @@ func (p *Player) buildYTDLDirectPipeline(ctx context.Context, pageURL string, me
 		ytdlSeek:     true,
 		ytdlMedia:    media,
 		streamOffset: time.Duration(startSec) * time.Second,
-	}, true), nil
+	}), nil
 }

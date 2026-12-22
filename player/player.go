@@ -181,6 +181,12 @@ type StreamMetadataResolver func(streamURL string) (fetch func(ctx context.Conte
 // the value is duplicated here; it only needs to be an upper bound.
 const maxAnalysisWindow = 4096
 
+// speakerRead is the most audio that the speaker takes from a track in 1 read,
+// in samples: half of the speaker buffer, and 2 times that at double speed.
+func (p *Player) speakerRead() int {
+	return int(float64(p.speakerBufferFrames/2) * playback.MaxSpeed)
+}
+
 // tapRingFrames sizes the tap's ring buffer. The waveform read position sits
 // speakerFrames behind the newest frame — that is where audio is actually
 // audible — so the ring has to hold that lag *plus* a full analysis window on
@@ -779,10 +785,9 @@ func (p *Player) Stop() {
 }
 
 // Seek moves the playback position by the given duration (positive or negative).
-// For seekable local files, the decoder's Seek method is used directly.
-// Returns nil immediately for non-seekable streams (e.g., Icecast radio).
-// FFmpeg replacements are prepared before the speaker lock is acquired. The
-// lock only covers decoder commit and preload invalidation.
+// It returns nil immediately for non-seekable streams (e.g., Icecast radio).
+// seekPrefetched seeks behind a prefetch. A streamer from a StreamerFactory has
+// no prefetch, so its own Seek runs under the speaker lock.
 // Clears the preloaded next pipeline to prevent a stale gapless transition.
 func (p *Player) Seek(d time.Duration) error {
 	if ext := p.activeExternal(); ext != nil {
@@ -800,18 +805,11 @@ func (p *Player) Seek(d time.Duration) error {
 		return p.SeekYTDL(d)
 	}
 
-	if seeker, ok := cur.decoder.(preparedFFmpegSeeker); ok {
-		newSample := relativeSeekSample(cur, d)
-		prepared, err := seeker.prepareSeek(newSample)
-		if err != nil {
-			return err
-		}
-		return p.commitPreparedSeek(cur, seeker, prepared)
-	}
-
-	// Other local decoders use their native Seek implementation.
 	if !cur.seekable {
 		return nil
+	}
+	if cur.livePrefetch != nil {
+		return p.seekPrefetched(cur, d)
 	}
 
 	p.lifecycleMu.Lock()
@@ -833,35 +831,101 @@ func (p *Player) Seek(d time.Duration) error {
 	if resetter, ok := cur.stream.(interface{ Reset() }); ok {
 		resetter.Reset()
 	}
-	p.speeder.Reset()
-	// Invalidate the preloaded next pipeline because the gapless boundary moved.
-	p.mu.Lock()
-	p.preloadGen.Add(1)
-	p.gapless.Replace(cur.stream)
-	p.gaplessAdvance.Store(false)
-	old := p.nextPipeline
-	p.nextPipeline = nil
-	p.mu.Unlock()
+	old := p.restartLocked(cur)
 	speaker.Unlock()
 	p.lifecycleMu.Unlock()
 	p.closeAsync(old)
 	return nil
 }
 
-// SeekStartsDecoder reports whether Seek starts a new ffmpeg process for the
-// current track. The caller then waits for the first audio of that process.
-func (p *Player) SeekStartsDecoder() bool {
+// SeekWaits reports whether Seek waits for the first audio at the new position.
+// The caller then keeps Seek off its event loop.
+func (p *Player) SeekWaits() bool {
 	if p.activeExternal() != nil {
 		return false
 	}
 	p.mu.Lock()
-	cur := p.current
-	p.mu.Unlock()
-	if cur == nil {
-		return false
+	defer p.mu.Unlock()
+	return p.current != nil && p.current.seekable && p.current.livePrefetch != nil
+}
+
+// restartLocked plays cur from its new position after a seek. It returns the
+// preloaded next pipeline for a close, because the gapless boundary moved. The
+// caller holds the speaker lock.
+func (p *Player) restartLocked(cur *trackPipeline) (next *trackPipeline) {
+	p.speeder.Reset()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.preloadGen.Add(1)
+	p.gapless.Replace(cur.stream)
+	p.gaplessAdvance.Store(false)
+	next, p.nextPipeline = p.nextPipeline, nil
+	return next
+}
+
+// seekPrefetched is Seek for a track with a prefetch. The old audio plays until
+// the audio at the new position is there. When the source does not answer
+// within prefetchWait, the track is silent at the new position until it does,
+// and the caller goes on. ffmpeg starts at the new position before any lock,
+// because it needs time.
+func (p *Player) seekPrefetched(cur *trackPipeline, d time.Duration) error {
+	var prepared *preparedFFmpegSeek
+	seeker, restarts := cur.decoder.(preparedFFmpegSeeker)
+	if restarts {
+		var err error
+		if prepared, err = seeker.prepareSeek(relativeSeekSample(cur, d)); err != nil {
+			return err
+		}
 	}
-	_, ok := cur.decoder.(preparedFFmpegSeeker)
-	return ok
+
+	p.lifecycleMu.Lock()
+	speaker.Lock()
+	p.mu.Lock()
+	stale := p.current != cur || restarts && !seeker.seekMatches(prepared)
+	p.mu.Unlock()
+	if stale {
+		speaker.Unlock()
+		p.lifecycleMu.Unlock()
+		_ = prepared.close()
+		return nil
+	}
+	sample := relativeSeekSample(cur, d)
+	var interrupt func()
+	var oldPipe *ffmpegPipe
+	move := func() error { return cur.decoder.Seek(sample) }
+	if restarts {
+		interrupt = seeker.interrupt
+		move = func() error {
+			oldPipe, _ = seeker.commitPreparedSeek(prepared)
+			return nil
+		}
+	}
+	// The old audio cannot end the track before endSeek, so cur stays current.
+	seek := cur.livePrefetch.startSeek(framesToDuration(int64(sample), cur.format.SampleRate), interrupt, func() (time.Duration, error) {
+		err := move()
+		return framesToDuration(int64(cur.decoder.Position()), cur.format.SampleRate), err
+	})
+	speaker.Unlock()
+
+	if restarts {
+		// The interrupt ended the read of the old pipe, so this comes at once.
+		<-seek.landed
+	}
+	cur.livePrefetch.waitSeek(seek)
+
+	speaker.Lock()
+	err := cur.livePrefetch.endSeek(seek)
+	var oldNext *trackPipeline
+	if err == nil {
+		oldNext = p.restartLocked(cur)
+	}
+	speaker.Unlock()
+	p.lifecycleMu.Unlock()
+	if oldPipe != nil {
+		_ = oldPipe.stop()
+	}
+	p.closeAsync(oldNext)
+	return err
 }
 
 type preparedFFmpegSeeker interface {
@@ -872,8 +936,8 @@ type preparedFFmpegSeeker interface {
 }
 
 func relativeSeekSample(cur *trackPipeline, d time.Duration) int {
-	curDur := framesToDuration(int64(cur.decoder.Position()), cur.format.SampleRate)
-	target := curDur + d
+	pos, _ := cur.positionAndDuration()
+	target := pos + d
 	if target <= 0 {
 		return 0
 	}
@@ -882,57 +946,11 @@ func relativeSeekSample(cur *trackPipeline, d time.Duration) int {
 		frames = math.MaxInt
 	}
 	newSample := int(frames)
-	if length := cur.decoder.Len(); length > 0 && newSample >= length {
+	// A duration rounds the length down, so 1 ns more gives the exact frames.
+	if length := int(durationToFrames(cur.decoderDuration()+1, int(cur.format.SampleRate))); length > 0 && newSample >= length {
 		return length - 1
 	}
 	return newSample
-}
-
-func (p *Player) commitPreparedSeek(cur *trackPipeline, seeker preparedFFmpegSeeker, prepared *preparedFFmpegSeek) error {
-	p.lifecycleMu.Lock()
-	p.mu.Lock()
-	current := p.current == cur && seeker.seekMatches(prepared)
-	if current {
-		p.preloadGen.Add(1)
-		if p.gapless != nil && !p.gapless.PrepareReplaceIfCurrent(cur.stream) {
-			current = false
-		}
-	}
-	p.mu.Unlock()
-	if !current {
-		p.lifecycleMu.Unlock()
-		_ = prepared.close()
-		return nil
-	}
-
-	seeker.interrupt()
-
-	speaker.Lock()
-	p.mu.Lock()
-	current = p.current == cur && seeker.seekMatches(prepared)
-	if !current {
-		p.mu.Unlock()
-		speaker.Unlock()
-		p.lifecycleMu.Unlock()
-		_ = prepared.close()
-		return nil
-	}
-
-	oldPipe, _ := seeker.commitPreparedSeek(prepared)
-	oldNext := p.nextPipeline
-	p.nextPipeline = nil
-	p.gapless.Replace(cur.stream)
-	p.speeder.Reset()
-	p.gaplessAdvance.Store(false)
-	p.mu.Unlock()
-	speaker.Unlock()
-	p.lifecycleMu.Unlock()
-
-	if oldPipe != nil {
-		_ = oldPipe.stop()
-	}
-	p.closeAsync(oldNext)
-	return nil
 }
 
 // Position returns the current playback position.

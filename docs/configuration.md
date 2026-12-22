@@ -665,9 +665,8 @@ needs it too, for example an unfinished recording. ffmpeg also mixes surround
 FLAC, WAV, and OGG files to stereo. Without ffmpeg, cliamp plays only 2 channels
 of a surround file.
 
-cliamp starts a local file that ffmpeg decodes in the background and shows
-`Buffering...` until ffmpeg sends audio. The UI stays responsive on a slow
-disk or network mount.
+cliamp starts each local file in the background and shows `Buffering...` until
+audio arrives. The UI stays responsive on a slow disk or network mount.
 
 ## Download directory
 

@@ -1153,11 +1153,10 @@ func TestFFmpegPipePartialFinalReadReportsErrorAndTotal(t *testing.T) {
 		wantErr   string
 	}{
 		{
-			name:      "partial final read captures mid-stream ffmpeg error",
-			script:    "printf '\\000\\100\\000\\300'\nprintf 'mid-stream failure\\n' >&2\nexit 8\n",
-			wantN:     1,
-			wantTotal: 1,
-			wantErr:   "mid-stream failure",
+			name:    "partial final read captures mid-stream ffmpeg error",
+			script:  "printf '\\000\\100\\000\\300'\nprintf 'mid-stream failure\\n' >&2\nexit 8\n",
+			wantN:   1,
+			wantErr: "mid-stream failure",
 		},
 		{
 			name:      "partial final read updates unknown local total",
@@ -1195,6 +1194,37 @@ func TestFFmpegPipePartialFinalReadReportsErrorAndTotal(t *testing.T) {
 				t.Fatalf("Err() = %v, want nil", err)
 			}
 		})
+	}
+}
+
+// A seek cuts the read of the old position. That is not the end of the file, so
+// an unknown length stays unknown.
+func TestInterruptedReadLeavesTheLengthUnknown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	dir := t.TempDir()
+	writeExecutable(t, filepath.Join(dir, "ffmpeg"), "#!/bin/sh\nprintf '\\000\\100\\000\\300'\nexec sleep 30\n")
+	writeExecutable(t, filepath.Join(dir, "ffprobe"), "#!/bin/sh\nprintf '0\\n'\n")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	decoder, _, err := decodeFFmpegLocal(filepath.Join(dir, "track.m4a"), 100, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer decoder.Close()
+
+	if n, ok := decoder.Stream(make([][2]float64, 1)); n != 1 || !ok {
+		t.Fatalf("Stream() = (%d, %v), want (1, true)", n, ok)
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		decoder.Stream(make([][2]float64, 1))
+	}()
+	decoder.interrupt()
+	<-ended
+	if got := decoder.Len(); got != 0 {
+		t.Errorf("Len() = %d after an interrupt, want 0", got)
 	}
 }
 

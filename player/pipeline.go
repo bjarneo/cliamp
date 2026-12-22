@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -75,22 +76,22 @@ type trackPipeline struct {
 	missedStart time.Duration
 	missedErr   error
 
-	// livePrefetch is set when stream is wrapped in a livePrefetchStreamer
-	// (non-seekable HTTP sources and yt-dlp pages). close() stops its fill
-	// goroutine.
+	// livePrefetch is set when stream is a livePrefetchStreamer. Only its fill
+	// goroutine uses the decoder then, and close() stops that goroutine. It is
+	// nil for a streamer from a StreamerFactory, which has its own buffer.
 	livePrefetch *livePrefetchStreamer
 }
 
-// positionAndDuration is the clock of the pipeline. The caller holds the
-// speaker lock, so the audio goroutine cannot move the decoder during the
-// read. A live prefetch reports the audio that the speaker took from it, and
-// the duration that the decoder had before the prefetch started when no
-// metadata duration is known.
+// positionAndDuration is the clock of the pipeline. Without a prefetch, the
+// caller holds the speaker lock, so the audio goroutine cannot move the decoder
+// during the read. A prefetch reports the audio that the speaker took from it.
+// The length of a file comes from its decoder. For a stream without a
+// Content-Length, the metadata duration comes first.
 func (tp *trackPipeline) positionAndDuration() (time.Duration, time.Duration) {
 	if tp.livePrefetch != nil {
-		dur := tp.knownDuration
-		if dur <= 0 {
-			dur = tp.decodedDuration
+		dur := tp.decoderDuration()
+		if tp.knownDuration > 0 && (dur <= 0 || !tp.seekable && tp.contentLength <= 0) {
+			dur = tp.knownDuration
 		}
 		return tp.livePrefetch.Position() + tp.streamOffset, dur
 	}
@@ -99,6 +100,16 @@ func (tp *trackPipeline) positionAndDuration() (time.Duration, time.Duration) {
 		return pos, framesToDuration(int64(n), tp.format.SampleRate)
 	}
 	return pos, tp.knownDuration
+}
+
+// decoderDuration is the length of the decoder, or 0 when it is unknown. While
+// a prefetch uses the decoder, only an atomic clock gives the present length.
+// The length of another decoder does not change.
+func (tp *trackPipeline) decoderDuration() time.Duration {
+	if _, ok := tp.decoder.(atomicClock); !ok && tp.livePrefetch != nil {
+		return tp.decodedDuration
+	}
+	return framesToDuration(int64(tp.decoder.Len()), tp.format.SampleRate)
 }
 
 // countingReader wraps an io.ReadCloser and atomically counts bytes read.
@@ -123,16 +134,26 @@ func (cr *countingReader) interrupt() {
 	}
 }
 
-// close releases the pipeline's resources.
+// close releases the pipeline's resources. Behind a prefetch, a read of a file
+// on a dead network share can hang, and the close of that file then waits for
+// the read. close leaves both to a goroutine after prefetchCloseWait.
 func (tp *trackPipeline) close() {
-	if tp.livePrefetch != nil {
-		tp.livePrefetch.Close()
+	if tp.livePrefetch == nil {
+		if tp.decoder != nil {
+			tp.decoder.Close()
+		}
+		return
 	}
-	if tp.decoder != nil {
+	tp.livePrefetch.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
 		tp.decoder.Close()
-	}
-	if tp.livePrefetch != nil {
-		tp.livePrefetch.Wait()
+		<-tp.livePrefetch.fillDone
+	}()
+	select {
+	case <-done:
+	case <-time.After(prefetchCloseWait):
 	}
 }
 
@@ -179,26 +200,37 @@ func (tp *trackPipeline) setKnownDuration(d time.Duration) {
 	}
 }
 
-// closePipelines closes one or more pipelines that are no longer in use.
+// closePipelines closes one or more pipelines that are no longer in use. It
+// closes them at the same time, so 2 sources that hang take 1 prefetchCloseWait.
 func closePipelines(ps ...*trackPipeline) {
+	var closes sync.WaitGroup
 	for _, tp := range ps {
 		if tp != nil {
-			tp.close()
+			closes.Go(tp.close)
 		}
 	}
+	closes.Wait()
 }
 
-func (p *Player) prefetchNetworkPipeline(tp *trackPipeline, enabled bool) *trackPipeline {
-	if !enabled {
-		return tp
-	}
-	if n := tp.decoder.Len(); n > 0 {
-		tp.decodedDuration = framesToDuration(int64(n), tp.format.SampleRate)
-	}
-	prefetch := newLivePrefetchStreamer(tp.stream, p.sr)
-	tp.stream = prefetch
-	tp.livePrefetch = prefetch
+// prefetchNetworkPipeline decodes a stream that cannot seek ahead of the
+// speaker callback.
+func (p *Player) prefetchNetworkPipeline(tp *trackPipeline) *trackPipeline {
+	tp.decodedDuration = tp.decoderDuration()
+	tp.livePrefetch = newLivePrefetchStreamer(tp.stream, p.sr, p.speakerRead())
+	tp.stream = tp.livePrefetch
 	return tp
+}
+
+// prefetchFile decodes a local file or a download ahead of the speaker callback.
+// The callback holds the speaker lock, so a read of a dead network share there
+// holds up each caller that needs the lock. The prefetch starts at the position
+// of the decoder, and prefetchFile waits for its first audio.
+func (p *Player) prefetchFile(tp *trackPipeline) {
+	at, _ := tp.positionAndDuration()
+	tp.decodedDuration = tp.decoderDuration()
+	tp.livePrefetch = newFilePrefetchStreamer(tp.stream, p.sr, p.speakerRead(), at)
+	tp.stream = tp.livePrefetch
+	tp.livePrefetch.waitReady()
 }
 
 // bufferedPipeline decodes a progressive navBuffer download through ffmpeg.
@@ -241,9 +273,8 @@ func (p *Player) bufferedPipeline(path string, nb *navBuffer, contentLen int64, 
 }
 
 // ffmpegURLPipeline lets ffmpeg open path by URL and waits for the first PCM.
-// The pipeline cannot seek. live marks an ICY radio response, and prefetch
-// keeps network decoding off the speaker callback.
-func (p *Player) ffmpegURLPipeline(path string, live, prefetch bool) (*trackPipeline, error) {
+// The pipeline cannot seek. live marks an ICY radio response.
+func (p *Player) ffmpegURLPipeline(path string, live bool) (*trackPipeline, error) {
 	decoder, format, err := decodeFFmpegStream(path, p.sr, p.bitDepth)
 	if err != nil {
 		return nil, err
@@ -257,7 +288,7 @@ func (p *Player) ffmpegURLPipeline(path string, live, prefetch bool) (*trackPipe
 		format:  format,
 		path:    path,
 		live:    live,
-	}, prefetch), nil
+	}), nil
 }
 
 // localFFmpegPipeline streams a local file through ffmpeg, so playback starts
@@ -300,6 +331,9 @@ func (p *Player) buildSource(path string, knownDuration, offset time.Duration, p
 			tp.close()
 			return nil, fmt.Errorf("play at %v: %w", offset, err)
 		}
+	}
+	if tp.seekable && p.matchCustomURI(path) == nil {
+		p.prefetchFile(tp)
 	}
 	return tp, nil
 }
@@ -422,7 +456,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// window. Feeding the playlist bytes via stdin (the needsFFmpeg path below)
 	// would strip the base URL and break relative segment resolution.
 	if remote && isHLS(ext) {
-		tp, err := p.ffmpegURLPipeline(path, false, true)
+		tp, err := p.ffmpegURLPipeline(path, false)
 		if err != nil {
 			return nil, fmt.Errorf("open hls: %w", err)
 		}
@@ -500,7 +534,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		tp, err := p.buildChainedOggPipeline(rc, src.live && knownDuration <= 0, onTitle)
 		if err != nil {
 			// buildChainedOggPipeline has closed rc.
-			tp, err := p.ffmpegURLPipeline(path, src.live, src.prefetch)
+			tp, err := p.ffmpegURLPipeline(path, src.live)
 			if err != nil {
 				return nil, fmt.Errorf("decode: %w", err)
 			}
@@ -511,7 +545,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		tp.path = path
 		tp.live = src.live
 		tp.meta = meta
-		return p.prefetchNetworkPipeline(tp, src.prefetch), nil
+		return p.prefetchNetworkPipeline(tp), nil
 	}
 
 	// Probe MP3 streams once for gapless metadata and low-rate MPEG-2/2.5
@@ -558,7 +592,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 			live:            src.live,
 			meta:            meta,
 			sourceInterrupt: sourceInterrupt,
-		}, src.prefetch), nil
+		}), nil
 	}
 
 	if useFFmpeg {
@@ -577,7 +611,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 				format:          format,
 				path:            path,
 				sourceInterrupt: sourceInterrupt,
-			}, src.prefetch), nil
+			}), nil
 		}
 		rc.Close()
 		return p.localFFmpegPipeline(path)
@@ -595,7 +629,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	if err != nil {
 		rc.Close()
 		if remote {
-			tp, err := p.ffmpegURLPipeline(path, src.live, src.prefetch)
+			tp, err := p.ffmpegURLPipeline(path, src.live)
 			if err != nil {
 				return nil, fmt.Errorf("decode: %w", err)
 			}
@@ -616,7 +650,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	if format.NumChannels > 2 && !isSSH(path) {
 		var tp *trackPipeline
 		if remote {
-			tp, err = p.ffmpegURLPipeline(path, src.live, src.prefetch)
+			tp, err = p.ffmpegURLPipeline(path, src.live)
 		} else {
 			tp, err = p.localFFmpegPipeline(path)
 		}
@@ -645,7 +679,10 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		sourceInterrupt: sourceInterrupt,
 	}
 
-	return p.prefetchNetworkPipeline(tp, src.prefetch), nil
+	if seekable {
+		return tp, nil
+	}
+	return p.prefetchNetworkPipeline(tp), nil
 }
 
 // buildChainedOggPipeline creates a pipeline with a chainedOggStreamer for

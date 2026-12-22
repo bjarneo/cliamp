@@ -64,10 +64,14 @@ buffer_ms = 2000
 
 This can add up to two seconds of playback latency. It gives the audio device more time to handle short network interruptions.
 
-Live HTTP radio also uses an automatic decoded-audio jitter buffer. If the
-network has no data, cliamp outputs silence without blocking the UI. It waits
-for a short refill before it resumes. This avoids rapid sound breaks. A source
-that stays slower than its audio bitrate can still have silent gaps. cliamp
-cannot reconstruct missing audio.
+cliamp also decodes up to 4 seconds of a live stream and up to 2 seconds of a
+file ahead, and at least 2 times `buffer_ms`. If the network or the disk does
+not answer, cliamp outputs silence, and all keys and commands still work. It
+waits for a short refill before it resumes. This avoids rapid sound breaks. A
+source that stays slower than its audio bitrate can still have silent gaps.
+cliamp cannot reconstruct missing audio.
+
+A track ends where cliamp reads the end of its file. When another program still
+writes the file, keep the playback more than 2 seconds behind it.
 
 Changes take effect when you next start cliamp.

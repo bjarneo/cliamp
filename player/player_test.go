@@ -160,7 +160,7 @@ func TestMuteYTDLSeekSourceReadsPlayedPosition(t *testing.T) {
 		want     time.Duration
 	}{
 		{name: "direct decoder", want: 3*time.Second + time.Minute},
-		{name: "prefetched decoder", prefetch: &livePrefetchStreamer{sampleRate: 100, consumed: 100}, want: time.Second + time.Minute},
+		{name: "prefetched decoder", prefetch: &livePrefetchStreamer{sampleRate: 100, play: &prefetchPart{consumed: 100}}, want: time.Second + time.Minute},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -321,24 +321,24 @@ func (preparedSeekTestDecoder) commitPreparedSeek(*preparedFFmpegSeek) (*ffmpegP
 }
 func (preparedSeekTestDecoder) interrupt() {}
 
-// Only a seek in an ffmpeg decoder starts a process. A yt-dlp page has its own
-// seek, SeekYTDL.
-func TestSeekStartsDecoder(t *testing.T) {
+// A seek waits only behind a prefetch. A yt-dlp page has its own seek, SeekYTDL.
+func TestSeekWaits(t *testing.T) {
+	prefetch := &livePrefetchStreamer{}
 	tests := []struct {
 		name    string
 		current *trackPipeline
 		want    bool
 	}{
 		{name: "no track"},
-		{name: "native decoder", current: &trackPipeline{decoder: newPlaybackTestDecoder()}},
-		{name: "local ffmpeg", current: &trackPipeline{decoder: &localFFmpegStreamer{}}, want: true},
-		{name: "buffered ffmpeg", current: &trackPipeline{decoder: &navFFmpegStreamer{}}, want: true},
-		{name: "yt-dlp pipe", current: &trackPipeline{decoder: &ytdlPipeStreamer{}, ytdlSeek: true}},
+		{name: "file", current: &trackPipeline{seekable: true, livePrefetch: prefetch}, want: true},
+		{name: "live stream", current: &trackPipeline{livePrefetch: prefetch}},
+		{name: "custom streamer", current: &trackPipeline{seekable: true}},
+		{name: "yt-dlp pipe", current: &trackPipeline{ytdlSeek: true, livePrefetch: prefetch}},
 	}
 	for _, tt := range tests {
 		p := &Player{current: tt.current}
-		if got := p.SeekStartsDecoder(); got != tt.want {
-			t.Errorf("%s: SeekStartsDecoder() = %v, want %v", tt.name, got, tt.want)
+		if got := p.SeekWaits(); got != tt.want {
+			t.Errorf("%s: SeekWaits() = %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }
@@ -352,18 +352,22 @@ func TestSeekDoesNotWaitForPreloadClose(t *testing.T) {
 		return preparedSeekTestDecoder{playbackTestDecoder: newPlaybackTestDecoder()}
 	}
 	tests := []struct {
-		name    string
-		current func() beep.StreamSeekCloser
-		preload bool
+		name     string
+		current  func() beep.StreamSeekCloser
+		prefetch bool
+		preload  bool
 	}{
-		{name: "native seek without a preload", current: native},
-		{name: "native seek with a slow preload close", current: native, preload: true},
-		{name: "prepared ffmpeg seek without a preload", current: prepared},
-		{name: "prepared ffmpeg seek with a slow preload close", current: prepared, preload: true},
+		{name: "custom streamer seek without a preload", current: native},
+		{name: "custom streamer seek with a slow preload close", current: native, preload: true},
+		{name: "native seek without a preload", current: native, prefetch: true},
+		{name: "native seek with a slow preload close", current: native, prefetch: true, preload: true},
+		{name: "prepared ffmpeg seek without a preload", current: prepared, prefetch: true},
+		{name: "prepared ffmpeg seek with a slow preload close", current: prepared, prefetch: true, preload: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newTestPlayer()
+			p.sr = 100
 			p.gapless = &gaplessStreamer{}
 			current := tt.current()
 			p.current = &trackPipeline{
@@ -371,6 +375,10 @@ func TestSeekDoesNotWaitForPreloadClose(t *testing.T) {
 				stream:   current,
 				format:   beep.Format{SampleRate: 100, NumChannels: 2, Precision: 2},
 				seekable: true,
+			}
+			if tt.prefetch {
+				p.prefetchFile(p.current)
+				defer p.current.close()
 			}
 			var decoder *blockingCloseDecoder
 			if tt.preload {
@@ -1025,6 +1033,8 @@ printf '10\n'
 			preloadedDecoder := newPlaybackTestDecoder()
 			preloaded := &trackPipeline{decoder: preloadedDecoder, stream: preloadedDecoder}
 			p := &Player{sr: 100, gapless: &gaplessStreamer{}, current: tp, nextPipeline: preloaded}
+			p.prefetchFile(tp)
+			defer tp.close()
 			p.gapless.Replace(tp.stream)
 			p.gapless.SetNext(preloaded.stream)
 
@@ -1051,8 +1061,8 @@ printf '10\n'
 			case <-time.After(2 * time.Second):
 				t.Fatal("Seek did not complete after speaker lock was released")
 			}
-			if got := decoder.Position(); got != 100 {
-				t.Fatalf("Position() = %d, want relative seek target 100", got)
+			if got := p.Position(); got != time.Second {
+				t.Fatalf("Position() = %v, want relative seek target 1s", got)
 			}
 			if p.HasPreload() {
 				t.Fatal("successful Seek retained stale preload")
@@ -1163,7 +1173,7 @@ func (d *frameDecoder) Len() int      { return d.n }
 // PositionAndDuration report the same values for each pipeline shape.
 func TestPositionAndDurationRule(t *testing.T) {
 	format := beep.Format{SampleRate: 1000, NumChannels: 2, Precision: 2}
-	prefetch := newLivePrefetchStreamer(&gatedLiveStreamer{}, format.SampleRate)
+	prefetch := newLivePrefetchStreamer(&gatedLiveStreamer{}, format.SampleRate, 0)
 	defer prefetch.Close()
 	tests := []struct {
 		name    string
@@ -1194,6 +1204,11 @@ func TestPositionAndDurationRule(t *testing.T) {
 			name:    "live prefetch with metadata",
 			current: &trackPipeline{decoder: &frameDecoder{pos: 9000, n: 9000}, format: format, livePrefetch: prefetch, knownDuration: 2 * time.Minute, decodedDuration: time.Minute},
 			wantDur: 2 * time.Minute,
+		},
+		{
+			name:    "live prefetch of a download with a decoded length",
+			current: &trackPipeline{decoder: &frameDecoder{pos: 9000, n: 9000}, format: format, livePrefetch: prefetch, contentLength: 100, knownDuration: 2 * time.Minute, decodedDuration: time.Minute},
+			wantDur: time.Minute,
 		},
 		{
 			name:    "live prefetch falls back to the decoded length",
@@ -1347,20 +1362,18 @@ func TestPreloadGenInvalidatedOnCommitAndSeek(t *testing.T) {
 			},
 		},
 		{
-			name: "commitPreparedSeek",
+			name: "native Seek with a prefetch",
 			act: func(p *Player) {
-				seeker := preparedSeekTestDecoder{playbackTestDecoder: newPlaybackTestDecoder()}
-				cur := &trackPipeline{
-					decoder:  seeker,
-					stream:   seeker,
-					format:   beep.Format{SampleRate: 100, NumChannels: 2, Precision: 2},
-					seekable: true,
-				}
-				p.mu.Lock()
-				p.current = cur
-				p.gapless.Replace(cur.stream)
-				p.mu.Unlock()
-				_ = p.commitPreparedSeek(cur, seeker, &preparedFFmpegSeek{})
+				p.prefetchFile(p.current)
+				_ = p.Seek(time.Second)
+			},
+		},
+		{
+			name: "prepared FFmpeg Seek",
+			act: func(p *Player) {
+				p.current.decoder = preparedSeekTestDecoder{playbackTestDecoder: newPlaybackTestDecoder()}
+				p.prefetchFile(p.current)
+				_ = p.Seek(time.Second)
 			},
 		},
 		{
@@ -1652,20 +1665,18 @@ func TestSpeederResetOnReplaceClearAndSeek(t *testing.T) {
 			},
 		},
 		{
+			name: "native Seek with a prefetch",
+			act: func(p *Player) {
+				p.prefetchFile(p.current)
+				_ = p.Seek(time.Second)
+			},
+		},
+		{
 			name: "prepared FFmpeg Seek",
 			act: func(p *Player) {
-				seeker := preparedSeekTestDecoder{playbackTestDecoder: newPlaybackTestDecoder()}
-				cur := &trackPipeline{
-					decoder:  seeker,
-					stream:   seeker,
-					format:   beep.Format{SampleRate: 100, NumChannels: 2, Precision: 2},
-					seekable: true,
-				}
-				p.mu.Lock()
-				p.current = cur
-				p.gapless.Replace(cur.stream)
-				p.mu.Unlock()
-				_ = p.commitPreparedSeek(cur, seeker, &preparedFFmpegSeek{})
+				p.current.decoder = preparedSeekTestDecoder{playbackTestDecoder: newPlaybackTestDecoder()}
+				p.prefetchFile(p.current)
+				_ = p.Seek(time.Second)
 			},
 		},
 	}
@@ -1812,7 +1823,7 @@ func TestPositionAndDurationAndStreamErrSkipSpeakerLock(t *testing.T) {
 	ytdlPipe := &ytdlPipeStreamer{}
 	ytdlPipe.setState(makeState(200, wantErr))
 
-	prefetch := &livePrefetchStreamer{sampleRate: format.SampleRate, consumed: 400, err: wantErr}
+	prefetch := &livePrefetchStreamer{sampleRate: format.SampleRate, play: &prefetchPart{consumed: 400}, err: wantErr}
 
 	tests := []struct {
 		name    string
@@ -1940,47 +1951,55 @@ func TestPlayerSetTapEnabledAndLockFreeReads(t *testing.T) {
 	p.Close()
 }
 
-type interruptTrackingPipeline struct {
-	*playbackTestDecoder
+// trackChangeDecoder is a prepared ffmpeg decoder whose track ends while the
+// new ffmpeg starts.
+type trackChangeDecoder struct {
+	preparedSeekTestDecoder
+	change      func()
 	interrupted atomic.Bool
 }
 
-func TestCommitPreparedSeekAbortsWhenGaplessTransitioned(t *testing.T) {
+func (d *trackChangeDecoder) prepareSeek(int) (*preparedFFmpegSeek, error) {
+	d.change()
+	return &preparedFFmpegSeek{}, nil
+}
+
+func (d *trackChangeDecoder) interrupt() { d.interrupted.Store(true) }
+
+func TestPreparedSeekLeavesTheNextTrackAlone(t *testing.T) {
 	p := newTestPlayer()
 	p.sr = 100
-	p.gapless = &gaplessStreamer{}
+	p.gapless = &gaplessStreamer{onSwap: p.handleGaplessSwap}
 	p.speeder = newAtempoStreamer(p.gapless, &p.speed, int(p.sr))
-	p.ctrl = &beep.Ctrl{}
-	p.started = true
 	p.suspended = true
 
-	seeker := preparedSeekTestDecoder{playbackTestDecoder: newPlaybackTestDecoder()}
-	cur := &trackPipeline{
-		decoder:  seeker,
-		stream:   seeker,
+	next := newPlaybackTestDecoder()
+	decoder := &trackChangeDecoder{preparedSeekTestDecoder: preparedSeekTestDecoder{playbackTestDecoder: newPlaybackTestDecoder()}}
+	decoder.change = func() {
+		speaker.Lock()
+		defer speaker.Unlock()
+		p.gapless.Replace(beep.StreamerFunc(func([][2]float64) (int, bool) { return 0, false }))
+		p.nextPipeline.gaplessToken = p.gapless.SetNext(next)
+		p.gapless.Stream(make([][2]float64, 10))
+	}
+	p.current = &trackPipeline{
+		decoder:  decoder,
+		stream:   decoder,
 		format:   beep.Format{SampleRate: 100, NumChannels: 2, Precision: 2},
 		seekable: true,
 	}
-	nextDec := &interruptTrackingPipeline{playbackTestDecoder: newPlaybackTestDecoder()}
-	next := &trackPipeline{
-		decoder:         nextDec,
-		stream:          nextDec,
-		sourceInterrupt: func() { nextDec.interrupted.Store(true) },
-	}
+	p.prefetchFile(p.current)
+	p.nextPipeline = &trackPipeline{decoder: next, stream: next}
+	after := p.nextPipeline
 
-	// Simulate gapless having already transitioned g.current to next while
-	// handleGaplessSwap has not yet acquired p.mu to update p.current.
-	p.mu.Lock()
-	p.current = cur
-	p.nextPipeline = next
-	p.gapless.Replace(next.stream)
-	p.mu.Unlock()
-
-	if err := p.commitPreparedSeek(cur, seeker, &preparedFFmpegSeek{}); err != nil {
-		t.Fatalf("commitPreparedSeek() error = %v", err)
+	if err := p.Seek(time.Second); err != nil {
+		t.Fatalf("Seek() error = %v", err)
 	}
-	if nextDec.interrupted.Load() {
-		t.Fatal("commitPreparedSeek interrupted newly active next track")
+	if p.current != after || p.gapless.current != beep.Streamer(next) {
+		t.Fatal("the seek of the old track replaced the next track")
+	}
+	if decoder.interrupted.Load() {
+		t.Fatal("the seek still used the decoder of the old track")
 	}
 	p.Close()
 }

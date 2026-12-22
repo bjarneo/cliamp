@@ -120,11 +120,11 @@ func TestStreamSeekWaitsForRunningSeek(t *testing.T) {
 	}
 }
 
-// A seek in a local M4A or Opus file starts ffmpeg, which is slower than the
+// A seek in a local file waits for the decoder, which can be slower than the
 // repeat of a held key. The first press seeks at once, in a command. The
 // presses that follow while it runs make one more seek.
-func TestHeldSeekKeyInALocalFFmpegFile(t *testing.T) {
-	eng := &changeEngine{playbackFakeEngine{playing: true, seekable: true, seekStartsDecoder: true, position: time.Minute, duration: time.Hour}}
+func TestHeldSeekKeyInALocalFile(t *testing.T) {
+	eng := &changeEngine{playbackFakeEngine{playing: true, seekable: true, seekWaits: true, position: time.Minute, duration: time.Hour}}
 	m := startedModel(eng, playlist.Track{Path: "/music/song.m4a"})
 
 	seek := m.handleKey(tea.KeyPressMsg{Code: tea.KeyRight})
@@ -157,8 +157,8 @@ func TestHeldSeekKeyInALocalFFmpegFile(t *testing.T) {
 }
 
 // The seek to a resume position in such a file also runs in a command.
-func TestResumeSeekInALocalFFmpegFile(t *testing.T) {
-	eng := &changeEngine{playbackFakeEngine{playing: true, seekable: true, seekStartsDecoder: true, duration: time.Hour}}
+func TestResumeSeekInALocalFile(t *testing.T) {
+	eng := &changeEngine{playbackFakeEngine{playing: true, seekable: true, seekWaits: true, duration: time.Hour}}
 	m := startedModel(eng, playlist.Track{Path: "/music/song.m4a"})
 	m.SetResume("/music/song.m4a", 300)
 

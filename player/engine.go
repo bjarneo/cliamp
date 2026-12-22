@@ -28,7 +28,7 @@ type Transport interface {
 	HasPreload() bool
 	Seekable() bool
 	IsYTDLSeek() bool
-	SeekStartsDecoder() bool
+	SeekWaits() bool
 	IsLiveStream() bool
 	GaplessAdvanced() bool
 	LastPlayedDuration() time.Duration
