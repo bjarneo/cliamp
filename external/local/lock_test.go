@@ -167,17 +167,16 @@ func TestSeparateProvidersKeepConcurrentChanges(t *testing.T) {
 	}
 }
 
-// TestWritesDoNotReadDirsUnderLock verifies which directory work a playlist
-// write does while it holds the playlist lock. The TUI takes the lock from
+// TestWritesDoNotReadDirsUnderLock verifies that a playlist write reads no
+// directory while it holds the playlist lock. The TUI takes the lock from
 // its update loop, so a long scan there freezes the UI. AddTracks and
 // PrependTracks check a path against each [[dir]] source without a walk.
-// RemoveTrack walks the directories to map the index but reads no tags.
+// RemoveTrack walks the directories before it takes the lock.
 func TestWritesDoNotReadDirsUnderLock(t *testing.T) {
 	tests := []struct {
-		name            string
-		write           func(p *Provider, music string) error
-		wantLockedScans int
-		wantPaths       []string // explicit tracks after the write, relative to the music dir or absolute
+		name      string
+		write     func(p *Provider, music string) error
+		wantPaths []string // explicit tracks after the write, relative to the music dir or absolute
 	}{
 		{
 			name: "AddTracks",
@@ -204,10 +203,9 @@ func TestWritesDoNotReadDirsUnderLock(t *testing.T) {
 			wantPaths: []string{"missing.mp3", "/new.mp3", "/a.mp3"},
 		},
 		{
-			name:            "RemoveTrack",
-			write:           func(p *Provider, _ string) error { return p.RemoveTrack("Mix", 0) },
-			wantLockedScans: 1,
-			wantPaths:       nil,
+			name:      "RemoveTrack",
+			write:     func(p *Provider, _ string) error { return p.RemoveTrack("Mix", 0) },
+			wantPaths: nil,
 		},
 	}
 	for _, tt := range tests {
@@ -249,8 +247,8 @@ func TestWritesDoNotReadDirsUnderLock(t *testing.T) {
 			if err := tt.write(p, music); err != nil {
 				t.Fatal(err)
 			}
-			if lockedScans != tt.wantLockedScans {
-				t.Errorf("directory scans under the lock = %d, want %d", lockedScans, tt.wantLockedScans)
+			if lockedScans != 0 {
+				t.Errorf("directory scans under the lock = %d, want 0", lockedScans)
 			}
 			if lockedTagReads != 0 {
 				t.Errorf("tag reads under the lock = %d, want 0", lockedTagReads)

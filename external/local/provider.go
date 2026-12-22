@@ -195,7 +195,7 @@ func (p *Provider) playlists(scan bool) ([]playlist.PlaylistInfo, error) {
 	}
 
 	// A single refresh can cover multiple playlists that share a directory.
-	scans := make(map[playlist.DirSource][]string)
+	scans := dirScans{}
 	p.summaryMu.Lock()
 	previous := p.summaries
 	p.summaryMu.Unlock()
@@ -351,7 +351,7 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 	if err != nil {
 		return nil, err
 	}
-	return doc.expandWithTagReader(true, p.readTagsCached), nil
+	return doc.expandScans(dirScans{}, true, p.readTagsCached), nil
 }
 
 // AddTrack appends a track to the named playlist, creating the directory and
@@ -1327,14 +1327,27 @@ func (p *Provider) RemoveTrack(name string, index int) error {
 	if err != nil {
 		return err
 	}
-	defer unlock()
 	doc, err := p.editableDocByName(name)
+	unlock()
 	if err != nil {
+		return err
+	}
+	// A directory can be slow or large, so its scan must not hold the lock. Under
+	// the second lock, only a source that another writer added since needs a scan.
+	scans := dirScans{}
+	for _, src := range doc.dirs {
+		scans.files(src)
+	}
+	if unlock, err = p.lock(); err != nil {
+		return err
+	}
+	defer unlock()
+	if doc, err = p.editableDocByName(name); err != nil {
 		return err
 	}
 	// The index needs only the paths and the DirSourced flags. A tag read
 	// of every directory file must not hold the lock.
-	tracks := doc.expand(false)
+	tracks := doc.expandScans(scans, false, nil)
 	if index < 0 || index >= len(tracks) {
 		return fmt.Errorf("track index %d out of range", index)
 	}

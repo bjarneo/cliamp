@@ -94,22 +94,32 @@ func parsePlaylistDoc(data []byte) *playlistDoc {
 	return doc
 }
 
+// dirScans holds the files of each scanned [[dir]] source, so a caller scans a
+// source once.
+type dirScans map[playlist.DirSource][]string
+
+// files returns the audio files of src. An unreadable or missing directory
+// gives none.
+func (s dirScans) files(src playlist.DirSource) []string {
+	src.Path = ExpandPath(src.Path)
+	files, ok := s[src]
+	if !ok {
+		files, _ = scanDir(src.Path, src.Recursive)
+		s[src] = files
+	}
+	return files
+}
+
 // countTracks avoids tag reads and track allocations. Explicit copies count
 // separately. A file from overlapping directory sources counts only once.
-func (d *playlistDoc) countTracks(scans map[playlist.DirSource][]string) int {
+func (d *playlistDoc) countTracks(scans dirScans) int {
 	seen := make(map[string]bool, len(d.tracks))
 	for _, track := range d.tracks {
 		seen[track.Path] = true
 	}
 	count := len(d.tracks)
 	for _, src := range d.dirs {
-		src.Path = ExpandPath(src.Path)
-		files, ok := scans[src]
-		if !ok {
-			files, _ = scanDir(src.Path, src.Recursive)
-			scans[src] = files
-		}
-		for _, file := range files {
+		for _, file := range scans.files(src) {
 			if !seen[file] {
 				seen[file] = true
 				count++
@@ -130,10 +140,10 @@ func (d *playlistDoc) countTracks(scans map[playlist.DirSource][]string) int {
 // their tags (titles fall back to filename parsing), for cheap operations
 // such as counting.
 func (d *playlistDoc) expand(withTags bool) []playlist.Track {
-	return d.expandWithTagReader(withTags, readTags)
+	return d.expandScans(dirScans{}, withTags, readTags)
 }
 
-func (d *playlistDoc) expandWithTagReader(withTags bool, tagReader func([]string) []playlist.Track) []playlist.Track {
+func (d *playlistDoc) expandScans(scans dirScans, withTags bool, tagReader func([]string) []playlist.Track) []playlist.Track {
 	explicit := make(map[string]struct{}, len(d.tracks))
 	for _, t := range d.tracks {
 		explicit[t.Path] = struct{}{}
@@ -148,12 +158,8 @@ func (d *playlistDoc) expandWithTagReader(withTags bool, tagReader func([]string
 		}
 		src := d.dirs[di]
 		di++
-		files, err := scanDir(ExpandPath(src.Path), src.Recursive)
-		if err != nil {
-			continue
-		}
 		var unseen []string
-		for _, f := range files {
+		for _, f := range scans.files(src) {
 			if _, dup := explicit[f]; dup {
 				continue
 			}
