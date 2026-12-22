@@ -432,6 +432,8 @@ func TestLeftPositionReachesALocalStore(t *testing.T) {
 			msg: playback.QuitMsg{}, local: []string{"a.mp3 20s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
 		{name: "quit before a seek to the start lands", position: under, setup: seek(0),
 			msg: playback.QuitMsg{}, local: []string{"a.mp3 0s of 3m0s"}},
+		{name: "quit before the engine knows the length", position: under, setup: func(c *playbackChange) { c.engine.duration = 0 },
+			msg: playback.QuitMsg{}, local: []string{"a.mp3 1m5s of 0s"}},
 		{name: "a stream without audio yet", position: 0, msg: playback.QuitMsg{}},
 		{name: "a track that never started", position: under,
 			setup: func(c *playbackChange) { c.m.playingTrackStarted = false }, msg: playback.QuitMsg{}},

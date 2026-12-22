@@ -270,12 +270,17 @@ func pathDerivedGUID(track playlist.Track) bool {
 }
 
 // record stores a position for an episode, marking it played when position
-// lands inside the last playedTail of a known duration.
+// lands inside the last playedTail of duration. A duration of 0 is unknown.
+// The length in the feed then goes into the record, but it marks nothing: a
+// file with inserted advertisements is longer.
 func (s *progressStore) record(track playlist.Track, position, duration time.Duration) {
 	if position < 0 {
 		return
 	}
-	if duration <= 0 && track.KnownDurationSecs() > 0 {
+	// An episode shorter than the tail would otherwise count as played from
+	// its first report, so a short one has to reach at least its midpoint.
+	played := duration > 0 && position >= max(duration-playedTail, duration/2)
+	if duration <= 0 {
 		duration = track.Duration()
 	}
 
@@ -299,9 +304,7 @@ func (s *progressStore) record(track playlist.Track, position, duration time.Dur
 	if state.Published == "" {
 		state.Published = s.episodes[key].Published
 	}
-	// An episode shorter than the tail would otherwise count as played from
-	// its first report, so a short one has to reach at least its midpoint.
-	if duration > 0 && position >= max(duration-playedTail, duration/2) {
+	if played {
 		state.Played = true
 		state.PositionSec = 0
 	}
@@ -559,7 +562,8 @@ func (p *Provider) recordable(track playlist.Track) bool {
 }
 
 // ReportProgress stores an interim listening position. The UI sends one every
-// 15 seconds, so a position can be up to that stale after an abrupt exit.
+// 15 seconds, so a position can be up to that stale after an abrupt exit. It
+// never marks the episode played, because the UI sends no measured length.
 func (p *Provider) ReportProgress(track playlist.Track, position time.Duration) error {
 	if !p.recordable(track) {
 		return nil

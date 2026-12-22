@@ -84,20 +84,32 @@ func TestProgressStoreRecordAndResume(t *testing.T) {
 	}
 }
 
-func TestProgressStoreUsesTrackDurationWhenUnreported(t *testing.T) {
+// The length in the feed can be too short, because the file can hold inserted
+// advertisements. So an interim report, which has no other length, stores the
+// position also at the end of that length.
+func TestInterimReportNeverMarksPlayed(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
-	s := newProgressStore()
+	p := New("us")
 	track := episodeTrack("guid-1", "https://cdn.example.com/a.mp3")
 	track.DurationSecs = 3600
 
-	s.record(track, time.Hour-10*time.Second, 0)
-
-	state, ok := s.state(track)
-	if !ok {
-		t.Fatal("state() returned no entry")
+	for _, position := range []time.Duration{time.Hour - 10*time.Second, time.Hour, time.Hour + 4*time.Minute} {
+		if err := p.ReportProgress(track, position); err != nil {
+			t.Fatal(err)
+		}
+		if state, ok := p.PlaybackState(track); !ok || state.Played || state.Position != position {
+			t.Errorf("state after %v = %+v, %v; want the position and no played mark", position, state, ok)
+		}
+		if got := p.progress.episodes[episodeKey(track)].DurationSec; got != 3600 {
+			t.Errorf("stored length = %d s, want the length in the feed", got)
+		}
 	}
-	if !state.Played {
-		t.Error("Played = false; the track's own duration should mark the tail as played")
+
+	if err := p.ReportScrobble(track, 65*time.Minute+30*time.Second, 66*time.Minute, true); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := p.PlaybackState(track); !state.Played {
+		t.Error("a stop in the last minute of the measured length did not mark the episode played")
 	}
 }
 

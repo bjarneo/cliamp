@@ -419,9 +419,6 @@ func (m *Model) reportLeftPosition(track playlist.Track, position, duration time
 		// the position that the provider stored for the track.
 		return
 	}
-	if duration <= 0 {
-		duration = track.Duration()
-	}
 	m.queueScrobble(reporter, track, position, duration)
 }
 
