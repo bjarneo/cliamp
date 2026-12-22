@@ -58,10 +58,10 @@ fetch https://downloads.xiph.org/releases/flac/flac-1.5.0.tar.xz \
 	make install
 )
 
-fetch https://www.mpg123.de/download/mpg123-1.32.6.tar.bz2 \
-	ccdd1d0abc31d73d8b435fc658c79049d0a905b30669b6a42a03ad169dc609e6
+fetch https://www.mpg123.de/download/mpg123-1.34.1.tar.bz2 \
+	e96ff1978a60511fa2e23c06bcd056d81f57e2a11de7d3dcbbaca71975fcb0ad
 (
-	cd "$WORK/mpg123-1.32.6"
+	cd "$WORK/mpg123-1.34.1"
 	./configure "${CONFIGURE[@]}" --with-cpu=generic_fpu --disable-components \
 		--enable-libmpg123 --disable-network
 	make -j4

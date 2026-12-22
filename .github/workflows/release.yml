@@ -130,11 +130,11 @@ jobs:
         env:
           GOARCH: ${{ matrix.goarch }}
         run: |
-          VERSION=1.32.6
+          VERSION=1.34.1
           ARCHIVE="mpg123-${VERSION}.tar.bz2"
           PREFIX="${RUNNER_TEMP}/mpg123-${GOARCH}"
           curl -fsSL "https://www.mpg123.de/download/${ARCHIVE}" -o "${RUNNER_TEMP}/${ARCHIVE}"
-          echo "ccdd1d0abc31d73d8b435fc658c79049d0a905b30669b6a42a03ad169dc609e6  ${RUNNER_TEMP}/${ARCHIVE}" | sha256sum -c -
+          echo "e96ff1978a60511fa2e23c06bcd056d81f57e2a11de7d3dcbbaca71975fcb0ad  ${RUNNER_TEMP}/${ARCHIVE}" | sha256sum -c -
           tar -xjf "${RUNNER_TEMP}/${ARCHIVE}" -C "${RUNNER_TEMP}"
           cd "${RUNNER_TEMP}/mpg123-${VERSION}"
           if [ "$GOARCH" = "arm64" ]; then
