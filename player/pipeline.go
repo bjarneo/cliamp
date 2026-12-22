@@ -30,7 +30,9 @@ type trackPipeline struct {
 	path          string        // original local path or URL
 	streamOffset  time.Duration // playback origin for yt-dlp seek-by-restart
 
-	// yt-dlp seek-by-restart: when true, seeking restarts yt-dlp with --download-sections.
+	// ytdlSeek is true for a yt-dlp page. A seek then starts a new ffmpeg on the
+	// direct media URL, or a new yt-dlp pipe whose ffmpeg skips the audio before
+	// the target. See buildYTDLSeekPipeline.
 	ytdlSeek bool
 
 	// ytdlMedia is the direct media URL of a yt-dlp page, kept so a seek can
