@@ -151,6 +151,7 @@ func plsEntriesToTracksWithOptions(entries []plsEntry, allowLocalFS bool) []play
 		} else {
 			track = trackFromPath(e.File)
 		}
+		track.Title = decodeText(track.Title) // the title can come from the path
 		track.Realtime = isURL && e.HasLength && e.Length < 0 && !isAudioFileURL(e.File)
 		track.DurationSecs = max(e.Length, 0)
 		return track

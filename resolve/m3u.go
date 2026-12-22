@@ -169,6 +169,7 @@ func m3uEntryToTrackWithOptions(e m3uEntry, allowLocalFS bool) playlist.Track {
 	default:
 		t = remoteTrackFromPath(e.Path)
 	}
+	t.Title = decodeText(t.Title) // the title can come from the path
 	t.Realtime = realtime
 	t.DurationSecs = duration
 	return t

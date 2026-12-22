@@ -531,35 +531,42 @@ func TestLocalListPercentCodesOfWindows1252(t *testing.T) {
 }
 
 func TestRemoteListEncodings(t *testing.T) {
-	const text = "#EXTM3U\n#EXTINF:-1,Rádio Comercial\nhttp://radio.example.com/stream\n#EXTINF:5,Café\nCafé.mp3\n"
+	lists := map[string]string{
+		"/list.m3u": "#EXTM3U\n#EXTINF:-1,Rádio Comercial\nhttp://radio.example.com/stream\n#EXTINF:5,Café\nCafé.mp3\nCafé.mp3\n",
+		"/list.pls": "[playlist]\nFile1=http://radio.example.com/stream\nTitle1=Rádio Comercial\nLength1=-1\n" +
+			"File2=Café.mp3\nTitle2=Café\nLength2=5\nFile3=Café.mp3\n",
+	}
 	for _, enc := range listEncodings {
-		t.Run(enc.name, func(t *testing.T) {
-			body, err := enc.encode(text)
-			if err != nil {
-				t.Fatal(err)
-			}
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, _ = io.WriteString(w, body)
-			}))
-			defer srv.Close()
-			// A server knows its files by the bytes of their names, so the
-			// address keeps the bytes of a list that is not in Unicode.
-			cafe := srv.URL + "/Caf%C3%A9.mp3"
-			if enc.name == "Windows-1252" {
-				cafe = srv.URL + "/Caf%E9.mp3"
-			}
-			want := []playlist.Track{
-				{Path: "http://radio.example.com/stream", Title: "Rádio Comercial", Stream: true, Realtime: true},
-				{Path: cafe, Title: "Café", Stream: true, DurationSecs: 5},
-			}
-			got, err := Remote([]string{srv.URL + "/list.m3u"})
-			if err != nil {
-				t.Fatalf("Remote: %v", err)
-			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("tracks = %+v\nwant %+v", got, want)
-			}
-		})
+		for name, text := range lists {
+			t.Run(enc.name+" "+name, func(t *testing.T) {
+				body, err := enc.encode(text)
+				if err != nil {
+					t.Fatal(err)
+				}
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.WriteString(w, body)
+				}))
+				defer srv.Close()
+				// A server knows its files by the bytes of their names, so the
+				// address keeps the bytes of a list that is not in Unicode.
+				cafe := srv.URL + "/Caf%C3%A9.mp3"
+				if enc.name == "Windows-1252" {
+					cafe = srv.URL + "/Caf%E9.mp3"
+				}
+				want := []playlist.Track{
+					{Path: "http://radio.example.com/stream", Title: "Rádio Comercial", Stream: true, Realtime: true},
+					{Path: cafe, Title: "Café", Stream: true, DurationSecs: 5},
+					{Path: cafe, Title: "Café", Stream: true},
+				}
+				got, err := Remote([]string{srv.URL + name})
+				if err != nil {
+					t.Fatalf("Remote: %v", err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("tracks = %+v\nwant %+v", got, want)
+				}
+			})
+		}
 	}
 }
 

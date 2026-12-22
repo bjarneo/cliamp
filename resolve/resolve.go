@@ -744,8 +744,8 @@ func responseBaseURL(resp *http.Response, requested string) string {
 }
 
 // resolveAgainstURL resolves an entry of a remote playlist against the playlist
-// URL, as players do for a playlist served next to its files, so "song.mp3"
-// and "/music/song.mp3" become streams instead of local paths. An entry with a
+// URL, as players do for a playlist served next to its files. "song.mp3" and
+// "/music/song.mp3" then become streams instead of local paths. An entry with a
 // scheme gets the scheme in lower case. An absolute Windows path names nothing
 // on a web server. It stays as it is, and the remote filters drop it.
 func resolveAgainstURL(playlistURL, entry string) string {
