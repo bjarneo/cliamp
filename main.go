@@ -355,7 +355,7 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 	}
 	defer stopIPC()
 
-	stopSignals := quitOnSignals(prog.Send)
+	stopSignals := quitOnSignals(prog.Send, headless)
 	defer stopSignals()
 	defer providers.observeAuthURLs(prog.Send)()
 
@@ -611,14 +611,25 @@ func headlessProgramOptions() []tea.ProgramOption {
 	}
 }
 
+// hangupLimit is the time that cliamp has to quit after its terminal closes.
+// The user cannot end it from there when a step hangs, such as the close of a
+// sound device that takes no samples. Tests replace it.
+var hangupLimit = 15 * time.Second
+
 // quitOnSignals asks the Model to quit on SIGINT, SIGTERM and SIGHUP until
 // stop is called, so it saves the resume position as the q key does. The
 // signal handler of Bubbletea ends the program with no Update, and on SIGINT
 // it also returns an error.
-func quitOnSignals(send func(tea.Msg)) (stop func()) {
+func quitOnSignals(send func(tea.Msg), headless bool) (stop func()) {
 	quit := sync.OnceFunc(func() { send(playback.QuitMsg{}) })
-	stops := notifySignals(syscall.SIGINT, syscall.SIGTERM)
-	hangups := notifySignals(syscall.SIGHUP)
+	stops, hangups := make(chan os.Signal, 1), make(chan os.Signal, 1)
+	signal.Notify(stops, syscall.SIGINT, syscall.SIGTERM)
+	// nohup starts headless mode with SIGHUP ignored, and signal.Notify would
+	// turn it on again. The TUI cannot work without its terminal, so it always
+	// quits on SIGHUP.
+	if !headless || !signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(hangups, syscall.SIGHUP)
+	}
 	go func() {
 		if _, ok := <-stops; ok {
 			// The default action is back, so a second signal ends a program
@@ -628,9 +639,13 @@ func quitOnSignals(send func(tea.Msg)) (stop func()) {
 		}
 	}()
 	go func() {
-		// A closed terminal sends SIGHUP more than once. A further one must
-		// not end the program before it has quit.
-		for range hangups {
+		// A closed terminal sends SIGHUP more than once. The channel stays
+		// on, so a further one does not end the program before it has quit.
+		if _, ok := <-hangups; ok {
+			time.AfterFunc(hangupLimit, func() {
+				applog.Warn("cliamp did not quit within %s after SIGHUP", hangupLimit)
+				os.Exit(1)
+			})
 			quit()
 		}
 	}()
@@ -640,19 +655,6 @@ func quitOnSignals(send func(tea.Msg)) (stop func()) {
 			close(c)
 		}
 	}
-}
-
-// notifySignals returns a channel that gets each of sigs. A signal that is
-// ignored at the start stays ignored. nohup ignores SIGHUP, and signal.Notify
-// would turn it on again.
-func notifySignals(sigs ...os.Signal) chan os.Signal {
-	c := make(chan os.Signal, 1)
-	for _, sig := range sigs {
-		if !signal.Ignored(sig) {
-			signal.Notify(c, sig)
-		}
-	}
-	return c
 }
 
 // ipcMethods returns the methods that this runtime serves. Headless mode has

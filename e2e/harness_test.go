@@ -58,12 +58,10 @@ func TestMain(m *testing.M) {
 		fmt.Println("e2e: skipped. Run `make e2e`, or set CLIAMP_E2E=1.")
 		os.Exit(0)
 	}
-	// nohup ignores SIGHUP, and a background job of a shell script ignores
-	// SIGINT. Catch such a signal, so cliamp does not start with it ignored.
-	for _, sig := range []os.Signal{syscall.SIGHUP, syscall.SIGINT} {
-		if signal.Ignored(sig) {
-			signal.Notify(make(chan os.Signal, 1), sig)
-		}
+	// nohup starts the tests with SIGHUP ignored. Catch it, so cliamp does not
+	// start with it ignored.
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
 	}
 	os.Exit(runMain(m))
 }

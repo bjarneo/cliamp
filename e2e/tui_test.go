@@ -334,7 +334,7 @@ func TestTUIClosedTerminal(t *testing.T) {
 			signalEach(tu, time.Millisecond, syscall.SIGHUP, syscall.SIGHUP, syscall.SIGHUP)
 		}},
 		{"SIGHUP until cliamp ends", func(tu *tui) {
-			for !tu.exited() {
+			for end := time.Now().Add(15 * time.Second); !tu.exited() && time.Now().Before(end); {
 				signalEach(tu, 10*time.Millisecond, syscall.SIGHUP)
 			}
 		}},

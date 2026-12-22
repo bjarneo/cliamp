@@ -4,13 +4,13 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"testing"
 	"testing/iotest"
@@ -50,28 +50,33 @@ func (quitRecorder) View() tea.View { return tea.NewView("") }
 // sends SIGHUP.
 func TestSignalQuitsThroughTheModel(t *testing.T) {
 	catchSignals(t)
+	// The time limit after SIGHUP ends the process, here the test run.
+	limit := hangupLimit
+	t.Cleanup(func() { hangupLimit = limit })
+	hangupLimit = time.Hour
 	// The TUI program runs with no terminal here, as headless mode does.
 	noTerminal := []tea.ProgramOption{tea.WithInput(nil), tea.WithoutRenderer(), tea.WithOutput(io.Discard)}
 	type signalCase struct {
-		name    string
-		options []tea.ProgramOption
-		sig     syscall.Signal
+		name     string
+		headless bool
+		options  []tea.ProgramOption
+		sig      syscall.Signal
 	}
 	var cases []signalCase
 	for _, mode := range []signalCase{
-		{name: "headless", options: programOptions(true, false)},
+		{name: "headless", headless: true, options: programOptions(true, false)},
 		{name: "TUI", options: append(programOptions(false, false), noTerminal...)},
 		{name: "low-power TUI", options: append(programOptions(false, true), noTerminal...)},
 	} {
 		for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
-			cases = append(cases, signalCase{name: mode.name + " " + sig.String(), options: mode.options, sig: sig})
+			cases = append(cases, signalCase{name: mode.name + " " + sig.String(), headless: mode.headless, options: mode.options, sig: sig})
 		}
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			started := make(chan struct{})
 			prog := tea.NewProgram(quitRecorder{started: started}, tc.options...)
-			stop := quitOnSignals(prog.Send)
+			stop := quitOnSignals(prog.Send, tc.headless)
 			defer stop()
 
 			type result struct {
@@ -122,18 +127,25 @@ func catchSignals(t *testing.T) {
 }
 
 // A closed terminal sends SIGHUP more than once, and a logout adds SIGTERM.
-// None of them ends cliamp while it quits. A second SIGINT or SIGTERM ends a
-// program that does not quit. A signal that is ignored at the start stays
-// ignored: nohup ignores SIGHUP, and a shell script starts a background
-// program with SIGINT ignored. The signals go to a child process, because
-// they can end it and because Go cannot undo signal.Ignore.
+// None of them ends cliamp while it quits, but a step that hangs has a time
+// limit. A second SIGINT or SIGTERM ends a program that does not quit. nohup
+// starts a program with SIGHUP ignored. Headless mode keeps it ignored, and
+// the TUI still quits with its terminal. A shell script starts a background
+// program with SIGINT ignored, and SIGINT still quits. The signals go to a
+// child process, because they can end it and because Go cannot undo
+// signal.Ignore.
 func TestSignalsWhileQuitting(t *testing.T) {
-	const childEnv = "CLIAMP_TEST_IGNORED_SIGNAL"
-	if ignored, err := strconv.Atoi(os.Getenv(childEnv)); err == nil {
+	const childEnv = "CLIAMP_TEST_SIGNALS"
+	var ignored syscall.Signal
+	var headless, hangs bool
+	if n, _ := fmt.Sscan(os.Getenv(childEnv), &ignored, &headless, &hangs); n == 3 {
 		if ignored != 0 {
-			signal.Ignore(syscall.Signal(ignored))
+			signal.Ignore(ignored)
 		}
-		quitOnSignals(func(tea.Msg) { fmt.Println("quit") })
+		if hangs {
+			hangupLimit = 500 * time.Millisecond
+		}
+		quitOnSignals(func(tea.Msg) { fmt.Println("quit") }, headless)
 		fmt.Println("ready")
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
@@ -141,25 +153,31 @@ func TestSignalsWhileQuitting(t *testing.T) {
 	catchSignals(t)
 	const hup, term, intr = syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT
 	for _, tt := range []struct {
-		name    string
-		ignored syscall.Signal
-		sigs    []syscall.Signal
-		quits   bool // the first signal asks the Model to quit
-		killed  bool // the last signal ends the program
+		name     string
+		headless bool
+		ignored  syscall.Signal
+		sigs     []syscall.Signal
+		quits    bool // the first signal asks the Model to quit
+		killed   bool // the last signal ends the program
+		hangs    bool // the time limit ends the program
 	}{
 		{name: "closed terminal", sigs: []syscall.Signal{hup, hup, hup}, quits: true},
+		{name: "closed terminal and a step that hangs", sigs: []syscall.Signal{hup}, quits: true, hangs: true},
 		{name: "logout", sigs: []syscall.Signal{hup, term}, quits: true},
-		{name: "stopped service", sigs: []syscall.Signal{term, hup}, quits: true},
+		{name: "stopped service", headless: true, sigs: []syscall.Signal{term, hup}, quits: true},
 		{name: "second SIGINT", sigs: []syscall.Signal{intr, intr}, quits: true, killed: true},
 		{name: "second SIGTERM", sigs: []syscall.Signal{term, term}, quits: true, killed: true},
 		{name: "second SIGTERM after SIGHUP", sigs: []syscall.Signal{hup, term, term}, quits: true, killed: true},
-		{name: "closed terminal with nohup", ignored: hup, sigs: []syscall.Signal{hup, hup}},
-		{name: "SIGTERM with nohup", ignored: hup, sigs: []syscall.Signal{term}, quits: true},
-		{name: "SIGINT to a background job", ignored: intr, sigs: []syscall.Signal{intr, intr}},
+		{name: "closed terminal with nohup", headless: true, ignored: hup, sigs: []syscall.Signal{hup, hup}},
+		{name: "SIGTERM with nohup", headless: true, ignored: hup, sigs: []syscall.Signal{term}, quits: true},
+		{name: "closed terminal of a TUI with SIGHUP ignored", ignored: hup, sigs: []syscall.Signal{hup, hup}, quits: true},
+		{name: "SIGINT to a background job", headless: true, ignored: intr, sigs: []syscall.Signal{intr}, quits: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestSignalsWhileQuitting$")
-			cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d", childEnv, tt.ignored))
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSignalsWhileQuitting$")
+			cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d %t %t", childEnv, tt.ignored, tt.headless, tt.hangs))
 			stdin, err := cmd.StdinPipe()
 			if err != nil {
 				t.Fatal(err)
@@ -184,19 +202,29 @@ func TestSignalsWhileQuitting(t *testing.T) {
 				}
 				time.Sleep(50 * time.Millisecond)
 			}
-			if !tt.killed {
+			want := "exit status 0"
+			switch {
+			case tt.killed:
+				last := tt.sigs[len(tt.sigs)-1]
+				want = "signal: " + last.String()
+				// On a busy system the last signal can arrive before the
+				// default action is back, so it repeats until the child ends.
+				go func() {
+					for ctx.Err() == nil && cmd.Process.Signal(last) == nil {
+						time.Sleep(50 * time.Millisecond)
+					}
+				}()
+			case tt.hangs:
+				want = "exit status 1"
+			default:
 				stdin.Close()
 			}
 			for lines.Scan() {
 				t.Errorf("the child printed %q, want no quit message", lines.Text())
 			}
 			_ = cmd.Wait()
-			status := cmd.ProcessState.Sys().(syscall.WaitStatus)
-			if last := tt.sigs[len(tt.sigs)-1]; tt.killed && (!status.Signaled() || status.Signal() != last) {
-				t.Fatalf("the child ended with %v, want %v", cmd.ProcessState, last)
-			}
-			if !tt.killed && !cmd.ProcessState.Success() {
-				t.Fatalf("the child ended with %v, want a clean exit", cmd.ProcessState)
+			if got := cmd.ProcessState.String(); got != want {
+				t.Fatalf("the child ended with %q, want %q", got, want)
 			}
 		})
 	}
