@@ -36,7 +36,7 @@ func TestProviderSearchCatalogPendingLookup(t *testing.T) {
 				}
 			},
 			wantSearching: true,
-			wantID:        "s:0",
+			wantID:        "s:https://new.example/stream",
 			wantName:      "new",
 		},
 		{
@@ -45,14 +45,14 @@ func TestProviderSearchCatalogPendingLookup(t *testing.T) {
 				p.SetSearchResults([]CatalogStation{{Name: "explicit", URL: "https://explicit.example/stream"}})
 			},
 			wantSearching: true,
-			wantID:        "s:0",
+			wantID:        "s:https://explicit.example/stream",
 			wantName:      "explicit",
 		},
 		{
 			name:          "refresh preserves search",
 			update:        func(_ *testing.T, p *Provider) { p.Refresh() },
 			wantSearching: true,
-			wantID:        "s:0",
+			wantID:        "s:https://old.example/stream",
 			wantName:      "old",
 			wantCount:     1,
 		},

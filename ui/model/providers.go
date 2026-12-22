@@ -241,7 +241,7 @@ func (m *Model) canOpenProviderList(index int) bool {
 
 // refreshesInPlace reports whether the active provider keeps the ID of the
 // open provider playlist valid across Refresh, such as the Yandex "Моя волна"
-// session. Positional IDs, such as radio catalog indexes, do not stay valid.
+// session. A radio catalog ID does not stay valid: Refresh drops the catalog.
 func (m *Model) refreshesInPlace() bool {
 	id := m.activeProviderPlaylistID
 	pr, ok := provider.As[playlist.RefreshablePlaylist](m.provider)

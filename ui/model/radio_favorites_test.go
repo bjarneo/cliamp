@@ -365,14 +365,15 @@ func TestRadioWrapperFavoritesKeepStationIdentity(t *testing.T) {
 }
 
 func TestRadioFavoriteRefreshKeepsCatalogSelection(t *testing.T) {
-	m, p, _ := radioFavoriteTestModel(t)
+	m, p, tracks := radioFavoriteTestModel(t)
+	selectedID := "c:" + tracks[1].Path
 	lists, err := p.Playlists()
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.provPane.lists = providerListsWithBrowse(p, lists)
 	for i, list := range m.provPane.lists {
-		if list.ID == "c:1" {
+		if list.ID == selectedID {
 			m.provPane.cursor = i
 		}
 	}
@@ -383,8 +384,8 @@ func TestRadioFavoriteRefreshKeepsCatalogSelection(t *testing.T) {
 	for _, wantFavorite := range []bool{true, false} {
 		oldCursor := m.provPane.cursor
 		m.handleKey(tea.KeyPressMsg{Text: "f"})
-		if selected := m.provPane.lists[m.provPane.cursor]; selected.ID != "c:1" {
-			t.Fatalf("refresh moved selection to %+v, want c:1", selected)
+		if selected := m.provPane.lists[m.provPane.cursor]; selected.ID != selectedID {
+			t.Fatalf("refresh moved selection to %+v, want %s", selected, selectedID)
 		}
 		delta := -1
 		if wantFavorite {
@@ -394,7 +395,7 @@ func TestRadioFavoriteRefreshKeepsCatalogSelection(t *testing.T) {
 			t.Fatalf("cursor = %d, want %d after favorite row change", m.provPane.cursor, oldCursor+delta)
 		}
 		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
-		if m.focus != focusProvider || m.provPane.lists[m.provPane.cursor].ID != "c:1" {
+		if m.focus != focusProvider || m.provPane.lists[m.provPane.cursor].ID != selectedID {
 			t.Fatal("returning to provider lost the highlighted station")
 		}
 		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -410,13 +411,13 @@ func TestProviderListRefreshPreservesLatestSelection(t *testing.T) {
 	cmd := fetchPlaylistsCmd(p, m.requests.provider)
 	// The user can move the provider cursor while an initialization notification is pending.
 	for i, list := range m.provPane.lists {
-		if list.ID == "c:1" {
+		if list.ID == "c:"+tracks[1].Path {
 			m.provPane.cursor = i
 		}
 	}
 	updated, _ := m.Update(cmd())
 	m = updated.(Model)
-	if m.provPane.lists[m.provPane.cursor].ID != "c:1" {
+	if m.provPane.lists[m.provPane.cursor].ID != "c:"+tracks[1].Path {
 		t.Fatal("refresh overwrote navigation performed while it was pending")
 	}
 }
@@ -529,6 +530,7 @@ func TestRadioRefreshDuringCatalogLoading(t *testing.T) {
 		for _, batchFirst := range []bool{false, true} {
 			t.Run(fmt.Sprintf("remove=%t/batchFirst=%t", remove, batchFirst), func(t *testing.T) {
 				m, p, tracks := radioFavoriteTestModel(t)
+				selectedID := "c:" + tracks[1].Path
 				if remove {
 					if _, _, err := p.ToggleFavorite("c:0"); err != nil {
 						t.Fatal(err)
@@ -540,7 +542,7 @@ func TestRadioRefreshDuringCatalogLoading(t *testing.T) {
 				}
 				m.replaceProviderLists(lists)
 				for i, list := range m.provPane.lists {
-					if list.ID == "c:1" {
+					if list.ID == selectedID {
 						m.provPane.cursor = i
 					}
 				}
@@ -550,7 +552,7 @@ func TestRadioRefreshDuringCatalogLoading(t *testing.T) {
 				if cmd := m.handleKey(tea.KeyPressMsg{Text: "f"}); cmd != nil {
 					t.Fatal("favorite refresh should be synchronous")
 				}
-				if m.provPane.lists[m.provPane.cursor].ID != "c:1" {
+				if m.provPane.lists[m.provPane.cursor].ID != selectedID {
 					t.Fatal("favorite mutation moved the selection")
 				}
 				// Initialization can still have a queued notification. Capture it
@@ -568,12 +570,12 @@ func TestRadioRefreshDuringCatalogLoading(t *testing.T) {
 				for _, msg := range messages {
 					updated, _ := m.Update(msg)
 					m = updated.(Model)
-					if got := m.provPane.lists[m.provPane.cursor].ID; got != "c:1" {
-						t.Fatalf("after %T selected %s, want c:1", msg, got)
+					if got := m.provPane.lists[m.provPane.cursor].ID; got != selectedID {
+						t.Fatalf("after %T selected %s, want %s", msg, got, selectedID)
 					}
 					found := false
 					for _, row := range m.provPane.lists {
-						found = found || row.ID == "c:2"
+						found = found || row.ID == "c:https://radio.example/new"
 					}
 					if !found {
 						t.Fatalf("after %T completed catalog row disappeared", msg)
@@ -665,12 +667,12 @@ func TestRadioInitializationAndSwitchUseCurrentState(t *testing.T) {
 	p.AppendCatalog([]radio.CatalogStation{{Name: "New FM", URL: "https://radio.example/new"}})
 	updated, _ := m.Update(notification)
 	m = updated.(Model)
-	if m.provPane.lists[len(m.provPane.lists)-1].ID != "c:2" {
+	if m.provPane.lists[len(m.provPane.lists)-1].ID != "c:https://radio.example/new" {
 		t.Fatal("initialization used stale rows")
 	}
 	m.provider = commandsTestProvider{name: "Other"}
 	m.switchProvider(len(m.providers) - 1)
-	if m.provPane.loading || m.provPane.lists[len(m.provPane.lists)-1].ID != "c:2" {
+	if m.provPane.loading || m.provPane.lists[len(m.provPane.lists)-1].ID != "c:https://radio.example/new" {
 		t.Fatal("switching to Radio did not synchronously project current rows")
 	}
 }
@@ -692,7 +694,7 @@ func TestRadioFavoriteDoesNotStartCatalogLoading(t *testing.T) {
 					t.Fatal(err)
 				}
 				for i, row := range m.provPane.lists {
-					if row.ID == "c:0" {
+					if row.ID == "c:"+tracks[0].Path {
 						m.provPane.cursor = i
 					}
 				}
@@ -714,7 +716,7 @@ func TestRadioFavoriteDoesNotStartCatalogLoading(t *testing.T) {
 				if testRadioFavs(m).Contains(tracks[0].Path) == remove {
 					t.Fatal("favorite did not change")
 				}
-				if m.provPane.lists[m.provPane.cursor].ID != "c:0" {
+				if m.provPane.lists[m.provPane.cursor].ID != "c:"+tracks[0].Path {
 					t.Fatal("favorite moved the selection")
 				}
 				hasFavorite := false
@@ -736,7 +738,7 @@ func TestRadioPlaybackFavoritePreservesPendingTrackLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, row := range m.provPane.lists {
-		if row.ID == "c:1" {
+		if row.ID == "c:"+tracks[1].Path {
 			m.provPane.cursor = i
 		}
 	}
@@ -842,7 +844,7 @@ func TestRadioFavoriteKeyFollowsDisplayedState(t *testing.T) {
 				if err := m.refreshProviderListsNow(); err != nil {
 					t.Fatal(err)
 				}
-				selectedID := "c:0"
+				selectedID := "c:" + tracks[0].Path
 				if remove {
 					selectedID = "f:" + tracks[0].Path
 				}

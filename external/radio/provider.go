@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -167,7 +168,7 @@ func (p *Provider) Name() string { return "Radio" }
 
 // Playlists returns a unified list: pinned places, local stations, favorites
 // (★ prefixed), then catalog stations (with metadata). IDs are prefixed with
-// "p:", "l:", "f:", or "c:".
+// "p:", "l:", "f:", or "c:". A search shows only its results, prefixed with "s:".
 func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -176,8 +177,8 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 
 	// When search is active, show only search results.
 	if p.searchResults != nil {
-		for i, s := range p.searchResults {
-			out = append(out, p.catalogEntry("s", i, s))
+		for _, s := range p.searchResults {
+			out = append(out, p.catalogEntry("s", s))
 		}
 		return out, nil
 	}
@@ -226,21 +227,23 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	}
 
 	// Catalog stations.
-	for i, s := range p.catalog {
-		out = append(out, p.catalogEntry("c", i, s))
+	for _, s := range p.catalog {
+		out = append(out, p.catalogEntry("c", s))
 	}
 
 	return out, nil
 }
 
 // catalogEntry builds a PlaylistInfo for a CatalogStation, marking favorites with ★.
-func (p *Provider) catalogEntry(prefix string, idx int, s CatalogStation) playlist.PlaylistInfo {
+// The ID holds the URL, so a refresh or a new search cannot give the ID of one
+// station to another one.
+func (p *Provider) catalogEntry(prefix string, s CatalogStation) playlist.PlaylistInfo {
 	name := formatCatalogName(s)
 	if p.favorites.Contains(s.URL) {
 		name = "★ " + name
 	}
 	return playlist.PlaylistInfo{
-		ID:   fmt.Sprintf("%s:%d", prefix, idx),
+		ID:   prefix + ":" + s.URL,
 		Name: name,
 	}
 }
@@ -255,8 +258,8 @@ func (p *Provider) Tracks(id string) ([]playlist.Track, error) {
 		return nil, errors.New("radio: the location row is a prompt, not a playlist")
 	}
 
-	if strings.HasPrefix(id, "f:") {
-		station, err := p.favoriteStation(id)
+	if IsCatalogOrFavID(id) {
+		station, err := p.favoriteTarget(id)
 		if err != nil {
 			return nil, err
 		}
@@ -274,34 +277,18 @@ func (p *Provider) Tracks(id string) ([]playlist.Track, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	var s CatalogStation
-	switch prefix {
-	case "l":
-		if idx < 0 || idx >= len(p.stations) {
-			return nil, errors.New("invalid local station index")
-		}
-		return []playlist.Track{{
-			Path: p.stations[idx].url, Title: p.stations[idx].name, Stream: true, Realtime: true,
-		}}, nil
-	case "c":
-		if idx < 0 || idx >= len(p.catalog) {
-			return nil, errors.New("invalid catalog station index")
-		}
-		s = p.catalog[idx]
-	case "s":
-		if p.searchResults == nil || idx < 0 || idx >= len(p.searchResults) {
-			return nil, errors.New("invalid search result index")
-		}
-		s = p.searchResults[idx]
-	default:
+	if prefix != "l" {
 		return nil, errors.New("unknown station type")
 	}
 
-	return []playlist.Track{stationTrack(s)}, nil
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if idx < 0 || idx >= len(p.stations) {
+		return nil, errors.New("invalid local station index")
+	}
+	return []playlist.Track{{
+		Path: p.stations[idx].url, Title: p.stations[idx].name, Stream: true, Realtime: true,
+	}}, nil
 }
 
 // stationTrack retains metadata already supplied by the directory or favorites.
@@ -494,8 +481,14 @@ func (p *Provider) AppendCatalog(stations []CatalogStation) {
 	stations = streamableStations(stations)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	seen := make(map[string]struct{}, len(p.catalog)+len(stations))
-	for _, station := range p.catalog {
+	p.catalog = appendNewStations(p.catalog, stations)
+}
+
+// appendNewStations appends the stations whose URL is not in list yet. The URL
+// is the ID of a row, so a list holds it only once.
+func appendNewStations(list, stations []CatalogStation) []CatalogStation {
+	seen := make(map[string]struct{}, len(list)+len(stations))
+	for _, station := range list {
 		seen[station.URL] = struct{}{}
 	}
 	for _, station := range stations {
@@ -503,8 +496,9 @@ func (p *Provider) AppendCatalog(stations []CatalogStation) {
 			continue
 		}
 		seen[station.URL] = struct{}{}
-		p.catalog = append(p.catalog, station)
+		list = append(list, station)
 	}
+	return list
 }
 
 // ToggleFavorite toggles the favorite status of a catalog or favorite entry.
@@ -524,31 +518,36 @@ func (p *Provider) ToggleFavorite(id string) (added bool, name string, err error
 
 // favoriteTarget resolves the station behind a catalog, search or favorite ID.
 func (p *Provider) favoriteTarget(id string) (CatalogStation, error) {
-	if strings.HasPrefix(id, "f:") {
+	switch prefix, key, _ := strings.Cut(id, ":"); prefix {
+	case "f":
 		return p.favoriteStation(id)
+	case "c", "s":
+		return p.listedStation(prefix, key)
 	}
-
-	prefix, idx, err := parseStationID(id)
-	if err != nil {
+	if _, _, err := parseStationID(id); err != nil {
 		return CatalogStation{}, err
 	}
+	return CatalogStation{}, errors.New("cannot favorite local stations")
+}
 
+// listedStation finds a station of the catalog or the search results by its
+// URL. It also takes the position in the list, which was the key in earlier
+// versions.
+func (p *Provider) listedStation(prefix, key string) (CatalogStation, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	switch prefix {
-	case "c":
-		if idx < 0 || idx >= len(p.catalog) {
-			return CatalogStation{}, errors.New("invalid catalog index")
-		}
-		return p.catalog[idx], nil
-	case "s":
-		if p.searchResults == nil || idx < 0 || idx >= len(p.searchResults) {
-			return CatalogStation{}, errors.New("invalid search result index")
-		}
-		return p.searchResults[idx], nil
-	default:
-		return CatalogStation{}, errors.New("cannot favorite local stations")
+	stations := p.catalog
+	if prefix == "s" {
+		stations = p.searchResults
 	}
+	i, err := strconv.Atoi(key)
+	if err != nil {
+		i = slices.IndexFunc(stations, func(s CatalogStation) bool { return s.URL == key })
+	}
+	if i < 0 || i >= len(stations) {
+		return CatalogStation{}, errors.New("the station is no longer in the list")
+	}
+	return stations[i], nil
 }
 
 // favoriteStation resolves a stable favorite ID from a snapshot of the store.
@@ -573,7 +572,7 @@ func (p *Provider) favoriteStation(id string) (CatalogStation, error) {
 // Playlists() will return search results instead of catalog stations.
 // Any pending search is invalidated.
 func (p *Provider) SetSearchResults(stations []CatalogStation) {
-	stations = streamableStations(stations)
+	stations = appendNewStations([]CatalogStation{}, streamableStations(stations))
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.searchGeneration++
@@ -655,7 +654,7 @@ func (p *Provider) SearchCatalog(query string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	filtered := streamableStations(stations)
+	filtered := appendNewStations([]CatalogStation{}, streamableStations(stations))
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.searchGeneration != generation {

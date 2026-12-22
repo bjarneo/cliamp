@@ -183,8 +183,8 @@ func TestProviderCatalogLifecycle(t *testing.T) {
 	if len(infos) != 3 {
 		t.Fatalf("len(infos) = %d, want 3 (builtin + 2 catalog)", len(infos))
 	}
-	if !strings.Contains(infos[1].ID, "c:0") {
-		t.Errorf("catalog id[0] = %q, want c:0", infos[1].ID)
+	if infos[1].ID != "c:http://a/" {
+		t.Errorf("catalog id[0] = %q, want c:http://a/", infos[1].ID)
 	}
 	p.AppendCatalog([]CatalogStation{{Name: "Radio A duplicate", URL: "http://a/"}})
 	infos, _ = p.Playlists()
@@ -251,7 +251,7 @@ func TestProviderSearchLifecycle(t *testing.T) {
 
 	infos, _ := p.Playlists()
 	if len(infos) != 1 || !strings.HasPrefix(infos[0].ID, "s:") {
-		t.Fatalf("Playlists during search = %+v, want single s:0 entry", infos)
+		t.Fatalf("Playlists during search = %+v, want a single s: entry", infos)
 	}
 
 	// Tracks for a search result.
@@ -460,6 +460,67 @@ url = "https://jazz.example.com/stream"
 	entries := applog.Drain()
 	if len(entries) != 1 || !strings.Contains(entries[0].Text, "[[stations]]") || !strings.Contains(entries[0].Text, "[[station]]") {
 		t.Errorf("warnings = %+v, want one naming [[stations]] and [[station]]", entries)
+	}
+}
+
+// An IPC client can keep an ID while the listener refreshes the catalog or
+// starts a new search. The ID must not name another station then.
+func TestDirectoryIDsKeepTheirStation(t *testing.T) {
+	alpha := CatalogStation{Name: "Alpha", URL: "https://radio.example/a"}
+	beta := CatalogStation{Name: "Beta", URL: "https://radio.example/b?source=a:b&format=aac"}
+	for _, tt := range []struct {
+		prefix string
+		show   func(*Provider, ...CatalogStation)
+	}{
+		{"c", func(p *Provider, stations ...CatalogStation) {
+			p.Refresh()
+			p.AppendCatalog(stations)
+		}},
+		{"s", func(p *Provider, stations ...CatalogStation) { p.SetSearchResults(stations) }},
+	} {
+		t.Run(tt.prefix, func(t *testing.T) {
+			p := newTestProvider(t)
+			rows := func() (ids []string) {
+				lists, err := p.Playlists()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, list := range lists {
+					if p.IDPrefix(list.ID) == tt.prefix && p.IsFavoritableID(list.ID) {
+						ids = append(ids, list.ID)
+					}
+				}
+				return ids
+			}
+
+			tt.show(p, alpha, beta, alpha)
+			ids := rows()
+			if len(ids) != 2 || ids[0] == ids[1] {
+				t.Fatalf("IDs = %q, want 1 for each station", ids)
+			}
+			tt.show(p, beta, alpha)
+			if got := rows(); !slices.Equal(got, []string{ids[1], ids[0]}) {
+				t.Errorf("IDs in the new order = %q, want the same IDs %q", got, ids)
+			}
+			if tracks, err := p.Tracks(ids[1]); err != nil || tracks[0].Path != beta.URL {
+				t.Errorf("Tracks(%q) = %+v, %v; want Beta", ids[1], tracks, err)
+			}
+			if added, name, err := p.ToggleFavorite(ids[1]); err != nil || !added || name != beta.Name {
+				t.Errorf("ToggleFavorite(%q) = %v, %q, %v; want Beta", ids[1], added, name, err)
+			}
+
+			tt.show(p, alpha)
+			if tracks, err := p.Tracks(ids[1]); err == nil {
+				t.Errorf("Tracks(%q) = %+v for a station that is gone, want an error", ids[1], tracks)
+			}
+			if _, name, err := p.ToggleFavorite(ids[1]); err == nil {
+				t.Errorf("ToggleFavorite(%q) changed %q for a station that is gone, want an error", ids[1], name)
+			}
+			// Clients of older versions can still send the position in the list.
+			if tracks, err := p.Tracks(tt.prefix + ":0"); err != nil || tracks[0].Path != alpha.URL {
+				t.Errorf("Tracks(%s:0) = %+v, %v; want Alpha", tt.prefix, tracks, err)
+			}
+		})
 	}
 }
 

@@ -74,9 +74,9 @@ type Refresher interface {
 
 // RefreshablePlaylist is optionally implemented by Refresher providers whose
 // specific playlist IDs remain valid across Refresh() and can be reloaded in
-// place (ctrl+r). Providers with positional or index-based IDs (e.g. radio
-// catalog stations) must not implement it: refreshing then falls back to
-// reloading the playlist list.
+// place (ctrl+r). Providers with positional IDs, or with IDs that a refreshed
+// list can lack (e.g. radio catalog stations), must not implement it:
+// refreshing then falls back to reloading the playlist list.
 type RefreshablePlaylist interface {
 	Refresher
 	CanRefreshPlaylist(id string) bool

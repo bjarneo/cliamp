@@ -159,6 +159,10 @@ When a station's URL is refreshed from the directory, the list reloads with a
 new `f:<station URL>` ID; the old ID still resolves for the rest of the
 session.
 
+Catalog stations have the ID `c:<station URL>`, and search results have the ID
+`s:<station URL>`. Such an ID never names another station. A call with it fails
+when a refresh or a new search removed the station from the list.
+
 In a saved local playlist, `f` toggles the track favorite instead, as it does for
 any other track. The footer distinguishes **Favorite station** from **Favorite
 track**. A station favorite does not change a remote provider account. See
