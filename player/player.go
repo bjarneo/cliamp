@@ -234,7 +234,17 @@ func New(q Quality) (*Player, error) {
 		// live radio that is never preloaded as a gapless next track.
 		p.handleGaplessSwap(token)
 	}
+	p.gapless.failed = p.currentFailed
 	return p, nil
+}
+
+// currentFailed reports whether the current track failed early. The gapless
+// streamer calls it on the audio goroutine, under the speaker lock.
+func (p *Player) currentFailed() bool {
+	p.mu.Lock()
+	cur := p.current
+	p.mu.Unlock()
+	return cur != nil && cur.streamErr() != nil && FailedEarly(cur.positionAndDuration())
 }
 
 func (p *Player) closeAsync(ps ...*trackPipeline) {

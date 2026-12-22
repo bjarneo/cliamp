@@ -3,9 +3,21 @@ package player
 import (
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/gopxl/beep/v2"
 )
+
+// trackEndSlack is how long before its end a track can fail and still count as
+// played to its end. A server can close a connection a little early, and a
+// duration from metadata is not exact.
+const trackEndSlack = 3 * time.Second
+
+// FailedEarly reports whether a track of length dur that failed at pos had more
+// to play. With an unknown length of 0, each failure counts as early.
+func FailedEarly(pos, dur time.Duration) bool {
+	return dur <= 0 || pos < dur-trackEndSlack
+}
 
 // gaplessStreamer is a beep.Streamer that sequences tracks with zero-gap
 // transitions. It sits at the bottom of the audio pipeline and manages
@@ -22,11 +34,13 @@ type gaplessStreamer struct {
 	nextTokenSeq   uint64
 	drained        atomic.Bool  // true when current exhausts with no next
 	onSwap         func(uint64) // called on the audio goroutine, under the speaker lock, on a valid gapless transition
+	failed         func() bool  // called like onSwap when current ends, reports that current failed early
 }
 
 // Stream reads samples from the current track. On exhaustion, it seamlessly
 // fills remaining samples from the next track (like beep.Seq). If no next
-// track is available, it sets drained=true and fills silence.
+// track is available, or if the current track failed early, it sets drained=true
+// and fills silence.
 func (g *gaplessStreamer) Stream(samples [][2]float64) (int, bool) {
 	g.mu.Lock()
 	cur := g.current
@@ -43,6 +57,7 @@ func (g *gaplessStreamer) Stream(samples [][2]float64) (int, bool) {
 
 	if !ok || n < len(samples) {
 		// Current track exhausted — try to seamlessly continue with next
+		failed := g.failed != nil && g.failed()
 		g.mu.Lock()
 		if currentVersion != g.currentVersion {
 			// A manual replacement won while the old streamer was reading. It
@@ -52,6 +67,10 @@ func (g *gaplessStreamer) Stream(samples [][2]float64) (int, bool) {
 			return len(samples), true
 		}
 		next := g.next
+		if failed {
+			// The Model reconnects this track or reports the error.
+			next = nil
+		}
 		nextToken := g.nextToken
 		g.next = nil
 		g.nextToken = 0

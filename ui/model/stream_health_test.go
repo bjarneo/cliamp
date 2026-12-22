@@ -122,3 +122,86 @@ func TestStartOnLostOutputIsNotRetried(t *testing.T) {
 		})
 	}
 }
+
+// A file that fails in the middle did not play to its end. The next track
+// starts, and the listener and the log get the reason.
+func TestFailedTrackIsNotAFullPlay(t *testing.T) {
+	failure := errors.New("CRC-16 checksum mismatch")
+	tests := []struct {
+		name         string
+		position     time.Duration // of 180 seconds
+		err          error
+		wantLog      string
+		wantStatus   string
+		wantScrobble bool
+	}{
+		{name: "failure near the start", position: 8 * time.Second, err: failure, wantLog: "stopped at 00:08", wantStatus: "Skipped A: CRC-16 checksum mismatch"},
+		{name: "failure in the first half", position: 80 * time.Second, err: failure, wantLog: "stopped at 01:20", wantStatus: "Skipped the rest of A: CRC-16 checksum mismatch"},
+		{name: "failure in the second half", position: 100 * time.Second, err: failure, wantLog: "stopped at 01:40", wantStatus: "Skipped the rest of A: CRC-16 checksum mismatch", wantScrobble: true},
+		{name: "failure in the last seconds", position: 178 * time.Second, err: failure, wantScrobble: true},
+		{name: "end without an error", position: 8 * time.Second, wantScrobble: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readLog := readTestLog(t)
+			c := newPlaybackChange()
+			c.engine.position, c.engine.streamErr, c.engine.drained = tt.position, tt.err, true
+
+			updated, _ := c.m.Update(tickMsg(time.Now()))
+			m := updated.(Model)
+
+			if got := m.playlist.Index(); got != 1 || !m.buffering {
+				t.Fatalf("queue index = %d, buffering %v, want a start of the next track", got, m.buffering)
+			}
+			if got := readLog(); (got != "") != (tt.wantLog != "") || !strings.Contains(got, tt.wantLog) {
+				t.Errorf("log = %q, want %q", got, tt.wantLog)
+			}
+			if m.status.text != tt.wantStatus {
+				t.Errorf("status = %q, want %q", m.status.text, tt.wantStatus)
+			}
+			if m.rt != nil && m.rt.reports != nil {
+				m.rt.reports.waitIdle(t)
+			}
+			if got := c.reporter.scrobbled(); (len(got) > 0) != tt.wantScrobble {
+				t.Errorf("scrobbles = %v, want one: %v", got, tt.wantScrobble)
+			}
+		})
+	}
+}
+
+// Repeat starts a file again after its end. A file that fails in its first
+// seconds would then start again and again, so playback stops.
+func TestRepeatStopsOnAFileThatFailsAtOnce(t *testing.T) {
+	engine := &flakyEngine{}
+	engine.play = func(string, time.Duration) flakyPlay {
+		return flakyPlay{until: 4 * time.Second, err: errors.New("unexpected EOF"), ends: true}
+	}
+	m := newHeadlessModel(t, engine, nil, playlist.Track{Path: "/music/bad.flac", Title: "Bad", DurationSecs: 180})
+	m.playlist.SetRepeat(playlist.RepeatAll)
+	playFor(t, &m, 30)
+	if len(engine.playCalls) != 1 || engine.playing {
+		t.Errorf("starts = %d, playing = %v, want 1 start and a stop", len(engine.playCalls), engine.playing)
+	}
+	if m.err == nil || !strings.Contains(m.err.Error(), "unexpected EOF") {
+		t.Errorf("error = %v, want the reason", m.err)
+	}
+}
+
+// The stream check waits for the end of a seek. A stream that fails in that
+// time also waits, and connects again after it.
+func TestFailedStreamWaitsForTheSeekGrace(t *testing.T) {
+	engine := &playbackFakeEngine{playing: true, drained: true, position: time.Minute, duration: time.Hour, streamErr: errors.New("unexpected EOF")}
+	m := startedModel(engine, playlist.Track{Path: "https://cdn.example.com/ep.mp3", Stream: true}, playlist.Track{Path: "/music/next.flac"})
+	m.seek.grace = 10
+	now := time.Now()
+	updated, _ := m.Update(tickMsg(now))
+	m = updated.(Model)
+	if m.playlist.Index() != 0 || !m.reconnect.at.IsZero() {
+		t.Fatalf("queue index = %d, reconnect at %v during the grace time, want the stream to wait", m.playlist.Index(), m.reconnect.at)
+	}
+	updated, _ = m.Update(tickMsg(now.Add(time.Second)))
+	m = updated.(Model)
+	if m.playlist.Index() != 0 || m.reconnect.at.IsZero() {
+		t.Fatalf("queue index = %d, reconnect at %v after the grace time, want a reconnect", m.playlist.Index(), m.reconnect.at)
+	}
+}

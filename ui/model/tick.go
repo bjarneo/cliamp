@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/ui"
@@ -561,8 +562,7 @@ func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 		return nil
 	}
 	track, idx := m.currentPlaybackTrack()
-	isStream := idx >= 0 && (track.Stream || playlist.IsYouTubeURL(track.Path) || playlist.IsYTDL(track.Path))
-	if !isStream {
+	if idx < 0 || !reconnects(track) {
 		m.err = err
 		return nil
 	}
@@ -570,6 +570,12 @@ func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 		return nil
 	}
 	return m.streamLost(track, err)
+}
+
+// reconnects reports whether a track that fails while it plays connects again.
+// A local file fails at the same place each time, so it does not.
+func reconnects(track playlist.Track) bool {
+	return track.Stream || playlist.IsYouTubeURL(track.Path) || playlist.IsYTDL(track.Path)
 }
 
 // tickStreamTitle polls the stream title for live radio display and drops a
@@ -745,11 +751,27 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 	// Track drained to end — always ≥ 50%. The player is still on
 	// the finished track here, so its live duration is authoritative
 	// even when playlist metadata (DurationSecs) is unknown.
-	drainDur := m.player.Duration()
+	pos, drainDur := m.player.PositionAndDuration()
 	if drainDur <= 0 {
 		drainDur = finishedTrack.Duration()
 	}
-	m.leaveTrack(drainDur, drainDur)
+	elapsed := drainDur
+	if err := m.player.StreamErr(); err != nil && player.FailedEarly(pos, drainDur) {
+		if idx >= 0 && reconnects(finishedTrack) {
+			// The error is newer than tickStreamHealth in this tick, or it
+			// falls in the grace period of a seek. A later tick reconnects.
+			return nil
+		}
+		applog.Warn("play %q: stopped at %s: %v", playlist.WithoutLogin(finishedTrack.Path), formatClock(pos), err)
+		if pos < streamRecovery {
+			// The file has almost no audio. Repeat must not start it again and
+			// again.
+			return m.skipFailedTrack(finishedTrack, err)
+		}
+		elapsed = pos
+		m.status.Warningf(statusTTLLong, "Skipped the rest of %s: %s", finishedTrack.DisplayName(), err)
+	}
+	m.leaveTrack(elapsed, drainDur)
 
 	if m.welcomePath != "" && finishedTrack.Path == m.welcomePath {
 		// The welcome track plays once, so it ends the queue instead of

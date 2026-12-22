@@ -237,6 +237,7 @@ A live station stops instead. A yt-dlp track that fails to start again also stop
 For a drained live yt-dlp stream, cliamp tries three restarts before it advances. Press `s` in the playlist to stop retries.
 A pause holds the next restart. When you resume, cliamp restarts the stream at once.
 
+A local file gets no restart. If it fails in the middle, cliamp shows the reason and plays the next track.
 When a track ends and the next one does not start, cliamp skips it. A sign-in error or a yt-dlp error that can hit each video stops playback instead.
 When no track of the queue starts, playback stops on the first one that failed and shows its error. A track that you start yourself also stops with its error.
 

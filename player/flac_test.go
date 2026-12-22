@@ -1,7 +1,9 @@
 package player
 
 import (
+	"bytes"
 	"encoding/binary"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -198,4 +200,91 @@ func TestFLACFailedSeekKeepsPlaying(t *testing.T) {
 		}
 	}
 	checkFLACAt(t, d, position)
+}
+
+// playFLAC streams d to its end and returns the samples.
+func playFLAC(d beep.StreamSeekCloser) []int16 {
+	var got []int16
+	buf := make([][2]float64, 700)
+	for {
+		n, ok := d.Stream(buf)
+		for _, sample := range buf[:n] {
+			got = append(got, int16(sample[0]*32768))
+		}
+		if !ok {
+			return got
+		}
+	}
+}
+
+// The FLAC library ends the track at a damaged frame. In a local file only the
+// audio of that frame, and of the read that holds its start, may get lost.
+func TestFLACPlaysPastDamagedFrames(t *testing.T) {
+	data, frames := testFLAC(false, flacTestLen)
+	var want []int16
+	for i := range flacTestLen {
+		want = append(want, flacTestValue(i))
+	}
+	damaged := []int{20, 30, 31} // frame numbers
+	for _, n := range damaged {
+		data[frames[n]+200] ^= 0x10
+	}
+	d := openTestFLAC(t, data)
+
+	got := playFLAC(d)
+	if err := d.Err(); err != nil || d.Position() != flacTestLen {
+		t.Fatalf("the track ended at %d with error %v, want %d and no error", d.Position(), err, flacTestLen)
+	}
+	pos := 0
+	for _, part := range []struct{ damage, next int }{{20, 21}, {30, 32}, {flacTestFrames, flacTestFrames}} {
+		end := min(part.damage*flacTestBlock, flacTestLen)
+		n := len(got)
+		if part.next < flacTestFrames {
+			n = slices.Index(got, want[part.next*flacTestBlock])
+		}
+		if lost := end - pos - n; lost < 0 || lost >= flacReadFrames || !slices.Equal(got[:n], want[pos:pos+n]) {
+			t.Fatalf("from sample %d to the damage at %d: %d samples played", pos, end, n)
+		}
+		got, pos = got[n:], part.next*flacTestBlock
+	}
+}
+
+// A source that ends in mid-track reports the place, so that a reconnect or a
+// report uses it. The FLAC library reports the end of the track.
+func TestFLACPositionAfterAnError(t *testing.T) {
+	const last = 20 // number of the frame that fails
+	data, frames := testFLAC(false, flacTestLen)
+	cut := data[:frames[last]+200]
+	damaged := slices.Clone(data)
+	damaged[frames[last]+200] ^= 0x10
+
+	stream := func(data []byte) beep.StreamSeekCloser {
+		t.Helper()
+		d, _, err := decodeWithExt(io.NopCloser(bytes.NewReader(data)), ".flac")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	for _, tt := range []struct {
+		name string
+		d    beep.StreamSeekCloser
+	}{
+		{"cut file", openTestFLAC(t, cut)},
+		{"cut stream", stream(cut)},
+		{"damaged stream", stream(damaged)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			played := len(playFLAC(tt.d))
+			if tt.d.Err() == nil {
+				t.Error("Err() = nil, want an error")
+			}
+			if lost := last*flacTestBlock - played; lost < 0 || lost >= flacReadFrames {
+				t.Errorf("%d samples played, want the %d before the failed frame", played, last*flacTestBlock)
+			}
+			if got := tt.d.Position(); got != played {
+				t.Errorf("Position() = %d after %d samples", got, played)
+			}
+		})
+	}
 }

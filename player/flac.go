@@ -22,16 +22,30 @@ const flacHeaderSize = 4 + 4 + 34
 // the sample size.
 const flacFixedBits = 0xffff0f0f
 
-// flacDecoder plays a local FLAC file and does its own seek. The FLAC library
-// decodes the whole file for the first seek in a file without a seek table.
-// When 1 frame of that file does not decode, its seek fails and moves the
-// position.
+// flacReadFrames is the size of 1 read from the FLAC library. When a frame does
+// not decode, the library also drops the samples before it in the same read.
+const flacReadFrames = 512
+
+// flacMaxSkips limits the damaged parts that 1 call of Stream passes, because
+// the audio callback waits for it.
+const flacMaxSkips = 4
+
+// flacDecoder plays a FLAC source. It counts its position, because the FLAC
+// library reports the end of the track after an error.
+//
+// In a local file it also passes damaged frames and does its own seek. The
+// library decodes the whole file for the first seek in a file without a seek
+// table. When 1 frame of that file does not decode, its seek fails and moves
+// the position.
 type flacDecoder struct {
-	beep.StreamSeekCloser // decodes from a frame of file
-	file                  *os.File
-	header                []byte // starts each new decoder
-	start                 int64  // offset of the first frame
-	fixed                 uint32 // flacFixedBits of the first frame
+	beep.StreamSeekCloser // decodes from a frame of source
+	source                io.Closer
+	pos                   int
+
+	file   *os.File // nil when source is not a local file
+	header []byte   // starts each new decoder
+	start  int64    // offset of the first frame
+	fixed  uint32   // flacFixedBits of the first frame
 }
 
 func decodeFLAC(rc io.ReadCloser) (beep.StreamSeekCloser, beep.Format, error) {
@@ -39,19 +53,17 @@ func decodeFLAC(rc io.ReadCloser) (beep.StreamSeekCloser, beep.Format, error) {
 	if err != nil {
 		return nil, beep.Format{}, err
 	}
-	if file, ok := rc.(*os.File); ok {
-		d := &flacDecoder{StreamSeekCloser: s, file: file}
-		if err := d.readHeader(); err == nil {
-			return d, format, nil
-		}
+	d := &flacDecoder{StreamSeekCloser: s, source: rc, pos: s.Position()}
+	if file, ok := rc.(*os.File); ok && d.readHeader(file) == nil {
+		d.file = file
 	}
-	return s, format, nil
+	return d, format, nil
 }
 
 // readHeader reads STREAMINFO and finds the first frame.
-func (d *flacDecoder) readHeader() error {
+func (d *flacDecoder) readHeader(file *os.File) error {
 	d.header = make([]byte, flacHeaderSize)
-	if _, err := d.file.ReadAt(d.header, 0); err != nil {
+	if _, err := file.ReadAt(d.header, 0); err != nil {
 		return err
 	}
 	if !bytes.HasPrefix(d.header, []byte("fLaC")) {
@@ -62,13 +74,13 @@ func (d *flacDecoder) readHeader() error {
 	var buf [4]byte
 	d.start = 4
 	for last := false; !last; {
-		if _, err := d.file.ReadAt(buf[:], d.start); err != nil {
+		if _, err := file.ReadAt(buf[:], d.start); err != nil {
 			return err
 		}
 		last = buf[0]&0x80 != 0
 		d.start += 4 + int64(binary.BigEndian.Uint32(buf[:])&0xffffff)
 	}
-	if _, err := d.file.ReadAt(buf[:], d.start); err != nil {
+	if _, err := file.ReadAt(buf[:], d.start); err != nil {
 		return err
 	}
 	if buf[0] != 0xff || buf[1]&^1 != 0xf8 {
@@ -78,10 +90,52 @@ func (d *flacDecoder) readHeader() error {
 	return nil
 }
 
+// Stream decodes the next samples. After a damaged part of a local file, it
+// continues with the next intact frame.
+func (d *flacDecoder) Stream(samples [][2]float64) (int, bool) {
+	n, skips := 0, 0
+	for n < len(samples) {
+		sn, ok := d.StreamSeekCloser.Stream(samples[n:min(n+flacReadFrames, len(samples))])
+		n += sn
+		d.pos += sn
+		if ok {
+			continue
+		}
+		if skips == flacMaxSkips || !d.skipDamage() {
+			break
+		}
+		skips++
+	}
+	return n, n > 0 || len(samples) == 0
+}
+
+// skipDamage moves to the next intact frame of a local file after an error. It
+// returns false when there is no error or no such frame.
+func (d *flacDecoder) skipDamage() bool {
+	if d.file == nil || d.Err() == nil {
+		return false
+	}
+	_, next, err := d.find(d.pos)
+	if err != nil || next == nil {
+		return false
+	}
+	d.StreamSeekCloser, d.pos = next, next.Position()
+	return true
+}
+
+func (d *flacDecoder) Position() int { return d.pos }
+
 // Seek moves playback to sample p. When p is in a damaged part of the file,
 // playback moves to the next intact frame. When Seek fails, playback continues
 // where it was.
 func (d *flacDecoder) Seek(p int) error {
+	if d.file == nil {
+		if err := d.StreamSeekCloser.Seek(p); err != nil {
+			return err
+		}
+		d.pos = d.StreamSeekCloser.Position()
+		return nil
+	}
 	target, after, err := d.find(p)
 	if err != nil {
 		return fmt.Errorf("flac: %w", err)
@@ -94,7 +148,7 @@ func (d *flacDecoder) Seek(p int) error {
 	if target == nil {
 		return errors.New("flac: the position is after the end of the audio")
 	}
-	d.StreamSeekCloser = target
+	d.StreamSeekCloser, d.pos = target, target.Position()
 	return nil
 }
 
@@ -170,4 +224,4 @@ func (d *flacDecoder) frameFrom(off, end int64) (beep.StreamSeekCloser, int64, e
 	return nil, 0, nil
 }
 
-func (d *flacDecoder) Close() error { return d.file.Close() }
+func (d *flacDecoder) Close() error { return d.source.Close() }
