@@ -337,7 +337,11 @@ Optional `provider` manifest fields:
 `window` enables `provider.window` with `id,offset,limit` and a `tracks,more` result. `chats` enables `dialogs`, `chats` and `set_chats` with `ids`. The pane shows the new filter after `set_chats` returns, and an error keeps the old filter.
 `genre_search` and `genre_favorite` enable server search and a saved category toggle.
 
-`catalog` allows `catalog.batch` to resolve a supported media URL or search with yt-dlp. YouTube uses `catalog.playlists` for account lists.
+`catalog` allows `catalog.batch` to resolve a supported media URL or search with yt-dlp. 2 features work only for fixed plugin IDs:
+
+- `catalog.playlists` returns the YouTube lists of the user. It works for the ID `ytmusic`, and other plugins get `host operation unavailable`.
+- The setting `cookies_from` lets yt-dlp send the cookies of a browser. It works for the IDs `ytmusic`, `soundcloud`, `mixcloud` and `netease`, each for its own site. In other plugins it has no effect.
+
 `browser.oauth` uses the `browser` permission to open an HTTPS authorization page and receive a code on a temporary loopback redirect.
 `telegram` permits up to eight connections to Telegram production data centers on port 443. The guest implements MTProto.
 

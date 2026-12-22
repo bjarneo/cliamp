@@ -269,7 +269,7 @@ Declare each other capability in `permissions`. The user sees the list before th
 | `library` | Call the `provider.*`, `playlist.*`, `queue.load`, `lyrics.get` and `history.*` methods of the protocol |
 | `provider` | Register a music provider or a stream resolver |
 | `browser` | Open a sign-in page in the browser |
-| `catalog` | Resolve a media URL or search with yt-dlp |
+| `catalog` | Resolve a media URL or search with yt-dlp. `catalog.playlists` and `cookies_from` work only for [fixed plugin IDs](plugins.md#providers) |
 | `telegram` | Connect to the Telegram data centers |
 | `ipc:<pattern>` | Connect to local sockets and named pipes matching the pattern and the user `allowed_ipc` list. See [local IPC](plugins.md#local-ipc) |
 
