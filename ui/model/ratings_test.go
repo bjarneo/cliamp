@@ -270,8 +270,44 @@ func TestRatingSuccessUpdatesRowAndMatchingActivePlayback(t *testing.T) {
 	detached.setPlaybackTrack(track)
 	detached.playbackDetached = true
 	detached.handleTrackRatingSynced(detached.rateSelectedTrack(4)().(trackRatingSyncedMsg))
-	if detached.playingTrack.UserRating != 1 {
-		t.Fatalf("detached playing rating = %d, want unchanged 1", detached.playingTrack.UserRating)
+	if detached.playingTrack.UserRating != 4 {
+		t.Fatalf("detached playing rating = %d, want the 4 of the same song", detached.playingTrack.UserRating)
+	}
+}
+
+// The queue can change before the server answers. The user still gets the
+// result, and the track that plays on outside the queue gets its rating.
+func TestRatingResultAfterTheTrackLeftTheQueue(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		err         error
+		wantStatus  string
+		wantPlaying int
+	}{
+		{name: "saved", wantStatus: "Rated 5/5: Track one", wantPlaying: 5},
+		{name: "refused", err: errors.New("server down"), wantStatus: "Navidrome did not save rating: server down", wantPlaying: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &ratingTestProvider{name: "Navidrome", accept: true, err: tt.err}
+			track := ratingTrack("one", 1)
+			m := ratingTestModel(p, track)
+			m.setPlaybackTrack(track)
+			reply := m.rateSelectedTrack(5)().(trackRatingSyncedMsg)
+			m.playlist.Replace([]playlist.Track{ratingTrack("two", 2)})
+			m.playbackDetached = true
+
+			m.handleTrackRatingSynced(reply)
+
+			if m.status.text != tt.wantStatus {
+				t.Errorf("status = %q, want %q", m.status.text, tt.wantStatus)
+			}
+			if m.playingTrack.UserRating != tt.wantPlaying {
+				t.Errorf("playing rating = %d, want %d", m.playingTrack.UserRating, tt.wantPlaying)
+			}
+			if got, _ := m.playlist.Track(0); got.UserRating != 2 {
+				t.Errorf("rating of the new queue = %d, want 2", got.UserRating)
+			}
+		})
 	}
 }
 

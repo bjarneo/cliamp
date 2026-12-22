@@ -131,8 +131,10 @@ func (m *Model) handleTrackRatingSynced(msg trackRatingSyncedMsg) {
 		}
 		m.ratingSaved[syncKey] = msg.request
 	}
+	// The queue can change before the provider answers. The result still
+	// needs a message then, with the track of the request.
 	var matched []int
-	var displayTrack playlist.Track
+	displayTrack := msg.track
 	for i := 0; i < m.playlist.Len(); i++ {
 		candidate, ok := m.playlist.Track(i)
 		if ok && ratingTrackIdentity(candidate) == identity {
@@ -141,9 +143,6 @@ func (m *Model) handleTrackRatingSynced(msg trackRatingSyncedMsg) {
 			}
 			matched = append(matched, i)
 		}
-	}
-	if len(matched) == 0 {
-		return
 	}
 	if msg.err != nil {
 		if msg.request == 0 || msg.request == m.ratingLatest[syncKey] {
@@ -156,7 +155,7 @@ func (m *Model) handleTrackRatingSynced(msg trackRatingSyncedMsg) {
 		track.UserRating = msg.rating
 		m.playlist.SetTrack(index, track)
 	}
-	if m.playingTrackActive && !m.playbackDetached && ratingTrackIdentity(m.playingTrack) == identity {
+	if m.playingTrackActive && ratingTrackIdentity(m.playingTrack) == identity {
 		m.playingTrack.UserRating = msg.rating
 	}
 	if msg.request != 0 && m.ratingLatest[syncKey] > msg.request {
