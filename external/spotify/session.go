@@ -81,11 +81,8 @@ type Session struct {
 }
 
 // sharedCall lets one call run at a time. A call that comes while another one
-// runs waits and returns the result of that one.
-//
-// Session builds need this. Spotify can replace a refresh token at its first
-// use, so a second build with the same stored token gets invalid_grant and
-// deletes the stored sign-in.
+// runs waits and returns the result of that one. So the loads that need a
+// session at the same time log in to Spotify once.
 type sharedCall struct {
 	mu      sync.Mutex
 	running *callResult // nil when no call runs
@@ -286,34 +283,24 @@ func NewWebAPISessionSilent(ctx context.Context, clientID string) (*Session, err
 	if err != nil || creds.RefreshToken == "" {
 		return nil, fmt.Errorf("spotify: no stored web api token: %w", playlist.ErrNeedsAuth)
 	}
-	token, err := silentTokenRefresh(ctx, clientID, creds.RefreshToken)
+	token, err := refreshStoredToken(ctx, clientID, *creds)
 	if err != nil {
 		if isInvalidGrant(err) {
 			applog.UserError("spotify: stored refresh token is invalid; clearing credentials, please sign in again")
-			if len(creds.Data) == 0 {
-				if _, delErr := DeleteCreds(); delErr != nil {
-					applog.Warn("spotify: failed to clear stored credentials: %v", delErr)
-				}
-			} else {
-				creds.RefreshToken = ""
-				_ = credsFile.Save(creds)
+			// The librespot backend can still use the playback login.
+			if err := updateCreds(creds.RefreshToken, func(c *storedCreds) { c.RefreshToken = "" }); err != nil {
+				applog.Warn("spotify: failed to clear stored credentials: %v", err)
 			}
 			return nil, fmt.Errorf("spotify: %w", playlist.ErrNeedsAuth)
 		}
 		return nil, fmt.Errorf("spotify: refresh web api token: %w", err)
 	}
 
-	stored := *creds
-	if token.RefreshToken != "" {
-		stored.RefreshToken = token.RefreshToken
-	}
-	if err := credsFile.Save(&stored); err != nil {
-		applog.UserError("spotify: failed to save credentials: %v", err)
-	}
+	creds.RefreshToken = token.RefreshToken
 	return &Session{
 		webOnly:     true,
 		clientID:    clientID,
-		tokenSource: webAPITokenSource(clientID, token, stored),
+		tokenSource: webAPITokenSource(clientID, token, *creds),
 	}, nil
 }
 
@@ -366,12 +353,16 @@ func newSessionFromStored(ctx context.Context, clientID string, creds *storedCre
 		return nil, fmt.Errorf("spotify: stored auth: %w", err)
 	}
 
-	source, err := storedTokenSource(ctx, clientID, storedCreds{
+	stored := storedCreds{
 		Username:     sess.Username(),
 		Data:         sess.StoredCredentials(),
 		DeviceID:     devID,
 		RefreshToken: creds.RefreshToken,
-	}, silentOnly)
+	}
+	if err := updateCreds(creds.RefreshToken, func(c *storedCreds) { *c = stored }); err != nil {
+		applog.UserError("spotify: failed to save credentials: %v", err)
+	}
+	source, err := storedTokenSource(ctx, clientID, stored, silentOnly)
 	if err != nil {
 		sess.Close()
 		return nil, err
@@ -390,10 +381,9 @@ func newSessionFromStored(ctx context.Context, clientID string, creds *storedCre
 	return s, nil
 }
 
-// storedTokenSource gets a Web API token for the stored sign-in creds and saves
-// creds with the refresh token for the next launch. The spclient's login5 token
-// is NOT suitable for Web API calls. It tries a silent refresh first (no
-// browser) and falls back to interactive, unless silentOnly.
+// storedTokenSource gets a Web API token for the stored sign-in creds. The
+// spclient's login5 token is NOT suitable for Web API calls. It tries a silent
+// refresh first (no browser) and falls back to interactive, unless silentOnly.
 //
 // The source is nil when silentOnly is set and creds has no refresh token.
 // Tracks still stream via spclient then, and Web API calls return
@@ -402,40 +392,39 @@ func storedTokenSource(ctx context.Context, clientID string, creds storedCreds, 
 	var token *oauth2.Token
 	if creds.RefreshToken != "" {
 		var err error
-		token, err = silentTokenRefresh(ctx, clientID, creds.RefreshToken)
+		token, err = refreshStoredToken(ctx, clientID, creds)
 		switch {
+		case err == nil:
+			creds.RefreshToken = token.RefreshToken
 		case isInvalidGrant(err):
 			// Dead refresh tokens never recover — clear so we don't repeat the
 			// same failure on every launch.
 			applog.UserError("spotify: stored refresh token is invalid; clearing credentials, please sign in again")
-			if _, err := DeleteCreds(); err != nil {
+			if err := updateCreds(creds.RefreshToken, func(c *storedCreds) { *c = storedCreds{} }); err != nil {
 				applog.Warn("spotify: failed to clear stored credentials: %v", err)
 			}
 			return nil, fmt.Errorf("spotify: %w", playlist.ErrNeedsAuth)
-		case err != nil && silentOnly:
+		case silentOnly:
 			// Spotify did not reject the refresh token, so the next Web API
 			// request tries it again.
 			applog.Warn("spotify: web api token refresh failed, the next request tries again: %v", err)
 			token = &oauth2.Token{RefreshToken: creds.RefreshToken}
 		}
 	}
-	if token == nil && !silentOnly {
+	if token == nil {
+		if silentOnly {
+			applog.UserError("spotify: no stored web api token; sign in again to load the library")
+			return nil, nil
+		}
 		var err error
 		token, err = doWebAPIAuth(ctx, clientID)
 		if err != nil {
 			return nil, fmt.Errorf("stored session needs fresh Web API token: %w", err)
 		}
-	}
-
-	if token != nil {
 		creds.RefreshToken = token.RefreshToken
-	}
-	if err := credsFile.Save(&creds); err != nil {
-		applog.UserError("spotify: failed to save credentials: %v", err)
-	}
-	if token == nil {
-		applog.UserError("spotify: no stored web api token; sign in again to load the library")
-		return nil, nil
+		if err := credsFile.Save(&creds); err != nil {
+			applog.UserError("spotify: failed to save credentials: %v", err)
+		}
 	}
 	return webAPITokenSource(clientID, token, creds), nil
 }
@@ -490,6 +479,53 @@ func silentTokenRefresh(ctx context.Context, clientID, refreshToken string) (*oa
 	return src.Token()
 }
 
+// refreshStoredToken gets a new access token for the stored sign-in creds and
+// saves the refresh token that Spotify sends with it.
+//
+// Spotify can replace a refresh token at its first use and then rejects the old
+// one. So refreshStoredToken holds the lock of the stored sign-in until the new
+// refresh token is in the file. It starts with the refresh token that the file
+// has for the same user, because another cliamp process can have replaced the
+// one in creds.
+func refreshStoredToken(ctx context.Context, clientID string, creds storedCreds) (*oauth2.Token, error) {
+	defer lockCreds()()
+
+	used := creds.RefreshToken
+	if stored, err := credsFile.Load(); err == nil && stored.Username == creds.Username && stored.RefreshToken != "" {
+		used = stored.RefreshToken
+	}
+	token, err := silentTokenRefresh(ctx, clientID, used)
+	if isInvalidGrant(err) && used != creds.RefreshToken {
+		// The stored sign-in can be for a different client ID.
+		used = creds.RefreshToken
+		token, err = silentTokenRefresh(ctx, clientID, used)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if token.RefreshToken != used {
+		if err := updateCredsLocked(used, func(c *storedCreds) { c.RefreshToken = token.RefreshToken }); err != nil {
+			applog.UserError("spotify: failed to persist rotated refresh token: %v", err)
+		}
+	}
+	return token, nil
+}
+
+// storedTokenRefresher is the token source of refreshStoredToken.
+type storedTokenRefresher struct {
+	clientID string
+	creds    storedCreds
+}
+
+func (r *storedTokenRefresher) Token() (*oauth2.Token, error) {
+	token, err := refreshStoredToken(context.Background(), r.clientID, r.creds)
+	if err != nil {
+		return nil, err
+	}
+	r.creds.RefreshToken = token.RefreshToken
+	return token, nil
+}
+
 // persistingTokenSource saves refresh-token rotations without making a usable
 // access token fail when credential persistence itself fails.
 type persistingTokenSource struct {
@@ -523,11 +559,13 @@ func (s *persistingTokenSource) Token() (*oauth2.Token, error) {
 // webAPITokenSource returns a source that refreshes token when it expires and
 // keeps the refresh token of the stored sign-in creds up to date.
 func webAPITokenSource(clientID string, token *oauth2.Token, creds storedCreds) oauth2.TokenSource {
-	conf := spotifyOAuthConfig(clientID, oauthScopes)
-	source := conf.TokenSource(oauthContext(context.Background()), token)
+	refresher := &storedTokenRefresher{clientID: clientID, creds: creds}
+	refresher.creds.RefreshToken = token.RefreshToken
 	return &persistingTokenSource{
-		source:       source,
+		source:       oauth2.ReuseTokenSource(token, refresher),
 		refreshToken: creds.RefreshToken,
+		// The refresher saved the refresh token already. This saves it when that
+		// failed, or when the caller did not save token.
 		persist: func(refreshToken string) error {
 			if err := updateCreds(creds.RefreshToken, func(c *storedCreds) { c.RefreshToken = refreshToken }); err != nil {
 				return err

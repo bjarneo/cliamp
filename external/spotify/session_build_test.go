@@ -10,9 +10,8 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
-// Spotify can replace a refresh token at its first use. Two session builds at
-// the same time use the same stored token, and the second one then fails and
-// deletes the sign-in. So the calls that need a session share 1 build.
+// Each session build logs in to Spotify and refreshes the stored token. The
+// calls that need a session at the same time share 1 build and its result.
 func TestSessionBuildIsShared(t *testing.T) {
 	errNet := errors.New("dial tcp: no such host")
 	tests := []struct {
