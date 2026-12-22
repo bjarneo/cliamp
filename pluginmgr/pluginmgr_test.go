@@ -316,7 +316,59 @@ func TestInstallAllURLsFail(t *testing.T) {
 
 	err := Install(srv.URL+"/nonexistent.wasm", true)
 	if err == nil {
-		t.Error("Install with all failing URLs should error")
+		t.Fatal("Install with all failing URLs should error")
+	}
+	if want := "HTTP 404 Not Found"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %q, want the cause %q", err, want)
+	}
+}
+
+// TestDownloadIdleTimeout checks that a download has no total time limit, and
+// that it fails when the server sends nothing for the idle timeout.
+func TestDownloadIdleTimeout(t *testing.T) {
+	const module = "MODULE BYTES FOR A SLOW LINK"
+	for _, tc := range []struct {
+		name     string
+		chunks   int // chunks of module that the server sends
+		complete bool
+		wantErr  string
+	}{
+		{"slow body that keeps sending", 14, true, ""},
+		{"body stops sending", 2, false, "no data for 300ms"},
+		{"server sends no headers", 0, false, "no data for 300ms"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// 14 chunks with 50 ms between them take longer than the
+				// idle timeout, but no single gap reaches it.
+				for i := range tc.chunks {
+					_, _ = io.WriteString(w, module[2*i:2*i+2])
+					w.(http.Flusher).Flush()
+					time.Sleep(50 * time.Millisecond)
+				}
+				if !tc.complete {
+					select {
+					case <-r.Context().Done():
+					case <-time.After(5 * time.Second):
+					}
+				}
+			}))
+			defer srv.Close()
+			old := downloadIdleTimeout
+			downloadIdleTimeout = 300 * time.Millisecond
+			t.Cleanup(func() { downloadIdleTimeout = old })
+
+			body, err := download(srv.URL + "/x.wasm")
+			if tc.wantErr == "" {
+				if err != nil || string(body) != module {
+					t.Fatalf("download = %q, %v, want %q", body, err, module)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("download error = %v, want %q", err, tc.wantErr)
+			}
+		})
 	}
 }
 

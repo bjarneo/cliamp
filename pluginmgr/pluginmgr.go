@@ -4,11 +4,13 @@ package pluginmgr
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,7 +28,14 @@ import (
 	"github.com/bjarneo/cliamp/plugin"
 )
 
-var httpClient = httpclient.NewAPI(30 * time.Second)
+// httpClient downloads plugins. A client timeout also covers the body read, so
+// this client has none and a slow connection can finish the download.
+// downloadIdleTimeout ends a download that stops sending.
+var httpClient = httpclient.NewAPI(0)
+
+// downloadIdleTimeout is the longest wait of a download for the response
+// headers or for the next body bytes.
+var downloadIdleTimeout = 30 * time.Second
 
 const maxPluginSize = wasm.MaxFile
 
@@ -216,16 +225,14 @@ func install(source, updateID string, yes bool) error {
 	}
 	for _, u := range urls {
 		fmt.Fprintf(output, "Trying %s...\n", printable(u))
-		b, resolved, err := downloadWithURL(u)
+		body, finalURL, err = downloadWithURL(u)
 		if err == nil {
-			body = b
 			requestedURL = u
-			finalURL = resolved
 			break
 		}
 	}
-	if body == nil {
-		return fmt.Errorf("could not download plugin from any of: %s", strings.Join(urls, ", "))
+	if err != nil {
+		return fmt.Errorf("could not download plugin from any of: %s: %w", strings.Join(urls, ", "), err)
 	}
 
 	md, err := wasm.Inspect(body, name)
@@ -385,11 +392,30 @@ func Remove(name string) error {
 // downloadWithURL fetches rawURL and returns the body along with the final
 // resolved URL after redirects.
 func downloadWithURL(rawURL string) ([]byte, string, error) {
-	resp, err := httpClient.Get(rawURL)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	idle := time.AfterFunc(downloadIdleTimeout, func() {
+		cancel(fmt.Errorf("download stalled: no data for %s", downloadIdleTimeout))
+	})
+	defer idle.Stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, "", err
 	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, "", context.Cause(ctx)
+		}
+		if e, ok := errors.AsType[*url.Error](err); ok {
+			// The query of a redirect target is long and would hide the cause.
+			e.URL, _, _ = strings.Cut(e.URL, "?")
+		}
+		return nil, "", err
+	}
 	defer resp.Body.Close()
+	// The headers arrived, so the first body bytes get a full idle window.
+	idle.Reset(downloadIdleTimeout)
 
 	finalURL := rawURL
 	if resp.Request != nil && resp.Request.URL != nil {
@@ -397,11 +423,14 @@ func downloadWithURL(rawURL string) ([]byte, string, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, finalURL, fmt.Errorf("HTTP %s", resp.Status)
+		return nil, finalURL, fmt.Errorf("HTTP %s", printable(resp.Status))
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPluginSize+1))
+	body, err := io.ReadAll(io.LimitReader(idleReader{resp.Body, idle}, maxPluginSize+1))
 	if err != nil {
+		if ctx.Err() != nil {
+			err = context.Cause(ctx)
+		}
 		return nil, finalURL, err
 	}
 	if len(body) > maxPluginSize {
@@ -411,6 +440,21 @@ func downloadWithURL(rawURL string) ([]byte, string, error) {
 		return nil, finalURL, fmt.Errorf("empty response body")
 	}
 	return body, finalURL, nil
+}
+
+// idleReader restarts the idle timer of a download each time a read returns
+// data.
+type idleReader struct {
+	io.Reader
+	idle *time.Timer
+}
+
+func (r idleReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.idle.Reset(downloadIdleTimeout)
+	}
+	return n, err
 }
 
 // scanPlugins lists the plugins that plugin.Discover finds in dir, with
