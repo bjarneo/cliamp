@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/fileutil"
@@ -977,7 +979,8 @@ func readLines(path string) ([]string, error) {
 
 // utf8Text returns the text in data as UTF-8, with its byte order mark. Windows
 // PowerShell 5.1 writes a file in UTF-16 for > and Out-File. TOML starts with an
-// ASCII character, so a NUL byte beside that character is UTF-16 too.
+// ASCII character, so a NUL byte beside that character is UTF-16 too. cliamp
+// 3.1 and older saved their own lines in UTF-8 below the UTF-16 text.
 func utf8Text(data []byte) string {
 	var order binary.ByteOrder
 	switch {
@@ -991,10 +994,18 @@ func utf8Text(data []byte) string {
 		return string(data)
 	}
 	units := make([]uint16, len(data)/2)
+	end := 0 // the units up to the last ASCII character in UTF-16
 	for i := range units {
 		units[i] = order.Uint16(data[2*i:])
+		if units[i] < utf8.RuneSelf {
+			end = i + 1
+		}
 	}
-	return string(utf16.Decode(units))
+	saved := data[2*end:]
+	if !utf8.Valid(saved) || !bytes.Contains(saved, []byte(" = ")) {
+		end, saved = len(units), nil
+	}
+	return string(utf16.Decode(units[:end])) + string(saved)
 }
 
 // nextLine returns the line at i without the white space around it, and the

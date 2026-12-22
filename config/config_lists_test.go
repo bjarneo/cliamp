@@ -271,6 +271,43 @@ func TestUTF16(t *testing.T) {
 	}
 }
 
+// cliamp 3.1 saved its keys in UTF-8 below the text of a UTF-16 file. Load reads
+// both parts, and a save writes all of it as UTF-8. The other rows have no saved
+// lines and end with a character outside ASCII. The bytes of 上 in big endian are
+// an N and a line break in UTF-8.
+func TestUTF16WithSavedLines(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		order binary.AppendByteOrder
+		text  string
+		saved string
+	}{
+		{"little endian", binary.LittleEndian, "volume = -20\r\n", "\nrepeat = \"All\"\n"},
+		{"big endian", binary.BigEndian, "volume = -20\r\n", "repeat = \"All\"\n"},
+		{"no line break after the text", binary.LittleEndian, "volume = -20", "\nrepeat = \"All\"\n"},
+		{"characters outside ASCII", binary.LittleEndian, "volume = -20 # 音楽\r\n", "\ntheme = \"Música\"\nrepeat = \"All\"\n"},
+		{"nothing saved, little endian", binary.LittleEndian, "volume = -20\r\nrepeat = \"All\" # 音楽", ""},
+		{"nothing saved, big endian", binary.BigEndian, "volume = -20\r\nrepeat = \"All\" # 上", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var data []byte
+			for _, unit := range utf16.Encode([]rune(byteOrderMark + tt.text)) {
+				data = tt.order.AppendUint16(data, unit)
+			}
+			if cfg := loadConfigText(t, string(data)+tt.saved); cfg.Volume != -20 || cfg.Repeat != "all" || cfg.Ignored != nil {
+				t.Errorf("volume = %v, repeat = %q, ignored = %v", cfg.Volume, cfg.Repeat, cfg.Ignored)
+			}
+			if err := SaveString("repeat", "One"); err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Replace(byteOrderMark+tt.text+tt.saved, "All", "One", 1)
+			if got := readConfig(t, os.Getenv("HOME")); strings.TrimSuffix(got, "\n") != strings.TrimSuffix(want, "\n") {
+				t.Errorf("the saved file is %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // An editor can put a UTF-8 byte order mark before the first line. The first
 // key or section loads, and a save edits it and keeps the mark.
 func TestByteOrderMark(t *testing.T) {
