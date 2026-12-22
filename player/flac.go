@@ -78,23 +78,56 @@ func (d *flacDecoder) readHeader() error {
 	return nil
 }
 
-// Seek moves playback to sample p. When it fails, playback continues where it
-// was.
-//
-// Each frame holds its position, so Seek halves the part of the file that can
-// hold the frame of p until it finds that frame.
+// Seek moves playback to sample p. When p is in a damaged part of the file,
+// playback moves to the next intact frame. When Seek fails, playback continues
+// where it was.
 func (d *flacDecoder) Seek(p int) error {
-	info, err := d.file.Stat()
+	target, after, err := d.find(p)
 	if err != nil {
 		return fmt.Errorf("flac: %w", err)
 	}
-	var before, after beep.StreamSeekCloser
+	if target == nil || !streamTo(target, p) {
+		// A file that was cut without a new encode starts at a position above
+		// 0, so p can also be before its first frame.
+		target = after
+	}
+	if target == nil {
+		return errors.New("flac: the position is after the end of the audio")
+	}
+	d.StreamSeekCloser = target
+	return nil
+}
+
+// streamTo reads s up to sample p. It returns false when s ends before p.
+func streamTo(s beep.StreamSeekCloser, p int) bool {
+	buf := make([][2]float64, 1024)
+	for left := p - s.Position(); left > 0; {
+		n, ok := s.Stream(buf[:min(left, len(buf))])
+		if !ok {
+			return false
+		}
+		left -= n
+	}
+	return true
+}
+
+// find returns a decoder at the last intact frame that starts at or before
+// sample p, and a decoder at the next intact frame. Each is nil when the file
+// has no such frame.
+//
+// Each frame holds its position, so find halves the part of the file that can
+// hold the border between the 2 frames until nothing is left of it.
+func (d *flacDecoder) find(p int) (before, after beep.StreamSeekCloser, err error) {
+	info, err := d.file.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
 	for lo, hi := d.start, info.Size(); lo < hi; {
 		mid := lo + (hi-lo)/2
 		s, at, err := d.frameFrom(mid, hi)
 		switch {
 		case err != nil:
-			return fmt.Errorf("flac: %w", err)
+			return nil, nil, err
 		case s == nil:
 			hi = mid
 		case s.Position() > p:
@@ -103,29 +136,7 @@ func (d *flacDecoder) Seek(p int) error {
 			before, lo = s, at+1
 		}
 	}
-	target := before
-	if target == nil {
-		// The first frame of a file that was cut without a new encode has a
-		// position above 0.
-		target = after
-	}
-	if target == nil {
-		return errors.New("flac: no audio frame found")
-	}
-
-	skip := make([][2]float64, 1024)
-	for left := p - target.Position(); left > 0; {
-		n, ok := target.Stream(skip[:min(left, len(skip))])
-		if !ok {
-			if err := target.Err(); err != nil {
-				return err
-			}
-			return errors.New("flac: the position is after the end of the audio")
-		}
-		left -= n
-	}
-	d.StreamSeekCloser = target
-	return nil
+	return before, after, nil
 }
 
 // frameFrom returns a decoder at the first intact frame that starts in the

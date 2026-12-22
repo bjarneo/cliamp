@@ -163,15 +163,17 @@ func TestFLACSeek(t *testing.T) {
 	}
 }
 
-// A cut without a new encode keeps the positions of the original file, so the
-// first frame has a position above 0.
-func TestFLACSeekInACutFile(t *testing.T) {
-	const first = 10 // frame number
+// A seek to a place without audio moves to the next frame. A cut without a new
+// encode keeps the positions of the original file, so the first frame then has
+// a position above 0.
+func TestFLACSeekLandsOnTheNextFrame(t *testing.T) {
+	const first, damaged = 10, 20 // frame numbers
 	data, frames := testFLAC(false, flacTestLen)
+	data[frames[damaged]+200] ^= 0x10
 	d := openTestFLAC(t, slices.Delete(data, frames[0], frames[first]))
 	checkFLACAt(t, d, flacTestBlock*first)
 	for _, tt := range []struct{ seek, want int }{
-		{flacTestBlock*30 + 3, flacTestBlock*30 + 3},
+		{flacTestBlock*damaged + 5, flacTestBlock * (damaged + 1)},
 		{0, flacTestBlock * first},
 	} {
 		if err := d.Seek(tt.seek); err != nil {
@@ -181,17 +183,16 @@ func TestFLACSeekInACutFile(t *testing.T) {
 	}
 }
 
-// A seek that cannot reach its target leaves playback where it was.
+// A seek after the end of the audio leaves playback where it was. Only a file
+// with an unknown or a wrong length gets such a seek.
 func TestFLACFailedSeekKeepsPlaying(t *testing.T) {
-	const damaged = 20 // frame number
-	data, frames := testFLAC(false, 0)
-	data[frames[damaged]+200] ^= 0x10
+	data, _ := testFLAC(false, 0)
 	d := openTestFLAC(t, data)
 	const position = 3000
 	if err := d.Seek(position); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []int{flacTestBlock*damaged + 5, flacTestLen + 1, flacTestLen * 2} {
+	for _, p := range []int{flacTestLen + 1, flacTestLen * 2} {
 		if err := d.Seek(p); err == nil {
 			t.Errorf("Seek(%d) error = nil, want an error", p)
 		}
