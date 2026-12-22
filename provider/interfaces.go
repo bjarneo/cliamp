@@ -350,7 +350,8 @@ type PlaybackFormatReporter interface {
 // publishes the current track, so the art resolves on demand instead of
 // blocking the list.
 type ArtworkProvider interface {
-	// ArtworkFor returns a URL for track's cover, or false when unavailable.
+	// ArtworkFor returns a URL for track's cover. It returns false when the
+	// cover is not available and for a track of another provider.
 	ArtworkFor(track playlist.Track) (url string, ok bool)
 }
 

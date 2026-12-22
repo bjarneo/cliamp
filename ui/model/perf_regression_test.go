@@ -353,6 +353,31 @@ func TestArtworkURLCache(t *testing.T) {
 		}
 	})
 
+	t.Run("a saved track asks its own provider", func(t *testing.T) {
+		owner := &perfArtworkProvider{
+			commandsTestProvider: commandsTestProvider{name: "Navidrome"},
+			url:                  "file:///cover.jpg",
+			found:                true,
+		}
+		local := commandsTestProvider{name: "Local"}
+		m := Model{
+			provider:        owner,
+			playingProvider: "Local",
+			providers: []provider.Entry{
+				{Key: "local", Name: "Local", Provider: local},
+				{Key: "navidrome", Name: "Navidrome", Provider: owner},
+			},
+		}
+		track := playlist.Track{Path: "navidrome:track:1", Title: "Song"}
+		if got := m.artworkURL(track); got != "file:///cover.jpg" {
+			t.Fatalf("artworkURL() = %q, want the cover of the owner", got)
+		}
+		track.AlbumArtURL = "https://example.com/saved.jpg"
+		if got := m.artworkURL(track); got != track.AlbumArtURL {
+			t.Fatalf("artworkURL() = %q, want the saved cover", got)
+		}
+	})
+
 	t.Run("provider and album art key changes miss cache", func(t *testing.T) {
 		prov1 := &perfArtworkProvider{
 			commandsTestProvider: commandsTestProvider{name: "Prov1"},

@@ -136,7 +136,9 @@ func (m *Model) clearArtworkCache() {
 //
 // The track can outlive a provider switch: the tracks queued from the previous
 // provider keep playing while m.provider points at the new one. Ask the
-// provider that owns the track, and fall back to the active one.
+// provider that owns the track, and fall back to the active one. The local
+// provider plays favorites, history entries and saved playlists, so for a
+// track without a cover ask the other providers too.
 func (m *Model) artworkURL(track playlist.Track) string {
 	track = m.pluginMgr.Enriched(track)
 	key := artworkCacheKey{
@@ -161,6 +163,13 @@ func (m *Model) artworkURL(track playlist.Track) string {
 	if artwork, ok := provider.As[provider.ArtworkProvider](prov); ok {
 		if url, found := artwork.ArtworkFor(track); found {
 			resolved = url
+		}
+	}
+	for i := 0; resolved == "" && i < len(m.providers); i++ {
+		if artwork, ok := provider.As[provider.ArtworkProvider](m.providers[i].Provider); ok {
+			if url, found := artwork.ArtworkFor(track); found {
+				resolved = url
+			}
 		}
 	}
 	if resolved != "" {

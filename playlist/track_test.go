@@ -99,6 +99,24 @@ func TestFileURL(t *testing.T) {
 	}
 }
 
+func TestCacheAlbumArtOfAProvider(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, tt := range []struct{ name, data, ext string }{
+		{name: "png", data: "\x89PNG\r\n\x1a\nimage", ext: ".png"},
+		{name: "jpeg", data: "\xff\xd8\xff\xe0image", ext: ".jpg"},
+		{name: "webp", data: "RIFF\x00\x00\x00\x00WEBPVP8 ", ext: ".webp"},
+		{name: "error text", data: `{"status":"failed"}`},
+		{name: "no data"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := CacheAlbumArt([]byte(tt.data))
+			if (got != "") != (tt.ext != "") || filepath.Ext(got) != tt.ext {
+				t.Fatalf("CacheAlbumArt() = %q, want a file with the extension %q", got, tt.ext)
+			}
+		})
+	}
+}
+
 func TestCacheAlbumArtUsesContentHash(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

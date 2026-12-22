@@ -173,6 +173,8 @@ When playback starts, cliamp builds the stream URL in memory from the current ad
 
 Older versions saved the full stream URL, which holds a token of your password. cliamp reads such an entry as the same song with the new path. The old URL leaves `favorites.toml` and `history.toml` when cliamp next writes the file, and a playlist file when you next edit the playlist. An old export or log file keeps it. To make each old token invalid, change your password.
 
+A cover URL holds the same token. cliamp therefore downloads the cover of the song that plays to `~/.local/share/cliamp/album-art/`, and the media controls and plugins get the path of that file.
+
 The path does not name the server. If you change to a different server, remove the saved songs of the old server.
 
 For another Subsonic-compatible server, such as Airsonic or Gonic, use the same `[navidrome]` section with the URL and the account of that server.
@@ -216,7 +218,7 @@ CF-Access-Client-Secret = "$CF_ACCESS_CLIENT_SECRET"
 
 Rules:
 
-- cliamp sends the headers on each API request and each stream request to the server of `url`. Stream requests include the download of a track, a seek and a gapless preload.
+- cliamp sends the headers on each API request, each cover request and each stream request to the server of `url`. Stream requests include the download of a track, a seek and a gapless preload.
 - The scheme, host and port must equal those of `url`. If `url` has a path, such as `https://host/navidrome`, the request path must be under it. A request to another application on the same host gets none of the headers. If the server redirects to another origin, cliamp sends none of the headers there.
 - A value that is exactly `$NAME` or `${NAME}` reads the environment variable. See [Secrets from Environment Variables](configuration.md#secrets-from-environment-variables). Keep the secret out of `config.toml` this way.
 - A key can be bare or in quotes. cliamp keeps the letter case of the name. If 2 names differ only in letter case, cliamp keeps the first in sort order and writes a warning for the other.

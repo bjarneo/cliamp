@@ -3,6 +3,7 @@ package playlist
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -116,6 +117,17 @@ func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
 
 // runAlbumArtCleanup evicts old cache files after a write. Tests can replace it.
 var runAlbumArtCleanup = cleanupAlbumArtCache
+
+// CacheAlbumArt keeps the cover image data of a provider in the album art
+// cache, as cliamp does for the cover of a local file. It returns the file URL
+// of the image, or "" when data is not an image.
+func CacheAlbumArt(data []byte) string {
+	mimeType := http.DetectContentType(data)
+	if !strings.HasPrefix(mimeType, "image/") {
+		return ""
+	}
+	return cacheAlbumArt(&tag.Picture{MIMEType: mimeType, Data: data})
+}
 
 func cacheAlbumArt(picture *tag.Picture) string {
 	if picture == nil || len(picture.Data) == 0 {

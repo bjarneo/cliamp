@@ -125,6 +125,7 @@ type Client struct {
 	trackCache    map[string][]playlist.Track
 	trackCacheGen uint64
 	unsupported   map[string]error // endpoints the server rejects, memoized until Refresh
+	art           artwork
 }
 
 func newClient(d dialect, cfg Config) *Client {
