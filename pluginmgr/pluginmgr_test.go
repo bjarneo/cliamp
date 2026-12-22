@@ -252,8 +252,8 @@ func TestRemoveMissing(t *testing.T) {
 	if err == nil {
 		t.Error("Remove non-existent plugin should error")
 	}
-	if !strings.Contains(err.Error(), "not found") {
-		t.Errorf("error = %q, want to mention 'not found'", err.Error())
+	if !strings.Contains(err.Error(), "is not installed") {
+		t.Errorf("error = %q, want to mention 'is not installed'", err.Error())
 	}
 }
 

@@ -56,6 +56,9 @@ func SetupPlugins() ([]*SetupPlugin, error) {
 
 func setupPlugin(dir, id string, trust plugintrust.Manifest) (*SetupPlugin, error) {
 	data, err := pluginservice.ReadRegular(filepath.Join(dir, id+".wasm"), wasm.MaxFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, notInstalled(id)
+	}
 	if err != nil {
 		return nil, err
 	}

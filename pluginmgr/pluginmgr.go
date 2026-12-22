@@ -346,7 +346,7 @@ func Trust(name string, assumeYes bool) error {
 	}
 	i := slices.IndexFunc(files, func(f plugin.PluginFile) bool { return f.Name == name })
 	if i < 0 {
-		return fmt.Errorf("plugin %q not found", name)
+		return notInstalled(name)
 	}
 	path := files[i].Path
 	trust, err := plugintrust.Load(dir)
@@ -433,7 +433,7 @@ func Remove(name string) error {
 	filePath := filepath.Join(dir, name+".wasm")
 	if err := os.Remove(filePath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("plugin %q not found", name)
+			return notInstalled(name)
 		}
 		return err
 	}

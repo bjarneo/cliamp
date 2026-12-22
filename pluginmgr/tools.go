@@ -28,12 +28,18 @@ func Update(id string, all, yes bool) error {
 	}
 	if all {
 		files, err := plugin.Discover(dir)
-		if err != nil {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
+		}
+		if len(files) == 0 {
+			fmt.Fprintln(output, "No plugins installed.")
 		}
 		var errs []error
 		for _, f := range files {
-			if err := Update(f.Name, false, yes); err != nil {
+			err := Update(f.Name, false, yes)
+			if errors.Is(err, errNoSource) {
+				fmt.Fprintf(output, "Skipped: %v\n", err)
+			} else if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", f.Name, err))
 			}
 		}
@@ -42,12 +48,23 @@ func Update(id string, all, yes bool) error {
 	if err := validateName(id); err != nil {
 		return err
 	}
+	if _, err := os.Lstat(filepath.Join(dir, id+".wasm")); errors.Is(err, os.ErrNotExist) {
+		return notInstalled(id)
+	}
 	b, err := pluginservice.ReadRegular(filepath.Join(dir, "."+id+".source"), 8192)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w for %s. Replace its file in %s, then run cliamp plugins trust %s", errNoSource, id, dir, id)
+	}
 	if err != nil {
 		return fmt.Errorf("read install source: %w", err)
 	}
 	return install(string(b), id, yes)
 }
+
+// errNoSource marks a plugin that the user copied to the plugin directory.
+var errNoSource = errors.New("no install source is recorded")
+
+func notInstalled(id string) error { return fmt.Errorf("plugin %q is not installed", id) }
 
 func stem(path string) string { return strings.TrimSuffix(filepath.Base(path), ".wasm") }
 
@@ -68,29 +85,15 @@ func Manage(command, id string) error {
 		if err != nil {
 			return err
 		}
-		path = filepath.Join(dir, id+".wasm")
 		if command == "logs" {
-			f, err := os.Open(filepath.Join(filepath.Dir(dir), "plugins.log"))
-			if err != nil {
-				return err
-			}
-			defer f.Close()
-			if info, err := f.Stat(); err == nil && info.Size() > 1<<20 {
-				_, _ = f.Seek(-1<<20, io.SeekEnd)
-			}
-			data, err := io.ReadAll(io.LimitReader(f, 1<<20))
-			if err != nil {
-				return err
-			}
-			for line := range strings.SplitSeq(string(data), "\n") {
-				if strings.Contains(line, "["+id+"]") {
-					fmt.Fprintln(output, printable(line))
-				}
-			}
-			return nil
+			return showLogs(dir, id)
 		}
+		path = filepath.Join(dir, id+".wasm")
 	}
 	data, err := pluginservice.ReadRegular(path, maxPluginSize)
+	if path != id && errors.Is(err, os.ErrNotExist) {
+		return notInstalled(id)
+	}
 	if err != nil {
 		return err
 	}
@@ -111,6 +114,38 @@ func Manage(command, id string) error {
 		wasm.Manifest
 		Guide wasm.Setup `json:"setup,omitzero"`
 	}{m, m.Setup})
+}
+
+// showLogs prints the recent log lines of a plugin. The lines of a plugin stay
+// in the log after its removal.
+func showLogs(dir, id string) error {
+	var data []byte
+	f, err := os.Open(filepath.Join(filepath.Dir(dir), "plugins.log"))
+	if err == nil {
+		defer f.Close()
+		if info, err := f.Stat(); err == nil && info.Size() > 1<<20 {
+			_, _ = f.Seek(-1<<20, io.SeekEnd)
+		}
+		data, err = io.ReadAll(io.LimitReader(f, 1<<20))
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	found := false
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if strings.Contains(line, "["+id+"]") {
+			fmt.Fprintln(output, printable(line))
+			found = true
+		}
+	}
+	if found {
+		return nil
+	}
+	if _, err := os.Lstat(filepath.Join(dir, id+".wasm")); errors.Is(err, os.ErrNotExist) {
+		return notInstalled(id)
+	}
+	fmt.Fprintln(output, "No log entries.")
+	return nil
 }
 
 func Scaffold(id, lang string) error {

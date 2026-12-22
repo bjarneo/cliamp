@@ -81,7 +81,7 @@ cliamp plugins remove hello
 `check` takes a file or the ID of an installed plugin, for example `cliamp plugins check hello`.
 
 Install one source per ID. A repository supplies `<id>.wasm` in its root. The repository name can start with `cliamp-plugin-`. The web address of a repository on GitHub, GitLab or Codeberg also works.
-The installer records the source for updates. An update with the same file reports that the plugin is up to date and asks nothing. A manual copy needs `trust` and manual updates.
+The installer records the source for updates. An update with the same file reports that the plugin is up to date and asks nothing. A manual copy needs `trust` and manual updates, and `cliamp plugins update --all` skips it.
 
 In a terminal, `cliamp plugins setup subsonic` opens the same wizard. With piped input it reads one line per field in manifest order. Blank lines keep saved values.
 A secret field requires `credentials` and uses the credential store. The wizard never loads a stored secret into the editor. `Ctrl+T` reveals only new input.

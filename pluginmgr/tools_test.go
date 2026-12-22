@@ -123,6 +123,66 @@ func writeModules(t *testing.T, dir, version string, ids ...string) (paths []str
 	return paths
 }
 
+// No command shows the error of a file read for an unknown ID, for a plugin
+// without log lines or for a manual copy.
+func TestMessagesForPluginStates(t *testing.T) {
+	home := withTempHome(t)
+	out := silenceOutput(t)
+	unknown := func(when string) {
+		t.Helper()
+		for name, err := range map[string]error{
+			"check": Manage("check", "nosuch"), "info": Manage("info", "nosuch"), "permissions": Manage("permissions", "nosuch"),
+			"enable": Manage("enable", "nosuch"), "disable": Manage("disable", "nosuch"), "logs": Manage("logs", "nosuch"),
+			"update": Update("nosuch", false, true), "setup": Setup(t.Context(), "nosuch"),
+			"trust": Trust("nosuch", true), "remove": Remove("nosuch"),
+		} {
+			if err == nil || err.Error() != `plugin "nosuch" is not installed` {
+				t.Errorf("%s of an unknown ID %s = %v", name, when, err)
+			}
+		}
+	}
+	unknown("without a plugin directory")
+	if err := Update("", true, true); err != nil || out.String() != "No plugins installed.\n" {
+		t.Errorf("update --all without a plugin directory = %v, output %q", err, out)
+	}
+
+	if err := Install(writeModules(t, home, "1", "p")[0], true); err != nil {
+		t.Fatal(err)
+	}
+	unknown("with a plugin directory")
+
+	configDir := filepath.Join(home, ".config", "cliamp")
+	logs := func(id string) string {
+		t.Helper()
+		out.Reset()
+		if err := Manage("logs", id); err != nil {
+			t.Errorf("logs %s: %v", id, err)
+		}
+		return out.String()
+	}
+	if got := logs("p"); got != "No log entries.\n" {
+		t.Errorf("logs without a log file = %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "plugins.log"), []byte("[removed] info: hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := logs("p"); got != "No log entries.\n" {
+		t.Errorf("logs of a plugin without lines = %q", got)
+	}
+	if got := logs("removed"); got != "[removed] info: hello\n" {
+		t.Errorf("logs of a removed plugin = %q", got)
+	}
+
+	writeModules(t, filepath.Join(configDir, "plugins"), "1", "manual")
+	if err := Update("manual", false, true); err == nil || !strings.Contains(err.Error(), "no install source") || !strings.Contains(err.Error(), "cliamp plugins trust manual") {
+		t.Errorf("update of a manual copy = %v, want the step for it", err)
+	}
+	out.Reset()
+	if err := Update("", true, true); err != nil || !strings.Contains(out.String(), "p is up to date") || !strings.Contains(out.String(), "Skipped: no install source is recorded for manual") {
+		t.Errorf("update --all with a manual copy = %v, output %q", err, out)
+	}
+}
+
 // check takes a file or the ID of an installed plugin. A project directory with
 // the name of the plugin is no file.
 func TestCheckTakesFileOrID(t *testing.T) {
