@@ -375,9 +375,8 @@ func (m Model) WaitReports(timeout time.Duration) bool {
 // any Recently Played surfaces. Called when playback of the track begins so
 // the list mirrors what is playing right now, not the previous song.
 //
-// The write is synchronous so successive entries preserve their ordering on
-// disk; the file is small (~30 KB at the 200-entry cap) so latency is
-// sub-millisecond.
+// The write is synchronous, so successive entries keep their order on disk. It
+// takes about 6 ms on an SSD, because WriteFileAtomic waits for the disk.
 func (m *Model) recordListenedTrack(track playlist.Track) tea.Cmd {
 	if m.historyStore == nil {
 		return nil
