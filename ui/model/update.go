@@ -57,13 +57,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer m.publishRuntimeState()
 
-	if cmd, handled := m.handleRuntimeMsg(msg); handled {
-		return m, cmd
+	var gapless tea.Cmd
+	switch msg.(type) {
+	case tickMsg:
+		// handleTick follows a gapless switch itself.
+	case tea.KeyPressMsg:
+		// The key is for the row that the user sees, so the cursor stays.
+		cursor, scroll := m.plCursor, m.plScroll
+		gapless, _ = m.followGapless()
+		m.plCursor, m.plScroll = cursor, scroll
+	default:
+		gapless, _ = m.followGapless()
 	}
-	if m.headless {
-		return m, nil
+	cmd, handled := m.handleRuntimeMsg(msg)
+	if !handled && !m.headless {
+		cmd = m.handleUIMsg(msg)
 	}
-	return m, m.handleUIMsg(msg)
+	if gapless != nil {
+		cmd = tea.Batch(gapless, cmd)
+	}
+	return m, cmd
 }
 
 // handleUIMsg dispatches TUI-only presentation messages (keyboard/paste input,

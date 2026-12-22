@@ -378,8 +378,9 @@ func (m Model) maybeRequestVisualizerRefresh(msg tea.Msg, wasScreen topLevelScre
 func (m *Model) handleTick(msg tickMsg) tea.Cmd {
 	now := time.Time(msg)
 	dt := m.tickDelta(now)
+	gaplessCmd, gaplessAdvanced := m.followGapless()
 	if m.expireSleep(now) {
-		return tickCmdAt(m.tickInterval())
+		return tea.Batch(gaplessCmd, tickCmdAt(m.tickInterval()))
 	}
 
 	m.tickSampleClock()
@@ -387,6 +388,9 @@ func (m *Model) handleTick(msg tickMsg) tea.Cmd {
 		m.tickVisualizer(now)
 	}
 	var cmds []tea.Cmd
+	if gaplessCmd != nil {
+		cmds = append(cmds, gaplessCmd)
+	}
 	// Process debounced yt-dlp seek.
 	if cmd := m.tickSeek(dt); cmd != nil {
 		cmds = append(cmds, cmd)
@@ -405,15 +409,6 @@ func (m *Model) handleTick(msg tickMsg) tea.Cmd {
 		// Preserve any seek/lyric commands already queued this tick
 		// rather than dropping them on the early return.
 		return tea.Batch(append(cmds, playCmd, tickCmdAt(ui.TickFast))...)
-	}
-	// Check gapless transition (audio already playing next track)
-	gaplessAdvanced := m.player.GaplessAdvanced()
-	if gaplessAdvanced {
-		gaplessCmds, playing := m.tickGapless()
-		if !playing {
-			return tea.Batch(append(cmds, tickCmdAt(m.tickInterval()))...)
-		}
-		cmds = append(cmds, gaplessCmds...)
 	}
 	m.tickProgressReport(now)
 	m.tickResumeSave(now)
@@ -681,11 +676,20 @@ func (m *Model) restartStream() (tea.Cmd, bool) {
 	return playCmd, true
 }
 
-// tickGapless follows a gapless switch that the player already made to the
+// followGapless follows a gapless switch that the player already made to the
 // preloaded track. It reports the finished track, moves the playlist on and
-// arms the preload after the new track. playing is false when the queue
-// ended instead.
-func (m *Model) tickGapless() (cmds []tea.Cmd, playing bool) {
+// arms the preload after the new track. Each message runs it first, so that a
+// skip, a seek or a queue edit starts from the track that sounds. It returns
+// false when the player did not switch.
+func (m *Model) followGapless() (tea.Cmd, bool) {
+	if m.player == nil || !m.player.GaplessAdvanced() {
+		return nil, false
+	}
+	if m.buffering {
+		// The player switched just as another track began to load. That track
+		// replaces the audio, so the playlist stays on it.
+		return nil, true
+	}
 	// Leave the track that just finished before advancing the playlist.
 	// For gapless, the track played fully (100% ≥ 50%), so elapsed = duration.
 	// The player stashed the finished pipeline's real duration at swap
@@ -699,11 +703,11 @@ func (m *Model) tickGapless() (cmds []tea.Cmd, playing bool) {
 
 	newTrack, ok := m.advanceToNext(false)
 	if !ok {
-		return nil, false
+		return nil, true
 	}
+	m.startPaused = false
 	m.failedRun = failedRun{}
 	newTrack, startCmd := m.beginPlaybackTrack(newTrack)
-	m.clockFresh = false
 	// The preload that just fired is consumed — clear the in-flight flag
 	// so the next track can be preloaded.
 	m.preloading = false
@@ -714,7 +718,10 @@ func (m *Model) tickGapless() (cmds []tea.Cmd, playing bool) {
 	m.err = nil
 	// Gapless advances without calling playTrack(), so emit now-playing here.
 	historyCmd := m.nowPlaying(newTrack)
-	return []tea.Cmd{startCmd, historyCmd, m.preloadNext()}, true
+	preloadCmd := m.preloadNext()
+	// The message that follows can move the position.
+	m.clockFresh = false
+	return tea.Batch(startCmd, historyCmd, preloadCmd), true
 }
 
 // tickDrain handles a track that played to its end with no preloaded next

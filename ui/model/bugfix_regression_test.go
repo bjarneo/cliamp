@@ -169,7 +169,7 @@ func TestTickProgressReportSkipsBufferingAndRunsAfterGapless(t *testing.T) {
 	}
 
 	// Simulate gapless transition on tick: player position is now 0 for track B,
-	// while currentPlaybackTrack was still track A before tickGapless runs.
+	// while currentPlaybackTrack was still track A before followGapless runs.
 	m.buffering = false
 	eng.position = 0
 	eng.gaplessAdvanced = true
