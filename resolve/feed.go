@@ -32,7 +32,8 @@ const (
 // It accepts only absolute HTTP(S) URLs without userinfo, including redirects,
 // and uses the shared 30-second client with caller-controlled cancellation.
 // It reads at most 32 MiB, keeping the episodes parsed before the cap cuts a
-// larger feed short, or before the client times out once 300 are parsed, and
+// larger feed short, before the client times out once 300 are parsed, or
+// before an XML error that the parser cannot pass, and
 // returns the newest 300 playable episodes, newest first by publication date. Feeds do not promise an order, and long-running
 // shows often list oldest-first, so the whole feed is read before the limit
 // applies. Episodes sharing a publication time keep their feed order, and
@@ -67,24 +68,32 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 	}
 
 	body := &io.LimitedReader{R: resp.Body, N: maxFeedBody}
-	dec := xml.NewDecoder(body)
+	dec := xml.NewDecoder(feedText{body})
 	dec.CharsetReader = charset.NewReaderLabel
+	// Publishers put HTML in a feed, such as &nbsp;, a bare & or an open <br>.
+	dec.Strict = false
+	dec.Entity = xml.HTMLEntity
 	var episodes []feedEpisode
 	var channelTitle, channelArt string
 	var seenRSS, seenChannel bool
-	// keepParsed reports whether an error only cut the feed short, so the episodes
+	// keepParsed reports whether err only cut the feed short, so the episodes
 	// parsed so far stand: the cap stopped the read, or any error, a deadline included,
-	// came after maxFeedEpisodes, where parsing used to stop. A cancellation stays an error.
-	keepParsed := func() bool {
+	// came after maxFeedEpisodes, where parsing used to stop. An XML error comes back
+	// with each download, so the episodes before it stand too. A cancellation stays an
+	// error, and so does a failed download.
+	keepParsed := func(err error) bool {
 		if !seenChannel || errors.Is(ctx.Err(), context.Canceled) {
 			return false
+		}
+		if _, ok := errors.AsType[*xml.SyntaxError](err); ok && len(episodes) > 0 {
+			return true
 		}
 		return body.N == 0 || len(episodes) >= maxFeedEpisodes
 	}
 	depth := 0
 	for {
 		if err := ctx.Err(); err != nil {
-			if keepParsed() {
+			if keepParsed(err) {
 				break
 			}
 			return nil, fmt.Errorf("parsing feed: %w", err)
@@ -97,7 +106,7 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 			break
 		}
 		if err != nil {
-			if keepParsed() {
+			if keepParsed(err) {
 				break
 			}
 			return nil, fmt.Errorf("parsing feed: %w", err)
@@ -244,7 +253,7 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 			}
 		}
 		if err != nil {
-			if keepParsed() {
+			if keepParsed(err) {
 				break
 			}
 			return nil, fmt.Errorf("parsing feed: %w", err)
@@ -264,6 +273,20 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 		}
 	}
 	return tracks, nil
+}
+
+// feedText reads a feed and replaces the control characters that XML does not
+// allow with spaces. The escape character stays, because some encodings use it.
+type feedText struct{ r io.Reader }
+
+func (t feedText) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	for i, c := range p[:n] {
+		if c < ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\x1b' {
+			p[i] = ' '
+		}
+	}
+	return n, err
 }
 
 // rfc822Offsets are the named zones RFC 822 defines, in seconds east of UTC.

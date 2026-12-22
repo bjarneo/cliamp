@@ -324,6 +324,8 @@ func TestFeedErrors(t *testing.T) {
 		{"valid empty RSS", emptyRSS, "", 200},
 		{"valid comments", `<!--before-->` + emptyRSS + `<!--after-->`, "", 200},
 		{"no playable episodes", `<rss><channel><item><title>Only text</title></item></channel></rss>`, "", 200},
+		{"open enclosure", `<rss><channel><item><enclosure></item></channel></rss>`, "", 200},
+		{"unknown entity", `<rss><channel><title>&unknown;</title></channel></rss>`, "", 200},
 		{"empty", "", "parsing feed", 200},
 		{"text", "not XML", "parsing feed", 200},
 		{"HTML", `<html><body>Not RSS</body></html>`, "parsing feed", 200},
@@ -335,9 +337,6 @@ func TestFeedErrors(t *testing.T) {
 		{"multiple roots", emptyRSS + emptyRSS, "parsing feed", 200},
 		{"trailing text", emptyRSS + "not XML", "parsing feed", 200},
 		{"truncated", `<rss><channel><item>`, "parsing feed", 200},
-		{"malformed enclosure", `<rss><channel><item><enclosure></item></channel></rss>`, "parsing feed", 200},
-		{"malformed after episode", `<rss><channel><item><enclosure url="https://example.com/audio.mp3"/></item></wrong>`, "parsing feed", 200},
-		{"unknown entity", `<rss><channel><title>&unknown;</title></channel></rss>`, "parsing feed", 200},
 		{"invalid UTF-8", "<rss><channel><title>\xff</title></channel></rss>", "parsing feed", 200},
 		{"unknown charset", `<?xml version="1.0" encoding="not-an-encoding"?>` + emptyRSS, "parsing feed", 200},
 		{"not found", emptyRSS, "http status 404", 404},
@@ -360,6 +359,54 @@ func TestFeedErrors(t *testing.T) {
 				t.Fatalf("tracks = %+v, err = %v; want nil tracks and error containing %q", tracks, err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// Publishers put HTML, a bare & and control characters in a feed. They do not
+// hide an episode. The parser stops at other mistakes, and it keeps the episodes
+// before them.
+func TestFeedMistakes(t *testing.T) {
+	all := func(title string) []string { return []string{"First", title, "Last"} }
+	tests := []struct {
+		name, title, rest string // the second of 3 episodes
+		want              []string
+	}{
+		{"HTML entity", "B&nbsp;side", "", all("B\u00a0side")},
+		{"bare ampersand", "Q & A", "", all("Q & A")},
+		{"ampersand in the URL", "Second", `<link>https://example.com/?a=1&b=2</link>`, all("Second")},
+		{"open tag", "Second", "<description>One<br>two</description>", all("Second")},
+		{"control character", "Side\vB", "", all("Side B")},
+		{"end tag without a start", "Second", "<description>One</p>two</description>", []string{"First"}},
+		{"text that is not UTF-8", "Caf\xe9", "", []string{"First"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			const audio = `<enclosure url="https://example.com/audio.mp3"/></item>`
+			tracks, err := Feed(context.Background(), serveFeed(t, `<rss><channel><item><title>First</title>`+audio+
+				`<item><title>`+tt.title+`</title>`+tt.rest+audio+`<item><title>Last</title>`+audio+`</channel></rss>`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, track := range tracks {
+				got = append(got, track.Title)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("episodes = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The next try of a download that failed can give the whole feed.
+func TestFeedCutDownload(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		io.WriteString(w, `<rss><channel><item><enclosure url="https://example.com/audio.mp3"/></item>`)
+	}))
+	defer srv.Close()
+	if tracks, err := Feed(context.Background(), srv.URL); err == nil {
+		t.Fatalf("got %d tracks and no error; want the failed download", len(tracks))
 	}
 }
 
@@ -764,9 +811,7 @@ func TestFeedClientTimeout(t *testing.T) {
 	}
 }
 
-func TestFeedXMLErrorAfterLimit(t *testing.T) {
-	// A broken item past maxFeedEpisodes keeps the parsed episodes, as the old
-	// 300-item read never reached it; before that, the feed fails.
+func TestFeedKeepsEpisodesBeforeXMLError(t *testing.T) {
 	start := time.Date(2020, 1, 1, 12, 0, 0, 0, time.UTC)
 	for _, sent := range []int{305, 10} {
 		t.Run(strconv.Itoa(sent), func(t *testing.T) {
@@ -776,16 +821,11 @@ func TestFeedXMLErrorAfterLimit(t *testing.T) {
 				fmt.Fprintf(&b, `<item><title>Episode %d</title><pubDate>%s</pubDate><enclosure url="https://example.com/%d.mp3"/></item>`,
 					i, start.AddDate(0, 0, i).Format(time.RFC1123Z), i)
 			}
-			b.WriteString(`<item><title>Broken &nbsp; entity</title></item></channel></rss>`)
+			b.WriteString("<item><title>Not UTF-8: \xff</title></item></channel></rss>")
 			tracks, err := Feed(context.Background(), serveFeed(t, b.String()))
-			if sent < maxFeedEpisodes {
-				if err == nil {
-					t.Fatalf("got %d tracks and no error; want the XML error", len(tracks))
-				}
-				return
-			}
-			if err != nil || len(tracks) != maxFeedEpisodes || tracks[0].Title != fmt.Sprintf("Episode %d", sent) {
-				t.Fatalf("got %d tracks, err = %v; want %d, newest first", len(tracks), err, maxFeedEpisodes)
+			want := min(sent, maxFeedEpisodes)
+			if err != nil || len(tracks) != want || tracks[0].Title != fmt.Sprintf("Episode %d", sent) {
+				t.Fatalf("got %d tracks, err = %v; want %d, newest first", len(tracks), err, want)
 			}
 		})
 	}

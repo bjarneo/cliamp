@@ -66,7 +66,7 @@ func TestIPCPodcastFeedAdd(t *testing.T) {
 	}{
 		{name: "episodes", body: ipcPodcastRSS},
 		{name: "empty", body: `<rss><channel><item><title>No audio</title></item></channel></rss>`, wantError: "no playable episodes"},
-		{name: "malformed after episodes", body: strings.TrimSuffix(ipcPodcastRSS, "</channel></rss>"), wantError: "parsing feed"},
+		{name: "malformed after episodes", body: strings.TrimSuffix(ipcPodcastRSS, "</channel></rss>")},
 		{name: "not RSS", body: `<html>Not a feed</html>`, wantError: "parsing feed"},
 		{name: "HTTP error", status: http.StatusBadGateway, wantError: "502"},
 	}
