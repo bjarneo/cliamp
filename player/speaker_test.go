@@ -3,8 +3,10 @@ package player
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +120,56 @@ func (*levelDecoder) Close() error   { return nil }
 func levelTrack(level float64, frames int) *trackPipeline {
 	d := &levelDecoder{level: level, left: frames}
 	return &trackPipeline{decoder: d, stream: d}
+}
+
+// When a track ends, the speaker buffer still holds its last samples. The
+// speaker plays them before it suspends. A start in that time keeps it running.
+func TestSpeakerPlaysTheEndOfTheTrack(t *testing.T) {
+	for _, next := range []bool{false, true} {
+		t.Run(fmt.Sprintf("next track %v", next), func(t *testing.T) {
+			out := useTestOutput(t)
+			p := &Player{sr: 1000, gapless: &gaplessStreamer{}, tapBufferFrames: 4096, suspended: true, speakerBufferFrames: 100}
+			p.speed.Store(math.Float64bits(1))
+			suspended := func() bool {
+				p.suspendMu.Lock()
+				defer p.suspendMu.Unlock()
+				return out.suspended
+			}
+			if err := p.playPipelineForGeneration(levelTrack(0.5, 32), 0); err != nil {
+				t.Fatal(err)
+			}
+			out.readAhead(64)
+			if !p.Drained() {
+				t.Fatal("the track did not end")
+			}
+			p.Stop()
+			if suspended() {
+				t.Fatal("the speaker suspended before it played the end of the track")
+			}
+			if got := out.play(32); slices.Min(got) != 0.5 {
+				t.Errorf("the end of the track = %v, want 0.5", got)
+			}
+			if !next {
+				for deadline := time.Now().Add(10 * time.Second); !suspended(); time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("the speaker did not suspend after the end of the track")
+					}
+				}
+				return
+			}
+			if err := p.playPipelineForGeneration(levelTrack(0.25, -1), 0); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(200 * time.Millisecond)
+			if suspended() {
+				t.Error("the end of the last track suspended the speaker during the next track")
+			}
+			p.Stop()
+			if !suspended() {
+				t.Error("a stop in the middle of a track did not suspend the speaker")
+			}
+		})
+	}
 }
 
 // After a pause or a stop, the device must not play the samples of the old

@@ -114,8 +114,9 @@ type Player struct {
 	current         *trackPipeline // active track's resources
 	nextPipeline    *trackPipeline // preloaded track's resources
 	started         bool           // true after first speaker.Play()
-	suspendMu       sync.Mutex     // guards suspended, dropQueued and speaker suspend/resume/drop calls
+	suspendMu       sync.Mutex     // guards suspended, suspendTimer, dropQueued and speaker suspend/resume/drop calls
 	suspended       bool           // true when speaker.Suspend() has been called
+	suspendTimer    *time.Timer    // suspends the speaker after the end of a track, or nil
 	dropQueued      bool           // the suspended speaker holds samples of a stopped track or from before a seek; the next resume drops them
 	ctrl            *beep.Ctrl
 	volMin          atomic.Uint64 // dB floor stored as Float64bits, range [-90, 0]
@@ -697,7 +698,7 @@ func (p *Player) TogglePause() {
 		pauseNotify.SetPaused(paused)
 	}
 	if paused {
-		p.suspendSpeaker(false)
+		p.suspendSpeaker(false, 0)
 	} else {
 		p.resumeSpeaker(false)
 	}
@@ -766,7 +767,12 @@ func (p *Player) stopBeepLocked() (*trackPipeline, *trackPipeline) {
 	speaker.Unlock()
 
 	p.stopStreamMetadata()
-	p.suspendSpeaker(!drained)
+	var after time.Duration
+	if drained {
+		// The speaker buffer still holds the end of the track.
+		after = framesToDuration(int64(p.speakerBufferFrames), p.sr)
+	}
+	p.suspendSpeaker(!drained, after)
 	return oldCurrent, oldNext
 }
 
@@ -774,7 +780,7 @@ func (p *Player) stopBeepLocked() (*trackPipeline, *trackPipeline) {
 // the ALSA audio callback goroutine blocks (zero CPU) instead of streaming
 // silence. Resume is called automatically on the next track start. The next
 // start drops the samples that the speaker queued. When the track played to
-// its end, they are its last samples, and the next start plays them.
+// its end, they are its last samples, and the speaker suspends after them.
 func (p *Player) Stop() {
 	// Reject a preload still loading in the background, as ClearPreload does,
 	// so it cannot arm a next track on the stopped player.
@@ -1557,7 +1563,8 @@ func (p *Player) HasSourceResolver(path string) bool {
 // on a condition variable instead of busy-looping. Safe to call multiple
 // times. The speaker keeps the samples that it queued. When drop is true,
 // they belong to a track that stopped, and the next resume drops them.
-func (p *Player) suspendSpeaker(drop bool) {
+// The speaker plays on for the time after, unless a resume comes before.
+func (p *Player) suspendSpeaker(drop bool, after time.Duration) {
 	p.suspendMu.Lock()
 	defer p.suspendMu.Unlock()
 
@@ -1565,6 +1572,27 @@ func (p *Player) suspendSpeaker(drop bool) {
 		p.dropQueued = p.dropQueued || drop
 		return
 	}
+	if p.suspendTimer != nil {
+		return
+	}
+	if after <= 0 {
+		p.suspendLocked(drop)
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(after, func() {
+		p.suspendMu.Lock()
+		defer p.suspendMu.Unlock()
+		if p.suspendTimer == timer {
+			p.suspendTimer = nil
+			p.suspendLocked(drop)
+		}
+	})
+	p.suspendTimer = timer
+}
+
+// suspendLocked suspends the speaker. The caller holds suspendMu.
+func (p *Player) suspendLocked(drop bool) {
 	if err := speaker.Suspend(); err != nil {
 		// Non-fatal: the ALSA driver may return an error if the context
 		// has already hit a terminal error. Continue without tracking
@@ -1604,6 +1632,10 @@ func (p *Player) resumeSpeaker(drop bool) {
 	p.suspendMu.Lock()
 	defer p.suspendMu.Unlock()
 
+	if p.suspendTimer != nil {
+		p.suspendTimer.Stop()
+		p.suspendTimer = nil
+	}
 	if !p.suspended {
 		return
 	}
