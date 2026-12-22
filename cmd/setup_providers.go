@@ -183,8 +183,8 @@ func providers() []providerSpec {
 			shortcut:    "P",
 			summaryLine: "Stream your Plex music libraries after a browser sign-in or with an X-Plex-Token.",
 			needs: []string{
-				"A Plex account for the browser sign-in, which finds your servers",
-				"Or a server URL and an X-Plex-Token from support.plex.tv/articles/204059436",
+				"A Plex account for the browser sign-in",
+				"Or a server URL and an X-Plex-Token",
 				"Optional comma-separated list of music library names",
 			},
 			docs:     "docs/plex.md",
@@ -427,9 +427,9 @@ func providers() []providerSpec {
 			summaryLine: "Stream your Spotify Premium library with librespot or Spotify Soloist.",
 			needs: []string{
 				"Spotify Premium subscription",
-				"Built-in player: Developer app client_id (recommended) or shared fallback",
-				"Soloist backend: Soloist API key from developer.spotify.com/dashboard/soloist",
-				"Browser OAuth sign-in happens on first launch in cliamp",
+				"Built-in player: your client_id or the shared one",
+				"Soloist: a Soloist API key",
+				"A browser for the sign-in",
 			},
 			docs:       "docs/spotify.md",
 			nextStep:   "Open Spotify with S in the player. Press Enter to sign in through your browser.",

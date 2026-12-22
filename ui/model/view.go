@@ -113,11 +113,11 @@ func (m Model) renderProviderEmptyState(budget int) string {
 			dimStyle.Render("  Press ")+helpKeyStyle.Render(" Ctrl+F ")+dimStyle.Render(" to search."))
 	}
 	if m.provider != nil {
-		if hint, ok := providerEmptyStateHint[strings.ToLower(m.provider.Name())]; ok {
-			lines = append(lines, dimStyle.Render("  "+hint))
-		} else {
-			lines = append(lines, dimStyle.Render("  Press Ctrl+R to reload, or run `cliamp setup` to configure services."))
+		hint, ok := providerEmptyStateHint[strings.ToLower(m.provider.Name())]
+		if !ok {
+			hint = "Press Ctrl+R to reload, or run `cliamp setup` to configure services."
 		}
+		lines = append(lines, dimWrapped(hint, m.helpWidth())...)
 	}
 	return strings.Join(fitLines(lines, budget), "\n")
 }

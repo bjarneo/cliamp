@@ -644,15 +644,13 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 			"",
 			m.renderSwatchRow(),
 		)
-		if height >= 12 {
-			lines = append(lines, "", s.textBold.Render("No account needed"))
-			lines = append(lines, wrapPlain(s.text, "Start with cliamp radio, podcasts, or local files. Add a service at any time.", width)...)
-		}
+		lines = append(lines, "", s.textBold.Render("No account needed"))
+		lines = append(lines, wrapPlain(s.text, "Start with cliamp radio, podcasts, or local files. Add a service at any time.", width)...)
 
 	case "startup":
 		startProv := m.cfg.Provider
 		if startProv == "" {
-			startProv = "cliamp (cliamp radio)"
+			startProv = "cliamp radio"
 		}
 		initDir := m.cfg.InitialDirectory
 		if initDir == "" {
@@ -660,17 +658,17 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 		}
 		dlDir := m.cfg.Downloads.Directory
 		if dlDir == "" {
-			dlDir = "~/Music/cliamp (default)"
+			dlDir = "~/Music/cliamp"
 		}
 		podCtry := m.cfg.Podcast.Country
 		if podCtry == "" {
-			podCtry = "us (default)"
+			podCtry = "us"
 		}
 		lines = append(lines,
 			spread(s.accentBold.Render("Startup & Folders"), s.badgeDim.Render("Preferences"), width),
 			"",
 		)
-		lines = append(lines, wrapPlain(s.text, "Set which source opens on launch and where local browsing and downloads live.", width)...)
+		lines = append(lines, wrapPlain(s.text, "Choose the source that opens at start, and your folders.", width)...)
 		lines = append(lines,
 			"",
 			s.dim.Render("CURRENT"),
@@ -679,9 +677,9 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 			"  "+s.dim.Render("Downloads:  ")+s.text.Render(ansi.Truncate(dlDir, max(8, width-14), "…")),
 			"  "+s.dim.Render("Podcasts:   ")+s.text.Render(podCtry),
 			"",
-			s.dim.Render("READY OUT OF THE BOX"),
+			s.dim.Render("IN THE PLAYER"),
 		)
-		lines = append(lines, wrapPlain(s.text, "In the player, press R for radio, O for podcasts, or o for local files.", width)...)
+		lines = append(lines, wrapPlain(s.text, "Press R for radio, O for podcasts or o for local files.", width)...)
 
 	case "tools":
 		lines = append(lines,
@@ -692,37 +690,30 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 		lines = append(lines,
 			"",
 			s.dim.Render("AUDIO DECODERS"),
-			"  "+s.ok.Render("✓ ")+s.text.Render("Built-in: MP3, FLAC, Ogg Vorbis, WAV"),
+			"  "+s.ok.Render("✓ ")+s.text.Render("Built-in: MP3, FLAC, Ogg, WAV"),
 		)
 		if m.tools.ffmpegFound {
 			lines = append(lines, "  "+s.ok.Render("✓ ")+s.text.Render("ffmpeg: ")+s.dim.Render(ansi.Truncate(m.tools.ffmpegPath, max(8, width-12), "…")))
 		} else {
-			lines = append(lines,
-				"  "+s.warn.Render("✗ ")+s.warn.Render("ffmpeg not found"),
-				"    "+s.dim.Render("Install: "+m.tools.ffmpegHint),
-			)
+			lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("ffmpeg not found"))
+			lines = append(lines, listItem(s.dim, "", m.tools.ffmpegHint, width)...)
 		}
 		lines = append(lines, "", s.dim.Render("STREAM EXTRACTOR"))
 		if m.tools.ytdlpFound {
 			lines = append(lines, "  "+s.ok.Render("✓ ")+s.text.Render("yt-dlp: ")+s.dim.Render(ansi.Truncate(m.tools.ytdlpPath, max(8, width-12), "…")))
 		} else {
-			lines = append(lines,
-				"  "+s.warn.Render("✗ ")+s.warn.Render("yt-dlp not found"),
-				"    "+s.dim.Render(m.tools.ytdlpHint),
-			)
+			lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("yt-dlp not found"))
+			lines = append(lines, listItem(s.dim, "", m.tools.ytdlpHint, width)...)
 		}
 		lines = append(lines, "")
 		lines = append(lines, wrapPlain(s.dim, "Press Enter to inspect or set a custom ytdlp_path binary.", width)...)
 	}
 
-	for len(lines) < height-1 {
-		lines = append(lines, "")
-	}
 	action := s.accentBold.Render("Enter") + s.text.Render(" Open settings")
 	if id == "appearance" {
 		action = s.accentBold.Render("Enter") + s.text.Render(" Preview appearance")
 	}
-	lines = append(lines[:min(len(lines), height-1)], action)
+	lines = append(fitToHeight(wholeBlocks(lines, height-1), height-1), action)
 	return strings.Join(clipLines(fitToHeight(lines, height), width, height), "\n")
 }
 
@@ -774,14 +765,7 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 	if len(spec.needs) > 0 {
 		lines = append(lines, "", s.dim.Render("WHAT YOU NEED"))
 		for _, item := range spec.needs {
-			wrapped := wrapTextWidth(item, max(12, width-4))
-			for j, wline := range wrapped {
-				prefix := "  • "
-				if j > 0 {
-					prefix = "    "
-				}
-				lines = append(lines, s.text.Render(prefix+wline))
-			}
+			lines = append(lines, listItem(s.text, "•", item, width)...)
 		}
 	}
 
@@ -790,12 +774,13 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 		if m.tools.ffmpegFound {
 			lines = append(lines, "  "+s.ok.Render("✓ ")+s.text.Render("ffmpeg")+s.dim.Render(" installed"))
 		} else {
-			lines = append(lines, "  "+s.dim.Render("○ ffmpeg optional: Needed for AAC, ALAC, Opus, and WMA files"))
+			lines = append(lines, listItem(s.dim, "○", "ffmpeg optional: Needed for AAC, ALAC, Opus, and WMA files", width)...)
 		}
 	}
 
 	if spec.docs != "" {
-		lines = append(lines, "", s.dim.Render("Guide: cliamp.stream → "+spec.docs))
+		lines = append(lines, "")
+		lines = append(lines, wrapPlain(s.dim, "Guide: cliamp.stream → "+spec.docs, width)...)
 	}
 
 	// Pin action hint to bottom line of the detail card.
@@ -818,13 +803,7 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 		actions = append(actions, s.accentBold.Render("x")+s.dim.Render(" disable"))
 	}
 
-	if len(lines) > height-2 {
-		lines = lines[:height-2]
-	}
-	for len(lines) < height-1 {
-		lines = append(lines, "")
-	}
-	lines = append(lines, ansi.Truncate(strings.Join(actions, "   "), width, "…"))
+	lines = append(fitToHeight(wholeBlocks(lines, height-2), height-1), ansi.Truncate(strings.Join(actions, "   "), width, "…"))
 	return strings.Join(clipLines(fitToHeight(lines, height), width, height), "\n")
 }
 
@@ -834,18 +813,18 @@ func (m *setupModel) renderCompactDetailStrip(width int) string {
 	if !ok {
 		return ""
 	}
-	var line1, line2 string
+	var title, text string
 	if entry.kind == menuGeneral {
 		switch entry.id {
 		case "appearance":
-			line1 = s.accentBold.Render("Appearance") + s.dim.Render(" · Theme and visualizer with live preview")
-			line2 = s.text.Render("Radio and local files need no account.")
+			title = s.accentBold.Render("Appearance") + s.dim.Render(" · Theme and visualizer with live preview")
+			text = "Radio and local files need no account."
 		case "startup":
-			line1 = s.accentBold.Render("Startup & Folders") + s.dim.Render(" · Default source, music and download paths")
-			line2 = s.dim.Render("Set which provider opens when cliamp starts.")
+			title = s.accentBold.Render("Startup & Folders") + s.dim.Render(" · Default source and folders")
+			text = "Set which provider opens when cliamp starts."
 		case "tools":
-			line1 = s.accentBold.Render("System & Tools") + "  " + m.toolsBadge()
-			line2 = s.dim.Render("Inspect ffmpeg and yt-dlp readiness or set a custom ytdlp_path.")
+			title = s.accentBold.Render("System & Tools") + "  " + m.toolsBadge()
+			text = "Inspect ffmpeg and yt-dlp readiness or set a custom ytdlp_path."
 		}
 	} else {
 		spec := m.provs[entry.provIdx]
@@ -853,11 +832,16 @@ func (m *setupModel) renderCompactDetailStrip(width int) string {
 		if spec.isReady(m.cfg) {
 			status = s.ok.Render(strings.ToLower(spec.status(m.cfg)))
 		}
-		line1 = s.accentBold.Render(spec.name) + s.dim.Render(" · ") + status
-		line2 = s.dim.Render(spec.summaryLine)
+		title = s.accentBold.Render(spec.name) + s.dim.Render(" · ") + status
+		text = spec.summaryLine
 	}
-	return "  " + ansi.Truncate(line1, max(10, width-4), "…") + "\n" +
-		"  " + ansi.Truncate(line2, max(10, width-4), "…") + "\n"
+	// The text has 2 rows under the title.
+	w := max(10, width-4)
+	rows := fitToHeight(wrapTextWidth(text, w), 3)
+	if rows[2] != "" {
+		rows[1] = ansi.Truncate(rows[1]+" "+rows[2], w, "…")
+	}
+	return "  " + ansi.Truncate(title, w, "…") + "\n  " + s.dim.Render(rows[0]) + "\n  " + s.dim.Render(rows[1])
 }
 
 func (m *setupModel) toolsBadge() string {
@@ -1765,6 +1749,35 @@ func fitToHeight(lines []string, height int) []string {
 		lines = append(lines, "")
 	}
 	return lines
+}
+
+// wholeBlocks shortens lines to height without half a block. A blank row ends a
+// block. A row with an indent of 2 starts an item of a list. The list stays as
+// long as 1 item fits under its heading. The text below the title is the
+// exception. It can be a long error, so its first rows always stay.
+func wholeBlocks(lines []string, height int) []string {
+	if len(lines) <= height {
+		return lines
+	}
+	indent := func(row, n int) bool {
+		return strings.HasPrefix(ansi.Strip(lines[row]), strings.Repeat(" ", n))
+	}
+	for end := height; end > 2; end-- {
+		if lines[end] == "" || indent(end, 2) && !indent(end, 4) && indent(end-1, 2) {
+			return lines[:end]
+		}
+	}
+	return lines[:max(0, height)]
+}
+
+// listItem wraps text into the rows of a list item with a mark.
+func listItem(style lipgloss.Style, mark, text string, width int) []string {
+	rows := wrapTextWidth(text, max(12, width-4))
+	for i, row := range rows {
+		rows[i] = style.Render(fmt.Sprintf("  %-1s %s", mark, row))
+		mark = ""
+	}
+	return rows
 }
 
 func wrapPlain(style lipgloss.Style, text string, width int) []string {

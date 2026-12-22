@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/playlist"
@@ -117,6 +118,33 @@ func TestProviderEmptyStateHints(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A terminal of 60 columns shows the whole sentence on 2 rows.
+func TestNarrowPanelWrapsHelp(t *testing.T) {
+	m := keybindingTestModel()
+	m.layout.panelWidth = 54
+	m.plVisible = 4
+	check := func(body, want string) {
+		t.Helper()
+		body = stripAnsi(body)
+		if got := strings.Join(strings.Fields(body), " "); !strings.Contains(got, want) {
+			t.Errorf("body = %q, want %q", got, want)
+		}
+		for row := range strings.SplitSeq(body, "\n") {
+			if lipgloss.Width(row) > m.layout.panelWidth {
+				t.Errorf("row %q is wider than %d columns", row, m.layout.panelWidth)
+			}
+		}
+	}
+	m.plManager = plManagerState{visible: true, screen: plMgrScreenNewName}
+	check(m.renderPlMgrFormBody(), "Enter creates an empty playlist, then opens the file browser.")
+	for name, hint := range providerEmptyStateHint {
+		m.provider = commandsTestProvider{name: name}
+		check(m.renderProviderEmptyState(7), hint)
+	}
+	m.provider = commandsTestProvider{name: "Other"}
+	check(m.renderProviderEmptyState(7), "or run `cliamp setup` to configure services.")
 }
 
 // The YouTube hints distinguish installation from plugin setup.

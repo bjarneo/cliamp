@@ -819,6 +819,62 @@ func TestSetupMenuNamesIgnoredLine(t *testing.T) {
 	}
 }
 
+// A detail panel shows a sentence as a whole or not at all, and no heading
+// without its text. An 80x24 terminal has room for each sentence, and the strip
+// of a 60x24 terminal shows the whole summary.
+func TestSetupPanelsShowWholeSentences(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	const width, height = 34, 15 // the panel at 80x24
+	general := map[string][]string{
+		"appearance": {"Start with cliamp radio, podcasts, or local files. Add a service at any time."},
+		"startup":    {"Choose the source that opens at start, and your folders.", "Press R for radio, O for podcasts or o for local files."},
+		"tools":      {"Optional tools support more audio formats and web URLs.", "Press Enter to inspect or set a custom ytdlp_path binary."},
+	}
+	// The rows of a panel break a sentence at a space or after a hyphen.
+	compact := strings.NewReplacer(" ", "", "\n", "", "•", "").Replace
+	m := newSetupModel()
+	m.tools = toolStatus{ffmpegFound: true, ffmpegPath: "/usr/bin/ffmpeg", ytdlpFound: true, ytdlpPath: "/usr/bin/yt-dlp"}
+	for i, entry := range m.menuEntries {
+		m.menuCursor = i
+		sentences := general[entry.id]
+		if entry.kind == menuProvider {
+			spec := m.provs[entry.provIdx]
+			sentences = append([]string{spec.summaryLine}, spec.needs...)
+		}
+		if len(sentences) == 0 {
+			t.Fatalf("no sentence for the screen %q", entry.id)
+		}
+		for rows := 7; rows <= 40; rows++ { // a terminal of 18 rows with a notice has 7
+			view := ansi.Strip(m.renderMenuDetail(width, rows))
+			panel := compact(view)
+			for _, s := range sentences {
+				s = compact(s)
+				if whole := strings.Contains(panel, s); strings.Contains(panel, s[:15]) != whole || rows >= height && !whole {
+					t.Errorf("%d rows cut %q:\n%s", rows, s, view)
+				}
+			}
+			lines := strings.Split(view, "\n")
+			text := strings.Split(strings.TrimRight(strings.Join(lines[:len(lines)-1], "\n"), "\n "), "\n")
+			if last := text[len(text)-1]; len(text) > 1 && last == strings.ToUpper(last) {
+				t.Errorf("%d rows end with the heading %q:\n%s", rows, last, view)
+			}
+			if rows == height && strings.Contains(view, "…") {
+				t.Errorf("the panel cuts a value:\n%s", view)
+			}
+		}
+		if entry.kind == menuProvider {
+			m.w, m.h = 60, 24
+			if view := ansi.Strip(m.View().Content); !strings.Contains(compact(view), compact(sentences[0])) {
+				t.Errorf("the strip cuts %q:\n%s", sentences[0], view)
+			}
+		}
+	}
+	// The error of a plugin can be longer than the panel. Its first rows stay.
+	if got := wholeBlocks([]string{"Demo", "", "a", "long", "error", "text"}, 4); len(got) != 4 {
+		t.Errorf("the panel shows %q of a long error", got)
+	}
+}
+
 func TestSetupViewsFitViewport(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	sizes := []struct {

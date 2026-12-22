@@ -85,11 +85,11 @@ func (m Model) renderPlMgrBody() string {
 
 func (m Model) renderPlMgrFormBody() string {
 	budget := m.effectivePlaylistVisible()
-	prompt := "  Enter creates an empty playlist, then opens the file browser."
+	prompt := "Enter creates an empty playlist, then opens the file browser."
 	if m.plManager.screen == plMgrScreenRename {
-		prompt = "  Enter a new name for the playlist above."
+		prompt = "Enter a new name for the playlist above."
 	}
-	lines := []string{dimStyle.Render(prompt)}
+	lines := dimWrapped(prompt, m.helpWidth())
 	if m.plManager.inputErr != "" {
 		lines = append(lines, errorStyle.Render("  "+m.plManager.inputErr))
 	}
