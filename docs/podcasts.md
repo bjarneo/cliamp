@@ -65,6 +65,9 @@ within its last minute, marks it played, shown as a tick in the track list;
 an episode shorter than two minutes counts as played past its midpoint
 instead. Playing a played episode again clears the mark.
 
+An episode that the queue reaches by itself resumes too. It starts after a short
+gap, because a gapless switch always starts at 0:00.
+
 cliamp downloads an episode while it plays. An episode that resumes far into the
 file shows `Buffering...` until the download reaches the stored position. If
 cliamp cannot start there, the episode plays from its beginning and the status

@@ -36,8 +36,9 @@ func (m *Model) rearmStalePreload() tea.Cmd {
 }
 
 // preloadNext looks ahead in the playlist and preloads the next track for
-// gapless transition. A track whose preload failed is not retried until a new
-// track starts; playback falls back to non-gapless for it.
+// gapless transition. A track that gets no preload, because it failed or
+// because the track has a stored position, is not retried until a new track
+// starts; playback falls back to non-gapless for it.
 //
 // For HTTP streams with a known duration, preloading is deferred until the
 // current track is within streamPreloadLeadTime of its end. This prevents the
@@ -63,9 +64,7 @@ func (m *Model) preloadNext() tea.Cmd {
 		if dur > 0 && m.playTime(dur-pos) > ytdlPreloadLeadTime {
 			return nil
 		}
-		nextDur := next.Duration()
-		m.preloading, m.preloadFor = true, next.Path
-		return preloadStreamCmd(m.player, next.Path, nextDur, nextRequest(&m.requests.preload), m.player.BeginPreload())
+		return m.armPreload(next)
 	}
 	if next.Stream || m.hasSourceResolver(next.Path) {
 		// For streams, only arm gapless if we're within the lead-time window.
@@ -79,15 +78,22 @@ func (m *Model) preloadNext() tea.Cmd {
 			// Too early — caller should retry from the tick loop.
 			return nil
 		}
-		nextDur := next.Duration()
-		// Mark in-flight so the tick loop doesn't dispatch a second concurrent
-		// preload before this goroutine has finished arming gapless.SetNext.
-		m.preloading, m.preloadFor = true, next.Path
-		return preloadStreamCmd(m.player, next.Path, nextDur, nextRequest(&m.requests.preload), m.player.BeginPreload())
 	}
-	nextDur := next.Duration()
+	return m.armPreload(next)
+}
+
+// armPreload opens next for a gapless switch, unless next has a stored
+// position. A repeat of the track that plays starts at 0:00, so it needs no
+// question for the position.
+func (m *Model) armPreload(next playlist.Track) tea.Cmd {
+	var storedAt func() time.Duration
+	if current, _ := m.currentPlaybackTrack(); next.Path != current.Path {
+		storedAt = m.storedPosition(next)
+	}
+	// Mark in-flight so the tick loop doesn't dispatch a second concurrent
+	// preload before this goroutine has finished arming gapless.SetNext.
 	m.preloading, m.preloadFor = true, next.Path
-	return preloadStreamCmd(m.player, next.Path, nextDur, nextRequest(&m.requests.preload), m.player.BeginPreload())
+	return preloadStreamCmd(m.player, next.Path, next.Duration(), storedAt, nextRequest(&m.requests.preload), m.player.BeginPreload())
 }
 
 // playTime returns how long the active track takes to play d of its audio.

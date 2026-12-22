@@ -878,18 +878,28 @@ const leftReportWait = time.Second
 // startPosition returns where track should begin. The returned func may make a
 // provider HTTP call, so callers run it on their own goroutine.
 func (m *Model) startPosition(track playlist.Track) func() time.Duration {
-	// Only remote tracks have a server-side position, so a local file never
-	// reaches the provider.
-	var positioner provider.TrackPosition
-	if track.Stream || playlist.IsURL(track.Path) {
-		positioner = m.findTrackPosition(track)
+	if stored := m.storedPosition(track); stored != nil {
+		return stored
 	}
 	hint := time.Duration(0)
 	if m.resume.path == track.Path && m.resume.secs > 0 {
 		hint = time.Duration(m.resume.secs) * time.Second
 	}
+	return func() time.Duration { return hint }
+}
+
+// storedPosition returns a func that asks the provider of track for its stored
+// position, or nil when no provider keeps one. The func may make an HTTP call,
+// so callers run it on their own goroutine.
+func (m *Model) storedPosition(track playlist.Track) func() time.Duration {
+	// Only remote tracks have a server-side position, so a local file never
+	// reaches the provider.
+	if !track.Stream && !playlist.IsURL(track.Path) {
+		return nil
+	}
+	positioner := m.findTrackPosition(track)
 	if positioner == nil {
-		return func() time.Duration { return hint }
+		return nil
 	}
 	var reports *reportQueue
 	if keepsPlaybackState(positioner) {

@@ -258,7 +258,7 @@ func TestPlayStreamCmdSkipsSupersededGeneration(t *testing.T) {
 func TestPreloadStreamCmdSkipsSupersededGeneration(t *testing.T) {
 	player := &playbackFakeEngine{}
 	preloadGen := player.BeginPreload()
-	cmd := preloadStreamCmd(player, "https://example.com/stream", 0, 1, preloadGen)
+	cmd := preloadStreamCmd(player, "https://example.com/stream", 0, nil, 1, preloadGen)
 	player.BeginPreload()
 
 	_ = cmd()

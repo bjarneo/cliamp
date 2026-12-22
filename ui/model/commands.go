@@ -165,9 +165,10 @@ type stationRefreshedMsg struct {
 
 // streamPreloadedMsg signals that an async PreloadForGeneration completed.
 type streamPreloadedMsg struct {
-	path string
-	gen  uint64
-	err  error
+	path   string
+	gen    uint64
+	err    error
+	stored bool // the track has a stored position, so nothing is armed
 }
 
 type attachNotifierMsg struct{ notifier playback.Notifier }
@@ -414,8 +415,14 @@ func playStreamCmd(p player.Engine, path string, knownDuration time.Duration, st
 	}
 }
 
-func preloadStreamCmd(p player.Engine, path string, knownDuration time.Duration, gen, preloadGen uint64) tea.Cmd {
+// preloadStreamCmd arms path for a gapless switch. A gapless switch starts a
+// track at 0:00, so a track with a stored position is not armed. storedAt is
+// nil when no provider stores a position for the track.
+func preloadStreamCmd(p player.Engine, path string, knownDuration time.Duration, storedAt func() time.Duration, gen, preloadGen uint64) tea.Cmd {
 	return func() tea.Msg {
+		if storedAt != nil && storedAt() > 0 {
+			return streamPreloadedMsg{path: path, gen: gen, stored: true}
+		}
 		err := p.PreloadForGeneration(playbackSource(path), knownDuration, preloadGen)
 		return streamPreloadedMsg{path: path, gen: gen, err: err}
 	}

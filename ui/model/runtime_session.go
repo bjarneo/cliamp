@@ -116,9 +116,10 @@ func (m *Model) handleRuntimeMsg(msg tea.Msg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		m.preloading = false
-		if msg.err != nil {
+		if msg.err != nil || msg.stored {
 			// Playback falls back to a non-gapless start for this track.
-			// Retrying on the next tick would rebuild the failing pipeline.
+			// Retrying on the next tick would rebuild the failing pipeline,
+			// or ask for the stored position again.
 			m.preloadFailed = msg.path
 		}
 		return nil, true

@@ -60,7 +60,7 @@ way in both modes:
 - Navidrome, Jellyfin, Emby and Plex get now-playing and scrobble reports. Jellyfin, Emby, Plex and Podcasts also get a progress report every 15 seconds. Installed Wasm providers can also request reports.
 - A track enters Recently Played when it starts. See [Recently Played](history.md).
 - `cliamp save` and the `track.save` method write to the `[downloads]` directory. See [configuration.md](configuration.md#download-directory).
-- The next track preloads, so playback is gapless. A Spotify track that plays through [Soloist](spotify.md#soloist-audio-routing) does not preload.
+- The next track preloads, so playback is gapless. A Spotify track that plays through [Soloist](spotify.md#soloist-audio-routing) does not preload. A podcast episode with a [stored position](podcasts.md#listening-position) does not preload either, so that it starts at this position.
 - cliamp saves shuffle, repeat, mono, speed, EQ, and output device changes to `config.toml`. A device switch saves `audio_device`. When a save fails, the change lasts until cliamp ends, and `~/.config/cliamp/cliamp.log` names the error.
 
 The view settings in `config.toml`, such as `visualizer`, `simplified`, and

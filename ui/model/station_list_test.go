@@ -70,7 +70,7 @@ func TestStationListPlaysItsStream(t *testing.T) {
 				t.Fatalf("track = %q of %d, want the station", got.Path, m.playlist.Len())
 			}
 
-			_ = preloadStreamCmd(engine, tc.path, 0, 1, engine.BeginPreload())()
+			_ = preloadStreamCmd(engine, tc.path, 0, nil, 1, engine.BeginPreload())()
 			if !slices.Equal(engine.preloadCalls, []string{tc.want}) {
 				t.Fatalf("the player preloaded %q, want %q", engine.preloadCalls, tc.want)
 			}
