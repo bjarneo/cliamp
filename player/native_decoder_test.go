@@ -2,6 +2,7 @@ package player
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -67,5 +68,39 @@ func TestNativeDecoderTurnsPanicIntoError(t *testing.T) {
 	}
 	if n, ok := d.Stream(buf); n != len(buf) || !ok || d.Err() != nil {
 		t.Errorf("Stream = (%d, %v) with error %v after a seek, want (%d, true)", n, ok, d.Err(), len(buf))
+	}
+}
+
+// panicReader panics in the decoder that reads it.
+type panicReader struct{}
+
+func (panicReader) Read([]byte) (int, error) { panic("index out of range") }
+
+func (panicReader) Close() error { return nil }
+
+func TestDecoderOpenTurnsPanicIntoError(t *testing.T) {
+	tests := []struct {
+		name string
+		open func(io.ReadCloser) error
+	}{
+		{"file", func(rc io.ReadCloser) error {
+			_, _, err := decodeWithExt(rc, ".flac")
+			return err
+		}},
+		{"probed MP3", func(rc io.ReadCloser) error {
+			_, _, err := decodeMP3WithGapless(rc, mp3Gapless{})
+			return err
+		}},
+		{"Ogg stream", func(rc io.ReadCloser) error {
+			_, _, err := newChainedOggStreamer(rc, 44100, 1, nil)
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.open(panicReader{}); err == nil || !strings.Contains(err.Error(), "index out of range") {
+				t.Errorf("open = %v, want the panic", err)
+			}
+		})
 	}
 }

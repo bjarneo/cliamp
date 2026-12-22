@@ -394,6 +394,7 @@ func (p *Player) isBufferedURL(path string) bool {
 // decodeWithExt selects the native decoder using an explicit extension.
 // Extensions that need ffmpeg never reach it.
 func decodeWithExt(rc io.ReadCloser, ext string) (d beep.StreamSeekCloser, format beep.Format, err error) {
+	defer recoverDecoder(&err)
 	switch ext {
 	case ".wav":
 		d, format, err = decodeWAV(rc)

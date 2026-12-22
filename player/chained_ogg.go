@@ -41,7 +41,8 @@ type chainedOggStreamer struct {
 	err             error
 }
 
-func newChainedOggStreamer(rc io.ReadCloser, targetSR beep.SampleRate, resampleQuality int, onMeta func(string)) (*chainedOggStreamer, beep.Format, error) {
+func newChainedOggStreamer(rc io.ReadCloser, targetSR beep.SampleRate, resampleQuality int, onMeta func(string)) (_ *chainedOggStreamer, _ beep.Format, err error) {
+	defer recoverDecoder(&err)
 	reader, err := oggvorbis.NewReader(noCloseReader{rc})
 	if err != nil {
 		return nil, beep.Format{}, err

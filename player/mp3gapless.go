@@ -48,7 +48,8 @@ func decodeMP3(rc io.ReadCloser) (beep.StreamSeekCloser, beep.Format, error) {
 	return decodeMP3WithGapless(rc, p.gapless)
 }
 
-func decodeMP3WithGapless(rc io.ReadCloser, g mp3Gapless) (beep.StreamSeekCloser, beep.Format, error) {
+func decodeMP3WithGapless(rc io.ReadCloser, g mp3Gapless) (_ beep.StreamSeekCloser, _ beep.Format, err error) {
+	defer recoverDecoder(&err)
 	d, format, err := mp3.Decode(rc)
 	if err != nil {
 		return nil, beep.Format{}, err

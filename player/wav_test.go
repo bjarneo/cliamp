@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/iotest"
 )
@@ -140,6 +141,20 @@ func TestShortWAVFileSeeksBackAfterItsEnd(t *testing.T) {
 		}
 		if n, ok := d.Stream(buf); n != 0 || ok {
 			t.Errorf("Stream = (%d, %v) after the end, want (0, false)", n, ok)
+		}
+	}
+}
+
+// The decoder takes the size of a chunk as a signed number. It panicked on a
+// negative size, and on the largest odd size, which it rounds up.
+func TestWAVDamagedChunkSize(t *testing.T) {
+	tone := quietTone(100, 16)
+	file := wavFile(2, 16, uint32(len(tone)), tone)
+	for _, size := range []uint32{0x80000010, 0x7FFFFFFF} {
+		chunk := binary.LittleEndian.AppendUint32([]byte("LIST"), size)
+		damaged := slices.Concat(file[:36], chunk, file[36:])
+		if _, _, err := decodeWithExt(io.NopCloser(bytes.NewReader(damaged)), ".wav"); err == nil {
+			t.Errorf("chunk size %#x: no error", size)
 		}
 	}
 }
