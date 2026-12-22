@@ -24,8 +24,6 @@ import (
 	"github.com/bjarneo/cliamp/provider"
 )
 
-const providerTimeout = 30 * time.Second
-
 // InstalledProvider validates a dynamic flag without running a plugin.
 func InstalledProvider(id string) bool {
 	if !wasm.ID.MatchString(id) {
@@ -172,11 +170,11 @@ func (s *Source) call(ctx context.Context, op string, in args, out any) error {
 	if s.view.ID != "" {
 		in["view"] = s.view.ID
 	}
-	limit := providerTimeout
+	l := providerLimit
 	if op == "authenticate" {
-		limit = 5 * time.Minute
+		l = commandLimit
 	}
-	data, err := s.guest.request(ctx, limit, "provider."+op, in)
+	data, err := s.guest.request(ctx, l, "provider."+op, in)
 	if err != nil {
 		if err.Error() == "auth_required" {
 			return playlist.ErrNeedsAuth
@@ -208,7 +206,13 @@ func (s *Source) Playlists() ([]playlist.PlaylistInfo, error) {
 	return fetch[[]playlist.PlaylistInfo](s, "playlists", nil)
 }
 func (s *Source) Tracks(id string) ([]playlist.Track, error) {
-	return s.tracks(context.Background(), "tracks", args{"id": id})
+	return s.TracksContext(context.Background(), id)
+}
+
+// TracksContext is Tracks bound to ctx. A long list can load for minutes and
+// holds the worker, so the caller ends a load that nobody waits for.
+func (s *Source) TracksContext(ctx context.Context, id string) ([]playlist.Track, error) {
+	return s.tracks(ctx, "tracks", args{"id": id})
 }
 
 // The host owns identity and provider metadata. A guest can supply an opaque
@@ -398,7 +402,10 @@ func (f features) AlbumSortTypes() []provider.SortType {
 	return []provider.SortType{{ID: "name", Label: "Name"}, {ID: "newest", Label: "Newest"}}
 }
 func (f features) AlbumTracks(id string) ([]playlist.Track, error) {
-	return f.tracks(context.Background(), "album_tracks", args{"id": id})
+	return f.AlbumTracksContext(context.Background(), id)
+}
+func (f features) AlbumTracksContext(ctx context.Context, id string) ([]playlist.Track, error) {
+	return f.tracks(ctx, "album_tracks", args{"id": id})
 }
 func (f features) Genres() ([]provider.GenreInfo, error) {
 	return fetch[[]provider.GenreInfo](f.Source, "genres", nil)
@@ -414,8 +421,14 @@ func (f features) SearchGenres(ctx context.Context, query string, limit int) ([]
 	err := f.call(ctx, "genre_search", args{"query": query, "limit": limit}, &out)
 	return out, err
 }
-func (f features) ToggleGenreFavorite(id string) (bool, error) {
-	return fetch[bool](f.Source, "genre_favorite", args{"id": id})
+
+// ToggleGenreFavorite has the short limit of a hook, which includes the wait
+// for the worker, because the event loop of the UI waits for it.
+func (f features) ToggleGenreFavorite(id string) (on bool, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
+	defer cancel()
+	err = f.call(ctx, "genre_favorite", args{"id": id}, &on)
+	return on, err
 }
 func (f features) Dialogs() ([]playlist.PlaylistInfo, error) {
 	return fetch[[]playlist.PlaylistInfo](f.Source, "dialogs", nil)

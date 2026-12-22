@@ -77,6 +77,7 @@ short sidebar can omit Shuffle and Repeat together, removing both Tab stops.
 Metadata is read-only and never a separate Tab stop.
 
 The provider pane remembers the selected playlist for each provider. When you leave an album or artist, the browser restores the parent selection and filter.
+While a playlist loads, press `Enter` on another playlist to load that one instead.
 The heavy segment of a long list's header shows the cursor position. Filter results underline matched characters.
 
 Use `Alt+R` in the player or provider pane to return to a source you played earlier.

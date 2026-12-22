@@ -349,7 +349,9 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 	gen := nextRequest(&m.ipcProviderLoadGen)
 	name := entry.Provider.Name()
 	loaded, source := p.Playlist, entry.Key+":"+p.Playlist
-	fetch := func(context.Context) ([]playlist.Track, error) { return entry.Provider.Tracks(p.Playlist) }
+	fetch := func(ctx context.Context) ([]playlist.Track, error) {
+		return loadTracks(ctx, entry.Provider, p.Playlist)
+	}
 	if p.Album != "" {
 		loader, ok := provider.As[provider.AlbumTrackLoader](entry.Provider)
 		if !ok {

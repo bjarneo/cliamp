@@ -120,8 +120,8 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 				return makePage(ipcTracks(tracks, p.Offset, favorite), p.Offset, -1, more), nil
 			})
 		}
-		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
-			tracks, err := entry.Provider.Tracks(p.Playlist)
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			tracks, err := loadTracks(ctx, entry.Provider, p.Playlist)
 			if err != nil {
 				return nil, failed(err)
 			}

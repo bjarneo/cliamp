@@ -36,7 +36,31 @@ func (p *guest) hasIPCPermission() bool {
 	return false
 }
 
+// host runs a host call of the guest. New data restarts the limit of the
+// request that runs. An empty read, a wait or a failed call does not.
 func (p *guest) host(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	out, err := p.serve(ctx, method, params)
+	if err == nil && p.progress != nil && hasData(method, out) {
+		p.progress()
+	}
+	return out, err
+}
+
+func hasData(method string, out any) bool {
+	switch method {
+	case "telegram.read":
+		data, _ := out.([]byte)
+		return len(data) > 0
+	case "ipc.read":
+		result, _ := out.(map[string]any)
+		data, _ := result["data"].([]byte)
+		return len(data) > 0
+	}
+	group, _, _ := strings.Cut(method, ".")
+	return group == "http" || group == "catalog" || group == "library"
+}
+
+func (p *guest) serve(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	m := p.manager
 	group, op, _ := strings.Cut(method, ".")
 	// ipc.connect, ipc.read, ipc.write and ipc.close are the local byte-stream

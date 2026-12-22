@@ -31,6 +31,27 @@ func handle(method string, params json.RawMessage) (any, error) {
 			return nil, errors.New("auth_required")
 		}
 		return []map[string]string{{"id": "demo", "name": "Demo"}}, nil
+	case "provider.tracks":
+		// The ID holds a number of pages and a URL. Load 1 page after the
+		// other, as a provider does for a long list.
+		var in struct{ ID string }
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, err
+		}
+		var pages int
+		var url string
+		if _, err := fmt.Sscan(in.ID, &pages, &url); err != nil {
+			return nil, err
+		}
+		tracks := make([]map[string]string, pages)
+		for i := range tracks {
+			var page struct{ Body string }
+			if err := cliamp.Call("http.get", map[string]string{"url": url}, &page); err != nil {
+				return nil, err
+			}
+			tracks[i] = map[string]string{"title": page.Body, "path": "https://example.org/song.mp3"}
+		}
+		return tracks, nil
 	case "provider.authenticate":
 		var in struct{ Code string }
 		if err := json.Unmarshal(params, &in); err != nil {

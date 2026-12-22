@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/player"
@@ -32,7 +31,7 @@ func (m *Manager) TrackLyrics(ctx context.Context, t playlist.Track) ([]lyrics.L
 		if !p.supports("lyrics") {
 			continue
 		}
-		data, err := p.request(ctx, providerTimeout, "lyrics", t)
+		data, err := p.request(ctx, providerLimit, "lyrics", t)
 		var text string
 		if err == nil {
 			err = json.Unmarshal(data, &text)
@@ -129,7 +128,7 @@ func (p *guest) playlistCommand(ctx context.Context, op string, argv []string) (
 	} else if err := p.require("control"); err != nil {
 		return "", err
 	}
-	data, err := p.request(ctx, 5*time.Minute, "playlist."+op, params)
+	data, err := p.request(ctx, commandLimit, "playlist."+op, params)
 	if err != nil {
 		return "", err
 	}

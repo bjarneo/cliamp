@@ -23,6 +23,7 @@ type runtimeServices struct {
 	ratingSync   *favorites.SyncQueue
 	lyricsCancel *cancelSlot
 	navCancel    *cancelSlot
+	tracksCancel *cancelSlot
 }
 
 func newRuntimeServices() *runtimeServices {
@@ -30,6 +31,7 @@ func newRuntimeServices() *runtimeServices {
 		reports:      &reportQueue{},
 		lyricsCancel: &cancelSlot{},
 		navCancel:    &cancelSlot{},
+		tracksCancel: &cancelSlot{},
 	}
 }
 

@@ -831,7 +831,7 @@ func TestStationRowInFavoritesTogglesTrackFavorite(t *testing.T) {
 	m.refreshFavSet()
 
 	m.requests.tracks = 1
-	updated, _ := m.Update(fetchTracksCmd(lp, favorites.PlaylistName, 1)())
+	updated, _ := m.Update(fetchTracksCmd(t.Context(), lp, favorites.PlaylistName, 1)())
 	m = updated.(Model)
 	row, ok := m.playlist.Track(0)
 	if !ok || row.Path != station.Path || !row.Realtime || row.Meta("radio.name") == "" {

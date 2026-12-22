@@ -77,6 +77,7 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		return nil
 	}
 	m.provPane.loading = false
+	m.provPane.opening = ""
 	m.tracksPaging = msg.err == nil && msg.next > 0
 	if msg.err != nil {
 		if errors.Is(msg.err, playlist.ErrNeedsAuth) {

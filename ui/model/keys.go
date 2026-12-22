@@ -405,7 +405,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 				return authenticateProviderCmd(auth, m.provider.Name(), nextRequest(&m.requests.auth))
 			}
 		}
-		if len(m.provPane.lists) > 0 && !m.provPane.loading {
+		if m.canOpenProviderList(m.provPane.cursor) {
 			return m.openProviderList(m.provPane.cursor)
 		}
 	case "tab", "shift+tab":

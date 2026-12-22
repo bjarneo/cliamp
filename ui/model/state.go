@@ -128,6 +128,7 @@ type providerPane struct {
 	cursor         int
 	scroll         int
 	loading        bool
+	opening        string // ID of the list whose tracks load
 	signIn         bool   // true when provider needs interactive sign-in
 	askLoc         bool   // true while the location question is on screen
 	authURL        string // OAuth URL to display while interactive auth is in flight

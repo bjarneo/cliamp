@@ -299,7 +299,7 @@ var commandRegistry = []commandSpec{
 		}
 		return "Load"
 	}, ContextHelp: true, Primary: true, Enabled: func(m *Model) bool {
-		return m.provPane.signIn || (!m.provPane.loading && (m.provPane.listErr == nil || len(m.provPane.lists) > 0))
+		return m.provPane.signIn || m.canOpenProviderList(m.provPane.cursor) || (!m.provPane.loading && (m.provPane.listErr == nil || len(m.provPane.lists) > 0))
 	}},
 	{Mode: commandModeProvider, Keys: []string{"esc", "backspace", "b"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back", LabelFor: func(m *Model) string {
 		if m.providerCatalogSearching() {

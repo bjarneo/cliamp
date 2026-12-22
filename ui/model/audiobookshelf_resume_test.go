@@ -46,7 +46,7 @@ func stubTracks() []playlist.Track {
 func TestFetchTracksCmdCarriesResumeTarget(t *testing.T) {
 	prov := &resumeProv{idx: 1, offset: 90 * time.Second, tracks: stubTracks()}
 
-	msg, ok := fetchTracksCmd(prov, "b:book-1", 1)().(tracksLoadedMsg)
+	msg, ok := fetchTracksCmd(t.Context(), prov, "b:book-1", 1)().(tracksLoadedMsg)
 	if !ok {
 		t.Fatal("expected a tracksLoadedMsg")
 	}
@@ -58,7 +58,7 @@ func TestFetchTracksCmdCarriesResumeTarget(t *testing.T) {
 func TestFetchTracksCmdWithoutResumeCapability(t *testing.T) {
 	prov := &plainProv{tracks: stubTracks()}
 
-	msg, ok := fetchTracksCmd(prov, "anything", 1)().(tracksLoadedMsg)
+	msg, ok := fetchTracksCmd(t.Context(), prov, "anything", 1)().(tracksLoadedMsg)
 	if !ok {
 		t.Fatal("expected a tracksLoadedMsg")
 	}

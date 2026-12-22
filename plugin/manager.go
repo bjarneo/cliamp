@@ -29,6 +29,19 @@ import (
 
 const hookTimeout = 5 * time.Second
 
+// limit bounds a guest call. Each host call that brings data restarts idle, so
+// a long list can load. total bounds the whole call.
+type limit struct{ idle, total time.Duration }
+
+var (
+	// A guest has shorter limits of its own, such as 30 seconds for an HTTP
+	// request, 1 minute for a flood wait of Telegram and 15 minutes for a
+	// large library. It can then return its own error.
+	providerLimit = limit{idle: 90 * time.Second, total: 20 * time.Minute}
+	// commandLimit bounds commands and sign-ins.
+	commandLimit = limit{idle: 5 * time.Minute, total: 5 * time.Minute}
+)
+
 var errClosed = errors.New("plugin is closed")
 
 type Manager struct {
@@ -60,6 +73,7 @@ type guest struct {
 	instance  *wasm.Instance
 	deferred  func() (*wasm.Instance, error)
 	service   *pluginservice.Service
+	progress  func() // restarts the idle limit of the running request
 	config    map[string]string
 	queue     chan func()
 	dropping  atomic.Bool
@@ -482,26 +496,48 @@ func (p *guest) emit(method string, data any) {
 	p.enqueue(func() { p.event(p.manager.ctx, method, data) })
 }
 
-// request includes queue time in the deadline. Canceled requests never run later.
-func (p *guest) request(parent context.Context, timeout time.Duration, method string, data any) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
-	stop := context.AfterFunc(p.manager.requests, cancel)
+// request runs a call and waits for its result. The limit starts when the
+// worker runs the call, so a call can wait for a long list to load. Canceled
+// requests never run later.
+func (p *guest) request(parent context.Context, l limit, method string, data any) (json.RawMessage, error) {
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	stop := context.AfterFunc(p.manager.requests, func() { cancel(nil) })
 	defer stop()
 	type response struct {
 		out json.RawMessage
 		err error
 	}
 	done := make(chan response, 1)
-	if err := p.enqueue(func() { out, err := p.invoke(ctx, method, data); done <- response{out, err} }); err != nil {
+	if err := p.enqueue(func() {
+		idle := time.AfterFunc(l.idle, func() {
+			cancel(fmt.Errorf("no data for %s: %w", l.idle, context.DeadlineExceeded))
+		})
+		defer idle.Stop()
+		total := time.AfterFunc(l.total, func() {
+			cancel(fmt.Errorf("no result after %s: %w", l.total, context.DeadlineExceeded))
+		})
+		defer total.Stop()
+		p.progress = func() { idle.Reset(l.idle) }
+		defer func() { p.progress = nil }()
+		out, err := p.invoke(ctx, method, data)
+		done <- response{out, err}
+	}); err != nil {
 		return nil, err
 	}
 	select {
 	case <-ctx.Done():
-		return nil, context.Cause(ctx)
 	case res := <-done:
-		return res.out, res.err
+		if res.err == nil || ctx.Err() == nil {
+			return res.out, res.err
+		}
 	}
+	// The runtime reports each end as a cancel. The cause names the limit.
+	err := context.Cause(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		p.manager.logger.log(p.ID, "error", "%s: %v", method, err)
+	}
+	return nil, err
 }
 
 func (m *Manager) PluginCount() int { return len(m.plugins) }
@@ -597,7 +633,7 @@ func (m *Manager) EmitCommand(ctx context.Context, id, cmd string, args []string
 			if args == nil {
 				args = []string{}
 			}
-			out, err := p.request(ctx, 5*time.Minute, "command."+cmd, args)
+			out, err := p.request(ctx, commandLimit, "command."+cmd, args)
 			if err != nil {
 				return "", err
 			}

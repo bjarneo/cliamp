@@ -317,7 +317,7 @@ func TestRadioWrapperFavoritesKeepStationIdentity(t *testing.T) {
 			}
 			p.AppendCatalog([]radio.CatalogStation{station})
 			m.requests.tracks = 1
-			msg := fetchTracksCmd(p, "c:2", 1)().(tracksLoadedMsg)
+			msg := fetchTracksCmd(t.Context(), p, "c:2", 1)().(tracksLoadedMsg)
 			if msg.err != nil || len(msg.tracks) != tc.tracks {
 				t.Fatalf("resolved tracks = %+v, error = %v", msg.tracks, msg.err)
 			}
@@ -353,7 +353,7 @@ func TestRadioWrapperFavoritesKeepStationIdentity(t *testing.T) {
 			}
 
 			// Loading the saved wrapper resolves again and still supports removal.
-			reloaded := fetchTracksCmd(p, "f:"+station.URL, 1)().(tracksLoadedMsg)
+			reloaded := fetchTracksCmd(t.Context(), p, "f:"+station.URL, 1)().(tracksLoadedMsg)
 			updated, _ = m.Update(reloaded)
 			m = updated.(Model)
 			m.handleKey(tea.KeyPressMsg{Text: "f"})

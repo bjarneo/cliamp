@@ -434,7 +434,7 @@ func (m *Model) finishSourceResume(confirm bool) tea.Cmd {
 		return nil
 	}
 	m.plManager.visible = false
-	nextRequest(&m.requests.tracks)
+	m.nextTracksRequest()
 	m.provPane.loading = false
 	m.replaceQueue(b.tracks)
 	m.listening.queueSource = name

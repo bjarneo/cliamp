@@ -418,9 +418,19 @@ func fetchTracksPageCmd(pager provider.TrackPager, name, playlistID string, offs
 	}
 }
 
-func fetchTracksCmd(prov playlist.Provider, playlistID string, gen uint64) tea.Cmd {
+// loadTracks loads the tracks of a list. A plugin ends the load with ctx.
+func loadTracks(ctx context.Context, prov playlist.Provider, playlistID string) ([]playlist.Track, error) {
+	if p, ok := prov.(interface {
+		TracksContext(context.Context, string) ([]playlist.Track, error)
+	}); ok {
+		return p.TracksContext(ctx, playlistID)
+	}
+	return prov.Tracks(playlistID)
+}
+
+func fetchTracksCmd(ctx context.Context, prov playlist.Provider, playlistID string, gen uint64) tea.Cmd {
 	return func() tea.Msg {
-		tracks, err := prov.Tracks(playlistID)
+		tracks, err := loadTracks(ctx, prov, playlistID)
 		if err != nil {
 			return tracksLoadedMsg{playlistID: playlistID, providerName: prov.Name(), gen: gen, err: err}
 		}

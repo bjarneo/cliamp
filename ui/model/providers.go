@@ -22,7 +22,7 @@ const radioListenersTTL = 5 * time.Minute
 // resetProviderNav resets provider navigation and search state to the top.
 func (m *Model) resetProviderNav() {
 	nextRequest(&m.requests.provider)
-	nextRequest(&m.requests.tracks)
+	m.nextTracksRequest()
 	nextRequest(&m.requests.auth)
 	nextRequest(&m.requests.catalog)
 	m.tracksPaging = false
@@ -202,21 +202,40 @@ func (m *Model) retireTracksPaging() {
 	if !m.tracksPaging {
 		return
 	}
-	nextRequest(&m.requests.tracks)
+	m.nextTracksRequest()
 	m.tracksPaging = false
+}
+
+// nextTracksRequest makes the tracks load in flight stale and cancels it. A
+// long list of a plugin can load for minutes, and it holds up the next call.
+func (m *Model) nextTracksRequest() uint64 {
+	m.ensureRuntime().tracksCancel.cancelActive()
+	m.provPane.opening = ""
+	return nextRequest(&m.requests.tracks)
 }
 
 func (m *Model) fetchProviderTracks(playlistID string) tea.Cmd {
 	if m.provider == nil {
 		return nil
 	}
-	gen := nextRequest(&m.requests.tracks)
+	gen := m.nextTracksRequest()
+	m.provPane.opening = playlistID
 	pager, paged := provider.As[provider.TrackPager](m.provider)
 	m.tracksPaging = paged
 	if paged {
 		return fetchTracksPageCmd(pager, m.provider.Name(), playlistID, 0, gen)
 	}
-	return fetchTracksCmd(m.provider, playlistID, gen)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.ensureRuntime().tracksCancel.replace(cancel)
+	return fetchTracksCmd(ctx, m.provider, playlistID, gen)
+}
+
+// canOpenProviderList reports whether Enter can open the list at index. While
+// the tracks of a list load, another list can take its place.
+func (m *Model) canOpenProviderList(index int) bool {
+	pane := &m.provPane
+	return index >= 0 && index < len(pane.lists) &&
+		(!pane.loading || pane.opening != "" && pane.opening != pane.lists[index].ID)
 }
 
 // refreshesInPlace reports whether the active provider keeps the ID of the
