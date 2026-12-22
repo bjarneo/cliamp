@@ -24,29 +24,41 @@ func fakeYTDL(t *testing.T, body string) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+// The config of the user can add lines to the output of yt-dlp, and it can
+// convert the download to a file with another name.
 func TestDownloadYTDLContext(t *testing.T) {
+	// The script saves a file in the folder of -o. named prints its path as
+	// --print after_move:%(filepath)j does.
+	const save = `while [ "$1" != -o ]; do shift; done
+dir=${2%/*}
+printf audio > "$dir/Artist - Söng.opus"
+named() { printf '"%s"\n' "$dir/Artist - S\\u00f6ng.$1"; }
+`
 	tests := []struct {
 		name    string
 		script  string
-		want    string
+		want    string // file name in the save directory
 		wantErr string
 	}{
-		{name: "downloaded file", script: `echo '{"_filename":"/music/Artist - Song.m4a"}'`, want: "/music/Artist - Song.m4a"},
-		{name: "no file", script: `echo '{}'`, wantErr: "no file downloaded"},
+		{name: "downloaded file", script: save + "named opus", want: "Artist - Söng.opus"},
+		{name: "lines of the config around the path", script: save + "echo Söng\nnamed webm\nnamed opus\necho '{\"id\":\"v1\"}'\necho 42", want: "Artist - Söng.opus"},
+		{name: "only a file that does not exist", script: save + "named webm", wantErr: "no file downloaded"},
+		{name: "no file", script: "echo Song", wantErr: "no file downloaded"},
 		{name: "yt-dlp error", script: "echo 'ERROR: video unavailable' >&2\nexit 1", wantErr: "ERROR: video unavailable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fakeYTDL(t, tt.script)
-			got, err := DownloadYTDLContext(context.Background(), "https://example.com/v1", t.TempDir())
+			dir := t.TempDir()
+			got, err := DownloadYTDLContext(context.Background(), "https://example.com/v1", dir)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("DownloadYTDLContext() error = %v, want it to contain %q", err, tt.wantErr)
+					t.Fatalf("DownloadYTDLContext() = %q, %v, want an error with %q", got, err, tt.wantErr)
 				}
 				return
 			}
-			if err != nil || got != tt.want {
-				t.Fatalf("DownloadYTDLContext() = %q, %v, want %q", got, err, tt.want)
+			if want := filepath.Join(dir, tt.want); err != nil || got != want {
+				t.Fatalf("DownloadYTDLContext() = %q, %v, want %q", got, err, want)
 			}
 		})
 	}

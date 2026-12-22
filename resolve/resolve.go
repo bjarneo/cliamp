@@ -858,13 +858,6 @@ type ytdlFlatEntry struct {
 	LiveStatus         string  `json:"live_status"` // "is_live" for streams that are live now
 }
 
-// ytdlFullEntry holds JSON fields from yt-dlp --print-json output (download mode).
-type ytdlFullEntry struct {
-	Title    string `json:"title"`
-	Uploader string `json:"uploader"`
-	Filename string `json:"_filename"`
-}
-
 // YTDLRadioInitialItems is the number of tracks fetched in the first pass
 // for YouTube Radio/Mix playlists. The UI uses this as the batch offset
 // when starting incremental loading.
@@ -963,9 +956,9 @@ func resolveYouTube(ctx context.Context, pageURL string) ([]playlist.Track, erro
 
 // ytdlTimeout bounds one yt-dlp enumeration when the caller sets no limit.
 const (
-	ytdlTimeout         = 30 * time.Second
-	maxYTDLStderrBytes  = 64 << 10
-	maxYTDLDownloadJSON = 4 << 20
+	ytdlTimeout          = 30 * time.Second
+	maxYTDLStderrBytes   = 64 << 10
+	maxYTDLDownloadBytes = 4 << 20 // of stdout during a download
 )
 
 // cappedBuffer stores up to limit bytes and discards additional writes.
@@ -1213,7 +1206,10 @@ func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, 
 	args := []string{
 		"-f", "bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio",
 		"--no-playlist",
-		"--print-json",
+		"--quiet", "--no-progress",
+		// The yt-dlp config of the user can convert the file, which changes
+		// its name. The path is final only after the last step.
+		"--print", "after_move:%(filepath)j",
 		"-o", outTemplate,
 	}
 	cookieArgs, cleanup, err := ytdlcookies.Args(pageURL)
@@ -1234,7 +1230,7 @@ func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, 
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("yt-dlp: %w", err)
 	}
-	stdout, readErr := io.ReadAll(io.LimitReader(stdoutPipe, maxYTDLDownloadJSON))
+	stdout, readErr := io.ReadAll(io.LimitReader(stdoutPipe, maxYTDLDownloadBytes))
 	_, _ = io.Copy(io.Discard, stdoutPipe)
 	if err := cmd.Wait(); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -1250,14 +1246,27 @@ func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, 
 		return "", fmt.Errorf("reading yt-dlp output: %w", readErr)
 	}
 
-	var e ytdlFullEntry
-	if err := json.Unmarshal(stdout, &e); err != nil {
-		return "", fmt.Errorf("parsing yt-dlp output: %w", err)
-	}
-	if e.Filename == "" {
+	file := downloadedFile(stdout)
+	if file == "" {
 		return "", fmt.Errorf("yt-dlp: no file downloaded for %s", pageURL)
 	}
-	return e.Filename, nil
+	return file, nil
+}
+
+// downloadedFile returns the file that the last path in out names. yt-dlp
+// prints the path as a JSON string on its own line. The yt-dlp config of the
+// user can add other lines, for example with --print or --exec.
+func downloadedFile(out []byte) string {
+	for _, line := range slices.Backward(bytes.Split(out, []byte("\n"))) {
+		var path string
+		if json.Unmarshal(line, &path) != nil {
+			continue
+		}
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
+	}
+	return ""
 }
 
 // ytdlDurationSecs converts the yt-dlp duration field to whole seconds. A

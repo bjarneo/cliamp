@@ -547,6 +547,13 @@ func TestIPCQueueAddResolvesUnderTheJobContext(t *testing.T) {
 	}
 }
 
+// fakeDownload is a yt-dlp script that saves a file in the folder of -o and
+// prints its path, as --print after_move:%(filepath)j does.
+const fakeDownload = `while [ "$1" != -o ]; do shift; done
+file="${2%/*}/Artist - Song.m4a"
+printf audio > "$file"
+printf '"%s"\n' "$file"`
+
 // track.save runs yt-dlp under the context of the job, so job.cancel stops
 // the download. A job that runs saves the track.
 func TestIPCSaveUsesTheJobContext(t *testing.T) {
@@ -557,10 +564,10 @@ func TestIPCSaveUsesTheJobContext(t *testing.T) {
 		name     string
 		script   string // body of the fake yt-dlp
 		cancel   bool
-		wantPath string
+		wantFile string
 	}{
 		{name: "cancel during the download", script: "exec sleep 30", cancel: true},
-		{name: "live job", script: `echo '{"_filename":"/music/Artist - Song.m4a"}'`, wantPath: "/music/Artist - Song.m4a"},
+		{name: "live job", script: fakeDownload, wantFile: "Artist - Song.m4a"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bin := t.TempDir()
@@ -571,7 +578,8 @@ func TestIPCSaveUsesTheJobContext(t *testing.T) {
 			tracks := playlist.New()
 			tracks.Add(playlist.Track{Path: "https://www.youtube.com/watch?v=abc", Title: "Song"})
 			m := Model{playlist: tracks}
-			m.SetDownloadsDirectory(t.TempDir())
+			directory := t.TempDir()
+			m.SetDownloadsDirectory(directory)
 
 			start := time.Now()
 			msg := ipcCall(t, "track.save", ipc.Params{})
@@ -597,8 +605,8 @@ func TestIPCSaveUsesTheJobContext(t *testing.T) {
 				}
 				return
 			}
-			if result := ipcResult[ipc.SaveResult](t, ipcOutcome{method: "track.save", job: job}); result.Path != tc.wantPath {
-				t.Fatalf("saved path = %q, want %q", result.Path, tc.wantPath)
+			if result := ipcResult[ipc.SaveResult](t, ipcOutcome{method: "track.save", job: job}); result.Path != filepath.Join(directory, tc.wantFile) {
+				t.Fatalf("saved path = %q, want %q in %q", result.Path, tc.wantFile, directory)
 			}
 		})
 	}
