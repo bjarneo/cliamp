@@ -806,7 +806,7 @@ func TestQueueReverseRefusedWhileLoading(t *testing.T) {
 		{name: "shuffle", setup: func(m *Model) { m.playlist.ToggleShuffle() }, want: shuffleReverseWarning},
 		{name: "provider pages", setup: func(m *Model) { m.tracksPaging = true }, want: pagingReverseWarning},
 		{name: "yt-dlp batch", setup: func(m *Model) { m.ytdlBatch.loading = true }, want: pagingReverseWarning},
-		{name: "provider playlist", setup: func(m *Model) { m.provPane.loading = true }, want: pagingReverseWarning},
+		{name: "provider playlist", setup: func(m *Model) { m.provPane.loading = true; m.fetchProviderTracks("Mix") }, want: pagingReverseWarning},
 		{name: "feed", setup: func(m *Model) { m.feedLoading = true }, want: pagingReverseWarning},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -841,6 +841,27 @@ func TestQueueReverseRefusedWhileLoading(t *testing.T) {
 			}
 			if got := trackTitles(mix); !reflect.DeepEqual(got, []string{"A", "B"}) {
 				t.Fatalf("Mix = %v, want [A B]", got)
+			}
+		})
+	}
+}
+
+// A source that loads its lists does not change the queue, so a reverse works.
+func TestQueueReverseWhileTheSourceLoads(t *testing.T) {
+	for name, reverse := range map[string]func(t *testing.T, m *Model){
+		"key": func(_ *testing.T, m *Model) { m.handleKey(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl}) },
+		"IPC": func(t *testing.T, m *Model) { runIPC(t, m, "queue.reverse", ipc.Params{}).mustOK(t) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, lp, _ := queueOpModel(t, false, "Mix", 0)
+			if m.refreshActiveProvider(false) == nil || !m.provPane.loading {
+				t.Fatal("the source does not load")
+			}
+			reverse(t, &m)
+			want := []string{"C", "B", "A"}
+			saved, err := lp.Tracks("Mix")
+			if err != nil || !slices.Equal(trackTitles(saved), want) || !slices.Equal(trackTitles(m.playlist.Tracks()), want) {
+				t.Errorf("queue %v, file %v, error %v, status %q, want %v", trackTitles(m.playlist.Tracks()), trackTitles(saved), err, m.status.text, want)
 			}
 		})
 	}

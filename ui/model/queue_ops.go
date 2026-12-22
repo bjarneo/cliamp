@@ -86,7 +86,7 @@ func (m *Model) reverseTracks() (tea.Cmd, error) {
 		m.status.Warning(shuffleReverseWarning, statusTTLShort)
 		return nil, errQueueShuffled
 	}
-	if m.feedLoading || m.tracksPaging || m.ytdlBatch.loading || m.provPane.loading {
+	if m.feedLoading || m.tracksPaging || m.ytdlBatch.loading || m.provPane.opening != "" {
 		// Provider pages and yt-dlp batches that arrive later append in
 		// source order. A provider playlist or a feed still loading
 		// replaces the queue, so reversing now would save the previous
