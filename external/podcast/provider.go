@@ -4,6 +4,7 @@ package podcast
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/playlist"
@@ -95,6 +97,7 @@ func (p *Provider) ensureLoaded() {
 		defer p.mu.Unlock()
 		if err != nil {
 			p.storeErr = err
+			applog.UserWarn("podcasts: %s does not load, so no subscriptions show: %v", filepath.Base(p.subscriptionPath), errors.Unwrap(err))
 			return
 		}
 		p.setSubscriptionsLocked(loaded)

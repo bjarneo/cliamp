@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -803,6 +804,7 @@ func TestProviderSubscriptionStoreValidation(t *testing.T) {
 			}
 			restored := New("us")
 			restored.client = p.client
+			applog.Drain()
 			if !tt.corrupt {
 				checkProviderPlaylists(t, restored, []playlist.PlaylistInfo{
 					{ID: "f:https://example.com/first", Name: "[subscribed] First", Section: "Subscriptions", Favorite: true},
@@ -820,6 +822,11 @@ func TestProviderSubscriptionStoreValidation(t *testing.T) {
 					t.Errorf("toggle with corrupt store = %v, %v; want load error", added, err)
 				}
 				checkProviderPlaylists(t, restored, nil)
+			}
+			// An empty list alone looks as if the subscriptions were gone.
+			messages := applog.Drain()
+			if tt.corrupt != (len(messages) == 1 && strings.Contains(messages[0].Text, "podcast_subscriptions.json")) || len(messages) > 1 {
+				t.Errorf("messages = %+v, want 1 that names the file only for a corrupt store", messages)
 			}
 			if data, err := os.ReadFile(p.subscriptionPath); err != nil || string(data) != tt.data {
 				t.Errorf("original store changed: %s, %v", data, err)

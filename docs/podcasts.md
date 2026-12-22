@@ -131,6 +131,9 @@ lock, so it keeps the subscriptions of other cliamp instances. The action follow
 the marker in this instance. On Windows, use only one writer per config
 directory.
 
+If cliamp cannot read the file, the list of subscriptions is empty and a message
+shows the reason. `f` then shows the same error and does not change the file.
+
 ## Publisher RSS URLs
 
 In the main Podcasts `/` search, type a publisher's RSS URL and press `Enter`.
