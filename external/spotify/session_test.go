@@ -111,16 +111,16 @@ func TestAwaitSpotifyStreamRecoversSetupPanic(t *testing.T) {
 	stream, cancel, err := awaitSpotifyStream(t.Context(), streamCancel, func() (*librespotPlayer.Stream, error) {
 		session.mu.RLock()
 		defer session.mu.RUnlock()
-		var params *struct{ LoudnessDb float32 }
-		_ = params.LoudnessDb // nil dereference, as in librespot v0.9.0 normalisation
-		return nil, nil
+		// Do not use a nil dereference here. Go 1.26.12 ends the test process
+		// at a memory fault on some Windows hosts, see golang/go issue 81238.
+		panic("setup failed")
 	})
 
 	if stream != nil || cancel != nil {
 		t.Fatalf("awaitSpotifyStream() = (%v, %v), want nil stream and cancel", stream, cancel)
 	}
-	if err == nil {
-		t.Fatal("awaitSpotifyStream() error = nil, want recovered panic")
+	if err == nil || !strings.Contains(err.Error(), "setup failed") {
+		t.Fatalf("awaitSpotifyStream() error = %v, want the recovered panic", err)
 	}
 	if streamCtx.Err() == nil {
 		t.Error("stream context was not canceled")
