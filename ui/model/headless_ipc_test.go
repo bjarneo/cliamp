@@ -1008,6 +1008,7 @@ func TestIPCHistoryClearRefreshesTheManager(t *testing.T) {
 	}
 
 	runIPC(t, &m, "history.clear", ipc.Params{}).mustOK(t)
+	deliver(&m, m.reloadLocalTracks())
 	if len(m.plManager.tracks) != 0 {
 		t.Fatalf("manager tracks = %d after the clear, want 0", len(m.plManager.tracks))
 	}

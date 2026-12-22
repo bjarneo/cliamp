@@ -323,18 +323,6 @@ func (m *Model) refreshPlaylistManagerAfterWrite(name string) {
 	}
 	m.plMgrRefreshList()
 	if m.plManager.screen == plMgrScreenTracks && m.plManager.selPlaylist == name {
-		// A prepend changes row numbers. Follow the marked tracks instead.
-		marked := make(map[pathRow]bool)
-		for i, row := range pathRowsOf(m.plManager.tracks) {
-			if m.plManager.marked[i] {
-				marked[row] = true
-			}
-		}
-		m.plMgrReloadTracks(name)
-		for i, row := range pathRowsOf(m.plManager.tracks) {
-			if marked[row] {
-				m.plManager.marked[i] = true
-			}
-		}
+		m.plManager.reload = true
 	}
 }

@@ -324,6 +324,9 @@ func (m *Model) closePlManagerListInline() {
 func (m *Model) plMgrShowTracks(name string, tracks []playlist.Track, missing []bool) {
 	m.plManager.selPlaylist = name
 	m.plManager.tracks, m.plManager.missingLocal = tracks, missing
+	// A read that still runs is older than these tracks.
+	m.plManager.reload, m.plManager.reloading = false, false
+	nextRequest(&m.plManager.reloadGen)
 	m.plManager.marked = make(map[int]bool)
 	m.plManager.sortMode = 0
 	m.plManager.showAlbumHeaders = m.headersFor(tracks)
@@ -335,43 +338,18 @@ func (m *Model) plMgrShowTracks(name string, tracks []playlist.Track, missing []
 	m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
 }
 
-// plMgrReloadTracks re-reads the open track list in place so store changes
-// (fresh history entries, favorite toggles) appear without leaving the
-// screen. The cursor is clamped rather than reset, stale row marks are
-// dropped, and any active filter is re-applied.
-func (m *Model) plMgrReloadTracks(name string) {
-	tracks, err := m.localProvider.Tracks(name)
-	if err != nil {
-		return
-	}
-	m.plMgrLoadTracks(tracks)
-	m.plManager.showAlbumHeaders = m.headersFor(tracks)
-	m.plManager.marked = make(map[int]bool)
-	if m.plManager.filter != "" {
-		m.plMgrRecomputeFilter()
-	}
-	newCount := m.plMgrTracksViewCount()
-	if newCount == 0 {
+// plMgrClampTrackCursor keeps the cursor on a row after the tracks change.
+func (m *Model) plMgrClampTrackCursor() {
+	count := m.plMgrTracksViewCount()
+	if count == 0 {
 		// An emptied list (e.g. the last favorite removed) can leave a
 		// stale scroll offset: the adjust helper returns early at zero.
 		m.plManager.cursor = 0
 		m.plManager.scroll = 0
 		return
 	}
-	if m.plManager.cursor >= newCount {
-		m.plManager.cursor = newCount - 1
-	}
-	if m.plManager.cursor < 0 {
-		m.plManager.cursor = 0
-	}
+	m.plManager.cursor = max(0, min(m.plManager.cursor, count-1))
 	m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
-}
-
-// plMgrLoadTracks refreshes missing-file state only at an explicit list load.
-// The synchronous stats stay out of render and in-memory edit paths.
-func (m *Model) plMgrLoadTracks(tracks []playlist.Track) {
-	m.plManager.tracks = tracks
-	m.plMgrRefreshMissingLocal()
 }
 
 func (m *Model) plMgrRestoreTracks(tracks []playlist.Track, missingLocal []bool) {
@@ -387,10 +365,6 @@ func (m *Model) plMgrEnsureMissingLocal() {
 	missingLocal := make([]bool, len(m.plManager.tracks))
 	copy(missingLocal, m.plManager.missingLocal)
 	m.plManager.missingLocal = missingLocal
-}
-
-func (m *Model) plMgrRefreshMissingLocal() {
-	m.plManager.missingLocal = missingLocalTracks(m.plManager.tracks)
 }
 
 func missingLocalTracks(tracks []playlist.Track) []bool {
@@ -457,21 +431,6 @@ func (m *Model) plMgrReloadDirs() {
 		m.plManager.cursor = 0
 	}
 	m.plMgrDirsMaybeAdjustScroll(m.effectivePlaylistVisible())
-}
-
-// plMgrRefreshTracksForSel reloads the tracks of the open playlist so changes
-// to its [[dir]] sources (add/remove/toggle-recursive) are reflected in the
-// tracks screen immediately.
-func (m *Model) plMgrRefreshTracksForSel() {
-	tracks, err := m.localProvider.Tracks(m.plManager.selPlaylist)
-	if err != nil {
-		return
-	}
-	// plMgrLoadTracks keeps the missingLocal cache in sync with the new
-	// track slice; assigning tracks directly would leave stale per-track
-	// missing-file indicators mapped onto the wrong entries.
-	m.plMgrLoadTracks(tracks)
-	m.plManager.showAlbumHeaders = m.headersFor(tracks)
 }
 
 // fbAddDirSource adds directories as [[dir]] sources on the target playlist:
@@ -543,7 +502,7 @@ func (m *Model) plMgrAddDirSources(target string, dirs []string) (added, skipped
 		case plMgrScreenDirs:
 			m.plMgrReloadDirs()
 		case plMgrScreenTracks:
-			m.plMgrRefreshTracksForSel()
+			m.plManager.reload = true
 		}
 		m.plMgrRefreshList()
 	}

@@ -4,12 +4,25 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 // Run the same command and completion as Enter in the playlist manager.
 func (m *Model) plMgrEnterTrackList(name string) {
 	cmd := m.requestLocalTracks(name, false)
 	m.finishLocalTracks(cmd().(localTracksMsg))
+}
+
+// plMgrLoadTracks puts tracks on the tracks screen and checks their files, as a
+// load does.
+func (m *Model) plMgrLoadTracks(tracks []playlist.Track) {
+	m.plManager.tracks = tracks
+	m.plMgrRefreshMissingLocal()
+}
+
+func (m *Model) plMgrRefreshMissingLocal() {
+	m.plManager.missingLocal = missingLocalTracks(m.plManager.tracks)
 }
 
 func TestLocalLoadIgnoresCancelledResults(t *testing.T) {

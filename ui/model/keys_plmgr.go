@@ -370,11 +370,14 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 					m.status.Errorf(statusTTLDefault, "Favorite failed: %s", err)
 					return nil
 				}
-				// Inside the Favorites screen a toggle re-reads the store so
-				// the rows mirror it: an unfavorite drops the row, a
-				// re-favorite restores it.
+				// Inside the Favorites screen an unfavorite drops the row at
+				// once, so the next f gets the next track. The rows then
+				// mirror the store.
 				if m.plManager.selPlaylist == favorites.PlaylistName {
-					m.plMgrReloadTracks(favorites.PlaylistName)
+					if !m.favStore.IsFavorited(track.Path) {
+						m.plMgrDropRows([]int{realIdx})
+					}
+					m.plManager.reload = true
 				}
 				if m.plManager.visible {
 					m.plMgrRefreshList()
@@ -677,7 +680,7 @@ func (m *Model) plMgrFinishUndo(undo plManagerUndo) {
 	m.plMgrRefreshList()
 	if m.plManager.screen == plMgrScreenTracks && m.plManager.selPlaylist == undo.name {
 		if undo.restore != nil {
-			m.plMgrReloadTracks(undo.name)
+			m.plManager.reload = true
 		} else {
 			m.plMgrRestoreTracks(undo.tracks, undo.missingLocal)
 		}
@@ -788,6 +791,9 @@ func (m *Model) plMgrUpdateRows(undo plManagerUndo, status string, edit func([]p
 		undo.tracks, undo.missingLocal = nil, nil
 	}
 	m.plManager.undo = &undo
+	if m.plManager.reloading {
+		m.plManager.reload = true // The read can hold the rows from before the edit.
+	}
 	m.detachSavedPlaylist(undo.name)
 	m.status.Show(status, statusTTLDefault)
 	return true
@@ -826,6 +832,13 @@ func (m *Model) plMgrRemoveSelectedTracks() {
 	if !m.plMgrUpdateRows(undo, status, removeRows(m.plManager.tracks, indices)) {
 		return
 	}
+	m.plMgrDropRows(indices)
+}
+
+// plMgrDropRows takes the rows of removed tracks off the tracks screen. indices
+// are real track indices in ascending order.
+func (m *Model) plMgrDropRows(indices []int) {
+	m.plMgrEnsureMissingLocal()
 	for i := len(indices) - 1; i >= 0; i-- {
 		idx := indices[i]
 		m.plManager.tracks = append(m.plManager.tracks[:idx], m.plManager.tracks[idx+1:]...)
@@ -835,14 +848,7 @@ func (m *Model) plMgrRemoveSelectedTracks() {
 	if m.plManager.filter != "" {
 		m.plMgrRecomputeFilter()
 	}
-	newCount := m.plMgrTracksViewCount()
-	if m.plManager.cursor >= newCount {
-		m.plManager.cursor = newCount - 1
-	}
-	if m.plManager.cursor < 0 {
-		m.plManager.cursor = 0
-	}
-	m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
+	m.plMgrClampTrackCursor()
 }
 
 func (m *Model) plMgrMoveTrack(delta int) {

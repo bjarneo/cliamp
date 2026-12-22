@@ -273,6 +273,9 @@ type plManagerState struct {
 	countGen         uint64
 	loadGen          uint64
 	loading          string
+	reload           bool // the open tracks are older than their playlist
+	reloading        bool // a command reads the open tracks again
+	reloadGen        uint64
 	visible          bool
 	screen           plMgrScreenType
 	cursor           int // view-index: offset into filtered when filter != "", else direct index

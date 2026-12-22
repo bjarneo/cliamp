@@ -392,7 +392,7 @@ func (m *Model) refreshHistoryViews() tea.Cmd {
 	if m.plManager.visible {
 		m.plMgrRefreshList()
 		if m.plManager.screen == plMgrScreenTracks && m.plManager.selPlaylist == history.PlaylistName {
-			m.plMgrReloadTracks(history.PlaylistName)
+			m.plManager.reload = true
 		}
 	}
 	return m.refreshPaneAfterLocalWrite()

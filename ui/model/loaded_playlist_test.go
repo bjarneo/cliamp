@@ -178,6 +178,7 @@ func TestManagerUndoReturnsToTheOrderBeforeTheSorts(t *testing.T) {
 				}
 			}
 			m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: "u"})
+			deliver(&m, m.reloadLocalTracks())
 			got, err := lp.Tracks("Trip")
 			if err != nil || !slices.Equal(trackTitles(got), tc.want) || !slices.Equal(trackTitles(m.plManager.tracks), tc.want) {
 				t.Fatalf("after undo: file %v, screen %v, error %v, status %q, want %v", trackTitles(got), trackTitles(m.plManager.tracks), err, m.status.text, tc.want)

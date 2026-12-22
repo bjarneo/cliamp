@@ -259,6 +259,9 @@ func (m *Model) postUpdateUI(msg tea.Msg, snap uiUpdateSnapshot, cmd tea.Cmd) te
 	if m.plManager.refreshCounts {
 		cmd = tea.Batch(cmd, m.refreshLocalCounts())
 	}
+	if m.plManager.reload {
+		cmd = tea.Batch(cmd, m.reloadLocalTracks())
+	}
 	// A hint for Ctrl+Z no longer applies when the key now undoes another edit.
 	if m.undoScope() != snap.undoScope && m.status == snap.status {
 		m.status.dropUndoHint()

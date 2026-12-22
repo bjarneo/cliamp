@@ -92,6 +92,10 @@ func (m *Model) handleUIMsg(msg tea.Msg) tea.Cmd {
 	case localTracksMsg:
 		return m.finishLocalTracks(msg)
 
+	case localReloadMsg:
+		m.finishLocalReload(msg)
+		return nil
+
 	case lengthsMsg:
 		if msg.gen == m.listening.probeGen && m.listening.showDetails {
 			m.listening.lengths = msg.lengths

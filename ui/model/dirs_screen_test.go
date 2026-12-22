@@ -931,6 +931,7 @@ func TestMaybeScrobbleReloadsOpenHistoryTracks(t *testing.T) {
 	if cmd := m.nowPlaying(playlist.Track{Path: "/song.mp3", Title: "Song"}); cmd == nil {
 		t.Fatal("expected a provider-playlist refresh command when a track starts")
 	}
+	deliver(&m, m.reloadLocalTracks())
 	if len(m.plManager.tracks) != 2 || m.plManager.tracks[0].Path != "/new1.mp3" {
 		t.Fatalf("tracks = %+v, want the reloaded history entries", m.plManager.tracks)
 	}
@@ -950,7 +951,8 @@ func TestPlMgrReloadTracksResetsScrollWhenEmpty(t *testing.T) {
 	m.plManager.cursor = 0
 	m.plManager.scroll = 5
 
-	m.plMgrReloadTracks(favorites.PlaylistName)
+	m.plManager.reload = true
+	deliver(&m, m.reloadLocalTracks())
 
 	if len(m.plManager.tracks) != 0 {
 		t.Fatalf("tracks = %d, want 0 after reload with no favorites", len(m.plManager.tracks))

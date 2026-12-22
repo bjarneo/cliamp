@@ -99,3 +99,62 @@ func (m *Model) finishLocalTracks(msg localTracksMsg) tea.Cmd {
 	m.plMgrShowTracks(msg.name, msg.tracks, msg.missing)
 	return nil
 }
+
+// localReloadMsg carries the tracks of the playlist that the manager shows.
+type localReloadMsg struct {
+	gen     uint64
+	tracks  []playlist.Track
+	missing []bool
+	err     error
+}
+
+// reloadLocalTracks returns a command that reads the open tracks again after a
+// write. The old rows stay and the keys work until the new rows arrive. Only
+// one read runs at a time. A write during a read keeps reload set, and the next
+// read starts when that one ends.
+func (m *Model) reloadLocalTracks() tea.Cmd {
+	pm := &m.plManager
+	if !pm.visible || pm.screen != plMgrScreenTracks {
+		pm.reload = false // Each way back to the tracks reads them.
+	}
+	if !pm.reload || pm.reloading {
+		return nil
+	}
+	pm.reload, pm.reloading = false, true
+	p, name, gen := m.localProvider, pm.selPlaylist, nextRequest(&pm.reloadGen)
+	return func() tea.Msg {
+		tracks, err := p.Tracks(name)
+		return localReloadMsg{gen: gen, tracks: tracks, missing: missingLocalTracks(tracks), err: err}
+	}
+}
+
+// finishLocalReload puts the new rows in place. The cursor keeps its row
+// number, and the marks follow their tracks. An active filter runs again.
+func (m *Model) finishLocalReload(msg localReloadMsg) {
+	pm := &m.plManager
+	if msg.gen != pm.reloadGen {
+		return
+	}
+	pm.reloading = false
+	if pm.reload || msg.err != nil || !pm.visible || pm.screen != plMgrScreenTracks {
+		return
+	}
+	marked := make(map[pathRow]bool)
+	for i, row := range pathRowsOf(pm.tracks) {
+		if pm.marked[i] {
+			marked[row] = true
+		}
+	}
+	pm.tracks, pm.missingLocal = msg.tracks, msg.missing
+	pm.showAlbumHeaders = m.headersFor(msg.tracks)
+	pm.marked = make(map[int]bool)
+	for i, row := range pathRowsOf(pm.tracks) {
+		if marked[row] {
+			pm.marked[i] = true
+		}
+	}
+	if pm.filter != "" {
+		m.plMgrRecomputeFilter()
+	}
+	m.plMgrClampTrackCursor()
+}

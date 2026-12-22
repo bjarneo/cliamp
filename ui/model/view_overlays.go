@@ -186,6 +186,9 @@ func (m Model) renderPlMgrListBody() string {
 func (m Model) renderPlMgrTracksBody() string {
 	budget := m.effectivePlaylistVisible()
 
+	if len(m.plManager.tracks) == 0 && m.plManager.reloading {
+		return bodyMessage("Loading "+terminalText(m.plManager.selPlaylist)+"...", budget)
+	}
 	if len(m.plManager.tracks) == 0 {
 		hint := "Press o to add files, or D to add directory sources."
 		switch m.plManager.selPlaylist {
