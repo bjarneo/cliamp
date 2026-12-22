@@ -188,6 +188,7 @@ func (m *Model) prevTrack() tea.Cmd {
 			cmd, err := m.trySeekAbsolute(0)
 			if err != nil {
 				m.seek.rewind = false
+				m.warnSeekFailed(err)
 			}
 			return cmd
 		}

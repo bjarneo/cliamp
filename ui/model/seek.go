@@ -39,7 +39,8 @@ func (m *Model) doSeek(d time.Duration) tea.Cmd {
 }
 
 func (m *Model) seekRelative(d time.Duration, debounceTicks int) tea.Cmd {
-	cmd, _ := m.trySeekRelative(d, debounceTicks)
+	cmd, err := m.trySeekRelative(d, debounceTicks)
+	m.warnSeekFailed(err)
 	return cmd
 }
 
@@ -73,8 +74,16 @@ func (m *Model) needsDebouncedSeek() bool {
 }
 
 func (m *Model) seekAbsolute(target time.Duration) tea.Cmd {
-	cmd, _ := m.trySeekAbsolute(target)
+	cmd, err := m.trySeekAbsolute(target)
+	m.warnSeekFailed(err)
 	return cmd
+}
+
+// warnSeekFailed shows why a seek failed. A nil err shows nothing.
+func (m *Model) warnSeekFailed(err error) {
+	if err != nil {
+		m.status.Warningf(statusTTLMedium, "Seek failed; playback continues from the previous position: %s", err)
+	}
 }
 
 // trySeekAbsolute is seekAbsolute that also returns the error of an in-place

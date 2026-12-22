@@ -18,7 +18,6 @@ import (
 	"github.com/bjarneo/cliamp/internal/sshurl"
 
 	"github.com/gopxl/beep/v2"
-	"github.com/gopxl/beep/v2/flac"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
 )
@@ -399,7 +398,7 @@ func decodeWithExt(rc io.ReadCloser, ext string) (d beep.StreamSeekCloser, forma
 	case ".wav":
 		d, format, err = decodeWAV(rc)
 	case ".flac":
-		d, format, err = flac.Decode(rc)
+		d, format, err = decodeFLAC(rc)
 	case ".ogg":
 		d, format, err = decodeVorbis(rc)
 	default:

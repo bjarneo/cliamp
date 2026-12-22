@@ -314,3 +314,26 @@ func TestStopDropsASeek(t *testing.T) {
 		})
 	}
 }
+
+// A seek that fails in place says so, as a seek that restarts a decoder does.
+func TestFailedSeekInPlaceShowsTheError(t *testing.T) {
+	const want = "Seek failed; playback continues from the previous position: decoder failed"
+	for _, tt := range []struct {
+		name string
+		msg  tea.Msg
+	}{
+		{name: "arrow key", msg: tea.KeyPressMsg{Code: tea.KeyRight}},
+		{name: "previous track key", msg: tea.KeyPressMsg{Code: '<', Text: "<"}},
+		{name: "relative seek of a media control", msg: playback.SeekMsg{Offset: 5 * time.Second}},
+		{name: "position of a media control", msg: playback.SetPositionMsg{Position: time.Minute}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			eng := &playbackFakeEngine{playing: true, seekable: true, position: 20 * time.Second, duration: time.Hour, seekErr: errors.New("decoder failed")}
+			m := startedModel(eng, playlist.Track{Path: "/music/song.flac"})
+			updated, _ := m.Update(tt.msg)
+			if got := updated.(Model).status.text; got != want || len(eng.seekCalls) != 1 {
+				t.Fatalf("status after %d seeks = %q, want %q", len(eng.seekCalls), got, want)
+			}
+		})
+	}
+}

@@ -186,7 +186,7 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 		if msg.resume {
 			m.status.Warningf(statusTTLLong, "Couldn't resume this track; playing from the previous position: %s", msg.err)
 		} else {
-			m.status.Warningf(statusTTLMedium, "Seek failed; playback continues from the previous position: %s", msg.err)
+			m.warnSeekFailed(msg.err)
 		}
 		return m.preloadNext()
 	}
