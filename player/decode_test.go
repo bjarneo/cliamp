@@ -110,7 +110,7 @@ func TestOpenSourceClassifiesHTTPResponse(t *testing.T) {
 			}))
 			defer server.Close()
 
-			src, err := openSource(server.URL, nil)
+			src, err := openSource(t.Context(), server.URL, nil)
 			if err != nil {
 				t.Fatalf("openSource: %v", err)
 			}

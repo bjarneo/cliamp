@@ -502,8 +502,13 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 			onTitle(title)
 		}
 	}
-	src, err := openSource(path, onMeta)
+	ctx, stop := staleContext(stale)
+	src, err := openSource(ctx, path, onMeta)
+	stop()
 	if err != nil {
+		if stale != nil && stale() {
+			return nil, errSourceSuperseded
+		}
 		return nil, fmt.Errorf("open source: %w", err)
 	}
 

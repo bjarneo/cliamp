@@ -208,6 +208,36 @@ func TestResolveEndsWhenSuperseded(t *testing.T) {
 	}
 }
 
+// The disk of a remote host can hang, and ssh then waits without a limit. A
+// newer request ends the wait and the ssh of the replaced start.
+func TestSSHStartEndsWhenSuperseded(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixture")
+	}
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pid")
+	writeExecutable(t, filepath.Join(dir, "ssh"), "#!/bin/sh\necho $$ > '"+pidFile+"'\nexec sleep 30\n")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p := newTestPlayer()
+	p.playGen.Store(1)
+	go func() {
+		for {
+			if data, _ := os.ReadFile(pidFile); len(data) > 0 {
+				p.playGen.Store(2)
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	start := time.Now()
+	if _, err := p.buildSource("ssh://nas/music/song.mp3", 0, 0, false, staleFor(&p.playGen, 1)); !errors.Is(err, errSourceSuperseded) {
+		t.Fatalf("buildSource() error = %v, want %v", err, errSourceSuperseded)
+	}
+	if elapsed := time.Since(start); elapsed > 15*time.Second {
+		t.Errorf("the wait ended after %v, want it to end with the start", elapsed)
+	}
+}
+
 // Close ends a start that waits for its download, and no temporary file stays.
 func TestCloseEndsAStartInFlight(t *testing.T) {
 	useTestOutput(t)

@@ -59,8 +59,11 @@ func (s *sshReadCloser) Read(p []byte) (int, error) {
 }
 
 // awaitData waits for the first byte of the remote file. When ssh ends without
-// one, it closes s and returns the last message of ssh.
-func (s *sshReadCloser) awaitData() error {
+// one, it closes s and returns the last message of ssh. The end of ctx stops
+// ssh, which has no time limit after the connection.
+func (s *sshReadCloser) awaitData(ctx context.Context) error {
+	stop := context.AfterFunc(ctx, s.interrupt)
+	defer stop()
 	if _, err := s.reader.Peek(1); err == nil {
 		return nil
 	}
@@ -288,14 +291,14 @@ func (s *stallReader) Close() error {
 }
 
 // openSource opens a ReadCloser for the given path, handling local files,
-// HTTP URLs, and SSH paths.
-func openSource(path string, onMeta func(string)) (sourceResult, error) {
+// HTTP URLs, and SSH paths. The end of ctx ends the wait for data over SSH.
+func openSource(ctx context.Context, path string, onMeta func(string)) (sourceResult, error) {
 	if isSSH(path) {
 		src, err := openSSHSource(path)
 		if err != nil {
 			return src, err
 		}
-		return src, src.body.(*sshReadCloser).awaitData()
+		return src, src.body.(*sshReadCloser).awaitData(ctx)
 	}
 	if !isURL(path) {
 		f, err := os.Open(path)

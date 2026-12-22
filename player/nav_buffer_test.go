@@ -480,7 +480,7 @@ func TestSourceErrorsHideTheQuery(t *testing.T) {
 		"ffmpeg":   func(u string) error { _, err := p.ffmpegURLPipeline(u, false); return err },
 		"buffered": func(u string) error { _, _, err := newNavBuffer(u); return err },
 		"segments": func(u string) error { _, _, err := newNavBufferSegments([]string{u}); return err },
-		"direct":   func(u string) error { _, err := openSource(u, nil); return err },
+		"direct":   func(u string) error { _, err := openSource(t.Context(), u, nil); return err },
 	}
 	urls := map[string]string{
 		"connect": srv.URL + "/rest/stream?id=1&t=secret",
