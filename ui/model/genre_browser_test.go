@@ -2,9 +2,12 @@ package model
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -115,20 +118,83 @@ func TestGenreBrowserFiltersFavoritesAndRefreshesProviderLists(t *testing.T) {
 		t.Fatalf("genre filter indices = %v, want [1]", m.navBrowser.searchIdx)
 	}
 
-	cmd := m.handleNavBrowserKey(tea.KeyPressMsg{Text: "f"})
+	cmd := run(&m, m.handleNavBrowserKey(tea.KeyPressMsg{Text: "f"}))
 	if !m.navBrowser.genres[1].Favorite || !slices.Equal(p.styles, []string{"house", "technology"}) {
 		t.Fatalf("favorite state = ui:%v provider:%v", m.navBrowser.genres[1].Favorite, p.styles)
 	}
-	if cmd == nil {
-		t.Fatal("favorite did not request an immediate provider-menu refresh")
+	var refreshed []playlist.PlaylistInfo
+	for _, msg := range runCmd(cmd) {
+		if msg, ok := msg.(playlistsLoadedMsg); ok {
+			refreshed = msg.playlists
+		}
 	}
-	msg, ok := cmd().(playlistsLoadedMsg)
-	if !ok || len(msg.playlists) != 2 {
-		t.Fatalf("refresh message = %#v", msg)
+	if len(refreshed) != 2 {
+		t.Fatalf("the favorite refreshed the provider menu with %+v", refreshed)
 	}
 	if got := m.renderNavBody(); got == "" {
 		t.Fatal("genre browser rendered an empty body")
 	}
+}
+
+// busyGenreProvider toggles a genre after release closes, as a plugin does that
+// still loads a list.
+type busyGenreProvider struct {
+	*genreBrowserProvider
+	release chan struct{}
+	toggles atomic.Int32
+	err     error
+}
+
+func (p *busyGenreProvider) ToggleGenreFavorite(id string) (bool, error) {
+	p.toggles.Add(1)
+	<-p.release
+	if p.err != nil {
+		return false, p.err
+	}
+	return p.genreBrowserProvider.ToggleGenreFavorite(id)
+}
+
+// The keys work while a plugin still toggles a genre. A second press starts no
+// second toggle, and the star reaches its genre in a list that changed.
+func TestGenreFavoriteWaitsOutsideUpdate(t *testing.T) {
+	genres := []provider.GenreInfo{{ID: "house", Name: "House"}, {ID: "techno", Name: "Techno"}}
+	p := &busyGenreProvider{genreBrowserProvider: &genreBrowserProvider{genres: slices.Clone(genres)}, release: make(chan struct{})}
+	m := newLayoutTestModel(80, 24)
+	m.navBrowser = navBrowserState{
+		prov: p, visible: true, mode: navBrowseModeByGenre, screen: navBrowseScreenList, genres: genres,
+	}
+	pressed := make(chan tea.Cmd, 1)
+	go func() { pressed <- tea.Batch(press(t, &m, "f"), press(t, &m, "f")) }()
+	var toggle tea.Cmd
+	select {
+	case toggle = <-pressed:
+	case <-time.After(5 * time.Second):
+		close(p.release)
+		<-pressed
+		t.Fatal("the key waits for the plugin")
+	}
+	if want := "Favorite genre: waiting for Genres…"; m.status.text != want {
+		t.Errorf("status = %q, want %q", m.status.text, want)
+	}
+
+	slices.Reverse(m.navBrowser.genres)
+	close(p.release)
+	check := func(status string, toggles int32, favorites ...bool) {
+		t.Helper()
+		got := []bool{m.navBrowser.genres[0].Favorite, m.navBrowser.genres[1].Favorite}
+		if m.status.text != status || p.toggles.Load() != toggles || !slices.Equal(got, favorites) {
+			t.Errorf("status %q, %d toggles and stars %v, want %q, %d and %v", m.status.text, p.toggles.Load(), got, status, toggles, favorites)
+		}
+	}
+	run(&m, toggle)
+	check("★ Added House to Genres favorites", 1, false, true)
+
+	p.err = errors.New("offline")
+	run(&m, press(t, &m, "f"))
+	check("Favorite genre failed: offline", 2, false, true)
+	p.err = nil
+	run(&m, press(t, &m, "f"))
+	check("★ Added Techno to Genres favorites", 3, true, true)
 }
 
 func TestGenreBrowserDrillsIntoLatestAndPopular(t *testing.T) {

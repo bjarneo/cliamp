@@ -1,6 +1,8 @@
 package model
 
 import (
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -71,6 +73,41 @@ func (m *Model) handleNavGenresLoaded(msg navGenresLoadedMsg) {
 	if m.navBrowser.search != "" {
 		m.navUpdateSearch()
 	}
+}
+
+// handleGenreFavorite shows the result of a genre favorite toggle. The list can
+// change while the toggle runs, so the ID finds the row.
+func (m *Model) handleGenreFavorite(msg genreFavoriteMsg) tea.Cmd {
+	if rt := m.ensureRuntime(); rt.genreToggle == msg.prov {
+		rt.genreToggle = nil
+	}
+	if msg.err != nil {
+		m.status.Errorf(statusTTLDefault, "%s failed: %s", msg.labels.genreFavoriteAction(msg.genre.Favorite), msg.err)
+		return nil
+	}
+	if m.navBrowser.prov == msg.prov {
+		for i := range m.navBrowser.genres {
+			if m.navBrowser.genres[i].ID == msg.genre.ID {
+				m.navBrowser.genres[i].Favorite = msg.favorite
+			}
+		}
+	}
+	name, providerName := genreCount.ReplaceAllString(msg.genre.Name, ""), msg.prov.Name()
+	pins := msg.labels.genre != defaultGenreLabel
+	switch {
+	case msg.favorite && pins:
+		m.status.Showf(statusTTLDefault, "★ Pinned %s in %s", name, providerName)
+	case pins:
+		m.status.Showf(statusTTLDefault, "☆ Unpinned %s in %s", name, providerName)
+	case msg.favorite:
+		m.status.Showf(statusTTLDefault, "★ Added %s to %s favorites", name, providerName)
+	default:
+		m.status.Showf(statusTTLDefault, "☆ Removed %s from %s favorites", name, providerName)
+	}
+	if m.provider != nil && m.provider == msg.prov {
+		return m.fetchProviderPlaylists()
+	}
+	return nil
 }
 
 // handleNavTracksLoaded shows the tracks in the nav browser. When the

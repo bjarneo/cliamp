@@ -83,7 +83,7 @@ func TestPinnedCountryMessage(t *testing.T) {
 		mode: navBrowseModeByGenre, screen: navBrowseScreenList, genres: genres,
 	}
 	for _, want := range []string{"★ Pinned Norway in Genres", "☆ Unpinned Norway in Genres"} {
-		m.handleNavBrowserKey(tea.KeyPressMsg{Text: "f"})
+		run(&m, m.handleNavBrowserKey(tea.KeyPressMsg{Text: "f"}))
 		if m.status.text != want {
 			t.Fatalf("status = %q, want %q", m.status.text, want)
 		}

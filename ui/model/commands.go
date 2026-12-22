@@ -222,6 +222,16 @@ type navGenresLoadedMsg struct {
 	err    error
 }
 
+// genreFavoriteMsg carries the result of a genre favorite toggle. The browser
+// can change before the result, so prov, labels and genre are those of the key.
+type genreFavoriteMsg struct {
+	prov     playlist.Provider
+	labels   navLabels
+	genre    provider.GenreInfo
+	favorite bool
+	err      error
+}
+
 // provAuthDoneMsg signals that interactive provider authentication completed.
 type provAuthDoneMsg struct {
 	providerName string
@@ -631,6 +641,15 @@ func fetchNavGenresCmd(b provider.GenreBrowser, gen uint64) tea.Cmd {
 	return func() tea.Msg {
 		genres, err := b.Genres()
 		return navGenresLoadedMsg{genres: genres, gen: gen, err: err}
+	}
+}
+
+// toggleGenreFavoriteCmd toggles msg.genre and completes msg with the result. A
+// plugin can wait for a list that still loads, so Update must not do this.
+func toggleGenreFavoriteCmd(t provider.GenreFavoriteToggler, msg genreFavoriteMsg) tea.Cmd {
+	return func() tea.Msg {
+		msg.favorite, msg.err = t.ToggleGenreFavorite(msg.genre.ID)
+		return msg
 	}
 }
 

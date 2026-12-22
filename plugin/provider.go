@@ -428,13 +428,8 @@ func (f features) SearchGenres(ctx context.Context, query string, limit int) ([]
 	return out, err
 }
 
-// ToggleGenreFavorite has the short limit of a hook, which includes the wait
-// for the worker, because the event loop of the UI waits for it.
-func (f features) ToggleGenreFavorite(id string) (on bool, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
-	defer cancel()
-	err = f.call(ctx, "genre_favorite", args{"id": id}, &on)
-	return on, err
+func (f features) ToggleGenreFavorite(id string) (bool, error) {
+	return fetch[bool](f.Source, "genre_favorite", args{"id": id})
 }
 func (f features) Dialogs() ([]playlist.PlaylistInfo, error) {
 	return fetch[[]playlist.PlaylistInfo](f.Source, "dialogs", nil)

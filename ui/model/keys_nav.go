@@ -224,28 +224,14 @@ func (m *Model) handleNavGenreListKey(msg tea.KeyPressMsg) tea.Cmd {
 		if !ok {
 			return nil
 		}
-		favorite, err := browser.ToggleGenreFavorite(genre.ID)
-		if err != nil {
-			m.status.Errorf(statusTTLDefault, "%s failed: %s", m.navLabels().genreFavoriteAction(genre.Favorite), err)
-			return nil
+		prov, labels := m.navBrowser.prov, m.navLabels()
+		m.status.Activityf(statusTTLLong, "%s: waiting for %s…", labels.genreFavoriteAction(genre.Favorite), prov.Name())
+		rt := m.ensureRuntime()
+		if rt.genreToggle == prov {
+			return nil // The star shows the result of the toggle that still runs.
 		}
-		rawIdx := m.selectedNavRawIndex(len(m.navBrowser.genres))
-		m.navBrowser.genres[rawIdx].Favorite = favorite
-		name, providerName := genreCount.ReplaceAllString(genre.Name, ""), m.navBrowser.prov.Name()
-		pins := m.navLabels().genre != defaultGenreLabel
-		switch {
-		case favorite && pins:
-			m.status.Showf(statusTTLDefault, "★ Pinned %s in %s", name, providerName)
-		case pins:
-			m.status.Showf(statusTTLDefault, "☆ Unpinned %s in %s", name, providerName)
-		case favorite:
-			m.status.Showf(statusTTLDefault, "★ Added %s to %s favorites", name, providerName)
-		default:
-			m.status.Showf(statusTTLDefault, "☆ Removed %s from %s favorites", name, providerName)
-		}
-		if m.provider != nil && m.provider == m.navBrowser.prov {
-			return m.fetchProviderPlaylists()
-		}
+		rt.genreToggle = prov
+		return toggleGenreFavoriteCmd(browser, genreFavoriteMsg{prov: prov, labels: labels, genre: genre})
 	case "esc", "b", "h", "left", "backspace":
 		m.navBackFromRoot()
 	}

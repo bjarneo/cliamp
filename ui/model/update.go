@@ -238,6 +238,9 @@ func (m *Model) handleUIMsg(msg tea.Msg) tea.Cmd {
 		m.handleNavGenresLoaded(msg)
 		return nil
 
+	case genreFavoriteMsg:
+		return m.handleGenreFavorite(msg)
+
 	case navTracksLoadedMsg:
 		m.handleNavTracksLoaded(msg)
 		return nil

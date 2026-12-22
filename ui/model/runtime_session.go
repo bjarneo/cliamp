@@ -9,6 +9,7 @@ import (
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/internal/audioinfo"
 	"github.com/bjarneo/cliamp/internal/playback"
+	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/tracksave"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -31,9 +32,10 @@ type runtimeServices struct {
 	tracksCancel *cancelSlot
 	quitGuard    time.Time // q in the player asks before it quits until this time
 	resumeSaved  resumePoint
-	drainedAt    time.Time     // when the queue began to wait for a preload after the end of a track
-	jumped       time.Duration // how far the seeks of the listener moved the track in this play
-	rewound      bool          // the last seek of the listener in this play landed at 0:00
+	drainedAt    time.Time         // when the queue began to wait for a preload after the end of a track
+	jumped       time.Duration     // how far the seeks of the listener moved the track in this play
+	rewound      bool              // the last seek of the listener in this play landed at 0:00
+	genreToggle  playlist.Provider // the provider that still toggles a genre favorite
 }
 
 // resumePoint is the track and the position that the resume saver got last.
