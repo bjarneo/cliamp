@@ -71,7 +71,8 @@ func playCommand() *cli.Command {
 		Usage:     "resume playback, or play files, folders and URLs",
 		ArgsUsage: "[file | folder | URL ...]",
 		Description: "Without arguments, resumes playback. With arguments, adds the tracks to\n" +
-			"the queue of the running cliamp and plays the first one.\n\n" +
+			"the queue of the running cliamp and plays the first one. The command\n" +
+			"fails when that track does not start.\n\n" +
 			"  cliamp play\n" +
 			"  cliamp play ~/Music/album\n" +
 			"  cliamp play https://example.com/stream.mp3",
@@ -85,7 +86,8 @@ func playCommand() *cli.Command {
 }
 
 // addToQueue adds paths to the queue of the running cliamp. next puts them
-// in the play-next order. play plays the first one now.
+// in the play-next order. play plays the first one now. asJSON prints the
+// result of the call and does not wait for the start.
 func addToQueue(ctx context.Context, args []string, next, play, asJSON bool) error {
 	paths, err := queuePaths(args)
 	if err != nil {
@@ -100,7 +102,7 @@ func addToQueue(ctx context.Context, args []string, next, play, asJSON bool) err
 	}
 	fmt.Printf("Added %d %s.\n", result.Added, plural(result.Added, "track", "tracks"))
 	if play && len(result.Items) > 0 {
-		fmt.Printf("Playing: %s\n", trackName(result.Items[0]))
+		return reportStart(ctx, result.State, trackName(result.Items[0]))
 	}
 	return nil
 }
@@ -780,7 +782,7 @@ func queueCommand() *cli.Command {
 						return positionError(err)
 					}
 					if state.Track != nil {
-						fmt.Printf("Playing: %s\n", trackName(*state.Track))
+						return reportStart(ctx, state, trackName(*state.Track))
 					}
 					return nil
 				},
@@ -950,7 +952,7 @@ func loadCommand() *cli.Command {
 			}
 			fmt.Printf("Loaded %d %s.\n", result.Added, plural(result.Added, "track", "tracks"))
 			if result.State.Track != nil {
-				fmt.Printf("Playing: %s\n", trackName(*result.State.Track))
+				return reportStart(ctx, result.State, trackName(*result.State.Track))
 			}
 			return nil
 		},
@@ -1375,7 +1377,7 @@ func providerSearchCommand() *cli.Command {
 			verb := "Added"
 			switch {
 			case c.Bool("play"):
-				verb = "Playing"
+				return reportStart(ctx, result.State, trackName(page.Items[0]))
 			case c.Bool("next"):
 				verb = "Plays next"
 			}

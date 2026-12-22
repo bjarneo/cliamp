@@ -59,7 +59,9 @@ cliamp://play?url=https%3A%2F%2Fexample.com%2Fs.mp3%3Ft%3D30
 ## Running vs Not Running
 
 When cliamp is already running, `cliamp open` sends the action over the IPC
-socket, waits for the result, and exits.
+socket, waits for the result, and exits. A `play` link also waits until the
+track plays. When the track does not start, the command prints the reason and
+exits with code 1.
 
 When nothing is running, it starts the player in the current terminal and
 performs the action once the player is up. The desktop entry sets

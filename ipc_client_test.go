@@ -793,3 +793,87 @@ func TestQueuePaths(t *testing.T) {
 		}
 	}
 }
+
+// A command that starts a track waits until the track plays. When the track
+// does not start, the command fails with the reason and does not say that the
+// track plays.
+func TestCLIWaitsForTheStart(t *testing.T) {
+	song := filepath.Join(t.TempDir(), "song.mp3")
+	if err := os.WriteFile(song, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loading := newFakeState()
+	loading.Player.Buffering = true
+	plays := newFakeState()
+	failed := ipc.State{Player: ipc.PlayerState{State: "stopped", StreamError: "http status 404 Not Found"}, Queue: loading.Queue}
+	// The queue skips a video that is unavailable, so another track plays.
+	skipped := newFakeState()
+	skipped.Track = &ipc.Track{Path: "/music/other.flac", Title: "Other"}
+	skipped.Queue.Index = 1
+	// The directory of a station can give it a new URL.
+	moved := newFakeState()
+	moved.Track = &ipc.Track{Path: "https://new.example.com/live", Title: "Now", Station: "Song"}
+
+	limit, poll := startLimit, startPoll
+	t.Cleanup(func() { startLimit, startPoll = limit, poll })
+	startPoll = time.Millisecond
+	for _, end := range []struct {
+		name    string
+		state   ipc.State
+		limit   time.Duration
+		wantOut string
+		wantErr string
+	}{
+		{name: "plays", state: plays, limit: limit, wantOut: "Playing: "},
+		{name: "fails", state: failed, limit: limit, wantErr: "Artist - Song did not start: http status 404 Not Found"},
+		{name: "skipped", state: skipped, limit: limit, wantErr: "Artist - Song did not start. Other plays instead"},
+		{name: "moved station", state: moved, limit: limit, wantOut: "Playing: "},
+		{name: "loads too long", state: loading, limit: 200 * time.Millisecond, wantOut: "Loading: "},
+	} {
+		for _, args := range [][]string{
+			{"play", song},
+			{"queue", "add", "--play", song},
+			{"queue", "play", "1"},
+			{"load", "Mix"},
+			{"provider", "search", "--play", "local", "song"},
+			{"open", "cliamp://play?url=https://example.com/song.mp3"},
+			{"open", "cliamp://play?provider=navidrome&playlist=Mix"},
+		} {
+			t.Run(end.name+"/"+strings.Join(args[:len(args)-1], " "), func(t *testing.T) {
+				polls := 0
+				fake := startFakeModel(t, false, func(call ipc.Call) (any, *ipc.Error) {
+					if call.Method != "state.get" {
+						return nil, nil
+					}
+					// The first answer still loads.
+					if polls++; polls > 1 {
+						return end.state, nil
+					}
+					return nil, nil
+				})
+				fake.state = loading
+				startLimit = end.limit
+
+				stdout, _, err := runCLI(t, args...)
+				if end.wantErr != "" {
+					if err == nil || err.Error() != end.wantErr || exitCode(err) != exitFailed {
+						t.Fatalf("error = %v (exit %d), want %q", err, exitCode(err), end.wantErr)
+					}
+				} else if err != nil {
+					t.Fatal(err)
+				}
+				if polls < 2 {
+					t.Fatalf("the command asked for the state %d times, want a wait", polls)
+				}
+				if args[0] == "open" {
+					return
+				}
+				for _, word := range []string{"Playing: ", "Loading: "} {
+					if strings.Contains(stdout, word) != (word == end.wantOut) {
+						t.Fatalf("printed %q, want %q", stdout, end.wantOut)
+					}
+				}
+			})
+		}
+	}
+}

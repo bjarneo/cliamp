@@ -147,13 +147,13 @@ func dispatchDeepLink(ctx context.Context, action deeplink.Action, call ipcCalle
 		if !play {
 			return errors.New("queueing a provider album is not supported; use cliamp://play")
 		}
-		return call(ctx, "queue.load", &ipc.Params{Provider: action.Provider, Album: action.Album}, nil)
+		return playDeepLink(ctx, call, "queue.load", ipc.Params{Provider: action.Provider, Album: action.Album})
 
 	case deeplink.TargetPlaylist:
 		if !play {
 			return errors.New("queueing a provider playlist is not supported; use cliamp://play")
 		}
-		return call(ctx, "queue.load", &ipc.Params{Provider: action.Provider, Playlist: action.Playlist}, nil)
+		return playDeepLink(ctx, call, "queue.load", ipc.Params{Provider: action.Provider, Playlist: action.Playlist})
 
 	case deeplink.TargetSearch:
 		return dispatchDeepLinkSearch(ctx, action, play, call)
@@ -161,12 +161,25 @@ func dispatchDeepLink(ctx context.Context, action deeplink.Action, call ipcCalle
 	return fmt.Errorf("unsupported cliamp:// target")
 }
 
+// playDeepLink sends a call that starts a track, and waits until the track
+// plays. A track that does not start is an error.
+func playDeepLink(ctx context.Context, call ipcCaller, method string, params ipc.Params) error {
+	var result ipc.AddResult
+	if err := call(ctx, method, &params, &result); err != nil {
+		return err
+	}
+	_, err := awaitStart(ctx, call, result.State)
+	return err
+}
+
 // A queue link uses the idle check of the a key in search results. The
 // Model checks after it resolves the link, when it adds the tracks.
 func addDeepLinkTracks(ctx context.Context, call ipcCaller, params ipc.Params, play bool) error {
-	params.Play = play
-	params.Next = !play
-	params.PlayIfStopped = !play
+	if play {
+		params.Play = true
+		return playDeepLink(ctx, call, "queue.add", params)
+	}
+	params.Next, params.PlayIfStopped = true, true
 	return call(ctx, "queue.add", &params, nil)
 }
 

@@ -188,6 +188,60 @@ func getState(ctx context.Context) (ipc.State, error) {
 	return state, err
 }
 
+// startLimit bounds the wait for a track that loads. cliamp gives up on a
+// stream that does not answer before that. startPoll is the time between two
+// looks at the state.
+var (
+	startLimit = time.Minute
+	startPoll  = 100 * time.Millisecond
+)
+
+// awaitStart waits until the track that loads in state plays, and returns the
+// state then. The call that starts a track returns before the track opens, so
+// only a later state tells whether it plays. When the track does not start,
+// the error has the reason.
+func awaitStart(ctx context.Context, call ipcCaller, state ipc.State) (ipc.State, error) {
+	track, index := state.Track, state.Queue.Index
+	if track == nil || !state.Player.Buffering {
+		return state, nil
+	}
+	for end := time.Now().Add(startLimit); state.Player.Buffering && time.Now().Before(end); {
+		select {
+		case <-ctx.Done():
+			return state, ctx.Err()
+		case <-time.After(startPoll):
+		}
+		state = ipc.State{}
+		if err := call(ctx, "state.get", nil, &state); err != nil {
+			return state, err
+		}
+	}
+	switch now := state.Track; {
+	case state.Player.State == "stopped" && state.Player.StreamError != "":
+		return state, fmt.Errorf("%s did not start: %s", trackName(*track), state.Player.StreamError)
+	case now != nil && now.Path != track.Path && state.Queue.Index != index:
+		// The queue skipped the track. A station that has a new URL keeps
+		// its index.
+		return state, fmt.Errorf("%s did not start. %s plays instead", trackName(*track), trackName(*now))
+	}
+	return state, nil
+}
+
+// reportStart waits for the start of the track that loads in state, and
+// prints that name plays.
+func reportStart(ctx context.Context, state ipc.State, name string) error {
+	state, err := awaitStart(ctx, callIPC, state)
+	if err != nil {
+		return err
+	}
+	verb := "Playing"
+	if state.Player.Buffering {
+		verb = "Loading"
+	}
+	fmt.Printf("%s: %s\n", verb, name)
+	return nil
+}
+
 // stateCall calls a method whose result holds the new state, and returns the
 // state.
 func stateCall(ctx context.Context, method string, params *ipc.Params) (ipc.State, error) {

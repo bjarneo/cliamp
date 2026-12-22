@@ -370,6 +370,13 @@ because the running cliamp has its own working directory. A URL or another
 URI, such as `spotify:track:...`, goes unchanged. A missing file gives an
 error and sends nothing.
 
+`cliamp play` with a path waits until the track plays. When the track does not
+start, the command prints the reason and exits with code 1. After 1 minute, it
+stops the wait and prints `Loading` instead of `Playing`. `cliamp queue play`,
+`cliamp load`, `cliamp queue add --play` and `cliamp provider search --play` do
+the same. With `--json`, a command prints the result of its call and does not
+wait.
+
 `cliamp queue move` moves one track. The tracks between the two positions
 move by one place. While shuffle is on, a move fails.
 
@@ -444,7 +451,7 @@ stderr. With `--json`, the response includes the `warning` field instead.
 | Code | Meaning |
 | --- | --- |
 | 0 | The command succeeded. |
-| 1 | The running cliamp refused or failed the call. The message gives the reason. |
+| 1 | The running cliamp refused or failed the call, or the track did not start. The message gives the reason. |
 | 2 | An argument or a value is not valid. The command checks each value against the protocol before it connects, and it sends nothing. |
 | 3 | cliamp is not running. |
 
