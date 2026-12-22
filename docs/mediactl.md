@@ -94,8 +94,7 @@ on the next tick.
 cliamp clamps a value below 0.0 or above 1.0 to that range. A value whose
 decibel level is below `volume_min` sets the volume to `volume_min`. In each
 case, Volume then reports the clamped value. A NaN value returns the D-Bus
-error `org.freedesktop.DBus.Properties.Error.InvalidArg` and does not change
-the volume.
+error `org.freedesktop.DBus.Error.InvalidArgs` and does not change the volume.
 
 ### Metadata
 
@@ -107,6 +106,9 @@ cliamp publishes track metadata with standard MPRIS keys:
 | `xesam:title` | Track title |
 | `xesam:artist` | Artist name as a list with one entry |
 | `xesam:album` | Album name, when available |
+| `xesam:genre` | Genre as a list with one entry, when available |
+| `xesam:trackNumber` | Track number, when available |
+| `xesam:userRating` | Your rating of the track from 0.0 to 1.0, when the provider has one |
 | `xesam:url` | File path or stream URL |
 | `mpris:artUrl` | Album art from local files and providers such as Navidrome, when available |
 | `mpris:length` | Duration in microseconds |
@@ -214,8 +216,9 @@ command to the Bubbletea event loop.
 
 ## Limitations
 
-cliamp does not expose shuffle and loop status. The TUI `z` and `r` keys control
-shuffle and repeat locally. External tools cannot view or control these states.
+cliamp does not expose shuffle and loop status over MPRIS, so an MPRIS client
+cannot view or control them. Use the `z` and `r` keys in the TUI. From a script,
+use `cliamp shuffle`, `cliamp repeat` and `cliamp status`.
 
 On Linux, `HasTrackList` is false. cliamp does not implement the optional
 `org.mpris.MediaPlayer2.TrackList` interface.

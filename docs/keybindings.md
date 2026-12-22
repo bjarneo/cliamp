@@ -36,7 +36,7 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `Space` | Play / Pause |
 | `s` | Stop |
 | `>` `.` | Next track |
-| `<` `,` | Previous track |
+| `<` `,` | Previous track. After the first 3 seconds of a track, restart that track. |
 | `Left` `Right` | Seek -/+5s |
 | `Shift+Left` `Shift+Right` | Seek -/+30s (configurable) |
 | `N` then `j` | Seek to N * 10% of the track (for example, `7j` jumps to 70%, `0j` to the start) |
@@ -212,7 +212,7 @@ When you pause, `⏸` replaces `▶`. A track can show both the cursor and the p
 |---|---|
 | `a` | Toggle the queue (play next) |
 | `A` | Queue manager |
-| `c` | Clear the queue. For two or more tracks, press `c` again to confirm. `Esc` cancels and returns to the queue. |
+| `c` | In the queue manager: clear the queue. For two or more tracks, press `c` again to confirm. `Esc` cancels and returns to the queue. |
 | `d` | In the queue manager: open the audio device picker |
 | `x` | In the queue manager: remove the highlighted track |
 | `F` | Subscribed shows overlay (any provider that keeps subscriptions) |
@@ -279,18 +279,19 @@ reordered, so `p` leaves them alone and reports them as skipped.
 | `o` | Tracks: open file browser to add files to this playlist |
 | `D` | List: open the file browser to add `[[dir]]` sources to the selected playlist. Tracks: open the directory-sources screen. |
 | `a` | List: create a playlist. After naming it, the file browser opens at `~`. Use `Enter` to enter a directory, `Space` to select folders or files, `Enter` to confirm, or `Esc` to finish. Tracks: mark or unmark all visible tracks. |
-| `r` | List: rename the playlist (`Recently Played` cannot be renamed) |
+| `r` | List: rename the playlist (`Favorites` and `Recently Played` cannot be renamed) |
 | `d` | Open the audio device picker |
-| `x` | List: delete playlist (confirms; `Recently Played` cannot be deleted). Tracks: remove marked tracks, or highlighted track when none are marked |
+| `x` | List: delete playlist (confirms; `Favorites` and `Recently Played` cannot be deleted). Tracks: remove marked tracks, or highlighted track when none are marked |
 | `A` | List: append the selected playlist to the current one, keeping what is loaded. Tracks: append the marked tracks, or the highlighted one. |
 | `Ctrl+Z` / `u` | Undo the last manager edit |
 | `←` `Backspace` `h` `q` | Tracks screen: go back to the list |
 | `Esc` `q` | Close the playlist or go back |
 
 Shift-letter keys switch providers. Playlist-manager track actions use lowercase
-or punctuation keys. `D` is the exception. It opens the directory-sources
-screen. While a delete prompt waits for an answer, `y` or `Y` confirms and any
-other key cancels. The Shift-letter keys do not switch providers then.
+or punctuation keys. `A` and `D` are the exceptions. `A` appends tracks to the
+current playlist. `D` opens the directory-sources screen. While a delete prompt
+waits for an answer, `y` or `Y` confirms and any other key cancels. The
+Shift-letter keys do not switch providers then.
 
 #### Directory sources screen (`D` from the tracks screen)
 
@@ -315,7 +316,9 @@ other key cancels. The Shift-letter keys do not switch providers then.
 | `R` | Replace the current queue with selected files (confirm when it is non-empty) |
 | `w` | Write selected files to a local playlist |
 | `D` | Add selected folders as live `[[dir]]` sources to the target playlist. If none are selected, add the selected folder or the open directory. The browser stays open. |
+| `Enter` | With a selection, add the selected files and folders |
 | `~` `.` | Jump to home / current working directory |
+| `Alt+C` to `Alt+Z` | On Windows, change to that drive |
 | `Esc` `q` `o` | Close file browser |
 
 When the browser adds to a playlist, selected folders become `[[dir]]` sources.
@@ -341,16 +344,15 @@ albums of Plex and the saved albums of Spotify.
 | `↑` `↓` / `j` `k` | Move cursor (wraps from top to bottom) |
 | `←` `→` / `h` `l` | Go back; open the selected item |
 | `/` | Filter the visible list, including Radio's complete genre/tag index. In the Mixcloud Genres list, `Enter` searches the complete server-side genre/tag catalog. |
-| `f` | On a track, toggle its favorite ♥. In the Mixcloud Genres list, favorite or unfavorite the selected genre locally. Update `[mixcloud].styles`. On a podcast show, subscribe or unsubscribe. |
+| `f` | On a track, toggle its favorite ♥. In the Mixcloud Genres list, favorite or unfavorite the selected genre. The Mixcloud plugin saves the favorite genres. On a podcast show, subscribe or unsubscribe. |
 | `l` | Provider list, on a podcast show row only: append its newest episode and add it to the end of the queue, without replacing the playlist. Elsewhere in the browser `l` opens the selected item. |
 | `a` | Append all visible tracks to the queue. Provider list, on a podcast show row only: append every episode without replacing the playlist. |
 | `Enter` | Open the selected artist or album. A Radio tag loads up to 200 matching stations; a selected track plays and queues the rest of the visible list. |
 | `R` | Replace the queue with all visible tracks (start from the top, confirm when non-empty) |
 | `q` | Queue the highlighted track to play next |
 | `s` | Cycle album sort (album list only) |
-| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `L` `R` `O` | Switch to that provider without opening the main pane. `Y` opens the next YouTube provider, as in the main view. On the track screen, `R` replaces the queue instead. |
-| `N` | In Jellyfin, reopen the browse-mode chooser. Elsewhere, switch to Navidrome. |
-| `Ctrl+P` | In Telegram, pick the chats, groups and bots that show up in the list. |
+| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider without opening the main pane. `Y` opens the next YouTube provider, as in the main view. On the track screen, `R` replaces the queue instead. |
+| `N` | In Jellyfin, and in Navidrome with `start_view`, reopen the browse-mode chooser. Elsewhere, switch to Navidrome. |
 | `Esc` `b` | Go back one level; close the browser |
 
 While you type in the `/` filter, the Shift+letter switches and `N` do not
@@ -388,8 +390,9 @@ Navidrome, Podcasts, or Local Playlists:
 | `Ctrl+F` | Run the provider online or server search (Spotify, Navidrome, NetEase, and others). |
 | `Ctrl+R` | Refresh the provider: reload the currently open playlist or starting wave in place (e.g. a fresh Yandex "Моя волна" batch), or return to the playlist list. For Mixcloud, also clear the cached `/me/` identity. |
 | `p` | Open the playlist as an overlay (the Local source shows it directly; create, rename, delete, add dirs/tracks) |
-| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `L` `R` `O` | Switch to that provider |
+| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider |
 | `N` | Open the browser of the provider on screen |
+| `Ctrl+P` | In Telegram, pick the chats, groups and bots that show up in the list |
 | `Tab` | Leave the provider pane and focus Source, or the first visible playback control |
 | `Shift+Tab` | Leave the provider pane and focus the last visible playback control (Speed, or Repeat with Settings closed) |
 | `Esc` `b` | Back to the playlist pane; in Podcasts, clear show search first |
@@ -408,8 +411,8 @@ those feeds again. See [podcasts.md](podcasts.md) for startup and country settin
 
 ## Search results overlays
 
-Use these keys when `Ctrl+F` opens provider search or YouTube/SoundCloud network
-search and the results list is open:
+Use these keys when `Ctrl+F` opens provider search or the YouTube search and the
+results list is open:
 
 | Key | Action |
 |---|---|
@@ -473,4 +476,4 @@ its title, artist, album, or genre contains every word of the query. See
 | `?` / `Ctrl+K` | Show keymap. `Enter` runs the selected command. `Esc` or `q` closes it. |
 | `q` / `Ctrl+C` | Quit |
 
-cliamp also quits as the `q` key does when it gets `SIGINT`, `SIGTERM` or `SIGHUP`. It then saves the resume position. The terminal sends `SIGHUP` when you close its window.
+cliamp also quits as the `q` key does when it gets `SIGINT`, `SIGTERM` or `SIGHUP`. It then saves the resume position to `resume.json` in the config directory. The terminal sends `SIGHUP` when you close its window.

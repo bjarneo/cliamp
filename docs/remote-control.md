@@ -35,7 +35,8 @@ cliamp remote call queue.add --params '{"paths":["/music/a.flac"],"next":true}'
 cliamp remote events state job
 ```
 
-A raw client needs only a socket and a JSON encoder:
+A raw client needs only a socket and a JSON encoder. This example uses the
+OpenBSD version of `nc`. On macOS, use `cliamp remote state`.
 
 ```sh
 printf '%s\n' '{"version":3,"id":1,"method":"state.get"}' | nc -NU ~/.config/cliamp/cliamp.sock
@@ -157,7 +158,8 @@ calls with `canceled` and the message `cliamp is quitting`. It allows up to
 one second to send pending responses, including the response to `app.quit`.
 
 `capabilities`, `job.*` and `events.*` are methods of the server itself. They
-answer at once and fail with `invalid_request` when the call sets `async`.
+answer at once, except `job.wait`. They fail with `invalid_request` when the
+call sets `async`.
 
 A method that is `long` in its schema can take seconds, because it uses the
 network or the disk. In a GUI, call these methods with `async`, or give the
@@ -218,6 +220,8 @@ A track has a `path` and the metadata that its source knows: `title`,
 | `play_next` | The position in the play-next order, from 1. It is left out when the track is not in that order. |
 | `stream`, `live`, `feed` | The track is a network stream, a live stream or a podcast feed. |
 | `favorite` | The track is a ♥ favorite. |
+| `restricted` | The provider can refuse to play the track, such as an exclusive Mixcloud show. |
+| `unplayable` | The provider reports that the track cannot play. cliamp skips it. |
 | `dir_sourced` | A directory source of the loaded saved playlist supplies the track. |
 | `stream_title`, `station` | The ICY title and the station name of a radio stream. |
 | `provider_meta` | The provider identity of the track. |
@@ -240,8 +244,9 @@ except for `provider.search`, which accepts 1 to 100. A page looks like this:
 {"items":[…],"offset":0,"total":120,"next_offset":100}
 ```
 
-The default `limit` is 100. `total` is left out when the source does not know
-the length of the list. `next_offset` is left out on the last page.
+The default `limit` is 100, except for `provider.catalog`, which uses 50.
+`total` is left out when the source does not know the length of the list.
+`next_offset` is left out on the last page.
 
 ### Player
 
@@ -384,7 +389,7 @@ the order of the `v` key. A Wasm visualizer can have the name of a built-in
 mode, so read `active` to find the mode in use.
 
 `device.set`, `theme.set` and `visualizer.set` save the choice in
-`config.toml`. cliamp saves the speed and the EQ too.
+`config.toml`. cliamp saves shuffle, repeat, the speed and the EQ too.
 
 ### Providers
 
@@ -399,8 +404,8 @@ mode, so read `active` to find the mode in use.
 | `provider.artist_albums` | `provider`, `artist`, `offset`, `limit` | A page of albums |
 | `provider.albums` | `provider`, `sort`, `offset`, `limit` | A page of albums with `sort` and the `sorts` of the provider |
 | `provider.album_tracks` | `provider`, `album`, `offset`, `limit` | A page of tracks |
-| `provider.catalog` | `provider`, `offset`, `limit` | `{"added","total"}`. List the result with `provider.playlists`. |
-| `provider.favorite` | `provider`, `playlist` | `{"favorite","state"}` |
+| `provider.catalog` | `provider`, `offset`, `limit`. The default `limit` is 50. | `{"added","total"}`. List the result with `provider.playlists`. |
+| `provider.favorite` | `provider`, `playlist` | `{"favorite"}` |
 
 The flags of `provider.list` tell which methods each provider serves. A method
 that the provider cannot serve fails with `unsupported`. Use the IDs that
@@ -424,14 +429,13 @@ The job result has the shape of a `provider.search` page:
 {"items":[{"path":"spotify:track:7qiZfU4dY1lWllzX7mPBI3","title":"Shape of You","artist":"Ed Sheeran","album":"Divide","duration":234,"index":0},{"path":"spotify:track:0VjIjW4GlUZAMYd2vXMi3b","title":"Blinding Lights","artist":"The Weeknd","album":"After Hours","duration":200,"index":1}],"offset":0,"total":2}
 ```
 
-`provider.search` returns up to 100 matches across all pages. A provider can
-report a partial `total` until the last page.
+`provider.search` returns up to 100 matches across all pages.
 
 ### Saved Playlists
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `playlist.create` | `provider`, `name` | `{}` |
+| `playlist.create` | `provider`, `name` | `{"id","name","provider"}` |
 | `playlist.rename` | `provider`, `playlist`, `name` | `{}` |
 | `playlist.delete` | `provider`, `playlist` | `{}` |
 | `playlist.add` | `provider`, `playlist`, `tracks` | `{"added","skipped"}` |
@@ -522,7 +526,7 @@ or a subscription stays open.
 | `cliamp remote methods [prefix]` | Lists the methods and their parameters |
 | `cliamp remote job <job-id>` | Prints a job |
 | `cliamp remote jobs` | Lists the jobs, the newest first |
-| `cliamp remote wait <job-id>` | Waits until a job ends and prints it |
+| `cliamp remote wait <job-id>` | Waits up to 30 seconds until a job ends and prints it. `--timeout` sets another limit, up to `10m`. |
 | `cliamp remote cancel <job-id>` | Cancels a job |
 | `cliamp remote events [topic ...]` | Prints events as NDJSON. The default topic is `state`. |
 

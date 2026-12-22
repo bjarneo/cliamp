@@ -29,10 +29,11 @@ The examples use the config directory `~/.config/cliamp`. On Windows, use `%APPD
    ```
 
    Move each provider that you use to its plugin. See [Music providers](#music-providers).
+   cliamp 3.0 also ignores `LYRION_URL`, `LYRION_USER` and `LYRION_PASS`. When you set these variables for cliamp 2.5, install the Lyrion plugin.
 4. Find the Lua plugins that cliamp 3.0 ignores. No output means that you have none:
 
    ```sh
-   ls -d ~/.config/cliamp/plugins/*.lua ~/.config/cliamp/plugins/*/init.lua 2>/dev/null
+   find ~/.config/cliamp/plugins -maxdepth 2 -name '*.lua' 2>/dev/null
    ```
 
    Replace each Lua plugin that you use. See [Lua plugins](#lua-plugins).
@@ -131,7 +132,7 @@ cliamp 3.0 reads the words of a removed command as files to play. For example, `
 
 Delete these files of cliamp 2.5 when the plugins work:
 
-- `qobuz_credentials.json`, `tidal_credentials.json`, `ytmusic_credentials.json` and `ytmusic_cache.json` in the config directory
+- `qobuz_credentials.json`, `tidal_credentials.json`, `ytmusic_credentials.json`, `ytmusic_cache.json` and `ytmusic_classification.json` in the config directory
 - `~/.local/share/cliamp/telegram.session`, or the `session_file` of the old `[telegram]` section
 
 ## Lua plugins
@@ -190,7 +191,7 @@ These are the common changes:
 | `cliamp remote events runtime.state` | `cliamp remote events state` |
 | `cliamp status --json \| jq -r .state` | `cliamp status --json \| jq -r .player.state` |
 
-`cliamp status --json` prints the version 3 state. The `track` object does not change. The playback fields are in `player`, the queue fields are in `queue` and the settings are in `settings`.
+`cliamp status --json` prints the version 3 state. The `track` object has 4 new names: `duration_secs` is now `duration`, `bookmark` is `favorite`, `queue_position` is `play_next` and `realtime` is `live`. The playback fields are in `player`, the queue fields are in `queue` and the settings are in `settings`.
 For example, `.volume` is now `.settings.volume`. The [state map](upgrading-ipc-v3.md#state-map) lists each field.
 
 A status bar module can run `cliamp status --watch --json`. The command prints the state at each change, so the module needs no poll interval. See [Waybar, Polybar and i3blocks](headless.md#waybar--polybar--i3blocks-status-modules).

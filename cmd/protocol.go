@@ -2,10 +2,9 @@
 // wires the cliamp:// URI scheme into the desktop environment so links open
 // in cliamp.
 //
-// Registration is deliberately opt-in rather than something install.sh does.
-// A registered scheme lets any web page hand cliamp a target with one click,
-// which is a capability the user should grant on purpose and be able to take
-// back with one command.
+// install.sh registers the scheme on Linux. A registered scheme lets any web
+// page hand cliamp a target with one click, so the user can take it back with
+// one command.
 package cmd
 
 import (

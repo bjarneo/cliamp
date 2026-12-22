@@ -7,8 +7,8 @@ at the top of the list. A track that you skip stays in the list.
 ## Browsing in the TUI
 
 Open the **Local Playlists** provider. After cliamp records at least one play,
-a virtual `Recently Played` entry appears at the top. Open it like any other
-playlist. Tracks are newest first. The list is read-only. cliamp rejects
+a virtual `Recently Played` entry appears below `Favorites`. Open it like any
+other playlist. Tracks are newest first. The list is read-only. cliamp rejects
 track removal and playlist deletion requests with an error. `f` still toggles
 the favorite of a track.
 
@@ -24,7 +24,7 @@ cliamp history --json         # machine-readable output
 cliamp history clear          # wipe the history file
 ```
 
-The relative timestamp, such as `3m ago` or `yesterday`, uses local time. The
+The relative timestamp, such as `3m ago` or `1d ago`, uses local time. The
 JSON output uses `played_at` in RFC 3339 UTC for portability. A JSON entry also
 holds a `provider_meta` object when the track has provider keys, such as
 `navidrome.id`. An entry holds `"restricted": true` when its provider can

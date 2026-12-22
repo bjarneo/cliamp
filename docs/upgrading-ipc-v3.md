@@ -112,6 +112,7 @@ their parameters.
 | Track `bookmark` | Track `favorite` |
 | Track `queue_position` | Track `play_next` |
 | Track `duration_secs` | Track `duration` |
+| Track `realtime` | Track `live` |
 
 A job has `method` in place of `operation`, and no `snapshot`. Read the state
 from the result of a method that returns it.

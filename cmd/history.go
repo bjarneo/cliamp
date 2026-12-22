@@ -93,7 +93,7 @@ func HistoryClear() error {
 }
 
 // formatRelative renders a short human-friendly duration like "3m ago" or
-// "yesterday". Falls back to the date when older than a week.
+// "1d ago". Falls back to the date when older than a week.
 func formatRelative(now, then time.Time) string {
 	d := now.Sub(then)
 	switch {
