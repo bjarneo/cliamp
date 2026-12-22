@@ -1,6 +1,12 @@
 package model
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"fmt"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/playlist"
+)
 
 // handleNetSearchResults shows the results of a net search.
 func (m *Model) handleNetSearchResults(msg netSearchResultsMsg) {
@@ -121,6 +127,14 @@ func (m *Model) handleSearchOverlayCreated(msg searchOverlayCreatedMsg) {
 	}
 	m.cancelSearchOverlayRequest()
 	m.searchOverlay.loading = false
+	if msg.err != nil && msg.id != "" {
+		// Enter adds the track again and creates no second playlist.
+		m.searchOverlay.playlists = append(m.searchOverlay.playlists, playlist.PlaylistInfo{ID: msg.id, Name: msg.name})
+		m.searchOverlay.screen = searchOverlayPlaylist
+		m.searchOverlay.cursor = len(m.searchOverlay.playlists) - 1
+		m.setSearchOverlayError(fmt.Sprintf("Created %q. Add failed: %s", msg.name, msg.err))
+		return
+	}
 	if msg.err != nil {
 		m.setSearchOverlayError("Create failed: " + msg.err.Error())
 		return

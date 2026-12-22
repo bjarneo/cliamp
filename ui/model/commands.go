@@ -703,6 +703,7 @@ type searchOverlayAddedMsg struct {
 }
 
 type searchOverlayCreatedMsg struct {
+	id           string // the new playlist, also when only the add failed
 	name         string
 	err          error
 	providerName string
@@ -745,7 +746,7 @@ func createSearchOverlayPlaylistCmd(ctx context.Context, c provider.PlaylistCrea
 			return searchOverlayCreatedMsg{name: name, err: err, providerName: providerName, gen: gen}
 		}
 		err = w.AddTrackToPlaylist(ctx, id, track)
-		return searchOverlayCreatedMsg{name: name, err: err, providerName: providerName, gen: gen}
+		return searchOverlayCreatedMsg{id: id, name: name, err: err, providerName: providerName, gen: gen}
 	}
 }
 

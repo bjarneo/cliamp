@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
 	"github.com/charmbracelet/x/ansi"
@@ -217,5 +218,44 @@ func TestVisPickerKeepsCursorRowAcrossVisNone(t *testing.T) {
 				t.Errorf("no cursor row in %q", rows)
 			}
 		})
+	}
+}
+
+// The picker makes a playlist with the typed name and puts the tracks in it. It
+// stays open with the reason when the name is not possible.
+func TestPlaylistPickerCreatesAPlaylist(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		keys       []string
+		wantTracks int    // in the playlist Rock
+		wantErr    string // the picker stays open
+	}{
+		{name: "new name", keys: []string{"space", "R", "o", "c", "k", "space", "enter"}, wantTracks: 2},
+		{name: "blank name", keys: []string{"space", "enter"}, wantErr: "Playlist name is required."},
+		{name: "refused character", keys: []string{"R", "/", "enter"}, wantErr: "Create failed: a playlist name cannot contain /"},
+		{name: "corrected name", keys: []string{"R", "/", "enter", "backspace", "o", "c", "k", "enter"}, wantTracks: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, lp, _ := queueOpModel(t, false, "", 0)
+			m.openPlaylistPicker([]playlist.Track{{Path: "/music/x.mp3", Title: "X"}, {Path: "/music/y.mp3", Title: "Y"}}, "")
+			for _, key := range append([]string{"up", "enter"}, tc.keys...) {
+				run(&m, press(t, &m, key))
+			}
+
+			if m.plPicker.visible != (tc.wantErr != "") || m.plPicker.inputErr != tc.wantErr {
+				t.Fatalf("picker open = %v with error %q, want error %q", m.plPicker.visible, m.plPicker.inputErr, tc.wantErr)
+			}
+			if tracks, _ := lp.Tracks("Rock"); len(tracks) != tc.wantTracks {
+				t.Fatalf("Rock has %d tracks, want %d", len(tracks), tc.wantTracks)
+			}
+		})
+	}
+
+	// Esc goes back to the list, on the row that opened the prompt.
+	m, _, _ := queueOpModel(t, false, "", 0)
+	m.openPlaylistPicker(nil, "")
+	press(t, &m, "up", "enter", "R", "esc")
+	if !m.plPicker.visible || m.plPicker.screen != plPickerChoose || m.plPicker.cursor != m.plPickerCount()-1 {
+		t.Fatalf("after esc: visible %v, screen %v, cursor %d of %d", m.plPicker.visible, m.plPicker.screen, m.plPicker.cursor, m.plPickerCount())
 	}
 }

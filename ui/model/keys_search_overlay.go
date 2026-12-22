@@ -295,7 +295,8 @@ func (m *Model) handleSearchOverlayNewNameKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.searchOverlay.cursor = len(m.searchOverlay.playlists)
 		m.searchOverlayPlaylistMaybeAdjustScroll(m.effectivePlaylistVisible())
 	case tea.KeyEnter:
-		if strings.TrimSpace(m.searchOverlay.newName) == "" {
+		name := strings.TrimSpace(m.searchOverlay.newName)
+		if name == "" {
 			m.setSearchOverlayError("Playlist name is required.")
 			return nil
 		}
@@ -310,7 +311,7 @@ func (m *Model) handleSearchOverlayNewNameKey(msg tea.KeyPressMsg) tea.Cmd {
 			if m.searchOverlay.selTrack == nil {
 				return nil
 			}
-			return createSearchOverlayPlaylistCmd(m.newSearchOverlayRequestContext(15*time.Second), c, w, m.searchOverlay.prov.Name(), m.searchOverlay.newName, *m.searchOverlay.selTrack, nextRequest(&m.requests.searchOverlayMutation))
+			return createSearchOverlayPlaylistCmd(m.newSearchOverlayRequestContext(15*time.Second), c, w, m.searchOverlay.prov.Name(), name, *m.searchOverlay.selTrack, nextRequest(&m.requests.searchOverlayMutation))
 		}
 	default:
 		if m.editText("search-overlay-playlist-name", &m.searchOverlay.newName, msg) {
