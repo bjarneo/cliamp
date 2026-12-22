@@ -386,6 +386,27 @@ func TestFeedRedirectSafety(t *testing.T) {
 	}
 }
 
+// The address of a private feed holds a token, so a redirect to another host
+// must not send that address along as the Referer.
+func TestFeedRedirectHidesTheFeedURL(t *testing.T) {
+	var referer []string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		referer = r.Header["Referer"]
+		io.WriteString(w, `<rss><channel/></rss>`)
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/feed", http.StatusFound)
+	}))
+	defer srv.Close()
+	if _, err := Feed(context.Background(), srv.URL+"/private?token=secret"); err != nil {
+		t.Fatal(err)
+	}
+	if referer != nil {
+		t.Errorf("another host got the Referer %q", referer)
+	}
+}
+
 func TestFeedHTTPSErrorsAndRedirectLimit(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

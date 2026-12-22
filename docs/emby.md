@@ -75,6 +75,12 @@ An administrator can end the session of a device on the server. cliamp then sign
 
 ## Troubleshooting
 
+### `http status 301 Moved Permanently to https://...`
+
+The address in `url` redirects to the address in the error. cliamp sends your login only to the server in `url`. It also cannot sign in through a 301 or 302 redirect from `http` to `https`.
+
+Fix: Set `url` to the address in the error. If that address is a sign-in page in front of the server, use an address that reaches the server without the page.
+
 ### macOS: `dial tcp ... connect: no route to host`
 
 If cliamp reports `no route to host` for an Emby server on the LAN, but `curl` works with the same URL, macOS likely denies Local Network access to the app. cliamp then adds a hint to the error.

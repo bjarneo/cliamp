@@ -1118,7 +1118,7 @@ const (
 func useFakeNet(t *testing.T, n fakeNet) (*AccountAPI, *atomic.Int32) {
 	t.Helper()
 	old := apiClient
-	apiClient = sameOrigin(&http.Client{Transport: n, Timeout: 30 * time.Second})
+	apiClient = httpclient.SameServer(&http.Client{Transport: n, Timeout: 30 * time.Second})
 	t.Cleanup(func() { apiClient = old })
 	discoveries := new(atomic.Int32)
 	if tv, ok := n["plex.tv.test"]; ok {
@@ -1807,7 +1807,7 @@ func TestRediscoveryDropsIdleConnections(t *testing.T) {
 	n := countingNet{fakeNet{"alive.test": aliveServer, "plex.tv.test": plexTVLists(aliveURL)}, new(atomic.Int32)}
 	api, _ := useFakeNet(t, n.fakeNet)
 	api.client = &http.Client{Transport: n}
-	apiClient = sameOrigin(&http.Client{Transport: n})
+	apiClient = httpclient.SameServer(&http.Client{Transport: n})
 	c := newAccountClient("account-token", "client-1", "server-1", api)
 	if _, err := c.MusicSections(); err != nil {
 		t.Fatalf("MusicSections: %v", err)

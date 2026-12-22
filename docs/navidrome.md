@@ -236,6 +236,12 @@ You need only a running Navidrome instance. The client uses the Go standard `net
 
 ## Troubleshooting
 
+### `http status 301 Moved Permanently to https://...`
+
+The address in `url` redirects to the address in the error. cliamp sends your login only to the server in `url`. It follows a redirect from `http` to `https` on the same host.
+
+Fix: Set `url` to the address in the error. If that address is a sign-in page in front of the server, see [Custom HTTP headers](#custom-http-headers).
+
 ### macOS: `dial tcp ... connect: no route to host`
 
 If cliamp reports `no route to host` for a Navidrome server on the LAN, but `curl` works with the same URL, macOS likely denies Local Network access to the app. cliamp then adds a hint to the error.

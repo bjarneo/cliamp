@@ -26,9 +26,9 @@ const maxResponseBody = 10 << 20
 // apiClient is used for all Plex API calls with a finite timeout.
 // It is distinct from httpclient.Streaming (which has no timeout) used for audio streams.
 //
-// It follows a redirect only to the same scheme and host, so the token in
-// the X-Plex-Token header never reaches another host.
-var apiClient = sameOrigin(httpclient.NewAPI(30 * time.Second))
+// It follows a redirect only on the same server, so the token in the
+// X-Plex-Token header never reaches another host.
+var apiClient = httpclient.SameServer(httpclient.NewAPI(30 * time.Second))
 
 // Client speaks to a Plex Media Server over its HTTP API.
 type Client struct {

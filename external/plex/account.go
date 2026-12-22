@@ -398,7 +398,7 @@ func (a *AccountAPI) probe(ctx context.Context, baseURL, serverID, clientID stri
 		return err
 	}
 	setAccountHeaders(req, clientID, "")
-	resp, err := a.sameOriginClient().Do(req)
+	resp, err := a.sameServerClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -461,7 +461,7 @@ func (a *AccountAPI) do(ctx context.Context, method, path, clientID, token strin
 		return 0, err
 	}
 	setAccountHeaders(req, clientID, token)
-	resp, err := a.sameOriginClient().Do(req)
+	resp, err := a.sameServerClient().Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -476,7 +476,7 @@ func (a *AccountAPI) doJSON(ctx context.Context, method, path, clientID, token s
 		return err
 	}
 	setAccountHeaders(req, clientID, token)
-	resp, err := a.sameOriginClient().Do(req)
+	resp, err := a.sameServerClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -500,30 +500,12 @@ func setAccountHeaders(req *http.Request, clientID, token string) {
 	}
 }
 
-// sameOriginClient returns the account HTTP client with the sameOrigin
-// redirect rule.
-func (a *AccountAPI) sameOriginClient() *http.Client {
-	return sameOrigin(a.client)
-}
-
-// sameOrigin returns a copy of base that follows a redirect only to the same
-// scheme and host. Go copies custom headers such as X-Plex-Token to a
-// redirect target, and a probe that followed a redirect would vouch for the
-// original address with another host's identity. A refused redirect returns
-// the 3xx response, which the callers treat as an error.
-func sameOrigin(base *http.Client) *http.Client {
-	client := *base
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		first := via[0].URL
-		if req.URL.Scheme != first.Scheme || !strings.EqualFold(req.URL.Host, first.Host) {
-			return http.ErrUseLastResponse
-		}
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
-		return nil
-	}
-	return &client
+// sameServerClient returns the account HTTP client with the redirect rule of
+// httpclient.SameServer. Without the rule, X-Plex-Token reaches another host,
+// and a probe that followed a redirect would vouch for the original address
+// with another host's identity.
+func (a *AccountAPI) sameServerClient() *http.Client {
+	return httpclient.SameServer(a.client)
 }
 
 // statusError is an HTTP error response from plex.tv.

@@ -149,7 +149,7 @@ func newClient(d dialect, cfg Config) *Client {
 		browseSort:   sort,
 		streamFormat: strings.ToLower(strings.TrimSpace(cfg.StreamFormat)),
 		scrobbleOff:  cfg.ScrobbleDisabled || !d.scrobbleSupported(),
-		httpClient:   cfg.Headers.Client(httpclient.NewAPI(defaultTimeout)),
+		httpClient:   cfg.Headers.Client(httpclient.SameServer(httpclient.NewAPI(defaultTimeout))),
 		headers:      cfg.Headers,
 	}
 }
@@ -350,7 +350,7 @@ func (c *Client) subsonicGet(ctx context.Context, endpoint string, params url.Va
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return c.d.httpError(endpoint, resp.StatusCode, resp.Status)
+		return c.d.httpError(endpoint, resp.StatusCode, httpclient.Status(resp))
 	}
 	// The body is decoded twice, once for the error envelope and once into
 	// result, so read the bytes here rather than through ReadJSON.

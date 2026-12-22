@@ -38,7 +38,10 @@ const UserAgent = "cliamp/1.0 (https://github.com/bjarneo/cliamp)"
 // proxy. With an http proxy in ALL_PROXY, a stream dials its server
 // directly. NewAPI clients use that http proxy. http.DefaultTransport
 // ignores ALL_PROXY.
-var Streaming = &http.Client{Transport: &socks5RoundTripper{transport: newStreamingTransport()}}
+var Streaming = &http.Client{
+	Transport:     &socks5RoundTripper{transport: newStreamingTransport()},
+	CheckRedirect: CheckRedirect,
+}
 
 // envProxyKey snapshots the raw proxy environment variables so cached
 // httpproxy.Config matchers invalidate immediately when tests or callers

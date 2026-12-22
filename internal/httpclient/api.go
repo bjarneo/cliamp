@@ -35,8 +35,9 @@ func apiProxy(req *http.Request) (*url.URL, error) {
 // socks5 proxy URL.
 func NewAPI(timeout time.Duration) *http.Client {
 	return &http.Client{
-		Timeout:   timeout,
-		Transport: userAgentTransport{base: apiTransport},
+		Timeout:       timeout,
+		Transport:     userAgentTransport{base: apiTransport},
+		CheckRedirect: CheckRedirect,
 	}
 }
 

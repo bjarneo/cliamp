@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 	"golang.org/x/net/html/charset"
@@ -54,10 +55,7 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 		if feedHTTPURL(req.URL.String()) == nil {
 			return fmt.Errorf("feed redirect must be an absolute HTTP(S) URL without userinfo")
 		}
-		if len(via) >= 10 {
-			return fmt.Errorf("stopped after 10 redirects")
-		}
-		return nil
+		return httpclient.CheckRedirect(req, via)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

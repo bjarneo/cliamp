@@ -28,7 +28,7 @@ import (
 	"github.com/bjarneo/cliamp/provider"
 )
 
-var defaultHTTPClient = httpclient.NewAPI(30 * time.Second)
+var defaultHTTPClient = httpclient.SameServer(httpclient.NewAPI(30 * time.Second))
 
 // maxResponseBody limits API responses to 10 MB to prevent unbounded memory growth.
 const maxResponseBody = 10 << 20
@@ -770,7 +770,7 @@ func (c *Client) getContext(ctx context.Context, p string, params url.Values, ou
 			dialect:    c.dialect.name(),
 			path:       p,
 			statusCode: resp.StatusCode,
-			status:     resp.Status,
+			status:     httpclient.Status(resp),
 			body:       bodyStr,
 		}
 	}
@@ -798,7 +798,7 @@ func (c *Client) postJSON(p string, payload any) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("%s: %s: http status %s", c.dialect.name(), p, resp.Status)
+		return fmt.Errorf("%s: %s: http status %s", c.dialect.name(), p, httpclient.Status(resp))
 	}
 	io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBody))
 	return nil
@@ -892,7 +892,7 @@ func (c *Client) signIn(ctx context.Context) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		err := fmt.Errorf("%s: auth: http status %s", c.dialect.name(), resp.Status)
+		err := fmt.Errorf("%s: auth: http status %s", c.dialect.name(), httpclient.Status(resp))
 		if resp.StatusCode == http.StatusUnauthorized {
 			c.mu.Lock()
 			c.refusedAuth = err

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -430,5 +431,68 @@ func TestSourceRefusedReportsADeadAPIKey(t *testing.T) {
 	got, err := c.SourceRefused(c.StreamURL("track-1"), errors.New("http status 401"))
 	if got != "" || !isHTTPStatus(err, http.StatusUnauthorized) || srv.signIns != 0 {
 		t.Fatalf("SourceRefused() = (%q, %v) after %d sign-ins, want the 401 of the API key", got, err, srv.signIns)
+	}
+}
+
+// A redirect to another host must not get the password or the token. The error
+// names the new address, so the user can put it in the config.
+func TestRedirectKeepsTheLoginOnTheServer(t *testing.T) {
+	for _, tt := range passwordClients {
+		for _, tc := range []struct {
+			name  string
+			token string
+			call  func(*Client) error
+		}{
+			{"sign-in", "", (*Client).Ping},
+			{"get", "secret-token", (*Client).Ping},
+			{"post", "secret-token", func(c *Client) error { return c.ReportNowPlaying(playlist.Track{}, 0, false) }},
+		} {
+			t.Run(tt.name+"/"+tc.name, func(t *testing.T) {
+				other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					body, _ := io.ReadAll(r.Body)
+					t.Errorf("another host got %s %s with the token %q and the body %q", r.Method, r.URL.Path, r.Header.Get("X-Emby-Token"), body)
+					io.WriteString(w, `{"User":{"Id":"user-1"},"AccessToken":"tok"}`)
+				}))
+				defer other.Close()
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, other.URL+r.URL.Path, http.StatusPermanentRedirect)
+				}))
+				defer srv.Close()
+
+				err := tc.call(tt.new(srv.URL, tc.token, "", "alice", "secret-password"))
+				if want := "http status 308 Permanent Redirect to " + other.URL; err == nil || !strings.HasSuffix(err.Error(), want) {
+					t.Fatalf("error = %v, want it to end with %q", err, want)
+				}
+			})
+		}
+	}
+}
+
+// A proxy often answers http with a 301 to https. Go turns the sign-in into a
+// GET without the password then, and the server answers it with a 405. The
+// error must name the address instead.
+func TestMovedSignInNamesTheAddress(t *testing.T) {
+	for _, tt := range passwordClients {
+		t.Run(tt.name, func(t *testing.T) {
+			c := tt.new("http://nas.example.com", "", "", "alice", "secret-password")
+			hc := *c.httpClient
+			c.httpClient = &hc
+			hc.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Scheme == "https" {
+					t.Errorf("the new address got %s %s", req.Method, req.URL.Path)
+				}
+				return &http.Response{
+					StatusCode: http.StatusMovedPermanently,
+					Status:     "301 Moved Permanently",
+					Header:     http.Header{"Location": {"https://nas.example.com" + req.URL.Path}},
+					Body:       http.NoBody,
+					Request:    req,
+				}, nil
+			})
+			err := c.Ping()
+			if want := "auth: http status 301 Moved Permanently to https://nas.example.com"; err == nil || !strings.HasSuffix(err.Error(), want) {
+				t.Fatalf("Ping() error = %v, want it to end with %q", err, want)
+			}
+		})
 	}
 }

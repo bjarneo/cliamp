@@ -807,7 +807,7 @@ func TestAlbumListSendsRandomType(t *testing.T) {
 }
 
 // TestAPIRequestsCarryHostHeaders checks that API calls to the server carry
-// the custom headers, and that a redirect to another host carries none.
+// the custom headers, and that a redirect to another host gets no request.
 func TestAPIRequestsCarryHostHeaders(t *testing.T) {
 	var other http.Header
 	otherSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -847,14 +847,12 @@ func TestAPIRequestsCarryHostHeaders(t *testing.T) {
 		t.Errorf("User-Agent = %q, want %q", got[0].Get("User-Agent"), httpclient.UserAgent)
 	}
 
-	// The redirect to a second server must not carry the headers.
-	_, err := c.Playlists()
-	_ = err // the redirect target answers with an empty list or an error
-	if other == nil {
-		t.Fatal("redirect target not reached")
+	// The second server must get neither the headers nor the login.
+	if _, err := c.Playlists(); err == nil {
+		t.Error("Playlists() error = nil, want the refused redirect")
 	}
-	if other.Get("Cf-Access-Client-Id") != "" || other.Get("Cf-Access-Client-Secret") != "" {
-		t.Errorf("redirect target got headers: %v", other)
+	if other != nil {
+		t.Errorf("redirect target got a request with the headers %v", other)
 	}
 }
 
@@ -934,5 +932,40 @@ func TestHostHeaderValueNotInErrors(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), secret) {
 		t.Errorf("connection error holds the header value: %v", err)
+	}
+}
+
+// A redirect to another host must not get the login parameters of the URL,
+// neither in the new URL nor in a Referer. The error names the new address, so
+// the user can put it in the config.
+func TestRedirectKeepsTheLoginOnTheServer(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("another host got %s with the Referer %q", r.URL, r.Header.Get("Referer"))
+		fmt.Fprint(w, `{"subsonic-response":{"status":"ok"}}`)
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.RequestURI(), http.StatusMovedPermanently)
+	}))
+	defer srv.Close()
+
+	c := NewNavidromeClient(Config{BaseURL: srv.URL, User: "alice", Password: "secret"})
+	want := "navidrome: ping.view: http status 301 Moved Permanently to " + other.URL
+	if err := c.Ping(); err == nil || err.Error() != want {
+		t.Fatalf("Ping() error = %v, want %q", err, want)
+	}
+}
+
+func TestRedirectOnTheServerIsFollowed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if path, ok := strings.CutPrefix(r.URL.Path, "/rest"); ok {
+			http.Redirect(w, r, "/music/rest"+path+"?"+r.URL.RawQuery, http.StatusFound)
+			return
+		}
+		fmt.Fprint(w, `{"subsonic-response":{"status":"ok"}}`)
+	}))
+	defer srv.Close()
+	if err := NewNavidromeClient(Config{BaseURL: srv.URL, User: "alice", Password: "secret"}).Ping(); err != nil {
+		t.Fatalf("Ping() error = %v, want the redirect on the same server", err)
 	}
 }
