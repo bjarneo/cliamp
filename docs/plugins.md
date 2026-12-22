@@ -159,6 +159,7 @@ url = "https://example.org/hook"
 ```
 
 The global disabled list takes precedence. Only an exact IP and port allows a private HTTP or WebSocket destination.
+A plugin connects directly and does not use the [proxy variables](configuration.md#proxy).
 
 ### Guide users through setup
 

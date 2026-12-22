@@ -651,9 +651,11 @@ files and are not automatically substituted into online playlists.
 ## Proxy
 
 cliamp reads the proxy variables `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and
-`NO_PROXY`. The lowercase names also work. Audio streams, provider API and
-sign-in requests, lyrics, radio and podcast directories, feeds, remote
-playlists, plugin installs and `cliamp upgrade` use them.
+`NO_PROXY`. The lowercase names also work. Audio streams, the API and sign-in
+requests of the built-in providers, lyrics, radio and podcast directories,
+feeds, remote playlists, plugin installs and `cliamp upgrade` use them. Wasm
+plugins do not use them. This includes the provider plugins, such as Tidal,
+Qobuz and NetEase.
 
 ```sh
 ALL_PROXY=socks5h://127.0.0.1:1080 cliamp
@@ -674,8 +676,13 @@ HTTPS_PROXY=http://proxy.example:3128 cliamp
   not decode itself. ffmpeg reads only the lowercase `http_proxy` and
   `no_proxy` variables. It uses only an `http://` proxy, and it ignores
   `HTTPS_PROXY`, `ALL_PROXY` and SOCKS5 proxies.
-- The Spotify playback connection and the `http` Wasm plugin API do not
-  follow these rules.
+- The Spotify playback connection does not follow these rules.
+- The `http`, `websocket` and `telegram` calls of a Wasm plugin connect directly,
+  because cliamp checks the address of each connection. In a network that permits
+  only the proxy, the API and sign-in requests of a provider plugin fail. In other
+  networks, the service sees your own address. The audio URLs that the plugin
+  returns follow the rules above.
+- A program that a plugin starts with `exec.run` does not get these variables.
 
 To send the ffmpeg streams through a proxy too, also set `http_proxy`:
 

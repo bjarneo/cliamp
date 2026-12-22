@@ -33,7 +33,7 @@ The filesystem write rules also apply to `cwd` and FFmpeg output paths. `fs.read
 
 Each plugin has separate 1 MiB stores for data and credentials. Data uses `plugins/<id>/store.json` in the data directory. Credentials use `plugin_<sha256-of-id>_credentials.json` in the config directory. The host replaces each file atomically with mode `0600`. It locks the file and reads it again before each change, so the values that `cliamp setup` or a second cliamp saved stay. The credentials file contains plain JSON, not encrypted data.
 
-HTTP and WebSocket calls accept optional headers. For HTTP, use an optional `body` string or `json` value. An HTTP request has a 5 second timeout and a body limit of 1 MiB. With the `provider` permission, the timeout is 30 seconds and the body limit is 6 MB. A longer body returns an error. WebSocket handshakes and sends have a 5 second timeout. Both protocols check resolved addresses against `cfg[""]["allowed_private_addresses"]`. Only exact IP and port pairs permit private addresses.
+HTTP and WebSocket calls accept optional headers. For HTTP, use an optional `body` string or `json` value. An HTTP request has a 5 second timeout and a body limit of 1 MiB. With the `provider` permission, the timeout is 30 seconds and the body limit is 6 MB. A longer body returns an error. WebSocket handshakes and sends have a 5 second timeout. Both protocols check resolved addresses against `cfg[""]["allowed_private_addresses"]`. Only exact IP and port pairs permit private addresses. Both protocols connect directly and do not use the proxy variables.
 
 Each plugin can open 4 sockets. Text messages have a 1 MiB limit.
 
