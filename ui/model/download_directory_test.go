@@ -205,6 +205,14 @@ func TestSaveRefusesATrackThatIsBeingSaved(t *testing.T) {
 	if want := tracksave.ErrSaving.Error(); m.status.text != want || m.save.pendingDownloads != 1 {
 		t.Errorf("second Ctrl+S: status = %q with %d downloads, want %q with 1", m.status.text, m.save.pendingDownloads, want)
 	}
+	m.layout.panelWidth = 80
+	if line, want := m.renderTransient(), tracksave.ErrSaving.Error(); !strings.Contains(line, want) {
+		t.Errorf("status line after the second Ctrl+S = %q, want %q", line, want)
+	}
+	m.status.Clear()
+	if line := m.renderTransient(); !strings.Contains(line, "Downloading...") {
+		t.Errorf("status line after the warning = %q, want the running download", line)
+	}
 	if outcome := handleIPC(t, &m, "track.save", ipc.Params{}); outcome.code() != ipc.CodeConflict {
 		t.Errorf("track.save = %s, want %s", outcome.code(), ipc.CodeConflict)
 	}

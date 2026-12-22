@@ -526,11 +526,8 @@ func (m Model) renderTransient() string {
 		}
 		return feedbackWarningStyle.Render(truncate(label, m.layout.panelWidth))
 	}
-	// Fresh status wins over a sticky m.err so confirmations are not masked
-	// by an older network error; the error reappears once status expires.
-	if text := m.save.activityText(); text != "" {
-		return ui.FitRect(feedbackActivityStyle.Render(terminalText(text)), m.layout.panelWidth, 1)
-	}
+	// Fresh status wins over a running download and over a sticky m.err, so
+	// neither masks a confirmation. Both reappear once status expires.
 	if m.status.text != "" {
 		text := terminalText(m.status.text)
 		style := feedbackSuccessStyle
@@ -545,6 +542,9 @@ func (m Model) renderTransient() string {
 			text = "ERR: " + text
 		}
 		return ui.FitRect(style.Render(truncate(text, m.layout.panelWidth)), m.layout.panelWidth, 1)
+	}
+	if text := m.save.activityText(); text != "" {
+		return ui.FitRect(feedbackActivityStyle.Render(terminalText(text)), m.layout.panelWidth, 1)
 	}
 	if m.err != nil {
 		prefix := "ERR: "
