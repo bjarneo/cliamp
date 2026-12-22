@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -363,6 +365,9 @@ func (m *Model) audioDetail(t playlist.Track) string {
 // Track metadata takes priority over the source of a mixed playlist. The
 // provider currently open in the browser can be unrelated to either one.
 func (m *Model) trackSource(t playlist.Track) string {
+	if name := m.pluginSource(t); name != "" {
+		return name
+	}
 	for _, entry := range m.providers {
 		if entry.Key == "" || entry.Provider == nil {
 			continue
@@ -380,6 +385,27 @@ func (m *Model) trackSource(t playlist.Track) string {
 		return m.listening.queueSource
 	}
 	return providerName(m.provider)
+}
+
+// pluginSource returns the name of the source of a track from a plugin, or "".
+// One plugin can supply more than one source, as ytmusic does. The track then
+// keeps the source of its list or the one that is open.
+func (m *Model) pluginSource(t playlist.Track) string {
+	var names []string
+	for _, entry := range m.providers {
+		if s, ok := entry.Provider.(*plugin.Source); ok && s.Owns(t) {
+			names = append(names, s.Name())
+		}
+	}
+	for _, name := range []string{m.listening.queueSource, providerName(m.provider)} {
+		if slices.Contains(names, name) {
+			return name
+		}
+	}
+	if len(names) > 0 {
+		return names[0]
+	}
+	return ""
 }
 
 // A source owns the last list actually played from it, even after a switch

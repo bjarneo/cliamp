@@ -160,7 +160,9 @@ func (s *Source) Name() string {
 	return s.guest.Name
 }
 func (s *Source) prefix() string { return "plugin://" + s.guest.ID + "/" }
-func (s *Source) owns(t playlist.Track) bool {
+
+// Owns reports whether t comes from the plugin of s.
+func (s *Source) Owns(t playlist.Track) bool {
 	return strings.HasPrefix(t.Path, s.prefix()) || t.ProviderMeta["plugin.id"] == s.guest.ID || t.ProviderMeta[s.guest.ID+".id"] != ""
 }
 func (s *Source) has(feature string) bool { return slices.Contains(s.guest.Provider.Features, feature) }
@@ -484,7 +486,7 @@ func (f features) SetChats(ids []string) error {
 func (f features) GenreTracks(id, sort string) ([]playlist.Track, error) {
 	return f.tracks(context.Background(), "genre_tracks", args{"id": id, "sort": sort})
 }
-func (f features) CanRelate(t playlist.Track) bool { return f.owns(t) }
+func (f features) CanRelate(t playlist.Track) bool { return f.Owns(t) }
 func (f features) RelatedTracks(ctx context.Context, t playlist.Track, n int) ([]playlist.Track, error) {
 	return f.tracks(ctx, "related", args{"track": t, "limit": n})
 }
@@ -515,15 +517,15 @@ func (f features) Authenticate() error {
 	defer f.guest.signIn.CompareAndSwap(&cancel, nil)
 	return f.call(ctx, "authenticate", nil, nil)
 }
-func (f features) CanFavoriteTrack(t playlist.Track) bool { return f.owns(t) }
+func (f features) CanFavoriteTrack(t playlist.Track) bool { return f.Owns(t) }
 func (f features) SetTrackFavorite(ctx context.Context, t playlist.Track, on bool) error {
 	return f.call(ctx, "favorite", args{"track": t, "favorite": on}, nil)
 }
-func (f features) CanRateTrack(t playlist.Track) bool { return f.owns(t) }
+func (f features) CanRateTrack(t playlist.Track) bool { return f.Owns(t) }
 func (f features) SetTrackRating(ctx context.Context, t playlist.Track, n int) error {
 	return f.call(ctx, "rating", args{"track": t, "rating": n}, nil)
 }
-func (f features) CanReportPlayback(t playlist.Track) bool { return f.owns(t) }
+func (f features) CanReportPlayback(t playlist.Track) bool { return f.Owns(t) }
 func (f features) ReportNowPlaying(t playlist.Track, pos time.Duration, seek bool) error {
 	return f.call(context.Background(), "now_playing", args{"track": t, "position": pos.Seconds(), "seekable": seek}, nil)
 }
@@ -533,7 +535,7 @@ func (f features) ReportScrobble(t playlist.Track, elapsed, dur time.Duration, s
 func (f features) ReportProgress(t playlist.Track, pos time.Duration) error {
 	return f.call(context.Background(), "progress", args{"track": t, "position": pos.Seconds()}, nil)
 }
-func (f features) CanTrackPosition(t playlist.Track) bool { return f.owns(t) }
+func (f features) CanTrackPosition(t playlist.Track) bool { return f.Owns(t) }
 func (f features) TrackPosition(t playlist.Track) time.Duration {
 	pos, _ := fetch[float64](f.Source, "position", args{"track": t})
 	return time.Duration(pos * 1e9)
@@ -567,7 +569,7 @@ func (f features) SavePlaylist(id string, tracks []playlist.Track) error {
 }
 
 func (s *Source) TrackLyrics(ctx context.Context, t playlist.Track) ([]lyrics.Line, error) {
-	if !s.has("lyrics") || !s.owns(t) {
+	if !s.has("lyrics") || !s.Owns(t) {
 		return nil, lyrics.ErrNotFound
 	}
 	var text string
@@ -587,7 +589,7 @@ const artworkRetry = 10 * time.Second
 // plugin can fail or load its library first, so a lookup without a cover
 // repeats while the track plays.
 func (f features) ArtworkFor(t playlist.Track) (string, bool) {
-	if !f.owns(t) {
+	if !f.Owns(t) {
 		return "", false
 	}
 	f.artMu.Lock()

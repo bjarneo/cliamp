@@ -13,7 +13,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -377,5 +380,50 @@ func TestPluginFormatLabel(t *testing.T) {
 	}
 	if got := pluginFormatLabel(PluginStreamFormatMsg{SampleRate: 96000}, 80); got != "96 kHz" {
 		t.Errorf("rate only: %q", got)
+	}
+}
+
+// A track of a plugin names its own source, also from a saved playlist while
+// another source is open. A plugin with 2 sources keeps the one of the list.
+func TestSourceOfPluginTrack(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	for _, manifest := range []wasm.Manifest{
+		{ID: "clouds", Name: "Clouds", Provider: &wasm.Provider{}},
+		{ID: "music", Name: "Music", Provider: &wasm.Provider{Views: []wasm.View{{ID: "video", Name: "Video"}}}},
+	} {
+		manifest.Permissions = []string{"provider"}
+		wasmtest.Install(t, filepath.Join(dir, "plugins"), manifest)
+	}
+	plugins, err := plugin.New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(plugins.Close)
+	sources := append([]provider.Entry{{Key: "radio", Name: "Radio", Provider: commandsTestProvider{name: "Radio"}}}, plugins.Providers()...)
+
+	for _, tt := range []struct{ name, plugin, open, list, want string }{
+		{"saved playlist", "clouds", "Radio", "", "Clouds"},
+		{"track in the list of another source", "clouds", "Radio", "Radio", "Clouds"},
+		{"plugin with 2 sources", "music", "Radio", "", "Music"},
+		{"list of the second source", "music", "Radio", "Video", "Video"},
+		{"second source open", "music", "Video", "", "Video"},
+		{"plugin that is not installed", "gone", "Radio", "", "Radio"},
+		{"track without a plugin", "", "Radio", "Video", "Video"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newLayoutTestModel(80, 24)
+			m.providers = sources
+			m.provider = sources[slices.IndexFunc(sources, func(e provider.Entry) bool { return e.Name == tt.open })].Provider
+			m.listening.queueSource = tt.list
+			track := playlist.Track{Title: "Song", Path: "https://example.org/song", Stream: true}
+			if tt.plugin != "" {
+				track.ProviderMeta = map[string]string{"plugin.id": tt.plugin}
+			}
+			m.beginPlaybackTrack(track)
+			if m.playingProvider != tt.want {
+				t.Errorf("source = %q, want %q", m.playingProvider, tt.want)
+			}
+		})
 	}
 }
