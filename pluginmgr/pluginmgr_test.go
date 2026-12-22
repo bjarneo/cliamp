@@ -372,9 +372,10 @@ func TestInstallFromRawURL(t *testing.T) {
 func TestInstallFromWebPage(t *testing.T) {
 	withTempHome(t)
 	silenceOutput(t)
+	module := wasmtest.Module(t, wasm.Manifest{ID: "lyrion"})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/cliamp/provider-lyrion/HEAD/lyrion.wasm" {
-			_, _ = w.Write(wasmtest.Module(t, wasm.Manifest{ID: "lyrion"}))
+			_, _ = w.Write(module)
 			return
 		}
 		_, _ = io.WriteString(w, "<!DOCTYPE html>")
