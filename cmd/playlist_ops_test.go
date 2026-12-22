@@ -3,9 +3,11 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -487,6 +489,73 @@ func TestPlaylistDoctorFixPrunesMissing(t *testing.T) {
 				t.Errorf("favorites after doctor = %+v, want the missing favorite kept", favs)
 			}
 		})
+	}
+}
+
+// TestPlaylistDoctorKeepsUnavailableFolders checks that --fix keeps the tracks
+// of an unmounted drive. Its folder is missing or its mount point is empty.
+func TestPlaylistDoctorKeepsUnavailableFolders(t *testing.T) {
+	home := setupTestEnv(t)
+	at := func(elem ...string) string { return filepath.Join(append([]string{home}, elem...)...) }
+	for _, dir := range []string{"mount", "hidden", "music"} {
+		if err := os.Mkdir(at(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAudioFile(t, at("hidden", ".keep"))
+	writeAudioFile(t, at("music", "a.mp3"))
+	stay := []string{
+		at("gone", "Artist", "Album", "one.mp3"), // no folder
+		at("mount", "two.mp3"),                   // an empty mount point
+		at("hidden", "three.mp3"),                // a mount point with a hidden file
+	}
+	if err := os.Symlink(at("gone", "four.mp3"), at("music", "four.mp3")); err != nil {
+		t.Logf("no symlinks: %v", err)
+	} else {
+		stay = append(stay, at("music", "four.mp3")) // a link to the drive
+	}
+	deleted := at("music", "deleted.mp3")
+	tracks := []playlist.Track{{Path: at("music", "a.mp3")}, {Path: deleted}}
+	for _, path := range stay {
+		tracks = append(tracks, playlist.Track{Path: path})
+	}
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SavePlaylist("mix", tracks); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SavePlaylist("drive", tracks[2:]); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, fix := range []bool{false, true} {
+		kept := func(name string) string {
+			return "  [" + name + "] kept unavailable file: " + strings.Join(stay, "\n  ["+name+"] kept unavailable file: ") + "\n"
+		}
+		want := kept("drive") + "  [mix] missing: " + deleted + "\n" + kept("mix")
+		if fix {
+			want += fmt.Sprintf("Pruned 1 missing tracks from \"mix\".\nKept %d unavailable files. Their folders are missing or empty, as on a disconnected drive. To remove one, run cliamp playlist remove \"Name\" --index N.\n", 2*len(stay))
+		}
+		out, err := captureStdout(t, func() error { return PlaylistDoctor("", fix) })
+		if err != nil || out != want {
+			t.Errorf("doctor with fix %v: %v, output:\n%swant:\n%s", fix, err, out, want)
+		}
+	}
+
+	for name, want := range map[string][]string{"mix": append([]string{at("music", "a.mp3")}, stay...), "drive": stay} {
+		tracks, err := p.Tracks(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, track := range tracks {
+			got = append(got, track.Path)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s after doctor --fix = %q, want %q", name, got, want)
+		}
 	}
 }
 

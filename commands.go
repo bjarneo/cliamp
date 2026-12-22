@@ -946,7 +946,7 @@ func playlistCommand() *cli.Command {
 				Usage:     "report missing local files in playlists",
 				ArgsUsage: "[Name]",
 				Flags: []cli.Flag{
-					&cli.BoolFlag{Name: "fix", Usage: "prune missing local files"},
+					&cli.BoolFlag{Name: "fix", Usage: "prune missing local files, but not from a missing or empty folder"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
 					name := ""

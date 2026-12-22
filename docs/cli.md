@@ -252,6 +252,8 @@ Sort keys: `track`, `title`, `artist`, `album`, `artist+album`, `path`.
 
 `cliamp playlist doctor --fix` removes missing files with absolute paths from saved playlists. It reports unavailable directories, unresolved relative paths and missing favorites without removal. To remove a favorite, run `cliamp playlist favorite Favorites --index N`.
 
+When the folder of a file is missing or empty, `--fix` keeps the track and names it as unavailable. The folders of a disconnected drive look like this. To remove such a track, run `cliamp playlist remove "Name" --index N`.
+
 `--ssh` takes `host`, `user@host`, or `host:port`. `playlist enrich` connects to the port in each `ssh://` track path.
 
 See [playlists.md](playlists.md) for the TOML format. See [ssh-streaming.md](ssh-streaming.md) for remote playback.

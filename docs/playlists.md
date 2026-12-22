@@ -427,6 +427,8 @@ The CLI saves absolute paths for local files and relative directory arguments. A
 
 `cliamp playlist doctor` reports unavailable directories and unresolved relative paths. `cliamp playlist doctor --fix` removes only missing files with absolute paths from saved playlists. It keeps favorites and directory sources. To remove a favorite, run `cliamp playlist favorite Favorites --index N`.
 
+When the folder of a file is missing or empty, `--fix` keeps the track and names it as unavailable. The folders of a disconnected drive look like this. It also keeps a symlink to a missing file. To remove such a track, run `cliamp playlist remove "Name" --index N`.
+
 New playlist names reject path separators and non-portable file name characters.
 cliamp can still read and write existing playlist files with older Unix-only
 names.

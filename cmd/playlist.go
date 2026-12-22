@@ -455,7 +455,8 @@ func PlaylistSort(name, by string) error {
 
 // PlaylistDoctor reports missing local files and optionally prunes them.
 // fix prunes only playlist files. It reports a missing favorite and keeps
-// it, because Favorites is a virtual playlist.
+// it, because Favorites is a virtual playlist. It also keeps a file whose
+// folder is missing or empty, because its drive can come back.
 func PlaylistDoctor(name string, fix bool) error {
 	prov, err := newProvider()
 	if err != nil {
@@ -475,7 +476,7 @@ func PlaylistDoctor(name string, fix bool) error {
 		}
 	}
 
-	totalMissing := 0
+	totalMissing, totalUnavailable := 0, 0
 	for _, plName := range names {
 		if plName != favorites.PlaylistName && plName != history.PlaylistName {
 			dirs, err := prov.DirSources(plName)
@@ -498,28 +499,34 @@ func PlaylistDoctor(name string, fix bool) error {
 		if err != nil {
 			return fmt.Errorf("loading playlist %q: %w", plName, err)
 		}
-		missing := 0
+		missing, unavailable := 0, 0
 		for _, t := range tracks {
-			if missingLocalFile(t) {
-				totalMissing++
-				if !filepath.IsAbs(t.Path) {
-					fmt.Printf("  [%s] kept unresolved relative path: %s\n", plName, t.Path)
-					continue
-				}
+			if !missingLocalFile(t) {
+				continue
+			}
+			totalMissing++
+			switch {
+			case !filepath.IsAbs(t.Path):
+				fmt.Printf("  [%s] kept unresolved relative path: %s\n", plName, t.Path)
+			case unavailableFile(t.Path):
+				unavailable++
+				fmt.Printf("  [%s] kept unavailable file: %s\n", plName, t.Path)
+			default:
 				missing++
 				fmt.Printf("  [%s] missing: %s\n", plName, t.Path)
 			}
 		}
-		if fix && missing > 0 && plName == favorites.PlaylistName {
+		if fix && missing+unavailable > 0 && plName == favorites.PlaylistName {
 			fmt.Println("Kept the missing favorites. To remove one, press f on it in the player or run cliamp playlist favorite Favorites --index N.")
 			continue
 		}
+		totalUnavailable += unavailable
 		if fix && missing > 0 {
 			// Prune the tracks that are missing now, so a track that another
 			// writer added after the check above is kept.
 			err := prov.UpdatePlaylist(plName, func(tracks []playlist.Track) ([]playlist.Track, error) {
 				kept := slices.DeleteFunc(tracks, func(t playlist.Track) bool {
-					return filepath.IsAbs(t.Path) && missingLocalFile(t)
+					return filepath.IsAbs(t.Path) && missingLocalFile(t) && !unavailableFile(t.Path)
 				})
 				missing = len(tracks) - len(kept)
 				if missing == 0 {
@@ -532,6 +539,9 @@ func PlaylistDoctor(name string, fix bool) error {
 			}
 			fmt.Printf("Pruned %d missing tracks from %q.\n", missing, plName)
 		}
+	}
+	if fix && totalUnavailable > 0 {
+		fmt.Printf("Kept %d unavailable files. Their folders are missing or empty, as on a disconnected drive. To remove one, run cliamp playlist remove \"Name\" --index N.\n", totalUnavailable)
 	}
 	if totalMissing == 0 {
 		fmt.Println("No missing local files found.")
@@ -975,6 +985,31 @@ func missingLocalFile(t playlist.Track) bool {
 	}
 	_, err := os.Stat(t.Path)
 	return errors.Is(err, os.ErrNotExist)
+}
+
+// unavailableFile reports whether a missing file can come back. The folder of
+// a file on an unmounted drive is missing, or it is a mount point with no
+// visible file. A link that is still there can lead to such a drive.
+func unavailableFile(path string) bool {
+	if _, err := os.Lstat(path); err == nil {
+		return true
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return true
+	}
+	defer dir.Close()
+	for {
+		names, err := dir.Readdirnames(32)
+		for _, name := range names {
+			if !strings.HasPrefix(name, ".") {
+				return false
+			}
+		}
+		if err != nil {
+			return true
+		}
+	}
 }
 
 func sanitizePlaylistField(s string) string {
