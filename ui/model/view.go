@@ -1127,10 +1127,14 @@ func (m Model) playbackHeaderBadgeFits(area focusArea) bool {
 		// "[Shuffle ▸ " has 11 cells, plus value and "]".
 		return playbackHeaderBaseWidth+12+valueLen <= m.layout.panelWidth
 	case focusRepeat:
-		// Unfocused "[Shuffle]", one space, then "[Repeat ▸ <mode>]".
+		// "[Shuffle]" while it is on, one space, then "[Repeat ▸ <mode>]".
 		repeatLen := len(m.playlist.Repeat().String())
 		// "[Repeat ▸ " has 10 cells, plus value and "]".
-		return playbackHeaderBaseWidth+shuffleBadgeWidth+1+11+repeatLen <= m.layout.panelWidth
+		width := playbackHeaderBaseWidth + 11 + repeatLen
+		if m.playlist.Shuffled() {
+			width += shuffleBadgeWidth + 1
+		}
+		return width <= m.layout.panelWidth
 	default:
 		return false
 	}
@@ -1141,6 +1145,7 @@ func (m Model) renderPlaybackHeader() string {
 	// Badges in display order. A narrow pane drops whole badges off the tail
 	// rather than letting the separator slice one mid-token.
 	badges := make([]string, 0, 6)
+	temporary := false
 	if m.focus != focusShuffle && m.focus != focusRepeat || m.layout.twoColumn {
 		if name := m.writableLoadedPlaylist(); name != "" {
 			room := m.layout.panelWidth - playbackHeaderBaseWidth - len("[Auto-save: ]") - 1
@@ -1152,46 +1157,36 @@ func (m Model) renderPlaybackHeader() string {
 			} else {
 				badges = append(badges, activeToggle.Render("[Auto-save]"))
 			}
-		} else if m.playlist.Len() > 0 && m.loadedPlaylist == "" && m.playlistSource == "" && m.activeProviderPlaylistID == "" {
-			badges = append(badges, dimStyle.Render("[Temporary]"))
+		} else {
+			temporary = m.playlist.Len() > 0 && m.loadedPlaylist == "" && m.playlistSource == "" && m.activeProviderPlaylistID == ""
 		}
 	}
 
 	// The two-column body carries shuffle and repeat in its settings pane, so
-	// the header only shows them when there is no pane to hold them.
-	if !m.layout.twoColumn && m.layout.tier != layoutMinimal {
+	// the header only shows them when there is no pane to hold them. A mode
+	// that is off takes no room from the other badges.
+	if !m.layout.twoColumn {
+		shuffled, repeat := m.playlist.Shuffled(), m.playlist.Repeat()
 		if m.focus == focusShuffle {
 			value := "Off"
-			if m.playlist.Shuffled() {
+			if shuffled {
 				value = "On"
 			}
 			badges = append(badges, activeToggle.Render("[Shuffle ▸ "+value+"]"))
-		} else if m.playlist.Shuffled() {
+		} else if shuffled {
 			badges = append(badges, activeToggle.Render("[Shuffle]"))
-		} else {
-			badges = append(badges, dimStyle.Render("[Shuffle]"))
 		}
-
-		repeatVal := m.playlist.Repeat().String()
 		if m.focus == focusRepeat {
-			badges = append(badges, activeToggle.Render(fmt.Sprintf("[Repeat ▸ %s]", repeatVal)))
-		} else if m.playlist.Repeat() != 0 {
-			badges = append(badges, activeToggle.Render(fmt.Sprintf("[Repeat: %s]", repeatVal)))
-		} else {
-			badges = append(badges, dimStyle.Render("[Repeat: "+repeatVal+"]"))
-		}
-	}
-
-	if m.layout.tier == layoutMinimal {
-		if m.playlist.Shuffled() {
-			badges = append(badges, activeToggle.Render("[Shuffle]"))
-		}
-		if mode := m.playlist.Repeat(); mode != 0 {
-			badges = append(badges, activeToggle.Render("[Repeat: "+mode.String()+"]"))
+			badges = append(badges, activeToggle.Render("[Repeat ▸ "+repeat.String()+"]"))
+		} else if repeat != playlist.RepeatOff {
+			badges = append(badges, activeToggle.Render("[Repeat: "+repeat.String()+"]"))
 		}
 	}
 	if qLen := m.playlist.QueueLen(); qLen > 0 {
 		badges = append(badges, labelStyle.Render(fmt.Sprintf("[Queue: %d]", qLen)))
+	}
+	if temporary {
+		badges = append(badges, dimStyle.Render("[Temporary]"))
 	}
 	// Render from the cached favSet: the render path must not hit disk.
 	if count := len(m.favSet); count > 0 {

@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
@@ -809,4 +811,46 @@ func TestViewLeavesLayoutState(t *testing.T) {
 // frameStyle pads the frame and gives it the terminal width.
 func (l frameLayout) frameStyle() lipgloss.Style {
 	return lipgloss.NewStyle().Padding(l.paddingV, l.paddingH).Width(l.frameWidth)
+}
+
+// In a small window, the badges of the modes that are on come before
+// [Temporary]. A mode that is off has no badge.
+func TestPlaybackHeaderBadges(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		width, height int
+		shuffle       bool
+		repeat        playlist.RepeatMode
+		queued        bool
+		focus         focusArea
+		want          []string
+	}{
+		{name: "minimal, all off", width: 40, height: 10, want: []string{"[Temporary]"}},
+		{name: "minimal, modes on", width: 44, height: 10, shuffle: true, repeat: playlist.RepeatAll, want: []string{"[Shuffle]"}},
+		{name: "minimal, repeat on", width: 40, height: 10, repeat: playlist.RepeatAll, want: []string{"[Repeat: All]"}},
+		{name: "compact, all off", width: 60, height: 16, want: []string{"[Temporary]"}},
+		{name: "compact, queued track", width: 60, height: 16, queued: true, want: []string{"[Queue: 1]", "[Temporary]"}},
+		{name: "compact, all on", width: 60, height: 16, shuffle: true, repeat: playlist.RepeatAll, queued: true, want: []string{"[Shuffle]", "[Repeat: All]", "[Queue: 1]"}},
+		{name: "compact, shuffle has the focus", width: 60, height: 16, focus: focusShuffle, want: []string{"[Shuffle ▸ Off]"}},
+		{name: "compact, repeat has the focus", width: 60, height: 16, shuffle: true, focus: focusRepeat, want: []string{"[Shuffle]", "[Repeat ▸ Off]"}},
+		{name: "settings pane", width: 100, height: 30, shuffle: true, repeat: playlist.RepeatAll, queued: true, want: []string{"[Queue: 1]", "[Temporary]"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newLayoutTestModel(tt.width, tt.height)
+			m.playlist.Replace([]playlist.Track{{Path: "/music/a.mp3"}, {Path: "/music/b.mp3"}})
+			if tt.shuffle {
+				m.playlist.ToggleShuffle()
+			}
+			m.playlist.SetRepeat(tt.repeat)
+			if tt.queued {
+				m.playlist.Queue(1)
+			}
+			m.focus = tt.focus
+			m.recomputeLayout()
+			header := ansi.Strip(m.renderPlaybackHeader())
+			if got := regexp.MustCompile(`\[[^\]]*\]`).FindAllString(header, -1); !slices.Equal(got, tt.want) {
+				t.Fatalf("badges = %q, want %q in %q", got, tt.want, header)
+			}
+		})
+	}
 }

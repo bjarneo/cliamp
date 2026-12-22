@@ -741,10 +741,18 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	case "r":
 		const repeatModes = playlist.RepeatOne + 1
-		return m.setRepeat((m.playlist.Repeat() + repeatStep + repeatModes) % repeatModes)
+		cmd := m.setRepeat((m.playlist.Repeat() + repeatStep + repeatModes) % repeatModes)
+		m.showHiddenMode("Repeat: " + m.playlist.Repeat().String())
+		return cmd
 
 	case "z":
-		return m.setShuffle(!m.playlist.Shuffled())
+		cmd := m.setShuffle(!m.playlist.Shuffled())
+		if m.playlist.Shuffled() {
+			m.showHiddenMode("Shuffle")
+		} else {
+			m.showHiddenMode("Shuffle: Off")
+		}
+		return cmd
 
 	case "tab":
 		m.focus = m.nextMainFocus(m.focus)
@@ -1016,6 +1024,17 @@ func (m *Model) eqPresetKey(change func()) {
 	m.scheduleEQSave()
 	if m.layout.closedSettings {
 		m.status.Show("EQ "+m.EQPresetName(), statusTTLShort)
+	}
+}
+
+// showHiddenMode shows a new shuffle or repeat mode as a message when neither
+// the Settings pane nor a header badge shows it.
+func (m *Model) showHiddenMode(mode string) {
+	if m.layout.twoColumn || m.status.text != "" && m.status.kind == feedbackError {
+		return
+	}
+	if m.usesSimplifiedLayout() || !strings.Contains(m.renderPlaybackHeader(), "["+mode+"]") {
+		m.status.Show(mode, statusTTLShort)
 	}
 }
 

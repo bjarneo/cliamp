@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -520,9 +521,11 @@ func TestSettingsPaneOpensByDefault(t *testing.T) {
 // TestClosedSettingsLayoutKeepsSourceAndVolume pins what the closed pane
 // draws: the source and volume readouts share one row, and the EQ, speed, and
 // download readouts are gone. Shuffle and repeat return to the playlist header
-// because there is no pane holding them.
+// while they are on, because there is no pane holding them.
 func TestClosedSettingsLayoutKeepsSourceAndVolume(t *testing.T) {
 	m := newColumnTestModel(80, 24)
+	m.playlist.ToggleShuffle()
+	m.playlist.SetRepeat(playlist.RepeatAll)
 	m.SetHideSettingsPane(true)
 	if m.layout.twoColumn || !m.layout.closedSettings {
 		t.Fatalf("want the closed-pane layout, got twoColumn=%v closed=%v", m.layout.twoColumn, m.layout.closedSettings)

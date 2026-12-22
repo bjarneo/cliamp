@@ -26,12 +26,12 @@ func TestSettingKeysShowTheNewValue(t *testing.T) {
 		{name: "compact", width: 60, height: 16},
 		{name: "minimal", width: 55, height: 20, skip: "e"},
 		{name: "simplified", width: 80, height: 24, setup: func(m *Model) { m.simplified = true }, skip: "ev"},
-		{name: "lyrics", width: 80, height: 24, setup: func(m *Model) { m.lyrics.visible = true }, skip: "em]v"},
-		{name: "full-screen visualizer", width: 80, height: 24, setup: func(m *Model) { m.fullVis = true }, skip: "em]"},
-		{name: "full-screen visualizer without hints", width: 80, height: 24, setup: func(m *Model) { m.fullVis, m.hideHelpBar = true, true }, skip: "em]"},
+		{name: "lyrics", width: 80, height: 24, setup: func(m *Model) { m.lyrics.visible = true }, skip: "em]vzr"},
+		{name: "full-screen visualizer", width: 80, height: 24, setup: func(m *Model) { m.fullVis = true }, skip: "em]zr"},
+		{name: "full-screen visualizer without hints", width: 80, height: 24, setup: func(m *Model) { m.fullVis, m.hideHelpBar = true, true }, skip: "em]zr"},
 	} {
 		t.Run(layout.name, func(t *testing.T) {
-			for key, want := range map[string]string{"+": "+1 dB", "m": "Mono on", "e": eqPresets[0].Name, "]": "1.25x", "v": "Visualizer: "} {
+			for key, want := range map[string]string{"+": "+1 dB", "m": "Mono on", "e": eqPresets[0].Name, "]": "1.25x", "v": "Visualizer: ", "z": "Shuffle", "r": "Repeat"} {
 				if strings.Contains(layout.skip, key) {
 					continue
 				}
@@ -50,6 +50,9 @@ func TestSettingKeysShowTheNewValue(t *testing.T) {
 
 				m.handleKey(tea.KeyPressMsg{Text: key})
 
+				if row := map[string]string{"z": "SHF   On", "r": "RPT   All"}[key]; row != "" && m.layout.twoColumn {
+					want = row
+				}
 				if view := ansi.Strip(m.View().Content); !strings.Contains(view, want) {
 					t.Errorf("no %q on the screen after %s:\n%s", want, key, view)
 				}

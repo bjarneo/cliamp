@@ -86,6 +86,7 @@ func TestSettingsFocusMatchesHeaderWithPadding(t *testing.T) {
 		t.Run(fmt.Sprintf("panel=%d", width-16), func(t *testing.T) {
 			m := newColumnTestModel(width, 16)
 			m.SetPadding(8, 1)
+			m.playlist.ToggleShuffle()
 			m.playlist.SetRepeat(playlist.RepeatAll)
 			wantRepeat := width == 58
 			want := []focusArea{focusPlaylist, focusProvPill, focusVolume, focusEQ, focusShuffle}
