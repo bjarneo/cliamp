@@ -258,6 +258,33 @@ func TestResolveM3U_PlainPlaylist_StillParsesTracks(t *testing.T) {
 	}
 }
 
+func TestResolveM3UWithoutEntries(t *testing.T) {
+	const page = "<!DOCTYPE html>\n<html lang=\"en\">\n<p>Sign in</p>\n</html>\n"
+	const notList, noEntries = "the server sent a web page, not an M3U playlist", "no entries found in M3U playlist"
+	tests := []struct {
+		name, body, wantErr string
+	}{
+		{"web page", page, notList},
+		{"web page after white space", "\r\n\t" + page, notList},
+		{"web page after a byte order mark", "\xef\xbb\xbf" + page, notList},
+		{"empty", "", noEntries},
+		{"header only", "#EXTM3U\n", noEntries},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			defer srv.Close()
+
+			tracks, err := Remote([]string{srv.URL + "/list.m3u"})
+			if err == nil || !strings.HasSuffix(err.Error(), tt.wantErr) || len(tracks) != 0 {
+				t.Errorf("Remote() = %+v, %v, want no track and %q", tracks, err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestRemotePlaylistResolvesRelativeEntriesAgainstItsURL(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

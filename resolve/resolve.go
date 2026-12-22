@@ -734,9 +734,17 @@ func resolveM3U(ctx context.Context, m3uURL string) ([]playlist.Track, error) {
 	if len(body) > maxPlaylistBody {
 		return nil, fmt.Errorf("m3u playlist exceeds %d bytes", maxPlaylistBody)
 	}
+	// The login page of a network or the page of a moved station answers with
+	// status 200 too. Each of its lines would become a track.
+	if page := bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")); bytes.HasPrefix(bytes.TrimSpace(page), []byte("<")) {
+		return nil, fmt.Errorf("the server sent a web page, not an M3U playlist")
+	}
 	entries, err := parseM3U(bytes.NewReader(body), "")
 	if err != nil {
 		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("no entries found in M3U playlist")
 	}
 	for i := range entries {
 		entries[i].Path = resolveAgainstURL(responseBaseURL(resp, m3uURL), entries[i].Path)
