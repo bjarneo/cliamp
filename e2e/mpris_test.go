@@ -140,7 +140,7 @@ func TestMPRIS(t *testing.T) {
 	signals := make(chan *dbus.Signal, 32)
 	conn.Signal(signals)
 	e.ok("pause")
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(5 * waitScale * time.Second)
 	for got := false; !got; {
 		select {
 		case sig := <-signals:
@@ -218,7 +218,7 @@ func TestMPRISMetadata(t *testing.T) {
 	// title and returns that Metadata.
 	signalled := func(title string) map[string]dbus.Variant {
 		t.Helper()
-		deadline := time.After(5 * time.Second)
+		deadline := time.After(5 * waitScale * time.Second)
 		for {
 			select {
 			case sig := <-signals:

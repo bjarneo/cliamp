@@ -142,8 +142,8 @@ func TestPlaylistCommands(t *testing.T) {
 	t.Log("enrich reads the durations")
 	e.ok("playlist", "enrich", "Road")
 	for _, tr := range e.showPlaylist("Road") {
-		if tr.Duration != 12 || tr.Album != filepath.Base(e.music) {
-			t.Fatalf("track after enrich = %+v, want 12 s and the folder as the album", tr)
+		if tr.Duration != 60 || tr.Album != filepath.Base(e.music) {
+			t.Fatalf("track after enrich = %+v, want 60 s and the folder as the album", tr)
 		}
 	}
 

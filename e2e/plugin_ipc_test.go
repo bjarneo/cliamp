@@ -91,7 +91,7 @@ func (d *fakeDiscord) waitEOF(t *testing.T, why string) {
 	t.Helper()
 	select {
 	case <-d.eof:
-	case <-time.After(5 * time.Second):
+	case <-time.After(5 * waitScale * time.Second):
 		t.Fatalf("the endpoint saw no close: %s", why)
 	}
 }
@@ -101,7 +101,7 @@ func (d *fakeDiscord) waitFrame(t *testing.T) discordFrame {
 	select {
 	case f := <-d.frames:
 		return f
-	case <-time.After(5 * time.Second):
+	case <-time.After(5 * waitScale * time.Second):
 		t.Fatal("the endpoint got no frame")
 		return discordFrame{}
 	}
@@ -135,7 +135,7 @@ func pluginCallRaw(t *testing.T, e *env, method string, params any) any {
 func readFrame(t *testing.T, e *env, id int) []byte {
 	t.Helper()
 	var got []byte
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(5 * waitScale * time.Second)
 	for time.Now().Before(deadline) {
 		r := pluginCall(t, e, "ipc.read", map[string]any{"id": id, "max_bytes": 4096, "timeout_ms": 500})
 		chunk, _ := base64.StdEncoding.DecodeString(r["data"].(string))

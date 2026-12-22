@@ -81,10 +81,10 @@ func TestTUIKeymap(t *testing.T) {
 	// Subscribe before any key, so the retained state comes first.
 	sub := e.dial()
 	sub.send(map[string]any{"version": 3, "id": "sub", "method": "events.subscribe", "params": map[string]any{"topics": []string{"state"}}})
-	if ack := sub.recv(5 * time.Second); ack == nil || ack["ok"] != true {
+	if ack := sub.recv(5 * waitScale * time.Second); ack == nil || ack["ok"] != true {
 		t.Fatalf("subscribe ack = %v", ack)
 	}
-	if ev := sub.recv(5 * time.Second); ev == nil || field(ev, "data.screen.id") != "playlist" {
+	if ev := sub.recv(5 * waitScale * time.Second); ev == nil || field(ev, "data.screen.id") != "playlist" {
 		t.Fatalf("retained state = %v, want screen playlist", ev)
 	}
 
@@ -102,7 +102,7 @@ func TestTUIKeymap(t *testing.T) {
 
 	t.Log("a state event arrives on the screen change")
 	sawBrowser := false
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(5 * waitScale * time.Second)
 	for !sawBrowser && time.Now().Before(deadline) {
 		ev := sub.recv(time.Until(deadline))
 		if ev == nil {

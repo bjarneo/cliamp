@@ -216,8 +216,8 @@ func TestTUI(t *testing.T) {
 
 // TestTUIKeyWithText sends the sequence that Alacritty on macOS sends for the
 // Down key, with the private-use text U+F701. The selection must move, so
-// Enter plays the second track. Each track lasts 12 seconds, so the second
-// track cannot start by itself within the 3 seconds of the check.
+// Enter plays the second track. Each track lasts 60 seconds, so the second
+// track cannot start by itself within the time of the check.
 func TestTUIKeyWithText(t *testing.T) {
 	e := newEnv(t)
 	lib := fx.library

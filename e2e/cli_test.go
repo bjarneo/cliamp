@@ -19,8 +19,8 @@ import (
 func TestCLIWithoutPlayer(t *testing.T) {
 	e := newEnv(t)
 
-	if out := e.ok("--version"); !strings.Contains(out, e2eVersion) {
-		t.Errorf("--version = %q, want %s", out, e2eVersion)
+	if out := e.ok("--version"); !strings.Contains(out, wantVersion) {
+		t.Errorf("--version = %q, want %s", out, wantVersion)
 	}
 	help := e.ok("--help")
 	for _, want := range []string{"playlist", "remote", "--daemon", "status"} {
@@ -118,7 +118,7 @@ func TestProtocolAndEvents(t *testing.T) {
 	if _, err := c.c.Write([]byte("not json\n")); err != nil {
 		t.Fatal(err)
 	}
-	if reply := c.recv(5 * time.Second); reply == nil || reply["ok"] != false || field(reply, "error.code") != "invalid_request" {
+	if reply := c.recv(5 * waitScale * time.Second); reply == nil || reply["ok"] != false || field(reply, "error.code") != "invalid_request" {
 		t.Fatalf("reply to a bad line = %v", reply)
 	}
 	if s := c.state(); s.Player.State != "playing" {
@@ -162,7 +162,7 @@ func TestProtocolAndEvents(t *testing.T) {
 		c.send(map[string]any{"version": 3, "id": i, "method": "state.get"})
 	}
 	for range 5 {
-		reply := c.recv(10 * time.Second)
+		reply := c.recv(10 * waitScale * time.Second)
 		if reply == nil || reply["ok"] != true {
 			t.Fatalf("pipelined reply = %v", reply)
 		}
@@ -197,7 +197,7 @@ func TestProtocolAndEvents(t *testing.T) {
 	}
 	scanner := bufio.NewScanner(stdout)
 	frames := 0
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(5 * waitScale * time.Second)
 	for frames < 10 && time.Now().Before(deadline) && scanner.Scan() {
 		var frame struct {
 			Bands []float64 `json:"bands"`
@@ -216,17 +216,17 @@ func TestProtocolAndEvents(t *testing.T) {
 	t.Log("a subscriber gets the retained state, the state of a change and the job event of an async call")
 	sub := e.dial()
 	sub.send(map[string]any{"version": 3, "id": "sub", "method": "events.subscribe", "params": map[string]any{"topics": []string{"state", "job"}}})
-	if ack := sub.recv(5 * time.Second); ack == nil || ack["ok"] != true || ack["id"] != "sub" {
+	if ack := sub.recv(5 * waitScale * time.Second); ack == nil || ack["ok"] != true || ack["id"] != "sub" {
 		t.Fatalf("subscribe ack = %v", ack)
 	}
-	retained := sub.recv(5 * time.Second)
+	retained := sub.recv(5 * waitScale * time.Second)
 	if retained == nil || retained["event"] != "state" || retained["retained"] != true || field(retained, "data.player.state") != "playing" {
 		t.Fatalf("first event = %v, want the retained state", retained)
 	}
 	e.ok("pause")
 	e.ok("remote", "call", "--async", "player.play")
 	sawPaused, sawJob := false, false
-	deadline = time.Now().Add(5 * time.Second)
+	deadline = time.Now().Add(5 * waitScale * time.Second)
 	for (!sawPaused || !sawJob) && time.Now().Before(deadline) {
 		ev := sub.recv(time.Until(deadline))
 		if ev == nil {
@@ -248,7 +248,7 @@ func TestProtocolAndEvents(t *testing.T) {
 	reply = sub.call(map[string]any{"version": 3, "id": "unsub", "method": "events.unsubscribe"})
 	for reply != nil && reply["id"] != "unsub" {
 		// Events that came before the response.
-		reply = sub.recv(5 * time.Second)
+		reply = sub.recv(5 * waitScale * time.Second)
 	}
 	if reply == nil || reply["ok"] != true {
 		t.Fatalf("unsubscribe reply = %v", reply)
@@ -281,12 +281,12 @@ func TestProtocolAndEvents(t *testing.T) {
 			event["retained"] != true || field(event, "data.track.title") != lib[0].title {
 			t.Fatalf("first line of remote events = %q, want the retained player event", line)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(5 * waitScale * time.Second):
 		t.Fatal("remote events printed no retained event")
 	}
 	e.ok("next")
 	found := false
-	timeout := time.After(5 * time.Second)
+	timeout := time.After(5 * waitScale * time.Second)
 	for !found {
 		select {
 		case line, ok := <-lines:

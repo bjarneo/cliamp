@@ -270,7 +270,8 @@ type tone struct {
 // or delete it.
 type fixtureSet struct {
 	dir string
-	// library is 4 tones of 12 seconds in one directory.
+	// library is 4 tones of 60 seconds in one directory. A test on a busy
+	// machine must end before its track does.
 	library    []tone
 	libraryDir string
 	// short is 3 tones of 2.5 seconds in one directory.
@@ -291,7 +292,7 @@ func makeFixtures(dir string) (*fixtureSet, error) {
 		name string
 		freq float64
 	}{{"01 Alpha", 300}, {"02 Bravo", 450}, {"03 Charlie", 675}, {"04 Delta", 1000}} {
-		f.library = append(f.library, tone{path: filepath.Join(f.libraryDir, spec.name+".wav"), title: spec.name, freq: spec.freq, secs: 12})
+		f.library = append(f.library, tone{path: filepath.Join(f.libraryDir, spec.name+".wav"), title: spec.name, freq: spec.freq, secs: 60})
 	}
 	for _, spec := range []struct {
 		name string

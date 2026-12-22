@@ -24,7 +24,7 @@ func TestPlaybackControls(t *testing.T) {
 	t.Log("auto-play starts the first track of the directory")
 	s := e.waitState("auto-play", func(s state) bool { return s.Player.State == "playing" && s.title() == lib[0].title })
 	if s.Queue.Length != len(lib) || s.Queue.Index != 0 || !s.Player.Seekable || !near(s.Player.Duration, lib[0].secs, 0.1) {
-		t.Fatalf("state after auto-play = %s, want 4 tracks, index 0, seekable, 12 s", s)
+		t.Fatalf("state after auto-play = %s, want 4 tracks, index 0, seekable, 60 s", s)
 	}
 	e.sink.waitTone(t, 0, lib[0].freq, 10*time.Second)
 
@@ -481,7 +481,7 @@ func capabilities(t *testing.T, e *env) capabilitiesResult {
 	if err := json.Unmarshal([]byte(out), &caps); err != nil {
 		t.Fatalf("capabilities: %v: %s", err, tail(out, 500))
 	}
-	if len(caps.Methods) < 50 || caps.App != "cliamp" || caps.Version != e2eVersion {
+	if len(caps.Methods) < 50 || caps.App != "cliamp" || caps.Version != wantVersion {
 		t.Fatalf("capabilities = app %q, version %q, %d methods", caps.App, caps.Version, len(caps.Methods))
 	}
 	return caps

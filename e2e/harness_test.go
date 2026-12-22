@@ -41,6 +41,10 @@ const e2eVersion = "v0.0.0-e2e"
 var (
 	// cliampBin is the binary under test.
 	cliampBin string
+	// wantVersion is the version that the binary under test reports.
+	wantVersion string
+	// waitScale stretches the wait limits. A race build is much slower.
+	waitScale time.Duration = 1
 	// moduleRoot is the directory of the cliamp go.mod.
 	moduleRoot string
 	// fx holds the generated audio fixtures. Tests must not change them.
@@ -76,15 +80,23 @@ func runMain(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "e2e:", err)
 		return 1
 	}
+	if os.Getenv("CLIAMP_E2E_RACE") == "1" {
+		waitScale = 3
+	}
 	if cliampBin = os.Getenv("CLIAMP_E2E_BIN"); cliampBin == "" {
-		cliampBin = filepath.Join(root, "bin", "cliamp")
+		cliampBin, wantVersion = filepath.Join(root, "bin", "cliamp"), e2eVersion
 		if err := buildCliamp(cliampBin); err != nil {
 			fmt.Fprintln(os.Stderr, "e2e: build cliamp:", err)
 			return 1
 		}
-	} else if cliampBin, err = filepath.Abs(cliampBin); err != nil {
-		fmt.Fprintln(os.Stderr, "e2e:", err)
-		return 1
+	} else {
+		if cliampBin, err = filepath.Abs(cliampBin); err == nil {
+			wantVersion, err = binaryVersion(cliampBin, root)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "e2e: CLIAMP_E2E_BIN:", err)
+			return 1
+		}
 	}
 	_, err = exec.LookPath("ffmpeg")
 	haveFFmpeg = err == nil
@@ -123,6 +135,22 @@ func buildCliamp(out string) error {
 		return fmt.Errorf("%w: %s", err, b)
 	}
 	return nil
+}
+
+// binaryVersion returns the version that bin prints. home is its home
+// directory.
+func binaryVersion(bin, home string) (string, error) {
+	cmd := exec.Command(bin, "--version")
+	cmd.Env = []string{"HOME=" + home}
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	_, version, ok := strings.Cut(strings.TrimSpace(string(out)), " version ")
+	if !ok {
+		return "", fmt.Errorf("--version printed %q", out)
+	}
+	return version, nil
 }
 
 // env is one isolated home for the cliamp processes of a test.
@@ -436,6 +464,7 @@ func (p *proc) exited() bool {
 // that a signal killed returns -1.
 func (p *proc) wait(timeout time.Duration) int {
 	p.t.Helper()
+	timeout *= waitScale
 	select {
 	case <-p.done:
 		return p.cmd.ProcessState.ExitCode()
@@ -512,6 +541,7 @@ func (e *env) waitSocket(p *proc) {
 // desc and the last detail that cond returned.
 func waitFor(t *testing.T, timeout time.Duration, desc string, cond func() (bool, string)) {
 	t.Helper()
+	timeout *= waitScale
 	deadline := time.Now().Add(timeout)
 	for {
 		ok, detail := cond()
@@ -768,7 +798,7 @@ func (c *conn) recv(timeout time.Duration) map[string]any {
 func (c *conn) call(req map[string]any) map[string]any {
 	c.t.Helper()
 	c.send(req)
-	m := c.recv(10 * time.Second)
+	m := c.recv(10 * waitScale * time.Second)
 	if m == nil {
 		c.t.Fatalf("no response to %v", req)
 	}
