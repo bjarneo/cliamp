@@ -543,7 +543,7 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		p.ctrl = ctrl
 		p.started = true
 		p.setCurrentLocked(tp)
-		p.nextPipeline = nil
+		oldNext, p.nextPipeline = p.nextPipeline, nil
 		p.streamTitle.Store(initialStreamTitle(tp))
 		p.playing.Store(true)
 		p.paused.Store(false)

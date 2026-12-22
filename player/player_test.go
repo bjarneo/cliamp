@@ -1343,6 +1343,25 @@ func TestClearPreloadConcurrentWithPreload(t *testing.T) {
 	p.Close()
 }
 
+// A preload can be ready before the first start. That start replaces it.
+func TestFirstStartClosesThePreload(t *testing.T) {
+	useTestOutput(t)
+	p := newTestPlayer()
+	p.sr, p.gapless, p.suspended = 44100, &gaplessStreamer{}, true
+	next, track := newPlaybackTestDecoder(), newPlaybackTestDecoder()
+	if err := p.preloadPipelineForGeneration(&trackPipeline{decoder: next, stream: next}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.playPipelineForGeneration(&trackPipeline{decoder: track, stream: track}, 0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-next.closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the preload stays open")
+	}
+}
+
 func TestPreloadGenInvalidatedOnCommitAndSeek(t *testing.T) {
 	tests := []struct {
 		name string
