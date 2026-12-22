@@ -4,6 +4,8 @@ import (
 	"io"
 	"regexp"
 	"strings"
+
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 // Compile-time interface check.
@@ -70,7 +72,8 @@ func (ir *icyReader) consumeMeta() error {
 
 	// Metadata is null-padded; trim before parsing.
 	meta := strings.TrimRight(string(buf), "\x00")
-	if title := cleanStreamTitle(parseStreamTitle(meta)); title != "" && ir.onMeta != nil {
+	title := cleanStreamTitle(playlist.DecodeText(parseStreamTitle(meta)))
+	if title != "" && ir.onMeta != nil {
 		ir.onMeta(title)
 	}
 	return nil

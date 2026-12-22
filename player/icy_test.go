@@ -92,7 +92,9 @@ func TestIcyReaderStripsMetadataAndReportsTitles(t *testing.T) {
 	raw.Write(icyBlock("StreamTitle='Song Two';"))
 	raw.WriteString("DDDDDDDD") // audio block 4
 	raw.Write(icyBlock(`StreamTitle='Olivia Dean - text="So Easy" song_spot="M" length="00:04:15"';`))
-	raw.WriteString("EEEEEEEE") // audio block 5 (partial, no trailing meta)
+	raw.WriteString("EEEEEEEE")                                      // audio block 5
+	raw.Write(icyBlock("StreamTitle='Beyonc\xe9 - D\xe9j\xe0 Vu';")) // Latin-1
+	raw.WriteString("FFFFFFFF")                                      // audio block 6 (partial, no trailing meta)
 
 	var titles []string
 	r := newIcyReader(io.NopCloser(&raw), metaInt, func(s string) {
@@ -105,12 +107,12 @@ func TestIcyReaderStripsMetadataAndReportsTitles(t *testing.T) {
 		t.Fatalf("ReadAll: %v", err)
 	}
 
-	const wantAudio = "AAAAAAAABBBBBBBBCCCCCCCCDDDDDDDDEEEEEEEE"
+	const wantAudio = "AAAAAAAABBBBBBBBCCCCCCCCDDDDDDDDEEEEEEEEFFFFFFFF"
 	if string(got) != wantAudio {
 		t.Errorf("audio = %q, want %q", got, wantAudio)
 	}
 
-	wantTitles := []string{"Song One", "Song Two", "Olivia Dean - So Easy"}
+	wantTitles := []string{"Song One", "Song Two", "Olivia Dean - So Easy", "Beyoncé - Déjà Vu"}
 	if len(titles) != len(wantTitles) {
 		t.Fatalf("titles = %v, want %v", titles, wantTitles)
 	}

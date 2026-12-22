@@ -19,6 +19,27 @@ var legacyEncodings = []encoding.Encoding{
 	charmap.Windows874,  // Thai
 }
 
+// DecodeText returns text of an unknown encoding as UTF-8, such as the title
+// that a radio station sends. Text that is not UTF-8 is Latin text, or text of
+// another script that sanitizeTag knows.
+func DecodeText(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	// A length limit can cut UTF-8 text inside its last character.
+	for i := len(s) - 1; i > 0 && i > len(s)-utf8.UTFMax; i-- {
+		if head := s[:i]; utf8.ValidString(head) && utf8.RuneCountInString(head) < i {
+			return head
+		}
+	}
+	latin, _ := charmap.ISO8859_1.NewDecoder().String(s)
+	if text := sanitizeTag(latin); text != latin {
+		return text
+	}
+	latin, _ = charmap.Windows1252.NewDecoder().String(s)
+	return latin
+}
+
 // sanitizeNames repairs the names in the tags of t, as sanitizeTag does. The
 // other names of the file decide about a name that is too short to be clear.
 func sanitizeNames(t *Track) {

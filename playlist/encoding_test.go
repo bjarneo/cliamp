@@ -117,6 +117,27 @@ func id3Tag(frames ...string) []byte {
 
 // A name of only short words can be correct or damaged. The other names of the
 // file decide.
+func TestDecodeText(t *testing.T) {
+	for _, tt := range []struct {
+		name, raw, want string
+	}{
+		{"empty", "", ""},
+		{"ASCII", "Daft Punk - Aerodynamic", "Daft Punk - Aerodynamic"},
+		{"UTF-8", "Björk – Jóga", "Björk – Jóga"},
+		{"UTF-8 cut inside a character", "Björk – J\xc3", "Björk – J"},
+		{"Latin-1", "Beyonc\xe9 - D\xe9j\xe0 Vu", "Beyoncé - Déjà Vu"},
+		{"Latin-1 at the end", "Beyonc\xe9", "Beyoncé"},
+		{"Windows-1252", "Guns N\x92 Roses \x96 Don\x92t Cry", "Guns N’ Roses – Don’t Cry"},
+		{"Windows-1251", "\xca\xe8\xed\xee - \xc3\xf0\xf3\xef\xef\xe0 \xea\xf0\xee\xe2\xe8", "Кино - Группа крови"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := DecodeText(tt.raw); got != tt.want {
+				t.Errorf("DecodeText(%q) = %q, want %q", tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestReadTagsShortNames(t *testing.T) {
 	tests := []struct {
 		name                 string
