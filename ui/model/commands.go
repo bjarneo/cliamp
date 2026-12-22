@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/lyrics"
@@ -395,15 +396,46 @@ func fetchNetSearchCmd(query string, gen uint64) tea.Cmd {
 
 func playStreamCmd(p player.Engine, path string, knownDuration time.Duration, startAt func() time.Duration, gen uint64) tea.Cmd {
 	return func() tea.Msg {
-		return streamPlayedMsg{path: path, gen: gen, err: p.PlayAtForGeneration(path, knownDuration, startAt(), gen)}
+		source := playbackSource(path)
+		return streamPlayedMsg{path: path, gen: gen, err: p.PlayAtForGeneration(source, knownDuration, startAt(), gen)}
 	}
 }
 
 func preloadStreamCmd(p player.Engine, path string, knownDuration time.Duration, gen, preloadGen uint64) tea.Cmd {
 	return func() tea.Msg {
-		err := p.PreloadForGeneration(path, knownDuration, preloadGen)
+		err := p.PreloadForGeneration(playbackSource(path), knownDuration, preloadGen)
 		return streamPreloadedMsg{path: path, gen: gen, err: err}
 	}
+}
+
+// stationListTimeout bounds the read of the M3U or PLS file of a station. The
+// file has a few lines, so a server that needs longer does not serve a list.
+const stationListTimeout = 10 * time.Second
+
+// playbackSource returns what the player opens for path. A station often has
+// the URL of an M3U or PLS file, and its stream is the first URL in that file.
+// When the file names no stream, the player gets path and reports the error.
+func playbackSource(path string) string {
+	if !isStationList(path) {
+		return path
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), stationListTimeout)
+	defer cancel()
+	tracks, err := resolve.RemoteContext(ctx, []string{path})
+	if err != nil {
+		applog.Warn("read the station list: %v", err)
+	}
+	for _, track := range tracks {
+		if playlist.IsURL(track.Path) {
+			return track.Path
+		}
+	}
+	return path
+}
+
+// isStationList reports whether path is the URL of an M3U or PLS file.
+func isStationList(path string) bool {
+	return playlist.IsURL(path) && (playlist.IsPLS(path) || playlist.IsM3U(path))
 }
 
 // fetchTracksPageCmd fetches one page of a paged provider's tracks. The chain is
@@ -453,7 +485,7 @@ func resolveWrapperURLs(tracks []playlist.Track) ([]playlist.Track, bool) {
 	var out []playlist.Track
 	expanded := false
 	for _, t := range tracks {
-		if playlist.IsURL(t.Path) && (playlist.IsPLS(t.Path) || playlist.IsM3U(t.Path)) {
+		if isStationList(t.Path) {
 			resolved, err := resolve.Remote([]string{t.Path})
 			if err == nil && len(resolved) > 0 {
 				expanded = true

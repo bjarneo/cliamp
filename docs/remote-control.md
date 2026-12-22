@@ -315,6 +315,10 @@ shuffled order. An `index` past the last track fails with `invalid_params`,
 and the queue does not change. When a newer `queue.load` starts, an older one
 that still loads fails with `conflict`.
 
+When the loaded list is 1 station whose URL is an M3U or PLS file, the queue
+gets each channel of that file. `l:0` of the provider `radio` is such a station.
+`index` then selects the channel.
+
 `queue.*` methods use queue indexes. `playnext.*` methods use positions in the
 play-next order. Both count from 0. In `playnext.list`, the `index` of each
 track is its queue index.

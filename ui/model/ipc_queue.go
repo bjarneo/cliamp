@@ -361,7 +361,16 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 		loaded, source = "album:"+p.Album, entry.Key+":album:"+p.Album
 		fetch = func(context.Context) ([]playlist.Track, error) { return loader.AlbumTracks(p.Album) }
 	}
-	return ipcApply(j, fetch, func(m *Model, tracks []playlist.Track, err error) tea.Cmd {
+	expanded := false
+	return ipcApply(j, func(ctx context.Context) ([]playlist.Track, error) {
+		tracks, err := fetch(ctx)
+		// A station is a list of 1 track. When its URL is a list of channels,
+		// the queue gets each channel.
+		if len(tracks) == 1 {
+			tracks, expanded = resolveWrapperURLs(tracks)
+		}
+		return tracks, err
+	}, func(m *Model, tracks []playlist.Track, err error) tea.Cmd {
 		switch {
 		case !j.active():
 			// The client canceled the load, so the queue stays.
@@ -383,7 +392,9 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 			m.stopPlayback()
 		}
 		m.replacePlaylistAt(tracks, start)
-		m.setLoadedLocalPlaylist(name, loaded)
+		if !expanded {
+			m.setLoadedLocalPlaylist(name, loaded)
+		}
 		if m.loadedPlaylist == "" {
 			m.playlistSource = source
 		}

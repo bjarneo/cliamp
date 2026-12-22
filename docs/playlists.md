@@ -92,6 +92,17 @@ In a remote M3U or PLS file, an entry without a scheme names a file on the web s
 
 Local imports keep SSH and plugin URIs. A negative PLS length marks a live stream, unless the URL ends in an audio extension. Only entries with matching numbered mirror titles share one station.
 
+### Entries That Point to a List
+
+An entry can be the URL of another M3U or PLS file, as many station lists have it:
+
+```m3u
+#EXTINF:-1,Jazz FM
+https://jazz.example.com/listen.pls
+```
+
+The queue shows 1 row for the station. When the row starts, cliamp plays the first stream of that file. This also works in a TOML playlist.
+
 ### Edge Cases Handled
 
 - UTF-8 BOM (common in Windows-created files)
