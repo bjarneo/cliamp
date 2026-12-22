@@ -2,10 +2,15 @@ package model
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/playlist"
@@ -217,6 +222,81 @@ func TestLengthResultsBelongToOneList(t *testing.T) {
 	m = updated.(Model)
 	if !strings.Contains(ansi.Strip(m.listeningLine()), "01:40") || m.playlist.Revision() != rev {
 		t.Fatal("duration did not refresh independently of playlist edits")
+	}
+}
+
+// Tracks that join the queue while the remaining playlist time shows get their
+// lengths checked too. The known lengths stay, and no file is checked twice.
+func TestNewTracksGetTheirLengthsChecked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake ffprobe is a shell script")
+	}
+	settle := func(m *Model, cmd tea.Cmd) {
+		for range 4 {
+			cmd = run(m, cmd)
+		}
+	}
+	add := func(m *Model, added playlist.Track) {
+		m.player.(*playbackFakeEngine).playing = true // Else the added track starts.
+		settle(m, sendMsg(m, fbTracksResolvedMsg{tracks: []playlist.Track{added}}))
+	}
+	for _, tt := range []struct {
+		name string
+		join func(t *testing.T, m *Model, added playlist.Track)
+	}{
+		{"after the check", func(t *testing.T, m *Model, added playlist.Track) {
+			settle(m, press(t, m, "alt+l"))
+			add(m, added)
+		}},
+		{"while the check runs", func(t *testing.T, m *Model, added playlist.Track) {
+			checked := runCmd(press(t, m, "alt+l"))
+			add(m, added)
+			for _, msg := range checked {
+				settle(m, sendMsg(m, msg))
+			}
+		}},
+		{"in an empty queue", func(t *testing.T, m *Model, added playlist.Track) {
+			tracks := m.playlist.Tracks()
+			m.replacePlayerPlaylist(nil)
+			settle(m, press(t, m, "alt+l"))
+			settle(m, sendMsg(m, fbTracksResolvedMsg{tracks: append(tracks, added)}))
+		}},
+		{"by an undo", func(t *testing.T, m *Model, added playlist.Track) {
+			m.appendTracks(added)
+			if _, err := m.removeTrack(2, true); err != nil {
+				t.Fatal(err)
+			}
+			settle(m, press(t, m, "alt+l"))
+			settle(m, press(t, m, "ctrl+z"))
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			log := filepath.Join(dir, "log")
+			script := "#!/bin/sh\nfor file; do :; done\nbasename \"$file\" >> '" + log + "'\necho 60\n"
+			if err := os.WriteFile(filepath.Join(dir, "ffprobe"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			first, second, added := filepath.Join(dir, "first"), filepath.Join(dir, "second"), filepath.Join(dir, "added")
+			writeFiles(t, first, second, added)
+
+			m := newLayoutTestModel(100, 30)
+			m.ensureCaches()
+			m.replacePlayerPlaylist([]playlist.Track{{Path: first, DurationSecs: 60}, {Path: second}})
+			t.Cleanup(func() { m.resetLengthProbe() })
+			tt.join(t, &m, playlist.Track{Path: added})
+
+			if got := ansi.Strip(m.listeningLine()); m.playlist.Len() != 3 || !strings.Contains(got, "Playlist 03:00 left") {
+				t.Errorf("%d tracks, line = %q, want 3 tracks and 03:00 left", m.playlist.Len(), got)
+			}
+			data, _ := os.ReadFile(log)
+			checked := strings.Fields(string(data))
+			slices.Sort(checked) // A probe reads files at the same time.
+			if !slices.Equal(checked, []string{"added", "second"}) {
+				t.Errorf("checked files = %q, want each file once", checked)
+			}
+		})
 	}
 }
 

@@ -471,6 +471,7 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 		m.status.Warning("Can't undo: the track already played", statusTTLDefault)
 		return nil
 	}
+	m.listening.newTracks = true
 	m.recountHeaderState(m.playlist.Tracks())
 	m.normalizeQueueOverlay()
 	// The cursor stays on its view row, which is the restored row right after

@@ -270,7 +270,10 @@ func (m *Model) postUpdateUI(msg tea.Msg, snap uiUpdateSnapshot, cmd tea.Cmd) te
 	if m.undoScope() != snap.undoScope && m.status == snap.status {
 		m.status.dropUndoHint()
 	}
-	if m.listening.showDetails && m.listening.lengths == nil && !m.quitting && !m.tracksPaging {
+	// New tracks wait for the probe that runs. The next one asks ffprobe only
+	// for the files that are new.
+	if m.listening.showDetails && !m.quitting && !m.tracksPaging &&
+		(m.listening.lengths == nil || m.listening.newTracks && m.listening.probeCancel == nil) {
 		cmd = tea.Batch(cmd, m.probeLengths())
 	}
 	if !snap.terminalColors && m.usesTerminalColors() {

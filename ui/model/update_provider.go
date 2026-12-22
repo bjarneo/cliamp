@@ -118,6 +118,7 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 	undoHint := ""
 	if later {
 		m.playlist.Add(msg.tracks...)
+		m.listening.newTracks = true
 		m.normalizeQueueOverlay()
 		m.addToHeaderState(msg.tracks)
 		// Add mixes the page into the upcoming shuffle order, so an armed

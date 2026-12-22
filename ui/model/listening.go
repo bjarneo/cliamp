@@ -19,6 +19,7 @@ import (
 type listeningState struct {
 	clock        int
 	showDetails  bool
+	newTracks    bool // tracks joined the queue after the last length probe started
 	sleepUntil   time.Time
 	sleepMinutes int
 	decodedRate  int
@@ -140,9 +141,13 @@ func (m *Model) resetLengthProbe() {
 
 // Only an explicit request for remaining time starts local file probes. The
 // result is display metadata, not a playlist edit that would invalidate undo.
-// A probe goes on where the one before it stopped.
+// A probe goes on where the one before it stopped. The lengths that are known
+// stay until its result arrives.
 func (m *Model) probeLengths() tea.Cmd {
-	m.listening.lengths = make(map[string]int)
+	m.listening.newTracks = false
+	if m.listening.lengths == nil {
+		m.listening.lengths = make(map[string]int)
+	}
 	if m.playlist == nil || m.playlist.Len() == 0 {
 		return nil
 	}

@@ -32,6 +32,7 @@ var (
 func (m *Model) appendTracks(tracks ...playlist.Track) int {
 	first := m.playlist.Len()
 	m.playlist.Add(tracks...)
+	m.listening.newTracks = true
 	m.clearLoadedPlaylist()
 	m.addToHeaderState(tracks)
 	return first
