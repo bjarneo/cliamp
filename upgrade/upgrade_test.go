@@ -48,7 +48,7 @@ func TestMain(m *testing.M) {
 func acceptAnyFile(t *testing.T) {
 	t.Helper()
 	old := checkStart
-	checkStart = func(string) error { return nil }
+	checkStart = func(context.Context, string) error { return nil }
 	t.Cleanup(func() { checkStart = old })
 }
 
@@ -392,7 +392,7 @@ func TestDownloadAndReplaceChecksumMismatchPreservesOriginal(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	err := downloadAndReplace(srv.URL+"/cliamp", target, testHash([]byte("different")))
+	err := downloadAndReplace(t.Context(), srv.URL+"/cliamp", target, testHash([]byte("different")))
 	if err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
 		t.Fatalf("downloadAndReplace error = %v, want checksum mismatch", err)
 	}
@@ -419,7 +419,7 @@ func TestDownloadAndReplace(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	if err := downloadAndReplace(srv.URL+"/cliamp-linux-amd64", target, testHash(newContent)); err != nil {
+	if err := downloadAndReplace(t.Context(), srv.URL+"/cliamp-linux-amd64", target, testHash(newContent)); err != nil {
 		t.Fatalf("downloadAndReplace: %v", err)
 	}
 
@@ -494,7 +494,7 @@ func TestDownloadAndReplaceStartsTheNewBinary(t *testing.T) {
 			defer srv.Close()
 			installTestClient(t, srv.URL)
 
-			err := downloadAndReplace(srv.URL+"/cliamp", target, testHash(tc.file))
+			err := downloadAndReplace(t.Context(), srv.URL+"/cliamp", target, testHash(tc.file))
 			want := []byte("OLD")
 			if tc.want == "" {
 				want = tc.file
@@ -538,7 +538,7 @@ func TestDownloadOutlivesAPITimeout(t *testing.T) {
 	installTestClient(t, srv.URL)
 	httpClient.Timeout = 50 * time.Millisecond
 
-	if err := downloadAndReplace(srv.URL+"/cliamp-linux-amd64", target, testHash(newContent)); err != nil {
+	if err := downloadAndReplace(t.Context(), srv.URL+"/cliamp-linux-amd64", target, testHash(newContent)); err != nil {
 		t.Fatalf("downloadAndReplace: %v", err)
 	}
 	if got, _ := os.ReadFile(target); string(got) != string(newContent) {
@@ -651,7 +651,7 @@ func TestDownloadIdleTimeout(t *testing.T) {
 				defer func() { downloadClient = old }()
 
 				start := time.Now()
-				err := downloadAndReplace("http://cliamp.test/cliamp-linux-amd64", target, testHash(newContent))
+				err := downloadAndReplace(t.Context(), "http://cliamp.test/cliamp-linux-amd64", target, testHash(newContent))
 				got, _ := os.ReadFile(target)
 				if !tc.wantStalled {
 					if err != nil {
@@ -673,6 +673,154 @@ func TestDownloadIdleTimeout(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// waitForDownload returns when dir holds a temp file of an upgrade.
+func waitForDownload(ctx context.Context, dir string) {
+	for ctx.Err() == nil {
+		if files, _ := filepath.Glob(filepath.Join(dir, "cliamp-upgrade-*")); len(files) > 0 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestDownloadAndReplaceCanceled verifies that a canceled upgrade names the
+// reason, keeps the installed binary and leaves no temp file.
+func TestDownloadAndReplaceCanceled(t *testing.T) {
+	newContent := []byte("NEW BINARY BYTES")
+	reason := errors.New("the user stopped it")
+	for _, step := range []string{"download", "start check"} {
+		t.Run(step, func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "cliamp")
+			if err := os.WriteFile(target, []byte("OLD"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			oldCheck := checkStart
+			t.Cleanup(func() { checkStart = oldCheck })
+			checkStart = func(context.Context, string) error {
+				cancel(reason)
+				return errors.New("signal: interrupt")
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Length", strconv.Itoa(len(newContent)))
+				if step == "start check" {
+					_, _ = w.Write(newContent)
+					return
+				}
+				_, _ = w.Write(newContent[:4])
+				w.(http.Flusher).Flush()
+				waitForDownload(r.Context(), dir)
+				cancel(reason)
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+			installTestClient(t, srv.URL)
+
+			err := downloadAndReplace(ctx, srv.URL+"/cliamp", target, testHash(newContent))
+			if !errors.Is(err, reason) {
+				t.Errorf("downloadAndReplace error = %v, want %v", err, reason)
+			}
+			if got, err := os.ReadFile(target); err != nil || string(got) != "OLD" {
+				t.Errorf("target content = %q, %v, want the original binary", got, err)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+				t.Errorf("files = %v, %v, want only the installed binary", entries, err)
+			}
+		})
+	}
+}
+
+// Ctrl+C ends the download of Run, so Run can remove its temp file.
+func TestRunEndsOnInterrupt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a process on Windows cannot send itself an interrupt")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		t.Fatal(err)
+	}
+	self, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := releaseAssetName(runtime.GOOS, runtime.GOARCH)
+	newContent := []byte("NEW BINARY BYTES")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/releases/latest"):
+			_, _ = w.Write([]byte(`{"tag_name":"v3.2.0"}`))
+		case strings.HasSuffix(r.URL.Path, "/checksums.txt"):
+			_, _ = fmt.Fprintf(w, "%s  %s\n", testHash(newContent), asset)
+		default:
+			w.Header().Set("Content-Length", strconv.Itoa(len(newContent)))
+			_, _ = w.Write(newContent[:4])
+			w.(http.Flusher).Flush()
+			waitForDownload(r.Context(), filepath.Dir(exe))
+			_ = self.Signal(os.Interrupt)
+			<-r.Context().Done()
+		}
+	}))
+	defer srv.Close()
+	installTestClient(t, srv.URL)
+
+	if _, err := runOutput(t, "v3.1.0", false); err == nil || !strings.Contains(err.Error(), "interrupt signal received") {
+		t.Errorf("Run = %v, want the interrupt", err)
+	}
+	if files, err := filepath.Glob(filepath.Join(filepath.Dir(exe), "cliamp-upgrade-*")); err != nil || len(files) > 0 {
+		t.Errorf("temp files = %v, %v, want none", files, err)
+	}
+}
+
+// An upgrade that the system ended, as with a power loss, cannot remove its
+// file. The next upgrade does.
+func TestDownloadAndReplaceRemovesOldFiles(t *testing.T) {
+	acceptAnyFile(t)
+	dir := t.TempDir()
+	target := filepath.Join(dir, "cliamp")
+	old := time.Now().Add(-2 * time.Hour)
+	for name, modified := range map[string]time.Time{
+		"cliamp":                   old,
+		"cliamp-upgrade-1":         old,
+		"cliamp-upgrade-2.exe":     old,
+		"cliamp-upgrade-3":         time.Now(), // of an upgrade that still runs
+		"cliamp-upgrade-notes.txt": old,
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("OLD"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newContent := []byte("NEW BINARY BYTES")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(newContent)
+	}))
+	defer srv.Close()
+	installTestClient(t, srv.URL)
+
+	if err := downloadAndReplace(t.Context(), srv.URL+"/cliamp", target, testHash(newContent)); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if want := []string{"cliamp", "cliamp-upgrade-3", "cliamp-upgrade-notes.txt"}; !slices.Equal(names, want) {
+		t.Errorf("files = %v, want %v", names, want)
 	}
 }
 
@@ -746,7 +894,7 @@ func TestDownloadAndReplaceHTTPError(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	err := downloadAndReplace(srv.URL+"/cliamp", target, testHash([]byte("unused")))
+	err := downloadAndReplace(t.Context(), srv.URL+"/cliamp", target, testHash([]byte("unused")))
 	if err == nil {
 		t.Error("downloadAndReplace should error on 404")
 	}
@@ -776,7 +924,7 @@ func TestDownloadAndReplaceTruncatesOversize(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	if err := downloadAndReplace(srv.URL+"/cliamp", target, testHash([]byte(body))); err != nil {
+	if err := downloadAndReplace(t.Context(), srv.URL+"/cliamp", target, testHash([]byte(body))); err != nil {
 		t.Fatalf("downloadAndReplace: %v", err)
 	}
 	got, _ := os.ReadFile(target)

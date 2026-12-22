@@ -13,9 +13,12 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -139,7 +142,10 @@ func Run(currentVersion string, prerelease bool) error {
 	if err != nil {
 		return fmt.Errorf("verifying release checksum: %w", err)
 	}
-	if err := downloadAndReplace(binaryURL, exe, expectedHash); err != nil {
+	// Ctrl+C ends the download and not the process, so no temp file stays.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := downloadAndReplace(ctx, binaryURL, exe, expectedHash); err != nil {
 		return err
 	}
 
@@ -254,24 +260,27 @@ func releaseChecksum(url, binaryName string) (string, error) {
 	return "", fmt.Errorf("no SHA-256 entry for %s", binaryName)
 }
 
-func downloadAndReplace(url, destPath, expectedHash string) error {
+// downloadAndReplace installs the release file at url as destPath. When ctx
+// ends first, the installed file stays.
+func downloadAndReplace(ctx context.Context, url, destPath, expectedHash string) error {
 	if len(expectedHash) != sha256.Size*2 {
 		return errors.New("valid expected SHA-256 is required")
 	}
-	ctx, cancel := context.WithCancelCause(context.Background())
+	request, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	idle := time.AfterFunc(downloadIdleTimeout, func() {
 		cancel(fmt.Errorf("%w: no data for %s", errDownloadStalled, downloadIdleTimeout))
 	})
 	defer idle.Stop()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(request, http.MethodGet, url, nil)
 	if err != nil {
 		return fmt.Errorf("downloading: %w", err)
 	}
 	resp, err := downloadClient.Do(req)
 	if err != nil {
-		if stall := stallError(ctx); stall != nil {
-			err = stall
+		// The error of a canceled request does not name the reason.
+		if cause := context.Cause(request); cause != nil {
+			err = cause
 		}
 		return fmt.Errorf("downloading: %w", err)
 	}
@@ -287,11 +296,15 @@ func downloadAndReplace(url, destPath, expectedHash string) error {
 	// os.Rename works (same filesystem). Windows starts a file only with
 	// the extension of a program.
 	dir := filepath.Dir(destPath)
+	removeOldDownloads(dir)
 	tmp, err := os.CreateTemp(dir, "cliamp-upgrade-*"+filepath.Ext(destPath))
 	if err != nil {
 		return fmt.Errorf("creating temp file: %w (try running with sudo)", err)
 	}
 	tmpPath := tmp.Name()
+	// After the rename there is no file to remove.
+	defer os.Remove(tmpPath)
+	defer tmp.Close()
 
 	// Limit download to 200 MB to prevent unbounded disk usage from a
 	// rogue redirect or compromised CDN.
@@ -300,51 +313,42 @@ func downloadAndReplace(url, destPath, expectedHash string) error {
 	body := &idleReader{r: resp.Body, timer: idle, timeout: downloadIdleTimeout}
 	written, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(body, maxBinarySize+1))
 	if err != nil {
-		tmp.Close()
-		os.Remove(tmpPath)
-		if stall := stallError(ctx); stall != nil {
-			return fmt.Errorf("downloading: %w", stall)
+		if cause := context.Cause(request); cause != nil {
+			return fmt.Errorf("downloading: %w", cause)
 		}
 		return fmt.Errorf("writing binary: %w", err)
 	}
 	if written == 0 || written > maxBinarySize {
-		tmp.Close()
-		os.Remove(tmpPath)
 		return errors.New("download is empty or exceeds maximum size")
 	}
 	if resp.ContentLength >= 0 && written != resp.ContentLength {
-		tmp.Close()
-		os.Remove(tmpPath)
 		return fmt.Errorf("truncated download: received %d of %d bytes", written, resp.ContentLength)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, expectedHash) {
-		tmp.Close()
-		os.Remove(tmpPath)
 		return fmt.Errorf("SHA-256 mismatch: got %s", got)
 	}
 	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		os.Remove(tmpPath)
 		return fmt.Errorf("syncing binary: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(tmpPath)
 		return fmt.Errorf("writing binary: %w", err)
 	}
 
 	if err := os.Chmod(tmpPath, 0o755); err != nil {
-		os.Remove(tmpPath)
 		return fmt.Errorf("setting permissions: %w", err)
 	}
 
-	if err := checkStart(tmpPath); err != nil {
-		os.Remove(tmpPath)
+	err = checkStart(ctx, tmpPath)
+	// Ctrl+C ends the new program too, and then its error tells nothing.
+	if ctx.Err() != nil {
+		return fmt.Errorf("installing: %w", context.Cause(ctx))
+	}
+	if err != nil {
 		return fmt.Errorf("the new version does not start on this system, so the installed version stays: %w\n"+
 			"Install the library that is missing, or build cliamp from source", err)
 	}
 
 	if err := replaceExecutable(tmpPath, destPath); err != nil {
-		os.Remove(tmpPath)
 		if runtime.GOOS != "windows" {
 			return fmt.Errorf("replacing binary: %w (try running with sudo)", err)
 		}
@@ -370,20 +374,28 @@ func (r *idleReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// stallError returns the stall error when the idle timer canceled ctx, and
-// nil otherwise. The canceled request reports only a generic context error.
-func stallError(ctx context.Context) error {
-	if cause := context.Cause(ctx); errors.Is(cause, errDownloadStalled) {
-		return cause
+// oldDownload matches the name of a downloaded file that waits for its rename.
+var oldDownload = regexp.MustCompile(`^cliamp-upgrade-[0-9]+(\.exe)?$`)
+
+// removeOldDownloads removes the files that upgrades left in dir when something
+// ended them. A file of the last hour can belong to an upgrade that still runs.
+func removeOldDownloads(dir string) {
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		if !oldDownload.MatchString(entry.Name()) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > time.Hour {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		}
 	}
-	return nil
 }
 
 // checkStart runs a new binary with --version. A release file can need a newer
 // C library, or a library that is not installed. Then its loader ends it and
 // names what is missing.
-var checkStart = func(path string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+var checkStart = func(ctx context.Context, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.WaitDelay = time.Second // a child process can hold the output open
