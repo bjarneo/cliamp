@@ -19,7 +19,11 @@ func TestInstallHintLinuxPackageManager(t *testing.T) {
 		{name: "apt", tools: []string{"apt-get"}, want: "sudo apt install yt-dlp"},
 		{name: "apt before pacman", tools: []string{"apt-get", "pacman"}, want: "sudo apt install yt-dlp"},
 		{name: "pacman", tools: []string{"pacman"}, want: "sudo pacman -S yt-dlp"},
-		{name: "none", want: "pip install yt-dlp"},
+		{name: "dnf", tools: []string{"dnf"}, want: "sudo dnf install yt-dlp"},
+		{name: "zypper", tools: []string{"zypper"}, want: "sudo zypper install yt-dlp"},
+		{name: "apk", tools: []string{"apk"}, want: "doas apk add yt-dlp"},
+		{name: "xbps", tools: []string{"xbps-install"}, want: "sudo xbps-install -S yt-dlp"},
+		{name: "none", want: `pipx install "yt-dlp[default]"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()

@@ -82,8 +82,8 @@ marker for longer output. On YouTube, common causes include:
 - **Missing EJS components.** The runtime executes the
   [yt-dlp-ejs](https://github.com/yt-dlp/ejs) solver scripts. Official yt-dlp
   binaries bundle them; a pip or pipx install needs the `default` dependency
-  group (`pip install -U "yt-dlp[default]"`), and a distribution package may
-  ship an outdated `yt-dlp-ejs` or none at all. The
+  group, as in `pipx install --force "yt-dlp[default]"`. A distribution package
+  may ship an outdated `yt-dlp-ejs` or none at all. The
   [EJS guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS) also covers fetching
   the scripts at runtime with `--remote-components`.
 - **Missing PO token.** Some YouTube clients only serve formats to a request
