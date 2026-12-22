@@ -5,12 +5,12 @@ import (
 	"iter"
 	"strings"
 	"time"
-	"unicode"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/internal/fuzzy"
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -66,30 +66,7 @@ func singleLineWidth(s string) int {
 // application's own terminal styling. ANSI-aware layout helpers deliberately
 // preserve escape sequences, so network metadata must cross this boundary
 // first.
-func terminalText(value string) string {
-	printableASCII := true
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		if c < 0x20 || c > 0x7e {
-			printableASCII = false
-			break
-		}
-	}
-	if printableASCII {
-		return value
-	}
-	value = ansi.Strip(value)
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\r' || r == '\t':
-			return ' '
-		case unicode.IsControl(r):
-			return -1
-		default:
-			return r
-		}
-	}, value)
-}
+func terminalText(value string) string { return termtext.Clean(value) }
 
 // trackViewName decorates provider-specific presentation metadata without
 // mutating the title used by playlist export, IPC, or media-session metadata.

@@ -310,6 +310,10 @@ in plain text. `play`, `pause`, `toggle`, `stop`, `next`, `prev` and the edits o
 the queue print nothing when they succeed.
 Positions on the command line count from 1.
 
+The text output has no escape codes and no control characters from titles, tags
+or paths. A line break or a tab in a title becomes a space. Use `--json` when a
+script needs the exact text.
+
 ### Playback
 
 ```sh

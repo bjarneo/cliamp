@@ -21,6 +21,7 @@ import (
 	"github.com/bjarneo/cliamp/cmd"
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/spotify"
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -198,7 +199,7 @@ func listAudioDevices() error {
 			if d.Active {
 				marker = "* "
 			}
-			fmt.Printf("%s%-50s %s\n", marker, d.Description, d.Name)
+			fmt.Printf("%s%-50s %s\n", marker, termtext.Clean(d.Description), termtext.Clean(d.Name))
 		}
 	}
 	return nil

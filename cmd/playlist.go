@@ -21,6 +21,7 @@ import (
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/audioinfo"
 	"github.com/bjarneo/cliamp/internal/sshurl"
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/resolve"
 )
@@ -47,10 +48,9 @@ func PlaylistList() error {
 	}
 
 	maxName := 0
-	for _, pl := range lists {
-		if len(pl.Name) > maxName {
-			maxName = len(pl.Name)
-		}
+	for i, pl := range lists {
+		lists[i].Name = termtext.Clean(pl.Name)
+		maxName = max(maxName, len(lists[i].Name))
 	}
 	for _, pl := range lists {
 		fmt.Printf("  %-*s  %d tracks\n", maxName, pl.Name, pl.TrackCount)
@@ -92,7 +92,7 @@ func PlaylistCreate(name string, paths []string, sshHost string, dirs []string) 
 			return fmt.Errorf("creating playlist: %w", err)
 		}
 		if len(dirs) == 1 {
-			fmt.Printf("Created playlist %q referencing directory %s.\n", name, dirs[0])
+			fmt.Printf("Created playlist %q referencing directory %s.\n", name, termtext.Clean(dirs[0]))
 		} else {
 			fmt.Printf("Created playlist %q referencing %d directories.\n", name, len(dirs))
 		}
@@ -251,7 +251,7 @@ func PlaylistDirs(name string) error {
 		if !src.Recursive {
 			mode = "non-recursive"
 		}
-		fmt.Printf("  %d. %s (%s)\n", i+1, src.Path, mode)
+		fmt.Printf("  %d. %s (%s)\n", i+1, termtext.Clean(src.Path), mode)
 	}
 	return nil
 }
@@ -324,13 +324,13 @@ func PlaylistShow(name string, jsonOutput bool) error {
 		return enc.Encode(out)
 	}
 
-	fmt.Printf("Playlist: %s (%d tracks)\n\n", name, len(tracks))
+	fmt.Printf("Playlist: %s (%d tracks)\n\n", termtext.Clean(name), len(tracks))
 	for i, t := range tracks {
 		display := t.Title
 		if t.Artist != "" {
 			display = t.Artist + " - " + t.Title
 		}
-		fmt.Printf("  %3d. %s\n", i+1, display)
+		fmt.Printf("  %3d. %s\n", i+1, termtext.Clean(display))
 	}
 	return nil
 }
@@ -423,7 +423,7 @@ func PlaylistDedupe(name string) error {
 		return nil
 	}
 	for _, path := range removed {
-		fmt.Printf("  removed duplicate: %s\n", path)
+		fmt.Printf("  removed duplicate: %s\n", termtext.Clean(path))
 	}
 	fmt.Printf("Removed %d duplicate tracks from %q.\n", len(removed), name)
 	return nil
@@ -478,19 +478,20 @@ func PlaylistDoctor(name string, fix bool) error {
 
 	totalMissing, totalUnavailable := 0, 0
 	for _, plName := range names {
+		label := termtext.Clean(plName)
 		if plName != favorites.PlaylistName && plName != history.PlaylistName {
 			dirs, err := prov.DirSources(plName)
 			if err != nil {
 				if name != "" {
 					return fmt.Errorf("check playlist %q: %w", plName, err)
 				}
-				fmt.Printf("  [%s] %v\n", plName, err)
+				fmt.Printf("  [%s] %s\n", label, termtext.Clean(err.Error()))
 				totalMissing++
 				continue
 			}
 			for _, dir := range dirs {
 				if info, err := os.Stat(local.ExpandPath(dir.Path)); err != nil || !info.IsDir() {
-					fmt.Printf("  [%s] unavailable directory: %s\n", plName, dir.Path)
+					fmt.Printf("  [%s] unavailable directory: %s\n", label, termtext.Clean(dir.Path))
 					totalMissing++
 				}
 			}
@@ -505,15 +506,16 @@ func PlaylistDoctor(name string, fix bool) error {
 				continue
 			}
 			totalMissing++
+			path := termtext.Clean(t.Path)
 			switch {
 			case !filepath.IsAbs(t.Path):
-				fmt.Printf("  [%s] kept unresolved relative path: %s\n", plName, t.Path)
+				fmt.Printf("  [%s] kept unresolved relative path: %s\n", label, path)
 			case unavailableFile(t.Path):
 				unavailable++
-				fmt.Printf("  [%s] kept unavailable file: %s\n", plName, t.Path)
+				fmt.Printf("  [%s] kept unavailable file: %s\n", label, path)
 			default:
 				missing++
-				fmt.Printf("  [%s] missing: %s\n", plName, t.Path)
+				fmt.Printf("  [%s] missing: %s\n", label, path)
 			}
 		}
 		if fix && missing+unavailable > 0 && plName == favorites.PlaylistName {
@@ -594,7 +596,7 @@ func PlaylistExport(name, format, output string) error {
 		if closeErr != nil {
 			return fmt.Errorf("closing %q: %w", output, closeErr)
 		}
-		fmt.Printf("Exported %q to %s.\n", name, output)
+		fmt.Printf("Exported %q to %s.\n", name, termtext.Clean(output))
 		return nil
 	}
 	if writeErr != nil {
@@ -652,10 +654,11 @@ func PlaylistFavorite(name string, index int) error {
 	if err != nil {
 		return fmt.Errorf("toggling favorite: %w", err)
 	}
+	display := termtext.Clean(track.DisplayName())
 	if favorite {
-		fmt.Printf("♥ %s\n", track.DisplayName())
+		fmt.Printf("♥ %s\n", display)
 	} else {
-		fmt.Printf("Removed ♥ %s\n", track.DisplayName())
+		fmt.Printf("Removed ♥ %s\n", display)
 	}
 	return nil
 }
@@ -677,7 +680,7 @@ func PlaylistFavorites() error {
 		return nil
 	}
 	for i, t := range tracks {
-		fmt.Printf("  ♥ %d. %s\n", i+1, t.DisplayName())
+		fmt.Printf("  ♥ %d. %s\n", i+1, termtext.Clean(t.DisplayName()))
 	}
 	fmt.Printf("\n  %d favorites.\n", len(tracks))
 	return nil
@@ -737,7 +740,7 @@ func PlaylistEnrich(name string, source string) error {
 			if dur > 0 {
 				tracks[i].DurationSecs = dur
 				changed = true
-				fmt.Fprintf(os.Stderr, "  %s: %ds\n", t.DisplayName(), dur)
+				fmt.Fprintf(os.Stderr, "  %s: %ds\n", termtext.Clean(t.DisplayName()), dur)
 			}
 		}
 
@@ -758,7 +761,7 @@ func PlaylistEnrich(name string, source string) error {
 			if year := probeYear(t.Path); year != 0 {
 				tracks[i].Year = year
 				changed = true
-				fmt.Fprintf(os.Stderr, "  %s: %d\n", t.DisplayName(), year)
+				fmt.Fprintf(os.Stderr, "  %s: %d\n", termtext.Clean(t.DisplayName()), year)
 			}
 		}
 

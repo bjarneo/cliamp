@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/internal/termtext"
 )
 
 // HistoryShow prints recently played tracks, newest first. limit <= 0 prints all.
@@ -72,7 +73,7 @@ func writeHistory(w io.Writer, entries []history.Entry, jsonOutput bool, now tim
 		return err
 	}
 	for i, e := range entries {
-		if _, err := fmt.Fprintf(w, "  %3d. %s  (%s)\n", i+1, e.Track.DisplayName(), formatRelative(now, e.PlayedAt)); err != nil {
+		if _, err := fmt.Fprintf(w, "  %3d. %s  (%s)\n", i+1, termtext.Clean(e.Track.DisplayName()), formatRelative(now, e.PlayedAt)); err != nil {
 			return err
 		}
 	}

@@ -22,6 +22,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/urfave/cli/v3"
 
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/resolve"
@@ -342,12 +343,13 @@ func trackTitle(t ipc.Track) string {
 	return filepath.Base(t.Path)
 }
 
-// trackName names a track as "Artist - Title".
+// trackName names a track as "Artist - Title", for a terminal.
 func trackName(t ipc.Track) string {
+	name := trackTitle(t)
 	if t.Artist != "" {
-		return t.Artist + " - " + trackTitle(t)
+		name = t.Artist + " - " + name
 	}
-	return trackTitle(t)
+	return termtext.Clean(name)
 }
 
 // queuePaths prepares the paths of cliamp play and cliamp queue add. A local
@@ -386,8 +388,11 @@ func newTable() *table {
 	return t
 }
 
-// row adds one row. Each cell ends at a tab.
+// row adds one row. Each cell ends at a tab, and row cleans its text.
 func (t *table) row(cells ...string) {
+	for i, cell := range cells {
+		cells[i] = termtext.Clean(cell)
+	}
 	fmt.Fprintln(t.w, strings.Join(cells, "\t"))
 }
 
@@ -507,6 +512,9 @@ func statusFields(state ipc.State) map[string]string {
 		fields["station"] = t.Station
 		fields["stream_title"] = t.StreamTitle
 	}
+	for name, value := range fields {
+		fields[name] = termtext.Clean(value)
+	}
 	return fields
 }
 
@@ -546,7 +554,7 @@ func renderStatus(state ipc.State) string {
 	w := tabwriter.NewWriter(&b, 0, 0, 1, ' ', 0)
 	line := func(label, value string) {
 		if value != "" {
-			fmt.Fprintf(w, "%s:\t%s\n", label, value)
+			fmt.Fprintf(w, "%s:\t%s\n", label, termtext.Clean(value))
 		}
 	}
 	line("State", state.Player.State)
@@ -598,9 +606,10 @@ func renderStatus(state ipc.State) string {
 // of each section under a title.
 func renderKeymap(keymap ipc.Keymap) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Screen: %s\n", keymap.Screen.Label)
+	screen := termtext.Clean(keymap.Screen.Label)
+	fmt.Fprintf(&b, "Screen: %s\n", screen)
 	titles := []struct{ section, title string }{
-		{"current", "Current: " + keymap.Screen.Label},
+		{"current", "Current: " + screen},
 		{"main", "Player and library"},
 		{"plugins", "Plugins"},
 	}
@@ -615,7 +624,7 @@ func renderKeymap(keymap ipc.Keymap) string {
 				fmt.Fprintf(&b, "\n%s\n", t.title)
 				started = true
 			}
-			fmt.Fprintf(w, "  %s\t%s\n", row.Label, row.Action)
+			fmt.Fprintf(w, "  %s\t%s\n", termtext.Clean(row.Label), termtext.Clean(row.Action))
 		}
 		_ = w.Flush()
 	}

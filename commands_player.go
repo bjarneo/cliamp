@@ -19,6 +19,7 @@ import (
 
 	cli "github.com/urfave/cli/v3"
 
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/theme"
@@ -571,7 +572,7 @@ func deviceCommand() *cli.Command {
 				if device == "" {
 					device = "default"
 				}
-				fmt.Printf("Audio device: %s\n", device)
+				fmt.Printf("Audio device: %s\n", termtext.Clean(device))
 				return nil
 			case strings.EqualFold(arg, "list"):
 				var list ipc.ChoiceList
@@ -598,7 +599,7 @@ func printChoices(items []ipc.Choice) {
 		if item.Active {
 			marker = "* "
 		}
-		fmt.Println(marker + item.Name)
+		fmt.Println(marker + termtext.Clean(item.Name))
 	}
 }
 
@@ -618,7 +619,7 @@ func themeCommand() *cli.Command {
 				if state.Settings.Theme != nil {
 					name = state.Settings.Theme.Name
 				}
-				fmt.Printf("Theme: %s\n", name)
+				fmt.Printf("Theme: %s\n", termtext.Clean(name))
 				return nil
 			case strings.EqualFold(arg, "list"):
 				var list ipc.ChoiceList
@@ -653,7 +654,7 @@ func themeCommand() *cli.Command {
 				if state.Settings.Theme != nil {
 					name = state.Settings.Theme.Name
 				}
-				fmt.Printf("Theme: %s\n", name)
+				fmt.Printf("Theme: %s\n", termtext.Clean(name))
 				return nil
 			}
 		},
@@ -690,7 +691,7 @@ func visCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("Visualizer: %s\n", state.Settings.Visualizer)
+			fmt.Printf("Visualizer: %s\n", termtext.Clean(state.Settings.Visualizer))
 			return nil
 		},
 	}
@@ -1056,7 +1057,7 @@ func saveCommand() *cli.Command {
 			if err := callIPC(ctx, "track.save", nil, &result); err != nil {
 				return err
 			}
-			fmt.Printf("Saved: %s\n", result.Path)
+			fmt.Printf("Saved: %s\n", termtext.Clean(result.Path))
 			return nil
 		},
 	}
@@ -1076,11 +1077,11 @@ func lyricsCommand() *cli.Command {
 				return printJSON(lyrics)
 			}
 			for _, line := range lyrics.Lines {
+				text := termtext.Clean(line.Text)
 				if lyrics.Synced {
-					fmt.Printf("[%s] %s\n", clock(line.Start), line.Text)
-				} else {
-					fmt.Println(line.Text)
+					text = fmt.Sprintf("[%s] %s", clock(line.Start), text)
 				}
+				fmt.Println(text)
 			}
 			return nil
 		},
@@ -1152,7 +1153,7 @@ func providerCommand() *cli.Command {
 						return printJSON(page)
 					}
 					if page.Warning != "" {
-						fmt.Fprintln(os.Stderr, page.Warning)
+						fmt.Fprintln(os.Stderr, termtext.Clean(page.Warning))
 					}
 					w := newTable()
 					for _, p := range page.Items {

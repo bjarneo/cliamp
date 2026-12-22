@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/external/radio"
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/resolve"
 )
 
@@ -116,10 +117,11 @@ func statsReport(s radio.Summary) string {
 	busiest := "–"
 	if len(s.Channels) > 0 {
 		c := s.Channels[0]
+		name := termtext.Clean(c.Name)
 		if c.Listeners > 0 {
-			busiest = fmt.Sprintf("%s (%s listening)", c.Name, commas(c.Listeners))
+			busiest = fmt.Sprintf("%s (%s listening)", name, commas(c.Listeners))
 		} else {
-			busiest = fmt.Sprintf("%s (all-time)", c.Name)
+			busiest = fmt.Sprintf("%s (all-time)", name)
 		}
 	}
 	fmt.Fprintf(&b, "  %-16s %10s\n", "listening now", commas(s.Listeners))
@@ -133,7 +135,7 @@ func statsReport(s radio.Summary) string {
 	if len(s.Channels) > 0 {
 		fmt.Fprintf(&b, "\n%-18s %5s %6s %11s %10s\n", "CHANNEL", "NOW", "PEAK", "SESSIONS", "HOURS")
 		for _, c := range s.Channels {
-			fmt.Fprintf(&b, "%-18s %5s %6s %11s %10s\n", ansi.Truncate(c.Name, 18, "…"), commas(c.Listeners), commas(c.Peak), commas(c.Sessions), hours(c.Hours))
+			fmt.Fprintf(&b, "%-18s %5s %6s %11s %10s\n", ansi.Truncate(termtext.Clean(c.Name), 18, "…"), commas(c.Listeners), commas(c.Peak), commas(c.Sessions), hours(c.Hours))
 		}
 	}
 	if rows, live := countryRows(s); len(rows) > 0 {
@@ -143,7 +145,7 @@ func statsReport(s radio.Summary) string {
 		}
 		fmt.Fprintf(&b, "\n%-30s %19s\n", "COUNTRY", unit)
 		for _, c := range rows[:min(len(rows), reportCountries)] {
-			fmt.Fprintf(&b, "%-30s %19s\n", ansi.Truncate(c.Name, 30, "…"), commas(c.Count))
+			fmt.Fprintf(&b, "%-30s %19s\n", ansi.Truncate(termtext.Clean(c.Name), 30, "…"), commas(c.Count))
 		}
 	}
 	return b.String()

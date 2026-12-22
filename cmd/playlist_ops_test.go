@@ -2,16 +2,23 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+	"unicode"
 
+	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/favorites"
+	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -556,6 +563,89 @@ func TestPlaylistDoctorKeepsUnavailableFolders(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s after doctor --fix = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// A tag, a file name or a saved title can hold escape codes. The commands
+// print the text without them, and --json keeps it.
+func TestLibraryCommandsPrintNoControlCharacters(t *testing.T) {
+	const hostile = "\x1b]52;c;cHduZWQ=\x07\x1b[2J\u0085\nend"
+	home := setupTestEnv(t)
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	track := playlist.Track{Path: filepath.Join(home, "gone"+hostile, "a.mp3"), Title: "Song" + hostile, Artist: "Artist" + hostile}
+	deleted := playlist.Track{Path: filepath.Join(home, "deleted"+hostile+".mp3"), Title: "Deleted"}
+	mix := []playlist.Track{track, track, deleted}
+	if err := p.SavePlaylist("mix", mix); err != nil {
+		t.Fatal(err)
+	}
+	// cliamp refuses such a playlist name, but a copied file can have it.
+	name, dirs := "mix", "has no directory sources"
+	if runtime.GOOS != "windows" {
+		name, dirs = "evil"+hostile, "absent (recursive)\n"
+		dir, err := appdir.Dir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := "[[dir]]\npath = \"" + home + "/absent\x1b[2J\"\n[[track]]\npath = \"song\x1b[2J.mp3\"\ntitle = \"Song\x1b[2J\"\n"
+		if err := os.WriteFile(filepath.Join(dir, "playlists", name+".toml"), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAudioFile(t, filepath.Join(home, "a.mp3"))
+
+	for _, tt := range []struct {
+		name string
+		run  func() error
+		want string
+	}{
+		{"list", PlaylistList, strings.TrimSuffix(name, hostile)},
+		{"show", func() error { return PlaylistShow("mix", false) }, "Artist end - Song end\n"},
+		{"show a hostile name", func() error { return PlaylistShow(name, false) }, "Playlist: " + strings.ReplaceAll(name, hostile, " end") + " ("},
+		{"dirs", func() error { return PlaylistDirs(name) }, dirs},
+		{"doctor", func() error { return PlaylistDoctor("", false) }, "] kept unavailable file: "},
+		{"dedupe", func() error { return PlaylistDedupe("mix") }, "removed duplicate: "},
+		{"doctor with fix", func() error { return PlaylistDoctor("mix", true) }, "] missing: "},
+		{"add a favorite", func() error { return PlaylistFavorite("mix", 1) }, "♥ Artist"},
+		{"list the favorites", PlaylistFavorites, "♥ 1. Artist"},
+		{"remove a favorite", func() error { return PlaylistFavorite("mix", 1) }, "Removed ♥ Artist"},
+		{"history", func() error {
+			return writeHistory(os.Stdout, []history.Entry{{Track: track, PlayedAt: time.Now()}}, false, time.Now())
+		}, "Artist"},
+		{"radio", func() error {
+			fmt.Print(statsReport(radio.Summary{
+				Channels:  []radio.ChannelSummary{{Name: "Lofi" + hostile, Listeners: 2}},
+				Countries: []radio.CountryCount{{Name: "Norway" + hostile, Count: 2}},
+			}))
+			return nil
+		}, "Norway"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := captureStdout(t, tt.run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, tt.want) {
+				t.Errorf("output = %q, want %q in it", out, tt.want)
+			}
+			if strings.ContainsFunc(out, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }) {
+				t.Errorf("output has a control character: %q", out)
+			}
+		})
+	}
+
+	out, err := captureStdout(t, func() error { return PlaylistShow("mix", true) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tracks []struct{ Path, Title, Artist string }
+	if err := json.Unmarshal([]byte(out), &tracks); err != nil {
+		t.Fatal(err)
+	}
+	if len(tracks) != 1 || tracks[0].Path != track.Path || tracks[0].Title != track.Title || tracks[0].Artist != track.Artist {
+		t.Errorf("playlist show --json = %+v, want the exact text of %+v", tracks, track)
 	}
 }
 

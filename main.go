@@ -26,6 +26,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/internal/resume"
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/mediactl"
@@ -713,9 +714,15 @@ func main() {
 	spotify.SetSoloistTapCommand("spotify", "soloist", "tap")
 	app := buildApp()
 	if err := app.Run(context.Background(), os.Args); err != nil {
-		if !errors.As(err, new(*reportedError)) {
-			fmt.Fprintln(os.Stderr, err)
-		}
+		printError(err)
 		os.Exit(exitCode(err))
+	}
+}
+
+// printError prints err unless the command printed it already. The text can
+// hold a path or a message of a server.
+func printError(err error) {
+	if !errors.As(err, new(*reportedError)) {
+		fmt.Fprintln(os.Stderr, termtext.CleanLines(err.Error()))
 	}
 }
