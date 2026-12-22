@@ -695,10 +695,14 @@ func (c *Client) AddTrackToPlaylist(ctx context.Context, playlistID string, trac
 	return nil
 }
 
-// AddTracksToPlaylist appends tracks to an existing playlist in one
-// updatePlaylist call. Tracks that did not originate from this provider
-// (no matching ProviderMeta id) are skipped. Implements
-// provider.PlaylistBatchWriter.
+// maxSongsPerAdd is how many song IDs one updatePlaylist call holds. The IDs go
+// in the URL, and a proxy such as nginx refuses a request line above 8 KB.
+const maxSongsPerAdd = 100
+
+// AddTracksToPlaylist appends tracks to an existing playlist. One
+// updatePlaylist call takes up to maxSongsPerAdd tracks. Tracks that did not
+// originate from this provider (no matching ProviderMeta id) are skipped.
+// Implements provider.PlaylistBatchWriter.
 func (c *Client) AddTracksToPlaylist(ctx context.Context, playlistID string, tracks []playlist.Track) (added, skipped int, err error) {
 	var ids []string
 	for _, t := range tracks {
@@ -726,30 +730,24 @@ func (c *Client) AddTracksToPlaylist(ctx context.Context, playlistID string, tra
 		c.mu.Unlock()
 	}()
 	var dummy struct{}
+	perCall := maxSongsPerAdd
 	if c.d.singleSongPlaylistAdd() {
-		// One call per song means a failure can land mid-way. Say how far it
-		// got: callers that surface only the error would otherwise invite a
-		// retry that appends the first tracks a second time.
-		for _, id := range ids {
-			params := url.Values{"playlistId": {playlistID}, "songIdToAdd": {id}}
-			if err := c.subsonicGet(ctx, "updatePlaylist", params, &dummy); err != nil {
-				if added > 0 {
-					return added, skipped, fmt.Errorf("%s: added %d of %d tracks before failing (retrying would duplicate them): %w", c.prefix(), added, len(ids), err)
-				}
-				return added, skipped, err
+		perCall = 1
+	}
+	for group := range slices.Chunk(ids, perCall) {
+		params := url.Values{"playlistId": {playlistID}, "songIdToAdd": group}
+		if err := c.subsonicGet(ctx, "updatePlaylist", params, &dummy); err != nil {
+			// A failure can land mid-way. Say how far it got: callers that
+			// surface only the error would otherwise invite a retry that
+			// appends the first tracks a second time.
+			if added > 0 {
+				return added, skipped, fmt.Errorf("%s: added %d of %d tracks before failing (retrying would duplicate them): %w", c.prefix(), added, len(ids), err)
 			}
-			added++
+			return added, skipped, err
 		}
-		return added, skipped, nil
+		added += len(group)
 	}
-	params := url.Values{"playlistId": {playlistID}}
-	for _, id := range ids {
-		params.Add("songIdToAdd", id)
-	}
-	if err := c.subsonicGet(ctx, "updatePlaylist", params, &dummy); err != nil {
-		return 0, skipped, err
-	}
-	return len(ids), skipped, nil
+	return added, skipped, nil
 }
 
 // subsonicSong holds the common JSON fields returned by the Subsonic API

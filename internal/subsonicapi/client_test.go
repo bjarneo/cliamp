@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -832,6 +833,59 @@ func TestFailedBatchAddInvalidatesCache(t *testing.T) {
 	}
 	if got := playlistFetches.Load(); got != 2 {
 		t.Errorf("getPlaylist fetched %d times, want 2 (cache dropped after the failed add)", got)
+	}
+}
+
+// The song IDs of a bulk add go in the URL, and a proxy refuses a long one. A
+// failure in a later group tells how many songs the playlist has already.
+func TestAddTracksToPlaylistInGroups(t *testing.T) {
+	const songs = 250
+	tracks := make([]playlist.Track, songs)
+	var ids []string
+	for i := range tracks {
+		ids = append(ids, fmt.Sprintf("%032d", i))
+		tracks[i] = trackWithNavidromeMeta(ids[i])
+	}
+	tracks = append(tracks, playlist.Track{Path: "/music/local.flac"})
+	for _, tt := range []struct {
+		name    string
+		fails   int // the request that fails, 0 for none
+		added   int
+		wantErr string
+	}{
+		{name: "all groups", added: songs},
+		{name: "first group fails", fails: 1, wantErr: "http status 500"},
+		{name: "later group fails", fails: 3, added: 200, wantErr: "added 200 of 250 tracks before failing"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests, longest int
+			var got []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				longest = max(longest, len(r.RequestURI))
+				if requests++; requests == tt.fails {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				got = append(got, r.URL.Query()["songIdToAdd"]...)
+				w.Write([]byte(`{"subsonic-response":{"status":"ok"}}`))
+			}))
+			defer srv.Close()
+
+			c := NewNavidromeClient(Config{BaseURL: srv.URL, User: "u", Password: "p"})
+			added, skipped, err := c.AddTracksToPlaylist(t.Context(), "pl-1", tracks)
+			if added != tt.added || skipped != 1 {
+				t.Errorf("added = %d, skipped = %d, want %d and 1", added, skipped, tt.added)
+			}
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Errorf("error = %v, want %q", err, tt.wantErr)
+			}
+			if !slices.Equal(got, ids[:tt.added]) {
+				t.Errorf("the server got %d songs, want the first %d in order", len(got), tt.added)
+			}
+			if longest > 8000 {
+				t.Errorf("the longest request line has %d bytes, want less than 8000", longest)
+			}
+		})
 	}
 }
 
