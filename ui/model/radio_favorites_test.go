@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -878,5 +879,52 @@ func TestRadioFavoriteKeyFollowsDisplayedState(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Each heading shows once, above the rows that it names.
+func TestRadioPaneSections(t *testing.T) {
+	const pins = "[[country]]\ncode = \"DE\"\nname = \"Germany\"\n\n[[country]]\ncode = \"JP\"\nname = \"Japan\"\n"
+	tags := []string{"── Genres & Tags", "Browse genres & tags", "── Stations", "cliamp radio"}
+	for _, tt := range []struct {
+		name, country, pins string
+		countries           []string
+	}{
+		{name: "no places", country: radio.CountryDeclined},
+		{name: "location offer", countries: []string{"Use my location"}},
+		{name: "location offer and pins", pins: pins, countries: []string{"Use my location", "★ Germany", "★ Japan"}},
+		{name: "own country and pins", country: "NO", pins: pins, countries: []string{"Norway (near you)", "★ Germany", "★ Japan"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			if err := os.WriteFile(filepath.Join(dir, "radio_countries.toml"), []byte(tt.pins), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			m := keybindingTestModel()
+			m.width, m.height = 100, 40
+			m.provider = radio.New(radio.Options{Country: tt.country})
+			m.focus = focusProvider
+			m.recomputeLayout()
+			if err := m.refreshProviderListsNow(); err != nil {
+				t.Fatal(err)
+			}
+
+			var got []string
+			for line := range strings.Lines(ansi.Strip(m.renderProviderList())) {
+				row := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "▸"))
+				if strings.HasPrefix(row, "── ") {
+					row = strings.TrimSpace(strings.TrimRight(row, "─"))
+				}
+				if row != "" {
+					got = append(got, row)
+				}
+			}
+			want := append([]string{"── Countries", "Browse all countries"}, tt.countries...)
+			want = append(want, tags...)
+			if !slices.Equal(got, want) {
+				t.Errorf("rows =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		})
 	}
 }

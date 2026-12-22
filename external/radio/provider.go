@@ -698,6 +698,8 @@ func (*Provider) SectionTitle(prefix string) string {
 	switch prefix {
 	case "p", "browse", "loc":
 		return sectionCountries
+	case "tags":
+		return sectionGenres
 	case "l":
 		return sectionStations
 	case "f":
@@ -723,9 +725,13 @@ func IsCatalogOrFavID(id string) bool {
 }
 
 // IDPrefix returns the type prefix of a provider list ID ("p", "l", "f", "c",
-// "s", "browse", or "").
+// "s", "browse", or ""). The tag browser gets "tags", because it has another
+// section than the country browser.
 // Also implements provider.SectionedList when called as a method.
 func (p *Provider) IDPrefix(id string) string {
+	if id == browseTagsID {
+		return "tags"
+	}
 	return idPrefix(id)
 }
 

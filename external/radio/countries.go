@@ -26,9 +26,10 @@ const countryTrackLimit = 200
 func (*Provider) GenreLabel() string { return "Countries" }
 
 // BrowseEntries advertises the country and tag browsers in the radio pane.
-// They are unanchored, which puts both discovery routes ahead of the flat
-// station catalog.
-func (*Provider) BrowseEntries() []provider.BrowseEntry {
+// The country browser is unanchored, which puts it at the top. The tag browser
+// has its own section after the rows of the Countries section. So both
+// discovery routes stay ahead of the flat station catalog.
+func (p *Provider) BrowseEntries() []provider.BrowseEntry {
 	return []provider.BrowseEntry{
 		{
 			ID:             browseCountriesID,
@@ -41,6 +42,7 @@ func (*Provider) BrowseEntries() []provider.BrowseEntry {
 			ID:             browseTagsID,
 			Name:           "Browse genres & tags",
 			Section:        sectionGenres,
+			AfterID:        p.lastCountryRowID(),
 			Mode:           provider.BrowseGenres,
 			OpenInPlaylist: true,
 		},
@@ -375,6 +377,20 @@ func (p *Provider) placesLocked() []Place {
 		}
 	}
 	return places
+}
+
+// lastCountryRowID returns the ID of the last row that Playlists puts in the
+// Countries section, or "" when it puts none there.
+func (p *Provider) lastCountryRowID() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if places := p.placesLocked(); len(places) > 0 {
+		return "p:" + places[len(places)-1].ID()
+	}
+	if !p.locationSettled {
+		return locationConsentID
+	}
+	return ""
 }
 
 // Refresh drops the cached country and tag indexes and the loaded catalog page

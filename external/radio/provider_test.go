@@ -298,6 +298,8 @@ func TestProviderIDPrefix(t *testing.T) {
 		{"l:5", "l"},
 		{"f:https://radio.example/live", "f"},
 		{"s:0", "s"},
+		{browseCountriesID, "browse"},
+		{browseTagsID, "tags"},
 		{"noprefix", ""},
 	}
 	for _, tt := range tests {

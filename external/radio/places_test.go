@@ -178,6 +178,7 @@ func TestSectionTitle(t *testing.T) {
 		"p":      "Countries",
 		"browse": "Countries",
 		"loc":    "Countries",
+		"tags":   "Genres & Tags",
 		"l":      "Stations",
 		"f":      "Favorites",
 		"c":      "Catalog",
