@@ -104,6 +104,9 @@ func buildApp() *cli.Command {
 			if err != nil {
 				return err
 			}
+			if err := checkFirstWord(c); err != nil {
+				return err
+			}
 			return run(ov, c.Args().Slice(), c.Bool("daemon"))
 		},
 		Commands: []*cli.Command{
@@ -213,6 +216,40 @@ func configureHelp(c *cli.Command) {
 	for _, sub := range c.Commands {
 		configureHelp(sub)
 	}
+}
+
+// checkFirstWord refuses a first argument that can only be a mistyped command:
+// a word without a dot, a path separator or a pattern that names no file. The
+// player would report a failed scan, or a missing terminal in a script.
+func checkFirstWord(root *cli.Command) error {
+	word := root.Args().First()
+	if word == "" || word == "search" || word == "search-sc" || strings.ContainsAny(word, `.:/\*?[`) {
+		return nil
+	}
+	if _, err := os.Lstat(word); err == nil {
+		return nil
+	}
+	err := fmt.Errorf("unknown command or file %q", word)
+	commands := append(root.VisibleCommands(), &cli.Command{Name: "search"}, &cli.Command{Name: "search-sc"})
+	if guess := cli.SuggestCommand(commands, word); isTypo(word, guess) {
+		err = fmt.Errorf("%w. Did you mean cliamp %s?", err, guess)
+	}
+	return usageErrorf("cliamp: %w\nRun cliamp --help for usage", err)
+}
+
+// isTypo reports whether at most 1 letter of word and of command have no
+// partner in the other name. The library returns a nearest command even for an
+// unrelated word.
+func isTypo(word, command string) bool {
+	missing := 0
+	for i := range len(word) {
+		if j := strings.IndexByte(command, word[i]); j >= 0 {
+			command = command[:j] + command[j+1:]
+		} else {
+			missing++
+		}
+	}
+	return len(word) > 1 && missing <= 1 && len(command) <= 1
 }
 
 func listAudioDevices() error {

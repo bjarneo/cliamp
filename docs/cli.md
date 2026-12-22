@@ -3,6 +3,7 @@
 To see examples and commands by task, run `cliamp --help`.
 For the options of one command, run `cliamp playlist show --help`.
 If a flag is invalid, cliamp names the command and shows how to get its help.
+If you mistype a command, cliamp names the nearest command.
 
 ```sh
 cliamp                         # Browse sources

@@ -297,6 +297,44 @@ func TestUsageErrorsExitWithCode2(t *testing.T) {
 	}
 }
 
+// A mistyped command names the nearest command, also in a script. The other
+// words are files and searches, so they go to the player, which needs a
+// terminal.
+func TestMistypedCommand(t *testing.T) {
+	const starts = "stdout is not a terminal"
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("stats", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"stauts"}, `cliamp: unknown command or file "stauts". Did you mean cliamp status?`},
+		{[]string{"plalist", "list"}, `"plalist". Did you mean cliamp playlist?`},
+		{[]string{"--shuffle", "paly", "song.mp3"}, `"paly". Did you mean cliamp play?`},
+		{[]string{"serach", "night drive"}, `"serach". Did you mean cliamp search?`},
+		{[]string{"rock"}, "cliamp: unknown command or file \"rock\"\nRun cliamp --help for usage"},
+		{[]string{"x"}, "cliamp: unknown command or file \"x\"\nRun cliamp --help for usage"},
+		{[]string{"stats"}, starts},
+		{[]string{"stauts.mp3"}, starts},
+		{[]string{"./stauts"}, starts},
+		{[]string{"spotify:track:1"}, starts},
+		{[]string{"search", "night drive"}, starts},
+		{nil, starts},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			_, _, err := runCLI(t, tc.args...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+			if usage := exitCode(err) == exitUsage; usage != (tc.want != starts) {
+				t.Errorf("exit code = %d for %q", exitCode(err), err)
+			}
+		})
+	}
+}
+
 // The player options apply to cliamp itself. A command neither lists nor
 // takes them, so each one must be local to the root command.
 func TestRootFlagsAreLocal(t *testing.T) {
