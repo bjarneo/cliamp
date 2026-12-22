@@ -143,9 +143,10 @@ type netSearchResultsMsg struct {
 
 // streamPlayedMsg signals that an async PlayAtForGeneration completed.
 type streamPlayedMsg struct {
-	path string
-	gen  uint64
-	err  error
+	path  string
+	gen   uint64
+	start time.Duration // the position that the player was asked to start at
+	err   error
 }
 
 // stationRefreshedMsg carries a directory lookup for a radio favorite whose
@@ -400,8 +401,8 @@ func fetchNetSearchCmd(query string, gen uint64) tea.Cmd {
 
 func playStreamCmd(p player.Engine, path string, knownDuration time.Duration, startAt func() time.Duration, gen uint64) tea.Cmd {
 	return func() tea.Msg {
-		source := playbackSource(path)
-		return streamPlayedMsg{path: path, gen: gen, err: p.PlayAtForGeneration(source, knownDuration, startAt(), gen)}
+		source, start := playbackSource(path), startAt()
+		return streamPlayedMsg{path: path, gen: gen, start: start, err: p.PlayAtForGeneration(source, knownDuration, start, gen)}
 	}
 }
 

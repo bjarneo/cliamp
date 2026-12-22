@@ -889,6 +889,14 @@ func (m *Model) savedPosition(pos time.Duration) time.Duration {
 	return max(pos, m.missedStart)
 }
 
+// noteResumed says that the track plays from its saved position start. It says
+// nothing when the player did not start there.
+func (m *Model) noteResumed(start time.Duration) {
+	if start >= time.Second && m.player.Position() >= start-time.Second {
+		m.status.Showf(statusTTLDefault, "Resumed at %s", formatClock(start))
+	}
+}
+
 // applyResume seeks to the saved resume position if the current track matches
 // and playback did not already start there. A seek that restarts a decoder, as
 // for yt-dlp or a network stream, runs in the returned command so the network

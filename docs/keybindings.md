@@ -84,7 +84,7 @@ In a window without the Settings sidebar, the playlist header shows a badge for 
 
 Use `Alt+R` in the player or provider pane to return to a source you played earlier.
 If the playlist has tracks, press `Enter` to replace it or `Esc` to cancel.
-Seekable tracks resume at the saved position when possible. A provider's own resume position takes priority. Live radio reconnects to the live stream.
+Seekable tracks resume at the saved position when possible. The status line then shows the position, for example `Resumed at 02:43`. A provider's own resume position takes priority. Live radio reconnects to the live stream.
 
 In the minimal (`40x10`) and simplified layouts, `Tab` and `Shift+Tab` keep
 playback focus on the playlist, even though simplified mode hides the list.

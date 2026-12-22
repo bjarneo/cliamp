@@ -125,6 +125,51 @@ func TestStartPositionIgnoresUnrelatedPositionProvider(t *testing.T) {
 	}
 }
 
+type savedPositionProv struct{ plainProv }
+
+func (p *savedPositionProv) CanTrackPosition(track playlist.Track) bool {
+	return strings.HasPrefix(track.Path, "http://example/")
+}
+func (p *savedPositionProv) TrackPosition(playlist.Track) time.Duration { return 12 * time.Minute }
+
+// A track that does not start at its beginning says where it starts.
+func TestResumedTrackShowsItsPosition(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		path    string
+		hint    int  // seconds
+		ignored bool // the player starts at 0 and cannot seek
+		restart bool
+		want    string
+	}{
+		{name: "local file", path: "/music/mix.flac", hint: 163, want: "Resumed at 02:43"},
+		{name: "position of a provider", path: "http://example/episode.mp3", want: "Resumed at 12:00"},
+		{name: "no saved position", path: "/music/mix.flac"},
+		{name: "start at 0", path: "/music/mix.flac", hint: 163, ignored: true},
+		{name: "restart of a broken stream", path: "http://other/song.mp3", hint: 163, restart: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &playbackFakeEngine{seekable: !tt.ignored, startsAtOffset: !tt.ignored, duration: time.Hour}
+			prov := &savedPositionProv{}
+			pl := playlist.New()
+			pl.Add(playlist.Track{Path: tt.path, Title: "Mix", Stream: playlist.IsURL(tt.path), DurationSecs: 3600})
+			m := Model{
+				player: engine, playlist: pl, vis: ui.NewVisualizer(44100), provider: prov,
+				providers: []provider.Entry{{Key: "stub", Name: "Plain", Provider: prov}},
+			}
+			m.SetResume(tt.path, tt.hint)
+			start := m.playCurrentTrack()
+			if tt.restart {
+				m.reconnect.attempts = 1
+			}
+			settlePlay(t, &m, start)
+			if m.status.text != tt.want {
+				t.Errorf("status = %q, want %q", m.status.text, tt.want)
+			}
+		})
+	}
+}
+
 // startProv is a progressProv that also records the position of the
 // now-playing report.
 type startProv struct{ progressProv }
