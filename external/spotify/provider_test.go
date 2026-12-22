@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 // TestSpotifyTrackPageSizeRespectsAPILimit asserts spotifyTrackPageSize stays
@@ -242,6 +243,42 @@ func TestAuthenticateReplacesOrDiscardsSessionSafely(t *testing.T) {
 			t.Fatalf("p.session = %p after Close, want nil", got)
 		}
 	})
+}
+
+// A stream setup on a lost connection holds the session lock until go-librespot
+// is connected again or gives up after 15 minutes. Quit must not wait for that.
+func TestSessionCloseHasTimeLimit(t *testing.T) {
+	original := sessionCloseWait
+	t.Cleanup(func() { sessionCloseWait = original })
+	sessionCloseWait = 20 * time.Millisecond
+
+	s := &Session{}
+	s.mu.RLock() // as NewStream does
+	closed := make(chan struct{})
+	go func() {
+		s.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Error("Close() still waits after 5s")
+	}
+	s.mu.RUnlock()
+
+	// The close goes on in the background when the lock is free.
+	<-closed
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		s.mu.RLock()
+		done := s.closed
+		s.mu.RUnlock()
+		if done {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the session is not closed after 5s")
+		}
+	}
 }
 
 func TestSessionCloseClearsPointersAndIsIdempotent(t *testing.T) {

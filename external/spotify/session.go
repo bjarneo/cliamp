@@ -864,18 +864,34 @@ func (s *Session) NewStream(ctx context.Context, spotID librespot.SpotifyId, bit
 	})
 }
 
+// sessionCloseWait is the time limit of Close. Tests shorten it.
+var sessionCloseWait = 2 * time.Second
+
 // Close releases all session and player resources.
+//
+// go-librespot connects again after a network loss for up to 15 minutes. Its
+// close and a stream setup that holds s.mu wait for the end of that. So Close
+// returns after sessionCloseWait, and the release goes on in the background.
 func (s *Session) Close() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.closed = true
-	if s.player != nil {
-		s.player.Close()
-		s.player = nil
-	}
-	if s.sess != nil {
-		s.sess.Close()
-		s.sess = nil
+	released := make(chan struct{})
+	go func() {
+		defer close(released)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.closed = true
+		if s.player != nil {
+			s.player.Close()
+			s.player = nil
+		}
+		if s.sess != nil {
+			s.sess.Close()
+			s.sess = nil
+		}
+	}()
+	select {
+	case <-released:
+	case <-time.After(sessionCloseWait):
+		applog.Warn("spotify: the session did not close in %v, cliamp does not wait for it", sessionCloseWait)
 	}
 }
 
@@ -923,7 +939,8 @@ func (s *Session) reconnect(ctx context.Context, build func(context.Context, str
 
 	// Swap and tear down the old session under a single write lock so
 	// in-flight NewStream calls finish before oldPlayer.Close() runs. The
-	// expensive build() above happened lock-free.
+	// expensive build() above happened lock-free. The old session closes
+	// without the lock, because that can take minutes. See Close.
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -940,7 +957,7 @@ func (s *Session) reconnect(ctx context.Context, build func(context.Context, str
 		oldPlayer.Close()
 	}
 	if oldSess != nil {
-		oldSess.Close()
+		go oldSess.Close()
 	}
 	s.mu.Unlock()
 
