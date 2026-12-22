@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"time"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
@@ -46,6 +48,11 @@ func Compile(data []byte, cache wazero.CompilationCache, id string) (*Instance, 
 	return compile(data, config, id)
 }
 
+// compileWorkers returns how many goroutines compile a module. One core stays
+// free for the audio. More than 4 goroutines save little time and need more
+// memory.
+func compileWorkers() int { return min(4, max(1, runtime.GOMAXPROCS(0)-1)) }
+
 func compile(data []byte, config wazero.RuntimeConfig, id string) (*Instance, error) {
 	if len(data) > MaxFile {
 		return nil, errors.New("plugin exceeds 64 MiB")
@@ -63,7 +70,7 @@ func compile(data []byte, config wazero.RuntimeConfig, id string) (*Instance, er
 			i.Close()
 		}
 	}()
-	c, err := r.CompileModule(ctx, data)
+	c, err := r.CompileModule(experimental.WithCompilationWorkers(ctx, compileWorkers()), data)
 	if err != nil {
 		return nil, fmt.Errorf("compile wasm: %w", err)
 	}
