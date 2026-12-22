@@ -297,13 +297,15 @@ func TestMessagesForPluginStates(t *testing.T) {
 	if got := logs("p"); got != "No log entries.\n" {
 		t.Errorf("logs without a log file = %q", got)
 	}
-	if err := os.WriteFile(filepath.Join(configDir, "plugins.log"), []byte("[removed] info: hello\n"), 0o600); err != nil {
-		t.Fatal(err)
+	for name, lines := range map[string]string{"plugins.log.1": "[removed] info: old\n", "plugins.log": "[removed] info: hello [p]\n"} {
+		if err := os.WriteFile(filepath.Join(configDir, name), []byte(lines), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if got := logs("p"); got != "No log entries.\n" {
 		t.Errorf("logs of a plugin without lines = %q", got)
 	}
-	if got := logs("removed"); got != "[removed] info: hello\n" {
+	if got := logs("removed"); got != "[removed] info: old\n[removed] info: hello [p]\n" {
 		t.Errorf("logs of a removed plugin = %q", got)
 	}
 

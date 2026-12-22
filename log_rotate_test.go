@@ -82,7 +82,7 @@ func TestRotateLogOfTwoStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := make(chan error)
-	go func() { second <- rotateLog(path) }()
+	go func() { second <- fileutil.RotateLog(path, maxLogSize) }()
 	time.Sleep(50 * time.Millisecond) // the second start sees the large log
 	writeLogFile(t, path+".1", log)
 	writeLogFile(t, path, "a new line\n")

@@ -84,6 +84,8 @@ func loadWriteRules() writeRules {
 			"playlists.lock",
 			"spotify_credentials.json.lock",
 			"plugins.log",
+			"plugins.log.1",
+			"plugins.log.lock",
 		} {
 			add(&r.deny, filepath.Join(configDir, name))
 		}

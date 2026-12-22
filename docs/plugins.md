@@ -420,4 +420,4 @@ A skip, an edit of a search or a client can cancel a provider request. The host 
 The WASI runtime supplies no directories, terminal or environment. A timeout, a panic or a late return after a cancel closes the instance and its IPC, WebSocket and Telegram connections. The next event or command starts a fresh instance. A frame starts one at most once per second and sends `vis.init` first.
 A plugin with a WebSocket then gets `websocket.close`, so connect again there.
 A hook that computes until its limit 3 times in sequence stops until a reload. The host shows a message and writes a log line. The other hooks, the requests and the commands of the plugin go on. A hook that waits for a host call does not stop.
-Read `plugins.log` in the config directory for errors and timeouts.
+Read `plugins.log` in the config directory for errors and timeouts. Each message is 1 line of at most 4 KB, and a line break in it becomes a space. When the file is larger than 5 MB, cliamp moves its last 5 MB to `plugins.log.1` and keeps 1 old file.

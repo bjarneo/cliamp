@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -794,7 +793,7 @@ func initLogging(levelStr string) (func() error, string, error) {
 	if err != nil {
 		return noop, "", err
 	}
-	if err := rotateLog(path); err != nil {
+	if err := fileutil.RotateLog(path, maxLogSize); err != nil {
 		applog.Warn("move the old lines of cliamp.log: %v", err)
 	}
 	return closeFn, level.String(), nil
@@ -803,42 +802,6 @@ func initLogging(levelStr string) (func() error, string, error) {
 // maxLogSize is the size of cliamp.log above which the next start moves its
 // lines to cliamp.log.1.
 const maxLogSize = 5 << 20
-
-// rotateLog moves the last maxLogSize bytes of a larger log at path to path.1,
-// in place of the older lines there. The log keeps its file, because another
-// cliamp process can have it open and appends to it. The lock keeps 2 starts
-// apart.
-func rotateLog(path string) error {
-	if info, err := os.Stat(path); err != nil || info.Size() <= maxLogSize {
-		return err
-	}
-	unlock, err := fileutil.LockFile(path + ".lock")
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || info.Size() <= maxLogSize { // another start moved the lines
-		return err
-	}
-	old := make([]byte, maxLogSize)
-	if _, err := f.ReadAt(old, info.Size()-maxLogSize); err != nil {
-		return err
-	}
-	// The first line can lack its start.
-	if _, lines, ok := bytes.Cut(old, []byte("\n")); ok {
-		old = lines
-	}
-	if err := fileutil.WriteFileAtomic(path+".1", old, 0o600); err != nil {
-		return err
-	}
-	return f.Truncate(0)
-}
 
 func wireMediaCtl(prog *tea.Program) (*mediactl.Service, error) {
 	svc, err := mediactl.New(prog.Send)

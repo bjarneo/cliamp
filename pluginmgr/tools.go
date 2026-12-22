@@ -139,20 +139,28 @@ func Manage(command, id string) error {
 // in the log after its removal.
 func showLogs(dir, id string) error {
 	var data []byte
-	f, err := os.Open(filepath.Join(filepath.Dir(dir), "plugins.log"))
-	if err == nil {
+	for _, name := range []string{"plugins.log.1", "plugins.log"} {
+		f, err := os.Open(filepath.Join(filepath.Dir(dir), name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
 		defer f.Close()
 		if info, err := f.Stat(); err == nil && info.Size() > 1<<20 {
 			_, _ = f.Seek(-1<<20, io.SeekEnd)
 		}
-		data, err = io.ReadAll(io.LimitReader(f, 1<<20))
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		lines, err := io.ReadAll(io.LimitReader(f, 1<<20))
+		if err != nil {
+			return err
+		}
+		data = append(data, lines...)
 	}
 	found := false
 	for line := range strings.SplitSeq(string(data), "\n") {
-		if strings.Contains(line, "["+id+"]") {
+		// The first bracket holds the ID. A message can name other plugins.
+		if _, tag, _ := strings.Cut(line, "["); strings.HasPrefix(tag, id+"]") {
 			fmt.Fprintln(output, printable(line))
 			found = true
 		}
