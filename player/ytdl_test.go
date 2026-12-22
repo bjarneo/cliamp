@@ -796,12 +796,12 @@ while [ ! -f "$FFMPEG_EXIT" ]; do sleep 0.01; done
 				release(ytdlExit)
 				select {
 				case <-decoder.ytdlDone:
-				case <-time.After(time.Second):
+				case <-time.After(10 * time.Second):
 					t.Fatal("yt-dlp did not exit")
 				}
 			}
 			release(ffmpegEOF)
-			deadline := time.Now().Add(time.Second)
+			deadline := time.Now().Add(10 * time.Second)
 			for {
 				if _, err := os.Stat(pcmEOF); err == nil {
 					break
@@ -812,13 +812,13 @@ while [ ! -f "$FFMPEG_EXIT" ]; do sleep 0.01; done
 				time.Sleep(time.Millisecond)
 			}
 			if !tc.beforeEOF {
-				// yt-dlp exits after ffmpeg closed PCM output. Wait for the
-				// monitor before the stream reads EOF, so the result is already
-				// buffered instead of racing the 100ms grace window.
+				// yt-dlp exits after ffmpeg closed PCM output, and the
+				// background reader waits for its result.
+				time.Sleep(300 * time.Millisecond)
 				release(ytdlExit)
 				select {
 				case <-decoder.ytdlDone:
-				case <-time.After(time.Second):
+				case <-time.After(10 * time.Second):
 					t.Fatal("yt-dlp did not exit")
 				}
 				result := make(chan bool, 1)

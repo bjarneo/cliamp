@@ -33,12 +33,9 @@ const ytdlPipeTimeout = 30 * time.Second
 // ytdlCauseGrace bounds how long prefill or the background PCM reader waits,
 // after the audio pipe closes, for yt-dlp or ffmpeg to report why. yt-dlp typically
 // exits quickly with a stderr message (bot wall, 404, DRM); this only matters
-// when the process is slow to flush and exit.
+// when the process is slow to flush and exit. It is longer than ytdlWaitDelay,
+// or a failure in mid-track would count as the end of the track.
 const ytdlCauseGrace = 3 * time.Second
-
-// ytdlStreamCauseGrace bounds how long Stream waits after PCM EOF for
-// monitorExit to report a mid-stream yt-dlp or ffmpeg error.
-const ytdlStreamCauseGrace = 100 * time.Millisecond
 
 // ytdlWaitDelay bounds the wait for the error pipe after the yt-dlp process has
 // ended. A child process that still runs keeps the pipe open.
@@ -136,7 +133,7 @@ func (y *ytdlPipeStreamer) Stream(samples [][2]float64) (int, bool) {
 	// Teardown kills both processes, so their exits are not a playback failure.
 	if (!ok || n < len(samples)) && !y.causeChecked && state.err.load() == nil && !y.closing.Load() {
 		y.causeChecked = true
-		if cause := y.waitCause(ytdlStreamCauseGrace); cause != nil {
+		if cause := y.waitCause(ytdlCauseGrace); cause != nil {
 			state.err.publish(cause)
 		}
 	}
