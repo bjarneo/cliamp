@@ -134,6 +134,10 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "p":
 		if count > 0 && !m.searchOverlayBusy() {
+			if _, ok := provider.As[provider.PlaylistWriter](m.searchOverlay.prov); !ok {
+				m.setSearchOverlayError(providerName(m.searchOverlay.prov) + " cannot save a track to a playlist.")
+				return nil
+			}
 			track := m.searchOverlay.results[m.searchOverlay.cursor]
 			// The playlist picker adds one track; an album is many, and Spotify
 			// has no single call to add a whole record.
@@ -267,6 +271,10 @@ func (m *Model) handleSearchOverlayPlaylistKey(msg tea.KeyPressMsg) tea.Cmd {
 			return addToSearchOverlayPlaylistCmd(m.newSearchOverlayRequestContext(15*time.Second), w, pl.ID, *m.searchOverlay.selTrack, m.searchOverlay.prov.Name(), pl.Name, nextRequest(&m.requests.searchOverlayMutation))
 		}
 		// "+ New Playlist..." selected.
+		if _, ok := provider.As[provider.PlaylistCreator](m.searchOverlay.prov); !ok {
+			m.setSearchOverlayError(providerName(m.searchOverlay.prov) + " cannot create a playlist. Select one from the list.")
+			return nil
+		}
 		m.searchOverlay.screen = searchOverlayNewName
 		m.searchOverlay.newName = ""
 		m.searchOverlay.cursor = 0
