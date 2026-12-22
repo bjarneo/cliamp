@@ -1104,6 +1104,9 @@ func parseSSHHost(host string) (sshurl.Parsed, error) {
 	return parsed, nil
 }
 
+// sshFindAudio returns the absolute paths of the audio files at paths on host.
+// A path without a leading slash starts in the home folder of the remote user,
+// because the remote command runs there.
 func sshFindAudio(host string, paths []string) ([]string, error) {
 	parsed, err := parseSSHHost(host)
 	if err != nil {
@@ -1127,20 +1130,33 @@ func sshFindAudio(host string, paths []string) ([]string, error) {
 
 	var allFiles []string
 	for _, p := range paths {
-		findCmd := fmt.Sprintf("find %s -type f \\( %s \\) | sort",
-			shellQuote(p), strings.Join(nameArgs, " "))
+		where, root := "", p
+		relative := !strings.HasPrefix(p, "/")
+		if relative {
+			where, root = "pwd; ", "./"+strings.TrimPrefix(p, "~/")
+		}
+		findCmd := fmt.Sprintf("%sfind %s -type f \\( %s \\) | sort",
+			where, shellQuote(root), strings.Join(nameArgs, " "))
 
 		out, err := sshCommand(parsed, findCmd).Output()
 		if err != nil {
 			return nil, fmt.Errorf("ssh find on %s:%s: %w", host, p, err)
 		}
 
-		lines := strings.SplitSeq(strings.TrimSpace(string(out)), "\n")
-		for line := range lines {
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		home := ""
+		if relative {
+			home, lines = lines[0], lines[1:]
+		}
+		for _, line := range lines {
 			line = strings.TrimSpace(line)
-			if line != "" {
-				allFiles = append(allFiles, line)
+			if line == "" {
+				continue
 			}
+			if relative {
+				line = home + "/" + strings.TrimPrefix(line, "./")
+			}
+			allFiles = append(allFiles, line)
 		}
 	}
 

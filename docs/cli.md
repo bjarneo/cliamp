@@ -227,7 +227,7 @@ Manage local TOML playlists from the command line without opening the TUI.
 cliamp playlist list                          # list playlists with track counts
 cliamp playlist create "Name"                 # create an empty playlist
 cliamp playlist create "Name" file1 dir/ ...  # create from files/folders (recursive, skips duplicate paths)
-cliamp playlist create "Name" --ssh HOST dir/ # create from remote machine via SSH
+cliamp playlist create "Name" --ssh HOST /dir # create from remote machine via SSH
 cliamp playlist create "Name" --dir ~/Music   # reference a directory as a [[dir]] source (scanned at load)
 cliamp playlist add "Name" file1 ...          # append tracks to existing playlist, skipping duplicates
 cliamp playlist add "Name" --dir ~/Music      # add another directory source
@@ -258,7 +258,7 @@ Sort keys: `track`, `title`, `artist`, `album`, `artist+album`, `path`.
 
 When the folder of a file is missing or empty, `--fix` keeps the track and names it as unavailable. The folders of a disconnected drive look like this. To remove such a track, run `cliamp playlist remove "Name" --index N`.
 
-`--ssh` takes `host`, `user@host`, or `host:port`. `playlist enrich` connects to the port in each `ssh://` track path.
+`--ssh` takes `host`, `user@host`, or `host:port`. A remote path without a leading slash starts in the home folder of the remote user. `playlist enrich` connects to the port in each `ssh://` track path.
 
 See [playlists.md](playlists.md) for the TOML format. See [ssh-streaming.md](ssh-streaming.md) for remote playback.
 

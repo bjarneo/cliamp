@@ -35,6 +35,8 @@ cliamp playlist create "Live" --ssh music@nas:2222 /srv/music/live/
 
 This runs `ssh nas find /path -type f -name '*.mp3' ...` to find audio files. It then creates a TOML playlist with `ssh://` path prefixes. Each path keeps the user and the port, such as `ssh://music@nas:2222/srv/music/live/01.flac`. Playback and `cliamp playlist enrich` connect to the port in each path.
 
+A remote path without a leading slash, such as `Music/live`, starts in the home folder of the remote user. The playlist holds the absolute path of each file.
+
 ## TOML Format
 
 SSH playlists use regular playlist format with `ssh://` paths:

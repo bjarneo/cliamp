@@ -40,6 +40,21 @@ func sshArgs(t *testing.T, argsFile string) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
+// remoteHost puts an ssh script first on PATH that runs the remote command on
+// this computer. The command starts in the folder login, as after a login.
+func remoteHost(t *testing.T, login string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake ssh binary is a shell script")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\nfor arg; do remote=$arg; done\ncd " + shellQuote(login) + " && exec sh -c \"$remote\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake ssh: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestSSHCommandsKeepPort(t *testing.T) {
 	options := []string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5"}
 	tests := []struct {
@@ -78,6 +93,44 @@ func TestSSHCommandsKeepPort(t *testing.T) {
 			args := sshArgs(t, argsFile)
 			if got := args[:len(args)-1]; !slices.Equal(got, tt.want) {
 				t.Errorf("ssh args = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// find prints relative paths for a relative folder. An ssh:// path starts at
+// the root of the remote host, so such a playlist did not play.
+func TestSSHFindAudioGivesAbsolutePaths(t *testing.T) {
+	login, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, dash := filepath.Join(login, "Music", "it's live", "one.mp3"), filepath.Join(login, "-print", "two.mp3")
+	for _, song := range []string{live, dash} {
+		if err := os.MkdirAll(filepath.Dir(song), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(song, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remoteHost(t, login)
+
+	tests := []struct{ path, want string }{
+		{"Music/it's live", live},
+		{"Music/it's live/one.mp3", live},
+		{"~/Music", live},
+		{"~/-print", dash}, // not an option of find
+		{filepath.Join(login, "Music"), live},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			got, err := sshFindAudio("nas", []string{tt.path})
+			if err != nil {
+				t.Fatalf("sshFindAudio(%q) error = %v", tt.path, err)
+			}
+			if !slices.Equal(got, []string{tt.want}) {
+				t.Errorf("sshFindAudio(%q) = %q, want [%s]", tt.path, got, tt.want)
 			}
 		})
 	}
