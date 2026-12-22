@@ -230,7 +230,7 @@ func (s topLevelScreen) label() string {
 	case screenNavBrowser:
 		return "Browse"
 	case screenPlaylistManager:
-		return "Playlist"
+		return "Playlists"
 	case screenSearchOverlay, screenNetSearch:
 		return "Search"
 	case screenQueue:

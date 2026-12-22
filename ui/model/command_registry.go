@@ -342,7 +342,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeNetSearch, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite track", ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.favStore != nil && m.netSearch.screen == netSearchResults && !m.netSearch.loading && len(m.netSearch.results) > 0
 	}},
-	{Mode: commandModeSearchOverlay, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace queue", Destructive: true, Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
+	{Mode: commandModeSearchOverlay, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace playlist", Destructive: true, Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
 			m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < len(m.searchOverlay.results)
 	}},
@@ -460,8 +460,8 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeQueue, Keys: []string{"d"}, KeyLabel: "d", Label: "Audio device picker", Keymap: true, ContextHelp: true},
 	{Mode: commandModeQueue, Keys: []string{"x"}, KeyLabel: "x", Label: "Remove", Destructive: true, ContextHelp: true, Primary: true, Enabled: func(m *Model) bool { return m.playlist != nil && m.playlist.QueueLen() > 0 }},
 	{Mode: commandModeQueue, Keys: []string{"c"}, KeyLabel: "c", Label: "Clear", Destructive: true, ContextHelp: true, Enabled: func(m *Model) bool { return m.playlist != nil && m.playlist.QueueLen() > 0 }},
-	{Mode: commandModeFileBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace queue", Destructive: true, ContextHelp: true, Enabled: filesMarked},
-	{Mode: commandModeNavBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace queue", Destructive: true, ContextHelp: true, Enabled: navTrackSelected},
+	{Mode: commandModeFileBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace playlist", Destructive: true, ContextHelp: true, Enabled: filesMarked},
+	{Mode: commandModeNavBrowser, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace playlist", Destructive: true, ContextHelp: true, Enabled: navTrackSelected},
 	{Mode: commandModeLyrics, Keys: []string{"r"}, KeyLabel: "r", Label: "Retry", ContextHelp: true, Primary: true, Enabled: func(m *Model) bool { return !m.lyrics.loading && (m.lyrics.err != nil || len(m.lyrics.lines) == 0) }},
 	{Mode: commandModeLyrics, Keys: []string{"[", "]"}, KeyLabel: "[ ]", Label: "Sync offset (−/+250 ms)", ContextHelp: true, Keymap: true, Enabled: func(m *Model) bool { return m.lyricsSyncable() && m.lyricsHaveTimestamps() }},
 	{Mode: commandModeLyrics, Keys: []string{"space"}, KeyLabel: "Space", Label: "Play / Pause", Keymap: true, ContextHelp: true},

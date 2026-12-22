@@ -63,7 +63,7 @@ func (m Model) plMgrHeaderLine() string {
 	case plMgrScreenRename:
 		return m.promptHeader("playlist-manager-rename", "Rename "+m.plManager.renameOldName, m.plManager.renameName)
 	default:
-		return sepHeaderN("Playlist", m.plManager.cursor+1, m.plMgrListViewCount(), m.layout.panelWidth)
+		return sepHeaderN("Playlists", m.plManager.cursor+1, m.plMgrListViewCount(), m.layout.panelWidth)
 	}
 }
 

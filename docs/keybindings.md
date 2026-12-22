@@ -238,7 +238,7 @@ same track.
 
 `F` lists the shows you subscribed to, without touching the network. Unlike
 `Enter` in the provider list, every action here appends, so the playlist and
-the queue survive.
+the play-next queue stay.
 
 | Key | Action |
 |---|---|
@@ -278,7 +278,7 @@ reordered, so `p` leaves them alone and reports them as skipped.
 | `/` | Filter (incremental); `Esc` clears |
 | `Enter` / `→` | List screen: open the selected playlist. Tracks screen: replace the loaded playlist with this one and play the **selected** track. |
 | `p` | Tracks screen: play all from the top |
-| `w` | List: save the current queue with the playlist picker. Tracks: copy marked or selected tracks to another playlist. |
+| `w` | List: save the loaded playlist with the playlist picker. Tracks: copy marked or selected tracks to another playlist. |
 | `Space` | Tracks: mark/unmark highlighted track (advances on mark, stays on unmark) |
 | `Shift+Up` `Shift+Down` / `[` `]` | Tracks: move the highlighted track and save the playlist |
 | `f` | Tracks: toggle the favorite ♥ on the highlighted track. In "Favorites", an unfavorite removes the row. |
@@ -320,7 +320,7 @@ Shift-letter keys do not switch providers then.
 | `/` | Filter files |
 | `Space` | Select or unselect file/directory |
 | `a` | Select/unselect all visible audio files |
-| `R` | Replace the current queue with selected files (confirm when it is non-empty) |
+| `R` | Replace the playlist with the selected files. It asks first when the playlist holds tracks. |
 | `w` | Write selected files to a local playlist |
 | `D` | Add selected folders as live `[[dir]]` sources to the target playlist. If none are selected, add the selected folder or the open directory. The browser stays open. |
 | `Enter` | With a selection, add the selected files and folders |
@@ -328,8 +328,8 @@ Shift-letter keys do not switch providers then.
 | `Alt+C` to `Alt+Z` | On Windows, change to that drive |
 | `Esc` `q` `o` | Close file browser |
 
-`Enter` adds the file or the selected files to the end of the queue. When nothing
-plays, the first added track starts.
+`Enter` adds the file or the selected files to the end of the playlist. When
+nothing plays, the first added track starts.
 
 A folder on a slow disk shows `Loading folder…` until its files arrive. `h` opens
 the parent folder and `Esc` closes the browser at any time.
@@ -359,12 +359,12 @@ albums of Plex and the saved albums of Spotify.
 | `/` | Filter the visible list, including Radio's complete genre/tag index. In the Mixcloud Genres list, `Enter` searches the complete server-side genre/tag catalog. |
 | `f` | On a track, toggle its favorite ♥. In the Mixcloud Genres list, favorite or unfavorite the selected genre. The Mixcloud plugin saves the favorite genres. On a podcast show, subscribe or unsubscribe. |
 | `l` | Provider list, on a podcast show row only: append its newest episode and add it to the end of the queue, without replacing the playlist. Elsewhere in the browser `l` opens the selected item. |
-| `a` | Append all visible tracks to the queue. Provider list, on a podcast show row only: append every episode without replacing the playlist. |
+| `a` | Append all visible tracks to the playlist. Provider list, on a podcast show row only: append every episode without replacing the playlist. |
 | `Enter` | Open the selected artist or album. A Radio tag loads up to 200 matching stations; a selected track plays and queues the rest of the visible list. |
-| `R` | Replace the queue with all visible tracks (start from the top, confirm when non-empty) |
+| `R` | Replace the playlist with all visible tracks and start from the top. It asks first when the playlist holds tracks. |
 | `q` | Queue the highlighted track to play next |
 | `s` | Cycle album sort (album list only) |
-| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider without opening the main pane. `Y` opens the next YouTube provider, as in the main view. On the track screen, `R` replaces the queue instead. |
+| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider without opening the main pane. `Y` opens the next YouTube provider, as in the main view. On the track screen, `R` replaces the playlist instead. |
 | `N` | In Jellyfin, and in Navidrome with `start_view`, reopen the browse-mode chooser. Elsewhere, switch to Navidrome. |
 | `Esc` `b` | Go back one level; close the browser |
 
@@ -379,8 +379,8 @@ This keeps the current provider and open location visible. Track rows show
 right-aligned durations when the provider provides them.
 
 For Mixcloud, `Enter` on a show, on a creator collection or on a genre opens its
-tracks in the browser. The main playlist stays. To replace the queue with these
-tracks, press `R`.
+tracks in the browser. The main playlist stays. To replace it with these tracks,
+press `R`.
 
 For Podcasts, **Browse Categories** opens **Genre**, then **Show**. `Enter` on a
 show replaces the main playlist with its episodes without starting playback.
@@ -395,7 +395,7 @@ Navidrome, Podcasts, or Local Playlists:
 |---|---|
 | `↑` `↓` / `j` `k` | Move cursor (wraps) |
 | `Ctrl+U` `Ctrl+D` | Scroll by page |
-| `Enter` | Load the selected playlist tracks into the queue |
+| `Enter` | Load the tracks of the selected playlist |
 | `o` | Open the file browser |
 | `u` | Load a URL |
 | `/` | Filter the playlist list. In Podcasts, type a show name or publisher RSS URL, then `Enter` to search; typing alone sends no search requests. |

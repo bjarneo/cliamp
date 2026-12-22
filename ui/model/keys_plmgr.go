@@ -170,10 +170,10 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "w":
 		tracks := m.playlist.Tracks()
 		if len(tracks) == 0 {
-			m.status.Warning("Queue is empty", statusTTLShort)
+			m.status.Warning("The playlist is empty.", statusTTLShort)
 			return nil
 		}
-		m.openPlaylistPicker(tracks, fmt.Sprintf("Save %d queued tracks", len(tracks)))
+		m.openPlaylistPicker(tracks, fmt.Sprintf("Save %d loaded tracks", len(tracks)))
 	case "r":
 		realIdx := m.plMgrPlaylistRealIndex(m.plManager.cursor)
 		if realIdx < 0 {

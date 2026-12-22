@@ -4,19 +4,20 @@ cliamp supports local **TOML playlists** that you manage in the TUI or CLI. It a
 
 ## Loading a Saved Playlist
 
-Select the **Local** source to manage playlists. It shows the playlist
-directly with its full add, remove, rename and edit actions — there is no
-separate read-only Local list. `Esc` there leaves the playlist for the live
-queue; `Esc` from the queue returns to the playlist.
+Select the **Local** source to manage playlists. It shows the playlist manager
+with its full add, remove, rename and edit actions. There is no separate
+read-only Local list. `Esc` there opens the loaded playlist, and `Esc` from the
+loaded playlist returns to the manager.
 
-In the playlist (`p`):
+In the playlist manager (`p`):
 
-- `Enter` opens a playlist, and `p` on its track screen plays it from the top.
-  Both **replace** what is loaded, which clears the queue.
+- `Enter` opens a playlist. On its track screen, `Enter` plays the selected
+  track, and `p` plays all tracks from the top. Both keys **replace** the loaded
+  playlist, which clears the play-next queue.
 - `A` **appends** instead. On the list screen it adds the whole playlist to the
-  end of the current one; on a track screen it adds the marked tracks, or the
-  highlighted one when nothing is marked. Playback and the queue are left
-  alone.
+  end of the loaded one. On a track screen it adds the marked tracks, or the
+  highlighted one when nothing is marked. Playback and the play-next queue do
+  not change.
 
 `A` starts playback only when the playlist was empty to begin with.
 
@@ -387,8 +388,8 @@ Select an existing playlist or `+ New Playlist...`. cliamp skips and reports
 exact duplicate paths.
 
 In the file browser, use `Space` to select files. Use `a` to select all visible
-audio files. Press `w` to write the selection to a playlist instead of loading
-it into the current queue.
+audio files. Press `w` to write the selection to a saved playlist. The loaded
+playlist does not change.
 
 ### Command Line Management
 
@@ -478,7 +479,7 @@ title = "My Radio"
 | `r` | Rename the highlighted playlist (list screen; `Favorites` and `Recently Played` cannot be renamed) |
 | `Space` | Mark/unmark track and advance (tracks screen) |
 | `s` | Cycle supported sort keys (tracks screen) |
-| `w` | Write marked or selected tracks to another playlist. On the list screen, write the current queue. |
+| `w` | Write marked or selected tracks to another playlist. On the list screen, write the loaded playlist. |
 | `o` | Add files to the open playlist (tracks screen) |
 | `D` | List: open the file browser to add `[[dir]]` sources to the selected playlist. Tracks: open the directory-sources screen for the open playlist. |
 | `[` `]` | Move track up/down and save (tracks screen) |

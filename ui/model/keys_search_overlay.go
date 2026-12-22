@@ -166,8 +166,8 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// handleSearchOverlayReplacePromptKey answers the "Replace current queue?"
-// prompt. Enter replaces the queue, Esc or R cancels, and other keys do nothing.
+// handleSearchOverlayReplacePromptKey answers the "Replace playlist?"
+// prompt. Enter replaces the playlist, Esc or R cancels, and other keys do nothing.
 func (m *Model) handleSearchOverlayReplacePromptKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "enter":

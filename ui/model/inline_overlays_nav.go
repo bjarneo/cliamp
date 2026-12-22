@@ -59,7 +59,7 @@ func (m Model) navView() navViewKind {
 
 func (m Model) navHeaderLine() string {
 	if m.navBrowser.confirmReplace {
-		return sepHeader("Replace current queue?", m.layout.panelWidth)
+		return sepHeader("Replace playlist?", m.layout.panelWidth)
 	}
 	if m.navBrowser.searching {
 		return m.filterHeader("Filter: "+m.navBreadcrumb(), "nav-search", m.navBrowser.search, "")
@@ -81,7 +81,7 @@ func (m Model) navHeaderLine() string {
 }
 
 func (m Model) replacePrompt(source string, budget int) string {
-	lines := dimWrapped("Replace the queue with "+source+"?", m.helpWidth())
+	lines := dimWrapped("Replace the playlist with "+source+"?", m.helpWidth())
 	if m.hideHelpBar {
 		lines = append(lines, "  "+m.renderHelp())
 	}
@@ -212,7 +212,7 @@ func (m Model) renderNavTrackBody(budget int) string {
 
 func (m Model) fbHeaderLine() string {
 	if m.fileBrowser.confirmReplace {
-		return sepHeader("Replace current queue?", m.layout.panelWidth)
+		return sepHeader("Replace playlist?", m.layout.panelWidth)
 	}
 	if m.fileBrowser.filtering {
 		return m.filterHeader("Filter: Files", "file-browser-search", m.fileBrowser.filter, "")

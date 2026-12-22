@@ -164,3 +164,24 @@ func TestCtrlIHintNeedsTheTerminal(t *testing.T) {
 		m.info.visible = false
 	}
 }
+
+// In the TUI, Queue is the play-next list. The loaded list is the playlist.
+func TestQueueNamesOnlyThePlayNextList(t *testing.T) {
+	for _, spec := range commandRegistry {
+		if strings.Contains(spec.Label, "Replace queue") {
+			t.Errorf("label %q names the playlist a queue", spec.Label)
+		}
+	}
+	m := newLayoutTestModel(80, 24)
+	m.fileBrowser = fileBrowserState{visible: true, confirmReplace: true}
+	if got := ansi.Strip(m.fbHeaderLine()); !strings.Contains(got, "Replace playlist?") {
+		t.Errorf("prompt = %q, want Replace playlist?", got)
+	}
+	m.fileBrowser = fileBrowserState{}
+	m.localProvider = &commandsTestProvider{name: "Local"}
+	m.plManager = plManagerState{visible: true, screen: plMgrScreenList}
+	m.handlePlMgrListKey(tea.KeyPressMsg{Text: "w"})
+	if got, want := m.plPicker.title, "Save 16 loaded tracks"; m.playlist.Len() != 16 || got != want {
+		t.Errorf("title of the picker for %d tracks = %q, want %q", m.playlist.Len(), got, want)
+	}
+}

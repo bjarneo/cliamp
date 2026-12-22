@@ -449,7 +449,7 @@ type searchOverlayState struct {
 	// albumLoading is separate from loading so the results screen can say an
 	// album is being expanded without claiming so during the playlist fetch.
 	albumLoading bool
-	// confirmReplace holds the "Replace current queue?" prompt that R opens
+	// confirmReplace holds the "Replace playlist?" prompt that R opens
 	// when the queue is non-empty.
 	confirmReplace bool
 	playlists      []playlist.PlaylistInfo // playlists of the searched provider for the picker

@@ -282,6 +282,9 @@ volume from the configured floor to +6 dB.
 
 ### Queue
 
+The protocol calls the loaded playlist the queue. The TUI shows it as
+`Playlist`, and its `Queue` screen shows the play-next order.
+
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `queue.list` | `offset`, `limit` | A page of tracks with the queue `index` and `revision` |

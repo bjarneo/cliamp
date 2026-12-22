@@ -602,7 +602,7 @@ func (m Model) searchOverlayHeaderLine() string {
 	switch m.searchOverlay.screen {
 	case searchOverlayResults:
 		if m.searchOverlay.confirmReplace {
-			return sepHeader("Replace current queue?", m.layout.panelWidth)
+			return sepHeader("Replace playlist?", m.layout.panelWidth)
 		}
 		return sepHeaderN("Results", m.searchOverlay.cursor+1, len(m.searchOverlay.results), m.layout.panelWidth)
 	case searchOverlayPlaylist:

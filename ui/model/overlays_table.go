@@ -215,7 +215,7 @@ func init() {
 				case plMgrScreenDirs:
 					return commandModePlaylistManagerDirs, "Directory Sources"
 				}
-				return commandModePlaylistManager, "Playlist"
+				return commandModePlaylistManager, "Playlists"
 			},
 			view: overlayView{(*Model).plMgrHeaderLine, (*Model).renderPlMgrBody},
 		},
