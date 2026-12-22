@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -592,5 +593,110 @@ func TestPerformOAuthReturnsAuthorizationError(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s: performOAuth2PKCEFlows() still waits after the error callback", attempt)
 		}
+	}
+}
+
+// startOAuth runs a sign-in in the background and returns the channel of its
+// result.
+func startOAuth(ctx context.Context, clientID string) <-chan error {
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := performOAuth2PKCEFlows(ctx, []oauthFlow{{name: "web api", clientID: clientID, scopes: oauthScopes}})
+		errCh <- err
+	}()
+	return errCh
+}
+
+// TestPerformOAuthWaitsForCancelledFlow starts a sign-in while a cancelled one
+// still holds the callback port. The new one waits until the port is free.
+func TestPerformOAuthWaitsForCancelledFlow(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // keep browser.Open from starting a real browser
+	urls := make(chan string, 1)
+	blocked := make(chan struct{})
+	release := sync.OnceFunc(func() { close(blocked) })
+	SetAuthURLObserver(func(u string) {
+		urls <- u
+		<-blocked
+	})
+	t.Cleanup(func() { SetAuthURLObserver(nil) })
+	t.Cleanup(release)
+
+	oldCtx, cancelOld := context.WithCancel(t.Context())
+	oldErr := startOAuth(oldCtx, "client")
+	select {
+	case <-urls:
+	case err := <-oldErr:
+		t.Skipf("callback port unavailable: %v", err)
+	}
+	cancelOld()
+
+	newCtx, cancelNew := context.WithCancel(t.Context())
+	newErr := startOAuth(newCtx, "client")
+	select {
+	case err := <-newErr:
+		t.Fatalf("the new sign-in did not wait for the port: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	if err := <-oldErr; !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled sign-in error = %v, want context.Canceled", err)
+	}
+	select {
+	case <-urls:
+	case err := <-newErr:
+		t.Fatalf("the new sign-in failed: %v", err)
+	}
+	cancelNew()
+	if err := <-newErr; !errors.Is(err, context.Canceled) {
+		t.Errorf("second cancelled sign-in error = %v, want context.Canceled", err)
+	}
+}
+
+// TestPerformOAuthWithBusyPort signs in while another program holds the
+// callback port. The built-in client uses a free port, and the token request
+// repeats the redirect URI of the sign-in page. A registered app cannot use
+// another port.
+func TestPerformOAuthWithBusyPort(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // keep browser.Open from starting a real browser
+	if lis, err := net.Listen("tcp", callbackAddress()); err == nil {
+		t.Cleanup(func() { lis.Close() })
+	}
+	urls := make(chan string, 1)
+	SetAuthURLObserver(func(u string) { urls <- u })
+	t.Cleanup(func() { SetAuthURLObserver(nil) })
+	redirects := make(chan string, 1)
+	originalClient := webHTTPClient
+	webHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		redirects <- req.FormValue("redirect_uri")
+		return apiResponse(http.StatusOK, `{"access_token":"token","token_type":"Bearer"}`)(req), nil
+	})}
+	t.Cleanup(func() { webHTTPClient = originalClient })
+
+	if err := <-startOAuth(t.Context(), "client"); err == nil || !strings.Contains(err.Error(), "port 19872 is busy") {
+		t.Errorf("sign-in with a registered app: error = %v, want a busy port", err)
+	}
+
+	errCh := startOAuth(t.Context(), DefaultClientID)
+	var authURL *url.URL
+	select {
+	case raw := <-urls:
+		var err error
+		if authURL, err = url.Parse(raw); err != nil {
+			t.Fatal(err)
+		}
+	case err := <-errCh:
+		t.Fatalf("sign-in with the built-in client: %v", err)
+	}
+	redirect := authURL.Query().Get("redirect_uri")
+	resp, err := http.Get(redirect + "?code=code&state=" + url.QueryEscape(authURL.Query().Get("state")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if err := <-errCh; err != nil {
+		t.Fatalf("sign-in with the built-in client: %v", err)
+	}
+	if got := <-redirects; got != redirect {
+		t.Errorf("token request has redirect_uri %q, want %q", got, redirect)
 	}
 }

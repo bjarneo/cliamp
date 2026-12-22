@@ -75,6 +75,8 @@ ssh -L 19872:127.0.0.1:19872 user@remote-host
 3. Open the sign-in URL from the provider panel in the browser on your computer. The panel wraps a long URL over several rows. In a terminal that supports OSC 8 hyperlinks, click any row of the URL to open the full URL. Some terminals need a modifier key, such as `Ctrl` or `Cmd`. In other terminals, join the rows when you copy them. cliamp also writes the URL to `~/.config/cliamp/cliamp.log` on the remote machine.
 4. Approve the sign-in. Spotify sends the browser to `http://127.0.0.1:19872/login`, and SSH forwards this request to cliamp on the remote machine.
 
+If another program on the remote machine uses port `19872`, cliamp uses a free port with the built-in `client_id`. The footer shows the number of this port. Keep cliamp open, and forward this port from a second terminal.
+
 cliamp stores the credentials on the remote machine. You need the forwarded port again only for a new sign-in.
 
 ## Spotify Soloist backend
@@ -256,6 +258,7 @@ Podcast episodes work as tracks. Press `Ctrl+F` to search Spotify. Matching epis
 ## Troubleshooting
 
 - **"OAuth failed"**: Ensure the Spotify dashboard redirect URI is exactly `http://127.0.0.1:19872/login`, without a trailing slash. The temporary callback server listens only on this local address and does not accept connections from the network. On a remote machine, see [Sign in on a remote machine](#sign-in-on-a-remote-machine).
+- **`port 19872 is busy`**: Another program uses the port of the sign-in callback. With your own `client_id`, Spotify accepts only the port of the registered redirect URI. Close the other program, then press `Enter` again. With the built-in `client_id`, cliamp uses a free port instead.
 - **Two authorization steps**: This is expected with your own `client_id`. After you approve Web API access, the same browser tab redirects to create a playback credential with the required Spotify built-in identity.
 - **Playlist not showing**: Save or follow the playlist in Spotify. The provider lists only library playlists.
 - **Playback issues**: Spotify integration needs a Premium account. Free accounts cannot stream.

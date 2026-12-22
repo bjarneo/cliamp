@@ -41,7 +41,7 @@ type storedCreds struct {
 const (
 	callbackHost = "127.0.0.1"
 
-	// CallbackPort is the fixed port for the OAuth2 callback server.
+	// CallbackPort is the port for the OAuth2 callback server.
 	// Must match the redirect URI registered in the Spotify Developer app.
 	CallbackPort = 19872
 )
@@ -486,10 +486,9 @@ var playbackOAuthScopes = []string{"streaming"}
 // spotifyOAuthConfig returns the OAuth2 config for the given client ID.
 func spotifyOAuthConfig(clientID string, scopes []string) *oauth2.Config {
 	return &oauth2.Config{
-		ClientID:    clientID,
-		RedirectURL: fmt.Sprintf("http://%s/login", callbackAddress()),
-		Scopes:      scopes,
-		Endpoint:    spotifyoauth2.Endpoint,
+		ClientID: clientID,
+		Scopes:   scopes,
+		Endpoint: spotifyoauth2.Endpoint,
 	}
 }
 
@@ -696,6 +695,28 @@ func performOAuth2PKCE(ctx context.Context, clientID string, scopes []string) (*
 	return tokens[0], nil
 }
 
+// callbackTurn lets one sign-in at a time use the callback port.
+var callbackTurn = make(chan struct{}, 1)
+
+// listenForCallback opens the port for the callbacks of a sign-in with
+// clientID. Spotify accepts any loopback port for the built-in client, so that
+// client uses a free port when another program has CallbackPort.
+func listenForCallback(clientID string) (net.Listener, error) {
+	lis, err := net.Listen("tcp", callbackAddress())
+	if err == nil {
+		return lis, nil
+	}
+	if clientID != DefaultClientID {
+		return nil, fmt.Errorf("port %d is busy, close the program that uses it and try again: %w", CallbackPort, err)
+	}
+	lis, err = net.Listen("tcp", net.JoinHostPort(callbackHost, "0"))
+	if err != nil {
+		return nil, fmt.Errorf("listen on a free port: %w", err)
+	}
+	applog.UserWarn("spotify: port %d is busy, so the sign-in uses port %d", CallbackPort, lis.Addr().(*net.TCPAddr).Port)
+	return lis, nil
+}
+
 // performOAuth2PKCEFlows opens one browser journey for one or more OAuth
 // authorizations. Each callback redirects the same tab to the next flow, so a
 // custom Web API client can be followed by keymaster playback authorization
@@ -705,15 +726,23 @@ func performOAuth2PKCEFlows(ctx context.Context, flows []oauthFlow) ([]*oauth2.T
 		return nil, fmt.Errorf("no OAuth flows configured")
 	}
 
-	lis, err := net.Listen("tcp", callbackAddress())
+	// A cancelled sign-in can still hold the port for a moment.
+	select {
+	case callbackTurn <- struct{}{}:
+		defer func() { <-callbackTurn }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("authentication cancelled: %w", ctx.Err())
+	}
+	lis, err := listenForCallback(flows[0].clientID)
 	if err != nil {
-		return nil, fmt.Errorf("listen on port %d: %w", CallbackPort, err)
+		return nil, err
 	}
 	defer lis.Close() // always release the port
 
 	pending := make([]pendingOAuthFlow, len(flows))
 	for i, flow := range flows {
 		conf := spotifyOAuthConfig(flow.clientID, flow.scopes)
+		conf.RedirectURL = fmt.Sprintf("http://%s/login", lis.Addr())
 		verifier := oauth2.GenerateVerifier()
 		state := oauth2.GenerateVerifier()
 		pending[i] = pendingOAuthFlow{
