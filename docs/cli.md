@@ -362,7 +362,8 @@ cliamp quit                            # save the resume position and quit
 
 `cliamp status --json` prints the state object of the protocol. `--format`
 prints one line with `{field}` placeholders, and `--watch` prints the state
-again at each change:
+again at each change. On Linux and macOS, the watch ends when the program that
+reads its output closes the pipe:
 
 ```sh
 cliamp status --format '{artist} - {title} [{position}/{duration}]'

@@ -673,10 +673,33 @@ func advanceClock(state ipc.State, at, now time.Time) ipc.State {
 // watchRetry is the wait between two tries to reach cliamp in watch mode.
 var watchRetry = 2 * time.Second
 
-// watchStatus prints the status each time it changes, until ctx ends. When
-// live is set, a clock that moves prints each second while a track plays.
-// When cliamp is not running, it prints offline and tries again.
+// whileRead returns a context that also ends when the reader of stdout goes
+// away. A command that prints only changes would else run on until the next one.
+func whileRead(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	out := os.Stdout
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for !readerGone(out) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+		cancel()
+	}()
+	return ctx, cancel
+}
+
+// watchStatus prints the status each time it changes, until ctx ends or the
+// reader of stdout goes away. When live is set, a clock that moves prints each
+// second while a track plays. When cliamp is not running, it prints offline and
+// tries again.
 func watchStatus(ctx context.Context, live bool, render func(ipc.State) (string, error), offline string) error {
+	ctx, stop := whileRead(ctx)
+	defer stop()
 	last := ""
 	first := true
 	emit := func(text string) {

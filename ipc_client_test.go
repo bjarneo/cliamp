@@ -522,6 +522,64 @@ func TestStatusWatchFollowsTheEvents(t *testing.T) {
 	}
 }
 
+// A command that prints only changes ends when its reader closes the pipe, also
+// when nothing changes and when cliamp is not running.
+func TestWatchEndsWithItsReader(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a closed reader only at the next write")
+	}
+	for _, tc := range []struct {
+		name    string
+		running bool
+		args    []string
+	}{
+		{"status with no cliamp", false, []string{"status", "--watch", "--json"}},
+		{"status with no change", true, []string{"status", "--watch", "--json"}},
+		{"events with no change", true, []string{"remote", "events"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
+			if tc.running {
+				broker := ipc.NewBroker()
+				stop, err := startIPC(func(tea.Msg) {}, broker, nil, ipcMethods(true, false), true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(stop)
+				if err := broker.Publish(ipc.TopicState, json.RawMessage(`{}`), true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			orig := os.Stdout
+			os.Stdout = w
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- buildApp().Run(ctx, append([]string{"cliamp"}, tc.args...)) }()
+			t.Cleanup(func() {
+				cancel()
+				os.Stdout = orig
+				_ = w.Close()
+			})
+			if _, err := r.Read(make([]byte, 4096)); err != nil {
+				t.Fatal(err)
+			}
+			_ = r.Close()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("cliamp %v = %v, want no error", tc.args, err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Errorf("cliamp %v goes on without a reader", tc.args)
+			}
+		})
+	}
+}
+
 // captureLines sends os.Stdout to a pipe until the test ends and returns a
 // channel with each line.
 func captureLines(t *testing.T) <-chan string {

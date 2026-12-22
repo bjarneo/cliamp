@@ -1730,6 +1730,8 @@ func remoteEvents(ctx context.Context, c *cli.Command) error {
 	if len(topics) == 0 {
 		topics = []string{ipc.TopicState}
 	}
+	ctx, stop := whileRead(ctx)
+	defer stop()
 	client, err := dial(ctx)
 	if err != nil {
 		return err
