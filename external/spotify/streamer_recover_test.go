@@ -3,11 +3,14 @@ package spotify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	librespot "github.com/devgianlu/go-librespot"
+	"github.com/devgianlu/go-librespot/ap"
 	librespotPlayer "github.com/devgianlu/go-librespot/player"
 )
 
@@ -123,6 +126,62 @@ func TestSpotifyStreamerEndsTrackWhenReconnectFails(t *testing.T) {
 	}
 	if n, ok := s.Stream(make([][2]float64, 4)); ok || n != 0 {
 		t.Fatalf("Stream() after failed reconnect = (%d, %v), want the track to end", n, ok)
+	}
+}
+
+// go-librespot closes its connection for good after 15 minutes without a
+// network. After that, a track that needs a stream needs a new session first.
+func TestNewStreamerRebuildsLostSession(t *testing.T) {
+	noRecoverBackoff(t)
+	tests := []struct {
+		name         string
+		opens        int32 // streams that open before the connection is lost
+		failedBuilds int32 // builds that fail before one succeeds
+		wantPosition int64 // of the stream of the new session
+	}{
+		{name: "new track"},
+		{name: "open track", opens: 1, wantPosition: 42_000},
+		{name: "open track, network returns late", opens: 1, failedBuilds: 2, wantPosition: 42_000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var opens, builds atomic.Int32
+			var position atomic.Int64
+			origStream, origBuild := newSessionStream, newSessionSilent
+			t.Cleanup(func() { newSessionStream, newSessionSilent = origStream, origBuild })
+			newSessionSilent = func(context.Context, string) (*Session, error) {
+				if builds.Add(1) <= tt.failedBuilds {
+					return nil, errors.New("network is unreachable")
+				}
+				return &Session{clientID: "client"}, nil
+			}
+			newSessionStream = func(_ *Session, _ context.Context, _ librespot.SpotifyId, _ int, positionMs int64) (*librespotPlayer.Stream, context.CancelFunc, error) {
+				if builds.Load() > tt.failedBuilds {
+					position.Store(positionMs)
+					return &librespotPlayer.Stream{Source: &valueSource{value: 0.5}}, func() {}, nil
+				}
+				if opens.Add(1) <= tt.opens {
+					return &librespotPlayer.Stream{Source: &droppingSource{position: 42_000}}, func() {}, nil
+				}
+				return nil, nil, fmt.Errorf("failed retrieving audio key: %w", ap.ErrAccesspointClosed)
+			}
+
+			s, _, _, err := New(&Session{clientID: "client"}, "client", 320).NewStreamer("spotify:track:4uLU6hMCjMI75M1A2tKUQC")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { s.Close() })
+			samples := make([][2]float64, 4)
+			if n, ok := s.Stream(samples); n != len(samples) || !ok || samples[0][0] != 0.5 {
+				t.Fatalf("Stream() = (%d, %v, %v), Err() = %v, want audio of the new session", n, ok, samples[0], s.Err())
+			}
+			if got := position.Load(); got != tt.wantPosition {
+				t.Errorf("new stream starts at %d ms, want %d", got, tt.wantPosition)
+			}
+			if got := builds.Load(); got != tt.failedBuilds+1 {
+				t.Errorf("built %d sessions, want %d", got, tt.failedBuilds+1)
+			}
+		})
 	}
 }
 

@@ -14,7 +14,9 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	librespot "github.com/devgianlu/go-librespot"
@@ -183,6 +185,64 @@ func TestChunkReadEndsWhenDownloadStalls(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestChunkReadEndsWhenURLExpires plays on after the audio URL has expired, as
+// after a long pause. librespot still has 3 chunks. Each read of them starts
+// goroutines that wait for the next chunk. When the download fails, each of
+// them tries it again before the decoder gets the error.
+func TestChunkReadEndsWhenURLExpires(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const size = 6 * audio.DefaultChunkSize
+		var expired atomic.Bool
+		cdn := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if err := req.Context().Err(); err != nil {
+				return nil, err
+			}
+			if expired.Load() {
+				return apiResponse(http.StatusForbidden, "")(req), nil
+			}
+			var first, last int
+			if _, err := fmt.Sscanf(req.Header.Get("Range"), "bytes=%d-%d", &first, &last); err != nil {
+				return nil, err
+			}
+			resp := apiResponse(http.StatusPartialContent, string(make([]byte, last-first+1)))(req)
+			resp.Header = http.Header{"Content-Range": {fmt.Sprintf("bytes %d-%d/%d", first, last, size)}}
+			return resp, nil
+		})
+		streamCtx, cancel := context.WithCancel(t.Context())
+		reader, err := audio.NewHttpChunkedReader(&librespot.NullLogger{}, newSpotifyStreamHTTPClient(streamCtx, cdn, chunkStallTimeout), "http://cdn.invalid/audio")
+		if err != nil {
+			t.Fatalf("NewHttpChunkedReader() error = %v", err)
+		}
+		readTo := func(end int64) error {
+			for pos, _ := reader.Seek(0, io.SeekCurrent); pos < end; pos += 4096 {
+				if _, err := io.ReadFull(reader, make([]byte, 4096)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if err := readTo(4096); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait() // the next 3 chunks are loaded
+		expired.Store(true)
+		if err := readTo(4 * audio.DefaultChunkSize); err != nil {
+			t.Fatalf("read of the loaded chunks: %v", err)
+		}
+
+		start := time.Now()
+		if err := readTo(5 * audio.DefaultChunkSize); !errors.Is(err, errChunkURLExpired) {
+			t.Errorf("read of the next chunk: error = %v, want %v", err, errChunkURLExpired)
+		}
+		if waited := time.Since(start); waited > 5*time.Second {
+			t.Errorf("read of the next chunk failed after %v, want at most 5s", waited)
+		}
+		cancel()
+		time.Sleep(time.Minute) // the other goroutines of librespot end
+	})
 }
 
 // freezeProxy forwards TCP connections to a backend. freeze stops the

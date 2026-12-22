@@ -508,6 +508,9 @@ func isSessionLost(err error) bool {
 	return errors.Is(err, ap.ErrAccesspointClosed)
 }
 
+// newSessionStream opens a stream with a session. Tests replace it.
+var newSessionStream = (*Session).NewStream
+
 // parseURI is librespot.SpotifyIdFromUri with an error in place of its panic
 // for an ID above 128 bits.
 func parseURI(uri string) (id *librespot.SpotifyId, err error) {
@@ -526,11 +529,12 @@ func (p *SpotifyProvider) URISchemes() []string { return []string{"spotify:"} }
 // NewStreamer creates a SpotifyStreamer for the given spotify: URI (track or
 // episode).
 // When the access point is closed (see isSessionLost), the streamer rebuilds
-// the session from stored credentials and tries the stream once more. A
-// failed reconnect returns its own error rather than ErrNeedsAuth, so a
-// network that is still down does not ask for sign-in and the next track
-// tries again. Any other error, such as an audio key refusal, returns at once
-// through streamError.
+// the session from stored credentials and tries the stream once more. It does
+// so for a new track and for a track that opens its stream again. A failed
+// reconnect returns its own error rather than ErrNeedsAuth, so a network that
+// is still down does not ask for sign-in and the next track tries again. Any
+// other error, such as an audio key refusal, returns at once through
+// streamError.
 // This path never opens a browser: rapid track skipping can produce
 // transient stream errors, and a browser tab must not open mid-skip.
 //
@@ -555,49 +559,41 @@ func (p *SpotifyProvider) NewStreamer(uri string) (beep.StreamSeekCloser, beep.F
 		return nil, beep.Format{}, 0, fmt.Errorf("spotify: invalid URI %q: %w", uri, err)
 	}
 
-	openStream := func(ctx context.Context, positionMs int64) (*librespotPlayer.Stream, context.CancelFunc, error) {
+	openOnce := func(ctx context.Context, positionMs int64) (*librespotPlayer.Stream, context.CancelFunc, error) {
 		setupCtx, setupCancel := context.WithTimeout(ctx, 30*time.Second)
 		defer setupCancel()
-		return sess.NewStream(setupCtx, *spotID, p.bitrate, positionMs)
+		return newSessionStream(sess, setupCtx, *spotID, p.bitrate, positionMs)
 	}
-	tryStream := func() (*spotifyStreamer, error) {
-		stream, streamCancel, err := openStream(context.Background(), 0)
-		if err != nil {
-			return nil, err
+	openStream := func(ctx context.Context, positionMs int64) (*librespotPlayer.Stream, context.CancelFunc, error) {
+		stream, streamCancel, err := openOnce(ctx, positionMs)
+		if !isSessionLost(err) {
+			return stream, streamCancel, err
 		}
-		s := newSpotifyStreamer(stream, streamCancel)
-		s.reopen = openStream
-		// The speaker fills its queue at once when a track starts. The wait for
-		// a full buffer prevents silence there.
-		s.start()
-		<-s.primed
-		return s, nil
+		// The connection is gone. Rebuild the session from stored credentials.
+		// The next track can wait for the same rebuild, so the end of this
+		// track does not cancel it.
+		applog.UserWarn("spotify: connection to Spotify was closed (%v), reconnecting...", err)
+		reconnCtx, reconnCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer reconnCancel()
+		if err := sess.Reconnect(reconnCtx); err != nil {
+			// Usually the network is still down: report that, and let the next
+			// try or the next track retry. A refresh token Spotify rejects
+			// (invalid_grant) still surfaces ErrNeedsAuth through err.
+			applog.UserWarn("spotify: reconnect failed (%v)", err)
+			return nil, nil, fmt.Errorf("reconnect after lost connection: %w", err)
+		}
+		return openOnce(ctx, positionMs)
 	}
 
-	s, err := tryStream()
-	if err == nil {
-		return s, s.Format(), s.Duration(), nil
-	}
-	if !isSessionLost(err) {
+	stream, streamCancel, err := openStream(context.Background(), 0)
+	if err != nil {
 		return nil, beep.Format{}, 0, streamError(err)
 	}
-
-	// The connection is gone. Rebuild the session from stored credentials.
-	applog.UserWarn("spotify: connection to Spotify was closed (%v), reconnecting...", err)
-	reconnCtx, reconnCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	reconnErr := sess.Reconnect(reconnCtx)
-	reconnCancel()
-	if reconnErr != nil {
-		// Usually the network is still down: report that, and let the next
-		// track retry. A refresh token Spotify rejects (invalid_grant) still
-		// surfaces ErrNeedsAuth through reconnErr.
-		applog.UserWarn("spotify: reconnect failed (%v)", reconnErr)
-		return nil, beep.Format{}, 0, fmt.Errorf("spotify: reconnect after lost connection: %w", reconnErr)
-	}
-
-	s, err = tryStream()
-	if err == nil {
-		return s, s.Format(), s.Duration(), nil
-	}
-	return nil, beep.Format{}, 0, streamError(err)
+	s := newSpotifyStreamer(stream, streamCancel)
+	s.reopen = openStream
+	// The speaker fills its queue at once when a track starts. The wait for a
+	// full buffer prevents silence there.
+	s.start()
+	<-s.primed
+	return s, s.Format(), s.Duration(), nil
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bjarneo/cliamp/applog"
@@ -136,6 +137,10 @@ const chunkStallTimeout = 10 * time.Second
 // timeout.
 var errChunkStalled = errors.New("spotify: chunk download stalled")
 
+// errChunkURLExpired reports that the server no longer accepts the audio URL
+// of a stream. An audio URL is valid for a limited time.
+var errChunkURLExpired = errors.New("spotify: audio URL has expired")
+
 // chunkTransport sends the chunk requests of all streams. It is a clone of
 // http.DefaultTransport, so the proxy settings do not change. A cancelled
 // request does not close its HTTP/2 connection, so a retry can use the same
@@ -150,14 +155,22 @@ func newChunkTransport(stall time.Duration) *http.Transport {
 }
 
 type streamContextTransport struct {
-	ctx   context.Context
-	base  http.RoundTripper
-	stall time.Duration
+	ctx     context.Context
+	expire  context.CancelCauseFunc // ends ctx
+	started *atomic.Bool            // whether the server sent a chunk
+	base    http.RoundTripper
+	stall   time.Duration
 }
 
 // RoundTrip attaches the stream lifetime to librespot's chunk requests. It
 // cancels a request that gets no response headers within the stall timeout.
 // The response body applies the same timeout to each read.
+//
+// When the server refuses a URL that worked before, the URL has expired. A
+// retry cannot help then, but each goroutine of librespot that waits for the
+// chunk retries for 3 seconds, and hundreds can wait. So RoundTrip ends the
+// stream. The decoder plays the loaded chunks and then fails at once, and
+// spotifyStreamer opens a new stream with a new URL.
 func (t streamContextTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx, cancel := context.WithCancelCause(t.ctx)
 	timer := time.AfterFunc(t.stall, func() { cancel(errChunkStalled) })
@@ -169,6 +182,14 @@ func (t streamContextTransport) RoundTrip(req *http.Request) (*http.Response, er
 		return nil, err
 	}
 	resp.Body = &stallBody{ReadCloser: resp.Body, t: t, ctx: ctx, cancel: cancel, timer: timer}
+	switch resp.StatusCode {
+	case http.StatusPartialContent:
+		t.started.Store(true)
+	case http.StatusForbidden, http.StatusNotFound, http.StatusGone:
+		if t.started.Load() {
+			t.expire(errChunkURLExpired)
+		}
+	}
 	return resp, nil
 }
 
@@ -177,7 +198,7 @@ func (t streamContextTransport) RoundTrip(req *http.Request) (*http.Response, er
 // a blocked decoder read returns at once.
 func (t streamContextTransport) requestErr(ctx context.Context, err error) error {
 	if t.ctx.Err() != nil {
-		return fmt.Errorf("spotify: stream closed: %w: %w", net.ErrClosed, err)
+		return fmt.Errorf("spotify: stream closed: %w: %w", net.ErrClosed, context.Cause(t.ctx))
 	}
 	if errors.Is(context.Cause(ctx), errChunkStalled) {
 		return fmt.Errorf("%w: no data for %v: %w", errChunkStalled, t.stall, err)
@@ -213,7 +234,8 @@ func (b *stallBody) Close() error {
 }
 
 func newSpotifyStreamHTTPClient(ctx context.Context, transport http.RoundTripper, stall time.Duration) *http.Client {
-	return &http.Client{Transport: streamContextTransport{ctx: ctx, base: transport, stall: stall}}
+	ctx, expire := context.WithCancelCause(ctx)
+	return &http.Client{Transport: streamContextTransport{ctx: ctx, expire: expire, started: new(atomic.Bool), base: transport, stall: stall}}
 }
 
 func awaitSpotifyStream(ctx context.Context, cancel context.CancelFunc, open func() (*librespotPlayer.Stream, error)) (*librespotPlayer.Stream, context.CancelFunc, error) {
