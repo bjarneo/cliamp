@@ -1,6 +1,6 @@
 A retro terminal music player inspired by Winamp. Play local files, streams, radio, podcasts, Spotify, Navidrome, Plex, Jellyfin and Emby. Add 12 [standalone Wasm providers](docs/providers.md) for other services.
 
-**[cliamp.stream](https://cliamp.stream)** | **[docs](https://docs.cliamp.stream)** | **[android](https://github.com/cliamp/kleeamp)** | **[discord](https://discord.gg/4VpCzXPuj2)**
+**[cliamp.stream](https://cliamp.stream)** | **[docs](docs/README.md)** | **[android](https://github.com/cliamp/kleeamp)** | **[discord](https://discord.gg/4VpCzXPuj2)**
 
 On a phone, run [kleeamp](https://github.com/cliamp/kleeamp). It is a native Android client for radio, podcasts, and the same servers this player talks to.
 
@@ -310,7 +310,7 @@ A source build uses the same optional runtime dependencies as the other install 
 
 ## Docs
 
-Full documentation is hosted at **[docs.cliamp.stream](https://docs.cliamp.stream)**.
+Read the guides in **[docs](docs/README.md)**.
 
 ## Troubleshooting
 

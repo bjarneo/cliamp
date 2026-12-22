@@ -52,16 +52,52 @@ func markdownAnchors(data string) map[string]bool {
 // anchor.
 var markdownLink = regexp.MustCompile(`\]\(([^)#\s]*\.md)?#([^)\s]+)\)`)
 
-// TestDocsAnchors checks that each anchor link of the docs and the README
-// names a heading of the target file.
-func TestDocsAnchors(t *testing.T) {
+// docsIndexEntry matches a list item of docs/README.md and captures its file.
+var docsIndexEntry = regexp.MustCompile(`^- \[[^\]]+\]\(([^)#\s]+\.md)\)`)
+
+// docsFiles returns the Markdown files in docs. It leaves out docs/ideas.md, a
+// local notes file that git ignores.
+func docsFiles(t *testing.T) []string {
+	t.Helper()
 	files, err := filepath.Glob(filepath.Join("docs", "*.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// git ignores docs/ideas.md, a local notes file.
-	files = slices.DeleteFunc(files, func(f string) bool { return filepath.Base(f) == "ideas.md" })
-	files = append(files, "README.md")
+	return slices.DeleteFunc(files, func(f string) bool { return filepath.Base(f) == "ideas.md" })
+}
+
+// TestDocsIndex checks that docs/README.md links to each guide once and that
+// each link has a file.
+func TestDocsIndex(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("docs", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := map[string]int{}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if m := docsIndexEntry.FindStringSubmatch(line); m != nil {
+			linked[m[1]]++
+		}
+	}
+	for _, file := range docsFiles(t) {
+		name := filepath.Base(file)
+		if name == "README.md" {
+			continue
+		}
+		if linked[name] != 1 {
+			t.Errorf("docs/README.md lists %s %d times, want 1", name, linked[name])
+		}
+		delete(linked, name)
+	}
+	for name := range linked {
+		t.Errorf("docs/README.md lists %s, which does not exist", name)
+	}
+}
+
+// TestDocsAnchors checks that each anchor link of the docs and the README
+// names a heading of the target file.
+func TestDocsAnchors(t *testing.T) {
+	files := append(docsFiles(t), "README.md")
 	anchors := map[string]map[string]bool{}
 	read := func(path string) map[string]bool {
 		if a, ok := anchors[path]; ok {

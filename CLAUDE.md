@@ -64,7 +64,7 @@ Each directory below is a Go package:
 | `e2e/` | The end-to-end suite. It builds cliamp and runs the binary in an isolated home: headless mode, the TUI in a pseudo-terminal, IPC, MPRIS, Wasm plugins and HTTP sources. ALSA writes the audio output to a FIFO that the tests read at the real-time rate, so the tests check the samples. It is Linux only. `make e2e` runs it |
 | `internal/` | Private helpers: `appdir` for the config, data and plugin directories, `appmeta` for the version, `authurl` for sign-in URLs, `browser`, `credstore` for provider credential files, `deeplink` for `cliamp://` parsing, `embyapi` for the shared Emby and Jellyfin client, `subsonicapi` for the shared Navidrome and Bandcamp client, `fileutil`, `fuzzy`, `globe` and `worldmap` for `cliamp radio --globe`, `httpclient` for the stream client and `NewAPI`, `netdiag`, `playback` for the shared messages and `Notifier`, `plugintrust`, `resume`, `sshurl`, `tomlutil` for `[[section]]` files, and `ytdlcookies` |
 
-Other directories: `docs/` holds the user docs, one `.md` per feature. `site/` is the static website for cliamp.stream. **Keep it synced with `docs/` on user-facing changes.** `nix/package.nix` and `flake.nix` build the Nix package. `.github/workflows/` holds CI, release, AUR, Nix and Pages.
+Other directories: `docs/` holds the user docs, one `.md` per feature. `docs/README.md` is their index, and `TestDocsIndex` fails when it misses a guide. `site/` is the static website for cliamp.stream. **Keep it synced with `docs/` on user-facing changes.** `nix/package.nix` and `flake.nix` build the Nix package. `.github/workflows/` holds CI, release, AUR, Nix and Pages.
 
 ### Runtime flow (read this before touching `main.go`)
 
