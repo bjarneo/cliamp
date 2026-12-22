@@ -95,6 +95,8 @@ Local imports keep SSH and plugin URIs. A negative PLS length marks a live strea
 ### Edge Cases Handled
 
 - UTF-8 BOM (common in Windows-created files)
+- UTF-16 files with a BOM
+- Titles and local names in the Windows-1252 code page, as older Windows players write them
 - `\r\n` line endings
 - Missing `#EXTM3U` header
 - Mixed local and remote entries in the same file

@@ -60,3 +60,14 @@ func TestLocalListBackslashes(t *testing.T) {
 		{"network path", `\\server\share\a.mp3`, `\\server\share\a.mp3`},
 	})
 }
+
+// A disk from an older system can hold names in another code page. The bytes
+// of the entry then name the file.
+func TestLocalListKeepsBytesOfExistingName(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "R\xf3s.mp3"), nil, 0o644); err != nil {
+		t.Skipf("the file system takes only UTF-8 names: %v", err)
+	}
+	writeFiles(t, filepath.Join(dir, "Rós.mp3"))
+	checkLocalEntries(t, dir, []localEntry{{"bytes of the name", "R\xf3s.mp3", "{dir}/R\xf3s.mp3"}})
+}

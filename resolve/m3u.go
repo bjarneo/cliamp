@@ -10,6 +10,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 
 	"github.com/bjarneo/cliamp/playlist"
 )
@@ -23,8 +28,8 @@ type m3uEntry struct {
 
 // parseM3U reads an M3U stream and extracts entries with EXTINF metadata.
 // Relative paths are resolved against baseDir (empty for remote M3U).
-// Handles UTF-8 BOM, \r\n line endings, missing #EXTM3U header, and bare
-// entries without EXTINF lines.
+// Handles UTF-8 BOM, UTF-16, Windows-1252, \r\n line endings, missing #EXTM3U
+// header, and bare entries without EXTINF lines.
 // scannerInitBufSize and scannerMaxLineSize configure bufio.Scanners
 // for parsing M3U playlists and yt-dlp JSON output.
 const (
@@ -33,7 +38,7 @@ const (
 )
 
 func parseM3U(r io.Reader, baseDir string) ([]m3uEntry, error) {
-	scanner := bufio.NewScanner(r)
+	scanner := bufio.NewScanner(listReader(r))
 	scanner.Buffer(make([]byte, 0, scannerInitBufSize), scannerMaxLineSize)
 	var entries []m3uEntry
 	var pending *m3uEntry // EXTINF parsed, waiting for path line
@@ -55,7 +60,7 @@ func parseM3U(r io.Reader, baseDir string) ([]m3uEntry, error) {
 
 		// Parse #EXTINF:duration [key="value" ...],title
 		if after, ok := strings.CutPrefix(line, "#EXTINF:"); ok {
-			dur, title := parseEXTINF(after)
+			dur, title := parseEXTINF(decodeText(after))
 			pending = &m3uEntry{Duration: dur, Title: title}
 			continue
 		}
@@ -81,6 +86,25 @@ func parseM3U(r io.Reader, baseDir string) ([]m3uEntry, error) {
 	}
 
 	return entries, scanner.Err()
+}
+
+// listReader returns the text of a playlist file. A file that starts with a
+// UTF-16 mark becomes UTF-8. A UTF-8 mark at the start is left out.
+func listReader(r io.Reader) io.Reader {
+	return transform.NewReader(r, unicode.BOMOverride(transform.Nop))
+}
+
+// decodeText returns s as UTF-8. Older Windows players write the code page of
+// Windows, so text that is not valid UTF-8 is read as Windows-1252.
+func decodeText(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	decoded, err := charmap.Windows1252.NewDecoder().String(s)
+	if err != nil {
+		return s
+	}
+	return decoded
 }
 
 // parseEXTINF splits the text after "#EXTINF:" into the duration in seconds
@@ -194,13 +218,16 @@ func resolveLocalM3U(path string) ([]playlist.Track, error) {
 // directory of that file. It returns the entry unchanged for URLs or empty
 // paths. The text of the entry is the name of the file when such a file
 // exists. Other players also write names in another form, so otherSpellings
-// gives the names to try next. When no file exists, the text stands.
+// gives the names to try next. When no file exists, the text stands, in UTF-8.
 func resolveM3UPath(baseDir, entry string) string {
 	if entry == "" || playlist.IsURL(entry) {
 		return entry
 	}
 	if path, ok := fileURIPath(entry); ok {
-		return path
+		if utf8.ValidString(path) || pathExists(path) {
+			return path
+		}
+		return decodeText(path)
 	}
 	if URIScheme(entry) != "" && strings.Contains(entry, "://") {
 		return entry
@@ -215,27 +242,34 @@ func resolveM3UPath(baseDir, entry string) string {
 			return other
 		}
 	}
-	return path
+	return joinM3UPath(baseDir, decodeText(entry))
 }
 
 // otherSpellings returns the names that a list entry can mean when no file has
 // the text of the entry as its name.
 func otherSpellings(entry string) []string {
-	var spellings []string
-	// VLC writes the files next to a list as relative URIs.
-	if decoded, err := url.PathUnescape(entry); err == nil && decoded != entry {
-		spellings = append(spellings, decoded)
-	}
-	// Windows players write a backslash between folders. An absolute Windows
-	// path names nothing on another system.
-	if !isWindowsAbsolutePath(entry) {
-		for _, s := range append([]string{entry}, spellings...) {
-			if slashed := strings.ReplaceAll(s, `\`, "/"); slashed != s {
-				spellings = append(spellings, slashed)
+	spellings := []string{entry}
+	add := func(change func(string) string) {
+		for _, s := range spellings {
+			if changed := change(s); changed != s {
+				spellings = append(spellings, changed)
 			}
 		}
 	}
-	return spellings
+	// VLC writes the files next to a list as relative URIs.
+	add(func(s string) string {
+		if decoded, err := url.PathUnescape(s); err == nil {
+			return decoded
+		}
+		return s
+	})
+	add(decodeText)
+	// Windows players write a backslash between folders. An absolute Windows
+	// path names nothing on another system.
+	if !isWindowsAbsolutePath(entry) {
+		add(func(s string) string { return strings.ReplaceAll(s, `\`, "/") })
+	}
+	return spellings[1:]
 }
 
 func pathExists(path string) bool {

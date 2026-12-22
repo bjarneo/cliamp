@@ -37,15 +37,9 @@ func parsePLS(r io.Reader) ([]plsEntry, error) {
 	titles := map[int]string{}
 	lengths := map[int]int{}
 
-	scanner := bufio.NewScanner(r)
-	firstLine := true
+	scanner := bufio.NewScanner(listReader(r))
 	for scanner.Scan() {
-		line := scanner.Text()
-		if firstLine {
-			line = strings.TrimPrefix(line, "\xef\xbb\xbf")
-			firstLine = false
-		}
-		line = strings.TrimSpace(line)
+		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "[") || strings.HasPrefix(line, ";") {
 			continue
 		}
@@ -64,7 +58,7 @@ func parsePLS(r io.Reader) ([]plsEntry, error) {
 			}
 		case strings.HasPrefix(lower, "title"):
 			if n, err := strconv.Atoi(key[5:]); err == nil {
-				titles[n] = val
+				titles[n] = decodeText(val)
 			}
 		case strings.HasPrefix(lower, "length"):
 			if n, err := strconv.Atoi(key[6:]); err == nil {

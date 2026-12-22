@@ -4,12 +4,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"testing/iotest"
+
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/unicode"
 
 	"github.com/bjarneo/cliamp/playlist"
 )
@@ -455,6 +461,106 @@ func TestLocalListPercentCodes(t *testing.T) {
 		{"file URI", file + "My%20Song.mp3", "{dir}/My Song.mp3"},
 		{"file URI with a bare percent sign", file + "100% Pure.mp3", "{dir}/100% Pure.mp3"},
 	})
+}
+
+// listEncodings are the encodings that players write.
+var listEncodings = []struct {
+	name   string
+	encode func(string) (string, error)
+}{
+	{"UTF-8", encoding.Nop.NewEncoder().String},
+	{"UTF-8 with a mark", unicode.UTF8BOM.NewEncoder().String},
+	{"Windows-1252", charmap.Windows1252.NewEncoder().String},
+	{"UTF-16 little-endian", unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().String},
+	{"UTF-16 big-endian", unicode.UTF16(unicode.BigEndian, unicode.UseBOM).NewEncoder().String},
+}
+
+func TestLocalListEncodings(t *testing.T) {
+	dir := t.TempDir()
+	song := filepath.Join(dir, "Sigur Rós", "Hoppípolla.mp3")
+	quoted := filepath.Join(dir, "Beyoncé – ’Halo’ €.mp3")
+	writeFiles(t, song, quoted)
+	want := []playlist.Track{
+		{Path: song, Title: "Sigur Rós - Hoppípolla", DurationSecs: 268},
+		{Path: song, Artist: "", Title: "Hoppípolla"},
+		{Path: quoted, Title: "Halo’s €", DurationSecs: 261},
+		{Path: filepath.Join(dir, "Björk.mp3"), Title: "Björk"},
+	}
+	lists := map[string]string{
+		"list.m3u": "#EXTM3U\r\n#EXTINF:268,Sigur Rós - Hoppípolla\r\nSigur Rós/Hoppípolla.mp3\r\n" +
+			"Sigur Rós\\Hoppípolla.mp3\r\n#EXTINF:261,Halo’s €\r\nBeyoncé – ’Halo’ €.mp3\r\nBjörk.mp3\r\n",
+		"list.pls": "[playlist]\r\nFile1=Sigur Rós/Hoppípolla.mp3\r\nTitle1=Sigur Rós - Hoppípolla\r\nLength1=268\r\n" +
+			"File2=Sigur Rós\\Hoppípolla.mp3\r\nFile3=Beyoncé – ’Halo’ €.mp3\r\nTitle3=Halo’s €\r\nLength3=261\r\n" +
+			"File4=Björk.mp3\r\nNumberOfEntries=4\r\n",
+	}
+	for _, enc := range listEncodings {
+		for name, text := range lists {
+			t.Run(enc.name+" "+name, func(t *testing.T) {
+				content, err := enc.encode(text)
+				if err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(dir, name)
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				got, err := LocalPlaylist(path)
+				if err != nil {
+					t.Fatalf("LocalPlaylist: %v", err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("tracks = %+v\nwant %+v", got, want)
+				}
+			})
+		}
+	}
+}
+
+// A percent code can hold a byte of the Windows code page.
+func TestLocalListPercentCodesOfWindows1252(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, filepath.Join(dir, "Rós.mp3"))
+	file := "file://{dir}/"
+	if filepath.VolumeName(dir) != "" {
+		file = "file:///{dir}/"
+	}
+	checkLocalEntries(t, dir, []localEntry{
+		{"relative entry", "R%F3s.mp3", "{dir}/Rós.mp3"},
+		{"file URI", file + "R%F3s.mp3", "{dir}/Rós.mp3"},
+	})
+}
+
+func TestRemoteListEncodings(t *testing.T) {
+	const text = "#EXTM3U\n#EXTINF:-1,Rádio Comercial\nhttp://radio.example.com/stream\n#EXTINF:5,Café\nCafé.mp3\n"
+	for _, enc := range listEncodings {
+		t.Run(enc.name, func(t *testing.T) {
+			body, err := enc.encode(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.WriteString(w, body)
+			}))
+			defer srv.Close()
+			// A server knows its files by the bytes of their names, so the
+			// address keeps the bytes of a list that is not in Unicode.
+			cafe := srv.URL + "/Caf%C3%A9.mp3"
+			if enc.name == "Windows-1252" {
+				cafe = srv.URL + "/Caf%E9.mp3"
+			}
+			want := []playlist.Track{
+				{Path: "http://radio.example.com/stream", Title: "Rádio Comercial", Stream: true, Realtime: true},
+				{Path: cafe, Title: "Café", Stream: true, DurationSecs: 5},
+			}
+			got, err := Remote([]string{srv.URL + "/list.m3u"})
+			if err != nil {
+				t.Fatalf("Remote: %v", err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("tracks = %+v\nwant %+v", got, want)
+			}
+		})
+	}
 }
 
 func TestResolveM3UPathWindows(t *testing.T) {
