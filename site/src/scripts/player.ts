@@ -12,6 +12,7 @@ let audio: HTMLAudioElement | null = null;
 let context: AudioContext | undefined;
 // True while a station loads or plays. `audio` can also hold a stream that the browser paused.
 let on = false;
+let timer = 0;
 let lastVolume = volume.value;
 let filters: BiquadFilterNode[] = [];
 let preset = 0;
@@ -26,7 +27,10 @@ const presets = [
   { name: 'Vocal', gains: [-2, -1, 1, 4, 5, 4, 2, 0, -1, -2] },
 ];
 
-function playbackState(state: 'idle' | 'loading' | 'playing') {
+function playbackState(state: 'idle' | 'loading' | 'playing', onTimeout?: () => void) {
+  // A server can accept a request and then send no data.
+  clearTimeout(timer);
+  if (onTimeout) timer = window.setTimeout(onTimeout, 15000);
   on = state !== 'idle';
   player.dataset.state = state;
   get('state').textContent = { idle: 'Stopped', loading: 'Buffering…', playing: 'Streaming' }[state];
@@ -81,9 +85,9 @@ function stop(message = '') {
   spectrum(null);
 }
 
-function start(withSpectrum = true) {
+function start(withSpectrum = true, retry = true) {
   disconnect();
-  playbackState('loading');
+  playbackState('loading', fail);
   get('playback-status').textContent = '';
   const stream = new Audio();
   const station = stations[selected];
@@ -94,7 +98,7 @@ function start(withSpectrum = true) {
     try {
       context ??= new AudioContext();
       void context.resume().catch(() => {
-        if (stream === audio) start(false);
+        if (stream === audio) start(false, retry);
       });
       stream.crossOrigin = 'anonymous';
       analyzer = context.createAnalyser();
@@ -111,7 +115,7 @@ function start(withSpectrum = true) {
       }
       output.connect(analyzer).connect(context.destination);
     } catch {
-      start(false);
+      start(false, retry);
       return;
     }
   }
@@ -120,9 +124,11 @@ function start(withSpectrum = true) {
     // Only the visitor starts a stream again that the browser paused.
     if (!on) return stop();
     // A live stream has no end, so a stream that played lost its connection.
-    if (stream.currentTime > 5) start();
+    if (stream.currentTime > 5) start(true, false);
     // A stream without CORS can play directly, but cannot feed Web Audio.
-    else if (analyzer) start(false);
+    else if (analyzer && stream.error) start(false, false);
+    // A stream that stalls has no error. Request it one more time.
+    else if (retry) start(true, false);
     else stop('This stream is unavailable. Try another station.');
   }
   stream.onerror = stream.onended = fail;
@@ -136,7 +142,7 @@ function start(withSpectrum = true) {
     if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused';
   };
   stream.onwaiting = () => {
-    if (stream === audio) playbackState('loading');
+    if (stream === audio) playbackState('loading', fail);
   };
   stream.onplaying = () => {
     if (stream !== audio) return;
