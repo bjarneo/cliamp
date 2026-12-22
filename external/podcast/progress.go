@@ -83,6 +83,10 @@ type progressStore struct {
 	aliases   map[string]string
 	dirty     bool
 	lastFlush time.Time
+	// changed maps each episode that changed since the last write to the record
+	// that the file held then. A write applies only these episodes, because
+	// another cliamp instance can use the same file.
+	changed map[string]episodeState
 	// loadErr is set when an existing file could not be read. While it is
 	// set the store never writes, so a file that failed to parse is left for
 	// the listener rather than overwritten with an empty one.
@@ -90,7 +94,11 @@ type progressStore struct {
 }
 
 func newProgressStore() *progressStore {
-	s := &progressStore{episodes: map[string]episodeState{}, aliases: map[string]string{}}
+	s := &progressStore{
+		episodes: map[string]episodeState{},
+		aliases:  map[string]string{},
+		changed:  map[string]episodeState{},
+	}
 	dir, err := appdir.Dir()
 	if err != nil {
 		s.loadErr = fmt.Errorf("podcast progress directory: %w", err)
@@ -300,13 +308,22 @@ func (s *progressStore) record(track playlist.Track, position, duration time.Dur
 	// Last write wins. Replaying a finished episode clears its played mark and
 	// tracks the new position, which is what a listener starting it again
 	// expects to see.
-	s.episodes[key] = state
+	s.setLocked(key, state)
 	s.aliasLocked(titleKey(track), key)
 	s.prune()
-	s.dirty = true
 	if err := s.flushLocked(false); err != nil {
 		applog.Warn("podcast progress: %v", err)
 	}
+}
+
+// setLocked stores the record of an episode for the next write. The caller
+// holds s.mu.
+func (s *progressStore) setLocked(key string, state episodeState) {
+	if _, ok := s.changed[key]; !ok {
+		s.changed[key] = s.episodes[key]
+	}
+	s.episodes[key] = state
+	s.dirty = true
 }
 
 // aliasLocked points a title at an episode. A title that already names a
@@ -410,7 +427,41 @@ func (s *progressStore) prune() {
 	}
 }
 
-// flushLocked writes the store to disk. Interim writes are throttled to
+// mergeLocked reads the file again and returns its contents with the changes of
+// this store. The caller holds s.mu and the file lock.
+func (s *progressStore) mergeLocked() (*progressStore, error) {
+	merged := &progressStore{episodes: map[string]episodeState{}, aliases: map[string]string{}}
+	data, err := os.ReadFile(s.path)
+	if err == nil {
+		err = merged.load(data)
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	for key, before := range s.changed {
+		state, ok := s.episodes[key]
+		if !ok {
+			continue
+		}
+		// The newer record wins, but only against a record that another
+		// instance wrote. The clock can be wrong, so a time in the file alone
+		// must not stop this store from an update of its own record.
+		if stored := merged.episodes[key]; stored != before && stored.UpdatedUnix > state.UpdatedUnix {
+			continue
+		}
+		merged.episodes[key] = state
+	}
+	for title, key := range s.aliases {
+		if _, ok := merged.episodes[key]; ok || key == ambiguousAlias {
+			merged.aliasLocked(title, key)
+		}
+	}
+	merged.prune()
+	return merged, nil
+}
+
+// flushLocked writes the changes of the store to disk and takes over the
+// changes that another instance wrote. Interim writes are throttled to
 // flushInterval; force bypasses that. Nothing is written while loadErr is
 // set, so a file that could not be read is never replaced. The caller holds
 // s.mu.
@@ -421,14 +472,25 @@ func (s *progressStore) flushLocked(force bool) error {
 	if !force && !s.lastFlush.IsZero() && time.Since(s.lastFlush) < flushInterval {
 		return nil
 	}
-	data, err := json.Marshal(progressFile{Version: progressFormat, Episodes: s.episodes, Aliases: s.aliases})
+	// After an error the state stays dirty in memory, so the next flush retries it.
+	unlock, err := lockStore(s.path)
+	if err != nil {
+		return fmt.Errorf("locking podcast progress: %w", err)
+	}
+	defer func() { _ = unlock() }()
+	merged, err := s.mergeLocked()
+	if err != nil {
+		return fmt.Errorf("reading podcast progress from %s: %w", s.path, err)
+	}
+	data, err := json.Marshal(progressFile{Version: progressFormat, Episodes: merged.episodes, Aliases: merged.aliases})
 	if err != nil {
 		return fmt.Errorf("encoding podcast progress: %w", err)
 	}
 	if err := fileutil.WriteFileAtomic(s.path, append(data, '\n'), 0o600); err != nil {
-		// The state stays dirty in memory, so the next flush retries it.
 		return fmt.Errorf("writing podcast progress to %s: %w", s.path, err)
 	}
+	s.episodes, s.aliases = merged.episodes, merged.aliases
+	clear(s.changed)
 	s.dirty = false
 	s.lastFlush = time.Now()
 	return nil
@@ -483,8 +545,7 @@ func (s *progressStore) clearPlayed(track playlist.Track) {
 		return
 	}
 	entry.Played = false
-	s.episodes[key] = entry
-	s.dirty = true
+	s.setLocked(key, entry)
 	if err := s.flushLocked(false); err != nil {
 		applog.Warn("podcast progress: %v", err)
 	}

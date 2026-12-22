@@ -797,3 +797,161 @@ func TestProviderSubscriptions(t *testing.T) {
 		}
 	}
 }
+
+func readProgressFile(t *testing.T, dir string) progressFile {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "podcast_progress.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file progressFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func writeProgressFile(t *testing.T, dir string, file progressFile) {
+	t.Helper()
+	data, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "podcast_progress.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Each instance writes only what it changed, so the episodes of the other one
+// stay in the file whichever instance writes last.
+func TestTwoInstancesKeepEachOthersPositions(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	a, b := openInstances(t)
+	first, second := episodeTrack("guid-1", "https://cdn.example.com/1.mp3"), episodeTrack("guid-2", "https://cdn.example.com/2.mp3")
+	first.Album, first.Title = "Some Show", "Episode One"
+	second.Album, second.Title = "Some Show", "Episode Two"
+
+	if err := a.ReportProgress(first, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ReportProgress(second, 20*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	b.Close()
+	if err := a.ReportProgress(first, 11*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+
+	file := readProgressFile(t, dir)
+	for track, want := range map[*playlist.Track]int{&first: 660, &second: 1200} {
+		if got := file.Episodes[episodeKey(*track)].PositionSec; got != want {
+			t.Errorf("%s = %d s, want %d s", track.Title, got, want)
+		}
+		if got := file.Aliases[titleKey(*track)]; got != episodeKey(*track) {
+			t.Errorf("alias of %s = %q, want its episode", track.Title, got)
+		}
+	}
+	// The write also brought the episode of the other instance into memory.
+	if state, ok := a.PlaybackState(second); !ok || state.Position != 20*time.Minute {
+		t.Errorf("PlaybackState(second) = %+v, %v; want 20m", state, ok)
+	}
+}
+
+func TestProgressMergeOfOneEpisode(t *testing.T) {
+	track := episodeTrack("guid-1", "https://cdn.example.com/a.mp3")
+	key := episodeKey(track)
+	now := time.Now().Unix()
+
+	for _, tt := range []struct {
+		name   string
+		loaded *episodeState // in the file when this instance starts
+		other  *episodeState // written by another instance after that
+		want   int           // the stored position after this instance reports 300 s
+	}{
+		{"new episode", nil, nil, 300},
+		{"an older record of another instance", nil, &episodeState{PositionSec: 50, UpdatedUnix: now - 100}, 300},
+		{"a newer record of another instance", nil, &episodeState{PositionSec: 900, UpdatedUnix: now + 100}, 900},
+		// A clock that was wrong once must not freeze the position.
+		{"own record from the future", &episodeState{PositionSec: 50, UpdatedUnix: now + 1<<30}, nil, 300},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			if tt.loaded != nil {
+				writeProgressFile(t, dir, progressFile{Version: progressFormat, Episodes: map[string]episodeState{key: *tt.loaded}})
+			}
+			s := newProgressStore()
+			_ = s.has()
+			if tt.other != nil {
+				writeProgressFile(t, dir, progressFile{Version: progressFormat, Episodes: map[string]episodeState{key: *tt.other}})
+			}
+
+			s.record(track, 5*time.Minute, time.Hour)
+			if err := s.flush(); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := readProgressFile(t, dir).Episodes[key].PositionSec; got != tt.want {
+				t.Errorf("stored position = %d s, want %d s", got, tt.want)
+			}
+			if state, _ := s.state(track); int(state.Position/time.Second) != tt.want {
+				t.Errorf("state() = %v, want %d s", state.Position, tt.want)
+			}
+		})
+	}
+}
+
+// Two episodes that got the same title in 2 instances are as ambiguous as 2
+// episodes in one instance.
+func TestProgressMergeMarksASharedTitle(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	a, b := openInstances(t)
+	first, second := episodeTrack("guid-1", "https://cdn.example.com/1.mp3"), episodeTrack("guid-2", "https://cdn.example.com/2.mp3")
+	first.Album, first.Title = "Some Show", "Bonus Episode"
+	second.Album, second.Title = "Some Show", "Bonus Episode"
+
+	if err := a.ReportProgress(first, 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ReportProgress(second, 20*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readProgressFile(t, dir).Aliases[titleKey(first)]; got != ambiguousAlias {
+		t.Errorf("alias = %q, want ambiguous", got)
+	}
+}
+
+// A file that another program broke after the load is not replaced, and the
+// position stays in memory for the next write.
+func TestProgressFlushKeepsAFileThatNoLongerParses(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "podcast_progress.json")
+	s := newProgressStore()
+	_ = s.has()
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	track := episodeTrack("guid-1", "https://cdn.example.com/a.mp3")
+	s.record(track, 5*time.Minute, time.Hour)
+
+	if err := s.flush(); err == nil || !strings.Contains(err.Error(), "podcast progress") {
+		t.Fatalf("flush() = %v, want an error that names the store", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "{not json" {
+		t.Errorf("file = %q, %v; want it untouched", data, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readProgressFile(t, dir).Episodes[episodeKey(track)].PositionSec; got != 300 {
+		t.Errorf("stored position after the retry = %d s, want 300 s", got)
+	}
+}

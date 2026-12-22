@@ -1019,3 +1019,126 @@ func TestProviderLazyLoadsStores(t *testing.T) {
 		wg.Wait()
 	})
 }
+
+// openInstances returns 2 providers that share one config directory and have
+// both read its files, as 2 running cliamp processes have.
+func openInstances(t *testing.T) (a, b *Provider) {
+	t.Helper()
+	a, b = New("us"), New("us")
+	for _, p := range []*Provider{a, b} {
+		_ = p.Subscriptions()
+		_ = p.HasPlaybackState()
+	}
+	return a, b
+}
+
+func TestTwoInstancesShareSubscriptions(t *testing.T) {
+	first := show{Title: "First", FeedURL: "https://example.com/first", Author: "Host"}
+	second := show{Title: "Second", FeedURL: "https://example.com/second"}
+
+	for _, tt := range []struct {
+		name    string
+		stored  []show
+		toggleA string
+		toggleB string
+		addedB  bool
+		want    []show
+	}{
+		{"each subscribes to a show", nil, first.FeedURL, second.FeedURL, true, []show{second, first}},
+		{"one unsubscribes and one subscribes", []show{first}, first.FeedURL, second.FeedURL, true, []show{second}},
+		{"one subscribes and one unsubscribes", []show{first}, second.FeedURL, first.FeedURL, false, []show{second}},
+		{"both subscribe to one show", nil, first.FeedURL, first.FeedURL, true, []show{first}},
+		{"both unsubscribe from one show", []show{first, second}, first.FeedURL, first.FeedURL, false, []show{second}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			path := filepath.Join(dir, "podcast_subscriptions.json")
+			if tt.stored != nil {
+				data, err := json.Marshal(tt.stored)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a, b := openInstances(t)
+			for _, p := range []*Provider{a, b} {
+				p.shows[first.FeedURL], p.shows[second.FeedURL] = first, second
+			}
+
+			if _, _, err := a.ToggleFavorite(tt.toggleA); err != nil {
+				t.Fatal(err)
+			}
+			if added, _, err := b.ToggleFavorite(tt.toggleB); err != nil || added != tt.addedB {
+				t.Fatalf("second toggle = %v, %v; want added %v", added, err, tt.addedB)
+			}
+
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stored []show
+			if err := json.Unmarshal(data, &stored); err != nil || !slices.Equal(stored, tt.want) {
+				t.Errorf("stored subscriptions = %+v, %v; want %+v", stored, err, tt.want)
+			}
+		})
+	}
+}
+
+// A show that arrives from another instance is a row like every other one, so
+// the listener can unsubscribe from it.
+func TestSubscriptionFromAnotherInstanceCanBeRemoved(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	a, b := openInstances(t)
+	first := show{Title: "First", FeedURL: "https://example.com/first"}
+	second := show{Title: "Second", FeedURL: "https://example.com/second"}
+	a.shows[first.FeedURL], b.shows[second.FeedURL] = first, second
+	if _, _, err := a.ToggleFavorite(first.FeedURL); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := b.ToggleFavorite(second.FeedURL); err != nil {
+		t.Fatal(err)
+	}
+
+	if added, title, err := b.ToggleFavorite("f:" + first.FeedURL); added || title != "First" || err != nil {
+		t.Fatalf("ToggleFavorite = %v, %q, %v; want the show removed", added, title, err)
+	}
+	if subs := b.Subscriptions(); len(subs) != 1 || subs[0].ID != second.FeedURL {
+		t.Errorf("Subscriptions() = %+v, want only the second show", subs)
+	}
+}
+
+func TestParallelInstancesKeepEveryChange(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fileutil.LockFile takes no lock on Windows")
+	}
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	const instances = 8
+	var wg sync.WaitGroup
+	for i := range instances {
+		p := New("us")
+		s := show{Title: fmt.Sprintf("Show %d", i), FeedURL: fmt.Sprintf("https://example.com/%d", i)}
+		p.shows[s.FeedURL] = s
+		episode := episodeTrack(fmt.Sprintf("guid-%d", i), fmt.Sprintf("https://cdn.example.com/%d.mp3", i))
+		wg.Go(func() {
+			if _, _, err := p.ToggleFavorite(s.FeedURL); err != nil {
+				t.Error(err)
+			}
+			if err := p.ReportProgress(episode, 10*time.Minute); err != nil {
+				t.Error(err)
+			}
+			p.Close()
+		})
+	}
+	wg.Wait()
+
+	if got := len(New("us").Subscriptions()); got != instances {
+		t.Errorf("subscriptions = %d, want %d", got, instances)
+	}
+	if got := len(readProgressFile(t, dir).Episodes); got != instances {
+		t.Errorf("episodes = %d, want %d", got, instances)
+	}
+}

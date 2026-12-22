@@ -87,30 +87,47 @@ func (p *Provider) ensureLoaded() {
 		if p.subscriptionPath == "" {
 			return
 		}
-		data, err := os.ReadFile(p.subscriptionPath)
-		if os.IsNotExist(err) {
+		loaded, err := readSubscriptions(p.subscriptionPath)
+		if err == nil && loaded == nil {
 			return
-		}
-		var loaded []show
-		if err == nil {
-			err = json.Unmarshal(data, &loaded)
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if err != nil {
-			p.subscriptions = nil
-			p.storeErr = fmt.Errorf("load podcast subscriptions: %w", err)
+			p.storeErr = err
 			return
 		}
-		loaded = slices.DeleteFunc(loaded, func(s show) bool { return !validHTTPURL(s.FeedURL) })
-		loaded = uniqueShows(loaded)
-		p.subscriptions = loaded
-		for _, s := range p.subscriptions {
-			if _, exists := p.shows[s.FeedURL]; !exists {
-				p.shows[s.FeedURL] = s
-			}
-		}
+		p.setSubscriptionsLocked(loaded)
 	})
+}
+
+// readSubscriptions reads the subscriptions file. It returns nil for a missing
+// file.
+func readSubscriptions(path string) ([]show, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	var loaded []show
+	if err == nil {
+		err = json.Unmarshal(data, &loaded)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load podcast subscriptions: %w", err)
+	}
+	loaded = slices.DeleteFunc(loaded, func(s show) bool { return !validHTTPURL(s.FeedURL) })
+	return uniqueShows(loaded), nil
+}
+
+// setSubscriptionsLocked publishes the subscriptions and makes each one a known
+// show. The caller holds p.mu.
+func (p *Provider) setSubscriptionsLocked(subscriptions []show) {
+	p.subscriptions = subscriptions
+	for _, s := range subscriptions {
+		if _, exists := p.shows[s.FeedURL]; !exists {
+			p.shows[s.FeedURL] = s
+		}
+	}
 }
 
 func (*Provider) Name() string { return "Podcasts" }
@@ -387,7 +404,9 @@ func (p *Provider) subscribedLocked(feedURL string) bool {
 }
 
 // ToggleFavorite subscribes/unsubscribes using the existing provider favorite
-// action. Failed writes leave the in-memory subscriptions unchanged.
+// action. It applies the opposite of the displayed state to the latest file
+// contents, so it keeps the changes of other cliamp instances. Failed writes
+// leave the in-memory subscriptions unchanged.
 func (p *Provider) ToggleFavorite(id string) (bool, string, error) {
 	p.ensureLoaded()
 	p.mu.Lock()
@@ -400,21 +419,51 @@ func (p *Provider) ToggleFavorite(id string) (bool, string, error) {
 		return false, "", fmt.Errorf("unknown podcast show %q", id)
 	}
 	added := !p.subscribedLocked(s.FeedURL)
-	subscriptions := slices.Clone(p.subscriptions)
-	if added {
-		subscriptions = append([]show{s}, subscriptions...)
-	} else {
-		subscriptions = slices.DeleteFunc(subscriptions, func(other show) bool { return other.FeedURL == s.FeedURL })
-	}
-	data, err := json.MarshalIndent(subscriptions, "", "  ")
-	if err == nil {
-		err = fileutil.WriteFileAtomic(p.subscriptionPath, append(data, '\n'), 0o600)
-	}
+	subscriptions, err := saveSubscription(p.subscriptionPath, s, added)
 	if err != nil {
 		return false, s.Title, fmt.Errorf("save podcast subscriptions: %w", err)
 	}
-	p.subscriptions = subscriptions
+	p.setSubscriptionsLocked(subscriptions)
 	return added, s.Title, nil
+}
+
+// saveSubscription adds s to the subscriptions file or removes it, and returns
+// the new contents. A change that another instance already made is not written
+// again.
+func saveSubscription(path string, s show, subscribed bool) ([]show, error) {
+	unlock, err := lockStore(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = unlock() }()
+
+	subscriptions, err := readSubscriptions(path)
+	if err != nil {
+		return nil, err
+	}
+	same := func(other show) bool { return other.FeedURL == s.FeedURL }
+	if slices.ContainsFunc(subscriptions, same) == subscribed {
+		return subscriptions, nil
+	}
+	if subscribed {
+		subscriptions = append([]show{s}, subscriptions...)
+	} else {
+		subscriptions = slices.DeleteFunc(subscriptions, same)
+	}
+	data, err := json.MarshalIndent(subscriptions, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return subscriptions, fileutil.WriteFileAtomic(path, append(data, '\n'), 0o600)
+}
+
+// lockStore serializes the writers of a podcast file across cliamp processes.
+// It creates the config directory first, because the lock file needs it.
+func lockStore(path string) (func() error, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("create podcast directory: %w", err)
+	}
+	return fileutil.LockFile(path + ".lock")
 }
 
 func (*Provider) IDPrefix(id string) string {

@@ -83,6 +83,10 @@ the same episode arrives under a different address every time. A title that two
 episodes of one show share identifies neither, and a radio stream or a library
 track is never mistaken for an episode.
 
+Two cliamp instances can share the file. Each write changes only the episodes
+that played in this instance, and the newer position of an episode wins. An open
+player sees the positions of the other instance after its own next write.
+
 If the file cannot be read at startup, or was written by a newer cliamp,
 cliamp leaves it untouched and does not save positions for that session; the
 reason is in the log.
@@ -121,6 +125,11 @@ Subscriptions are saved atomically in `podcast_subscriptions.json` in the
 `~/.config/cliamp/podcast_subscriptions.json`. They remain available when Apple's
 directory is offline, but fetching feeds and playing episodes still requires
 access to the publisher. This provider has no offline episode download cache.
+
+On Linux and macOS, a change uses the latest file contents under a shared file
+lock, so it keeps the subscriptions of other cliamp instances. The action follows
+the marker in this instance. On Windows, use only one writer per config
+directory.
 
 ## Publisher RSS URLs
 
