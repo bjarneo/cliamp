@@ -16,6 +16,8 @@ Press `Ctrl+K` for help inside a text field.
 
 Override a config option for one session without editing `~/.config/cliamp/config.toml`. Put flags before or after file and URL arguments.
 
+The queue keeps the order of the arguments. The tracks of a feed, a web page or a remote playlist come last, because they load after the start.
+
 cliamp turns a relative path into an absolute path. Favorites, history and saved playlists then find the file from every directory.
 
 cliamp loads local files and folders before it opens the player. It also asks a URL without a known extension for its type. When this takes longer than 1 second, a line such as `cliamp: loading /mnt/nas/music` shows what cliamp loads.

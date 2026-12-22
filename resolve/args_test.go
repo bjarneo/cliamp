@@ -292,6 +292,30 @@ func trackPaths(tracks []playlist.Track) []string {
 	return paths
 }
 
+// A playlist file between 2 songs does not move to the front.
+func TestArgsKeepArgumentOrder(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name string) string { return filepath.Join(dir, name) }
+	writeFiles(t, file("intro.mp3"), file("lists/m3u.mp3"), file("album/1.mp3"), file("lists/pls.mp3"), file("outro.mp3"))
+	for name, body := range map[string]string{
+		"lists/a.m3u": "#EXTM3U\nm3u.mp3\n",
+		"lists/b.pls": "[playlist]\nFile1=pls.mp3\n",
+	} {
+		if err := os.WriteFile(file(name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := Args([]string{file("intro.mp3"), file("lists/a.m3u"), file("album"), file("lists/b.pls"), file("outro.mp3")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{file("intro.mp3"), file("lists/m3u.mp3"), file("album/1.mp3"), file("lists/pls.mp3"), file("outro.mp3")}
+	if paths := trackPaths(got.Tracks); !slices.Equal(paths, want) {
+		t.Errorf("tracks = %q, want %q", paths, want)
+	}
+}
+
 // Favorites, history and saved playlists store the path of a track. A path
 // relative to the working directory names another file, or no file, when
 // cliamp starts in another directory.

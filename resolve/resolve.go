@@ -115,6 +115,12 @@ func Args(args []string) (Result, error) {
 func argsContext(ctx context.Context, args []string) (Result, error) {
 	var r Result
 	var files []string
+	// addFiles reads the tags of the files so far. It runs before the tracks of
+	// a playlist file are added, so the tracks keep the order of the arguments.
+	addFiles := func() {
+		r.Tracks = append(r.Tracks, scanTracks(files)...)
+		files = nil
+	}
 
 	sniffed := sniffFeedURLs(ctx, args)
 
@@ -160,6 +166,7 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 				if err != nil {
 					return r, fmt.Errorf("loading m3u %s: %w", path, err)
 				}
+				addFiles()
 				r.Tracks = append(r.Tracks, tracks...)
 				continue
 			}
@@ -168,6 +175,7 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 				if err != nil {
 					return r, fmt.Errorf("loading pls %s: %w", path, err)
 				}
+				addFiles()
 				r.Tracks = append(r.Tracks, tracks...)
 				continue
 			}
@@ -179,7 +187,7 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 		}
 	}
 
-	r.Tracks = append(r.Tracks, scanTracks(files)...)
+	addFiles()
 	return r, nil
 }
 
