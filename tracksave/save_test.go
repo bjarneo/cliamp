@@ -56,19 +56,23 @@ func setTestHome(t *testing.T) string {
 
 func TestDirectory(t *testing.T) {
 	home := setTestHome(t)
-	got, err := Directory("")
-	if err != nil || got != filepath.Join(home, "Music", "cliamp") {
-		t.Fatalf("directory=%q err=%v", got, err)
-	}
 	custom := t.TempDir()
-	got, err = Directory(custom)
-	if err != nil || got != custom {
-		t.Fatalf("directory=%q err=%v", got, err)
+	for _, tt := range []struct{ directory, want string }{
+		{"", filepath.Join(home, "Music", "cliamp")},
+		{custom, custom},
+		{"~", home},
+		{"~/Music/saved", filepath.Join(home, "Music", "saved")},
+		{"~" + string(filepath.Separator) + "Music", filepath.Join(home, "Music")},
+	} {
+		if got, err := Directory(tt.directory); err != nil || got != tt.want {
+			t.Errorf("Directory(%q) = %q, %v, want %q", tt.directory, got, err, tt.want)
+		}
 	}
 }
 
 func TestDirectoryRejectsRelativePaths(t *testing.T) {
-	for _, directory := range []string{"Music", ".", "..", "../Music", "~/Music"} {
+	setTestHome(t)
+	for _, directory := range []string{"Music", ".", "..", "../Music", "~music/Music", "./~/Music"} {
 		t.Run(directory, func(t *testing.T) {
 			got, err := Directory(directory)
 			if err == nil || got != "" {

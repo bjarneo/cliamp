@@ -16,6 +16,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
 	"github.com/bjarneo/cliamp/theme"
+	"github.com/bjarneo/cliamp/tracksave"
 	"github.com/bjarneo/cliamp/ui"
 )
 
@@ -558,6 +559,17 @@ func (m *setupModel) saveStartup() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	dlDir := strings.TrimSpace(s.downloadsDir)
+	resolved := dlDir
+	if name, ok := config.EnvRef(dlDir); ok {
+		resolved = os.Getenv(name)
+	}
+	if _, err := tracksave.Directory(resolved); err != nil {
+		s.cursor = 2
+		s.err = err
+		return m, nil
+	}
+
 	selectedProv := s.options[s.provIdx].key
 	if err := config.SaveString("provider", selectedProv); err != nil {
 		s.err = err
@@ -568,7 +580,6 @@ func (m *setupModel) saveStartup() (tea.Model, tea.Cmd) {
 		s.err = err
 		return m, nil
 	}
-	dlDir := strings.TrimSpace(s.downloadsDir)
 	if err := config.SaveSection("downloads", []config.KeyValue{quotedKV("directory", dlDir)}, []string{"directory"}); err != nil {
 		s.err = err
 		return m, nil

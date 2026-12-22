@@ -278,6 +278,7 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # user_id = "optional-user-id"
 
 # Destination for TUI Ctrl+S saves. Empty uses ~/Music/cliamp.
-# Use an absolute path; mount external drives before saving.
+# Use an absolute path or a path that starts with ~/. Mount external drives
+# before saving.
 [downloads]
 directory = ""

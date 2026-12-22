@@ -18,22 +18,22 @@ import (
 const maxSaveCollisionAttempts = 1000
 
 // Directory resolves the configured directory, falling back to ~/Music/cliamp.
+// It expands a leading ~ to the home directory of the user.
 func Directory(directory string) (string, error) {
-	if directory != "" {
-		if !filepath.IsAbs(directory) {
-			return "", fmt.Errorf("download directory must be an absolute path")
-		}
-		resolved, err := filepath.Abs(directory)
+	if directory == "" {
+		directory = "~/Music/cliamp"
+	}
+	if rest, ok := strings.CutPrefix(directory, "~"); ok && (rest == "" || os.IsPathSeparator(rest[0])) {
+		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", fmt.Errorf("resolve download directory: %w", err)
+			return "", err
 		}
-		return resolved, nil
+		directory = filepath.Join(home, rest)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
+	if !filepath.IsAbs(directory) {
+		return "", fmt.Errorf("the download directory %q must be an absolute path or start with ~/", directory)
 	}
-	return filepath.Join(home, "Music", "cliamp"), nil
+	return filepath.Clean(directory), nil
 }
 
 // SaveTo downloads or copies a track to the configured directory. A cancel of

@@ -348,6 +348,57 @@ func TestStartupAndFoldersSave(t *testing.T) {
 	}
 }
 
+// The form refuses a downloads folder that every save refuses, and it saves
+// nothing then.
+func TestStartupChecksDownloadsFolder(t *testing.T) {
+	absolute := t.TempDir()
+	t.Setenv("CLIAMP_TEST_ABSOLUTE", absolute)
+	t.Setenv("CLIAMP_TEST_RELATIVE", "Music")
+	for _, tt := range []struct {
+		dir  string
+		want bool // the form saves it
+	}{
+		{"", true},
+		{absolute, true},
+		{" ~/Music/saved ", true},
+		{"$CLIAMP_TEST_ABSOLUTE", true},
+		{"$CLIAMP_TEST_UNSET", true},
+		{"Music/saved", false},
+		{"~music/saved", false},
+		{"$CLIAMP_TEST_RELATIVE", false},
+	} {
+		t.Run(tt.dir, func(t *testing.T) {
+			t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+			m := newSetupModel()
+			m.openStartup()
+			m.handleKey(keyPress(tea.KeyRight, ""))
+			m.startup.downloadsDir = tt.dir
+			m.handleKey(tea.KeyPressMsg(tea.Key{Code: 's', Mod: tea.ModCtrl}))
+
+			raw, err := config.LoadRawSection("downloads")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.want {
+				if m.stage != stageMenu || m.startup.err != nil || raw["directory"] != strings.TrimSpace(tt.dir) {
+					t.Fatalf("stage = %v, error %v, saved %q", m.stage, m.startup.err, raw)
+				}
+				return
+			}
+			top, err := config.LoadRawSection("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.stage != stageStartup || m.startup.err == nil || m.startup.cursor != 2 || len(raw)+len(top) != 0 {
+				t.Fatalf("stage = %v, error %v, field %d, saved %q and %q", m.stage, m.startup.err, m.startup.cursor, top, raw)
+			}
+			if view := m.View().Content; !strings.Contains(ansi.Strip(view), "must be an absolute path") {
+				t.Errorf("the form does not show the error:\n%s", ansi.Strip(view))
+			}
+		})
+	}
+}
+
 func TestStartupKeepsOnlyInstalledWasmProvider(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
