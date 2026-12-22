@@ -824,7 +824,7 @@ func Load() (Config, error) {
 
 	section := "" // current [section] header, empty = top-level
 	set := cfg.setter(section)
-	inString := false // the lines after an unclosed quote can be a part of the value
+	inString := false // the lines after an unclosed quote or an empty value can hold the value
 	var legacyExpandPlaylist *bool
 	for i := 0; i < len(lines); {
 		n := i + 1
@@ -901,7 +901,7 @@ func Load() (Config, error) {
 		default:
 			cfg.ignore(n, unknownKey(section, key, val))
 		}
-		inString = openString(val) || inString && err != nil
+		inString = val == "" || openString(val) || inString && err != nil
 	}
 
 	if cfg.ExpandPlaylist == nil {
