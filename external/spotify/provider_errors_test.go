@@ -308,6 +308,58 @@ func TestCanAddToPlaylistAcceptsOwnedAndCollaborative(t *testing.T) {
 	}
 }
 
+// Without the user ID no playlist counts as the user's own. The next load of
+// the list must ask for the ID again.
+func TestPlaylistsAsksForUserIDAgain(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		reload func(p *SpotifyProvider)
+	}{
+		{"Refresh", (*SpotifyProvider).Refresh},
+		{"cached list expires", func(*SpotifyProvider) { time.Sleep(playlistListCacheTTL) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				routes := playlistRoutes(apiResponse(http.StatusOK, `{"total":0,"items":[]}`))
+				profile, calls := routes["/v1/me"], 0
+				routes["/v1/me"] = func(req *http.Request) *http.Response {
+					if calls++; calls == 1 {
+						return apiResponse(http.StatusForbidden, "")(req)
+					}
+					return profile(req)
+				}
+				p := stubSpotifyAPI("own", routes)
+				check := func(load, wantSection string, wantAdd bool) {
+					t.Helper()
+					lists, err := p.Playlists()
+					if err != nil {
+						t.Fatalf("%s: %v", load, err)
+					}
+					for _, pl := range lists {
+						if pl.ID == "mine" && pl.Section != wantSection {
+							t.Errorf("%s: own playlist is in %q, want %q", load, pl.Section, wantSection)
+						}
+						if pl.ID == "followed" && p.CanAddToPlaylist(pl) != wantAdd {
+							t.Errorf("%s: CanAddToPlaylist() of a followed playlist = %v, want %v", load, !wantAdd, wantAdd)
+						}
+					}
+				}
+
+				check("load without the user ID", "Followed playlists", true)
+				tt.reload(p)
+				check("second load", "Your playlists", false)
+				tt.reload(p)
+				check("third load", "Your playlists", false)
+				if calls != 2 {
+					t.Errorf("sent %d profile requests, want 2", calls)
+				}
+			})
+		})
+	}
+}
+
 func TestRefreshDropsCachedLists(t *testing.T) {
 	p := New(nil, "own", 320)
 	p.listCache = []playlist.PlaylistInfo{{ID: "stale"}}

@@ -46,7 +46,6 @@ type SpotifyProvider struct {
 	bitrate    int
 	soloist    *soloistController // non-nil when backend == "soloist"
 	userID     string             // Spotify user ID, fetched lazily on first Playlists() call
-	meFetched  bool               // /v1/me has been attempted this session; suppresses retry on failure
 	mu         sync.Mutex
 	trackCache map[string]*playlistCache // playlist ID → cache entry
 	pending    map[string]*pendingTracks
@@ -295,7 +294,6 @@ func (p *SpotifyProvider) Refresh() {
 // to the account. p.mu must be held.
 func (p *SpotifyProvider) resetSessionScopedStateLocked() {
 	p.userID = ""
-	p.meFetched = false
 	p.listCache = nil
 	clear(p.trackCache)
 	clear(p.pending)

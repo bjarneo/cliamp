@@ -19,16 +19,15 @@ import (
 const playlistListCacheTTL = 5 * time.Minute
 
 // currentUserID returns the authenticated user's Spotify ID, fetched from
-// /v1/me at most once per session. Failures are remembered so a network blip
-// during the first call doesn't trigger a request on every later use.
+// /v1/me once per session. After a failure it returns "", and the next call
+// asks again.
 func (p *SpotifyProvider) currentUserID(ctx context.Context) string {
 	p.mu.Lock()
-	if p.meFetched {
-		id := p.userID
-		p.mu.Unlock()
+	id := p.userID
+	p.mu.Unlock()
+	if id != "" {
 		return id
 	}
-	p.mu.Unlock()
 
 	var me struct {
 		ID string `json:"id"`
@@ -40,7 +39,6 @@ func (p *SpotifyProvider) currentUserID(ctx context.Context) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.userID = me.ID
-	p.meFetched = true
 	return p.userID
 }
 
