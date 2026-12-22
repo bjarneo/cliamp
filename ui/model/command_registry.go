@@ -367,7 +367,13 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed, Keys: []string{"esc", "backspace", "b"}, KeyLabel: "Esc", RunKey: "esc", Label: "Playlist", ContextHelp: true, Cancel: true},
 	{Mode: commandModeNavBrowser, Keys: []string{"esc", "b", "h", "left", "backspace"}, KeyLabel: "Esc", Label: "Back", RunKey: "esc", ContextHelp: true, Cancel: true},
 	{Mode: commandModeMain | commandModeProvider | commandModeNavBrowser, Keys: []string{"ctrl+f"}, KeyLabel: "Ctrl+F", Label: "Search active provider or YouTube", Hint: "Search", Keymap: true, ContextHelp: true},
-	{Mode: commandModeKeymap | commandModeFileBrowser | commandModePlaylistPicker | commandModePlaylistManager | commandModeQueue | commandModeDevicePicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back", ContextHelp: true, Cancel: true},
+	{Mode: commandModeKeymap | commandModePlaylistPicker | commandModePlaylistManager | commandModeQueue | commandModeDevicePicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back", ContextHelp: true, Cancel: true},
+	{Mode: commandModeFileBrowser, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back", LabelFor: func(m *Model) string {
+		if m.fileBrowser.targetPlaylist != "" {
+			return "Done" // it also adds the marked rows to the playlist
+		}
+		return "Back"
+	}, ContextHelp: true, Cancel: true},
 	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch | commandModePlaylistManagerInput | commandModePlaylistPickerInput | commandModeSearch | commandModeNetSearch | commandModeSearchOverlay | commandModeJump | commandModeURL | commandModeAuthCode | commandModeProviderSearch, Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Cancel", ContextHelp: true, Cancel: true},
 	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Apply filter", ContextHelp: true, Primary: true},
 	{Mode: commandModePlaylistManagerInput | commandModePlaylistPickerInput | commandModeAuthCode, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Confirm", ContextHelp: true, Primary: true},

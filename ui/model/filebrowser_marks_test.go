@@ -172,3 +172,23 @@ func TestFileBrowserMarksInsideAMarkedFolder(t *testing.T) {
 		})
 	}
 }
+
+// Esc in the browser of a playlist adds the marks before it closes, so the
+// hint bar and the keymap call it Done.
+func TestFileBrowserEscIsDoneForAPlaylist(t *testing.T) {
+	for target, want := range map[string]string{"": "Back", "Mix": "Done"} {
+		t.Run(want, func(t *testing.T) {
+			m, _, _ := markTestModel(t, target)
+			browse(t, m, "space")
+			mode, _ := m.commandContext()
+			if help := stripAnsi(m.commandHelp(mode)); !strings.HasPrefix(help, "Esc "+want+" ") {
+				t.Errorf("hint bar = %q, want Esc %s", help, want)
+			}
+			rows := m.keymapRows()
+			i := slices.IndexFunc(rows, func(r keymapRow) bool { return r.label == "Esc" })
+			if i < 0 || rows[i].action != want {
+				t.Errorf("the keymap does not list Esc as %s", want)
+			}
+		})
+	}
+}
