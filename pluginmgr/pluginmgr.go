@@ -330,12 +330,15 @@ func install(source, updateID string, yes, check bool) error {
 	}
 	fmt.Fprintf(output, "Installed %s → %s\n", printable(name), printable(dest))
 	fmt.Fprintf(output, "Open setup: cliamp setup plugins.%s\n", name)
+	step := "If cliamp runs, restart it to load the plugin."
+	if updateID != "" {
+		step = "If cliamp runs, load the new code with: cliamp plugins reload " + name
+	}
 	// The switch in config.toml stays after a removal.
 	if cfg, err := config.Load(); err == nil {
-		if hint := disabledHint(cfg, name); hint != "" {
-			fmt.Fprintln(output, hint)
-		}
+		step = cmp.Or(disabledHint(cfg, name), step)
 	}
+	fmt.Fprintln(output, step)
 	return nil
 }
 

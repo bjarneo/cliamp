@@ -119,6 +119,51 @@ func TestRefuseChangedAndUnapprovedModules(t *testing.T) {
 	}
 }
 
+// A provider compiles at its first use. An update or a fresh approval before
+// that use needs no restart, unless the registrations change.
+func TestUpdateBeforeFirstUse(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	t.Setenv("HOME", dir)
+	plugins := filepath.Join(dir, "plugins")
+	manifest := wasm.Manifest{ID: "library", Version: "1", Commands: []string{"ping"}, Permissions: []string{"provider"}, Provider: &wasm.Provider{}}
+	wasmtest.Install(t, plugins, manifest)
+	m, err := New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	ping := func() error {
+		_, err := m.EmitCommand(t.Context(), "library", "ping", nil)
+		return err
+	}
+
+	other := manifest
+	other.Commands = []string{"ping", "run"}
+	wasmtest.Install(t, plugins, other)
+	if err := ping(); err == nil || !strings.Contains(err.Error(), "Restart cliamp") {
+		t.Errorf("update with a new command: %v, want the restart", err)
+	}
+
+	manifest.Version = "2"
+	path, data := filepath.Join(plugins, "library.wasm"), wasmtest.Module(t, manifest)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ping(); err == nil || !strings.Contains(err.Error(), "cliamp plugins trust library") {
+		t.Errorf("file without an approval: %v, want the command that approves it", err)
+	}
+	if err := plugintrust.ApproveHash(plugins, "library", path, plugintrust.Hash(data), manifest.Permissions); err != nil {
+		t.Fatal(err)
+	}
+	if err := ping(); err != nil {
+		t.Fatalf("after the approval: %v", err)
+	}
+	if got := m.plugins[0].instance.Version; got != "2" {
+		t.Errorf("version %s runs, want 2", got)
+	}
+}
+
 func TestReloadTimeoutQueuedDoesNotCutOver(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)

@@ -245,9 +245,15 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 		}
 	}
 	if lazy {
-		// Keep the approved digest, not the module's bytes. Check the same
-		// digest again even if the installation changes after discovery.
-		p.deferred = func() (*wasm.Instance, error) { return approved(f, trust) }
+		// An update or a fresh approval can change the file and its digest
+		// before the first use. Read both again.
+		p.deferred = func() (*wasm.Instance, error) {
+			trust, err := plugintrust.Load(filepath.Dir(f.Path))
+			if err != nil {
+				return nil, err
+			}
+			return approved(f, trust)
+		}
 	} else if err = instance.Start(m.ctx, p.host); err != nil {
 		instance.Close()
 		return err
@@ -334,12 +340,9 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 	if err != nil {
 		return err
 	}
-	md := i.Manifest
-	md.Version = p.Version
-	md.Description = p.Description
-	if !reflect.DeepEqual(md, p.Manifest) {
+	if err := p.accepts(i); err != nil {
 		i.Close()
-		return errors.New("registrations changed. Restart cliamp")
+		return err
 	}
 	if err := i.Start(ctx, p.host); err != nil {
 		i.Close()
@@ -393,6 +396,17 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		}
 		return errClosed
 	}
+}
+
+// accepts returns an error when i registers something else than the running
+// plugin, because the UI and the player keep the registrations of the start.
+func (p *guest) accepts(i *wasm.Instance) error {
+	md := i.Manifest
+	md.Version, md.Description = p.Version, p.Description
+	if !reflect.DeepEqual(md, p.Manifest) {
+		return errors.New("registrations changed. Restart cliamp")
+	}
+	return nil
 }
 
 // reloadState makes the reload cutover decision atomic with respect to a
@@ -479,9 +493,9 @@ func (p *guest) compile() error {
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(i.Manifest, p.Manifest) {
+	if err := p.accepts(i); err != nil {
 		i.Close()
-		return errors.New("provider manifest changed")
+		return err
 	}
 	p.instance = i
 	p.deferred = nil

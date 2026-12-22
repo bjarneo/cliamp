@@ -429,6 +429,9 @@ func TestUpdateShowsWhatChanged(t *testing.T) {
 	if err := Install(path, true); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.HasSuffix(out.String(), "\nIf cliamp runs, restart it to load the plugin.\n") {
+		t.Errorf("install names no step for a running cliamp:\n%s", out)
+	}
 
 	setInput(t, "")
 	out.Reset()
@@ -455,7 +458,7 @@ func TestUpdateShowsWhatChanged(t *testing.T) {
 	if err := Update("p", false, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Version: 1.0.0 → 1.1.0", "\nDeclared permissions: ui, exec, fs\n", "\nNew since your last approval: exec, fs\n"} {
+	for _, want := range []string{"Version: 1.0.0 → 1.1.0", "\nDeclared permissions: ui, exec, fs\n", "\nNew since your last approval: exec, fs\n", "cliamp plugins reload p\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("prompt lacks %q:\n%s", want, out)
 		}

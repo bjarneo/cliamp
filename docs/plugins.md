@@ -92,7 +92,7 @@ A secret field requires `credentials` and uses the credential store. The wizard 
 For a Rust project, run `cargo test --manifest-path hello/Cargo.toml` to test guest logic locally. Native tests receive an error for host calls. Use the Wasm diagnostic host to test the callbacks.
 `cliamp plugins dev hello` watches source changes and repeats the build and diagnostic test. It does not approve code.
 A Rust build keeps the compiled crates of the project, so the next build compiles only the changed crates. They are in `~/.cache/cliamp/plugin-build/<directory>-<hash>` on Linux, `~/Library/Caches/cliamp/plugin-build` on macOS and `%LocalAppData%\cliamp\plugin-build` on Windows. The template needs about 18 MB. You can delete the directory at any time.
-After an update or fresh approval, use `cliamp plugins reload hello` to replace the code in the running player. Omit the ID to reload all active plugins.
+After an update or fresh approval, use `cliamp plugins reload hello` to replace the code in the running player. Omit the ID to reload all active plugins. A provider reads its code at its first use, so it needs no reload before that.
 Restart cliamp for new plugins, changes to registrations, or new configuration. If verification fails, the old instance continues to run.
 
 cliamp reads `~/.config/cliamp/plugins/<id>.wasm` at startup. The ID must match the file stem. Use 1 to 63 lowercase ASCII letters, digits, underscores or hyphens. Start with a letter or digit.
