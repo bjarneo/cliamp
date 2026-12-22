@@ -385,7 +385,7 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 			j.fail(ipc.Errorf(ipc.CodeConflict, "a newer queue.load replaced this one"))
 			return nil
 		case err != nil:
-			j.fail(ipc.Errorf(ipc.CodeFailed, "%v", err))
+			j.fail(refused(err))
 			return nil
 		case start > 0 && start >= len(tracks):
 			j.fail(indexError(start, len(tracks), "the list"))

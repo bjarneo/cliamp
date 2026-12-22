@@ -3,6 +3,7 @@
 package player
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -97,8 +98,10 @@ func TestSwitchAudioDeviceLinux(t *testing.T) {
 		name       string
 		sinkInputs string
 		deviceName string
+		refusal    string // what pactl prints when it refuses the move
 		wantArgs   string
 		wantErr    string
+		notFound   bool
 	}{
 		{
 			name: "move-sink-input passes double dash before leading-dash device",
@@ -112,6 +115,30 @@ func TestSwitchAudioDeviceLinux(t *testing.T) {
 			sinkInputs: "Sink Input #1\n\tapplication.name = \"other\"\n\tapplication.process.id = \"999999\"\n",
 			deviceName: "speakers",
 			wantErr:    "no stream",
+		},
+		{
+			name:       "an unknown device without a stream",
+			sinkInputs: "Sink Input #1\n\tapplication.name = \"other\"\n",
+			deviceName: "nope",
+			wantErr:    `device "nope" not found`,
+			notFound:   true,
+		},
+		{
+			name:       "an unknown device",
+			sinkInputs: "Sink Input #9\n\tapplication.process.id = \"" + myPID + "\"\n",
+			deviceName: "nope",
+			refusal:    "Failure: No such entity",
+			wantArgs:   "-- move-sink-input 9 nope",
+			wantErr:    `device "nope" not found`,
+			notFound:   true,
+		},
+		{
+			name:       "the sound server refuses a listed device",
+			sinkInputs: "Sink Input #9\n\tapplication.process.id = \"" + myPID + "\"\n",
+			deviceName: "speakers",
+			refusal:    "Failure: Invalid argument",
+			wantArgs:   "-- move-sink-input 9 speakers",
+			wantErr:    "move-sink-input: Failure: Invalid argument",
 		},
 		{
 			name:       "the system default clears the stored device",
@@ -135,19 +162,25 @@ func TestSwitchAudioDeviceLinux(t *testing.T) {
 				t.Fatal(err)
 			}
 			writeExecutable(t, filepath.Join(dir, "pactl"), `#!/bin/sh
-if [ "$1" = "list" ] && [ "$2" = "sink-inputs" ]; then
-	cat "$TEST_SINK_INPUTS"
-	exit 0
-fi
+case "$1 $2" in
+"list sink-inputs") cat "$TEST_SINK_INPUTS"; exit ;;
+"list sinks") printf 'Sink #1\n\tName: speakers\n\tDescription: Speakers\n'; exit ;;
+"get-default-sink "*) echo speakers; exit ;;
+esac
 printf '%s\n' "$*" > "$TEST_PACTL_LOG"
+[ -z "$TEST_REFUSAL" ] || { echo "$TEST_REFUSAL"; exit 1; }
 `)
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("TEST_SINK_INPUTS", inputsPath)
 			t.Setenv("TEST_PACTL_LOG", logPath)
+			t.Setenv("TEST_REFUSAL", tt.refusal)
 
 			err := SwitchAudioDevice(tt.deviceName)
 			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("SwitchAudioDevice() error = %v, want %q", err, tt.wantErr)
+			}
+			if got := errors.Is(err, ErrDeviceNotFound); got != tt.notFound {
+				t.Fatalf("errors.Is(%v, ErrDeviceNotFound) = %v, want %v", err, got, tt.notFound)
 			}
 			raw, err := os.ReadFile(logPath)
 			if err != nil && (tt.wantArgs != "" || !os.IsNotExist(err)) {

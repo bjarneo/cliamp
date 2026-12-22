@@ -37,6 +37,27 @@ func failed(err error) *ipc.Error {
 	return ipc.Errorf(ipc.CodeFailed, "%v", err)
 }
 
+// refused returns the error of a call that names a playlist, an album, an
+// artist or a station of a provider. An error that is no refusal, such as a
+// network error, is failed.
+func refused(err error) *ipc.Error {
+	if index, ok := errors.AsType[*playlist.IndexError](err); ok {
+		return indexError(index.Index, index.Length, "the playlist")
+	}
+	code := ipc.CodeFailed
+	switch {
+	case errors.Is(err, playlist.ErrNotFound):
+		code = ipc.CodeNotFound
+	case errors.Is(err, playlist.ErrInvalidName):
+		code = ipc.CodeInvalidParams
+	case errors.Is(err, playlist.ErrReadOnly), errors.Is(err, errors.ErrUnsupported):
+		code = ipc.CodeUnsupported
+	case errors.Is(err, playlist.ErrExists), errors.Is(err, playlist.ErrDirTrack):
+		code = ipc.CodeConflict
+	}
+	return ipc.Errorf(code, "%v", err)
+}
+
 // ipcProvider returns the provider with key. An empty key names the local
 // provider.
 func (m *Model) ipcProvider(key string) (provider.Entry, *ipc.Error) {
@@ -115,7 +136,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 				}
 				tracks, more, err := window.TracksWindow(ctx, p.Playlist, p.Offset, limit)
 				if err != nil {
-					return nil, failed(err)
+					return nil, refused(err)
 				}
 				return makePage(ipcTracks(tracks, p.Offset, favorite), p.Offset, -1, more), nil
 			})
@@ -123,7 +144,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
 			tracks, err := loadTracks(ctx, entry.Provider, p.Playlist)
 			if err != nil {
-				return nil, failed(err)
+				return nil, refused(err)
 			}
 			return pageSlice(tracks, p.Offset, p.Limit, defaultPageLimit, trackConverter(favorite)), nil
 		})
@@ -175,7 +196,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			return ipcWork(j, func(context.Context) (any, *ipc.Error) {
 				albums, err := browser.ArtistAlbums(p.Artist)
 				if err != nil {
-					return nil, failed(err)
+					return nil, refused(err)
 				}
 				return pageSlice(albums, p.Offset, p.Limit, defaultPageLimit, albumInfo), nil
 			})
@@ -240,7 +261,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
 			tracks, err := loadAlbumTracks(ctx, loader, p.Album)
 			if err != nil {
-				return nil, failed(err)
+				return nil, refused(err)
 			}
 			return pageSlice(tracks, p.Offset, p.Limit, defaultPageLimit, trackConverter(favorite)), nil
 		})
@@ -253,7 +274,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
 			added, _, err := toggler.ToggleFavorite(p.Playlist)
 			if err != nil {
-				return nil, failed(err)
+				return nil, refused(err)
 			}
 			return ipc.FavoriteResult{Favorite: added}, nil
 		})
@@ -347,7 +368,7 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 	// left the changed local file.
 	written := func(m *Model, result any, err error) tea.Cmd {
 		if err != nil {
-			j.fail(failed(err))
+			j.fail(refused(err))
 			return nil
 		}
 		if local {
@@ -382,7 +403,7 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 			return struct{}{}, renamer.RenamePlaylist(p.Playlist, p.Name)
 		}, func(m *Model, _ struct{}, err error) tea.Cmd {
 			if err != nil {
-				j.fail(failed(err))
+				j.fail(refused(err))
 				return nil
 			}
 			if m.localProvider != nil && name == m.localProvider.Name() {
@@ -404,6 +425,11 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 			return struct{}{}, deleter.RemoveTrack(p.Playlist, *p.Index)
 		}, written)
 	case "playlist.add":
+		_, batch := provider.As[provider.PlaylistBatchWriter](entry.Provider)
+		if _, ok := provider.As[provider.PlaylistWriter](entry.Provider); !ok && !batch {
+			j.fail(unsupported(entry, "adding tracks"))
+			return nil
+		}
 		return ipcApply(j, func(ctx context.Context) (any, error) {
 			added, skipped, err := provider.AddTracks(ctx, entry.Provider, p.Playlist, tracks)
 			return ipc.PlaylistAddResult{Added: added, Skipped: skipped}, err

@@ -107,7 +107,7 @@ Clients branch on `error.code`. The `message` is for people and can change.
 | `invalid_request` | The frame is not a valid request object, or it exceeds 1 MiB. |
 | `unknown_method` | The server has no method with this name. A version 2 name gets a message that names its replacement. |
 | `invalid_params` | The parameters do not match the method, or an index is out of range. |
-| `not_found` | The named provider, playlist, theme, device, plugin or job does not exist. |
+| `not_found` | The named provider, playlist, album, artist, theme, device, plugin or job does not exist. |
 | `unsupported` | The provider cannot do this operation. |
 | `conflict` | The current state does not allow the call, or the queue changed after the revision that the call names. |
 | `unavailable` | This runtime does not serve the method, or cliamp is busy or shutting down. |
@@ -428,7 +428,8 @@ mode, so read `active` to find the mode in use.
 | `provider.favorite` | `provider`, `playlist` | `{"favorite"}` |
 
 The flags of `provider.list` tell which methods each provider serves. A method
-that the provider cannot serve fails with `unsupported`. Use the IDs that
+that the provider cannot serve fails with `unsupported`. A Wasm provider reports
+each error only as text, so an unknown ID also fails with `failed`. Use the IDs that
 `provider.playlists` returns in the other calls. The IDs of radio favorites,
 catalog stations and search results end in the station URL, such as
 `f:<station URL>`. So an ID still names the same station when the list changes.
@@ -468,6 +469,13 @@ The default `provider` is `local`. Another provider needs `writable` in
 `playlist.replace` saves a new order, a sort or a deduplication in one call.
 It keeps the directory sources of the playlist. A track from another
 directory becomes an explicit entry, unless the playlist already supplies it.
+
+An edit of a playlist that does not exist fails with `not_found`.
+`playlist.add` and `playlist.replace` create a local playlist instead. A new
+name that is in use fails with `conflict`. A name that cannot be a file name
+fails with `invalid_params`. `Favorites` and `Recently Played` accept no edit,
+so an edit fails with `unsupported`. A track that a directory source supplies
+cannot go away, so `playlist.remove` fails with `conflict`.
 
 When an edit changes the playlist in the queue, playback continues on a copy.
 A rename keeps the link to the new name. Use `queue.load` to load the edited

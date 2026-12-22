@@ -70,14 +70,17 @@ const (
 	authProbeEndpoint = "getPlaylists"
 )
 
-// credentialsError carries a user-facing message while matching
-// ErrBadCredentials, without appending the sentinel's text to the message.
-// Only a protocol-level rejection (Subsonic error 40) builds one: a bare
-// HTTP status is too ambiguous to condemn a user's credentials with.
-type credentialsError struct{ msg string }
+// codeError carries a user-facing message while matching kind, without
+// appending the text of kind to the message. Only a protocol-level rejection
+// (Subsonic error 40 or 70) builds one: a bare HTTP status is too ambiguous
+// to condemn a user's credentials with.
+type codeError struct {
+	kind error
+	msg  string
+}
 
-func (e credentialsError) Error() string        { return e.msg }
-func (e credentialsError) Is(target error) bool { return target == ErrBadCredentials }
+func (e codeError) Error() string { return e.msg }
+func (e codeError) Unwrap() error { return e.kind }
 
 // Sort type constants for album browsing (Subsonic getAlbumList2 "type" parameter).
 const (
@@ -241,11 +244,14 @@ func checkSubsonicError(prefix, status string, apiErr *subsonicError) error {
 		return nil
 	}
 	if apiErr != nil && apiErr.Message != "" {
-		// Code 40 is the spec's "wrong username or password".
-		if apiErr.Code == 40 {
-			return credentialsError{msg: fmt.Sprintf("%s: %s (code %d)", prefix, apiErr.Message, apiErr.Code)}
+		msg := fmt.Sprintf("%s: %s (code %d)", prefix, apiErr.Message, apiErr.Code)
+		switch apiErr.Code {
+		case 40: // The spec's "wrong username or password".
+			return codeError{kind: ErrBadCredentials, msg: msg}
+		case 70: // The spec's "requested data was not found".
+			return codeError{kind: playlist.ErrNotFound, msg: msg}
 		}
-		return fmt.Errorf("%s: %s (code %d)", prefix, apiErr.Message, apiErr.Code)
+		return errors.New(msg)
 	}
 	return fmt.Errorf("%s: request failed (status %q)", prefix, status)
 }

@@ -239,6 +239,12 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("http status %d: %s", e.status, e.message)
 }
 
+// Is makes a 404 response match playlist.ErrNotFound. The Web API sends it
+// for an unknown playlist, album or artist ID.
+func (e *apiError) Is(target error) bool {
+	return target == playlist.ErrNotFound && e.status == http.StatusNotFound
+}
+
 // newAPIError reads the message from a Spotify error body. Web API errors
 // use {"error":{"message":...}}, and OAuth errors use error_description.
 func newAPIError(status int, body []byte) *apiError {

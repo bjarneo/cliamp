@@ -434,24 +434,34 @@ func TestSearchTracks(t *testing.T) {
 }
 
 func TestSubsonicError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{
-			"subsonic-response": {
-				"status": "failed",
-				"error": {"code": 40, "message": "Wrong username or password"}
-			}
-		}`))
-	}))
-	defer srv.Close()
+	kinds := []error{ErrBadCredentials, playlist.ErrNotFound}
+	for _, tt := range []struct {
+		code    int
+		message string
+		want    error // nil when the error is of no kind
+	}{
+		{code: 40, message: "Wrong username or password", want: ErrBadCredentials},
+		{code: 50, message: "User is not authorized"},
+		{code: 70, message: "Playlist not in the library", want: playlist.ErrNotFound},
+	} {
+		t.Run(tt.message, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"subsonic-response":{"status":"failed","error":{"code":%d,"message":%q}}}`, tt.code, tt.message)
+			}))
+			defer srv.Close()
 
-	c := NewNavidromeClient(Config{BaseURL: srv.URL, User: "bad", Password: "creds"})
-	_, err := c.Playlists()
-	if err == nil {
-		t.Fatal("expected error for bad credentials, got nil")
-	}
-	if !strings.Contains(err.Error(), "Wrong username or password") {
-		t.Errorf("error = %q, expected credential error", err.Error())
+			c := NewNavidromeClient(Config{BaseURL: srv.URL, User: "u", Password: "p"})
+			_, err := c.Playlists()
+			if want := fmt.Sprintf("%s (code %d)", tt.message, tt.code); err == nil || !strings.HasSuffix(err.Error(), want) {
+				t.Errorf("error = %v, want the suffix %q", err, want)
+			}
+			for _, kind := range kinds {
+				if got := errors.Is(err, kind); got != (kind == tt.want) {
+					t.Errorf("errors.Is(%v, %v) = %v", err, kind, got)
+				}
+			}
+		})
 	}
 }
 

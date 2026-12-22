@@ -254,9 +254,9 @@ func (p *Provider) catalogEntry(prefix string, s CatalogStation) playlist.Playli
 func (p *Provider) Tracks(id string) ([]playlist.Track, error) {
 	// The location offer is a question, not a playlist. The UI intercepts it
 	// before reaching here; refuse it by name so a caller that does not (an
-	// IPC client, say) gets a useful error rather than "invalid station ID".
+	// IPC client, say) gets a useful error rather than "not found".
 	if id == locationConsentID {
-		return nil, errors.New("radio: the location row is a prompt, not a playlist")
+		return nil, fmt.Errorf("radio: the location row is a prompt, not a playlist: %w", errors.ErrUnsupported)
 	}
 
 	if IsCatalogOrFavID(id) {
@@ -279,13 +279,13 @@ func (p *Provider) Tracks(id string) ([]playlist.Track, error) {
 		return nil, err
 	}
 	if prefix != "l" {
-		return nil, errors.New("unknown station type")
+		return nil, fmt.Errorf("station %q %w", id, playlist.ErrNotFound)
 	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if idx < 0 || idx >= len(p.stations) {
-		return nil, errors.New("invalid local station index")
+		return nil, fmt.Errorf("local station %q %w", id, playlist.ErrNotFound)
 	}
 	return []playlist.Track{{
 		Path: p.stations[idx].url, Title: p.stations[idx].name, Stream: true, Realtime: true,
@@ -537,7 +537,7 @@ func (p *Provider) favoriteTarget(id string) (CatalogStation, error) {
 	if _, _, err := parseStationID(id); err != nil {
 		return CatalogStation{}, err
 	}
-	return CatalogStation{}, errors.New("cannot favorite local stations")
+	return CatalogStation{}, fmt.Errorf("cannot favorite local stations: %w", errors.ErrUnsupported)
 }
 
 // listedStation finds a station of the catalog or the search results by its
@@ -555,7 +555,7 @@ func (p *Provider) listedStation(prefix, key string) (CatalogStation, error) {
 		i = slices.IndexFunc(stations, func(s CatalogStation) bool { return s.URL == key })
 	}
 	if i < 0 || i >= len(stations) {
-		return CatalogStation{}, errors.New("the station is no longer in the list")
+		return CatalogStation{}, fmt.Errorf("the station was %w in the list", playlist.ErrNotFound)
 	}
 	return stations[i], nil
 }
@@ -575,7 +575,7 @@ func (p *Provider) favoriteStation(id string) (CatalogStation, error) {
 	if ok {
 		return alias, nil
 	}
-	return CatalogStation{}, errors.New("unknown favorite station")
+	return CatalogStation{}, fmt.Errorf("favorite station %w", playlist.ErrNotFound)
 }
 
 // SetSearchResults activates search mode with the given results.
@@ -765,7 +765,7 @@ func parseStationID(id string) (prefix string, idx int, err error) {
 	}
 	idx, err = strconv.Atoi(idxStr)
 	if err != nil {
-		return "", 0, errors.New("invalid station ID")
+		return "", 0, fmt.Errorf("station %q %w", id, playlist.ErrNotFound)
 	}
 	return prefix, idx, nil
 }

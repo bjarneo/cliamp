@@ -583,7 +583,7 @@ func deviceCommand() *cli.Command {
 				return nil
 			default:
 				if _, err := stateCall(ctx, "device.set", &ipc.Params{Name: arg}); err != nil {
-					return withHint(err, ipc.CodeFailed, "Run cliamp device list for the devices.")
+					return withHint(err, ipc.CodeNotFound, "Run cliamp device list for the devices.")
 				}
 				fmt.Printf("Audio device: %s\n", arg)
 				return nil

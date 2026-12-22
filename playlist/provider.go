@@ -1,6 +1,9 @@
 package playlist
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // ErrNeedsAuth is returned by providers that require interactive sign-in
 // before they can be used.
@@ -18,6 +21,31 @@ var ErrListChanged = errors.New("list changed while loading")
 // ErrPlaylistUnchanged is returned by the fn of an UpdatePlaylist call when fn
 // made no change. UpdatePlaylist then saves nothing and returns nil.
 var ErrPlaylistUnchanged = errors.New("playlist unchanged")
+
+// A provider wraps one of these errors when it refuses what a call names. A
+// caller can then tell a wrong name from an external failure, such as a
+// network error.
+var (
+	// ErrNotFound: the playlist, album, artist or station does not exist.
+	ErrNotFound = errors.New("not found")
+	// ErrExists: the new name belongs to another playlist.
+	ErrExists = errors.New("already exists")
+	// ErrInvalidName: no playlist can have the name.
+	ErrInvalidName = errors.New("invalid playlist name")
+	// ErrReadOnly: the playlist accepts no edit.
+	ErrReadOnly = errors.New("cannot be modified")
+	// ErrDirTrack: the track comes from a directory source of the playlist.
+	ErrDirTrack = errors.New("is supplied by a directory source")
+)
+
+// IndexError reports a track index, from 0, that is out of range.
+type IndexError struct {
+	Index, Length int
+}
+
+func (e *IndexError) Error() string {
+	return fmt.Sprintf("track index %d out of range", e.Index)
+}
 
 // PlaylistInfo describes a playlist with its name and track count.
 //

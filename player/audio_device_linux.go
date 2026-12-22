@@ -138,16 +138,31 @@ func SwitchAudioDevice(deviceName string) error {
 		if toDefault {
 			return nil
 		}
-		return errors.New("cliamp has no stream in PipeWire or PulseAudio")
+		return switchError(deviceName, errors.New("cliamp has no stream in PipeWire or PulseAudio"))
 	}
 	ctxMove, cancelMove := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
 	defer cancelMove()
 	cmd := pactlCommand(ctxMove, "--", "move-sink-input",
 		strconv.Itoa(sinkInputIdx), deviceName)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("move-sink-input: %s (%w)", strings.TrimSpace(string(out)), err)
+		err = fmt.Errorf("move-sink-input: %s (%w)", strings.TrimSpace(string(out)), err)
+		if toDefault {
+			return err
+		}
+		return switchError(deviceName, err)
 	}
 	return nil
+}
+
+// switchError returns err, the reason that a switch to deviceName failed, or
+// ErrDeviceNotFound when the sound server lists no such device. pactl has one
+// error for both cases.
+func switchError(deviceName string, err error) error {
+	devices, listErr := ListAudioDevices("")
+	if listErr != nil || len(devices) == 0 || slices.ContainsFunc(devices, func(d AudioDevice) bool { return d.Name == deviceName }) {
+		return err
+	}
+	return fmt.Errorf("device %q %w", deviceName, ErrDeviceNotFound)
 }
 
 // findCliampSinkInput scans pactl sink-input output and prioritizes an exact

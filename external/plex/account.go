@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 const (
@@ -508,13 +509,19 @@ func (a *AccountAPI) sameServerClient() *http.Client {
 	return httpclient.SameServer(a.client)
 }
 
-// statusError is an HTTP error response from plex.tv.
+// statusError is an HTTP error response from plex.tv or a media server.
 type statusError struct {
 	code   int
 	status string
 }
 
 func (e *statusError) Error() string { return "HTTP " + e.status }
+
+// Is makes a 404 response match playlist.ErrNotFound. A media server sends it
+// for an unknown album or playlist ID.
+func (e *statusError) Is(target error) bool {
+	return target == playlist.ErrNotFound && e.code == http.StatusNotFound
+}
 
 // transient reports whether a plex.tv request may succeed when sent again:
 // a network failure, a server error, or a 408 or 429 answer, which asks the

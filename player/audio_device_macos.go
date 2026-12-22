@@ -238,5 +238,5 @@ func SwitchAudioDevice(deviceName string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("device %q not found", deviceName)
+	return fmt.Errorf("device %q %w", deviceName, ErrDeviceNotFound)
 }

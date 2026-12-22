@@ -53,7 +53,7 @@ func runDeviceScript(script, device string) (string, error) {
 		case exitNoDeviceModule:
 			return "", errNoDeviceModule
 		case exitNoDevice:
-			return "", fmt.Errorf("device %q not found", device)
+			return "", fmt.Errorf("device %q %w", device, ErrDeviceNotFound)
 		}
 		return "", fmt.Errorf("powershell: %w: %s", err, strings.TrimSpace(string(exit.Stderr)))
 	}

@@ -517,6 +517,22 @@ func TestConfigureModel(t *testing.T) {
 	}
 }
 
+// An unknown playlist ends the start before the audio device opens. The error
+// names the playlist once.
+func TestHeadlessUnknownPlaylist(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, name := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(name, filepath.Join(home, name))
+	}
+	t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
+	name := "Nope"
+	err := run(config.Overrides{Playlist: &name}, nil, true)
+	if want := `--playlist: playlist "Nope" not found`; err == nil || err.Error() != want {
+		t.Fatalf("run error = %v, want %s", err, want)
+	}
+}
+
 // A second headless instance stops before it builds the providers, opens
 // the audio device or loads the plugins. The app.quit hook of a plugin
 // would otherwise change the files of the running instance.

@@ -80,7 +80,7 @@ func (p *Provider) Name() string { return "Local" }
 // via names containing ".." or path separators.
 func (p *Provider) safePath(name string) (string, error) {
 	if strings.ContainsAny(name, "/\\") || strings.TrimSpace(name) == "" {
-		return "", fmt.Errorf("invalid playlist name %q", name)
+		return "", fmt.Errorf("%w %q", playlist.ErrInvalidName, name)
 	}
 	resolved := filepath.Join(p.dir, name+".toml")
 	if !strings.HasPrefix(resolved, filepath.Clean(p.dir)+string(filepath.Separator)) {
@@ -103,19 +103,28 @@ func (p *Provider) safePath(name string) (string, error) {
 	return resolved, nil
 }
 
+// refusal is an error that matches errs and shows only its own message.
+type refusal struct {
+	msg  string
+	errs []error
+}
+
+func (e *refusal) Error() string   { return e.msg }
+func (e *refusal) Unwrap() []error { return e.errs }
+
 // validateNewName refuses a name that is not a file name on every system.
 func validateNewName(name string) error {
 	if i := strings.IndexAny(name, "/\\:<>\"|?*"); i >= 0 {
-		return fmt.Errorf("a playlist name cannot contain %c", name[i])
+		return &refusal{fmt.Sprintf("a playlist name cannot contain %c", name[i]), []error{playlist.ErrInvalidName}}
 	}
 	if name == ".." || name == "." || strings.TrimSpace(name) == "" {
-		return fmt.Errorf("invalid playlist name %q", name)
+		return fmt.Errorf("%w %q", playlist.ErrInvalidName, name)
 	}
 	if strings.ContainsFunc(name, unicode.IsControl) {
-		return errors.New("a playlist name cannot contain a control character, such as a tab")
+		return &refusal{"a playlist name cannot contain a control character, such as a tab", []error{playlist.ErrInvalidName}}
 	}
 	if windowsDevice.MatchString(name) {
-		return fmt.Errorf("a playlist name cannot be %s, because Windows reserves it", name)
+		return &refusal{fmt.Sprintf("a playlist name cannot be %s, because Windows reserves it", name), []error{playlist.ErrInvalidName}}
 	}
 	return nil
 }
@@ -123,6 +132,16 @@ func validateNewName(name string) error {
 // windowsDevice matches a name that Windows keeps for a device, with or without
 // an extension. CON.toml is then the console and not a file.
 var windowsDevice = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)`)
+
+// lookupError returns the error for a failed read of the named playlist. A
+// name without a file, or a name that no file can have, is not a playlist.
+// It returns nil for a nil err.
+func lookupError(name string, err error) error {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, playlist.ErrInvalidName) {
+		return &refusal{fmt.Sprintf("playlist %q not found", name), []error{playlist.ErrNotFound, err}}
+	}
+	return err
+}
 
 // lock serializes the load-modify-save cycles of playlist writes. The mutex
 // covers goroutines that share this Provider. The file lock covers other
@@ -572,7 +591,7 @@ func (p *Provider) CreatePlaylist(_ context.Context, name string) (string, error
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return "", fmt.Errorf("playlist %q already exists", name)
+			return "", fmt.Errorf("playlist %q %w", name, playlist.ErrExists)
 		}
 		return "", err
 	}
@@ -658,7 +677,7 @@ func (p *Provider) createDocument(name string, data []byte) error {
 		return fmt.Errorf("resolving playlist path: %w", err)
 	}
 	if _, err := os.Lstat(path); err == nil {
-		return fmt.Errorf("playlist %q already exists", name)
+		return fmt.Errorf("playlist %q %w", name, playlist.ErrExists)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("stat playlist %q: %w", name, err)
 	}
@@ -972,18 +991,19 @@ func (p *Provider) savePlaylistWithDoc(name string, existing *playlistDoc, track
 func (p *Provider) editableDocByName(name string) (*playlistDoc, error) {
 	path, err := p.safePath(name)
 	if err != nil {
-		return nil, err
+		return nil, lookupError(name, err)
 	}
-	return editableDoc(path)
+	doc, err := editableDoc(path)
+	return doc, lookupError(name, err)
 }
 
 // errReservedHistoryName is returned when a caller tries to write to or
 // otherwise mutate the synthetic history playlist.
-var errReservedHistoryName = errors.New(`"Recently Played" is a virtual history playlist and cannot be modified`)
+var errReservedHistoryName = fmt.Errorf(`"Recently Played" is a virtual history playlist and %w`, playlist.ErrReadOnly)
 
 // errReservedFavoritesName is returned when a caller tries to write to or
 // otherwise mutate the synthetic favorites playlist.
-var errReservedFavoritesName = errors.New(`"Favorites" is a virtual favorites playlist and cannot be modified`)
+var errReservedFavoritesName = fmt.Errorf(`"Favorites" is a virtual favorites playlist and %w`, playlist.ErrReadOnly)
 
 // writable returns the error for a name that belongs to a virtual playlist,
 // or nil when a write to the name can go to a playlist file. Every method
@@ -1003,9 +1023,10 @@ func writable(name string) error {
 func (p *Provider) loadDocByName(name string) (*playlistDoc, error) {
 	path, err := p.safePath(name)
 	if err != nil {
-		return nil, err
+		return nil, lookupError(name, err)
 	}
-	return p.loadDoc(path)
+	doc, err := p.loadDoc(path)
+	return doc, lookupError(name, err)
 }
 
 // SavePlaylist overwrites a playlist with the given tracks.
@@ -1220,7 +1241,7 @@ func (p *Provider) RenamePlaylist(oldName, newName string) error {
 	defer unlock()
 	oldPath, err := p.safePath(oldName)
 	if err != nil {
-		return fmt.Errorf("invalid playlist name %q: %w", oldName, err)
+		return lookupError(oldName, err)
 	}
 	if err := validateNewName(newName); err != nil {
 		return err
@@ -1231,11 +1252,13 @@ func (p *Provider) RenamePlaylist(oldName, newName string) error {
 	}
 	move := func(from string) error {
 		if _, err := os.Stat(newPath); err == nil {
-			return fmt.Errorf("playlist %q already exists", newName)
+			return fmt.Errorf("playlist %q %w", newName, playlist.ErrExists)
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("stat destination playlist %q: %w", newName, err)
 		}
-		if err := os.Rename(from, newPath); err != nil {
+		if err := os.Rename(from, newPath); errors.Is(err, fs.ErrNotExist) {
+			return lookupError(oldName, err)
+		} else if err != nil {
 			return fmt.Errorf("rename playlist %q to %q: %w", oldName, newName, err)
 		}
 		return nil
@@ -1272,9 +1295,9 @@ func (p *Provider) DeletePlaylist(name string) error {
 	defer unlock()
 	path, err := p.safePath(name)
 	if err != nil {
-		return err
+		return lookupError(name, err)
 	}
-	return os.Remove(path)
+	return lookupError(name, os.Remove(path))
 }
 
 // PlaylistDocument returns the playlist's raw TOML bytes, including sections
@@ -1349,10 +1372,10 @@ func (p *Provider) RemoveTrack(name string, index int) error {
 	// of every directory file must not hold the lock.
 	tracks := doc.expandScans(scans, false, nil)
 	if index < 0 || index >= len(tracks) {
-		return fmt.Errorf("track index %d out of range", index)
+		return &playlist.IndexError{Index: index, Length: len(tracks)}
 	}
 	if tracks[index].DirSourced {
-		return fmt.Errorf("track %d (%s) is supplied by a directory source; remove the file from the directory or edit the playlist's [[dir]] section", index+1, tracks[index].Path)
+		return fmt.Errorf("track %d (%s) %w; remove the file from the directory or edit the playlist's [[dir]] section", index+1, tracks[index].Path, playlist.ErrDirTrack)
 	}
 
 	var kept []int

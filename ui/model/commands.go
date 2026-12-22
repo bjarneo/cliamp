@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"time"
@@ -276,6 +277,8 @@ func (m *Model) finishDeviceSwitch(msg deviceSwitchedMsg) tea.Cmd {
 		saveErr := m.deviceSwitched(msg.name, msg.err)
 		if job != nil {
 			switch {
+			case errors.Is(msg.err, player.ErrDeviceNotFound):
+				job.fail(ipc.Errorf(ipc.CodeNotFound, "switch the audio device: %v", msg.err))
 			case msg.err != nil:
 				job.fail(ipc.Errorf(ipc.CodeFailed, "switch the audio device: %v", msg.err))
 			case saveErr != nil:

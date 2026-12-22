@@ -469,7 +469,7 @@ func (c *Client) call(ctx context.Context, method, path string, params url.Value
 	case resp.StatusCode == http.StatusUnauthorized:
 		return fmt.Errorf("plex: token invalid or expired")
 	default:
-		return fmt.Errorf("plex: %s: HTTP %s", path, resp.Status)
+		return fmt.Errorf("plex: %s: %w", path, &statusError{code: resp.StatusCode, status: resp.Status})
 	}
 
 	if result == nil {

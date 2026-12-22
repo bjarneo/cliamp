@@ -146,7 +146,7 @@ func radioSortTypes() []provider.SortType {
 func (p *Provider) GenreTracks(genreID, sortType string) ([]playlist.Track, error) {
 	code, state, ok := parsePlaceID(genreID)
 	if !ok {
-		return nil, fmt.Errorf("radio: unknown place %q", genreID)
+		return nil, fmt.Errorf("radio: place %q %w", genreID, playlist.ErrNotFound)
 	}
 
 	stations, err := Stations(StationQuery{
@@ -166,7 +166,7 @@ func (p *Provider) GenreTracks(genreID, sortType string) ([]playlist.Track, erro
 func (p *Provider) ToggleGenreFavorite(genreID string) (bool, error) {
 	code, state, ok := parsePlaceID(genreID)
 	if !ok {
-		return false, fmt.Errorf("radio: unknown place %q", genreID)
+		return false, fmt.Errorf("radio: place %q %w", genreID, playlist.ErrNotFound)
 	}
 
 	p.mu.Lock()

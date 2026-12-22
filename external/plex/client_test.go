@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 // newTestClient returns a Client pointed at the given test server.
@@ -1305,6 +1306,20 @@ func TestClientKeepsRouteOnHTTPError(t *testing.T) {
 	}
 	if discoveries.Load() != 0 || c.baseURL != deadURL {
 		t.Fatalf("an HTTP error rediscovered the route: %d discoveries, route %q", discoveries.Load(), c.baseURL)
+	}
+}
+
+// The server answers 404 for an ID that it does not know.
+func TestClientReportsAnUnknownID(t *testing.T) {
+	for status, want := range map[int]bool{http.StatusNotFound: true, http.StatusInternalServerError: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+		}))
+		_, err := NewClient(srv.URL, "test-token").Tracks("9")
+		srv.Close()
+		if err == nil || errors.Is(err, playlist.ErrNotFound) != want {
+			t.Errorf("Tracks after HTTP %d = %v, want not found: %v", status, err, want)
+		}
 	}
 }
 

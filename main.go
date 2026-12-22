@@ -245,7 +245,7 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 		tracks, err := providers.local.Tracks(cfg.Playlist)
 		stopNotice()
 		if err != nil {
-			return fmt.Errorf("playlist %q: %w", cfg.Playlist, err)
+			return fmt.Errorf("--playlist: %w", err)
 		}
 		pl.Add(tracks...)
 	} else if liveChannels {

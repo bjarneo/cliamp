@@ -113,7 +113,7 @@ func (p *ChannelProvider) Tracks(id string) ([]playlist.Track, error) {
 		}
 	}
 	if !found {
-		return nil, fmt.Errorf("cliamp radio: unknown channel %q", id)
+		return nil, fmt.Errorf("cliamp radio: channel %q %w", id, playlist.ErrNotFound)
 	}
 
 	if !channel.hasSongs() {

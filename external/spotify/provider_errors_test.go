@@ -67,6 +67,15 @@ func TestNewAPIErrorReadsSpotifyMessage(t *testing.T) {
 	}
 }
 
+func TestAPIErrorMatchesNotFound(t *testing.T) {
+	for status, want := range map[int]bool{http.StatusNotFound: true, http.StatusForbidden: false, http.StatusBadGateway: false} {
+		err := fmt.Errorf("spotify: album: %w", newAPIError(status, nil))
+		if got := errors.Is(err, playlist.ErrNotFound); got != want {
+			t.Errorf("errors.Is(%v, playlist.ErrNotFound) = %v, want %v", err, got, want)
+		}
+	}
+}
+
 func TestWebAPIReportsLongRetryAfterWithoutWaiting(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

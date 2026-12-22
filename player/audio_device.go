@@ -1,6 +1,9 @@
 package player
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 // CaptureSinkPrefix starts the name of each null sink that cliamp creates to
 // capture Soloist audio. cliamp records these sinks, so playing into one makes
@@ -18,6 +21,10 @@ type AudioDevice struct {
 	Description string // human-readable label
 	Active      bool   // true when cliamp plays on this device
 }
+
+// ErrDeviceNotFound is wrapped by SwitchAudioDevice when no audio device has
+// the given name.
+var ErrDeviceNotFound = errors.New("not found")
 
 // IsDefaultAudioDevice reports whether name selects the system default output.
 func IsDefaultAudioDevice(name string) bool {

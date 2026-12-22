@@ -318,7 +318,7 @@ func (*Provider) Artists() ([]provider.ArtistInfo, error) {
 func (p *Provider) ArtistAlbums(id string) ([]provider.AlbumInfo, error) {
 	idx := slices.IndexFunc(categories, func(c category) bool { return c.ID == id })
 	if idx < 0 {
-		return nil, fmt.Errorf("unknown podcast category %q", id)
+		return nil, fmt.Errorf("podcast category %q %w", id, playlist.ErrNotFound)
 	}
 	p.ensureLoaded()
 	p.mu.Lock()
@@ -357,7 +357,7 @@ func (p *Provider) AlbumTracks(id string) ([]playlist.Track, error) { return p.T
 func (p *Provider) AlbumTracksContext(ctx context.Context, id string) ([]playlist.Track, error) {
 	feedURL := showFeedURL(id)
 	if feedURL == "" {
-		return nil, fmt.Errorf("invalid podcast show ID %q", id)
+		return nil, fmt.Errorf("invalid podcast show ID %q: %w", id, playlist.ErrNotFound)
 	}
 	tracks, err := resolve.Feed(ctx, feedURL)
 	if err != nil {
@@ -420,7 +420,7 @@ func (p *Provider) ToggleFavorite(id string) (bool, string, error) {
 	}
 	s, ok := p.shows[showFeedURL(id)]
 	if !ok {
-		return false, "", fmt.Errorf("unknown podcast show %q", id)
+		return false, "", fmt.Errorf("podcast show %q %w", id, playlist.ErrNotFound)
 	}
 	added := !p.subscribedLocked(s.FeedURL)
 	if err := p.setSubscribedLocked(s, added, 0); err != nil {
