@@ -392,10 +392,11 @@ func TestSourceRefused(t *testing.T) {
 		ended    bool
 		want     string
 		wantErr  string
+		denied   bool // the error is ErrDownloadDenied
 		signIns  int
 	}{
 		{name: "ended session", password: "pw", ended: true, want: base + "/Items/track-1/Download?ApiKey=session-2&api_key=session-2", signIns: 2},
-		{name: "live session", password: "pw", wantErr: refusal.Error(), signIns: 1},
+		{name: "live session", password: "pw", wantErr: "jellyfin: no permission to download media: " + refusal.Error(), denied: true, signIns: 1},
 		{name: "wrong password", password: "changed", ended: true, wantErr: "jellyfin: auth: http status 401 Unauthorized", signIns: 2},
 		{name: "another server", url: "https://other.example.com/Items/track-1/Download", password: "pw", ended: true, wantErr: refusal.Error(), signIns: 1},
 	} {
@@ -416,6 +417,9 @@ func TestSourceRefused(t *testing.T) {
 			got, err := NewProvider(c, "Jellyfin").SourceRefused(url, refusal)
 			if got != tt.want || (err == nil) != (tt.wantErr == "") || err != nil && err.Error() != tt.wantErr {
 				t.Fatalf("SourceRefused() = (%q, %v), want (%q, %q)", got, err, tt.want, tt.wantErr)
+			}
+			if denied := errors.Is(err, playlist.ErrDownloadDenied); denied != tt.denied {
+				t.Errorf("%v is ErrDownloadDenied = %v, want %v", err, denied, tt.denied)
 			}
 			if srv.signIns != tt.signIns {
 				t.Fatalf("sign-ins = %d, want %d", srv.signIns, tt.signIns)

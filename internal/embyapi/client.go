@@ -637,7 +637,8 @@ func (c *Client) ResolveSource(source string) (string, error) {
 
 // SourceRefused handles a download of streamURL that the server refused with
 // cause. When the server ended the session, it signs in again and returns the
-// URL with the new token. Otherwise it returns an error.
+// URL with the new token. When the server still accepts the token, the user has
+// no permission for the download route, and the error names that permission.
 func (c *Client) SourceRefused(streamURL string, cause error) (string, error) {
 	itemID, ok := c.StreamItemID(streamURL)
 	if !ok {
@@ -650,7 +651,7 @@ func (c *Client) SourceRefused(streamURL string, cause error) (string, error) {
 	if u := c.streamURL(itemID, c.authToken()); u != streamURL {
 		return u, nil
 	}
-	return "", cause
+	return "", fmt.Errorf("%s: %w: %w", c.dialect.name(), playlist.ErrDownloadDenied, cause)
 }
 
 // validItemID reports whether id is safe in the path of a request. The path

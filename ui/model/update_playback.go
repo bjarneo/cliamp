@@ -282,7 +282,7 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		m.err = msg.err
 		// A local file is never gated, so m.err alone reports its failure.
 		if idx >= 0 && !plainLocalPath(msg.path) {
-			m.status.Errorf(statusTTLLong, "Couldn't play %s — track is gated, restricted, or unavailable.", track.DisplayName())
+			m.status.Errorf(statusTTLLong, "Couldn't play %s — %s.", track.DisplayName(), streamFailure(msg.err))
 		}
 		return nil
 	}
@@ -300,6 +300,15 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 	// fill the loaded playlist.
 	backfillCmd := m.backfillLoadedPlaylistDuration(track)
 	return tea.Batch(resumeCmd, historyCmd, m.preloadNext(), backfillCmd)
+}
+
+// streamFailure returns the reason that the status line gives for a stream that
+// does not play. m.err holds the complete error.
+func streamFailure(err error) string {
+	if errors.Is(err, playlist.ErrDownloadDenied) {
+		return playlist.ErrDownloadDenied.Error()
+	}
+	return "track is gated, restricted, or unavailable"
 }
 
 // refreshStationCmd starts a directory lookup for a radio station whose saved

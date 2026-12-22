@@ -83,6 +83,12 @@ Jellyfin API tokens apply to the server and have no current user. Without `user`
 
 ## Troubleshooting
 
+### `no permission to download media`
+
+The server lists its library, but it refuses to send the tracks to your account. cliamp plays each track through the download route of the server.
+
+Fix: Ask the administrator to select **Allow media downloads** for your account. The setting is on the page of the account in **Dashboard > Users**.
+
 ### `http status 301 Moved Permanently to https://...`
 
 The address in `url` redirects to the address in the error. cliamp sends your login only to the server in `url`. It also cannot sign in through a 301 or 302 redirect from `http` to `https`.

@@ -6,6 +6,10 @@ import "errors"
 // before they can be used.
 var ErrNeedsAuth = errors.New("sign-in required")
 
+// ErrDownloadDenied is returned when a server accepts the sign-in but refuses
+// the download route, which a provider needs to play a track.
+var ErrDownloadDenied = errors.New("no permission to download media")
+
 // ErrListChanged is returned when a list changed underneath a load that was
 // reading it in pages, so the pages already read can no longer be combined
 // into one coherent result. Reopening the list starts a clean load.
