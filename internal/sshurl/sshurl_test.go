@@ -1,6 +1,9 @@
 package sshurl
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParse(t *testing.T) {
 	tests := []struct {
@@ -194,5 +197,42 @@ func TestLastMessage(t *testing.T) {
 				t.Errorf("LastMessage(%q) = %q, want %q", tt.stderr, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestWithoutPassword(t *testing.T) {
+	tests := []struct{ url, want string }{
+		{"ssh://me:secret@nas:2222/music/Who? #1.mp3", "ssh://me@nas:2222/music/Who? #1.mp3"},
+		{"ssh://me:se:cr@et@[::1]/a.mp3", "ssh://me@[::1]/a.mp3"},
+		{"http://me:secret@radio.example", "http://me@radio.example"},
+		{"http://:secret@radio.example/live", "http://@radio.example/live"},
+		{"ssh://me@nas/a.mp3", "ssh://me@nas/a.mp3"},
+		{"ssh://nas:2222/music/a:b@c.mp3", "ssh://nas:2222/music/a:b@c.mp3"},
+		{"https://radio.example:8000?mail=a:b@c.example", "https://radio.example:8000?mail=a:b@c.example"},
+		{"ytsearch1:a:b@c", "ytsearch1:a:b@c"},
+		{"/music/a:b@c.mp3", "/music/a:b@c.mp3"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := WithoutPassword(tt.url); got != tt.want {
+			t.Errorf("WithoutPassword(%q) = %q, want %q", tt.url, got, tt.want)
+		}
+	}
+}
+
+// The error goes to the screen and to cliamp.log, so it must not hold the
+// password.
+func TestParseErrorHidesThePassword(t *testing.T) {
+	for _, raw := range []string{
+		"ssh://me:secret@-nas/a.mp3",
+		"ssh://-me:secret@nas/a.mp3",
+		"ssh://me:secret@nas",
+		"ssh://me:secret@/a.mp3",
+		"ssh://me:secret@nas:port/a.mp3",
+	} {
+		_, err := Parse(raw)
+		if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), "me@") {
+			t.Errorf("Parse(%q) error = %v, want the address without the password", raw, err)
+		}
 	}
 }

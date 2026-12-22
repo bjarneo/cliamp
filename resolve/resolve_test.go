@@ -751,6 +751,26 @@ func TestRemoteRequiresClassifiedURLs(t *testing.T) {
 	}
 }
 
+// The error goes to the screen and to cliamp.log. A private feed and an IPTV
+// list have their login in the address or in the query.
+func TestRemoteErrorHidesTheLogin(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	closed := strings.TrimPrefix(srv.URL, "http://")
+	srv.Close()
+	for _, u := range []string{
+		"http://me:secret@" + closed + "/list.m3u",
+		"http://" + closed + "/list.m3u?username=me&password=secret",
+		"http://me:secret@" + closed + "/list.pls",
+		"http://me:secret@" + closed + "/feed.xml",
+		"http://" + closed + "/feed.xml?auth=secret",
+	} {
+		_, err := Remote([]string{u})
+		if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), closed) {
+			t.Errorf("Remote(%q) error = %v, want the address without the login", u, err)
+		}
+	}
+}
+
 // TestClassifyRemote pins the one URL list that Args and Remote share,
 // including the order rules between overlapping predicates.
 func TestClassifyRemote(t *testing.T) {

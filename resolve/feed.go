@@ -60,7 +60,7 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("fetching feed: %w", err)
+		return nil, fmt.Errorf("fetching feed: %w", httpclient.SanitizeURLError(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

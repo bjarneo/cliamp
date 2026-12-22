@@ -208,7 +208,7 @@ func checkSSHFile(arg string) error {
 		return err
 	}
 	if !playlist.IsAudioFile(remote.Path) {
-		return fmt.Errorf("%s is not an audio file: for a remote folder, run \"cliamp playlist create NAME --ssh HOST DIR\"", arg)
+		return fmt.Errorf("%s is not an audio file: for a remote folder, run \"cliamp playlist create NAME --ssh HOST DIR\"", sshurl.WithoutPassword(arg))
 	}
 	return nil
 }
@@ -329,20 +329,20 @@ func RemoteContext(ctx context.Context, urls []string) ([]playlist.Track, error)
 		case kindM3U:
 			t, err := resolveM3U(ctx, u)
 			if err != nil {
-				return nil, fmt.Errorf("resolving m3u %s: %w", u, err)
+				return nil, fmt.Errorf("resolving m3u %s: %w", httpclient.SanitizeURLText(u), err)
 			}
 			tracks = append(tracks, t...)
 		case kindPLS:
 			t, err := resolvePLS(ctx, u)
 			if err != nil {
-				return nil, fmt.Errorf("resolving pls %s: %w", u, err)
+				return nil, fmt.Errorf("resolving pls %s: %w", httpclient.SanitizeURLText(u), err)
 			}
 			tracks = append(tracks, t...)
 		default:
 			// kindFeed, or kindStream that Args sniffed as a feed.
 			t, err := Feed(ctx, u)
 			if err != nil {
-				return nil, fmt.Errorf("resolving feed %s: %w", u, err)
+				return nil, fmt.Errorf("resolving feed %s: %w", httpclient.SanitizeURLText(u), err)
 			}
 			tracks = append(tracks, t...)
 		}
@@ -703,9 +703,13 @@ func buildTracks(n int, build func(i int) playlist.Track) []playlist.Track {
 func httpGet(ctx context.Context, rawURL string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, httpclient.SanitizeURLError(err)
 	}
-	return httpClient.Do(req)
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, httpclient.SanitizeURLError(err)
+	}
+	return resp, nil
 }
 
 // maxPlaylistBody caps how much of a remote playlist we read before

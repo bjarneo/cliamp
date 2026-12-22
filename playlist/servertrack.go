@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/bjarneo/cliamp/internal/sshurl"
 )
 
 // trackServers holds the provider key of each media server whose tracks have
@@ -79,11 +81,13 @@ func StableTrack(t Track) Track {
 	return t
 }
 
-// WithoutLogin returns rawURL without the login parameters of a Subsonic,
-// Jellyfin, Emby or Plex URL. Log lines, plugins and media controls get this
-// form. The stream URL of a server that is not configured stays in the files
-// of the user with its login. Any other path comes back unchanged.
+// WithoutLogin returns rawURL without the password of its user and without the
+// login parameters of a Subsonic, Jellyfin, Emby or Plex URL. Log lines, plugins
+// and media controls get this form. The stream URL of a server that is not
+// configured stays in the files of the user with its login. Any other path comes
+// back unchanged.
 func WithoutLogin(rawURL string) string {
+	rawURL = sshurl.WithoutPassword(rawURL)
 	base, _, ok := strings.Cut(rawURL, "?")
 	if !ok || !IsURL(rawURL) {
 		return rawURL

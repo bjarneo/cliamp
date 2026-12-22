@@ -352,6 +352,8 @@ func TestWithoutLogin(t *testing.T) {
 		{"Emby", "https://emby.example/emby/Items/7/Download?api_key=key", "https://emby.example/emby/Items/7/Download"},
 		{"Plex", "http://plex.example:32400/library/parts/1/a.flac?download=1&X-Plex-Token=key", "http://plex.example:32400/library/parts/1/a.flac?download=1"},
 		{"address with a password", "https://me:secret@jelly.example/Items/i1/Download?api_key=key", "https://jelly.example/Items/i1/Download"},
+		{"radio with a password", "https://me:secret@radio.example/live?t=30", "https://me@radio.example/live?t=30"},
+		{"SSH file with a password", "ssh://me:secret@nas/music/Who? #1.mp3", "ssh://me@nas/music/Who? #1.mp3"},
 		{"malformed address", "https://music.example:port/rest/stream?id=s1&s=salt&t=token&u=user", "https://music.example:port/rest/stream"},
 		{"radio", "https://radio.example/live?t=30&s=128&b=2&a=1", "https://radio.example/live?t=30&s=128&b=2&a=1"},
 		{"search", "ytsearch1:who are you?", "ytsearch1:who are you?"},

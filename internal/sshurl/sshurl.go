@@ -2,6 +2,7 @@
 package sshurl
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -37,7 +38,12 @@ var nameMarks = strings.NewReplacer("?", "%3F", "#", "%23")
 // Accepts formats like ssh://host/path, ssh://user@host/path, ssh://host:2222/path.
 func Parse(raw string) (Parsed, error) {
 	u, err := url.Parse(nameMarks.Replace(raw))
+	raw = WithoutPassword(raw) // for the errors
 	if err != nil {
+		// The error of url.Parse repeats the URL.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
 		return Parsed{}, fmt.Errorf("invalid ssh URL %q: %w", raw, err)
 	}
 	if u.Scheme != "ssh" {
@@ -77,6 +83,29 @@ func Parse(raw string) (Parsed, error) {
 		Port: port,
 		Path: u.Path,
 	}, nil
+}
+
+// WithoutPassword returns rawURL without the password of its user. It accepts
+// each scheme and leaves the rest of the text as it is, so an error or a log
+// line can name the address.
+func WithoutPassword(rawURL string) string {
+	scheme, rest, ok := strings.Cut(rawURL, "://")
+	if !ok {
+		return rawURL
+	}
+	address := rest
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		address = rest[:end]
+	}
+	at := strings.LastIndexByte(address, '@')
+	if at < 0 {
+		return rawURL
+	}
+	user, _, ok := strings.Cut(address[:at], ":")
+	if !ok {
+		return rawURL
+	}
+	return scheme + "://" + user + rest[at:]
 }
 
 // LastMessage returns the last line that ssh or its remote command wrote to
