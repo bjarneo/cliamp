@@ -669,6 +669,11 @@ drives first because cliamp does not check mount status. `cliamp save` and the `
 use the same directory, in the TUI and in headless mode. Files remain ordinary local audio
 files and are not automatically substituted into online playlists.
 
+A save never replaces a file. When another file has the same name, the new file
+gets a number, such as `Artist - Song (1).m4a`. yt-dlp writes to a hidden
+directory inside the download directory, and cliamp moves the finished file out
+of it.
+
 ## Proxy
 
 cliamp reads the proxy variables `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and

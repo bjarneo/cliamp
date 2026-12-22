@@ -2,11 +2,14 @@ package tracksave
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/bjarneo/cliamp/playlist"
 )
@@ -294,5 +297,162 @@ func TestSaveToAvoidsOverwritingExistingFilesAndSymlinks(t *testing.T) {
 	}
 	if got, err := os.ReadFile(victim); err != nil || string(got) != "untouched" {
 		t.Fatalf("symlink target was modified: %q, err = %v", got, err)
+	}
+}
+
+// fakeYTDL puts a yt-dlp shell script on PATH. $url is the page and $file is
+// the target in the folder of -o. As yt-dlp does, the script keeps a file with
+// that name, and it adds to a partial file. It runs extra before the rename.
+func fakeYTDL(t *testing.T, extra string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("skipping Unix shell script test on Windows")
+	}
+	script := `#!/bin/sh
+for url; do :; done
+while [ "$1" != -o ]; do shift; done
+file="${2%/*}/Artist - Song.m4a"
+if [ ! -e "$file" ]; then
+	printf 'audio of %s' "$url" >> "$file.part"
+	` + extra + `
+	mv "$file.part" "$file" || exit 1
+fi
+printf '"%s"\n' "$file"
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// savedFiles returns the content of each file in dir by its name. A folder
+// that a download left there fails the test.
+func savedFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string]string)
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[e.Name()] = string(data)
+	}
+	return files
+}
+
+const (
+	pageOne = "https://www.youtube.com/watch?v=one"
+	pageTwo = "https://www.youtube.com/watch?v=two"
+)
+
+func TestSaveToDownload(t *testing.T) {
+	tests := []struct {
+		name  string
+		extra string // added to the fake yt-dlp
+		pages []string
+		saved []string // returned file for each page, "" for an error
+		files map[string]string
+	}{
+		{
+			name:  "tracks with one name",
+			pages: []string{pageOne, pageTwo},
+			saved: []string{"Artist - Song.m4a", "Artist - Song (1).m4a"},
+			files: map[string]string{"Artist - Song.m4a": "audio of " + pageOne, "Artist - Song (1).m4a": "audio of " + pageTwo},
+		},
+		{
+			name:  "one track again",
+			pages: []string{pageOne, pageTwo, pageTwo, pageOne},
+			saved: []string{"Artist - Song.m4a", "Artist - Song (1).m4a", "Artist - Song (1).m4a", "Artist - Song.m4a"},
+			files: map[string]string{"Artist - Song.m4a": "audio of " + pageOne, "Artist - Song (1).m4a": "audio of " + pageTwo},
+		},
+		{
+			name:  "cover that the yt-dlp config asks for",
+			extra: `printf cover > "${file%.m4a}.webp"`,
+			pages: []string{pageOne},
+			saved: []string{"Artist - Song.m4a"},
+			files: map[string]string{"Artist - Song.m4a": "audio of " + pageOne, "Artist - Song.webp": "cover"},
+		},
+		{
+			name:  "one track again with metadata that changed",
+			extra: `printf "metadata$(cat "$0.again" 2>/dev/null)" > "${file%.m4a}.info.json"; printf ' again' > "$0.again"`,
+			pages: []string{pageOne, pageOne},
+			saved: []string{"Artist - Song.m4a", "Artist - Song.m4a"},
+			files: map[string]string{"Artist - Song.m4a": "audio of " + pageOne, "Artist - Song.info.json": "metadata"},
+		},
+		{
+			name:  "failed download",
+			extra: "echo 'ERROR: no more data' >&2; exit 1",
+			pages: []string{pageOne},
+			saved: []string{""},
+			files: map[string]string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fakeYTDL(t, tt.extra)
+			dir := t.TempDir()
+			for i, page := range tt.pages {
+				want := ""
+				if tt.saved[i] != "" {
+					want = filepath.Join(dir, tt.saved[i])
+				}
+				got, err := SaveTo(context.Background(), playlist.Track{Path: page}, dir)
+				if got != want || (err != nil) != (want == "") {
+					t.Fatalf("SaveTo() of page %d = %q, %v, want %q", i, got, err, want)
+				}
+			}
+			if got := savedFiles(t, dir); !maps.Equal(got, tt.files) {
+				t.Fatalf("files = %q, want %q", got, tt.files)
+			}
+		})
+	}
+}
+
+// Two downloads with one name must not share a partial file.
+func TestSaveToRunsDownloadsApart(t *testing.T) {
+	started := t.TempDir()
+	// Neither download ends before both have written their partial file.
+	fakeYTDL(t, `touch "`+started+`/$$"
+	while [ "$(ls "`+started+`" | wc -l)" -lt 2 ]; do sleep 0.01; done`)
+	dir := t.TempDir()
+	pages := []string{pageOne, pageTwo}
+	saved := make([]string, len(pages))
+	errs := make([]error, len(pages))
+	var wg sync.WaitGroup
+	for i, page := range pages {
+		wg.Go(func() {
+			saved[i], errs[i] = SaveTo(context.Background(), playlist.Track{Path: page}, dir)
+		})
+	}
+	wg.Wait()
+	files := savedFiles(t, dir)
+	for i, page := range pages {
+		if errs[i] != nil {
+			t.Fatalf("SaveTo(%q) error = %v", page, errs[i])
+		}
+		if got := files[filepath.Base(saved[i])]; got != "audio of "+page {
+			t.Errorf("%s holds %q, want the audio of %s", saved[i], got, page)
+		}
+	}
+	if len(files) != len(pages) {
+		t.Errorf("files = %q, want %d", files, len(pages))
+	}
+}
+
+func TestSaveToCancelLeavesNoFile(t *testing.T) {
+	fakeYTDL(t, "exec sleep 30")
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	if got, err := SaveTo(ctx, playlist.Track{Path: pageOne}, dir); err == nil {
+		t.Fatalf("SaveTo() = %q, want an error after the cancel", got)
+	}
+	if files := savedFiles(t, dir); len(files) != 0 {
+		t.Fatalf("files = %q, want none", files)
 	}
 }

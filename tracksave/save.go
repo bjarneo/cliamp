@@ -2,7 +2,9 @@
 package tracksave
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -48,7 +50,7 @@ func SaveTo(ctx context.Context, track playlist.Track, directory string) (string
 		return "", err
 	}
 	if NeedsDownload(track) {
-		return resolve.DownloadYTDLContext(ctx, track.Path, saveDir)
+		return download(ctx, track.Path, saveDir)
 	}
 	resolvedSource, srcInfo, ok := insideTempDir(track.Path)
 	if track.Stream || !ok {
@@ -72,8 +74,46 @@ func SaveTo(ctx context.Context, track playlist.Track, directory string) (string
 	if name == "" || name == "." || name == ".." {
 		name = "track"
 	}
-	ext := cleanExt(filepath.Ext(resolvedSource))
+	return saveAs(saveDir, name, cleanExt(filepath.Ext(resolvedSource)), func(destination string) error {
+		err := copyFileExclusive(resolvedSource, destination)
+		if errors.Is(err, os.ErrExist) {
+			if dstInfo, statErr := os.Stat(destination); statErr == nil && os.SameFile(srcInfo, dstInfo) {
+				return fmt.Errorf("source and destination are the same file")
+			}
+		}
+		return err
+	})
+}
 
+// download saves pageURL with yt-dlp. Each download gets its own folder in
+// saveDir. Two downloads then never write to one file, and a download that
+// fails leaves no file behind.
+func download(ctx context.Context, pageURL, saveDir string) (string, error) {
+	dir, err := os.MkdirTemp(saveDir, ".cliamp-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	file, err := resolve.DownloadYTDLContext(ctx, pageURL, dir)
+	if err != nil {
+		return "", err
+	}
+	saved, moved, err := moveFile(file, saveDir)
+	if err != nil || !moved {
+		return saved, err
+	}
+	// The yt-dlp config of the user can ask for more files, such as a cover.
+	others, _ := os.ReadDir(dir)
+	for _, other := range others {
+		_, _, _ = moveFile(filepath.Join(dir, other.Name()), saveDir)
+	}
+	return saved, nil
+}
+
+// saveAs passes a path in saveDir to put, which creates the file and fails
+// with os.ErrExist for a taken name. saveAs then adds a number to the name. It
+// returns the path that put accepts.
+func saveAs(saveDir, name, ext string, put func(destination string) error) (string, error) {
 	for attempt := 0; attempt <= maxSaveCollisionAttempts; attempt++ {
 		candidateName := name + ext
 		if attempt > 0 {
@@ -83,17 +123,13 @@ func SaveTo(ctx context.Context, track playlist.Track, directory string) (string
 		if filepath.Dir(destination) != saveDir {
 			return "", fmt.Errorf("invalid destination filename")
 		}
-		err := copyFileExclusive(resolvedSource, destination)
+		err := put(destination)
 		if err == nil {
 			return destination, nil
 		}
-		if errors.Is(err, os.ErrExist) {
-			if dstInfo, statErr := os.Stat(destination); statErr == nil && os.SameFile(srcInfo, dstInfo) {
-				return "", fmt.Errorf("source and destination are the same file")
-			}
-			continue
+		if !errors.Is(err, os.ErrExist) {
+			return "", err
 		}
-		return "", err
 	}
 	return "", fmt.Errorf("destination file already exists")
 }
@@ -155,6 +191,57 @@ func copyFileExclusive(src, dst string) error {
 		return closeErr
 	}
 	return nil
+}
+
+// moveFile moves src into saveDir and returns its new path. When saveDir holds
+// the same file already, moveFile returns the path of that file and moves
+// nothing.
+func moveFile(src, saveDir string) (path string, moved bool, err error) {
+	base := filepath.Base(src)
+	ext := filepath.Ext(base)
+	path, err = saveAs(saveDir, strings.TrimSuffix(base, ext), ext, func(destination string) error {
+		// os.Rename replaces a file, so an empty file reserves the name.
+		out, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) && sameContent(src, destination) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_ = out.Close()
+		if err := os.Rename(src, destination); err != nil {
+			_ = os.Remove(destination)
+			return err
+		}
+		moved = true
+		return nil
+	})
+	return path, moved, err
+}
+
+// sameContent reports whether b is a regular file with the bytes of a.
+func sameContent(a, b string) bool {
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	if errA != nil || errB != nil || !infoB.Mode().IsRegular() || infoA.Size() != infoB.Size() {
+		return false
+	}
+	sumA, errA := fileSum(a)
+	sumB, errB := fileSum(b)
+	return errA == nil && errB == nil && bytes.Equal(sumA, sumB)
+}
+
+func fileSum(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return nil, err
+	}
+	return h.Sum(nil), nil
 }
 
 func insideTempDir(path string) (string, os.FileInfo, bool) {
