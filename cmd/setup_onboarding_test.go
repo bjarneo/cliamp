@@ -869,6 +869,19 @@ func TestSetupPanelsShowWholeSentences(t *testing.T) {
 			}
 		}
 	}
+	// A missing tool adds rows with its install hint to the panel and to the
+	// form at 60x16.
+	missing := toolStatus{ffmpegHint: "install ffmpeg with your package manager", ytdlpHint: "pip install yt-dlp"}
+	m.openTools()
+	m.tools, m.w, m.h = missing, 60, 16
+	for _, view := range []string{m.renderGeneralDetail("tools", width, height), m.View().Content} {
+		view = ansi.Strip(view)
+		for _, s := range []string{"System & Tools ⚠ 0/2 tools ready", missing.ffmpegHint, missing.ytdlpHint} {
+			if !strings.Contains(compact(view), compact(s)) {
+				t.Errorf("the screen cuts %q:\n%s", s, view)
+			}
+		}
+	}
 	// The error of a plugin can be longer than the panel. Its first rows stay.
 	if got := wholeBlocks([]string{"Demo", "", "a", "long", "error", "text"}, 4); len(got) != 4 {
 		t.Errorf("the panel shows %q of a long error", got)

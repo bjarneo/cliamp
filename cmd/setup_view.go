@@ -849,7 +849,7 @@ func (m *setupModel) toolsBadge() string {
 	if m.tools.readyCount() == 2 {
 		return s.badgeOK.Render("✓ All tools ready")
 	}
-	return s.warn.Render(fmt.Sprintf("⚠ %d of 2 tools ready", m.tools.readyCount()))
+	return s.warn.Render(fmt.Sprintf("⚠ %d/2 tools ready", m.tools.readyCount()))
 }
 
 // ----- Appearance View (Live Theme & Visualizer Preview) -----------------
@@ -1155,7 +1155,7 @@ func (m *setupModel) viewTools() string {
 		lines = append(lines, "  "+s.ok.Render("✓ ")+s.textBold.Render("ffmpeg")+"  "+s.dim.Render(ansi.Truncate(m.tools.ffmpegPath, max(10, innerW-12), "…")))
 	} else {
 		lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("ffmpeg missing")+s.dim.Render("  AAC, ALAC, Opus, WMA"))
-		lines = append(lines, "    "+s.dim.Render("Install: "+m.tools.ffmpegHint))
+		lines = append(lines, "    "+s.dim.Render(m.tools.ffmpegHint))
 	}
 	if m.tools.ytdlpFound {
 		lines = append(lines, "  "+s.ok.Render("✓ ")+s.textBold.Render("yt-dlp")+"  "+s.dim.Render(ansi.Truncate(m.tools.ytdlpPath, max(10, innerW-12), "…")))
