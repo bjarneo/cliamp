@@ -168,11 +168,11 @@ func readFBDir(dir string) ([]fbEntry, error) {
 		isParent: true,
 	}}
 
-	// Get entries sorted by name, dirs and files mixed
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return rows, err
 	}
+	slices.SortFunc(entries, func(a, b os.DirEntry) int { return resolve.ComparePaths(a.Name(), b.Name()) })
 
 	var files []fbEntry
 	for _, e := range entries {

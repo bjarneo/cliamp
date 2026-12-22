@@ -158,6 +158,7 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 		matches := []string{arg}
 		if _, err := os.Lstat(arg); err != nil {
 			matches, _ = filepath.Glob(arg)
+			slices.SortFunc(matches, ComparePaths)
 		}
 		for i, path := range matches {
 			matches[i] = absolutePath(path)
@@ -503,9 +504,9 @@ func CollectAudioFiles(path string) ([]string, error) {
 	return AudioFiles(path, true)
 }
 
-// AudioFiles returns sorted audio file paths under dir. When recursive is
-// false only the directory's immediate children are considered. A file path
-// with a supported extension is returned directly.
+// AudioFiles returns the audio file paths under dir in the order of
+// ComparePaths. When recursive is false only the directory's immediate children
+// are considered. A file path with a supported extension is returned directly.
 //
 // Entries whose name starts with "." are skipped while scanning a directory,
 // matching the file browser. This keeps metadata sidecars such as macOS
@@ -535,7 +536,7 @@ func audioFiles(dir string, recursive bool, skip func(error)) ([]string, error) 
 			return nil, fmt.Errorf("walk audio directory %q: %w", dir, err)
 		}
 
-		slices.Sort(files)
+		slices.SortFunc(files, ComparePaths)
 		return files, nil
 	}
 
@@ -559,7 +560,7 @@ func audioFiles(dir string, recursive bool, skip func(error)) ([]string, error) 
 			files = append(files, p)
 		}
 	}
-	slices.Sort(files)
+	slices.SortFunc(files, ComparePaths)
 	return files, nil
 }
 

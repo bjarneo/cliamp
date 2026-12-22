@@ -1194,7 +1194,7 @@ func foundFiles(out, root string) []string {
 			files = append(files, pathpkg.Join(home, line))
 		}
 	}
-	slices.Sort(files)
+	slices.SortFunc(files, resolve.ComparePaths)
 	return files
 }
 

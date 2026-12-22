@@ -3,6 +3,8 @@ package model
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -59,6 +61,31 @@ func TestFileBrowserEnterOpensDirectory(t *testing.T) {
 				t.Fatalf("browser dir = %q, want %q", m.fileBrowser.dir, sub)
 			}
 		})
+	}
+}
+
+// The listing has the order of a folder scan, with the folders first.
+func TestFileBrowserOrder(t *testing.T) {
+	dir := t.TempDir()
+	want := []string{"..", "CD 2/", "cd 10/", "Track 1.mp3", "track 2.mp3", "Track 10.mp3"}
+	for _, name := range want[1:] {
+		path := filepath.Join(dir, name)
+		if folder, ok := strings.CutSuffix(name, "/"); ok {
+			if err := os.Mkdir(filepath.Join(dir, folder), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := &Model{initialDir: dir}
+	deliver(m, m.openFileBrowser())
+	var got []string
+	for _, e := range m.fileBrowser.entries {
+		got = append(got, e.name)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("entries = %q, want %q", got, want)
 	}
 }
 

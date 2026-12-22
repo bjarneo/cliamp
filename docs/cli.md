@@ -16,7 +16,7 @@ Press `Ctrl+K` for help inside a text field.
 
 Override a config option for one session without editing `~/.config/cliamp/config.toml`. Put flags before or after file and URL arguments.
 
-The queue keeps the order of the arguments. The tracks of a feed, a web page or a remote playlist come last, because they load after the start.
+The queue keeps the order of the arguments. The files of a folder have the order of their paths. This order ignores case and reads digits as numbers, so `Track 2.mp3` comes before `Track 10.mp3`. The tracks of a feed, a web page or a remote playlist come last, because they load after the start.
 
 A file in a format that cliamp cannot play and a folder without audio give no track. cliamp then shows a message and writes each path to `cliamp.log`. It does the same for a subfolder that it cannot read.
 

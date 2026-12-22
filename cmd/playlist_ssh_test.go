@@ -140,7 +140,7 @@ func TestSSHFindAudioGivesAbsolutePaths(t *testing.T) {
 func TestSSHFindAudioMatchesLocalScan(t *testing.T) {
 	login := t.TempDir()
 	root := filepath.Join(login, ".music")
-	for _, name := range []string{"one.mp3", "TWO.MP3", "three.Flac", "sub/four.FLAC", "sub/._four.FLAC", "._one.mp3", ".trash/old.mp3", "cover.jpg"} {
+	for _, name := range []string{"10.mp3", "2.MP3", "Three.Flac", "sub/four.FLAC", "sub/._four.FLAC", "._2.mp3", ".trash/old.mp3", "cover.jpg"} {
 		writeAudioFile(t, filepath.Join(root, name))
 	}
 	remoteHost(t, login)
