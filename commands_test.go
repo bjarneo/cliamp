@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -796,6 +797,29 @@ func TestVersionFlag(t *testing.T) {
 				t.Errorf("Run(%s) printed %q, want version %q", tt.arg, got, want)
 			}
 		})
+	}
+}
+
+// go build and go install count a commit from the last v1 tag, because the
+// module path has no major version suffix. Such a build names its commit.
+func TestSourceVersion(t *testing.T) {
+	if got := sourceVersion(nil); got != "dev" {
+		t.Errorf("sourceVersion(nil) = %q, want dev", got)
+	}
+	for _, tt := range []struct{ module, want string }{
+		{"", "dev"},
+		{"(devel)", "dev"},
+		{"v1.63.2", "v1.63.2"},
+		{"v1.5.0-rc.1", "v1.5.0-rc.1"},
+		{"v1.63.3-0.20261220192331-a10f10f5f082", "dev-20261220192331-a10f10f5f082"},
+		{"v1.63.3-0.20261220192331-a10f10f5f082+dirty", "dev-20261220192331-a10f10f5f082-dirty"},
+		{"v1.5.0-rc.1.0.20261220192331-a10f10f5f082", "dev-20261220192331-a10f10f5f082"},
+		{"v0.0.0-20261220192331-a10f10f5f082", "dev-20261220192331-a10f10f5f082"},
+	} {
+		info := &debug.BuildInfo{Main: debug.Module{Version: tt.module}}
+		if got := sourceVersion(info); got != tt.want {
+			t.Errorf("sourceVersion(%q) = %q, want %q", tt.module, got, tt.want)
+		}
 	}
 }
 

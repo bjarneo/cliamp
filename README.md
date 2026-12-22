@@ -105,7 +105,7 @@ On Windows, install `ffmpeg` and `yt-dlp` with your package manager. Keep both o
 **Build from source**
 
 ```sh
-git clone https://github.com/bjarneo/cliamp.git && cd cliamp && go build -o cliamp .
+git clone https://github.com/bjarneo/cliamp.git && cd cliamp && make build
 ```
 
 Do not use `go install github.com/bjarneo/cliamp@latest`. It installs version 1.63.2 from August 2026 and not the current release. The module path has no major version suffix, so Go ignores the v2 and v3 tags. Use the install script, a release archive or the `git clone` command above.
@@ -302,7 +302,7 @@ cd cliamp
 make && make install
 ```
 
-Or without Make: `go build -o cliamp .`
+Or without Make, run `go build -o cliamp .`. The version of this build is `dev`, the time and the commit, because Go ignores the v2 and v3 tags.
 
 `make install` places the binary in `~/.local/bin/`.
 

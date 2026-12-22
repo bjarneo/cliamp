@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -44,17 +45,32 @@ import (
 // version is set at build time via -ldflags "-X main.version=vX.Y.Z".
 var version string
 
+// commitVersion matches the time and the commit in the module version that go
+// gives a commit without a tag, such as v1.63.3-0.20261220192331-a10f10f5f082.
+var commitVersion = regexp.MustCompile(`[-.]([0-9]{14}-[0-9a-f]{12})(\+dirty)?$`)
+
 // buildVersion returns version when -ldflags set it. go install and go
-// build set none, so it falls back to the module version that go records,
-// and then to "dev". The result is never empty, so --version always works.
+// build set none, so it falls back to the module version that go records.
+// The result is never empty, so --version always works.
 func buildVersion() string {
 	if version != "" {
 		return version
 	}
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		return info.Main.Version
+	info, _ := debug.ReadBuildInfo()
+	return sourceVersion(info)
+}
+
+// sourceVersion returns the version of a build without -ldflags. The module
+// path has no major version suffix, so go counts a commit from the last v1
+// tag. The version of such a build is dev, the time and the commit.
+func sourceVersion(info *debug.BuildInfo) string {
+	if info == nil || info.Main.Version == "" || info.Main.Version == "(devel)" {
+		return "dev"
 	}
-	return "dev"
+	if commit := commitVersion.FindStringSubmatch(info.Main.Version); commit != nil {
+		return "dev-" + commit[1] + strings.Replace(commit[2], "+", "-", 1)
+	}
+	return info.Main.Version
 }
 
 const (

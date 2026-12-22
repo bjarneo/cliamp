@@ -83,7 +83,10 @@ func Run(currentVersion string, prerelease bool) error {
 		return fmt.Errorf("checking latest version: %w", err)
 	}
 
-	isDev := currentVersion == "" || currentVersion == "dev"
+	// A build from source, such as dev-20261220192331-a10f10f5f082,
+	// has no release version.
+	_, isRelease := parseVersion(currentVersion)
+	isDev := !isRelease
 
 	// With prerelease, the user can run a build newer than every listed
 	// release. An older release must not replace it.

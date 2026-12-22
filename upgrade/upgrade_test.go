@@ -798,6 +798,48 @@ func TestRunAlreadyUpToDate(t *testing.T) {
 	}
 }
 
+// A build from source has no version to upgrade from. Run names only the
+// release that it installs.
+func TestRunFromASourceBuild(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/releases/latest") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"tag_name":"v2.0.0"}`))
+	}))
+	defer srv.Close()
+	installTestClient(t, srv.URL)
+	for _, current := range []string{"", "dev", "dev-20261220192331-a10f10f5f082", "a10f10f"} {
+		out, err := runOutput(t, current, false)
+		if err == nil || !strings.Contains(err.Error(), "checksum") {
+			t.Errorf("Run(%q) = %v, want the missing checksum", current, err)
+		}
+		if !strings.HasPrefix(out, "Latest release is v2.0.0, downloading...\n") {
+			t.Errorf("Run(%q) prints %q, want the latest release", current, out)
+		}
+	}
+}
+
+// runOutput runs Run and returns what it prints.
+func runOutput(t *testing.T, current string, prerelease bool) (string, error) {
+	t.Helper()
+	out, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	stdout := os.Stdout
+	os.Stdout = out
+	runErr := Run(current, prerelease)
+	os.Stdout = stdout
+	data, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data), runErr
+}
+
 func TestRunFailsLatestVersion(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "down", http.StatusInternalServerError)
