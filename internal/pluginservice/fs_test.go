@@ -148,6 +148,8 @@ func TestIsWriteAllowed(t *testing.T) {
 				{name: "IPC socket lock subtree", path: filepath.Join(cfg, "cliamp.sock.lock", "blocking")},
 				{name: "plugin log", path: filepath.Join(cfg, "plugins.log")},
 				{name: "cliamp log", path: filepath.Join(cfg, "cliamp.log")},
+				{name: "old cliamp log", path: filepath.Join(cfg, "cliamp.log.1")},
+				{name: "cliamp log lock file", path: filepath.Join(cfg, "cliamp.log.lock")},
 				{name: "favorites.toml", path: filepath.Join(cfg, "favorites.toml")},
 				{name: "history.toml", path: filepath.Join(cfg, "history.toml")},
 				{name: "resume.json", path: filepath.Join(cfg, "resume.json")},

@@ -74,6 +74,8 @@ cliamp --log-level debug                     # raise log verbosity for one sessi
 
 cliamp writes logs to `~/.config/cliamp/cliamp.log`. Use `debug`, `info` (default), `warn`, or `error`.
 
+When the log is larger than 5 MB, the next start moves its last 5 MB to `cliamp.log.1` and empties `cliamp.log`. cliamp keeps 1 old file.
+
 ## Low-power mode
 
 ```sh

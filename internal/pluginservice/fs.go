@@ -73,6 +73,8 @@ func loadWriteRules() writeRules {
 			"radio_countries.toml",
 			"resume.json",
 			"cliamp.log",
+			"cliamp.log.1",
+			"cliamp.log.lock",
 			"config.toml.lock",
 			"favorites.toml.lock",
 			"history.toml.lock",
