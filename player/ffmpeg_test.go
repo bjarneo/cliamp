@@ -764,9 +764,9 @@ func TestPCMOutputArgs(t *testing.T) {
 		bitDepth int
 		want     string
 	}{
-		{name: "16 bit", sr: 44100, bitDepth: 16, want: "-f s16le -acodec pcm_s16le -ar 44100 -ac 2 -loglevel error pipe:1"},
-		{name: "32 bit", sr: 48000, bitDepth: 32, want: "-f f32le -acodec pcm_f32le -ar 48000 -ac 2 -loglevel error pipe:1"},
-		{name: "unknown depth falls back to 16 bit", sr: 96000, bitDepth: 24, want: "-f s16le -acodec pcm_s16le -ar 96000 -ac 2 -loglevel error pipe:1"},
+		{name: "16 bit", sr: 44100, bitDepth: 16, want: "-af " + fullLevelMono + " -f s16le -acodec pcm_s16le -ar 44100 -ac 2 -loglevel error pipe:1"},
+		{name: "32 bit", sr: 48000, bitDepth: 32, want: "-af " + fullLevelMono + " -f f32le -acodec pcm_f32le -ar 48000 -ac 2 -loglevel error pipe:1"},
+		{name: "unknown depth falls back to 16 bit", sr: 96000, bitDepth: 24, want: "-af " + fullLevelMono + " -f s16le -acodec pcm_s16le -ar 96000 -ac 2 -loglevel error pipe:1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -774,6 +774,55 @@ func TestPCMOutputArgs(t *testing.T) {
 				t.Fatalf("pcmOutputArgs() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// A mono file must be as loud through ffmpeg as through the other decoders, and
+// ffmpeg must not change a stereo file.
+func TestFFmpegKeepsTheLevel(t *testing.T) {
+	if err := requireFFmpeg(); err != nil {
+		t.Skip(err)
+	}
+	const frames = 4410
+	for _, bitDepth := range []int{16, 32} {
+		for _, channels := range []int{1, 2} {
+			t.Run(fmt.Sprintf("%d channels %d bit", channels, bitDepth), func(t *testing.T) {
+				var data []byte
+				want := make([][2]float64, frames)
+				for i := range want {
+					for c := range 2 {
+						v := int16(32767 * math.Sin(2*math.Pi*float64(i*(c+1))/100))
+						want[i][c] = float64(v) / 32768
+						if c < channels {
+							data = binary.LittleEndian.AppendUint16(data, uint16(v))
+						} else {
+							want[i][c] = want[i][0]
+						}
+					}
+				}
+				path := filepath.Join(t.TempDir(), "tone.wav")
+				if err := os.WriteFile(path, wavFile(channels, 16, uint32(len(data)), data), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				s, _, err := decodeFFmpegLocal(path, 44100, bitDepth)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer s.Close()
+				got := make([][2]float64, frames)
+				for n := 0; n < frames; {
+					k, ok := s.Stream(got[n:])
+					if n += k; !ok && n < frames {
+						t.Fatalf("got %d frames, want %d: %v", n, frames, s.Err())
+					}
+				}
+				for i := range want {
+					if d := max(math.Abs(got[i][0]-want[i][0]), math.Abs(got[i][1]-want[i][1])); d > 1.0/32768 {
+						t.Fatalf("frame %d is %v, want %v", i, got[i], want[i])
+					}
+				}
+			})
+		}
 	}
 }
 

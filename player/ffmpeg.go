@@ -1099,12 +1099,17 @@ func ffmpegPCMArgs(bitDepth int) (format, codec string, precision int) {
 	return "s16le", "pcm_s16le", 2
 }
 
+// fullLevelMono doubles the power of a mono source. ffmpeg halves it when it
+// makes stereo from mono, and the other decoders do not.
+const fullLevelMono = `volume=if(eq(nb_channels\,1)\,sqrt(2)\,1)`
+
 // pcmOutputArgs returns the ffmpeg output arguments that write stereo PCM at
 // sr to stdout, in the sample format for bitDepth. Every ffmpeg decoder uses
 // them after its input arguments.
 func pcmOutputArgs(sr beep.SampleRate, bitDepth int) []string {
 	pcmFmt, codec, _ := ffmpegPCMArgs(bitDepth)
 	return []string{
+		"-af", fullLevelMono,
 		"-f", pcmFmt,
 		"-acodec", codec,
 		"-ar", strconv.Itoa(int(sr)),
