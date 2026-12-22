@@ -488,13 +488,10 @@ func (s *soloistCaptureStreamer) readRing(dst [][2]float64) int {
 }
 
 func (s *soloistCaptureStreamer) captureOrDaemonErr() error {
-	if err := s.daemon.tracker.err(); err != nil {
+	if err := s.daemon.trackErr(); err != nil {
 		return err
 	}
-	if err := s.ring.Err(); err != nil {
-		return err
-	}
-	return nil
+	return s.ring.Err()
 }
 
 // trackEndState reports whether the track has finished and the capture tail
@@ -812,6 +809,8 @@ func (p *soloistDirectPlayer) PositionAndDuration() (time.Duration, time.Duratio
 	return d.tracker.positionAndDuration()
 }
 
+// Drained reports the end of the track. After the end of Soloist, the rest of
+// the track does not come, so the queue goes on.
 func (p *soloistDirectPlayer) Drained() bool {
 	p.mu.Lock()
 	d := p.daemon
@@ -820,7 +819,7 @@ func (p *soloistDirectPlayer) Drained() bool {
 	if !active || d == nil {
 		return false
 	}
-	return d.tracker.isFinished()
+	return d.tracker.isFinished() || !d.alive()
 }
 
 func (p *soloistDirectPlayer) Seekable() bool {
@@ -838,7 +837,7 @@ func (p *soloistDirectPlayer) Err() error {
 	if !active || d == nil {
 		return nil
 	}
-	return d.tracker.err()
+	return d.trackErr()
 }
 
 func (p *soloistDirectPlayer) closeWorker() {

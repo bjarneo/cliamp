@@ -206,6 +206,47 @@ func TestSoloistOldStreamerWaitsForTakeover(t *testing.T) {
 	}
 }
 
+// Soloist can end during a track, for example after a crash. The queue must then
+// go on in both modes, and the track must not count as played to its end.
+func TestSoloistTrackEndsWithSoloist(t *testing.T) {
+	_, d := newFakeSoloist(t)
+	ctrl := &soloistController{}
+	direct := newSoloistDirectPlayer(ctrl)
+	defer direct.closeWorker()
+	direct.daemon, direct.active = d, true
+	capture := newSoloistCaptureStreamer(ctrl, d, newPCMRing(1024), ctrl.activeStreamer.Add(1), soloistCaptureSampleRate)
+	defer capture.Close()
+	d.tracker.beginTrack("spotify:track:1", 3*time.Minute)
+	if direct.Drained() || direct.Err() != nil || capture.Err() != nil {
+		t.Fatal("the track ended while Soloist runs")
+	}
+
+	close(d.done)
+	if !direct.Drained() || direct.Err() == nil {
+		t.Errorf("direct mode: Drained() = %v, Err() = %v after the end of Soloist", direct.Drained(), direct.Err())
+	}
+	if _, ok := capture.Stream(make([][2]float64, 8)); ok || capture.Err() == nil {
+		t.Errorf("capture mode: ok = %v, Err() = %v after the end of Soloist", ok, capture.Err())
+	}
+
+	d.tracker.clearTrack()
+	if err := direct.Err(); err != nil {
+		t.Errorf("Err() = %v without a track", err)
+	}
+}
+
+// The clock runs between 2 events of Soloist. A failure keeps the time that it
+// shows, because the queue decides with it what to do.
+func TestSoloistFailureKeepsThePosition(t *testing.T) {
+	tr := newSoloistTrackTracker()
+	tr.beginTrack("spotify:track:1", 3*time.Minute)
+	tr.posSpeed, tr.posAnchorAt = 1, time.Now().Add(-time.Minute)
+	tr.fail(errors.New("exit status 1"))
+	if pos, _ := tr.positionAndDuration(); pos < time.Minute || pos > 2*time.Minute {
+		t.Fatalf("position = %v after a failure at 1 minute", pos)
+	}
+}
+
 // The capture delivers silence after the track. A ring that holds a backlog,
 // for example after a stall of cliamp, then never runs empty.
 func TestSoloistCaptureStreamerEndsWithBacklog(t *testing.T) {

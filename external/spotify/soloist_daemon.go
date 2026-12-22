@@ -253,6 +253,8 @@ func (t *soloistTrackTracker) fail(err error) {
 	if t.lastErr == nil {
 		t.lastErr = err
 	}
+	now := time.Now()
+	t.posAnchorMs, t.posAnchorAt = t.positionMsLocked(now), now
 	t.posSpeed = 0
 	t.signalLocked()
 	t.mu.Unlock()
@@ -802,6 +804,15 @@ func (d *soloistDaemon) alive() bool {
 	default:
 	}
 	return d.ws != nil && !d.ws.Closed()
+}
+
+// trackErr returns why the track of cliamp stopped before its end. The end of
+// Soloist, or of the connection to it, stops each track that did not finish.
+func (d *soloistDaemon) trackErr() error {
+	if err := d.tracker.err(); err != nil || !d.tracker.hasTrack() || d.alive() {
+		return err
+	}
+	return errors.New("spotify: Soloist ended")
 }
 
 // playTrack starts uri on Soloist and waits for playback confirmation. A
