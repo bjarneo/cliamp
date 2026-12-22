@@ -193,10 +193,15 @@ func (m *Model) prevTrack() tea.Cmd {
 			return cmd
 		}
 		track, idx := m.currentPlaybackTrack()
-		if idx >= 0 {
-			return m.playTrack(track)
+		if idx < 0 {
+			return nil
 		}
-		return nil
+		detached := m.playbackDetached
+		cmd := m.playTrack(track)
+		if m.buffering {
+			m.playbackDetached = detached // the selected row did not play yet
+		}
+		return cmd
 	}
 	track, ok := m.playlist.Prev()
 	if !ok {

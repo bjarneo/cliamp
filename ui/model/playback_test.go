@@ -1920,3 +1920,23 @@ func TestSkipNextMovesOnInRepeatOne(t *testing.T) {
 		})
 	}
 }
+
+// A station goes on when another list replaces the queue. Previous restarts
+// the station, and the next track is still the selected row of the new list.
+func TestNextAfterARestartOutsideTheQueue(t *testing.T) {
+	eng := &playbackFakeEngine{playing: true, position: 10 * time.Second}
+	pl := playlist.New()
+	pl.Add(playlist.Track{Path: "/music/a.mp3"}, playlist.Track{Path: "/music/b.mp3"})
+	m := Model{player: eng, playlist: pl}
+	m.setPlaybackTrack(playlist.Track{Path: "http://radio.test/live", Stream: true, Realtime: true})
+	m.playingTrackStarted, m.playbackDetached = true, true
+
+	settlePlay(t, &m, m.prevTrack())
+	if m.playingTrack.Path != "http://radio.test/live" || !m.playbackDetached {
+		t.Fatalf("previous plays %q, detached %v, want the station outside the queue", m.playingTrack.Path, m.playbackDetached)
+	}
+	settlePlay(t, &m, m.nextTrack())
+	if m.playingTrack.Path != "/music/a.mp3" {
+		t.Errorf("next plays %q, want the selected row", m.playingTrack.Path)
+	}
+}
