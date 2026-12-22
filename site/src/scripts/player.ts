@@ -282,7 +282,7 @@ document.addEventListener('keydown', (event) => {
   } else if (!armed) return;
   if (['.', '>'].includes(event.key)) tune(selected + 1);
   if ([',', '<'].includes(event.key)) tune(selected - 1);
-  if (event.code === 'Space' && (target === document.body || list.contains(target))) {
+  if (event.code === 'Space' && target === document.body) {
     event.preventDefault();
     tune(selected);
   }
