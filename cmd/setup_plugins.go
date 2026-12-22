@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/fuzzy"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/pluginmgr"
 )
 
@@ -35,6 +37,46 @@ func setupProviders() ([]providerSpec, error) {
 		}
 	}
 	return specs, nil
+}
+
+// findProviderPlugin returns the provider plugin that the setup target names.
+func findProviderPlugin(target string) (plugin.ProviderPlugin, bool) {
+	if target == "abs" {
+		target = "audiobookshelf"
+	}
+	return plugin.FindProviderPlugin(strings.TrimPrefix(target, "plugins."))
+}
+
+// missingPluginRows tells how to install the provider plugins that the menu
+// filter finds. It has no rows when each of them is installed.
+func (m *setupModel) missingPluginRows(width int) []string {
+	query := fuzzy.Fold(strings.TrimSpace(m.menuFilter))
+	if query == "" {
+		return nil
+	}
+	var found []plugin.ProviderPlugin
+	var ids []string
+	for _, p := range plugin.ProviderPlugins {
+		words := p.ID + " " + p.Name + " " + strings.Join(p.Views, " ") + " " + catProviderPlugins.label()
+		installed := slices.ContainsFunc(m.provs, func(s providerSpec) bool { return s.plugin != nil && s.key == p.ID })
+		if !installed && strings.Contains(fuzzy.Fold(words), query) {
+			found, ids = append(found, p), append(ids, p.ID)
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	command := found[0].InstallCommand()
+	if len(command) > width {
+		// A wrap at the width can break the name of the repository.
+		command = strings.Replace(command, " cliamp/", "\ncliamp/", 1)
+	}
+	rows := wrapPlain(m.styles.text, found[0].Name+" is a plugin. To install it, run:", width)
+	rows = append(rows, wrapPlain(m.styles.textBold, command, width)...)
+	if len(ids) > 1 {
+		rows = append(rows, wrapPlain(m.styles.text, "Other matches: "+strings.Join(ids[1:], ", ")+".", width)...)
+	}
+	return rows
 }
 
 func pluginSpec(p *pluginmgr.SetupPlugin) providerSpec {

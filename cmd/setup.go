@@ -284,7 +284,11 @@ func (m *setupModel) openTarget(target string) error {
 				return nil
 			}
 		}
-		m.menuNotice = "No plugins installed. Use cliamp plugins install <source>."
+		if m.menuError == nil {
+			// No plugin is installed. This filter names the provider plugins.
+			m.menuFiltering, m.menuFilter = true, "plugin"
+			m.rebuildMenuFilter()
+		}
 		return nil
 	case "appearance", "theme", "visualizer", "vis":
 		m.menuCursor = 0
@@ -312,6 +316,12 @@ func (m *setupModel) openTarget(target string) error {
 				return nil
 			}
 		}
+	}
+	if p, ok := findProviderPlugin(key); ok {
+		if m.menuError != nil {
+			return m.menuError // cliamp could not read the installed plugins.
+		}
+		return fmt.Errorf("%s is a plugin. %s Then run `cliamp setup %s`", p.Name, p.InstallHint(), p.ID)
 	}
 	var names []string
 	names = append(names, "appearance", "startup", "tools")

@@ -245,6 +245,7 @@ cliamp setup plugins.demo # open an installed plugin by its exact ID
 
 Use the arrow keys to move through lists. Press `/` to filter the menu by setting or provider name.
 Press `Enter` to open a match. When you return, the full menu keeps that selection.
+When a provider is a plugin that you did not install, the filter and `cliamp setup <id>` show its install command.
 Press `Ctrl+S` to save a form from any field. Press `Ctrl+T` to reveal the active secret. The secret hides again when you leave the field.
 Press `Esc` to go back. When a form has changes, setup asks first whether to save them. In the menu, press `x` to disable an opt-in provider or `q` to quit.
 

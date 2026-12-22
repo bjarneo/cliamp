@@ -40,8 +40,10 @@ func FindProviderPlugin(id string) (ProviderPlugin, bool) {
 	return ProviderPlugin{}, false
 }
 
-// InstallHint names the command that installs the plugin. The command comes
-// first, so a narrow line shows it in full.
-func (p ProviderPlugin) InstallHint() string {
-	return "Run `cliamp plugins install cliamp/provider-" + p.ID + "`."
+// InstallCommand returns the command that installs the plugin.
+func (p ProviderPlugin) InstallCommand() string {
+	return "cliamp plugins install cliamp/provider-" + p.ID
 }
+
+// InstallHint names the install command in a sentence.
+func (p ProviderPlugin) InstallHint() string { return "Run `" + p.InstallCommand() + "`." }

@@ -14,6 +14,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/plugintrust"
 	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/internal/wasmtest"
+	"github.com/bjarneo/cliamp/plugin"
 )
 
 func setupGuest(t *testing.T, md wasm.Manifest) (*setupModel, string) {
@@ -283,5 +284,66 @@ func installSetupDistribution(t *testing.T, dir, path string) {
 	}
 	if err := plugintrust.ApproveHash(pluginDir, md.ID, target, plugintrust.Hash(data), md.Permissions); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The wizard names the install command of a provider plugin that the user does
+// not have, as a target and in the menu filter.
+func TestSetupNamesTheInstallCommand(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	for target, id := range map[string]string{
+		"tidal": "tidal", "plugins.qobuz": "qobuz", "yt": "ytmusic", "youtube": "ytmusic", "abs": "audiobookshelf",
+	} {
+		err := newSetupModel().openTarget(target)
+		if err == nil || !strings.Contains(err.Error(), "`cliamp plugins install cliamp/provider-"+id+"`") {
+			t.Errorf("openTarget(%q) = %v", target, err)
+		}
+	}
+	for _, size := range [][2]int{{120, 40}, {80, 24}, {60, 24}, {60, 16}, {40, 14}} {
+		for filter, id := range map[string]string{"tidal": "tidal", "YouTube": "ytmusic", "plugin": "audiobookshelf", "radio station": ""} {
+			m := newSetupModel()
+			m.w, m.h = size[0], size[1]
+			m.handleKey(keyPress('/', "/"))
+			m.handlePaste(filter)
+			view := ansi.Strip(m.View().Content)
+			if got := strings.Contains(view, "cliamp plugins install") && strings.Contains(view, "cliamp/provider-"+id); got != (id != "") {
+				t.Errorf("%v: filter %q names the command = %v:\n%s", size, filter, got, view)
+			}
+		}
+	}
+	m := newSetupModel()
+	m.w, m.h = 80, 24
+	if err := m.openTarget("plugins"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range plugin.ProviderPlugins {
+		if view := ansi.Strip(m.View().Content); !strings.Contains(view, p.ID) {
+			t.Errorf("the plugins target does not name %q:\n%s", p.ID, view)
+		}
+	}
+	m.handleKey(keyPress(tea.KeyEscape, ""))
+	if m.menuFiltering || len(m.visibleMenuEntries()) != len(m.menuEntries) {
+		t.Error("Esc does not show the full menu")
+	}
+}
+
+// The plugin directory can hold a plugin that cliamp cannot read. The wizard
+// then shows the error and not an install command.
+func TestSetupKeepsThePluginError(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{ID: "tidal", Provider: &wasm.Provider{}, Permissions: []string{"provider"}})
+	if err := os.WriteFile(filepath.Join(dir, "plugins", ".trust.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := newSetupModel()
+	if m.menuError == nil {
+		t.Fatal("no error for a damaged approval file")
+	}
+	if err := m.openTarget("tidal"); err != m.menuError {
+		t.Errorf("openTarget = %v, want %v", err, m.menuError)
+	}
+	if err := m.openTarget("plugins"); err != nil || m.menuFiltering {
+		t.Errorf("the plugins target hides the error: %v, filter %v", err, m.menuFiltering)
 	}
 }

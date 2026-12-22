@@ -27,7 +27,7 @@ cliamp --provider lyrion
 | [Yandex Music](yandex.md) | `yandex` | [cliamp/provider-yandex](https://github.com/cliamp/provider-yandex) |
 | [YouTube Music](youtube-music.md) | `ytmusic` | [cliamp/provider-ytmusic](https://github.com/cliamp/provider-ytmusic) |
 
-Find installed services under **Provider Plugins** in `cliamp setup`. Press `/` to filter by name. Press `Ctrl+S` to save.
+Find installed services under **Provider Plugins** in `cliamp setup`. Press `/` to filter by name. For a service that is not installed, the filter shows the install command. Press `Ctrl+S` to save.
 Press `p` to open the provider or `d` to make it the default. **Startup & Folders** lists individual views.
 Some providers open a page in your browser to sign in. If you closed the page, select the provider again and press Enter for a new one.
 cliamp compiles a provider plugin when you first use it after a start. On a slow computer, the first list can take more than a minute.

@@ -375,10 +375,15 @@ func (m *setupModel) viewMenu(fw int) string {
 	if m.shortView() {
 		return notice + m.renderMenuList(fw, budget)
 	}
-	if fw >= setupSplitMinWidth {
+	if m.splitMenu() {
 		return notice + m.viewMenuSplit(fw, budget)
 	}
 	return notice + m.viewMenuCompact(fw, budget)
+}
+
+// splitMenu reports whether the menu has a detail card beside the list.
+func (m *setupModel) splitMenu() bool {
+	return m.frameWidth() >= setupSplitMinWidth && !m.shortView()
 }
 
 func (m *setupModel) viewMenuSplit(fw, budget int) string {
@@ -440,6 +445,9 @@ func (m *setupModel) renderMenuList(width, height int) string {
 	if len(entries) == 0 {
 		lines = append(lines, "")
 		lines = append(lines, s.textBold.Render("No matches"))
+		if !m.splitMenu() {
+			lines = append(lines, m.missingPluginRows(width)...)
+		}
 		lines = append(lines, s.text.Render("Ctrl+U clears the search."))
 		return strings.Join(fitToHeight(lines, height), "\n")
 	}
@@ -609,10 +617,11 @@ func (m *setupModel) renderMenuDetail(width, height int) string {
 	s := m.styles
 	entry, ok := m.selectedMenuEntry()
 	if !ok {
-		lines := []string{
-			s.accentBold.Render("Find a setting or provider"),
-			"",
-			s.text.Render("Try theme, folders, or Spotify."),
+		lines := []string{s.accentBold.Render("Find a setting or provider"), ""}
+		if rows := m.missingPluginRows(width); rows != nil {
+			lines = append(lines, rows...)
+		} else {
+			lines = append(lines, s.text.Render("Try theme, folders, or Spotify."))
 		}
 		return strings.Join(fitToHeight(lines, height), "\n")
 	}
@@ -645,7 +654,7 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 			m.renderSwatchRow(),
 		)
 		lines = append(lines, "", s.textBold.Render("No account needed"))
-		lines = append(lines, wrapPlain(s.text, "Start with cliamp radio, podcasts, or local files. Add a service at any time.", width)...)
+		lines = append(lines, wrapPlain(s.text, "Start with cliamp radio, podcasts, or local files. Add a service at any time. Press / and type its name, such as Tidal.", width)...)
 
 	case "startup":
 		startProv := m.cfg.Provider
