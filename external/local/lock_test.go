@@ -273,3 +273,47 @@ func TestWritesDoNotReadDirsUnderLock(t *testing.T) {
 		})
 	}
 }
+
+// Another writer can change the playlist while RemoveTrack scans its folders.
+// The index must not remove another track then.
+func TestRemoveTrackDuringAChange(t *testing.T) {
+	tests := []struct {
+		name    string
+		change  func(p *Provider) error
+		want    []string
+		wantErr bool
+	}{
+		{"a track above it goes away", func(p *Provider) error { return p.RemoveTrack("Mix", 0) }, []string{"/b.mp3", "/c.mp3"}, true},
+		{"a track comes at the end", func(p *Provider) error { return p.AddTrack("Mix", playlist.Track{Path: "/d.mp3"}) }, []string{"/a.mp3", "/c.mp3", "/d.mp3"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newTestProvider(t)
+			if err := p.SavePlaylist("Mix", []playlist.Track{{Path: "/a.mp3"}, {Path: "/b.mp3"}, {Path: "/c.mp3"}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.AddDirSources("Mix", []string{t.TempDir()}); err != nil {
+				t.Fatal(err)
+			}
+			scan := scanDir
+			t.Cleanup(func() { scanDir = scan })
+			scanDir = func(dir string, recursive bool) ([]string, error) {
+				scanDir = scan
+				if err := tt.change(p); err != nil {
+					t.Error(err)
+				}
+				return scan(dir, recursive)
+			}
+			if err := p.RemoveTrack("Mix", 1); (err != nil) != tt.wantErr {
+				t.Errorf("RemoveTrack = %v, want an error: %v", err, tt.wantErr)
+			}
+			doc, err := p.loadDocByName("Mix")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := paths(doc.tracks); !slices.Equal(got, tt.want) {
+				t.Errorf("tracks = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

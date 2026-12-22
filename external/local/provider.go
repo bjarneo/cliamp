@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -1384,29 +1385,35 @@ func (p *Provider) RemoveTrack(name string, index int) error {
 	if err != nil {
 		return err
 	}
-	doc, err := p.editableDocByName(name)
+	before, err := p.editableDocByName(name)
 	unlock()
 	if err != nil {
 		return err
 	}
+	// The index needs only the paths and the DirSourced flags, so no tag is read.
 	// A directory can be slow or large, so its scan must not hold the lock. Under
 	// the second lock, only a source that another writer added since needs a scan.
 	scans := dirScans{}
-	for _, src := range doc.dirs {
-		scans.files(src)
-	}
+	listed := before.expandScans(scans, false, nil)
 	if unlock, err = p.lock(); err != nil {
 		return err
 	}
 	defer unlock()
-	if doc, err = p.editableDocByName(name); err != nil {
+	doc, err := p.editableDocByName(name)
+	if err != nil {
 		return err
 	}
-	// The index needs only the paths and the DirSourced flags. A tag read
-	// of every directory file must not hold the lock.
-	tracks := doc.expandScans(scans, false, nil)
+	tracks := listed
+	if !reflect.DeepEqual(doc, before) {
+		tracks = doc.expandScans(scans, false, nil)
+	}
 	if index < 0 || index >= len(tracks) {
 		return &playlist.IndexError{Index: index, Length: len(tracks)}
+	}
+	// Another writer can move the rows during a scan. The index then names another
+	// track.
+	if len(before.dirs) > 0 && (index >= len(listed) || listed[index].Path != tracks[index].Path) {
+		return fmt.Errorf("playlist %q changed while cliamp scanned its folders, so no track was removed", name)
 	}
 	if tracks[index].DirSourced {
 		return fmt.Errorf("track %d (%s) %w; remove the file from the directory or edit the playlist's [[dir]] section", index+1, tracks[index].Path, playlist.ErrDirTrack)
