@@ -586,9 +586,10 @@ func (p *Player) buildChainedOggPipeline(rc io.ReadCloser, onMeta func(string)) 
 		return nil, fmt.Errorf("decode chained ogg: %w", err)
 	}
 
+	decoder := &nativeDecoder{StreamSeekCloser: cs}
 	return &trackPipeline{
-		decoder:  cs,
-		stream:   cs, // already resampled internally if needed
+		decoder:  decoder,
+		stream:   decoder, // already resampled internally if needed
 		format:   format,
 		seekable: false,
 	}, nil

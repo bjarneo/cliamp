@@ -59,7 +59,11 @@ func newChainedOggStreamer(rc io.ReadCloser, targetSR beep.SampleRate, resampleQ
 	return cs, cs.format, nil
 }
 
-const vorbisBatchFrames = 1024
+// vorbisBatchFrames is the number of frames of one read. Reader.Read decodes
+// packets for as long as its buffer has room for the largest packet, which is
+// 32 frames or more. A larger batch can therefore go past the last packet of a
+// stream and use up the first page of the next song.
+const vorbisBatchFrames = 32
 
 type vorbisFloatReader interface {
 	Read([]float32) (int, error)
@@ -68,24 +72,7 @@ type vorbisFloatReader interface {
 // initDecoder sets up the raw decoder and resampler for a new logical bitstream.
 func (cs *chainedOggStreamer) initDecoder(reader *oggvorbis.Reader) {
 	cs.reader = reader
-
-	ch := reader.Channels()
-	channels := min(ch, 2)
-	cs.format = beep.Format{
-		SampleRate:  beep.SampleRate(reader.SampleRate()),
-		NumChannels: channels,
-		Precision:   2,
-	}
-
-	left, right := vorbisChannelIndices(ch)
-	cs.raw = &rawVorbisStreamer{
-		reader:   reader,
-		channels: ch,
-		tmp:      make([]float32, vorbisBatchFrames*ch),
-		left:     left,
-		right:    right,
-	}
-
+	cs.raw, cs.format = newRawVorbisStreamer(reader)
 	cs.stream = resampleWithHeadroom(cs.resampleQuality, cs.format.SampleRate, cs.targetSR, cs.raw)
 }
 
@@ -174,6 +161,23 @@ type rawVorbisStreamer struct {
 	tmp         []float32 // multi-frame batch buffer
 	left, right int       // channel indices
 	err         error
+}
+
+func newRawVorbisStreamer(reader *oggvorbis.Reader) (*rawVorbisStreamer, beep.Format) {
+	ch := reader.Channels()
+	left, right := vorbisChannelIndices(ch)
+	raw := &rawVorbisStreamer{
+		reader:   reader,
+		channels: ch,
+		tmp:      make([]float32, vorbisBatchFrames*ch),
+		left:     left,
+		right:    right,
+	}
+	return raw, beep.Format{
+		SampleRate:  beep.SampleRate(reader.SampleRate()),
+		NumChannels: min(ch, 2),
+		Precision:   2,
+	}
 }
 
 func (s *rawVorbisStreamer) Stream(samples [][2]float64) (int, bool) {

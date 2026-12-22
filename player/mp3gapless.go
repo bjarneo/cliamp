@@ -53,7 +53,7 @@ func decodeMP3WithGapless(rc io.ReadCloser, g mp3Gapless) (beep.StreamSeekCloser
 	if err != nil {
 		return nil, beep.Format{}, err
 	}
-	return newMP3GaplessDecoder(d, g), format, nil
+	return newMP3GaplessDecoder(&nativeDecoder{StreamSeekCloser: d}, g), format, nil
 }
 
 // probeMP3 reads the leading MP3 frame metadata at the start of rc and returns

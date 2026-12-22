@@ -354,8 +354,8 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			}
 			defer tp.close()
 
-			got := fmt.Sprintf("decoder=%T path=%q seekable=%v live=%v prefetch=%v counted=%v length=%d duration=%v",
-				tp.decoder, tp.path, tp.seekable, tp.live, tp.livePrefetch != nil, tp.bytesRead != nil, tp.contentLength, tp.knownDuration)
+			got := fmt.Sprintf("decoder=%s path=%q seekable=%v live=%v prefetch=%v counted=%v length=%d duration=%v",
+				decoderType(tp.decoder), tp.path, tp.seekable, tp.live, tp.livePrefetch != nil, tp.bytesRead != nil, tp.contentLength, tp.knownDuration)
 			want := fmt.Sprintf("decoder=%s path=%q seekable=%v live=%v prefetch=%v counted=%v length=%d duration=%v",
 				tt.wantDecoder, tt.wantPath, tt.seekable, tt.live, tt.prefetch, tt.counted, tt.wantLength, tt.wantDuration)
 			if got != want {
@@ -515,8 +515,8 @@ printf 'page bytes'
 			defer tp.close()
 
 			position, _ := tp.positionAndDuration()
-			got := fmt.Sprintf("decoder=%T ytdl=%v prefetch=%v duration=%v position=%v",
-				tp.decoder, tp.ytdlSeek, tp.livePrefetch != nil, tp.knownDuration, position)
+			got := fmt.Sprintf("decoder=%s ytdl=%v prefetch=%v duration=%v position=%v",
+				decoderType(tp.decoder), tp.ytdlSeek, tp.livePrefetch != nil, tp.knownDuration, position)
 			want := fmt.Sprintf("decoder=%s ytdl=%v prefetch=%v duration=%v position=%v",
 				tt.wantDecoder, tt.wantYTDL, tt.wantPrefetch, tt.wantDuration, tt.wantPosition)
 			if got != want {

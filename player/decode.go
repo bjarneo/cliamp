@@ -19,7 +19,6 @@ import (
 
 	"github.com/gopxl/beep/v2"
 	"github.com/gopxl/beep/v2/flac"
-	"github.com/gopxl/beep/v2/vorbis"
 	"github.com/gopxl/beep/v2/wav"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
@@ -395,15 +394,19 @@ func (p *Player) isBufferedURL(path string) bool {
 
 // decodeWithExt selects the native decoder using an explicit extension.
 // Extensions that need ffmpeg never reach it.
-func decodeWithExt(rc io.ReadCloser, ext string) (beep.StreamSeekCloser, beep.Format, error) {
+func decodeWithExt(rc io.ReadCloser, ext string) (d beep.StreamSeekCloser, format beep.Format, err error) {
 	switch ext {
 	case ".wav":
-		return wav.Decode(rc)
+		d, format, err = wav.Decode(rc)
 	case ".flac":
-		return flac.Decode(rc)
+		d, format, err = flac.Decode(rc)
 	case ".ogg":
-		return vorbis.Decode(rc)
+		d, format, err = decodeVorbis(rc)
 	default:
 		return decodeMP3(rc)
 	}
+	if err != nil {
+		return nil, beep.Format{}, err
+	}
+	return &nativeDecoder{StreamSeekCloser: d}, format, nil
 }
