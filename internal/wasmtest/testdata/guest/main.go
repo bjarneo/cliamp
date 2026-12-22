@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unsafe"
 
 	cliamp "github.com/bjarneo/cliamp/sdk/go"
@@ -35,6 +36,9 @@ var (
 	lines    int // the numbers from seq that came in order
 	exits    int
 )
+
+//go:wasmimport wasi_snapshot_preview1 poll_oneoff
+func pollOneoff(in, out unsafe.Pointer, subscriptions uint32, events unsafe.Pointer) uint32
 
 // trap writes behind the end of the memory. The Go runtime does not see this
 // trap, so it does not exit. A panic of a Rust plugin traps in the same way.
@@ -129,6 +133,17 @@ func handle(method string, params json.RawMessage) (any, error) {
 		}
 		signedIn = true
 		return true, nil
+	case "nap":
+		var ms time.Duration
+		if err := json.Unmarshal(params, &ms); err != nil {
+			return nil, err
+		}
+		time.Sleep(ms * time.Millisecond)
+		return nil, nil
+	case "poll":
+		// 1 subscription for a write to stdout, and no clock.
+		in, out, n := [6]uint64{0, 2, 1}, [4]uint64{}, uint32(0)
+		return pollOneoff(unsafe.Pointer(&in), unsafe.Pointer(&out), 1, unsafe.Pointer(&n)), nil
 	case "command.run", "spin":
 		for {
 		}

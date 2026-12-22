@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 	"slices"
 	"time"
@@ -26,6 +27,7 @@ type Instance struct {
 	compiled wazero.CompiledModule
 	module   api.Module
 	host     Host
+	ctx      context.Context // of the running call
 	reply    []byte
 	waited   time.Duration
 	music    musicState
@@ -114,8 +116,9 @@ func (i *Instance) Start(ctx context.Context, host Host) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	// WASI has no preopened directories, environment, arguments or terminal.
-	cfg := wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize").WithRandSource(rand.Reader).WithSysNanotime().WithSysWalltime()
+	cfg := wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize").WithRandSource(rand.Reader).WithSysNanotime().WithSysWalltime().WithNanosleep(i.sleep)
 	i.host = nil
+	i.ctx = ctx
 	i.waited = 0
 	if i.Music {
 		cfg = cfg.WithStartFunctions()
@@ -187,6 +190,23 @@ func (i *Instance) call(ctx context.Context, mod api.Module, ptr, size uint32) u
 	return uint32(len(i.reply))
 }
 
+// sleep pauses a guest that waits for a timer, such as time.Sleep in Go. Without
+// it, wazero returns at once, and the Go scheduler asks again until the time is
+// over. The end of the call ends the wait.
+func (i *Instance) sleep(ns int64) {
+	if ns == math.MaxInt64 {
+		return // the guest polls files without a timer, and they are ready
+	}
+	start := time.Now()
+	timer := time.NewTimer(time.Duration(ns))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-i.ctx.Done():
+	}
+	i.waited += time.Since(start)
+}
+
 func (i *Instance) read(_ context.Context, mod api.Module, ptr, size uint32) uint32 {
 	if int(size) != len(i.reply) || !mod.Memory().Write(ptr, i.reply) {
 		return 0
@@ -231,6 +251,7 @@ func (i *Instance) Render(ctx context.Context, data []byte) ([]byte, error) {
 // can leave locks and half of a change in the memory of the guest. Close the
 // instance then, so the next Start gives it a new memory.
 func (i *Instance) run(ctx context.Context, name string, params ...uint64) ([]uint64, error) {
+	i.ctx = ctx
 	out, err := i.module.ExportedFunction(name).Call(ctx, params...)
 	if err != nil {
 		_ = i.module.Close(context.Background())

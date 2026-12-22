@@ -57,3 +57,33 @@ func TestReactor(t *testing.T) {
 	}
 	restart()
 }
+
+// A Go guest waits in the host and uses no CPU time. The deadline ends the wait.
+func TestGuestSleep(t *testing.T) {
+	i, err := wasm.Compile(wasmtest.Module(t, wasm.Manifest{ID: "guest"}), nil, "guest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer i.Close()
+	if err := i.Start(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, err := i.Invoke(t.Context(), "nap", 300); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took < 300*time.Millisecond || i.Waited() < 250*time.Millisecond {
+		t.Errorf("a sleep of 300ms took %s and waited %s in the host", took, i.Waited())
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if out, err := i.Invoke(ctx, "poll", nil); err != nil || string(out) != "0" {
+		t.Errorf("poll without a timer = %s, %v", out, err)
+	}
+	ctx, cancel = context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	start = time.Now()
+	if _, err := i.Invoke(ctx, "nap", 60_000); err == nil || !i.Closed() || time.Since(start) > 30*time.Second {
+		t.Errorf("a sleep behind the deadline ended after %s with %v", time.Since(start), err)
+	}
+}
