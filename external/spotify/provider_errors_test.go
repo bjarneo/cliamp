@@ -322,17 +322,19 @@ func TestRefreshDropsCachedLists(t *testing.T) {
 	}
 }
 
-func TestSessionResetDropsWritablePlaylists(t *testing.T) {
+// The next session can belong to a different account.
+func TestSessionResetDropsCachedLists(t *testing.T) {
 	p := New(nil, "own", 320)
 	p.listCache = []playlist.PlaylistInfo{{ID: "mine"}}
+	p.trackCache[savedTracksPlaylistID] = &playlistCache{tracks: []playlist.Track{{Path: "spotify:track:1"}}}
 	p.writable["mine"] = true
 
 	p.mu.Lock()
 	p.resetSessionScopedStateLocked()
 	p.mu.Unlock()
 
-	if p.listCache != nil || p.CanAddToPlaylist(playlist.PlaylistInfo{ID: "mine"}) {
-		t.Fatalf("after reset: listCache = %v, writable = %v, want both empty", p.listCache, p.writable)
+	if p.listCache != nil || len(p.trackCache) != 0 || p.CanAddToPlaylist(playlist.PlaylistInfo{ID: "mine"}) {
+		t.Fatalf("after reset: listCache = %v, trackCache = %v, writable = %v, want all empty", p.listCache, p.trackCache, p.writable)
 	}
 }
 
@@ -416,6 +418,7 @@ func TestPlaylistIDEscaping(t *testing.T) {
 	}
 
 	want := []string{
+		"/v1/playlists/" + escapedID, // Tracks reads the snapshot_id first
 		"/v1/playlists/" + escapedID + "/items",
 		"/v1/playlists/" + escapedID,
 		"/v1/playlists/" + escapedID + "/items",

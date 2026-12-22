@@ -291,11 +291,13 @@ func (p *SpotifyProvider) Refresh() {
 
 // resetSessionScopedStateLocked clears /v1/me-derived caches when the session
 // changes. The playlist list goes too, because playlist ownership decides
-// which playlists are writable. p.mu must be held.
+// which playlists are writable. The track lists go, because Liked Songs belongs
+// to the account. p.mu must be held.
 func (p *SpotifyProvider) resetSessionScopedStateLocked() {
 	p.userID = ""
 	p.meFetched = false
 	p.listCache = nil
+	clear(p.trackCache)
 	clear(p.pending)
 	clear(p.writable)
 }

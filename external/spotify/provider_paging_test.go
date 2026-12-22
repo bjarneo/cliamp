@@ -1,12 +1,15 @@
 package spotify
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 // stubSavedTracks serves /v1/me/tracks pages rendered by body and counts requests.
@@ -295,6 +298,74 @@ func TestTracksGivesUpOnAContinuouslyChangingLibrary(t *testing.T) {
 	}
 	if _, ok := p.trackCache["YOUR MUSIC"]; ok {
 		t.Error("cached a list assembled from a library that never settled")
+	}
+}
+
+// The user can change a list in another Spotify app at any time. Tracks must
+// then return the new list, and check it with few requests.
+func TestTracksChecksCachedList(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name      string
+		id        string
+		snapshot  string // the snapshot_id that Playlists stored before
+		firstLoad int    // requests of the first load of 3 pages
+	}{
+		{name: "Liked Songs", id: savedTracksPlaylistID, firstLoad: 3},
+		{name: "playlist", id: "alpha", firstLoad: 4},
+		{name: "playlist from the list", id: "alpha", snapshot: "snap-0", firstLoad: 3},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls, added, offline := 0, 0, false
+				p := New(stubSession(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					calls++
+					if offline {
+						return nil, errors.New("network is unreachable")
+					}
+					offset, _ := strconv.Atoi(req.URL.Query().Get("offset"))
+					limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+					switch req.URL.Path {
+					case "/v1/playlists/alpha":
+						return jsonResponse(req, fmt.Sprintf(`{"snapshot_id":"snap-%d"}`, added))
+					case "/v1/me/tracks", "/v1/playlists/alpha/items":
+						return jsonResponse(req, savedTracksBodyShift(offset, limit, 120+added, added))
+					}
+					return nil, fmt.Errorf("unexpected Spotify API path %q", req.URL.Path)
+				})), "client", 320)
+				if tt.snapshot != "" {
+					p.trackCache[tt.id] = &playlistCache{snapshotID: tt.snapshot}
+				}
+				load := func(step string, wantCalls, wantTracks int, wantFirst string) {
+					t.Helper()
+					calls = 0
+					tracks, err := p.Tracks(tt.id)
+					if err != nil {
+						t.Fatalf("%s: %v", step, err)
+					}
+					if len(tracks) != wantTracks || tracks[0].Path != "spotify:track:"+wantFirst {
+						t.Errorf("%s: got %d tracks from %s, want %d from %s", step, len(tracks), tracks[0].Path, wantTracks, wantFirst)
+					}
+					if calls != wantCalls {
+						t.Errorf("%s: made %d requests, want %d", step, calls, wantCalls)
+					}
+				}
+
+				load("first load", tt.firstLoad, 120, "t0")
+				load("next page of a client", 0, 120, "t0")
+				time.Sleep(time.Hour)
+				load("no change", 1, 120, "t0")
+				added = 1
+				time.Sleep(time.Hour)
+				load("new track", 4, 121, "new0")
+				time.Sleep(time.Hour)
+				load("no second change", 1, 121, "new0")
+				added, offline = 2, true
+				time.Sleep(time.Hour)
+				load("no network", 1, 121, "new0")
+				load("next page without network", 0, 121, "new0")
+			})
+		})
 	}
 }
 

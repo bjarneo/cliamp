@@ -9,16 +9,27 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
 // playlistCache holds a snapshot_id and the fetched tracks for a playlist,
-// allowing us to skip re-fetching playlists that haven't changed.
+// allowing us to skip re-fetching playlists that haven't changed. The tracks
+// are as new as the snapshot_id, or newer.
 type playlistCache struct {
 	snapshotID string
 	tracks     []playlist.Track
 	total      int
+	checkedAt  time.Time // when Spotify last gave or checked tracks
 }
+
+// trackCheckInterval is how long Tracks returns a cached list without a new
+// check. A client that reads a long list in pages calls Tracks for each page.
+const trackCheckInterval = 10 * time.Second
+
+// trackCheckTimeout bounds a check, so a rate limit does not hold up a list
+// that is in the cache.
+const trackCheckTimeout = 10 * time.Second
 
 // pendingTracks accumulates a progressive load. want is the offset the next
 // page must carry and total is the list size the first page reported; a page
@@ -36,7 +47,7 @@ type pendingTracks struct {
 
 // Tracks returns all tracks for the given Spotify playlist ID.
 // Track.Path is set to the canonical spotify: URI for the player to resolve.
-// Results are cached by snapshot_id; unchanged playlists skip the API call.
+// Results are cached; 1 request then checks whether the list has changed.
 // Saved-album entries (savedAlbumIDPrefix) are expanded via AlbumTracks.
 func (p *SpotifyProvider) Tracks(playlistID string) ([]playlist.Track, error) {
 	if err := p.ensureSession(); err != nil {
@@ -46,16 +57,39 @@ func (p *SpotifyProvider) Tracks(playlistID string) ([]playlist.Track, error) {
 	if albumID, ok := isSavedAlbumID(playlistID); ok {
 		return p.AlbumTracks(albumID)
 	}
-	// Check cache — if we have tracks and the snapshot_id hasn't changed, return cached.
 	p.mu.Lock()
-	if tracks, _, ok := p.cachedTracksLocked(playlistID); ok {
-		p.mu.Unlock()
-		return tracks, nil
-	}
+	cached, cachedTotal, hit := p.cachedTracksLocked(playlistID)
+	snapshot := p.snapshotIDLocked(playlistID)
+	recent := hit && time.Since(p.trackCache[playlistID].checkedAt) < trackCheckInterval
 	p.mu.Unlock()
+	if recent {
+		return cached, nil
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+
+	// The snapshot_id must be older than the pages. An edit during the load
+	// then shows in the next check.
+	switch {
+	case hit:
+		unchanged, current, err := p.checkTracks(ctx, playlistID, cached, cachedTotal, snapshot)
+		if err != nil {
+			applog.Warn("spotify: cannot check %q for changes, so cliamp uses the last known tracks: %v", playlistID, err)
+		}
+		if unchanged || err != nil {
+			p.mu.Lock()
+			if entry := p.trackCache[playlistID]; entry != nil {
+				entry.checkedAt = time.Now()
+			}
+			p.mu.Unlock()
+			return cached, nil
+		}
+		snapshot = current
+	case snapshot == "" && playlistID != savedTracksPlaylistID:
+		// Without a snapshot_id the next check loads the list again.
+		snapshot, _ = p.playlistSnapshot(ctx, playlistID)
+	}
 
 	// A like or unlike mid-load shifts every later offset, so pages read either
 	// side of the change splice into a list short by one and duplicated by one.
@@ -89,10 +123,23 @@ func (p *SpotifyProvider) Tracks(playlistID string) ([]playlist.Track, error) {
 
 	// Cache the fetched tracks.
 	p.mu.Lock()
-	p.cacheTracksLocked(playlistID, all, total)
+	p.cacheTracksLocked(playlistID, snapshot, all, total)
 	p.mu.Unlock()
 
 	return slices.Clone(all), nil
+}
+
+// checkTracks reports whether the cached tracks of playlistID are the current
+// ones. For a playlist it also returns the current snapshot_id.
+func (p *SpotifyProvider) checkTracks(ctx context.Context, playlistID string, tracks []playlist.Track, total int, snapshot string) (unchanged bool, current string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, trackCheckTimeout)
+	defer cancel()
+	if playlistID == savedTracksPlaylistID {
+		unchanged, err = p.savedTracksUnchanged(ctx, tracks, total)
+		return unchanged, "", err
+	}
+	current, err = p.playlistSnapshot(ctx, playlistID)
+	return err == nil && current == snapshot, current, err
 }
 
 // fetchTracksPage reads one page of a playlist's tracks and returns it with the
@@ -199,17 +246,13 @@ func (p *SpotifyProvider) cachedTracksLocked(playlistID string) (tracks []playli
 
 const maxTrackCacheEntries = 1000
 
-// cacheTracksLocked stores a fully loaded track list. p.mu must be held.
-func (p *SpotifyProvider) cacheTracksLocked(playlistID string, tracks []playlist.Track, total int) {
-	if cached, ok := p.trackCache[playlistID]; ok {
-		cached.tracks = tracks
-		cached.total = total
-		return
-	}
-	if len(p.trackCache) >= maxTrackCacheEntries {
+// cacheTracksLocked stores a fully loaded track list with the snapshot_id from
+// before the load. p.mu must be held.
+func (p *SpotifyProvider) cacheTracksLocked(playlistID, snapshot string, tracks []playlist.Track, total int) {
+	if p.trackCache[playlistID] == nil && len(p.trackCache) >= maxTrackCacheEntries {
 		clear(p.trackCache)
 	}
-	p.trackCache[playlistID] = &playlistCache{tracks: tracks, total: total}
+	p.trackCache[playlistID] = &playlistCache{snapshotID: snapshot, tracks: tracks, total: total, checkedAt: time.Now()}
 }
 
 // savedTracksUnchanged revalidates a cached Liked Songs list with a single
@@ -217,10 +260,10 @@ func (p *SpotifyProvider) cacheTracksLocked(playlistID string, tracks []playlist
 // added_at descending, so an unchanged total plus an unchanged newest entry
 // means no add or removal. If that ever stops holding the comparison simply
 // misses and we refetch, so the failure direction is stale-free.
-func (p *SpotifyProvider) savedTracksUnchanged(ctx context.Context, tracks []playlist.Track, total int) bool {
+func (p *SpotifyProvider) savedTracksUnchanged(ctx context.Context, tracks []playlist.Track, total int) (bool, error) {
 	resp, err := p.webAPI(ctx, "GET", "/v1/me/tracks", url.Values{"limit": {"1"}})
 	if err != nil {
-		return false
+		return false, fmt.Errorf("spotify: newest saved track: %w", err)
 	}
 	var result struct {
 		Items []struct {
@@ -228,13 +271,16 @@ func (p *SpotifyProvider) savedTracksUnchanged(ctx context.Context, tracks []pla
 		} `json:"items"`
 		Total int `json:"total"`
 	}
-	if err := decodeBody(resp, &result); err != nil || result.Total != total {
-		return false
+	if err := decodeBody(resp, &result); err != nil {
+		return false, fmt.Errorf("spotify: parse newest saved track: %w", err)
+	}
+	if result.Total != total {
+		return false, nil
 	}
 	if len(result.Items) == 0 || result.Items[0].Track == nil {
-		return len(tracks) == 0
+		return len(tracks) == 0, nil
 	}
-	return len(tracks) > 0 && result.Items[0].Track.URI == tracks[0].Path
+	return len(tracks) > 0 && result.Items[0].Track.URI == tracks[0].Path, nil
 }
 
 // TracksPage returns one page of playlistID's tracks plus the offset to request
@@ -262,7 +308,10 @@ func (p *SpotifyProvider) TracksPage(playlistID string, offset int) ([]playlist.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	if hit && (playlistID != savedTracksPlaylistID || p.savedTracksUnchanged(ctx, tracks, cachedTotal)) {
+	if hit && playlistID == savedTracksPlaylistID {
+		hit, _ = p.savedTracksUnchanged(ctx, tracks, cachedTotal)
+	}
+	if hit {
 		return tracks, 0, nil
 	}
 	page, total, err := p.fetchTracksPage(ctx, playlistID, offset)
@@ -329,7 +378,7 @@ func (p *SpotifyProvider) TracksPage(playlistID string, offset int) ([]playlist.
 	pend.tracks = append(pend.tracks, page...)
 	pend.want = next
 	if next == 0 {
-		p.cacheTracksLocked(playlistID, pend.tracks, total)
+		p.cacheTracksLocked(playlistID, pend.snapshot, pend.tracks, total)
 		delete(p.pending, playlistID)
 	}
 	return page, next, nil
