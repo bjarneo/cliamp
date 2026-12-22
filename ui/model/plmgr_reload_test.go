@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/external/local"
 	"github.com/bjarneo/cliamp/favorites"
@@ -304,5 +306,43 @@ func TestManagerUndoesTheRemovalOfADirSource(t *testing.T) {
 				t.Errorf("the queue holds %d tracks, want the 2 from before the manager opened", m.playlist.Len())
 			}
 		})
+	}
+}
+
+// The list counts the tracks of a folder as soon as the playlist holds it.
+func TestManagerListCountsAnAddedFolder(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		keys []string
+		want string
+	}{
+		{"Enter in the browser", []string{"D", "down", "space", "enter"}, "Mix · 5 tracks · 1 dir"},
+		{"Esc in the browser", []string{"D", "down", "space", "esc"}, "Mix · 5 tracks · 1 dir"},
+		{"D in the browser", []string{"D", "down", "D"}, "Mix · 5 tracks · 1 dir"},
+		{"a new playlist", []string{"a", "N", "e", "w", "enter", "down", "space", "esc"}, "New · 2 tracks · 1 dir"},
+	} {
+		for _, inline := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, Local is active %t", tt.name, inline), func(t *testing.T) {
+				m, _ := managerTracksModel(t, "Mix")
+				home := t.TempDir()
+				useHome(t, home)
+				writeFiles(t, filepath.Join(home, "Album", "1.mp3"), filepath.Join(home, "Album", "2.mp3"))
+				if !inline {
+					m.provider = commandsTestProvider{name: "Radio"}
+				}
+				run(m, press(t, m, "esc"))
+				m.plManager.selPlaylist = "" // as before the manager shows any tracks
+				m.plManager.cursor = slices.IndexFunc(m.plManager.playlists, func(p playlist.PlaylistInfo) bool { return p.Name == "Mix" })
+				for _, key := range tt.keys {
+					cmd := press(t, m, key)
+					for range 3 {
+						cmd = run(m, cmd)
+					}
+				}
+				if got := ansi.Strip(m.renderPlMgrListBody()); !strings.Contains(got, tt.want) {
+					t.Errorf("the list shows\n%s\nwant a row %q", got, tt.want)
+				}
+			})
+		}
 	}
 }

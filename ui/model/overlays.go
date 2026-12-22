@@ -479,9 +479,8 @@ func (m *Model) fbAddDirSource() {
 }
 
 // plMgrAddDirSources adds dirs to the target playlist via the local provider,
-// refreshes an open manager screen for it, and reports the outcome in the
-// status bar. It returns how many sources were added and skipped as already
-// referenced.
+// refreshes an open manager, and reports the outcome in the status bar. It
+// returns how many sources were added and skipped as already referenced.
 func (m *Model) plMgrAddDirSources(target string, dirs []string) (added, skipped int) {
 	dm, ok := provider.As[provider.PlaylistDirSourceManager](m.localProvider)
 	if !ok {
@@ -502,21 +501,18 @@ func (m *Model) plMgrAddDirSources(target string, dirs []string) (added, skipped
 			skipped++
 		}
 	}
-	// Reflect any successful additions in an open manager screen for this
-	// playlist before reporting a partial failure, so the open screen never
-	// shows stale sources or counts after an AddDirSource error mid-loop.
+	// Reflect any successful additions in an open manager before reporting a
+	// partial failure, so it never shows stale sources or counts after an
+	// AddDirSource error mid-loop. The list screen can add to any playlist.
 	if added > 0 {
 		m.detachSavedPlaylist(target)
 		m.plMgrDropSortKey(target)
 	}
-	if added > 0 && m.plManager.visible && m.plManager.selPlaylist == target {
-		switch m.plManager.screen {
-		case plMgrScreenDirs:
+	if added > 0 && m.plManager.visible {
+		if m.plManager.screen == plMgrScreenDirs && m.plManager.selPlaylist == target {
 			m.plMgrReloadDirs()
-		case plMgrScreenTracks:
-			m.plManager.reload = true
 		}
-		m.plMgrRefreshList()
+		m.refreshPlaylistManagerAfterWrite(target)
 	}
 	switch {
 	case firstErr != nil && added > 0:
