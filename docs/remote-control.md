@@ -434,9 +434,9 @@ mode, so read `active` to find the mode in use.
 
 The flags of `provider.list` tell which methods each provider serves. A method
 that the provider cannot serve fails with `unsupported`. A Wasm provider reports
-each error only as text, so an unknown ID also fails with `failed`. Use the IDs that
-`provider.playlists` returns in the other calls. The IDs of radio favorites,
-catalog stations and search results end in the station URL, such as
+each error only as text, so an unknown ID also fails with `failed`. Use the IDs
+that `provider.playlists` returns in the other calls. The IDs of radio
+favorites, catalog stations and search results end in the station URL, such as
 `f:<station URL>`. So an ID still names the same station when the list changes.
 
 cliamp keeps the lists and the tracks of a provider in memory.

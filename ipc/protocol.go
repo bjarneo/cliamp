@@ -62,8 +62,8 @@ const (
 	CodeUnknownMethod = "unknown_method"
 	// CodeInvalidParams: the parameters do not match the method.
 	CodeInvalidParams = "invalid_params"
-	// CodeNotFound: the named provider, playlist, theme, device or job does
-	// not exist.
+	// CodeNotFound: the named provider, playlist, album, artist, theme,
+	// device, plugin or job does not exist.
 	CodeNotFound = "not_found"
 	// CodeUnsupported: the provider cannot do this operation.
 	CodeUnsupported = "unsupported"
