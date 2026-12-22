@@ -953,9 +953,12 @@ func TestRunNeverDowngrades(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/releases/latest"):
-			_, _ = w.Write([]byte(`{"tag_name":"v3.1.0","created_at":"2026-12-20T19:23:31Z"}`))
+			_, _ = w.Write([]byte(`{"tag_name":"v3.1.0","created_at":"2026-12-20T20:51:53Z"}`))
 		case strings.HasSuffix(r.URL.Path, "/releases"):
-			_, _ = w.Write([]byte(`[{"tag_name":"v3.1.0-rc.1","prerelease":true,"created_at":"2026-12-19T10:00:00Z"},{"tag_name":"v3.1.0","created_at":"2026-12-20T19:23:31Z"}]`))
+			_, _ = w.Write([]byte(`[{"tag_name":"v3.1.0-rc.1","prerelease":true,"created_at":"2026-12-19T10:00:00Z"},{"tag_name":"v3.1.0","created_at":"2026-12-20T20:51:53Z"}]`))
+		case strings.HasSuffix(r.URL.Path, "/commits") && r.FormValue("sha") == "v3.1.0":
+			// The tag is 88 minutes younger than its commit.
+			_, _ = w.Write([]byte(`[{"sha":"a10f10f5","commit":{"committer":{"date":"2026-12-20T19:23:31Z"}}}]`))
 		default:
 			t.Errorf("Run requested %q, want no download", r.URL.Path)
 			http.NotFound(w, r)
@@ -969,7 +972,7 @@ func TestRunNeverDowngrades(t *testing.T) {
 		{"v3.2.0-rc.1", "The installed version v3.2.0-rc.1 is newer than the latest release v3.1.0\n"},
 		{"v3.1.0-14-gabcdef0", "The installed version v3.1.0-14-gabcdef0 is newer than the latest release v3.1.0\n"},
 		{"dev-20261220192331-a10f10f5f082", "Already up to date (dev-20261220192331-a10f10f5f082)\n"},
-		{"dev-20261221080000-0123456789ab", "The installed version dev-20261221080000-0123456789ab is newer than the latest release v3.1.0\n"},
+		{"dev-20261220195000-0123456789ab", "The installed version dev-20261220195000-0123456789ab is newer than the latest release v3.1.0\n"},
 	} {
 		for _, prerelease := range []bool{false, true} {
 			if out, err := runOutput(t, tc.current, prerelease); err != nil || out != tc.want {
@@ -983,11 +986,14 @@ func TestRunNeverDowngrades(t *testing.T) {
 // release that it installs.
 func TestRunFromASourceBuild(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/releases/latest") {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/releases/latest"):
+			_, _ = w.Write([]byte(`{"tag_name":"v2.0.0"}`))
+		case strings.HasSuffix(r.URL.Path, "/commits"):
+			_, _ = w.Write([]byte(`[{"commit":{"committer":{"date":"2026-12-21T08:00:00Z"}}}]`))
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		_, _ = w.Write([]byte(`{"tag_name":"v2.0.0"}`))
 	}))
 	defer srv.Close()
 	installTestClient(t, srv.URL)

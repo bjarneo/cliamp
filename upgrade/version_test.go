@@ -50,7 +50,7 @@ func TestParseVersionRejects(t *testing.T) {
 }
 
 func TestCompareInstalled(t *testing.T) {
-	created := time.Date(2026, 12, 20, 19, 23, 31, 0, time.UTC)
+	committed := time.Date(2026, 12, 20, 19, 23, 31, 0, time.UTC)
 	for _, tc := range []struct {
 		installed, tag string
 		want           int
@@ -76,7 +76,7 @@ func TestCompareInstalled(t *testing.T) {
 		{"a10f10f", "v2.3.0", 0, false},
 		{"v2.3.0", "nightly", 0, false},
 	} {
-		got, ok := compareInstalled(tc.installed, release{TagName: tc.tag, CreatedAt: created})
+		got, ok := compareInstalled(tc.installed, release{TagName: tc.tag, committed: committed})
 		if got != tc.want || ok != tc.ok {
 			t.Errorf("compareInstalled(%q, %q) = %d, %v, want %d, %v", tc.installed, tc.tag, got, ok, tc.want, tc.ok)
 		}

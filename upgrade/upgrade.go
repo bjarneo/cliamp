@@ -74,11 +74,13 @@ const (
 	releaseListMaxBytes = 16 << 20
 )
 
-// release is a GitHub release. CreatedAt is the time of its commit.
+// release is a GitHub release. committed is the time of its commit, which Run
+// reads for a source build only. The created_at of GitHub is the time of the
+// tag, and that can be hours later.
 type release struct {
-	TagName   string    `json:"tag_name"`
-	Draft     bool      `json:"draft"`
-	CreatedAt time.Time `json:"created_at"`
+	TagName   string `json:"tag_name"`
+	Draft     bool   `json:"draft"`
+	committed time.Time
 }
 
 // Run checks for a newer release and replaces the current binary if one is
@@ -89,6 +91,11 @@ func Run(currentVersion string, prerelease bool) error {
 		return fmt.Errorf("checking latest version: %w", err)
 	}
 	latest := found.TagName
+	if isSourceBuild(currentVersion) {
+		if found.committed, err = commitTime(latest); err != nil {
+			return fmt.Errorf("checking the commit of %s: %w", latest, err)
+		}
+	}
 
 	// A build from source, such as dev-20261220192331-a10f10f5f082,
 	// has no release version.
@@ -100,6 +107,7 @@ func Run(currentVersion string, prerelease bool) error {
 	order, ok := compareInstalled(currentVersion, found)
 	if ok && order > 0 {
 		fmt.Printf("The installed version %s is newer than the latest release %s\n", currentVersion, latest)
+		fmt.Print(oldSetupHint())
 		return nil
 	}
 	if ok && order == 0 || currentVersion == latest {
@@ -216,6 +224,32 @@ func newestRelease(releases []release) (release, error) {
 	}
 	_, err := validTag(best.TagName)
 	return best, err
+}
+
+// commitTime returns the time of the commit that tag names.
+func commitTime(tag string) (time.Time, error) {
+	resp, err := httpClient.Get(fmt.Sprintf("https://api.github.com/repos/%s/commits?per_page=1&sha=%s", repo, url.QueryEscape(tag)))
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return time.Time{}, fmt.Errorf("GitHub API returned %s", resp.Status)
+	}
+	var commits []struct {
+		Commit struct {
+			Committer struct {
+				Date time.Time `json:"date"`
+			} `json:"committer"`
+		} `json:"commit"`
+	}
+	if err := httpclient.ReadJSON(resp.Body, releaseMaxBytes, &commits); err != nil {
+		return time.Time{}, fmt.Errorf("parsing response: %w", err)
+	}
+	if len(commits) == 0 || commits[0].Commit.Committer.Date.IsZero() {
+		return time.Time{}, errors.New("the response names no commit time")
+	}
+	return commits[0].Commit.Committer.Date, nil
 }
 
 func validTag(tag string) (string, error) {

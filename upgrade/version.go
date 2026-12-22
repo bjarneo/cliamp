@@ -92,6 +92,10 @@ var describeSuffix = regexp.MustCompile(`-[0-9]+-g[0-9a-f]+$`)
 // sourceBuild matches the version of a go build. It holds the commit time.
 var sourceBuild = regexp.MustCompile(`^dev-([0-9]{14})-[0-9a-f]{12}$`)
 
+func isSourceBuild(installed string) bool {
+	return sourceBuild.MatchString(strings.TrimSuffix(installed, "-dirty"))
+}
+
 // compareInstalled compares the installed version with a release. It returns
 // -1, 0 or +1. A build after a tag, such as v3.1.0-14-gabcdef0, is newer than
 // the tag. A go build has no tag, so the commit times decide. ok is false when
@@ -100,10 +104,10 @@ func compareInstalled(installed string, latest release) (order int, ok bool) {
 	base := strings.TrimSuffix(installed, "-dirty")
 	if commit := sourceBuild.FindStringSubmatch(base); commit != nil {
 		built, err := time.Parse("20060102150405", commit[1])
-		if err != nil || latest.CreatedAt.IsZero() {
+		if err != nil || latest.committed.IsZero() {
 			return 0, false
 		}
-		order = built.Compare(latest.CreatedAt)
+		order = built.Compare(latest.committed)
 	} else {
 		base = describeSuffix.ReplaceAllString(base, "")
 		i, iok := parseVersion(base)
