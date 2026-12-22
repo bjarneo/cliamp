@@ -252,7 +252,7 @@ func TestPluginCommandsHandleEachArgument(t *testing.T) {
 		}
 		var got []string
 		for _, f := range found {
-			if plugintrust.Verify(trust, f.Name, f.Path) == nil {
+			if hash, err := plugintrust.HashFile(f.Path); err == nil && trust.Plugins[f.Name] == hash {
 				got = append(got, f.Name)
 			}
 		}

@@ -176,7 +176,7 @@ func TestPlacedMapEvictsOldestEntries(t *testing.T) {
 	src := smallPNGDataURL(t)
 	var ids []int
 	for range 5 {
-		p, err := Show(src, 2, 2, 0)
+		p, err := ShowContext(t.Context(), src, 2, 2, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

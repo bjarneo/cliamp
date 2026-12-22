@@ -14,7 +14,8 @@ import (
 func TestApprovalLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "example.wasm")
-	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+	original := []byte("original")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -22,24 +23,21 @@ func TestApprovalLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Verify(m, "example", path); !errors.Is(err, ErrUntrusted) {
-		t.Fatalf("Verify before approval = %v, want ErrUntrusted", err)
+	if err := VerifyBytes(m, "example", original); !errors.Is(err, ErrUntrusted) {
+		t.Fatalf("VerifyBytes before approval = %v, want ErrUntrusted", err)
 	}
-	if _, err := Approve(dir, "example", path); err != nil {
+	if err := ApproveHash(dir, "example", path, Hash(original), nil); err != nil {
 		t.Fatal(err)
 	}
 	m, err = Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Verify(m, "example", path); err != nil {
-		t.Fatalf("Verify approved plugin: %v", err)
+	if err := VerifyBytes(m, "example", original); err != nil {
+		t.Fatalf("VerifyBytes of an approved plugin: %v", err)
 	}
-	if err := os.WriteFile(path, []byte("changed"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Verify(m, "example", path); !errors.Is(err, ErrHashMismatch) {
-		t.Fatalf("Verify changed plugin = %v, want ErrHashMismatch", err)
+	if err := VerifyBytes(m, "example", []byte("changed")); !errors.Is(err, ErrHashMismatch) {
+		t.Fatalf("VerifyBytes of a changed plugin = %v, want ErrHashMismatch", err)
 	}
 
 	info, err := os.Stat(filepath.Join(dir, manifestName))
@@ -148,29 +146,6 @@ func TestApproveHash(t *testing.T) {
 				t.Errorf("recorded permissions = %v, %v, want [exec] only with the approval", perms, recorded)
 			}
 		})
-	}
-}
-
-// Approve records no permissions, so it drops a list that an earlier
-// approval recorded. The player then reads the permissions from the content.
-func TestApproveDropsRecordedPermissions(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "example.wasm")
-	if err := os.WriteFile(path, []byte("content"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := ApproveHash(dir, "example", path, Hash([]byte("content")), []string{"exec"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Approve(dir, "example", path); err != nil {
-		t.Fatal(err)
-	}
-	m, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perms, ok := m.Permissions["example"]; ok {
-		t.Errorf("recorded permissions = %v, want none", perms)
 	}
 }
 

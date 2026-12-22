@@ -58,18 +58,9 @@ type SpotifyProvider struct {
 	writable    map[string]bool // playlist IDs the user owns or collaborates on
 }
 
-// New creates a SpotifyProvider. If session is nil, authentication is
-// deferred until the user first selects the Spotify provider.
-// bitrate sets the preferred Spotify stream quality in kbps (96, 160, or 320).
-func New(session *Session, clientID string, bitrate int) *SpotifyProvider {
-	return NewWithOptions(Options{
-		Session:  session,
-		ClientID: clientID,
-		Bitrate:  bitrate,
-	})
-}
-
 // NewWithOptions creates a SpotifyProvider with full backend configuration.
+// Without a session, authentication waits until the user first selects the
+// Spotify provider.
 func NewWithOptions(opts Options) *SpotifyProvider {
 	var soloistCtrl *soloistController
 	if strings.EqualFold(strings.TrimSpace(opts.Backend), "soloist") {

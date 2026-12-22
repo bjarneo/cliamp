@@ -49,7 +49,7 @@ var load = sync.OnceValues(func() (*Map, error) {
 
 // IDAt returns the index of the country at a coordinate in degrees, or 0 for
 // sea. Longitudes outside [-180, 180) wrap. Indexes are only meaningful for
-// this build; turn them into codes with Code.
+// this build.
 func (m *Map) IDAt(lat, lon float64) uint8 {
 	if math.IsNaN(lat) || math.IsNaN(lon) {
 		return 0
@@ -58,15 +58,6 @@ func (m *Map) IDAt(lat, lon float64) uint8 {
 	col := int(math.Floor((lon + 180) / cellDegrees))
 	col = ((col % rasterWidth) + rasterWidth) % rasterWidth
 	return m.cells[row*rasterWidth+col]
-}
-
-// Code resolves a raster index to its alpha-2 code; 0 and unknown indexes
-// give "".
-func Code(id uint8) string {
-	if int(id) >= len(codes) {
-		return ""
-	}
-	return codes[id]
 }
 
 // ID resolves an alpha-2 code to its raster index, or 0 when the country is

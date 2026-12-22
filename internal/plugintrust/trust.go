@@ -87,36 +87,16 @@ func Save(dir string, m Manifest) error {
 	return fileutil.WriteFileAtomic(ManifestPath(dir), data, 0o600)
 }
 
-// Approve approves the current content of the plugin file at path. It
-// records no permissions, so the player reads them from the content, as for
-// an approval from an older cliamp.
-func Approve(dir, name, path string) (string, error) {
-	hash, err := HashFile(path)
-	if err != nil {
-		return "", err
-	}
-	if err := approve(dir, name, path, hash, nil); err != nil {
-		return "", err
-	}
-	return hash, nil
+// lockManifest acquires the exclusive lock file for the trust manifest in dir.
+func lockManifest(dir string) (func() error, error) {
+	return fileutil.LockFile(ManifestPath(dir) + ".lock")
 }
 
 // ApproveHash approves the content with hash and the permissions that the
 // user saw. It fails with ErrHashMismatch when the file at path no longer has
 // that hash. Thus a change to the file while the prompt waits is not
 // approved.
-func ApproveHash(dir, name, path, hash string, permissions []string) error {
-	return approve(dir, name, path, hash, append([]string{}, permissions...))
-}
-
-// lockManifest acquires the exclusive lock file for the trust manifest in dir.
-func lockManifest(dir string) (func() error, error) {
-	return fileutil.LockFile(ManifestPath(dir) + ".lock")
-}
-
-// approve records hash for name. It records permissions when they are not
-// nil, and removes the recorded permissions otherwise.
-func approve(dir, name, path, hash string, permissions []string) (retErr error) {
+func ApproveHash(dir, name, path, hash string, permissions []string) (retErr error) {
 	unlock, err := lockManifest(dir)
 	if err != nil {
 		return err
@@ -139,14 +119,10 @@ func approve(dir, name, path, hash string, permissions []string) (retErr error) 
 		return err
 	}
 	m.Plugins[name] = hash
-	if permissions == nil {
-		delete(m.Permissions, name)
-	} else {
-		if m.Permissions == nil {
-			m.Permissions = make(map[string][]string)
-		}
-		m.Permissions[name] = permissions
+	if m.Permissions == nil {
+		m.Permissions = make(map[string][]string)
 	}
+	m.Permissions[name] = append([]string{}, permissions...)
 	return Save(dir, m)
 }
 
@@ -185,21 +161,6 @@ func VerifyBytes(m Manifest, name string, data []byte) error {
 		return ErrUntrusted
 	}
 	if HashBytes(data) != want {
-		return ErrHashMismatch
-	}
-	return nil
-}
-
-func Verify(m Manifest, name, path string) error {
-	want, ok := m.Plugins[name]
-	if !ok {
-		return ErrUntrusted
-	}
-	got, err := HashFile(path)
-	if err != nil {
-		return err
-	}
-	if got != want {
 		return ErrHashMismatch
 	}
 	return nil

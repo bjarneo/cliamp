@@ -142,13 +142,6 @@ func deletePlacedLocked(id int) {
 	}
 }
 
-// Show decodes source, scales it to the pixel size of a cols x rows cell block,
-// and transmits it as a virtual placement. Call Block to get the text that
-// displays it.
-func Show(source string, cols, rows int, reuseID int) (Placement, error) {
-	return ShowContext(context.Background(), source, cols, rows, reuseID)
-}
-
 // checkTerminal returns an error for a terminal type that never shows an image.
 // tmux and screen drop the image, and the Linux console does not know the
 // protocol. cliamp does not query the terminal, so another terminal without
@@ -160,7 +153,9 @@ func checkTerminal(name string) error {
 	return nil
 }
 
-// ShowContext behaves like Show and stops background work when ctx ends.
+// ShowContext decodes source, scales it to the pixel size of a cols x rows cell
+// block, and transmits it as a virtual placement. Call Block to get the text
+// that displays it. The end of ctx stops the background work.
 func ShowContext(ctx context.Context, source string, cols, rows int, reuseID int) (Placement, error) {
 	if ctx == nil {
 		ctx = context.Background()

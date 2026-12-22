@@ -248,10 +248,11 @@ func TestRemoveRevokesTrust(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, []byte(string(wasmtest.Module(t, wasm.Manifest{ID: "foo"}))), 0o644); err != nil {
+			module := wasmtest.Module(t, wasm.Manifest{ID: "foo"})
+			if err := os.WriteFile(path, module, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := plugintrust.Approve(pluginDir, "foo", path); err != nil {
+			if err := plugintrust.ApproveHash(pluginDir, "foo", path, plugintrust.Hash(module), nil); err != nil {
 				t.Fatal(err)
 			}
 			silenceOutput(t)

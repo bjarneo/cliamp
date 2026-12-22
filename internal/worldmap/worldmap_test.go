@@ -41,7 +41,7 @@ func TestIDAt(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := Code(m.IDAt(tt.lat, tt.lon)); got != tt.want {
+			if got := codes[m.IDAt(tt.lat, tt.lon)]; got != tt.want {
 				t.Errorf("IDAt(%v, %v) = %q, want %q", tt.lat, tt.lon, got, tt.want)
 			}
 		})
@@ -55,7 +55,7 @@ func TestCentroidsSitOnTheirCountry(t *testing.T) {
 	}
 	drawn := make(map[string]bool)
 	for _, id := range m.cells {
-		drawn[Code(id)] = true
+		drawn[codes[id]] = true
 	}
 	checked := 0
 	for code := range centroids {
@@ -66,7 +66,7 @@ func TestCentroidsSitOnTheirCountry(t *testing.T) {
 		if !ok {
 			t.Fatalf("Centroid(%q) not ok", code)
 		}
-		if got := Code(m.IDAt(lat, lon)); got != code {
+		if got := codes[m.IDAt(lat, lon)]; got != code {
 			t.Errorf("centroid of %s (%v, %v) lies in %q", code, lat, lon, got)
 		}
 		checked++
@@ -106,8 +106,5 @@ func TestIDRoundTrip(t *testing.T) {
 	}
 	if ID("") != 0 || ID("ZZ") != 0 {
 		t.Error("ID of sea or unknown code should be 0")
-	}
-	if Code(255) != "" {
-		t.Error("Code(255) should be empty for an out-of-range index")
 	}
 }
