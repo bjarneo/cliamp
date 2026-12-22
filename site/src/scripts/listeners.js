@@ -2,6 +2,7 @@ const get = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString('en-US');
 let globe;
 let latest;
+let loaded = -Infinity;
 let timer;
 
 function focusCountry(code) {
@@ -92,13 +93,16 @@ async function stats(path) {
 }
 
 async function refresh() {
-  if (document.hidden) return;
+  const now = performance.now();
+  // The 2 files are large, so load them about once each minute. After an error, the next tick tries again.
+  if (document.hidden || now - loaded < 55000) return;
   try {
     const [radio, playlists] = await Promise.all([
       stats('statistics'),
       stats('tracks/statistics').catch(() => null),
     ]);
     renderStats(radio, playlists);
+    if (playlists) loaded = now;
     get('stats-err').textContent = playlists ? '' : 'Playlist counts are unavailable.';
   } catch {
     get('stats-err').textContent = latest
