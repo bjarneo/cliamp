@@ -34,25 +34,38 @@ func (p longListProvider) TracksContext(ctx context.Context, id string) ([]playl
 	return nil, ctx.Err()
 }
 
+func (longListProvider) BrowseEntries() []provider.BrowseEntry {
+	return []provider.BrowseEntry{{ID: "artists", Name: "Artists", Mode: provider.BrowseArtists}}
+}
+
+func (longListProvider) Artists() ([]provider.ArtistInfo, error) { return nil, nil }
+
+func (longListProvider) ArtistAlbums(string) ([]provider.AlbumInfo, error) { return nil, nil }
+
 func TestLeavingAListStopsItsLoad(t *testing.T) {
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	for _, tc := range []struct {
-		name  string
-		leave func(m *Model) tea.Cmd
-		stops bool
+		name    string
+		leave   func(m *Model) tea.Cmd
+		stops   bool
+		browses bool // the browser opens, so the pane loads nothing
 	}{
 		{"open another list", func(m *Model) tea.Cmd {
 			m.provPane.cursor = 1
 			return m.handleKey(enter)
-		}, true},
+		}, true, false},
 		{"open another list from the filter", func(m *Model) tea.Cmd {
 			for _, key := range "/second" {
 				m.handleKey(tea.KeyPressMsg{Code: key, Text: string(key)})
 			}
 			return m.handleKey(enter)
-		}, true},
-		{"choose another source", func(m *Model) tea.Cmd { return m.switchProvider(0) }, true},
-		{"open the same list again", func(m *Model) tea.Cmd { return m.handleKey(enter) }, false},
+		}, true, false},
+		{"open a browse entry", func(m *Model) tea.Cmd {
+			m.provPane.cursor = 2
+			return m.handleKey(enter)
+		}, true, true},
+		{"choose another source", func(m *Model) tea.Cmd { return m.switchProvider(0) }, true, false},
+		{"open the same list again", func(m *Model) tea.Cmd { return m.handleKey(enter) }, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prov := newLongListProvider()
@@ -61,7 +74,7 @@ func TestLeavingAListStopsItsLoad(t *testing.T) {
 			m.providers = append(m.providers, provider.Entry{Key: "long", Name: "Long", Provider: prov})
 			m.provPillIdx = len(m.providers) - 1
 			m.focus = focusProvider
-			m.provPane.setLists([]playlist.PlaylistInfo{{ID: "1", Name: "First"}, {ID: "2", Name: "Second"}})
+			m.provPane.setLists([]playlist.PlaylistInfo{{ID: "1", Name: "First"}, {ID: "2", Name: "Second"}, {ID: "artists", Name: "Artists"}})
 
 			load := m.handleKey(enter)
 			if load == nil {
@@ -93,19 +106,50 @@ func TestLeavingAListStopsItsLoad(t *testing.T) {
 				t.Fatalf("old load = %+v, want a cancel", msg)
 			}
 			m.handleTracksLoaded(msg)
-			if m.err != nil || !m.provPane.loading {
-				t.Fatalf("the old load changed the pane: error %v, loading %v", m.err, m.provPane.loading)
+			if m.err != nil || m.navBrowser.visible != tc.browses || m.provPane.loading == tc.browses {
+				t.Fatalf("after the old load: error %v, browser %v, loading %v", m.err, m.navBrowser.visible, m.provPane.loading)
 			}
 		})
 	}
 }
 
+// longAlbumProvider also loads each album until its context ends.
+type longAlbumProvider struct{ longListProvider }
+
+func (p longAlbumProvider) AlbumTracks(string) ([]playlist.Track, error) {
+	return nil, errors.New("the load has no context")
+}
+
+func (p longAlbumProvider) AlbumTracksContext(ctx context.Context, id string) ([]playlist.Track, error) {
+	return p.TracksContext(ctx, id)
+}
+
+// longWindowProvider also loads each window until its context ends.
+type longWindowProvider struct{ longListProvider }
+
+func (p longWindowProvider) TracksWindow(ctx context.Context, id string, _, _ int) ([]playlist.Track, bool, error) {
+	tracks, err := p.TracksContext(ctx, id)
+	return tracks, false, err
+}
+
 func TestIPCCancelStopsATracksLoad(t *testing.T) {
-	for _, method := range []string{"provider.tracks", "queue.load"} {
-		t.Run(method, func(t *testing.T) {
+	album := func(p longListProvider) playlist.Provider { return longAlbumProvider{p} }
+	window := func(p longListProvider) playlist.Provider { return longWindowProvider{p} }
+	for _, tc := range []struct {
+		name, method string
+		params       ipc.Params
+		provider     func(longListProvider) playlist.Provider
+	}{
+		{"tracks", "provider.tracks", ipc.Params{Provider: "long", Playlist: "1"}, album},
+		{"window of the tracks", "provider.tracks", ipc.Params{Provider: "long", Playlist: "1"}, window},
+		{"album tracks", "provider.album_tracks", ipc.Params{Provider: "long", Album: "1"}, album},
+		{"queue from a list", "queue.load", ipc.Params{Provider: "long", Playlist: "1"}, album},
+		{"queue from an album", "queue.load", ipc.Params{Provider: "long", Album: "1"}, album},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			prov := newLongListProvider()
-			m := Model{playlist: playlist.New(), providers: []provider.Entry{{Key: "long", Name: "Long", Provider: prov}}}
-			msg := ipcCall(t, method, ipc.Params{Provider: "long", Playlist: "1"})
+			m := Model{playlist: playlist.New(), providers: []provider.Entry{{Key: "long", Name: "Long", Provider: tc.provider(prov)}}}
+			msg := ipcCall(t, tc.method, tc.params)
 			cmd := m.handleIPCCall(msg)
 			if cmd == nil {
 				t.Fatal("no command started")

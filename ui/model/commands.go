@@ -470,6 +470,16 @@ func loadTracks(ctx context.Context, prov playlist.Provider, playlistID string) 
 	return prov.Tracks(playlistID)
 }
 
+// loadAlbumTracks does the same for an album.
+func loadAlbumTracks(ctx context.Context, loader provider.AlbumTrackLoader, albumID string) ([]playlist.Track, error) {
+	if l, ok := loader.(interface {
+		AlbumTracksContext(context.Context, string) ([]playlist.Track, error)
+	}); ok {
+		return l.AlbumTracksContext(ctx, albumID)
+	}
+	return loader.AlbumTracks(albumID)
+}
+
 func fetchTracksCmd(ctx context.Context, prov playlist.Provider, playlistID string, gen uint64) tea.Cmd {
 	return func() tea.Msg {
 		tracks, err := loadTracks(ctx, prov, playlistID)
@@ -681,15 +691,7 @@ type searchOverlayAlbumTracksMsg struct {
 // runs before the album can reach the player.
 func fetchSearchOverlayAlbumTracksCmd(ctx context.Context, loader provider.AlbumTrackLoader, album playlist.Track, action searchOverlayAlbumAction, gen uint64) tea.Cmd {
 	return func() tea.Msg {
-		var tracks []playlist.Track
-		var err error
-		if contextual, ok := loader.(interface {
-			AlbumTracksContext(context.Context, string) ([]playlist.Track, error)
-		}); ok {
-			tracks, err = contextual.AlbumTracksContext(ctx, album.AlbumID())
-		} else {
-			tracks, err = loader.AlbumTracks(album.AlbumID())
-		}
+		tracks, err := loadAlbumTracks(ctx, loader, album.AlbumID())
 		return searchOverlayAlbumTracksMsg{tracks: tracks, album: album, action: action, err: err, gen: gen}
 	}
 }

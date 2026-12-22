@@ -368,12 +368,12 @@ func (f features) BrowseLabels() (string, string) {
 	labels := f.guest.Provider.Labels
 	return labels[0], labels[1]
 }
-func (f features) TracksWindow(id string, offset, limit int) ([]playlist.Track, bool, error) {
+func (f features) TracksWindow(ctx context.Context, id string, offset, limit int) ([]playlist.Track, bool, error) {
 	var page struct {
 		Tracks []item
 		More   bool
 	}
-	if err := f.call(context.Background(), "window", args{"id": id, "offset": offset, "limit": limit}, &page); err != nil {
+	if err := f.call(ctx, "window", args{"id": id, "offset": offset, "limit": limit}, &page); err != nil {
 		return nil, false, err
 	}
 	tracks, err := f.convert(page.Tracks)

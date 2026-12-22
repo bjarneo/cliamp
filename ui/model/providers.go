@@ -737,6 +737,12 @@ func (m *Model) openProviderList(index int) tea.Cmd {
 		}
 	}
 	if entry, ok := providerBrowseEntryForID(m.provider, item.ID); ok {
+		if m.provPane.opening != "" {
+			// The browser takes the place of the list that loads.
+			m.nextTracksRequest()
+			m.tracksPaging = false
+			m.provPane.loading = false
+		}
 		m.activeProviderPlaylistID = ""
 		cmd := m.openNavBrowserEntry(m.provider, entry)
 		if m.navBrowser.visible {

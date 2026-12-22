@@ -108,12 +108,12 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		})
 	case "provider.tracks":
 		if window, ok := provider.As[provider.TrackWindow](entry.Provider); ok {
-			return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+			return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
 				limit := p.Limit
 				if limit <= 0 {
 					limit = defaultPageLimit
 				}
-				tracks, more, err := window.TracksWindow(p.Playlist, p.Offset, limit)
+				tracks, more, err := window.TracksWindow(ctx, p.Playlist, p.Offset, limit)
 				if err != nil {
 					return nil, failed(err)
 				}
@@ -237,8 +237,8 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			j.fail(unsupported(entry, "albums"))
 			return nil
 		}
-		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
-			tracks, err := loader.AlbumTracks(p.Album)
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			tracks, err := loadAlbumTracks(ctx, loader, p.Album)
 			if err != nil {
 				return nil, failed(err)
 			}

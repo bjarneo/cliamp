@@ -474,7 +474,7 @@ type Closer interface {
 // TrackWindow returns one window of a playlist without loading the rest.
 // more is true when entries remain after this window.
 type TrackWindow interface {
-	TracksWindow(playlistID string, offset, limit int) (tracks []playlist.Track, more bool, err error)
+	TracksWindow(ctx context.Context, playlistID string, offset, limit int) (tracks []playlist.Track, more bool, err error)
 }
 
 // TrackPager is implemented by providers that can return a playlist's tracks

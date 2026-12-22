@@ -190,7 +190,7 @@ are in `provider/interfaces.go`.
 | `PlaylistDirSourceManager` | Directory sources of a playlist | `DirSources`, `AddDirSource`, `RemoveDirSource`, `SetDirRecursive` |
 | `TrackPager` | Fill the queue one page at a time | `TracksPage(playlistID, offset)` |
 | `QueueContinuer` | Lists that never end, such as radio stations, loaded in batches. When a track that ends a batch starts as the last track of the queue, the UI appends the next batch. `CanContinueAfter` must not do I/O. Mark the track that ends a batch with the `ProviderMeta` key `playlist.MetaQueueContinue`. cliamp does not save this key, so a favorite, a history entry or a saved playlist does not continue the list | `CanContinueAfter(track)`, `ContinueAfter(ctx, track)` |
-| `TrackWindow` | Read one window of a playlist without loading the rest | `TracksWindow(playlistID, offset, limit)` |
+| `TrackWindow` | Read one window of a playlist without loading the rest | `TracksWindow(ctx, playlistID, offset, limit)` |
 | `ArtworkProvider` | Resolve cover artwork on demand for the active track | `ArtworkFor(track)` |
 | `CodeAuthenticator` | Interactive code sign-in inside the provider pane | `Prompt()`, `Authenticate(code)` |
 | `ChatFilter` | Filter dialogs inside the provider pane with `Ctrl+P` | `Dialogs()`, `Chats()`, `SetChats(ids)` |

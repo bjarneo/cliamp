@@ -363,7 +363,7 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 			return nil
 		}
 		loaded, source = "album:"+p.Album, entry.Key+":album:"+p.Album
-		fetch = func(context.Context) ([]playlist.Track, error) { return loader.AlbumTracks(p.Album) }
+		fetch = func(ctx context.Context) ([]playlist.Track, error) { return loadAlbumTracks(ctx, loader, p.Album) }
 	}
 	expanded := false
 	return ipcApply(j, func(ctx context.Context) ([]playlist.Track, error) {
