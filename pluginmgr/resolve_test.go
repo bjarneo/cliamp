@@ -48,6 +48,18 @@ func TestResolveSourceGitLab(t *testing.T) {
 	}
 }
 
+// A GitLab repository can be in a subgroup.
+func TestResolveSourceGitLabSubgroup(t *testing.T) {
+	urls, name, err := resolveSource("gitlab:group/sub/cliamp-plugin-vis@v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "https://gitlab.com/group/sub/cliamp-plugin-vis/-/raw/v1/vis.wasm"
+	if name != "vis" || urls[0] != want {
+		t.Fatalf("name = %q, url = %q, want vis from %q", name, urls[0], want)
+	}
+}
+
 func TestResolveSourceCodeberg(t *testing.T) {
 	urls, name, err := resolveSource("codeberg:user/cliamp-plugin-eq")
 	if err != nil {
@@ -99,12 +111,18 @@ func TestResolveSourceWebPage(t *testing.T) {
 		{"https://gitlab.com/user/cliamp-plugin-vis", "gitlab:user/cliamp-plugin-vis"},
 		{"https://gitlab.com/user/cliamp-plugin-vis/-/tree/v1", "gitlab:user/cliamp-plugin-vis@v1"},
 		{"https://gitlab.com/user/repo/-/blob/main/vis.wasm?ref_type=heads", "https://gitlab.com/user/repo/-/raw/main/vis.wasm"},
+		{"https://gitlab.com/group/sub/deep/cliamp-plugin-vis", "gitlab:group/sub/deep/cliamp-plugin-vis"},
+		{"https://gitlab.com/group/sub/cliamp-plugin-vis.git", "gitlab:group/sub/cliamp-plugin-vis"},
+		{"https://gitlab.com/group/sub/cliamp-plugin-vis/-/tree/v1", "gitlab:group/sub/cliamp-plugin-vis@v1"},
+		{"https://gitlab.com/group/sub/repo/-/blob/main/vis.wasm", "https://gitlab.com/group/sub/repo/-/raw/main/vis.wasm"},
 		{"https://codeberg.org/user/cliamp-plugin-eq", "codeberg:user/cliamp-plugin-eq"},
 		{"https://codeberg.org/user/cliamp-plugin-eq/src/tag/v2", "codeberg:user/cliamp-plugin-eq@v2"},
 		{"https://codeberg.org/user/repo/src/branch/main/eq.wasm", "https://codeberg.org/user/repo/raw/branch/main/eq.wasm"},
 		// These addresses give a file. They stay as they are.
 		{"https://github.com/user/repo/releases/download/v1/eq.wasm", "https://github.com/user/repo/releases/download/v1/eq.wasm"},
 		{"https://github.com/user/repo/raw/main/eq.wasm", "https://github.com/user/repo/raw/main/eq.wasm"},
+		{"https://gitlab.com/group/sub/repo/-/raw/main/vis.wasm", "https://gitlab.com/group/sub/repo/-/raw/main/vis.wasm"},
+		{"https://gitlab.com/group/sub/repo/uploads/1f/vis.wasm", "https://gitlab.com/group/sub/repo/uploads/1f/vis.wasm"},
 		{"https://example.org/user/eq.wasm?token=1", "https://example.org/user/eq.wasm?token=1"},
 	} {
 		urls, name, err := resolveSource(tt.page)
@@ -130,6 +148,10 @@ func TestResolveSourceInvalid(t *testing.T) {
 		"",
 		"justname",
 		"too/many/parts",
+		"codeberg:too/many/parts",
+		"gitlab:group//repo",
+		"gitlab:group/../repo",
+		"gitlab:group/sub/",
 		"/nope",
 		"bitbucket:user/repo",
 		"user/repo@../other",

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -16,6 +17,7 @@ import (
 //	user/repo@v1.0        -> GitHub (tag)
 //	gitlab:user/repo      -> GitLab (HEAD)
 //	gitlab:user/repo@v1.0 -> GitLab (tag)
+//	gitlab:group/subgroup/repo -> GitLab, a repository in a subgroup
 //	codeberg:user/repo    -> Codeberg (HEAD)
 //	codeberg:user/repo@v1 -> Codeberg (tag)
 //	https://example.com/plugin.wasm -> raw URL
@@ -67,14 +69,17 @@ func resolveSource(source string) (urls []string, name string, err error) {
 		ref = tag
 	}
 
-	// Validate user/repo format.
-	parts := strings.SplitN(repo, "/", 3)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+	// Validate user/repo format. Only GitLab has subgroups.
+	parts := strings.Split(repo, "/")
+	last := len(parts) - 1
+	if last < 1 || last > 1 && forge != "gitlab" || slices.Contains(parts, "") {
 		return nil, "", fmt.Errorf("invalid source %q (expected user/repo)", printable(source))
 	}
-	owner, repoName := parts[0], parts[1]
-	if err := validateForgeSegment("owner", owner); err != nil {
-		return nil, "", err
+	owner, repoName := strings.Join(parts[:last], "/"), parts[last]
+	for _, part := range parts[:last] {
+		if err := validateForgeSegment("owner", part); err != nil {
+			return nil, "", err
+		}
 	}
 	if err := validateForgeSegment("repo", repoName); err != nil {
 		return nil, "", err
@@ -111,13 +116,19 @@ func webPage(u *url.URL) string {
 	if !ok || len(parts) < 2 {
 		return ""
 	}
-	repo, page := parts[0]+"/"+strings.TrimSuffix(parts[1], ".git"), parts[2:]
+	end := 2 // user/repo. On GitLab, the repository can be in a subgroup.
+	for host == "gitlab.com" && end < len(parts) && !slices.Contains([]string{"-", "blob", "raw", "tree"}, parts[end]) {
+		end++
+	}
+	repo, page := strings.TrimSuffix(strings.Join(parts[:end], "/"), ".git"), parts[end:]
 	files := "https://" + host + "/" + repo
 	if len(page) > 0 && page[0] == "-" { // GitLab
 		page = page[1:]
 		files += "/-"
 	}
 	switch {
+	case len(page) == 0 && strings.HasSuffix(repo, ".wasm"):
+		return "" // a file outside the repository, such as an upload
 	case len(page) == 0:
 		return prefix + repo
 	case (page[0] == "blob" || page[0] == "src") && strings.HasSuffix(u.Path, ".wasm"):
@@ -143,7 +154,7 @@ func validateForgeSegment(label, seg string) error {
 }
 
 func buildForgeURL(forge, owner, repo, ref, entrypoint string) (string, error) {
-	escapedOwner := url.PathEscape(owner)
+	escapedOwner := (&url.URL{Path: owner}).EscapedPath()
 	escapedRepo := url.PathEscape(repo)
 	escapedEntry := url.PathEscape(entrypoint)
 

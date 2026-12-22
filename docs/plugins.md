@@ -80,7 +80,7 @@ cliamp plugins remove hello
 `install`, `trust` and `remove` take 1 or more arguments, for example `cliamp plugins install cliamp/provider-lyrion cliamp/provider-qobuz`. They handle each argument, also after a failure.
 `check` takes a file or the ID of an installed plugin, for example `cliamp plugins check hello`.
 
-Install one source per ID. A repository supplies `<id>.wasm` in its root. The repository name can start with `cliamp-plugin-`. The web address of a repository on GitHub, GitLab or Codeberg also works.
+Install one source per ID. A repository supplies `<id>.wasm` in its root. The repository name can start with `cliamp-plugin-`. The web address of a repository on GitHub, GitLab or Codeberg also works. A GitLab source can name a subgroup, for example `gitlab:group/subgroup/cliamp-plugin-hello`.
 `cliamp plugins list` shows the switch of each plugin in the column `ENABLED`. `disable` and `enable` take effect at the next start of cliamp. The switch stays after a removal, so a new install of a disabled plugin is also disabled. The install then prints the step that enables it.
 The installer records the source for updates. An update with the same file reports that the plugin is up to date and asks nothing. A manual copy needs `trust` and manual updates, and `cliamp plugins update --all` skips it.
 
