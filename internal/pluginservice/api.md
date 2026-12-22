@@ -11,7 +11,7 @@ Create one `pluginservice.New(id, cfg, emit, permissions)` per installed plugin.
 | `fs.read` | `{"path":"notes.txt"}` | Text from a regular file, at most 1 MiB |
 | `fs.write`, `fs.append` | `{"path":"/tmp/notes.txt","content":"text"}` | File size limit of 16 MiB |
 | `fs.mkdir`, `fs.remove` | `{"path":"/tmp/example"}` | Create directories recursively or remove one entry |
-| `http.get`, `http.post` | `{"url":"https://example.org","headers":{"Accept":"text/plain"},"json":{"n":1}}` | `{"status":200,"body":"text"}`. The host returns the first 1 MiB. |
+| `http.get`, `http.post` | `{"url":"https://example.org","headers":{"Accept":"text/plain"},"json":{"n":1}}` | `{"status":200,"body":"text"}`. A body over the limit returns an error. |
 | `http.request` | `{"method":"GET","binary":true,"url":"https://example.org/audio"}` | `status`, `headers` and `body`. `binary` selects base64. Methods: GET, HEAD, PUT, POST, PATCH, DELETE. |
 | `notify` | `{"title":"Track","body":"Artist"}` | `notify-send` with a 2 second timeout |
 | `store.set`, `credentials.set` | `{"key":"k","value":{"n":1}}` | Any JSON value |
@@ -33,7 +33,7 @@ The filesystem write rules also apply to `cwd` and FFmpeg output paths. `fs.read
 
 Each plugin has separate 1 MiB stores for data and credentials. Data uses `plugins/<id>/store.json` in the data directory. Credentials use `plugin_<sha256-of-id>_credentials.json` in the config directory. The host replaces each file atomically with mode `0600`. The credentials file contains plain JSON, not encrypted data.
 
-HTTP and WebSocket calls accept optional headers. For HTTP, use an optional `body` string or `json` value. Requests, handshakes and sends have a 5 second timeout. Both protocols check resolved addresses against `cfg[""]["allowed_private_addresses"]`. Only exact IP and port pairs permit private addresses.
+HTTP and WebSocket calls accept optional headers. For HTTP, use an optional `body` string or `json` value. An HTTP request has a 5 second timeout and a body limit of 1 MiB. With the `provider` permission, the timeout is 30 seconds and the body limit is 6 MB. A longer body returns an error. WebSocket handshakes and sends have a 5 second timeout. Both protocols check resolved addresses against `cfg[""]["allowed_private_addresses"]`. Only exact IP and port pairs permit private addresses.
 
 Each plugin can open 4 sockets. Text messages have a 1 MiB limit.
 

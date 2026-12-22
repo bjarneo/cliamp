@@ -60,6 +60,9 @@ func (s *Service) connect(ctx context.Context, endpoint string, headers map[stri
 	s.sockets[id] = nil
 	s.mu.Unlock()
 
+	// The HTTP client of a provider allows more time than a handshake needs.
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 	conn, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{
 		HTTPClient: s.client, HTTPHeader: requestHeaders(headers),
 	})

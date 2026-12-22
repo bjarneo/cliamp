@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -21,6 +22,7 @@ type Service struct {
 	emit               func(string, any)
 	rules              writeRules
 	client             *http.Client
+	maxBody            int64
 	allowed            []string
 	store, credentials *pluginStore
 
@@ -45,12 +47,17 @@ func New(id string, cfg map[string]map[string]string, emit func(string, any), pe
 		emit = func(string, any) {}
 	}
 	addrs, _ := resolveAllowedPrivateAddrs(cfg)
+	timeout, maxBody := requestTimeout, int64(maxResponseBody)
+	if slices.Contains(permissions, "provider") {
+		timeout, maxBody = providerRequestTimeout, maxProviderResponseBody
+	}
 	return &Service{
 		ctx:         ctx,
 		cancel:      cancel,
 		emit:        emit,
 		rules:       loadWriteRules(),
-		client:      newHTTPClient(addrs),
+		client:      newHTTPClient(addrs, timeout),
+		maxBody:     maxBody,
 		allowed:     resolveAllowedBinaries(cfg),
 		store:       newPluginStore(id),
 		credentials: newCredentialStore(id),

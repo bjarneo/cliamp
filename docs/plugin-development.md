@@ -453,6 +453,7 @@ Restart cliamp after you add a plugin, change its manifest or change its configu
 - To write a log line, call `log` with a `level` and a `message`.
 - In a Rust project, run `cargo test --manifest-path hello/Cargo.toml` to test the logic without the player. A host call returns an error in a native test.
 - The host allows 5 seconds for a hook, 50 ms for a frame, 30 seconds for a provider request and 5 minutes for a command.
+- The host allows 5 seconds and a body of 1 MiB for an HTTP request. With the `provider` permission, it allows 30 seconds and 6 MB. A longer body returns an error, so load a long list in pages.
 - A timeout closes the instance, and the next call starts a new instance. Keep data that must stay in `store.set`, not in a variable.
 
 See [Plugin commands](plugins.md#plugin-commands) for each command.

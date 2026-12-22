@@ -394,5 +394,6 @@ A text frame keeps SGR escapes, so `\x1b[39m` and `\x1b[49m` select the default 
 
 The player loads at most 64 modules. The normal limits are 8 MiB per file, 64 MiB of linear memory and 256 queued events. A provider larger than 8 MiB can use a 64 MiB file and 256 MiB of linear memory. Messages have an 8 MiB limit.
 Events and keys run in order. A full queue drops new events. The host allows 5 seconds per hook, 50 ms per frame, 30 seconds per provider request and 5 minutes per command.
+An HTTP request takes at most 5 seconds, and its response body has at most 1 MiB. With the `provider` permission, the limits are 30 seconds and 6 MB. A longer body returns an error. Load a long list in pages.
 The WASI runtime supplies no directories, terminal or environment. A timeout closes the instance and its IPC connections. The next event or command starts a fresh instance.
 Read `plugins.log` in the config directory for errors.

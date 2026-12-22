@@ -15,11 +15,19 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/bjarneo/cliamp/internal/httpclient"
 )
 
 const (
 	requestTimeout  = 5 * time.Second
 	maxResponseBody = 1 << 20
+
+	// A provider loads whole playlists and libraries, so its HTTP requests
+	// have larger limits. A host reply has at most 8 MiB, base64 adds 1/3 to
+	// a binary body, and the headers need the rest.
+	providerRequestTimeout  = 30 * time.Second
+	maxProviderResponseBody = 6_000_000
 )
 
 type privateAddrs map[string]bool
@@ -105,10 +113,10 @@ func resolveAllowedPrivateAddrs(pluginCfg map[string]map[string]string) (allowed
 	return allowed, invalid
 }
 
-func newHTTPClient(allowed privateAddrs) *http.Client {
+func newHTTPClient(allowed privateAddrs, timeout time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: requestTimeout, Control: allowed.ssrfGuard}
 	return &http.Client{
-		Timeout:   requestTimeout,
+		Timeout:   timeout,
 		Transport: &http.Transport{DialContext: dialer.DialContext},
 	}
 }
@@ -166,7 +174,7 @@ func (s *Service) httpCall(ctx context.Context, op string, params json.RawMessag
 		return nil, err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
+	data, err := httpclient.ReadBody(resp.Body, s.maxBody)
 	if err != nil {
 		return nil, err
 	}

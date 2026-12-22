@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bjarneo/cliamp/internal/wasm"
 )
 
 func allowServer(srv *httptest.Server) map[string]map[string]string {
@@ -66,9 +70,58 @@ func TestHTTPCalls(t *testing.T) {
 			t.Errorf("%s: got %v, want status 418, body %s", tt.method, got, tt.want)
 		}
 	}
-	got := call(t, s, "http.get", args{"url": srv.URL + "/large"}).(args)
-	if n := len(got["body"].(string)); n != maxResponseBody {
-		t.Fatalf("response size = %d", n)
+	if _, err := invoke(t, s, "http.get", args{"url": srv.URL + "/large"}); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("body over the limit: %v", err)
+	}
+}
+
+// A provider loads whole playlists, so its requests have larger limits than
+// the requests of other plugins. No request returns a part of a body.
+func TestHTTPLimits(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		size, err := strconv.Atoi(r.URL.Query().Get("size"))
+		if err != nil {
+			t.Error(err)
+		}
+		w.Write(make([]byte, size))
+	}))
+	defer srv.Close()
+	for _, tt := range []struct {
+		name        string
+		permissions []string
+		body        int
+		timeout     time.Duration
+	}{
+		{"plugin", []string{"http"}, 1 << 20, 5 * time.Second},
+		{"provider", []string{"provider", "http"}, 6_000_000, 30 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := New("test", allowServer(srv), nil, tt.permissions)
+			t.Cleanup(s.Close)
+			if s.client.Timeout != tt.timeout {
+				t.Errorf("request timeout = %s, want %s", s.client.Timeout, tt.timeout)
+			}
+			get := func(size int, binary bool) args {
+				return args{"method": "GET", "binary": binary, "url": fmt.Sprintf("%s/?size=%d", srv.URL, size)}
+			}
+			if got := call(t, s, "http.request", get(tt.body, false)).(args); len(got["body"].(string)) != tt.body {
+				t.Errorf("text body has %d bytes, want %d", len(got["body"].(string)), tt.body)
+			}
+			got := call(t, s, "http.request", get(tt.body, true)).(args)
+			if len(got["body"].([]byte)) != tt.body {
+				t.Errorf("binary body has %d bytes, want %d", len(got["body"].([]byte)), tt.body)
+			}
+			// The guest refuses a reply over 8 MiB. Leave room for long headers.
+			reply, err := json.Marshal(args{"result": got})
+			if err != nil || len(reply) > wasm.MaxMessage-256<<10 {
+				t.Errorf("the reply has %d bytes, error %v", len(reply), err)
+			}
+			for _, binary := range []bool{false, true} {
+				if _, err := invoke(t, s, "http.request", get(tt.body+1, binary)); err == nil || !strings.Contains(err.Error(), "too large") {
+					t.Errorf("binary %v, 1 byte over the limit: error = %v", binary, err)
+				}
+			}
+		})
 	}
 }
 
