@@ -22,10 +22,16 @@ var sakuraShapes = [][][2]int{
 	{{0, 0}, {0, 1}, {1, 0}},
 }
 
+const (
+	sakuraMin = 12 // petals in silence
+	sakuraMax = 28 // petals in loud music
+)
+
 // renderSakura draws individual cherry blossom petals drifting slowly downward.
 // Each petal is a small Braille silhouette with its own fall speed and gentle
 // lateral sway. Energy controls how many petals are on screen — quiet passages
-// show a sparse, contemplative drift while louder music fills the air.
+// show a sparse, contemplative drift while louder music fills the air. A petal
+// joins or leaves above or below the panel, so none pops in mid-air.
 func (v *Visualizer) renderSakura(bands []float64) string {
 	height := v.Rows
 	dotRows := height * 4
@@ -45,10 +51,13 @@ func (v *Visualizer) renderSakura(bands []float64) string {
 		avgEnergy = totalEnergy / float64(len(bands))
 	}
 
-	// 12 petals at silence, up to 28 when loud.
-	numPetals := 12 + int(avgEnergy*16)
+	numPetals := sakuraMin + int(avgEnergy*(sakuraMax-sakuraMin))
+	first := v.sakuraShown == nil
+	if first {
+		v.sakuraShown = make([]bool, sakuraMax)
+	}
 
-	for p := range numPetals {
+	for p := range sakuraMax {
 		seed := uint64(p)*104729 + 7919
 
 		// Shape — first 3 are large, next 3 medium, last 3 small.
@@ -68,6 +77,12 @@ func (v *Visualizer) renderSakura(bands []float64) string {
 		wrapH := dotRows + 10
 		baseY := int((seed * 3037) % uint64(wrapH))
 		y := (baseY+int(v.frame)*fallSpeed/8)%wrapH - 5
+		if first || y < -2 || y >= dotRows {
+			v.sakuraShown[p] = p < numPetals
+		}
+		if !v.sakuraShown[p] {
+			continue
+		}
 
 		// Gentle lateral sway — each petal has its own phase.
 		swayPhase := float64(seed%1000) / 1000.0 * 2 * math.Pi

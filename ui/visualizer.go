@@ -52,6 +52,8 @@ type Visualizer struct {
 	pulseTurn         float64 // rotation of Pulse in radians, below 1 turn
 	binaryClock       frameClock
 	binaryScroll      []float64 // rows that each band of Binary scrolled
+	sakuraShown       []bool    // petals on screen
+	fireworkSlots     []fireworkSlot
 	omarchyCache      *omarchyRenderCache
 	bandColsBuf       []int
 	interpColsBuf     []float64

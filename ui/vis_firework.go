@@ -5,6 +5,29 @@ import (
 	"strings"
 )
 
+const (
+	fireworkMin    = 5  // simultaneous bursts in quiet music
+	fireworkMax    = 14 // simultaneous bursts in loud music
+	fireworkCycle  = 48 // frames of one burst
+	fireworkLaunch = 10 // frames of its launch
+)
+
+// fireworkSlot shows one burst after the other. The sound decides at the start
+// of a burst whether the slot shows it.
+type fireworkSlot struct {
+	cycle uint64
+	lit   bool
+}
+
+// fireworkClock returns the cycle and the age in frames of the burst of a slot.
+// Both use the same offset, and the sound does not change it, so a burst keeps
+// its place from the launch to the last particle.
+func fireworkClock(slot int, frame uint64) (cycle, age uint64) {
+	// Steps of 0.618 cycles spread the launches for any number of slots.
+	t := frame + uint64(slot)*618%1000*fireworkCycle/1000
+	return t / fireworkCycle, t % fireworkCycle
+}
+
 // renderFirework draws firework bursts using Braille dots. Each burst launches
 // from the bottom with a rising trail, then explodes into a sphere of particles
 // that drift downward with gravity and fade. Audio energy drives the number of
@@ -28,19 +51,24 @@ func (v *Visualizer) renderFirework(bands []float64) string {
 		avgEnergy = totalEnergy / float64(len(bands))
 	}
 
-	// Number of simultaneous firework bursts: 5 quiet, up to 14 loud.
-	numBursts := 5 + int(avgEnergy*9)
-	cycleLen := uint64(48)
-	launchLen := uint64(10)
+	numBursts := fireworkMin + int(avgEnergy*(fireworkMax-fireworkMin))
+	first := v.fireworkSlots == nil
+	if first {
+		v.fireworkSlots = make([]fireworkSlot, fireworkMax)
+	}
 
-	for i := range numBursts {
+	for i := range v.fireworkSlots {
+		cycle, age := fireworkClock(i, v.frame)
+		slot := &v.fireworkSlots[i]
+		if first || slot.cycle != cycle {
+			*slot = fireworkSlot{cycle: cycle, lit: i < numBursts}
+		}
+		if !slot.lit {
+			continue
+		}
+
 		// Seed changes each cycle so bursts appear in new positions.
-		cycle := (v.frame + uint64(i)*7) / cycleLen
 		seed := cycle*104729 + uint64(i)*7919
-
-		// Stagger starts so bursts do not all fire simultaneously.
-		offset := (uint64(i)*cycleLen/uint64(numBursts) + (seed/3)%5)
-		localFrame := (v.frame + offset) % cycleLen
 
 		// Burst center spread across the upper portion of the panel.
 		cx := int((seed * 6271) % uint64(dotCols))
@@ -54,9 +82,9 @@ func (v *Visualizer) renderFirework(bands []float64) string {
 			energy = bands[bandIdx]
 		}
 
-		if localFrame < launchLen {
+		if age < fireworkLaunch {
 			// Rising trail from bottom to burst center.
-			progress := float64(localFrame) / float64(launchLen)
+			progress := float64(age) / fireworkLaunch
 			trailY := dotRows - 1 - int(float64(dotRows-1-cy)*progress)
 			// Short trail of a few dots.
 			for dy := range 4 {
@@ -67,7 +95,7 @@ func (v *Visualizer) renderFirework(bands []float64) string {
 			}
 		} else {
 			// Burst expansion and fade.
-			burstT := float64(localFrame-launchLen) / float64(cycleLen-launchLen)
+			burstT := float64(age-fireworkLaunch) / (fireworkCycle - fireworkLaunch)
 
 			maxRadius := 3.0 + energy*8.0
 			// Fast expansion, then slow drift.
