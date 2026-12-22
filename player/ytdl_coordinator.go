@@ -202,6 +202,7 @@ func (p *Player) commitYTDLSeek(cur, replacement *trackPipeline, gen int64) bool
 	p.nextPipeline = nil
 	p.mu.Unlock()
 	speaker.Unlock()
+	p.dropOnResume()
 	p.closeAsync(old, oldNext)
 	return true
 }

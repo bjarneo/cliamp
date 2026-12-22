@@ -116,7 +116,7 @@ type Player struct {
 	started         bool           // true after first speaker.Play()
 	suspendMu       sync.Mutex     // guards suspended, dropQueued and speaker suspend/resume/drop calls
 	suspended       bool           // true when speaker.Suspend() has been called
-	dropQueued      bool           // the suspended speaker holds samples of a stopped track; resumeSpeaker drops them
+	dropQueued      bool           // the suspended speaker holds samples of a stopped track or from before a seek; the next resume drops them
 	ctrl            *beep.Ctrl
 	volMin          atomic.Uint64 // dB floor stored as Float64bits, range [-90, 0]
 	volume          atomic.Uint64 // dB stored as Float64bits, range [volMin, +6]
@@ -657,7 +657,8 @@ func (p *Player) MissedStart() (time.Duration, error) {
 
 // TogglePause toggles between paused and playing states.
 // When pausing, the speaker suspends to save CPU and keeps queued samples so
-// resume continues from the paused position.
+// resume continues from the paused position. After a seek in the pause, resume
+// drops them.
 func (p *Player) TogglePause() {
 	p.lifecycleMu.Lock()
 	defer p.lifecycleMu.Unlock()
@@ -673,6 +674,9 @@ func (p *Player) TogglePause() {
 		return
 	}
 
+	if p.paused.Load() {
+		p.dropQueuedSamples() // while the chain still sends silence
+	}
 	speaker.Lock()
 	if p.ctrl == nil {
 		speaker.Unlock()
@@ -833,6 +837,7 @@ func (p *Player) Seek(d time.Duration) error {
 	}
 	old := p.restartLocked(cur)
 	speaker.Unlock()
+	p.dropOnResume()
 	p.lifecycleMu.Unlock()
 	p.closeAsync(old)
 	return nil
@@ -920,6 +925,9 @@ func (p *Player) seekPrefetched(cur *trackPipeline, d time.Duration) error {
 		oldNext = p.restartLocked(cur)
 	}
 	speaker.Unlock()
+	if err == nil {
+		p.dropOnResume()
+	}
 	p.lifecycleMu.Unlock()
 	if oldPipe != nil {
 		_ = oldPipe.stop()
@@ -1565,6 +1573,26 @@ func (p *Player) suspendSpeaker(drop bool) {
 	}
 	p.suspended = true
 	p.dropQueued = drop
+}
+
+// dropOnResume marks the samples that a suspended speaker queued as old,
+// because a seek moved the track. A playing speaker has no such samples.
+func (p *Player) dropOnResume() {
+	p.suspendMu.Lock()
+	defer p.suspendMu.Unlock()
+	p.dropQueued = p.suspended
+}
+
+// dropQueuedSamples drops the samples that the suspended speaker queued, when
+// they are old. The speaker then reads new samples at once, so call it only
+// while the chain sends silence.
+func (p *Player) dropQueuedSamples() {
+	p.suspendMu.Lock()
+	defer p.suspendMu.Unlock()
+	if p.suspended && p.dropQueued {
+		speaker.Drop()
+		p.dropQueued = false
+	}
 }
 
 // resumeSpeaker resumes the ALSA audio callback goroutine. Safe to call

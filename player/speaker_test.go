@@ -7,11 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testOutput stands in for oto under the speaker. As the oto player does, it
 // reads ahead from the mixer and keeps what it read while the device is
-// suspended. Seek empties the queue, as it empties the oto player.
+// suspended. Seek empties the queue and fills it again at once, as oto does.
 type testOutput struct {
 	t         *testing.T
 	src       *mixerReader
@@ -37,7 +38,9 @@ func (o *testOutput) Resume() error {
 func (o *testOutput) Err() error { return o.err }
 
 func (o *testOutput) Seek(int64, int) (int64, error) {
+	frames := len(o.queued)
 	o.queued = o.queued[:0]
+	o.readAhead(frames)
 	return 0, nil
 }
 
@@ -213,6 +216,55 @@ func TestQueuedSamplesAfterPauseOrStop(t *testing.T) {
 			}
 			if played[len(played)-1] >= 0 {
 				t.Fatalf("the new track did not play. Frames: %v", played)
+			}
+		})
+	}
+}
+
+// A seek in a pause moves the track, so the resume must not play the samples
+// that the device queued before the seek.
+func TestSeekInPauseDropsQueuedSamples(t *testing.T) {
+	const queued = 64
+	tests := []struct {
+		name string
+		seek func(t *testing.T, p *Player, cur *trackPipeline)
+	}{
+		{"local file", func(t *testing.T, p *Player, cur *trackPipeline) {
+			cur.decoder.(*levelDecoder).level = -0.5
+			if err := p.Seek(time.Second); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"yt-dlp", func(t *testing.T, p *Player, cur *trackPipeline) {
+			if !p.commitYTDLSeek(cur, levelTrack(-0.5, -1), p.ytdl.seekGeneration()) {
+				t.Fatal("the player refused the seek")
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := useTestOutput(t)
+			p := &Player{sr: 1000, gapless: &gaplessStreamer{}, tapBufferFrames: 4096, suspended: true}
+			p.speed.Store(math.Float64bits(1.0))
+			tp := levelTrack(0.5, -1)
+			tp.seekable, tp.format.SampleRate = true, 1000
+			if err := p.playPipelineForGeneration(tp, 0); err != nil {
+				t.Fatal(err)
+			}
+			out.readAhead(queued)
+
+			p.TogglePause()
+			tt.seek(t, p, tp)
+			p.TogglePause()
+
+			played := out.play(2 * queued)
+			for i, v := range played[:queued] {
+				if v != 0 {
+					t.Fatalf("frame %d is %v, want the silence that fills the queue", i, v)
+				}
+			}
+			if last := played[len(played)-1]; last != -0.5 {
+				t.Fatalf("the last frame is %v, want the audio at the new position", last)
 			}
 		})
 	}
