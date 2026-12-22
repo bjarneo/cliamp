@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,25 @@ import (
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
 )
+
+// TestMain answers --version as cliamp does, so a test can serve this test
+// binary as a release that starts on each platform.
+func TestMain(m *testing.M) {
+	if slices.Equal(os.Args[1:], []string{"--version"}) {
+		fmt.Println("cliamp version v9.9.9")
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// acceptAnyFile turns the start check off for a test of the download, which
+// serves bytes that are not a program.
+func acceptAnyFile(t *testing.T) {
+	t.Helper()
+	old := checkStart
+	checkStart = func(string) error { return nil }
+	t.Cleanup(func() { checkStart = old })
+}
 
 func testHash(data []byte) string {
 	sum := sha256.Sum256(data)
@@ -371,6 +391,7 @@ func TestDownloadAndReplaceChecksumMismatchPreservesOriginal(t *testing.T) {
 }
 
 func TestDownloadAndReplace(t *testing.T) {
+	acceptAnyFile(t)
 	dir := t.TempDir()
 	target := filepath.Join(dir, "cliamp")
 	// Pre-create target with old contents.
@@ -408,10 +429,85 @@ func TestDownloadAndReplace(t *testing.T) {
 	}
 }
 
+// TestDownloadAndReplaceStartsTheNewBinary verifies that a release file which
+// does not start on this system never replaces the installed binary.
+func TestDownloadAndReplaceStartsTheNewBinary(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	working, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTimeout := startTimeout
+	t.Cleanup(func() { startTimeout = oldTimeout })
+	for _, tc := range []struct {
+		name    string
+		file    []byte
+		timeout time.Duration
+		unix    bool // the file is a shell script
+		want    string
+	}{
+		{name: "starts", file: working, timeout: oldTimeout},
+		{name: "not a program for this system", file: []byte("NEW BINARY BYTES"), timeout: oldTimeout, want: "does not start"},
+		{
+			name:    "missing library",
+			file:    []byte("#!/bin/sh\necho \"version GLIBC_2.99 not found\" >&2\nexit 1\n"),
+			timeout: oldTimeout,
+			unix:    true,
+			want:    "exit status 1\nversion GLIBC_2.99 not found",
+		},
+		{
+			name:    "no answer",
+			file:    []byte("#!/bin/sh\nexec sleep 60\n"),
+			timeout: 200 * time.Millisecond,
+			unix:    true,
+			want:    "no answer within 200ms",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.unix && runtime.GOOS == "windows" {
+				t.Skip("Windows runs no shell script")
+			}
+			startTimeout = tc.timeout
+			// The name of the installed binary has the extension of a program.
+			target := filepath.Join(t.TempDir(), "cliamp"+filepath.Ext(exe))
+			if err := os.WriteFile(target, []byte("OLD"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write(tc.file)
+			}))
+			defer srv.Close()
+			installTestClient(t, srv.URL)
+
+			err := downloadAndReplace(srv.URL+"/cliamp", target, testHash(tc.file))
+			want := []byte("OLD")
+			if tc.want == "" {
+				want = tc.file
+				if err != nil {
+					t.Fatalf("downloadAndReplace: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("downloadAndReplace error = %v, want %q", err, tc.want)
+			}
+			if got, err := os.ReadFile(target); err != nil || !slices.Equal(got, want) {
+				t.Errorf("installed file has %d bytes, %v, want %d bytes", len(got), err, len(want))
+			}
+			entries, err := os.ReadDir(filepath.Dir(target))
+			if err != nil || len(entries) != 1 {
+				t.Errorf("files = %v, %v, want only the installed binary", entries, err)
+			}
+		})
+	}
+}
+
 // TestDownloadOutlivesAPITimeout verifies that the binary download is not
 // cut by the short timeout of the API client. The API limit covers the whole
 // body read, so a slow connection could not finish a 37 MB binary in it.
 func TestDownloadOutlivesAPITimeout(t *testing.T) {
+	acceptAnyFile(t)
 	dir := t.TempDir()
 	target := filepath.Join(dir, "cliamp")
 	if err := os.WriteFile(target, []byte("OLD"), 0o755); err != nil {
@@ -442,6 +538,7 @@ func TestDownloadOutlivesAPITimeout(t *testing.T) {
 // time limit, and that it fails when the server sends nothing for the idle
 // timeout.
 func TestDownloadIdleTimeout(t *testing.T) {
+	acceptAnyFile(t)
 	newContent := []byte("NEW BINARY BYTES FOR A SLOW LINK")
 	// stall blocks until the client gives up. The fallback ends the handler
 	// when the client does not.
@@ -621,6 +718,7 @@ func TestDownloadAndReplaceHTTPError(t *testing.T) {
 }
 
 func TestDownloadAndReplaceTruncatesOversize(t *testing.T) {
+	acceptAnyFile(t)
 	dir := t.TempDir()
 	target := filepath.Join(dir, "cliamp")
 	if err := os.WriteFile(target, []byte("OLD"), 0o755); err != nil {

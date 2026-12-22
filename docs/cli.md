@@ -113,6 +113,8 @@ cliamp upgrade                # latest stable release
 cliamp upgrade --prerelease   # newest release, betas and release candidates included
 ```
 
+cliamp checks the SHA-256 value of the new binary and starts it with `--version`. Only then does it replace the installed binary. When the new binary does not start, for example because a library is missing, the command shows the reason and keeps the installed version.
+
 Select prerelease updates for each upgrade. `--prerelease` installs the release with the highest SemVer version, stable or prerelease. It never installs a version older than the one you run. Normal installs, package-manager updates, and `cliamp upgrade` use stable releases only.
 
 Maintainers publish a prerelease by tagging the release commit with a SemVer prerelease tag such as `v1.5.0-beta.1` or `v1.5.0-rc.1`. The release workflow builds binaries for all platforms and creates a GitHub prerelease. It does not update Homebrew, AUR, or the public changelog.

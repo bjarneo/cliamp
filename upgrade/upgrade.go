@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -57,6 +58,10 @@ var downloadIdleTimeout = 30 * time.Second
 // errDownloadStalled ends a binary download that got no data within
 // downloadIdleTimeout.
 var errDownloadStalled = errors.New("download stalled")
+
+// startTimeout is the time that a new binary has to print its version. It is
+// long, because a virus scanner can hold the first start of a new file.
+var startTimeout = 30 * time.Second
 
 // releaseMaxBytes limits the releases/latest response. releaseListMaxBytes
 // limits the list of up to 100 releases. Each release lists its assets, so
@@ -261,9 +266,10 @@ func downloadAndReplace(url, destPath, expectedHash string) error {
 	}
 
 	// Write to a temp file in the same directory as the target so
-	// os.Rename works (same filesystem).
+	// os.Rename works (same filesystem). Windows starts a file only with
+	// the extension of a program.
 	dir := filepath.Dir(destPath)
-	tmp, err := os.CreateTemp(dir, "cliamp-upgrade-*")
+	tmp, err := os.CreateTemp(dir, "cliamp-upgrade-*"+filepath.Ext(destPath))
 	if err != nil {
 		return fmt.Errorf("creating temp file: %w (try running with sudo)", err)
 	}
@@ -313,6 +319,12 @@ func downloadAndReplace(url, destPath, expectedHash string) error {
 		return fmt.Errorf("setting permissions: %w", err)
 	}
 
+	if err := checkStart(tmpPath); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("the new version does not start on this system, so the installed version stays: %w\n"+
+			"Install the library that is missing, or build cliamp from source", err)
+	}
+
 	if err := replaceExecutable(tmpPath, destPath); err != nil {
 		os.Remove(tmpPath)
 		if runtime.GOOS != "windows" {
@@ -347,6 +359,26 @@ func stallError(ctx context.Context) error {
 		return cause
 	}
 	return nil
+}
+
+// checkStart runs a new binary with --version. A release file can need a newer
+// C library, or a library that is not installed. Then its loader ends it and
+// names what is missing.
+var checkStart = func(path string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd.WaitDelay = time.Second // a child process can hold the output open
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		err = fmt.Errorf("no answer within %s", startTimeout)
+	}
+	// The text is a new error, because the command line takes the exit code of
+	// a wrapped process error for a usage error.
+	return errors.New(strings.TrimSpace(err.Error() + "\n" + string(out)))
 }
 
 func replaceExecutable(sourcePath, destPath string) error {
