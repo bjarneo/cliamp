@@ -89,6 +89,7 @@ cliamp does not look for plugin updates on its own. `cliamp plugins update --che
 In a terminal, `cliamp plugins setup subsonic` opens the same wizard. With piped input it reads one line per field in manifest order. Blank lines keep saved values. When a line is missing, it saves nothing.
 A secret field requires `credentials` and uses the credential store. The wizard never loads a stored secret into the editor. `Ctrl+T` reveals only new input.
 `cliamp plugins test hello/hello.wasm` starts an isolated diagnostic host. It exercises lifecycle hooks, `ping`, `test` and a visualizer frame when available.
+The diagnostic host keeps the files and the stored values in memory, and it accepts timers and messages. It refuses calls such as `http.get`. When a callback returns that error, the command prints `skipped` for this callback and goes on.
 For a Rust project, run `cargo test --manifest-path hello/Cargo.toml` to test guest logic locally. Native tests receive an error for host calls. Use the Wasm diagnostic host to test the callbacks.
 `cliamp plugins dev hello` watches source changes and repeats the build and diagnostic test. It does not approve code.
 A Rust build keeps the compiled crates of the project, so the next build compiles only the changed crates. They are in `~/.cache/cliamp/plugin-build/<directory>-<hash>` on Linux, `~/Library/Caches/cliamp/plugin-build` on macOS and `%LocalAppData%\cliamp\plugin-build` on Windows. The template needs about 18 MB. You can delete the directory at any time.

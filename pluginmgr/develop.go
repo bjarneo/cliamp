@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,7 +74,64 @@ func Setup(ctx context.Context, id string) error {
 	return m.Save(values)
 }
 
+// unavailable ends the error of a host call that the diagnostic host refuses.
+const unavailable = "is unavailable in the test host"
+
+// testHost answers the calls that need no user data. It keeps the files and the
+// stored values in memory.
+func testHost() wasm.Host {
+	files, store := map[string]string{}, map[string]json.RawMessage{}
+	return func(_ context.Context, method string, params json.RawMessage) (any, error) {
+		fmt.Fprintf(output, "host: %s\n", printable(method))
+		var a struct {
+			Path, Content, Key string
+			Value              json.RawMessage
+		}
+		if strings.HasPrefix(method, "fs.") || strings.HasPrefix(method, "store.") {
+			if err := json.Unmarshal(params, &a); err != nil {
+				return nil, err
+			}
+		}
+		switch method {
+		case "config", "player.get", "track.get", "queue.get":
+			return map[string]any{}, nil
+		case "queue.list", "vis.list":
+			return []string{}, nil
+		case "log", "ui.message", "publish", "timer.after", "timer.every", "timer.cancel":
+		case "fs.exists":
+			_, ok := files[a.Path]
+			return ok, nil
+		case "fs.read":
+			text, ok := files[a.Path]
+			if !ok {
+				return nil, fmt.Errorf("open %s: %w", a.Path, fs.ErrNotExist)
+			}
+			return text, nil
+		case "fs.write":
+			files[a.Path] = a.Content
+		case "fs.append":
+			files[a.Path] += a.Content
+		case "fs.remove":
+			delete(files, a.Path)
+		case "store.get":
+			return store[a.Key], nil
+		case "store.set":
+			store[a.Key] = a.Value
+		case "store.delete":
+			delete(store, a.Key)
+		case "store.clear":
+			clear(store)
+		case "store.keys":
+			return append([]string{}, slices.Sorted(maps.Keys(store))...), nil
+		default:
+			return nil, fmt.Errorf("%s %s", method, unavailable)
+		}
+		return true, nil
+	}
+}
+
 // Test instantiates the guest with a diagnostic host and no access to user data.
+// It skips a callback that returns the error of a refused host call.
 func Test(ctx context.Context, path string) error {
 	data, err := pluginservice.ReadRegular(path, wasm.MaxFile)
 	if err != nil {
@@ -84,20 +142,7 @@ func Test(ctx context.Context, path string) error {
 		return err
 	}
 	defer i.Close()
-	err = i.Start(ctx, func(_ context.Context, method string, params json.RawMessage) (any, error) {
-		fmt.Fprintf(output, "host: %s\n", printable(method))
-		switch method {
-		case "config", "player.get", "track.get", "queue.get":
-			return map[string]any{}, nil
-		case "queue.list", "vis.list":
-			return []string{}, nil
-		case "log", "ui.message", "publish":
-			return true, nil
-		default:
-			return nil, fmt.Errorf("%s is unavailable in the test host", method)
-		}
-	})
-	if err != nil {
+	if err := i.Start(ctx, testHost()); err != nil {
 		return err
 	}
 	invoke := func(method string, arg any) error {
@@ -105,6 +150,10 @@ func Test(ctx context.Context, path string) error {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		result, err := i.Invoke(ctx, method, arg)
+		if err != nil && strings.Contains(err.Error(), unavailable) {
+			fmt.Fprintf(output, "%s: skipped: %s\n", method, printable(err.Error()))
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", method, err)
 		}

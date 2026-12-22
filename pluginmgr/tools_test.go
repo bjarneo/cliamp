@@ -1,6 +1,7 @@
 package pluginmgr
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,6 +61,67 @@ func TestFreshSDKProject(t *testing.T) {
 				t.Fatalf("guest did not reply: %s", out)
 			}
 		})
+	}
+}
+
+// The diagnostic host runs the first-party example, and it skips a callback that
+// needs a refused host call.
+func TestDiagnosticHost(t *testing.T) {
+	out := silenceOutput(t)
+	for _, tt := range []struct {
+		id     string
+		module []byte
+		want   string
+	}{
+		{"now-playing", wasmtest.Example(t, "now-playing"), "app.quit: null in "},
+		{"skip", wasmtest.Module(t, wasm.Manifest{ID: "skip", Commands: []string{"test"}}), "command.test: skipped: test is unavailable in the test host\n"},
+	} {
+		t.Run(tt.id, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tt.id+".wasm")
+			if err := os.WriteFile(path, tt.module, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out.Reset()
+			if err := Test(t.Context(), path); err != nil || !strings.Contains(out.String(), tt.want) {
+				t.Errorf("test = %v, output:\n%s\nwant %q", err, out, tt.want)
+			}
+		})
+	}
+}
+
+// The files and the stored values live as long as the diagnostic host.
+func TestDiagnosticHostKeepsData(t *testing.T) {
+	silenceOutput(t)
+	host := testHost()
+	for _, tt := range []struct{ method, params, want string }{
+		{"store.get", `{"key":"a"}`, "null"},
+		{"store.keys", `{}`, "[]"},
+		{"store.set", `{"key":"b","value":2}`, "true"},
+		{"store.set", `{"key":"a","value":{"n":1}}`, "true"},
+		{"store.get", `{"key":"a"}`, `{"n":1}`},
+		{"store.keys", `{}`, `["a","b"]`},
+		{"store.delete", `{"key":"a"}`, "true"},
+		{"store.keys", `{}`, `["b"]`},
+		{"store.clear", `{}`, "true"},
+		{"store.get", `{"key":"b"}`, "null"},
+		{"fs.exists", `{"path":"x"}`, "false"},
+		{"fs.read", `{"path":"x"}`, "open x: file does not exist"},
+		{"fs.write", `{"path":"x","content":"one"}`, "true"},
+		{"fs.append", `{"path":"x","content":" two"}`, "true"},
+		{"fs.read", `{"path":"x"}`, `"one two"`},
+		{"fs.remove", `{"path":"x"}`, "true"},
+		{"fs.exists", `{"path":"x"}`, "false"},
+		{"timer.every", `{"id":"t","seconds":1}`, "true"},
+		{"http.get", `{"url":"https://example.org"}`, "http.get is unavailable in the test host"},
+	} {
+		value, err := host(t.Context(), tt.method, json.RawMessage(tt.params))
+		got, _ := json.Marshal(value)
+		if err != nil {
+			got = []byte(err.Error())
+		}
+		if string(got) != tt.want {
+			t.Errorf("%s %s = %s, want %s", tt.method, tt.params, got, tt.want)
+		}
 	}
 }
 
