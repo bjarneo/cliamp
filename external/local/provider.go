@@ -4,6 +4,7 @@ package local
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -1228,13 +1229,30 @@ func (p *Provider) RenamePlaylist(oldName, newName string) error {
 	if err != nil {
 		return fmt.Errorf("invalid playlist name %q: %w", newName, err)
 	}
-	if _, err := os.Stat(newPath); err == nil {
-		return fmt.Errorf("playlist %q already exists", newName)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("stat destination playlist %q: %w", newName, err)
+	move := func(from string) error {
+		if _, err := os.Stat(newPath); err == nil {
+			return fmt.Errorf("playlist %q already exists", newName)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("stat destination playlist %q: %w", newName, err)
+		}
+		if err := os.Rename(from, newPath); err != nil {
+			return fmt.Errorf("rename playlist %q to %q: %w", oldName, newName, err)
+		}
+		return nil
 	}
-	if err := os.Rename(oldPath, newPath); err != nil {
+	oldFile, _ := os.Lstat(oldPath)
+	newFile, _ := os.Lstat(newPath)
+	if oldName == newName || !os.SameFile(oldFile, newFile) {
+		return move(oldPath)
+	}
+	// The file system ignores case, so newName finds the playlist itself. Linux
+	// does nothing for such a rename, so the file gets a free name first.
+	free := filepath.Join(p.dir, newName+"."+rand.Text()+".toml")
+	if err := os.Rename(oldPath, free); err != nil {
 		return fmt.Errorf("rename playlist %q to %q: %w", oldName, newName, err)
+	}
+	if err := move(free); err != nil {
+		return errors.Join(err, os.Rename(free, oldPath))
 	}
 	return nil
 }

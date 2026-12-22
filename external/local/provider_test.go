@@ -1073,6 +1073,56 @@ func TestWritesRejectedForVirtualNames(t *testing.T) {
 	}
 }
 
+// macOS and Windows find the playlist itself under a new name that differs only
+// in case.
+func TestRenamePlaylistChangesTheCase(t *testing.T) {
+	p := newTestProvider(t)
+	if err := p.SavePlaylist("road trip", []playlist.Track{{Path: "/a.mp3"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RenamePlaylist("road trip", "Road Trip"); err != nil {
+		t.Fatal(err)
+	}
+	lists, err := p.Playlists()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lists) != 1 || lists[0].ID != "Road Trip" || lists[0].TrackCount != 1 {
+		t.Errorf("playlists = %+v, want only Road Trip with 1 track", lists)
+	}
+}
+
+func TestRenamePlaylistRefusesATakenName(t *testing.T) {
+	tests := []struct {
+		name string
+		take func(mix, rock string) error
+	}{
+		{"another playlist", func(_, rock string) error { return os.WriteFile(rock, []byte("[[track]]\npath = \"/b.mp3\"\n"), 0o600) }},
+		{"a hard link to the playlist", os.Link},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newTestProvider(t)
+			if err := p.SavePlaylist("Mix", []playlist.Track{{Path: "/a.mp3"}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.take(filepath.Join(p.dir, "Mix.toml"), filepath.Join(p.dir, "Rock.toml")); err != nil {
+				t.Skip(err)
+			}
+			if err := p.RenamePlaylist("Mix", "Rock"); err == nil || !strings.Contains(err.Error(), "already exists") {
+				t.Errorf("RenamePlaylist = %v, want an error for the taken name", err)
+			}
+			entries, err := os.ReadDir(p.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 2 || entries[0].Name() != "Mix.toml" || entries[1].Name() != "Rock.toml" {
+				t.Errorf("files = %v, want Mix.toml and Rock.toml", entries)
+			}
+		})
+	}
+}
+
 // The add-to-playlist pickers list only the entries that CanAddToPlaylist
 // accepts, so its answer must match what AddTracks does with each entry.
 func TestCanAddToPlaylistMatchesAddTracks(t *testing.T) {
