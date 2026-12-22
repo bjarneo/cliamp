@@ -135,6 +135,9 @@ type setupModel struct {
 	startup    startupState
 	toolsView  toolsState
 
+	// the screen that asks to save its changes in stageConfirm
+	confirmFrom stage
+
 	// active provider (index into provs); -1 means none
 	pidx int
 
@@ -826,7 +829,7 @@ func (m *setupModel) formKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.Code {
 	case tea.KeyEscape:
 		if m.formDirty() {
-			m.stage = stageConfirm
+			m.askToSave()
 			return m, nil
 		}
 		m.revealSecrets = false
@@ -895,20 +898,47 @@ func (m *setupModel) formDirty() bool {
 	return false
 }
 
+// askToSave opens the save-on-exit question for the current screen.
+func (m *setupModel) askToSave() {
+	m.confirmFrom, m.stage = m.stage, stageConfirm
+}
+
 // confirmKey handles the save-on-exit question.
 func (m *setupModel) confirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Y", "enter":
+		// A value that does not save keeps its screen open.
+		m.stage = m.confirmFrom
+		switch m.confirmFrom {
+		case stageStartup:
+			return m.saveStartup()
+		case stageTools:
+			return m.saveTools()
+		}
 		return m.submitForm()
 	case "n", "N":
 		m.revealSecrets = false
 		m.clearFormErr()
+		m.tools = detectTools(m.cfg)
 		m.stage = stageMenu
 		return m, nil
 	case "esc":
-		m.stage = stageForm
+		m.stage = m.confirmFrom
 	}
 	return m, nil
+}
+
+// confirmText returns the title and the place of the changes for the
+// save-on-exit question.
+func (m *setupModel) confirmText() (title, place string) {
+	switch m.confirmFrom {
+	case stageStartup:
+		return "Startup & Folders", "config.toml"
+	case stageTools:
+		return "System & Tools", "config.toml"
+	}
+	spec := m.provs[m.pidx]
+	return spec.name, "[" + spec.section + "]"
 }
 
 // disableConfirmKey handles disabling a configured opt-in/section provider.

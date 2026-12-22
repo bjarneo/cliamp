@@ -15,6 +15,7 @@ import (
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/internal/wasmtest"
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -346,6 +347,90 @@ func TestStartupAndFoldersSave(t *testing.T) {
 	if cfg.Provider != "radio" || cfg.InitialDirectory != "~/Music" || cfg.Downloads.Directory != "~/Music/saved" || cfg.Podcast.Country != "no" {
 		t.Fatalf("saved startup cfg = provider:%q init:%q dl:%q pod:%q",
 			cfg.Provider, cfg.InitialDirectory, cfg.Downloads.Directory, cfg.Podcast.Country)
+	}
+}
+
+// Esc asks before it drops a typed value in Startup & Folders and in System &
+// Tools, as the provider forms do.
+func TestEscapeInGeneralScreensAsksToSave(t *testing.T) {
+	esc, right := keyPress(tea.KeyEscape, ""), keyPress(tea.KeyRight, "")
+	yes, no := keyPress('y', "y"), keyPress('n', "n")
+	for _, tt := range []struct {
+		name   string
+		target string
+		edit   func(m *setupModel)
+		wrong  func(m *setupModel) // a value that does not save
+		screen stage
+		title  string
+		want   string // the line that the save writes
+	}{
+		{"startup source", "startup", func(m *setupModel) { m.handleKey(right) }, func(m *setupModel) { m.startup.podcastCtry = "xyz" }, stageStartup, "Startup & Folders", `provider = "radio"`},
+		{"folder", "startup", func(m *setupModel) { m.startup.cursor = 1; m.handlePaste("/music") }, func(m *setupModel) { m.startup.podcastCtry = "xyz" }, stageStartup, "Startup & Folders", `initial_directory = "/music"`},
+		{"yt-dlp", "tools", func(m *setupModel) { m.handlePaste(os.Args[0]) }, func(m *setupModel) { m.toolsView.ytdlpPath = "/no/such/yt-dlp" }, stageTools, "System & Tools", "ytdlp_path = " + config.QuoteString(os.Args[0])},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			t.Setenv("CLIAMP_YTDLP", "")
+			t.Cleanup(func() { ytdlbin.Configure("") })
+			open := func() *setupModel {
+				t.Helper()
+				m := newSetupModel()
+				m.w, m.h = 80, 24
+				if err := m.openTarget(tt.target); err != nil {
+					t.Fatal(err)
+				}
+				return m
+			}
+			stageIs := func(m *setupModel, after string, want stage) {
+				t.Helper()
+				if m.stage != want {
+					t.Fatalf("stage after %s = %v, want %v", after, m.stage, want)
+				}
+			}
+
+			m := open()
+			m.handleKey(esc)
+			stageIs(m, "Esc without a change", stageMenu)
+
+			m = open()
+			tt.edit(m)
+			m.handleKey(esc)
+			stageIs(m, "Esc", stageConfirm)
+			view := ansi.Strip(m.View().Content)
+			for _, want := range []string{tt.title + " › Save Changes", "Save the changes to config.toml?"} {
+				if !strings.Contains(view, want) {
+					t.Errorf("the question lacks %q:\n%s", want, view)
+				}
+			}
+			m.handleKey(esc)
+			stageIs(m, "a second Esc", tt.screen)
+			m.handleKey(esc)
+			m.handleKey(no)
+			stageIs(m, "n", stageMenu)
+			if _, err := os.Stat(filepath.Join(dir, "config.toml")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("config.toml after n: %v, want no file", err)
+			}
+
+			m = open()
+			tt.wrong(m)
+			m.handleKey(esc)
+			m.handleKey(yes)
+			stageIs(m, "y with a wrong value", tt.screen)
+			if m.startup.err == nil && m.toolsView.err == nil {
+				t.Error("no error for the wrong value")
+			}
+
+			m = open()
+			tt.edit(m)
+			m.handleKey(esc)
+			m.handleKey(yes)
+			stageIs(m, "y", stageMenu)
+			data, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+			if err != nil || !strings.Contains(string(data), tt.want) {
+				t.Errorf("config.toml = %q, %v, want %q", data, err, tt.want)
+			}
+		})
 	}
 }
 

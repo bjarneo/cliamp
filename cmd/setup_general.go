@@ -412,7 +412,13 @@ type startupState struct {
 	initialDir   string
 	downloadsDir string
 	podcastCtry  string
+	opened       [4]string // values at the start of the edit
 	err          error
+}
+
+// values returns what saveStartup writes.
+func (s startupState) values() [4]string {
+	return [...]string{s.options[s.provIdx].key, s.initialDir, s.downloadsDir, s.podcastCtry}
 }
 
 var startupFieldSpecs = []fieldSpec{
@@ -457,6 +463,7 @@ func (m *setupModel) openStartup() {
 		downloadsDir: firstSet(rawDL["directory"], m.cfg.Downloads.Directory),
 		podcastCtry:  firstSet(rawPod["country"], m.cfg.Podcast.Country),
 	}
+	m.startup.opened = m.startup.values()
 	m.editor.reset()
 	m.stage = stageStartup
 }
@@ -499,6 +506,10 @@ func (m *setupModel) startupKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch msg.Code {
 	case tea.KeyEscape:
+		if s.values() != s.opened {
+			m.askToSave()
+			return m, nil
+		}
 		m.stage = stageMenu
 		return m, nil
 	case tea.KeyUp:
@@ -606,6 +617,7 @@ func (m *setupModel) saveStartup() (tea.Model, tea.Cmd) {
 
 type toolsState struct {
 	ytdlpPath string
+	opened    string // ytdlpPath at the start of the edit
 	err       error
 	note      string
 }
@@ -617,11 +629,9 @@ var ytdlpPathField = fieldSpec{
 }
 
 func (m *setupModel) openTools() {
-	rawTop := rawSection("")
+	path := firstSet(rawSection("")["ytdlp_path"], m.cfg.YtdlpPath)
 	m.tools = detectTools(m.cfg)
-	m.toolsView = toolsState{
-		ytdlpPath: firstSet(rawTop["ytdlp_path"], m.cfg.YtdlpPath),
-	}
+	m.toolsView = toolsState{ytdlpPath: path, opened: path}
 	m.editor.reset()
 	m.stage = stageTools
 }
@@ -633,6 +643,10 @@ func (m *setupModel) toolsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch msg.Code {
 	case tea.KeyEscape:
+		if t.ytdlpPath != t.opened {
+			m.askToSave()
+			return m, nil
+		}
 		m.tools = detectTools(m.cfg)
 		m.stage = stageMenu
 		return m, nil

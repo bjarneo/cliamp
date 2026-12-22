@@ -294,9 +294,8 @@ func (m *setupModel) breadcrumb() string {
 			return spec.name + " › Configure"
 		}
 	case stageConfirm:
-		if m.pidx >= 0 && m.pidx < len(m.provs) {
-			return m.provs[m.pidx].name + " › Save Changes"
-		}
+		title, _ := m.confirmText()
+		return title + " › Save Changes"
 	case stageDisableConfirm:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
 			if m.provs[m.pidx].toggleAction(m.cfg) == "enable" {
@@ -1445,11 +1444,11 @@ func (m *setupModel) renderFormField(f fieldSpec, focused bool, innerW int) []st
 
 func (m *setupModel) viewConfirm() string {
 	s := m.styles
-	spec := m.provs[m.pidx]
+	title, place := m.confirmText()
 	var b strings.Builder
-	b.WriteString(s.accentBold.Render(spec.name))
+	b.WriteString(s.accentBold.Render(title))
 	b.WriteString("\n\n")
-	b.WriteString(s.text.Render("Save the changes to [" + spec.section + "]?"))
+	b.WriteString(s.text.Render("Save the changes to " + place + "?"))
 	b.WriteString("\n\n")
 	b.WriteString(s.keyPill.Render(" y ") + s.dim.Render(" save   ") +
 		s.keyPill.Render(" n ") + s.dim.Render(" discard   ") +
