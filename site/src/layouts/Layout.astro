@@ -8,7 +8,7 @@ import { discord, docs, github, profile } from '../data/links';
 interface Props {
   title: string;
   description: string;
-  /** The structured data. Search engines do not list a page without it. */
+  /** The structured data. A page without it gets the robots rule noindex. */
   schema?: object;
 }
 const { title, description, schema } = Astro.props;

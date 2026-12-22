@@ -44,7 +44,7 @@ html[data-omarchy-theme] {
   --rim: color-mix(in srgb, var(--bg) 72%, var(--fg));
 }
 html[data-omarchy-mode='light'] { color-scheme: light; }
-/* Some light palettes have a weak foreground. The limit on the lightness keeps gray text at 4.5:1. */
+/* Some light palettes have a weak foreground. The limits on the lightness keep muted at 4.5:1 on --screen and secondary at 4.5:1 on --panel. */
 html[data-omarchy-theme][data-omarchy-mode='light'] {
   --secondary: oklab(from color-mix(in srgb, var(--fg) 85%, var(--bg)) min(l, .5) a b);
   --muted: oklab(from color-mix(in srgb, var(--fg) 68%, var(--bg)) min(l, .53) a b);
