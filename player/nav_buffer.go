@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +29,23 @@ var (
 )
 
 const navBufferChunkSize = 32 * 1024
+
+// BufferError reports that cliamp cannot write the audio of a stream to Dir,
+// for example because the disk is full. A restart of the stream fails too.
+type BufferError struct {
+	Dir string
+	Err error
+}
+
+func (e *BufferError) Error() string { return fmt.Sprintf("%v in %s", e.Err, e.Dir) }
+func (e *BufferError) Unwrap() error { return e.Err }
+
+func bufferError(dir string, err error) error {
+	if pathErr, ok := errors.AsType[*os.PathError](err); ok {
+		err = pathErr.Err
+	}
+	return &BufferError{Dir: dir, Err: err}
+}
 
 // navBuffer is a progressive download backed by a temporary file. Bytes are
 // written to the file as they arrive. Each ffmpeg process reads through its
@@ -159,11 +178,11 @@ func isRefusal(err error) bool {
 // newNavBufferFor builds the file-backed buffer for an opened response.
 // On error the response body is closed and cancel invoked.
 func newNavBufferFor(body io.ReadCloser, size int64, cancel context.CancelFunc) (*navBuffer, error) {
-	file, err := os.CreateTemp("", "cliamp-nav-*")
+	file, err := createBufferFile()
 	if err != nil {
 		body.Close()
 		cancel()
-		return nil, fmt.Errorf("nav buffer tempfile: %w", err)
+		return nil, bufferError(os.TempDir(), err)
 	}
 
 	return &navBuffer{
@@ -175,6 +194,19 @@ func newNavBufferFor(body io.ReadCloser, size int64, cancel context.CancelFunc) 
 		path:         file.Name(),
 		stallTimeout: readStallTimeout,
 	}, nil
+}
+
+// createBufferFile creates the file for a download. A track can be large, and
+// on Linux /tmp is often in memory, so the file goes to /var/tmp there. TMPDIR
+// overrides both.
+func createBufferFile() (*os.File, error) {
+	const pattern = "cliamp-nav-*"
+	if runtime.GOOS == "linux" && os.Getenv("TMPDIR") == "" {
+		if file, err := os.CreateTemp("/var/tmp", pattern); err == nil {
+			return file, nil
+		}
+	}
+	return os.CreateTemp("", pattern)
 }
 
 // download reads the HTTP response body in bounded chunks and appends them to
@@ -240,12 +272,11 @@ func (b *navBuffer) copyBody(body io.ReadCloser, offset int64) (int64, bool) {
 					offset += int64(wn)
 					b.publish(offset)
 				}
-				if writeErr != nil {
-					b.finish(fmt.Errorf("nav buffer tempfile write: %w", writeErr))
-					return offset, false
+				if writeErr == nil && wn == 0 {
+					writeErr = io.ErrShortWrite
 				}
-				if wn == 0 {
-					b.finish(fmt.Errorf("nav buffer tempfile write: %w", io.ErrShortWrite))
+				if writeErr != nil {
+					b.finish(bufferError(filepath.Dir(file.Name()), writeErr))
 					return offset, false
 				}
 			}

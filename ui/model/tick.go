@@ -547,7 +547,8 @@ func (m *Model) tickExpire(now time.Time, dt time.Duration) {
 // command that starts the next track. It stays quiet during a yt-dlp seek and
 // its grace period, because killing the old pipeline triggers a transient
 // error that can persist for a few ticks. It also stays quiet in a pause,
-// because a restart plays. A lost audio output stops playback.
+// because a restart plays. A lost audio output stops playback, and a stream
+// that does not fit on the disk gets no restart.
 func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 	err := m.playerStreamErr()
 	if errors.Is(err, player.ErrOutputLost) {
@@ -565,6 +566,10 @@ func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 	if idx < 0 || !reconnects(track) {
 		m.err = err
 		return nil
+	}
+	if _, ok := errors.AsType[*player.BufferError](err); ok {
+		applog.Warn("play %q: %v", playlist.WithoutLogin(track.Path), err)
+		return m.skipFailedTrack(track, err)
 	}
 	if m.scheduleReconnect(now) {
 		return nil

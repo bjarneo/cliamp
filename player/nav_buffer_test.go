@@ -1,16 +1,20 @@
 package player
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gopxl/beep/v2"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/playlist"
@@ -321,6 +325,79 @@ func TestNavBufferTempfileInitializationErrorCancelsRequest(t *testing.T) {
 	case <-requestCanceled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("tempfile initialization error did not cancel the HTTP request")
+	}
+}
+
+// On Linux, /tmp is often in memory, so a track goes to /var/tmp. TMPDIR wins.
+func TestNavBufferDirectory(t *testing.T) {
+	dir := t.TempDir()
+	want := map[string]string{dir: dir}
+	if runtime.GOOS == "linux" {
+		if probe, err := os.CreateTemp("/var/tmp", "cliamp-nav-*"); err == nil {
+			_, _ = probe.Close(), os.Remove(probe.Name())
+			want[""] = "/var/tmp"
+		}
+	}
+	for tmpdir, want := range want {
+		t.Setenv("TMPDIR", tmpdir)
+		t.Setenv("TMP", tmpdir)
+		b, err := newNavBufferFor(io.NopCloser(strings.NewReader("")), 0, func() {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		close(b.downloadDone)
+		if got := filepath.Dir(b.path); got != want {
+			t.Errorf("directory with TMPDIR %q = %q, want %q", tmpdir, got, want)
+		}
+		if err := b.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// fullDiskBuffer downloads body to a disk with no free space.
+func fullDiskBuffer(t *testing.T, body []byte) *navBuffer {
+	t.Helper()
+	full, err := os.OpenFile("/dev/full", os.O_RDWR, 0)
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	b, err := newNavBufferFor(io.NopCloser(bytes.NewReader(body)), int64(len(body)), func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = b.file.Close()
+	b.file = full
+	go b.download(io.NopCloser(bytes.NewReader(body)))
+	t.Cleanup(func() { _ = b.Close() })
+	return b
+}
+
+// A write error names its reason and the directory. ffmpeg then fails because
+// its input ends, and that error does not hide the cause.
+func TestNavBufferOnAFullDisk(t *testing.T) {
+	const want = "no space left on device in /dev"
+	b := fullDiskBuffer(t, make([]byte, 100_000))
+	_, err := io.ReadAll(b.newReader())
+	if full, ok := errors.AsType[*BufferError](err); !ok || full.Dir != "/dev" || err.Error() != want {
+		t.Fatalf("read error = %v, want %s", err, want)
+	}
+
+	if !ffmpegAvailable() {
+		t.Skip("ffmpeg is not installed")
+	}
+	stream, _, err := decodeNavFFmpeg(fullDiskBuffer(t, fixtureMP3(t)), beep.SampleRate(44100), 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	samples := make([][2]float64, 512)
+	for ok := true; ok; {
+		_, ok = stream.Stream(samples)
+	}
+	if err := stream.Err(); err == nil || err.Error() != want {
+		t.Fatalf("stream error = %v, want %s", err, want)
 	}
 }
 

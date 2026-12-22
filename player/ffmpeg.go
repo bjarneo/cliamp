@@ -472,16 +472,16 @@ func (f *ffmpegPipe) Stream(samples [][2]float64) (int, bool) {
 	n, ok := streamFromReader(f.reader, samples, &f.pcmBuf, f.f32, state)
 	state.pos.Add(int64(n))
 	if !ok || n < len(samples) {
-		if f.proc != nil && state.err.load() == nil {
-			if err := f.proc.waitErr(ffmpegExitGrace); err != nil {
-				state.err.publish(err)
+		if state.err.load() == nil {
+			var err error
+			if f.proc != nil {
+				err = f.proc.waitErr(ffmpegExitGrace)
 			}
-		}
-		if f.input != nil && state.err.load() == nil {
-			if in, ok := f.input.(interface{ err() error }); ok {
-				if err := in.err(); err != nil {
-					state.err.publish(err)
-				}
+			if cause := f.inputErr(); cause != nil {
+				err = cause
+			}
+			if err != nil {
+				state.err.publish(err)
 			}
 		}
 		if f.live && state.err.load() == nil {
@@ -493,6 +493,15 @@ func (f *ffmpegPipe) Stream(samples [][2]float64) (int, bool) {
 		state.err.publish(io.ErrUnexpectedEOF)
 	}
 	return n, ok
+}
+
+// inputErr returns the read error of the input. An input that ends early makes
+// ffmpeg fail or exit 0, so this error is then the cause.
+func (f *ffmpegPipe) inputErr() error {
+	if in, ok := f.input.(interface{ err() error }); ok {
+		return in.err()
+	}
+	return nil
 }
 
 // interrupt stops FFmpeg and closes pipes without waiting for background goroutines.
@@ -561,13 +570,10 @@ func (f *ffmpegPipe) waitForAudioBytesContext(ctx context.Context, n int, timeou
 		}
 		waitErr := f.proc.wait()
 		_ = f.stop()
-		if waitErr != nil {
+		if cause := f.inputErr(); cause != nil {
+			err = cause
+		} else if waitErr != nil {
 			return waitErr
-		}
-		// ffmpeg exits 0 when its input ends early. The read error of the
-		// input is then the cause.
-		if in, ok := f.input.(interface{ err() error }); ok && in.err() != nil {
-			err = in.err()
 		}
 		return fmt.Errorf("waiting for audio data: %w", err)
 	})

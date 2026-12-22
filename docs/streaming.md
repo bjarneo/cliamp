@@ -14,6 +14,14 @@ cliamp local.mp3 https://example.com/remote.mp3   # mix local + remote
 
 For a non-seekable HTTP stream, the UI shows `● Streaming` and a static seek bar. Seek keys have no effect.
 
+With `ffmpeg` installed, cliamp stores a track that has a known size in a temporary file while it plays, so you can seek in it. One hour at 128 kbit/s needs about 58 MB. cliamp deletes the file when the track ends. The file goes to `/var/tmp` on Linux, and to the temp directory of the system on macOS and Windows. To use another directory, set `TMPDIR` before you start cliamp:
+
+```sh
+TMPDIR=/mnt/big cliamp https://example.com/audiobook.mp3
+```
+
+When the disk is full, cliamp skips the track and names the directory.
+
 ## PLS Playlists
 
 cliamp supports PLS playlist files and M3U files:

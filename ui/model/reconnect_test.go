@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -328,6 +329,31 @@ func TestLostStreamReportsAndScrobblesWhatPlayed(t *testing.T) {
 				t.Fatalf("scrobbles = %v, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+// A restart does not help when the disk for the audio is full.
+func TestFullDiskGetsNoRestart(t *testing.T) {
+	engine := &flakyEngine{play: func(path string, _ time.Duration) flakyPlay {
+		if strings.HasSuffix(path, "big.mp3") {
+			full := &player.BufferError{Dir: "/var/tmp", Err: errors.New("no space left on device")}
+			return flakyPlay{until: 30 * time.Second, err: full, ends: true}
+		}
+		return flakyPlay{}
+	}}
+	engine.seekable, engine.duration = true, 180*time.Second
+	big, small := "https://music.example/big.mp3", "https://music.example/small.mp3"
+	m := newHeadlessModel(t, engine, nil,
+		playlist.Track{Path: big, Title: "Big", Stream: true, DurationSecs: 180},
+		playlist.Track{Path: small, Title: "Small", Stream: true, DurationSecs: 180})
+	playFor(t, &m, 0)
+	tickUntil(t, &m, 100, func() bool { return m.playlist.Index() == 1 })
+
+	if want := []string{big, small}; !slices.Equal(engine.playCalls, want) {
+		t.Fatalf("starts = %v, want %v", engine.playCalls, want)
+	}
+	if want := "Skipped Big: no space left on device in /var/tmp"; m.status.text != want {
+		t.Fatalf("status = %q, want %q", m.status.text, want)
 	}
 }
 
