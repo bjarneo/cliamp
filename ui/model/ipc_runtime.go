@@ -549,7 +549,7 @@ func (m *Model) ipcStateSnapshot() ipc.State {
 		if m.playlist != nil && index >= 0 {
 			playNext = m.playlist.QueuePosition(index)
 		}
-		info := ipcTrack(track, index, playNext, m.playlistTrackFavorited(track))
+		info := ipcTrack(m.pluginMgr.Enriched(track), index, playNext, m.playlistTrackFavorited(track))
 		artist, title := m.resolveTrackDisplay(track)
 		if title != "" {
 			if track.Stream && title != track.Title {
@@ -720,7 +720,7 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 	fingerprint.durationSecs = int64(playlist.KnownDuration(duration) / time.Second)
 	fingerprint.seekable = m.playerSeekable()
 	fingerprint.state = m.playerStatus()
-	if track, _ := m.currentPlaybackTrack(); track.Path != "" {
+	if track, _ := m.displayTrack(); track.Path != "" {
 		fingerprint.trackPath = track.Path
 		fingerprint.metadata = ipcTrackMetadata{
 			title: track.Title, artist: track.Artist, album: track.Album, genre: track.Genre,

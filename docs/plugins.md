@@ -311,7 +311,7 @@ An extension adds a service without a provider pane. Combine names in the manife
 | Extension | Contract |
 |---|---|
 | `lyrics` | `lyrics` receives a `playlist.Track`. Return LRC or plain text. Return an empty string for no match. |
-| `metadata` | `metadata` receives the track at playback start. Return `title`, `artist`, `album`, `genre`, `year` or `track_number` for display. |
+| `metadata` | `metadata` receives the track at playback start. Return `title`, `artist`, `album`, `genre`, `year` or `track_number` for display. The player, the terminal title, the media controls and `cliamp status` show them. The playlist, the history, the favorites, the scrobbles and the lyrics lookup keep the original values. |
 | `artwork` | `artwork` receives the track at playback start. Return a cover URL. |
 | `resolver` | Handle `provider.resolve` for `plugin://<id>/<track>`. Declare `provider` permission. A module with a provider should use its `resolve` feature instead. |
 | `playlist` | `playlist.export` receives `args` and queue `tracks`. Return text. With `control`, `playlist.import` receives `args` and returns tracks to append, with the same keys as the `track` of `queue.add`. |

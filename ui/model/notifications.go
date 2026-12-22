@@ -87,7 +87,7 @@ func (m *Model) playbackState() (playlist.Track, playback.State) {
 	case m.player.IsPlaying():
 		status = playback.StatusPlaying
 	}
-	track, _ := m.currentPlaybackTrack()
+	track, _ := m.displayTrack()
 	artist, title := m.resolveTrackDisplay(track)
 	position, duration := m.cachedClock()
 	return track, playback.State{

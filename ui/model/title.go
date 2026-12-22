@@ -180,7 +180,7 @@ func (m Model) cachedWindowTitle() string {
 		var track playlist.Track
 		idx := -1
 		if key.status != 0 && m.playlist != nil {
-			track, idx = m.currentPlaybackTrack()
+			track, idx = m.displayTrack()
 			if idx >= 0 {
 				key.trackPath = track.Path
 				key.title = track.Title
@@ -214,7 +214,7 @@ func (m Model) terminalTitleValues() terminalTitleValues {
 	if m.playlist == nil {
 		return terminalTitleStateValues(m.isPlaying(), m.isPaused())
 	}
-	track, idx := m.currentPlaybackTrack()
+	track, idx := m.displayTrack()
 	if idx < 0 {
 		return terminalTitleStateValues(m.isPlaying(), m.isPaused())
 	}

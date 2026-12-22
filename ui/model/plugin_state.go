@@ -66,8 +66,8 @@ func (m *Model) publishPluginState() {
 	if m.rt == nil || m.rt.pluginState == nil || m.player == nil || m.playlist == nil {
 		return
 	}
-	track, _ := m.currentPlaybackTrack()
-	pTrack := pluginTrack(m.pluginMgr.Enriched(track))
+	track, _ := m.displayTrack()
+	pTrack := pluginTrack(track)
 	pTrack.Artist, pTrack.Title = m.resolveTrackDisplay(track)
 	// Providers resolve the cover on demand, so the playlist row may not have it.
 	pTrack.ArtURL = m.artworkURL(track)

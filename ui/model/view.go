@@ -423,7 +423,7 @@ func (m Model) mainSections(playlist string, includeTransient, contentFirst bool
 }
 
 func (m Model) renderSimplifiedTrackInfo() string {
-	track, _ := m.currentPlaybackTrack()
+	track, _ := m.displayTrack()
 	name := trackInfoName(track, m.effectiveStreamTitle())
 
 	duration := formatTrackTime(int(playlist.KnownDuration(m.cachedDur) / time.Second))
@@ -677,7 +677,7 @@ func (m Model) renderTitle() string {
 }
 
 func (m Model) renderTrackInfo() string {
-	track, _ := m.currentPlaybackTrack()
+	track, _ := m.displayTrack()
 	name := trackInfoName(track, m.effectiveStreamTitle())
 	// The "♫ " prefix takes two cells; the rest of the row is the marquee's,
 	// so a name only scrolls once it genuinely cannot fit.
@@ -701,7 +701,7 @@ func alignedRow(left, right string, width int) string {
 // nowPlayingRows shares two rows between the music and its transport state.
 // Keep the song title out of the metadata so that it gets the full marquee.
 func (m Model) nowPlayingRows() (string, string) {
-	track, _ := m.currentPlaybackTrack()
+	track, _ := m.displayTrack()
 	clock, status := m.playbackReadout(track)
 	stream := m.effectiveStreamTitle()
 	name := trackViewName(track)

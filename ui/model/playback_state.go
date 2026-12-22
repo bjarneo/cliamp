@@ -33,6 +33,14 @@ func (m *Model) trackThatPlays() playlist.Track {
 	return track
 }
 
+// displayTrack returns the track of currentPlaybackTrack as the user sees it. A
+// plugin can replace the title and other values. The history, the favorites,
+// the scrobbles, the resume position and the lyrics lookup use the original.
+func (m Model) displayTrack() (playlist.Track, int) {
+	track, idx := m.currentPlaybackTrack()
+	return m.pluginMgr.Enriched(track), idx
+}
+
 func (m Model) currentPlaybackIsLive(track playlist.Track) bool {
 	if m.clockFresh && !m.buffering && track.IsLive() && playlist.IsYTDL(track.Path) {
 		return m.cachedDur <= 0
