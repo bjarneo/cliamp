@@ -111,7 +111,7 @@ func TestEscLeavesTheSettings(t *testing.T) {
 
 // The empty queue offered a key that works only in the playlist.
 func TestEmptyQueueText(t *testing.T) {
-	for _, width := range []int{60, 80, 120} {
+	for _, width := range []int{44, 60, 80, 120} {
 		m := newLayoutTestModel(width, 24)
 		m.queue.visible = true
 		m.recomputeLayout()
