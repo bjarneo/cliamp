@@ -297,6 +297,24 @@ func TestPositionError(t *testing.T) {
 	}
 }
 
+// Each command that takes a position names it as the user gave it.
+func TestCommandsNameThePosition(t *testing.T) {
+	startFakeModel(t, false, func(ipc.Call) (any, *ipc.Error) {
+		failure := ipc.Errorf(ipc.CodeInvalidParams, "index 4 is out of range: the list has 1 entries")
+		failure.Data = json.RawMessage(`{"index":4,"length":1}`)
+		return nil, failure
+	})
+	for _, args := range [][]string{
+		{"queue", "play", "5"},
+		{"queue", "remove", "5"},
+		{"load", "Mix", "--track", "5"},
+	} {
+		if _, _, err := runCLI(t, args...); err == nil || err.Error() != "position 5 is out of range: the list has 1 entry" {
+			t.Errorf("cliamp %v = %v, want position 5 out of range", args, err)
+		}
+	}
+}
+
 // cliamp device shows, lists and sets the device. provider search with
 // --play, --next or --add queues the first match.
 func TestDeviceAndSearchActions(t *testing.T) {

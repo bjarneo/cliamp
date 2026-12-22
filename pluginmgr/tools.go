@@ -221,6 +221,7 @@ plugin!(handle);
 			return err
 		}
 	}
+	fmt.Fprintf(output, "Created %s. To build it, run cliamp plugins build %s.\n", id, id)
 	return nil
 }
 

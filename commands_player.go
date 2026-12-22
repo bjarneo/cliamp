@@ -1037,7 +1037,7 @@ func loadCommand() *cli.Command {
 			}
 			var result ipc.AddResult
 			if err := callIPC(ctx, "queue.load", &params, &result); err != nil {
-				return err
+				return positionError(err)
 			}
 			fmt.Printf("Loaded %d %s.\n", result.Added, plural(result.Added, "track", "tracks"))
 			if result.State.Track != nil {

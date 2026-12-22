@@ -31,6 +31,9 @@ func TestFreshSDKProject(t *testing.T) {
 			if err := Scaffold("hello", lang); err != nil {
 				t.Fatal(err)
 			}
+			if got, want := out.String(), "Created hello. To build it, run cliamp plugins build hello.\n"; got != want {
+				t.Errorf("output = %q, want %q", got, want)
+			}
 			if err := os.Chmod("hello", 0o755); err != nil {
 				t.Fatal(err)
 			}

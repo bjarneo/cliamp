@@ -317,22 +317,42 @@ func TestPlaylistRemove(t *testing.T) {
 	}
 
 	out, _ := captureStdout(t, func() error { return PlaylistShow("mix", false) })
-	if !strings.Contains(out, "1 tracks") {
-		t.Errorf("output = %q, want '1 tracks' after remove", out)
+	if !strings.Contains(out, "(1 track)") {
+		t.Errorf("output = %q, want 1 track after remove", out)
+	}
+	out, _ = captureStdout(t, PlaylistList)
+	if !strings.HasSuffix(out, "mix        1 track\n") {
+		t.Errorf("list = %q, want 1 track in mix", out)
 	}
 }
 
-func TestPlaylistRemoveOutOfRange(t *testing.T) {
+// The number in an error is the number of the --index option, which counts
+// from 1.
+func TestPlaylistIndexOutOfRange(t *testing.T) {
 	home := setupTestEnv(t)
 	a := filepath.Join(home, "a.mp3")
 	writeAudioFile(t, a)
 	if err := PlaylistCreate("mix", []string{a}, "", nil); err != nil {
 		t.Fatalf("PlaylistCreate: %v", err)
 	}
-
-	err := PlaylistRemove("mix", 999)
-	if err == nil {
-		t.Error("PlaylistRemove with out-of-range index should error")
+	for _, command := range []struct {
+		name string
+		run  func(string, int) error
+	}{{"remove", PlaylistRemove}, {"favorite", PlaylistFavorite}} {
+		for _, tt := range []struct {
+			index int
+			want  string
+			usage bool
+		}{
+			{999, `track 999 is out of range: "mix" has 1 track`, false},
+			{2, `track 2 is out of range: "mix" has 1 track`, false},
+			{0, "invalid --index 0: give a number from 1", true},
+		} {
+			err := command.run("mix", tt.index)
+			if err == nil || err.Error() != tt.want || errors.As(err, new(*UsageError)) != tt.usage {
+				t.Errorf("%s --index %d = %v, want %q, usage error %v", command.name, tt.index, err, tt.want, tt.usage)
+			}
+		}
 	}
 }
 
@@ -1227,20 +1247,6 @@ func TestPlaylistFavoriteToggle(t *testing.T) {
 	}
 	if strings.Contains(string(data), "bookmark") {
 		t.Errorf("playlist file changed:\n%s", data)
-	}
-}
-
-func TestPlaylistFavoriteOutOfRange(t *testing.T) {
-	home := setupTestEnv(t)
-	audio := filepath.Join(home, "a.mp3")
-	writeAudioFile(t, audio)
-	if err := PlaylistCreate("mix", []string{audio}, "", nil); err != nil {
-		t.Fatalf("PlaylistCreate: %v", err)
-	}
-	for _, index := range []int{0, 2} {
-		if err := PlaylistFavorite("mix", index); err == nil {
-			t.Errorf("PlaylistFavorite(%d) should fail", index)
-		}
 	}
 }
 

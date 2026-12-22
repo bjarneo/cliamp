@@ -449,6 +449,22 @@ func TestStartWithUnknownVisualizer(t *testing.T) {
 	}
 }
 
+// The help of a command describes each of its flags.
+func TestFlagsHaveAUsageText(t *testing.T) {
+	var check func(c *cli.Command, name string)
+	check = func(c *cli.Command, name string) {
+		for _, flag := range c.VisibleFlags() {
+			if doc, ok := flag.(cli.DocGenerationFlag); !ok || doc.GetUsage() == "" {
+				t.Errorf("%s --%s has no usage text", name, flag.Names()[0])
+			}
+		}
+		for _, sub := range c.Commands {
+			check(sub, name+" "+sub.Name)
+		}
+	}
+	check(buildApp(), "cliamp")
+}
+
 // A command refuses an argument that it does not use, and then does nothing. A
 // name with a space needs quotes, so cliamp playlist delete Road trip must not
 // delete the playlist Road.

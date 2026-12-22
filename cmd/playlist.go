@@ -57,7 +57,7 @@ func PlaylistList() error {
 		maxName = max(maxName, len(lists[i].Name))
 	}
 	for _, pl := range lists {
-		fmt.Printf("  %-*s  %d tracks\n", maxName, pl.Name, pl.TrackCount)
+		fmt.Printf("  %-*s  %s\n", maxName, pl.Name, countTracks(pl.TrackCount))
 	}
 	return nil
 }
@@ -226,11 +226,11 @@ func PlaylistAdd(name string, paths []string, dirs []string) error {
 	}
 
 	if len(addedDirs) > 0 {
-		fmt.Printf("Added %d director%s and %d tracks to %q.\n", len(addedDirs), plural(len(addedDirs)), added, name)
+		fmt.Printf("Added %d director%s and %s to %q.\n", len(addedDirs), plural(len(addedDirs)), countTracks(added), name)
 	} else if skipped > 0 {
-		fmt.Printf("Added %d tracks to %q (%d duplicate skipped).\n", added, name, skipped)
+		fmt.Printf("Added %s to %q (%d duplicate skipped).\n", countTracks(added), name, skipped)
 	} else {
-		fmt.Printf("Added %d tracks to %q.\n", added, name)
+		fmt.Printf("Added %s to %q.\n", countTracks(added), name)
 	}
 	return nil
 }
@@ -272,6 +272,20 @@ func pluralS(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+func countTracks(n int) string { return fmt.Sprintf("%d track%s", n, pluralS(n)) }
+
+// checkIndex returns an error when index is no track number of a playlist
+// with length tracks. The numbers of the CLI count from 1.
+func checkIndex(name string, index, length int) error {
+	if index < 1 {
+		return usageErrorf("invalid --index %d: give a number from 1", index)
+	}
+	if index > length {
+		return fmt.Errorf("track %d is out of range: %q has %s", index, name, countTracks(length))
+	}
+	return nil
 }
 
 // PlaylistShow displays the tracks in a playlist. If jsonOutput is true,
@@ -328,7 +342,7 @@ func PlaylistShow(name string, jsonOutput bool) error {
 		return enc.Encode(out)
 	}
 
-	fmt.Printf("Playlist: %s (%d tracks)\n\n", termtext.Clean(name), len(tracks))
+	fmt.Printf("Playlist: %s (%s)\n\n", termtext.Clean(name), countTracks(len(tracks)))
 	for i, t := range tracks {
 		display := t.Title
 		if t.Artist != "" {
@@ -347,7 +361,11 @@ func PlaylistRemove(name string, index int) error {
 		return err
 	}
 
-	if err := prov.RemoveTrack(name, index-1); err != nil {
+	err = prov.RemoveTrack(name, index-1)
+	if outside, ok := errors.AsType[*playlist.IndexError](err); ok {
+		return checkIndex(name, index, outside.Length)
+	}
+	if err != nil {
 		return fmt.Errorf("removing track %d from %q: %w", index, name, err)
 	}
 
@@ -630,7 +648,7 @@ func PlaylistImport(path, name string) error {
 	if err := prov.CreateTrackPlaylist(name, tracks); err != nil {
 		return fmt.Errorf("saving playlist %q: %w", name, err)
 	}
-	fmt.Printf("Imported %d tracks into %q.\n", len(tracks), name)
+	fmt.Printf("Imported %s into %q.\n", countTracks(len(tracks)), name)
 	return nil
 }
 
@@ -646,8 +664,8 @@ func PlaylistFavorite(name string, index int) error {
 	if err != nil {
 		return fmt.Errorf("loading playlist %q: %w", name, err)
 	}
-	if index-1 < 0 || index-1 >= len(tracks) {
-		return fmt.Errorf("track index %d out of range (playlist has %d tracks)", index, len(tracks))
+	if err := checkIndex(name, index, len(tracks)); err != nil {
+		return err
 	}
 	track := tracks[index-1]
 
@@ -806,10 +824,10 @@ func PlaylistEnrich(name string, source string) error {
 	}
 
 	if dirSourced > 0 {
-		fmt.Printf("Enriched %d tracks in %q (%d directory-sourced tracks left to their files).\n", updated, name, dirSourced)
+		fmt.Printf("Enriched %s in %q (%d directory-sourced track%s left to their files).\n", countTracks(updated), name, dirSourced, pluralS(dirSourced))
 		return nil
 	}
-	fmt.Printf("Enriched %d tracks in %q.\n", updated, name)
+	fmt.Printf("Enriched %s in %q.\n", countTracks(updated), name)
 	return nil
 }
 

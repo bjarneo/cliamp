@@ -69,7 +69,7 @@ func writeHistory(w io.Writer, entries []history.Entry, jsonOutput bool, now tim
 		return err
 	}
 
-	if _, err := fmt.Fprintf(w, "Recently Played (%d tracks)\n\n", len(entries)); err != nil {
+	if _, err := fmt.Fprintf(w, "Recently Played (%s)\n\n", countTracks(len(entries))); err != nil {
 		return err
 	}
 	for i, e := range entries {
