@@ -85,6 +85,7 @@ func TestIPCErrorCodes(t *testing.T) {
 		// server knows none of the IDs that a call names.
 		{Key: "server", Name: "Server", Provider: refusingProvider{commandsTestProvider{name: "Server"}, fmt.Errorf("ID 9 %w", playlist.ErrNotFound)}},
 	}, "", lp, nil, history.New(), nil, nil, nil)
+	m.SetDownloadsDirectory(empty)
 
 	const (
 		notFound, badParams = ipc.CodeNotFound, ipc.CodeInvalidParams
@@ -119,6 +120,11 @@ func TestIPCErrorCodes(t *testing.T) {
 
 		{"player.seek", ipc.Params{Delta: ptr(5.0)}, conflict, ""},
 		{"track.rate", ipc.Params{Rating: ptr(3), Track: seed}, unsupported, ""},
+		// The queue has a current track, but the player is stopped.
+		{"track.favorite", ipc.Params{}, conflict, ""},
+		{"track.rate", ipc.Params{Rating: ptr(3)}, conflict, ""},
+		{"track.save", ipc.Params{}, conflict, ""},
+		{"lyrics.get", ipc.Params{}, conflict, ""},
 		{"eq.set", ipc.Params{Preset: "Nope"}, notFound, ""},
 		{"theme.set", ipc.Params{Name: "Nope"}, notFound, ""},
 		{"visualizer.set", ipc.Params{Name: "Nope"}, notFound, ""},

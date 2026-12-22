@@ -451,7 +451,7 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 // ipcTrackCall runs the methods on one track: favorite, rate, save and
 // lyrics. Without a track in the call, they use the track that plays.
 func (m *Model) ipcTrackCall(j ipcJob, method string, p ipc.Params) tea.Cmd {
-	track, _ := m.currentPlaybackTrack()
+	track := m.trackThatPlays()
 	if p.Track != nil {
 		track = ipcTrackToPlaylist(*p.Track)
 	}

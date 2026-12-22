@@ -38,7 +38,7 @@ func TestSaveUsesConfiguredDirectory(t *testing.T) {
 			destination := filepath.Join(root, "downloads")
 			tracks := playlist.New()
 			tracks.Add(playlist.Track{Path: source, Title: "Song", Artist: "Artist"})
-			m := Model{playlist: tracks}
+			m := Model{player: &playbackFakeEngine{playing: true}, playlist: tracks}
 			m.SetDownloadsDirectory(destination)
 			if viaIPC {
 				handleIPC(t, &m, "track.save", ipc.Params{}).mustOK(t)

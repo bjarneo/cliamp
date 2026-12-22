@@ -577,7 +577,7 @@ func TestIPCSaveUsesTheJobContext(t *testing.T) {
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			tracks := playlist.New()
 			tracks.Add(playlist.Track{Path: "https://www.youtube.com/watch?v=abc", Title: "Song"})
-			m := Model{playlist: tracks}
+			m := Model{player: &playbackFakeEngine{playing: true}, playlist: tracks}
 			directory := t.TempDir()
 			m.SetDownloadsDirectory(directory)
 

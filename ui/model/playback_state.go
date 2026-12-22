@@ -23,6 +23,16 @@ func (m Model) currentPlaybackTrack() (playlist.Track, int) {
 	return m.playlist.Current()
 }
 
+// trackThatPlays returns the track that plays, that is paused or whose start is
+// pending. While the player is stopped, it returns no track.
+func (m *Model) trackThatPlays() playlist.Track {
+	if m.player == nil || m.playerStatus() == "stopped" && !m.startPending() {
+		return playlist.Track{}
+	}
+	track, _ := m.currentPlaybackTrack()
+	return track
+}
+
 func (m Model) currentPlaybackIsLive(track playlist.Track) bool {
 	if m.clockFresh && !m.buffering && track.IsLive() && playlist.IsYTDL(track.Path) {
 		return m.cachedDur <= 0

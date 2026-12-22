@@ -401,6 +401,7 @@ func TestIPCTrackFavorite(t *testing.T) {
 	song := &ipc.Track{Path: "/song.mp3", Title: "Song"}
 	for _, tc := range []struct {
 		name     string
+		engine   playbackFakeEngine
 		track    *ipc.Track
 		enabled  []*bool
 		want     []bool
@@ -410,12 +411,15 @@ func TestIPCTrackFavorite(t *testing.T) {
 	}{
 		{name: "toggles", track: song, enabled: []*bool{nil, nil}, want: []bool{true, false}},
 		{name: "enabled is idempotent", track: song, enabled: []*bool{ptr(true), ptr(true), ptr(false), ptr(false)}, want: []bool{true, true, false, false}},
-		{name: "the current track by default", enabled: []*bool{nil, nil}, want: []bool{true, false}},
-		{name: "no current track", enabled: []*bool{nil}, noTrack: true, wantCode: ipc.CodeConflict},
+		{name: "the track that plays by default", engine: playbackFakeEngine{playing: true}, enabled: []*bool{nil, nil}, want: []bool{true, false}},
+		{name: "the paused track by default", engine: playbackFakeEngine{playing: true, paused: true}, enabled: []*bool{nil, nil}, want: []bool{true, false}},
+		{name: "a stopped player", enabled: []*bool{nil}, wantCode: ipc.CodeConflict},
+		{name: "no current track", engine: playbackFakeEngine{playing: true}, enabled: []*bool{nil}, noTrack: true, wantCode: ipc.CodeConflict},
 		{name: "no favorites store", track: song, enabled: []*bool{nil}, noStore: true, wantCode: ipc.CodeFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, store := favoriteKeyTestModel(t)
+			m.player = &tc.engine
 			if tc.noStore {
 				m.favStore = nil
 			}
