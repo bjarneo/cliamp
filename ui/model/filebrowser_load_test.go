@@ -323,3 +323,30 @@ func TestFileBrowserKeymapListsTheFolderKeys(t *testing.T) {
 		})
 	}
 }
+
+// Marked rows get added in the order that the browser shows, which ignores
+// letter case and reads digits as numbers.
+func TestFileBrowserAddsMarksInTheListOrder(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"Teresa Teng/1.mp3", "misc/2.mp3", "Miles Davis/3.mp3", "Metallica/4.mp3", "zulu 10.mp3", "Zulu 2.mp3", "Beta.mp3", "alpha.mp3"} {
+		writeFiles(t, filepath.Join(root, filepath.FromSlash(name)))
+	}
+	m := newLayoutTestModel(80, 24)
+	m.initialDir = root
+	deliver(&m, m.openFileBrowser())
+	want := []string{"..", "Metallica/", "Miles Davis/", "misc/", "Teresa Teng/", "alpha.mp3", "Beta.mp3", "Zulu 2.mp3", "zulu 10.mp3"}
+	if got := fbNames(&m); !slices.Equal(got, want) {
+		t.Errorf("rows = %q, want %q", got, want)
+	}
+
+	for range want {
+		pressKey(t, &m, "space")
+	}
+	var marked []string
+	for _, e := range m.fbMarkedToAdd() {
+		marked = append(marked, e.name)
+	}
+	if !slices.Equal(marked, want[1:]) {
+		t.Errorf("marked rows = %q, want %q", marked, want[1:])
+	}
+}

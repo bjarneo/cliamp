@@ -341,6 +341,11 @@ nothing plays, the first added track starts.
 A selection can hold files and folders from more than one folder. It stays when
 you open another folder. cliamp clears it when you open the file browser again.
 
+The browser lists the folders first and then the files, each by name. The order
+ignores letter case and reads digits as numbers, so `track 2` comes before
+`track 10`. Marked files and folders join the queue or the playlist in the same
+order.
+
 A folder on a slow disk shows `Loading folder…` until its files arrive. `h` opens
 the parent folder and `Esc` closes the browser at any time.
 

@@ -468,9 +468,9 @@ func (m *Model) fbMarked() []fbEntry {
 	})
 	slices.SortFunc(rows, func(a, b fbEntry) int {
 		return cmp.Or(
-			strings.Compare(filepath.Dir(a.path), filepath.Dir(b.path)),
+			resolve.ComparePaths(filepath.Dir(a.path), filepath.Dir(b.path)),
 			compareDirsFirst(a, b),
-			strings.Compare(a.path, b.path),
+			resolve.ComparePaths(a.path, b.path),
 		)
 	})
 	return slices.CompactFunc(rows, func(a, b fbEntry) bool { return a.path == b.path })
