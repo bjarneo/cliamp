@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -404,7 +405,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// URLs fall through to the normal HTTP handling below. A Buffered URL
 	// takes the buffered route there without a URL matcher.
 	buffered := false
-	var refused func(error) (string, error)
+	var refused, missing func(error) (string, error)
 	if resolver := p.matchSourceResolver(path); resolver != nil {
 		src, err := resolver(path)
 		if err != nil {
@@ -429,7 +430,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		}
 		path = src.URL
 		buffered = src.Buffered
-		refused = src.Refused
+		refused, missing = src.Refused, src.Missing
 	}
 
 	remote := isURL(path)
@@ -441,8 +442,15 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	client, useBuffer := p.bufferedRoute(path, buffered)
 	if remote && useBuffer {
 		nb, contentLen, err := newNavBufferWith(client, path)
-		if refused != nil && isRefusal(err) {
-			if path, err = refused(err); err == nil {
+		var replace func(error) (string, error)
+		switch downloadStatus(err) {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			replace = refused
+		case http.StatusNotFound:
+			replace = missing
+		}
+		if replace != nil {
+			if path, err = replace(err); err == nil {
 				nb, contentLen, err = newNavBufferWith(client, path)
 			}
 		}

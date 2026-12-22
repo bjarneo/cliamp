@@ -173,10 +173,13 @@ type httpStatusError struct {
 
 func (e *httpStatusError) Error() string { return "nav buffer: http status " + e.status }
 
-// isRefusal reports whether err is a 401 or 403 answer to a download.
-func isRefusal(err error) bool {
-	e, ok := errors.AsType[*httpStatusError](err)
-	return ok && (e.code == http.StatusUnauthorized || e.code == http.StatusForbidden)
+// downloadStatus returns the HTTP status that a server sent instead of a
+// download, or 0 for another error.
+func downloadStatus(err error) int {
+	if e, ok := errors.AsType[*httpStatusError](err); ok {
+		return e.code
+	}
+	return 0
 }
 
 // newNavBufferFor builds the file-backed buffer for an opened response.

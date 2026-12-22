@@ -326,6 +326,26 @@ func (p *Provider) ResolveSource(uri string) (string, error) {
 	return p.client.StreamURL(partKey), nil
 }
 
+// SourceMissing returns the URL that replaces streamURL after the server
+// answered its download with a 404, or the error to report. Plex gives a
+// replaced file a new part under the ratingKey of the track, so the part is
+// read from the metadata again.
+func (p *Provider) SourceMissing(uri, streamURL string, cause error) (string, error) {
+	if _, id, ok := parseTrackURI(uri); ok {
+		p.mu.Lock()
+		delete(p.partKeys, id)
+		p.mu.Unlock()
+	}
+	next, err := p.ResolveSource(uri)
+	if err != nil {
+		return "", err
+	}
+	if next == streamURL {
+		return "", cause
+	}
+	return next, nil
+}
+
 // parseTrackURI splits a plex:track:<serverID>:<ratingKey> URI. It does no I/O.
 func parseTrackURI(uri string) (serverID, ratingKey string, ok bool) {
 	rest, ok := strings.CutPrefix(uri, TrackURIPrefix)

@@ -318,7 +318,9 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 				if err != nil {
 					return player.ResolvedSource{}, fmt.Errorf("resolve Plex source: %w", err)
 				}
-				return player.ResolvedSource{URL: u, Buffered: true}, nil
+				return player.ResolvedSource{URL: u, Buffered: true, Missing: func(cause error) (string, error) {
+					return prov.SourceMissing(uri, u, cause)
+				}}, nil
 			})
 		case navidromeProvider:
 			p.RegisterHostHeaders(prov.HostHeaders())

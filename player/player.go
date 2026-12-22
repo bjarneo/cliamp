@@ -1534,6 +1534,8 @@ type ResolvedSource struct {
 	// buffered download of URL. It returns the URL that the player tries next,
 	// 1 time, or the error to report.
 	Refused func(error) (string, error) `json:"-"`
+	// Missing does the same for a server that answers 404.
+	Missing func(error) (string, error) `json:"-"`
 }
 
 // SourceResolver turns a custom URI (e.g. "tidal://track/123") into a

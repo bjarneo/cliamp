@@ -278,6 +278,22 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			wantErr: "buffer source: no permission: nav buffer: http status 403 Forbidden",
 		},
 		{
+			name: "source resolver replaces a missing url",
+			path: "buf://track/1",
+			register: func(p *Player) {
+				p.RegisterSourceResolver("buf://", func(string) (ResolvedSource, error) {
+					return ResolvedSource{URL: srv.URL + "/missing", Buffered: true, Missing: func(error) (string, error) {
+						return srv.URL + "/buffered", nil
+					}}, nil
+				})
+			},
+			wantDecoder: "*player.navFFmpegStreamer",
+			wantPath:    srv.URL + "/buffered",
+			seekable:    true,
+			counted:     true,
+			wantLength:  -1,
+		},
+		{
 			name: "source resolver does not get another status",
 			path: "buf://track/1",
 			register: refusedSource("/missing", func(cause error) (string, error) {

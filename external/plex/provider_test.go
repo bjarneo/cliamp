@@ -407,6 +407,59 @@ func TestProviderRefreshForgetsParts(t *testing.T) {
 	}
 }
 
+// A file that the user replaces in Plex gets a new part under the ratingKey of
+// the track. A play that fails with a 404 reads the part again.
+func TestProviderSourceMissing(t *testing.T) {
+	const (
+		uri     = TrackURIPrefix + testServerID + ":200"
+		oldPart = "/library/parts/1/111/old.mp3"
+		newPart = "/library/parts/2/222/new.flac"
+	)
+	gone := errors.New("http status 404 Not Found")
+	for _, tt := range []struct {
+		name string
+		part string // the part after the 404, "" when the track is gone too
+		want error
+	}{
+		{name: "replaced file", part: newPart},
+		{name: "same part", part: oldPart, want: gone},
+		{name: "deleted track"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			part := oldPart
+			srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
+				if part == "" {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"200","Media":[{"Part":[{"key":"` + part + `"}]}]}]}}`))
+			}))
+			defer srv.Close()
+
+			p := newProvider(NewClient(srv.URL, "tok"))
+			first, err := p.ResolveSource(uri)
+			if err != nil {
+				t.Fatalf("ResolveSource: %v", err)
+			}
+			part = tt.part
+			got, err := p.SourceMissing(uri, first, gone)
+			if tt.part != newPart {
+				if got != "" || err == nil || tt.want != nil && err != tt.want {
+					t.Fatalf("SourceMissing = (%q, %v), want no URL and the error %v", got, err, tt.want)
+				}
+				return
+			}
+			if err != nil || !strings.HasPrefix(got, srv.URL+newPart+"?") {
+				t.Fatalf("SourceMissing = (%q, %v), want the new part", got, err)
+			}
+			if again, err := p.ResolveSource(uri); err != nil || again != got {
+				t.Fatalf("the next ResolveSource = (%q, %v), want %q", again, err, got)
+			}
+		})
+	}
+}
+
 // A malformed path never reaches the server.
 func TestProviderResolveSourceRejectsBadPaths(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
