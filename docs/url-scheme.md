@@ -63,6 +63,9 @@ socket, waits for the result, and exits. A `play` link also waits until the
 track plays. When the track does not start, the command prints the reason and
 exits with code 1.
 
+A clicked link that fails keeps its terminal window open until you press Enter,
+so that you can read the reason. `~/.config/cliamp/cliamp.log` holds it too.
+
 When nothing is running, it starts the player in the current terminal and
 performs the action once the player is up. The desktop entry sets
 `Terminal=true` so a link clicked from a browser has somewhere to draw.

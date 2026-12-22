@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -132,6 +134,55 @@ func TestDispatchDeepLinkReturnsCallError(t *testing.T) {
 	call := func(context.Context, string, *ipc.Params, any) error { return want }
 	if err := dispatchDeepLink(t.Context(), action, call); !errors.Is(err, want) {
 		t.Fatalf("error = %v, want %v", err, want)
+	}
+}
+
+// A clicked link has a terminal window of its own. The window stays open until
+// the user presses Enter. The log keeps the error of a link with no terminal.
+func TestFailedLinkHoldsItsWindow(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		own  bool
+		want string
+	}{
+		{"own window", true, "unknown cliamp action \"stop\" (expected play or queue)\nPress Enter to close this window."},
+		{"shell", false, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			orig := inOwnWindow
+			inOwnWindow = func() bool { return tt.own }
+			t.Cleanup(func() { inOwnWindow = orig })
+			keys, press, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stdin := os.Stdin
+			os.Stdin = keys
+			t.Cleanup(func() {
+				os.Stdin = stdin
+				keys.Close()
+			})
+			if _, err := press.WriteString("\n"); err != nil {
+				t.Fatal(err)
+			}
+			press.Close()
+
+			var failure error
+			printed := captureStderr(t, func() {
+				failure = buildApp().Run(t.Context(), []string{"cliamp", "open", "cliamp://stop?q=a"})
+			})
+			if failure == nil || errors.As(failure, new(*reportedError)) != tt.own {
+				t.Fatalf("error = %#v, want one that main prints again only in a shell", failure)
+			}
+			if printed != tt.want {
+				t.Errorf("stderr = %q, want %q", printed, tt.want)
+			}
+			if data, err := os.ReadFile(filepath.Join(dir, "cliamp.log")); err != nil || !strings.Contains(string(data), "stop") {
+				t.Errorf("cliamp.log = %q, %v, want the error", data, err)
+			}
+		})
 	}
 }
 

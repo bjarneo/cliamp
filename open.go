@@ -14,9 +14,11 @@ package main
 //     file, which is the point.
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -52,9 +54,33 @@ func openCommand() *cli.Command {
 			if err := checkArgs(c, 1, 1); err != nil {
 				return err
 			}
-			return openDeepLink(ctx, c.Args().First())
+			return holdWindow(openDeepLink(ctx, c.Args().First()))
 		},
 	}
+}
+
+// inOwnWindow reports whether the terminal window closes when cliamp ends.
+// Tests replace it.
+var inOwnWindow = leadsTerminal
+
+// holdWindow writes the error of a link to the log. A clicked link runs in a
+// window of its own, so holdWindow also prints the error there and keeps the
+// window open until the user presses Enter.
+func holdWindow(err error) error {
+	if err == nil {
+		return nil
+	}
+	if closeLog, _, logErr := initLogging(""); logErr == nil {
+		applog.Error("cliamp:// link: %v", err)
+		_ = closeLog()
+	}
+	if !inOwnWindow() {
+		return err
+	}
+	printError(err)
+	fmt.Fprint(os.Stderr, "Press Enter to close this window.")
+	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+	return &reportedError{err: err}
 }
 
 // openDeepLink parses uri and performs it, starting the player when nothing

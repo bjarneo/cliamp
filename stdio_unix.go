@@ -5,8 +5,16 @@ package main
 import (
 	"os"
 
+	"github.com/charmbracelet/x/term"
 	"golang.org/x/sys/unix"
 )
+
+// leadsTerminal reports whether cliamp is the first process of its terminal.
+// A terminal window that starts cliamp and no shell closes when cliamp ends.
+func leadsTerminal() bool {
+	session, err := unix.Getsid(0)
+	return err == nil && session == os.Getpid() && term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stderr.Fd())
+}
 
 // readerGone reports whether out is a pipe or a socket with a closed reader.
 func readerGone(out *os.File) bool {

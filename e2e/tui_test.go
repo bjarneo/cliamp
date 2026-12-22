@@ -465,3 +465,18 @@ func TestTUIQuitKeepsTheTheme(t *testing.T) {
 		})
 	}
 }
+
+// TestFailedLinkHoldsItsWindow opens a bad link in a terminal of its own, as a
+// desktop does. The reason stays on the screen until the user presses Enter.
+func TestFailedLinkHoldsItsWindow(t *testing.T) {
+	e := newEnv(t)
+	tu := e.startTUI("open", "cliamp://stop")
+	tu.waitText(0, "Press Enter to close this window.")
+	if tu.exited() || !strings.Contains(tu.text(), "unknown cliamp action") {
+		t.Fatalf("the screen does not hold the reason:\n%s", tu.text())
+	}
+	tu.press("\r")
+	if code := tu.wait(15 * time.Second); code != 2 {
+		t.Fatalf("exit status = %d, want 2", code)
+	}
+}
