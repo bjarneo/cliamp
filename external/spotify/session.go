@@ -520,6 +520,8 @@ func (s *persistingTokenSource) Token() (*oauth2.Token, error) {
 	return token, nil
 }
 
+// webAPITokenSource returns a source that refreshes token when it expires and
+// keeps the refresh token of the stored sign-in creds up to date.
 func webAPITokenSource(clientID string, token *oauth2.Token, creds storedCreds) oauth2.TokenSource {
 	conf := spotifyOAuthConfig(clientID, oauthScopes)
 	source := conf.TokenSource(oauthContext(context.Background()), token)
@@ -527,8 +529,11 @@ func webAPITokenSource(clientID string, token *oauth2.Token, creds storedCreds) 
 		source:       source,
 		refreshToken: creds.RefreshToken,
 		persist: func(refreshToken string) error {
+			if err := updateCreds(creds.RefreshToken, func(c *storedCreds) { c.RefreshToken = refreshToken }); err != nil {
+				return err
+			}
 			creds.RefreshToken = refreshToken
-			return credsFile.Save(&creds)
+			return nil
 		},
 	}
 }

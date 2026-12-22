@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -152,6 +154,38 @@ func TestStoredTokenSource(t *testing.T) {
 			}
 			if got := storedRefreshToken(t); got != "refresh-1" {
 				t.Errorf("stored refresh token = %q, want refresh-1", got)
+			}
+		})
+	}
+}
+
+// A refresh saves the new refresh token only while the credential file still
+// holds the sign-in that it belongs to.
+func TestTokenRefreshKeepsChangedSignIn(t *testing.T) {
+	newSignIn := storedCreds{Username: "user", Data: []byte("playback"), DeviceID: "device", RefreshToken: "new sign-in"}
+	tests := []struct {
+		name     string
+		change   func() error // what happens to the file before the refresh
+		wantFile string
+	}{
+		{"file unchanged", func() error { return nil }, "refresh-1"},
+		{"spotify reset", func() error { _, err := DeleteCreds(); return err }, "no file"},
+		{"new sign-in", func() error { return credsFile.Save(&newSignIn) }, "new sign-in"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			newTokenServer(t, "refresh-0")
+			creds := saveTestCreds(t, "refresh-0")
+			source := webAPITokenSource("client", &oauth2.Token{RefreshToken: "refresh-0"}, creds)
+			if err := tt.change(); err != nil {
+				t.Fatal(err)
+			}
+			token, err := source.Token()
+			if err != nil || token.AccessToken != "access-1" {
+				t.Fatalf("Token() = (%+v, %v), want access-1", token, err)
+			}
+			if got := storedRefreshToken(t); got != tt.wantFile {
+				t.Errorf("stored refresh token = %q, want %q", got, tt.wantFile)
 			}
 		})
 	}

@@ -1,6 +1,11 @@
 package spotify
 
-import "github.com/bjarneo/cliamp/internal/credstore"
+import (
+	"errors"
+	"io/fs"
+
+	"github.com/bjarneo/cliamp/internal/credstore"
+)
 
 // DefaultClientID is the librespot keymaster client_id, shared by spotify-player
 // and other librespot-based players. Used when the user hasn't configured their
@@ -18,3 +23,21 @@ func CredsPath() (string, error) { return credsFile.Path() }
 // DeleteCreds removes the stored Spotify credentials file.
 // Returns true if a file was removed, false if it did not exist.
 func DeleteCreds() (bool, error) { return credsFile.Delete() }
+
+// updateCreds changes the stored sign-in that has refreshToken. It changes
+// nothing when the file is gone or has a different refresh token, because the
+// user cleared the sign-in or signed in again.
+func updateCreds(refreshToken string, change func(*storedCreds)) error {
+	creds, err := credsFile.Load()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if creds.RefreshToken != refreshToken {
+		return nil
+	}
+	change(creds)
+	return credsFile.Save(creds)
+}
