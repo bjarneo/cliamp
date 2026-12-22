@@ -252,3 +252,55 @@ func TestLyricsArtistTitleSplitsARemoteSongTitle(t *testing.T) {
 		})
 	}
 }
+
+// Only the artist of a yt-dlp page can be the uploader of the page.
+func TestLyricsQuery(t *testing.T) {
+	tests := []struct {
+		name        string
+		track       playlist.Track
+		streamTitle string
+		want        lyrics.Query
+	}{
+		{
+			name:  "a provider track",
+			track: playlist.Track{Path: "spotify:track:abc", Artist: "Johnny Cash", Title: "Hurt - Live"},
+			want:  lyrics.Query{Artist: "Johnny Cash", Title: "Hurt - Live"},
+		},
+		{
+			name:  "a local file",
+			track: playlist.Track{Path: "/music/song.flac", Artist: "Johnny Cash", Title: "Hurt - Live"},
+			want:  lyrics.Query{Artist: "Johnny Cash", Title: "Hurt - Live"},
+		},
+		{
+			name:  "a yt-dlp page",
+			track: playlist.Track{Path: "https://www.youtube.com/watch?v=fJ9rUzIMcZQ", Artist: "Queen Official", Title: "Queen - Bohemian Rhapsody", Stream: true},
+			want:  lyrics.Query{Artist: "Queen Official", Title: "Queen - Bohemian Rhapsody", Uploader: true},
+		},
+		{
+			name:  "an M3U entry that names the artist in its title",
+			track: playlist.Track{Path: "https://example.com/1.mp3", Title: "Queen - Bohemian Rhapsody", Stream: true},
+			want:  lyrics.Query{Artist: "Queen", Title: "Bohemian Rhapsody"},
+		},
+		{
+			name:        "a song in a stream",
+			track:       playlist.Track{Path: "https://example.com/live", Artist: "Station", Title: "Show", Stream: true, Realtime: true},
+			streamTitle: "Queen - Bohemian Rhapsody",
+			want:        lyrics.Query{Artist: "Queen", Title: "Bohemian Rhapsody"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := Model{
+				player:             &playbackFakeEngine{playing: true},
+				playlist:           playlist.New(),
+				playingTrack:       tt.track,
+				playingTrackActive: true,
+				streamTitle:        tt.streamTitle,
+			}
+			artist, title := m.lyricsArtistTitle()
+			if got := lyricsQuery(tt.track, artist, title); got != tt.want {
+				t.Fatalf("lyricsQuery() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

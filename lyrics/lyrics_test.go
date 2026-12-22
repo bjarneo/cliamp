@@ -170,8 +170,8 @@ func TestParseLRCRepeatedTimestamps(t *testing.T) {
 	}
 }
 
-// Files in the wild write time tags in more than one form, shift all times
-// with an offset tag, and put time tags on single words.
+// Real files write time tags in more than 1 form. They also move all times with
+// an offset tag, and they put time tags on single words.
 func TestParseLRCTagForms(t *testing.T) {
 	tests := []struct {
 		name  string

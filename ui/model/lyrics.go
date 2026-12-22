@@ -79,15 +79,11 @@ func trackLyricsArtistTitle(track playlist.Track) (artist, title string) {
 	return track.Artist, track.Title
 }
 
-// lyricsSearch returns the artist and title for the LRCLIB and NetEase
-// search. Without both it returns neither, and the track gets only its own
-// lyrics, embedded or in an .lrc file: a search for the title alone could
-// find another song.
-func lyricsSearch(artist, title string) (string, string) {
-	if artist == "" || title == "" {
-		return "", ""
-	}
-	return artist, title
+// lyricsQuery returns the LRCLIB and NetEase query for track, with the artist
+// and title from lyricsArtistTitle. yt-dlp gives the uploader of a page as
+// the artist.
+func lyricsQuery(track playlist.Track, artist, title string) lyrics.Query {
+	return lyrics.Query{Artist: artist, Title: title, Uploader: playlist.IsYTDL(track.Path)}
 }
 
 // localAudioFile reports whether path names a local audio file, which may

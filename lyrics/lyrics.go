@@ -103,11 +103,11 @@ func cleanQuery(str string) string {
 type Source func(ctx context.Context) ([]Line, error)
 
 // Lookup returns the lyrics of a track. It tries the embedded lyrics first,
-// then each source in order, then LRCLIB and NetEase with artist and title.
-// A source that fails is skipped. When no step finds lyrics, Lookup returns
-// the last LRCLIB or NetEase error, so a network failure does not read as
-// ErrNotFound. When both answer that they have none, it returns ErrNotFound.
-func Lookup(ctx context.Context, embedded, artist, title string, sources ...Source) ([]Line, error) {
+// then each source in order, then LRCLIB and NetEase with q. A source that
+// fails is skipped. When no step finds lyrics, Lookup returns the last LRCLIB
+// or NetEase error, so a network failure does not read as ErrNotFound. When
+// both answer that they have none, it returns ErrNotFound.
+func Lookup(ctx context.Context, embedded string, q Query, sources ...Source) ([]Line, error) {
 	if lines := ParseEmbedded(embedded); len(lines) > 0 {
 		return lines, nil
 	}
@@ -125,50 +125,30 @@ func Lookup(ctx context.Context, embedded, artist, title string, sources ...Sour
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return fetch(ctx, artist, title)
+	return fetch(ctx, q)
 }
 
-// fetch requests lyrics for the given artist and title.
-// It tries LRCLIB first, then falls back to NetEase Cloud Music.
-//
-// For YouTube/SoundCloud tracks where Artist is the uploader and Title
-// contains "Artist - Song", the title is split to build a better query.
-func fetch(ctx context.Context, artist, title string) ([]Line, error) {
-	if artist == "" && title == "" {
+// fetch runs the searches for q on LRCLIB first, then on NetEase Cloud Music.
+// After an error it does not ask the same service again. Without both names
+// there is no search, because a title alone could find another song.
+func fetch(ctx context.Context, q Query) ([]Line, error) {
+	if q.Artist == "" || q.Title == "" {
 		return nil, ErrNotFound
 	}
-
-	// YouTube titles often embed the real artist: "Artist - Song (Official Video)".
-	// If the title contains " - ", prefer that split over the uploader name.
-	if a, t, ok := strings.Cut(title, " - "); ok {
-		a = cleanQuery(strings.TrimSpace(a))
-		t = cleanQuery(strings.TrimSpace(t))
-		if a != "" && t != "" {
-			artist = a
-			title = t
-		}
-	}
-
-	query := cleanQuery(artist) + " " + cleanQuery(title)
-	query = strings.TrimSpace(query)
-	if query == "" {
-		query = artist + " " + title
-	}
-
-	var lastErr error
+	lastErr := ErrNotFound
 	for _, source := range []func(context.Context, string) ([]Line, error){fetchLRCLIB, fetchNetEase} {
-		lines, err := source(ctx, query)
-		if err == nil && len(lines) > 0 {
-			return lines, nil
-		}
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			lastErr = err
+		for _, query := range q.searches() {
+			lines, err := source(ctx, query)
+			if err == nil && len(lines) > 0 {
+				return lines, nil
+			}
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				lastErr = err
+				break
+			}
 		}
 	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
-	return nil, ErrNotFound
+	return nil, lastErr
 }
 
 // maxLRCFileSize limits how much of an .lrc file LRCFile reads.

@@ -465,10 +465,11 @@ func (m *Model) ipcTrackCall(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			return ipc.SaveResult{Path: path}, nil
 		})
 	case "lyrics.get":
-		artist, title := lyricsSearch(m.lyricsArtistTitle())
+		artist, title := m.lyricsArtistTitle()
+		q := lyricsQuery(track, artist, title)
 		lookups := lyricsLookups(track, m.trackLyricsSources())
 		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
-			lines, err := lyrics.Lookup(ctx, track.EmbeddedLyrics, artist, title, lookups...)
+			lines, err := lyrics.Lookup(ctx, track.EmbeddedLyrics, q, lookups...)
 			if errors.Is(err, lyrics.ErrNotFound) {
 				return nil, ipc.Errorf(ipc.CodeNotFound, "%v", err)
 			}

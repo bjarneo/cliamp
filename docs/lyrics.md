@@ -27,4 +27,6 @@ A remote song without an artist tag, such as an M3U playlist entry titled "Artis
 
 ## YouTube and SoundCloud
 
-cliamp parses titles such as "Artist - Song (Official Video)" to build search queries.
+The artist of these tracks is often only the uploader. cliamp reads titles such as "Artist - Song (Official Video)" as that artist and song.
+
+In the tags of other tracks, the text after a dash is an addition to the title. For "Hurt - Live" by Johnny Cash, cliamp searches "Hurt" by Johnny Cash. When a search for a title such as "Toto - Africa" finds nothing, cliamp also searches "Africa" by Toto. A file that was saved from YouTube can have the uploader as its artist.

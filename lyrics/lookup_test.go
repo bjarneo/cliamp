@@ -26,7 +26,7 @@ type lyricsAPI struct {
 type apiLog struct {
 	mu        sync.Mutex
 	paths     []string
-	query     string
+	queries   []string // the LRCLIB searches
 	userAgent string
 }
 
@@ -35,7 +35,7 @@ func (l *apiLog) record(r *http.Request) {
 	defer l.mu.Unlock()
 	l.paths = append(l.paths, r.URL.Path)
 	if r.URL.Path == "/api/search" {
-		l.query = r.URL.Query().Get("q")
+		l.queries = append(l.queries, r.URL.Query().Get("q"))
 		l.userAgent = r.Header.Get("User-Agent")
 	}
 }
@@ -100,6 +100,7 @@ func TestLookup(t *testing.T) {
 		name          string
 		embedded      string
 		artist, title string
+		uploader      bool
 		sources       []Source
 		api           lyricsAPI
 		down          bool
@@ -268,7 +269,7 @@ func TestLookup(t *testing.T) {
 		},
 		{
 			name:   "a title with a dash gives the query artist",
-			artist: "Uploader Channel", title: "Real Artist - Real Song (Official Video)",
+			artist: "Uploader Channel", title: "Real Artist - Real Song (Official Video)", uploader: true,
 			api:       lyricsAPI{lrclib: reply(`[{"syncedLyrics":"[00:01.00]ok"}]`)},
 			want:      []Line{{Start: time.Second, Text: "ok"}},
 			wantQuery: "Real Artist Real Song",
@@ -277,7 +278,7 @@ func TestLookup(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			log := serveLyrics(t, tt.api, tt.down)
-			got, err := Lookup(context.Background(), tt.embedded, tt.artist, tt.title, tt.sources...)
+			got, err := Lookup(context.Background(), tt.embedded, Query{Artist: tt.artist, Title: tt.title, Uploader: tt.uploader}, tt.sources...)
 			switch {
 			case tt.wantNotFound:
 				if !errors.Is(err, ErrNotFound) {
@@ -309,8 +310,8 @@ func TestLookup(t *testing.T) {
 			if tt.wantPaths != nil && strings.Join(log.paths, " ") != strings.Join(tt.wantPaths, " ") {
 				t.Fatalf("requests = %v, want %v", log.paths, tt.wantPaths)
 			}
-			if tt.wantQuery != "" && log.query != tt.wantQuery {
-				t.Fatalf("query = %q, want %q", log.query, tt.wantQuery)
+			if tt.wantQuery != "" && !slices.Equal(log.queries, []string{tt.wantQuery}) {
+				t.Fatalf("queries = %q, want %q", log.queries, tt.wantQuery)
 			}
 			if slices.Contains(log.paths, "/api/search") && log.userAgent != httpclient.UserAgent {
 				t.Fatalf("LRCLIB User-Agent = %q, want %q", log.userAgent, httpclient.UserAgent)
@@ -329,7 +330,7 @@ func TestLookupLimitsEachSource(t *testing.T) {
 		return nil, ctx.Err()
 	}
 	start := time.Now()
-	lines, err := Lookup(context.Background(), "", "Artist", "Song", hang)
+	lines, err := Lookup(context.Background(), "", Query{Artist: "Artist", Title: "Song"}, hang)
 	if err != nil || len(lines) != 1 {
 		t.Fatalf("Lookup = %+v, %v, want the LRCLIB line", lines, err)
 	}
@@ -403,7 +404,7 @@ func TestLookupStopsWhenCanceled(t *testing.T) {
 				}
 			}
 
-			if _, err := Lookup(ctx, "", tt.artist, tt.title, sources...); !errors.Is(err, context.Canceled) {
+			if _, err := Lookup(ctx, "", Query{Artist: tt.artist, Title: tt.title}, sources...); !errors.Is(err, context.Canceled) {
 				t.Fatalf("err = %v, want context.Canceled", err)
 			}
 			if calls != tt.wantCalls {
@@ -433,7 +434,7 @@ func TestNetEaseUsesHTTPSDefaultAndReferer(t *testing.T) {
 		lyric: reply(`{"lrc":{"lyric":"[00:01.00]ok"}}`),
 	}, false)
 
-	lines, err := Lookup(context.Background(), "", "Artist", "Song")
+	lines, err := Lookup(context.Background(), "", Query{Artist: "Artist", Title: "Song"})
 	if err != nil || len(lines) != 1 {
 		t.Fatalf("Lookup() = %+v, %v", lines, err)
 	}
