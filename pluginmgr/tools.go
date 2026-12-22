@@ -51,9 +51,16 @@ func Update(id string, all, yes bool) error {
 
 func stem(path string) string { return strings.TrimSuffix(filepath.Base(path), ".wasm") }
 
+// namesFile reports that the argument of check names a file. A plugin ID names
+// the installed plugin, unless a file with this name exists.
+func namesFile(arg string) bool {
+	info, err := os.Stat(arg)
+	return err == nil && info.Mode().IsRegular() || !wasm.ID.MatchString(arg)
+}
+
 func Manage(command, id string) error {
 	path := id
-	if command != "check" {
+	if command != "check" || !namesFile(id) {
 		if err := validateName(id); err != nil {
 			return err
 		}

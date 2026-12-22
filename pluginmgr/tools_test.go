@@ -123,6 +123,42 @@ func writeModules(t *testing.T, dir, version string, ids ...string) (paths []str
 	return paths
 }
 
+// check takes a file or the ID of an installed plugin. A project directory with
+// the name of the plugin is no file.
+func TestCheckTakesFileOrID(t *testing.T) {
+	home := withTempHome(t)
+	out := silenceOutput(t)
+	if err := Install(writeModules(t, home, "installed", "p")[0], true); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	file := writeModules(t, t.TempDir(), "file", "p")[0]
+	module, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(name, arg, want string) {
+		t.Helper()
+		out.Reset()
+		if err := Manage("check", arg); err != nil || !strings.Contains(out.String(), `"version": "`+want+`"`) {
+			t.Errorf("%s: check %s = %v, output %q, want version %q", name, arg, err, out, want)
+		}
+	}
+	check("ID", "p", "installed")
+	if err := os.Mkdir("p", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	check("ID with a project directory", "p", "installed")
+	if err := os.Remove("p"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("p", module, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("file without an extension", "p", "file")
+	check("file", file, "file")
+}
+
 // update asks nothing when the file is the same. For a new build, the prompt
 // shows both versions and marks the permissions that the last approval lacks.
 func TestUpdateShowsWhatChanged(t *testing.T) {

@@ -384,10 +384,10 @@ func upgradeCommand() *cli.Command {
 	}
 }
 
-func pluginTool(name, usage string) *cli.Command {
-	return &cli.Command{Name: name, Usage: usage, ArgsUsage: "<id>", Action: func(ctx context.Context, c *cli.Command) error {
+func pluginTool(name, args, usage string) *cli.Command {
+	return &cli.Command{Name: name, Usage: usage, ArgsUsage: args, Action: func(ctx context.Context, c *cli.Command) error {
 		if c.Args().Len() != 1 {
-			return fmt.Errorf("usage: cliamp plugins %s <id-or-file>", name)
+			return usageErrorf("usage: cliamp plugins %s %s", name, args)
 		}
 		return pluginmgr.Manage(name, c.Args().First())
 	}}
@@ -413,12 +413,12 @@ func pluginsCommand() *cli.Command {
 		Name:  "plugins",
 		Usage: "manage Wasm plugins",
 		Commands: []*cli.Command{
-			pluginTool("check", "validate a Wasm file without execution"),
-			pluginTool("info", "show the embedded manifest"),
-			pluginTool("permissions", "list declared permissions"),
-			pluginTool("enable", "enable a plugin at the next start"),
-			pluginTool("disable", "disable a plugin at the next start"),
-			pluginTool("logs", "show recent plugin log lines"),
+			pluginTool("check", "<id-or-file>", "validate a Wasm file without execution"),
+			pluginTool("info", "<id>", "show the embedded manifest"),
+			pluginTool("permissions", "<id>", "list declared permissions"),
+			pluginTool("enable", "<id>", "enable a plugin at the next start"),
+			pluginTool("disable", "<id>", "disable a plugin at the next start"),
+			pluginTool("logs", "<id>", "show recent plugin log lines"),
 			{Name: "reload", Usage: "reload approved code for active plugins", ArgsUsage: "[id]", Action: func(ctx context.Context, c *cli.Command) error {
 				return callIPC(ctx, "plugin.reload", &ipc.Params{Plugin: c.Args().First()}, nil)
 			}},

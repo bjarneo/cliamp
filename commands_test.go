@@ -308,6 +308,9 @@ func TestCommandHelpAndUsageErrors(t *testing.T) {
 		{[]string{"--help"}, "cliamp --auto-play ~/Music", false},
 		{[]string{"setup", "--help"}, "cliamp plugins setup <id>", false},
 		{[]string{"playlist", "show", "--help"}, "--json", false},
+		{[]string{"plugins", "check", "--help"}, "<id-or-file>", false},
+		{[]string{"plugins", "check"}, "cliamp plugins check <id-or-file>", true},
+		{[]string{"plugins", "info"}, "cliamp plugins info <id>", true},
 		{[]string{"--shufle"}, "--shuffle", true},
 		{[]string{"playlist", "show", "--jsn"}, "cliamp playlist show --help", true},
 	} {
