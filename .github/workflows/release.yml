@@ -199,7 +199,9 @@ jobs:
           fi
           BINARY="cliamp-darwin-${GOARCH}"
           VERSION="${GITHUB_REF#refs/tags/}"
-          go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "$BINARY" .
+          # -a compiles the cgo packages again. Objects from the restored build
+          # cache can name a Homebrew directory of an older codec version.
+          go build -a -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "$BINARY" .
           if [ "$GOARCH" = "amd64" ]; then
             lipo "$BINARY" -verify_arch x86_64
             if otool -L "$BINARY" | grep -E '(FLAC|vorbis|ogg|mpg123)'; then
