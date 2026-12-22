@@ -5,6 +5,7 @@ package radio
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -15,8 +16,6 @@ import (
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
 )
-
-const radioBrowserBase = "https://de1.api.radio-browser.info/json"
 
 // CatalogStation represents a station from the Radio Browser API.
 type CatalogStation struct {
@@ -158,7 +157,7 @@ func Stations(q StationQuery) ([]CatalogStation, error) {
 // stationsContext is Stations with caller-controlled cancellation.
 func stationsContext(ctx context.Context, q StationQuery) ([]CatalogStation, error) {
 	var stations []CatalogStation
-	if err := fetchJSON(ctx, radioBrowserBase+"/stations/search?"+q.values().Encode(), &stations); err != nil {
+	if err := fetchJSON(ctx, "/stations/search?"+q.values().Encode(), &stations); err != nil {
 		return nil, err
 	}
 	return stations, nil
@@ -173,7 +172,7 @@ func StationByUUID(ctx context.Context, uuid string) (CatalogStation, bool, erro
 		return CatalogStation{}, false, nil
 	}
 	var stations []CatalogStation
-	if err := fetchJSON(ctx, radioBrowserBase+"/stations/byuuid/"+url.PathEscape(uuid), &stations); err != nil {
+	if err := fetchJSON(ctx, "/stations/byuuid/"+url.PathEscape(uuid), &stations); err != nil {
 		return CatalogStation{}, false, err
 	}
 	if len(stations) == 0 {
@@ -256,7 +255,7 @@ func sameHomepage(a, b string) bool {
 // of lowercase duplicates ("de" beside "DE") are folded into one another.
 func FetchCountries() ([]Country, error) {
 	var raw []Country
-	if err := fetchJSON(context.Background(), radioBrowserBase+"/countries", &raw); err != nil {
+	if err := fetchJSON(context.Background(), "/countries", &raw); err != nil {
 		return nil, err
 	}
 
@@ -302,7 +301,7 @@ func FetchStates(country string) ([]State, error) {
 		return nil, nil
 	}
 	var raw []State
-	if err := fetchJSON(context.Background(), radioBrowserBase+"/states/"+url.PathEscape(country)+"/", &raw); err != nil {
+	if err := fetchJSON(context.Background(), "/states/"+url.PathEscape(country)+"/", &raw); err != nil {
 		return nil, err
 	}
 
@@ -349,7 +348,7 @@ func FetchTags() ([]Tag, error) {
 	v.Set("limit", "100000")
 
 	var raw []Tag
-	if err := fetchJSON(context.Background(), radioBrowserBase+"/tags?"+v.Encode(), &raw); err != nil {
+	if err := fetchJSON(context.Background(), "/tags?"+v.Encode(), &raw); err != nil {
 		return nil, fmt.Errorf("fetch tags: %w", err)
 	}
 
@@ -388,9 +387,14 @@ func FetchTags() ([]Tag, error) {
 	return tags, nil
 }
 
-// fetchJSON reads a JSON document from the Radio Browser API under ctx.
-func fetchJSON(ctx context.Context, u string, out any) error {
-	if err := getJSON(ctx, catalogClient, u, maxCatalogBody, out); err != nil {
+// fetchJSON reads the JSON document at path from the Radio Browser API under
+// ctx.
+func fetchJSON(ctx context.Context, path string, out any) error {
+	body, err := fetchCatalog(ctx, path)
+	if err == nil {
+		err = json.Unmarshal(body, out)
+	}
+	if err != nil {
 		return fmt.Errorf("radio-browser: %w", err)
 	}
 	return nil
@@ -427,7 +431,7 @@ func get(ctx context.Context, client *http.Client, u string) (*http.Response, er
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, statusError(resp.StatusCode)
 	}
 	return resp, nil
 }

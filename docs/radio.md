@@ -1,6 +1,6 @@
 # Radio
 
-cliamp ships with the [Radio Browser](https://www.radio-browser.info/) directory: about 58,000 internet radio stations across 241 countries. Press `R` in the player to open it.
+cliamp ships with the [Radio Browser](https://www.radio-browser.info/) directory: about 58,000 internet radio stations across 241 countries. Press `R` in the player to open it. When one server of the directory does not answer, cliamp asks another one.
 
 A list that long is only useful if you can cut it down. Browse it by location,
 filter the directory's genres and tags, or search for a station by name.
