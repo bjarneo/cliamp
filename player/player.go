@@ -167,7 +167,7 @@ type Player struct {
 	metaGen            uint64                 // increments when metadata polling stops or starts, guarded by mu
 
 	closeWG  sync.WaitGroup // tracks detached pipeline close goroutines
-	building atomic.Int32   // starts and preloads in flight; Close waits for them
+	building atomic.Int32   // starts, preloads and yt-dlp seeks in flight; Close waits for them
 }
 
 // StreamMetadataResolver matches a stream URL to a now-playing fetcher for

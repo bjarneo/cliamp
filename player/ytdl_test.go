@@ -117,7 +117,7 @@ func TestBuildYTDLPipelineRetriesTransient403(t *testing.T) {
 	attemptsPath, ffmpegDonePath := installYTDLRetryFixtures(t, "403-once")
 	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
 
-	pipeline, err := p.buildYTDLPipeline("https://www.youtube.com/watch?v=retry", 0)
+	pipeline, err := p.buildYTDLPipeline(t.Context(), "https://www.youtube.com/watch?v=retry", 0)
 	if err != nil {
 		t.Fatalf("buildYTDLPipeline() error = %v", err)
 	}
@@ -139,7 +139,7 @@ func TestBuildYTDLPipelineStopsAfterTransient403RetryBudget(t *testing.T) {
 			logPath := captureYTDLLog(t)
 			p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
 
-			_, err := p.buildYTDLPipeline("https://www.youtube.com/watch?v=retry", 0)
+			_, err := p.buildYTDLPipeline(t.Context(), "https://www.youtube.com/watch?v=retry", 0)
 			if err == nil || !strings.Contains(err.Error(), "HTTP Error 403: Forbidden") {
 				t.Fatalf("buildYTDLPipeline() error = %v, want yt-dlp 403 cause", err)
 			}
@@ -190,7 +190,7 @@ func TestBuildYTDLPipelineDoesNotRetryPermanentYTDLError(t *testing.T) {
 	attemptsPath, _ := installYTDLRetryFixtures(t, "unavailable")
 	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
 
-	_, err := p.buildYTDLPipeline("https://www.youtube.com/watch?v=unavailable", 0)
+	_, err := p.buildYTDLPipeline(t.Context(), "https://www.youtube.com/watch?v=unavailable", 0)
 	if err == nil || !strings.Contains(err.Error(), "Video unavailable") {
 		t.Fatalf("buildYTDLPipeline() error = %v, want unavailable-video cause", err)
 	}
@@ -213,7 +213,7 @@ func TestBuildYTDLPipelineStreamDoesNotWaitForAStalledDownload(t *testing.T) {
 	t.Setenv(ytdlbin.EnvVar, "")
 	p := &Player{sr: beep.SampleRate(100), bitDepth: 16}
 
-	tp, err := p.buildYTDLPipeline("https://www.youtube.com/watch?v=stall", 0)
+	tp, err := p.buildYTDLPipeline(t.Context(), "https://www.youtube.com/watch?v=stall", 0)
 	if err != nil {
 		t.Fatalf("buildYTDLPipeline() error = %v", err)
 	}
@@ -389,7 +389,7 @@ func TestBuildYTDLPipelineDoesNotRetryWarning403(t *testing.T) {
 	attemptsPath, _ := installYTDLRetryFixtures(t, "unavailable")
 	t.Setenv("YTDL_WARNING", "WARNING: extractor fallback: HTTP Error 403: Forbidden")
 	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
-	_, err := p.buildYTDLPipeline("https://www.youtube.com/watch?v=unavailable", 0)
+	_, err := p.buildYTDLPipeline(t.Context(), "https://www.youtube.com/watch?v=unavailable", 0)
 	if err == nil {
 		t.Fatal("expected permanent error")
 	}
@@ -489,7 +489,7 @@ func TestYTDLPipeDeliversTailAfterFFmpegExits(t *testing.T) {
 	t.Setenv(ytdlbin.EnvVar, "")
 
 	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
-	pipeline, err := p.buildYTDLPipeline("https://www.youtube.com/watch?v=tail", 0)
+	pipeline, err := p.buildYTDLPipeline(t.Context(), "https://www.youtube.com/watch?v=tail", 0)
 	if err != nil {
 		t.Fatalf("buildYTDLPipeline() error = %v", err)
 	}
@@ -785,7 +785,7 @@ while [ ! -f "$FFMPEG_EXIT" ]; do sleep 0.01; done
 				}
 			}
 			p := &Player{sr: 100, bitDepth: 16}
-			pipeline, err := p.buildYTDLPipeline("https://www.youtube.com/watch?v=eof", 0)
+			pipeline, err := p.buildYTDLPipeline(t.Context(), "https://www.youtube.com/watch?v=eof", 0)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -439,11 +439,7 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 
 // buildYTDLPipeline creates a trackPipeline for a yt-dlp URL.
 // If startSec > 0, playback begins at that offset (seek-by-restart).
-func (p *Player) buildYTDLPipeline(pageURL string, startSec int) (*trackPipeline, error) {
-	return p.buildYTDLPipelineContext(context.Background(), pageURL, startSec)
-}
-
-func (p *Player) buildYTDLPipelineContext(ctx context.Context, pageURL string, startSec int) (*trackPipeline, error) {
+func (p *Player) buildYTDLPipeline(ctx context.Context, pageURL string, startSec int) (*trackPipeline, error) {
 	for attempt := 1; ; attempt++ {
 		if ctx.Err() != nil {
 			return nil, errSourceSuperseded
@@ -537,7 +533,7 @@ func (p *Player) buildYTDLPipeSource(pageURL string, knownDuration time.Duration
 	if probe {
 		go func() { probeCh <- probeYTDLDuration(ctx, pageURL) }()
 	}
-	tp, err := p.buildYTDLPipelineContext(ctx, pageURL, 0)
+	tp, err := p.buildYTDLPipeline(ctx, pageURL, 0)
 	if err != nil {
 		return nil, err
 	}

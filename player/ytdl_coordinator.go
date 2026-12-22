@@ -92,6 +92,10 @@ func (p *Player) CancelSeekYTDL() {
 // If a newer seek is requested (via CancelSeekYTDL) while this one is
 // building, the result is discarded.
 func (p *Player) SeekYTDL(d time.Duration) error {
+	// Close waits for the build. Count it before the check of the track, so
+	// that a quit at the same time either waits or ends the seek here.
+	p.building.Add(1)
+	defer p.building.Add(-1)
 	gen := p.ytdl.seekGeneration()
 
 	// Snapshot current state without speaker lock.
@@ -119,9 +123,14 @@ func (p *Player) SeekYTDL(d time.Duration) error {
 	startSec := int(newPos.Seconds())
 
 	// Build pipeline WITHOUT speaker lock (this is the slow part — it may
-	// spawn yt-dlp).
-	tp, err := p.buildYTDLSeekPipeline(cur, startSec)
+	// spawn yt-dlp). A newer seek, another track or a quit ends the build.
+	ctx, cancel := staleContext(func() bool { return p.ytdlSeekStale(cur, gen) })
+	defer cancel()
+	tp, err := p.buildYTDLSeekPipeline(ctx, cur, startSec)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		p.restoreYTDLSeekSource(cur, gen)
 		return fmt.Errorf("yt-dlp seek: %w", err)
 	}
@@ -134,6 +143,14 @@ func (p *Player) SeekYTDL(d time.Duration) error {
 		p.closeAsync(tp)
 	}
 	return nil
+}
+
+// ytdlSeekStale reports whether a newer seek, another track or a stop replaced
+// the seek of generation gen in cur.
+func (p *Player) ytdlSeekStale(cur *trackPipeline, gen int64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.current != cur || p.ytdl.seekGeneration() != gen
 }
 
 // muteYTDLSeekSource reads the position of cur and silences it while SeekYTDL

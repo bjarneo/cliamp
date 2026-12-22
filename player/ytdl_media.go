@@ -216,13 +216,13 @@ func directSeekPage(pageURL string) bool {
 // again on the next seek. A URL that fails right after it was resolved stops
 // the direct reads for this track, so a seek never pays for a resolve, a
 // failed read and the pipe each time. A permanent resolve error fails the seek
-// without running yt-dlp again.
-func (p *Player) buildYTDLSeekPipeline(cur *trackPipeline, startSec int) (*trackPipeline, error) {
+// without running yt-dlp again. A cancel of ctx ends the setup.
+func (p *Player) buildYTDLSeekPipeline(ctx context.Context, cur *trackPipeline, startSec int) (*trackPipeline, error) {
 	media, noDirect := cur.ytdlMedia, cur.ytdlNoDirect || !directSeekPage(cur.path)
 	fresh := false
 	if !noDirect && !media.usable(time.Now()) {
 		var err error
-		media, err = resolveYTDLMedia(context.Background(), cur.path)
+		media, err = resolveYTDLMedia(ctx, cur.path)
 		if isPermanentYTDLError(err) {
 			return nil, err
 		}
@@ -230,12 +230,12 @@ func (p *Player) buildYTDLSeekPipeline(cur *trackPipeline, startSec int) (*track
 		fresh = media != nil
 	}
 	if media != nil {
-		if tp, err := p.buildYTDLDirectPipeline(context.Background(), cur.path, media, startSec); err == nil {
+		if tp, err := p.buildYTDLDirectPipeline(ctx, cur.path, media, startSec); err == nil {
 			return tp, nil
 		}
 		noDirect = fresh
 	}
-	tp, err := p.buildYTDLPipeline(cur.path, startSec)
+	tp, err := p.buildYTDLPipeline(ctx, cur.path, startSec)
 	if err != nil {
 		return nil, err
 	}

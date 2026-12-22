@@ -23,6 +23,7 @@ func (m *Model) quit() tea.Cmd {
 	m.leaveTrack(m.player.PositionAndDuration())
 	m.cancelLyricsRequest()
 	m.cancelNavContext()
+	m.cancelYTDLArtist()
 	// Close ends a start in flight. Its report comes too late to act on.
 	nextRequest(&m.requests.stream)
 	m.player.Close()

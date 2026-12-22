@@ -82,7 +82,7 @@ func TestYTDLArtistFillsPlayingTrackAndQueue(t *testing.T) {
 	}
 }
 
-func TestYTDLArtistLookupCanceledByNextTrack(t *testing.T) {
+func TestYTDLArtistLookupEnds(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake yt-dlp is a shell script")
 	}
@@ -92,23 +92,35 @@ func TestYTDLArtistLookupCanceledByNextTrack(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	var m Model
-	cmd := m.ytdlArtistCmd(playlist.Track{Path: "https://soundcloud.com/hahaswag/something-in-the-way"})
-	if cmd == nil {
-		t.Fatal("ytdlArtistCmd = nil, want lookup")
-	}
-	done := make(chan any, 1)
-	go func() { done <- cmd() }()
+	for _, tt := range []struct {
+		name string
+		end  func(t *testing.T, m *Model)
+	}{
+		{"next track", func(t *testing.T, m *Model) {
+			if next := m.ytdlArtistCmd(playlist.Track{Path: "/music/song.mp3"}); next != nil {
+				t.Fatal("ytdlArtistCmd for a local file = lookup, want nil")
+			}
+		}},
+		{"quit", func(_ *testing.T, m *Model) { m.quit() }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := Model{player: &playbackFakeEngine{}, playlist: playlist.New()}
+			cmd := m.ytdlArtistCmd(playlist.Track{Path: "https://soundcloud.com/hahaswag/something-in-the-way"})
+			if cmd == nil {
+				t.Fatal("ytdlArtistCmd = nil, want lookup")
+			}
+			done := make(chan any, 1)
+			go func() { done <- cmd() }()
 
-	if next := m.ytdlArtistCmd(playlist.Track{Path: "/music/song.mp3"}); next != nil {
-		t.Fatal("ytdlArtistCmd for a local file = lookup, want nil")
-	}
-	select {
-	case msg := <-done:
-		if msg != nil {
-			t.Fatalf("canceled lookup = %#v, want nil", msg)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("lookup still runs after the next track start")
+			tt.end(t, &m)
+			select {
+			case msg := <-done:
+				if msg != nil {
+					t.Fatalf("canceled lookup = %#v, want nil", msg)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the lookup still runs")
+			}
+		})
 	}
 }

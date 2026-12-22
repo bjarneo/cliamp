@@ -3,11 +3,14 @@ package player
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -187,6 +190,73 @@ printf '240\nhttps://media.example/a\n{}\n'
 	})
 }
 
+// A seek that a newer seek, another track or a quit replaces must end its
+// yt-dlp process. Its call then returns without an error.
+func TestSeekYTDLEndsWithItsReason(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX process fixtures")
+	}
+	for _, page := range []string{"https://www.youtube.com/watch?v=seek", "https://www.mixcloud.com/creator/show/"} {
+		for _, tt := range []struct {
+			name string
+			end  func(p *Player)
+		}{
+			{"newer seek", func(p *Player) { p.CancelSeekYTDL() }},
+			{"stop", func(p *Player) { p.Stop() }},
+			{"quit", func(p *Player) { p.Close() }},
+		} {
+			t.Run(tt.name+" "+page, func(t *testing.T) {
+				dir := t.TempDir()
+				pidFile := filepath.Join(dir, "pid")
+				// The child of the script holds the pipes open, as yt-dlp behind
+				// a wrapper does.
+				writeExecutable(t, filepath.Join(dir, "yt-dlp"), "#!/bin/sh\n"+`sh -c 'echo $$ > "$CHILD_PID.new"; mv "$CHILD_PID.new" "$CHILD_PID"; exec sleep 30'`+"\n")
+				writeExecutable(t, filepath.Join(dir, "ffmpeg"), "#!/bin/sh\nexec cat\n")
+				t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+				t.Setenv(ytdlbin.EnvVar, "")
+				t.Setenv("CHILD_PID", pidFile)
+
+				decoder := newPlaybackTestDecoder()
+				cur := &trackPipeline{
+					decoder: decoder, stream: decoder, path: page, ytdlSeek: true,
+					format: beep.Format{SampleRate: 44100, NumChannels: 2, Precision: 2},
+				}
+				p := &Player{sr: 44100, bitDepth: 16, gapless: &gaplessStreamer{}, current: cur}
+				p.speed.Store(math.Float64bits(1))
+				done := make(chan error, 1)
+				go func() { done <- p.SeekYTDL(30 * time.Second) }()
+				var pid int
+				for deadline := time.Now().Add(10 * time.Second); pid == 0; time.Sleep(5 * time.Millisecond) {
+					data, _ := os.ReadFile(pidFile)
+					pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+					if time.Now().After(deadline) {
+						t.Fatal("yt-dlp did not start")
+					}
+				}
+				tt.end(p)
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Errorf("SeekYTDL() error = %v, want nil", err)
+					}
+				case <-time.After(10 * time.Second):
+					t.Error("the replaced seek still runs")
+				}
+				child, err := os.FindProcess(pid)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for deadline := time.Now().Add(5 * time.Second); child.Signal(syscall.Signal(0)) == nil; time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						_ = child.Kill()
+						t.Fatal("yt-dlp still runs")
+					}
+				}
+			})
+		}
+	}
+}
+
 // installYTDLSeekFixtures puts fake yt-dlp and ffmpeg on PATH. yt-dlp answers
 // a --print resolve with resolveOut, or fails with $RESOLVE_ERROR when a test
 // sets it, and answers a pipe download with PCM bytes. ffmpeg copies stdin for
@@ -273,7 +343,7 @@ func TestBuildYTDLSeekPipelineResolvesAgainWhenAKeptURLFails(t *testing.T) {
 		ytdlMedia: &ytdlMedia{url: "https://media.example/old"},
 	}
 
-	tp, err := p.buildYTDLSeekPipeline(cur, 30)
+	tp, err := p.buildYTDLSeekPipeline(t.Context(), cur, 30)
 	if err != nil {
 		t.Fatalf("seek error = %v", err)
 	}
@@ -291,7 +361,7 @@ func TestBuildYTDLSeekPipelineKeepsThePipeForOtherSites(t *testing.T) {
 	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
 	cur := &trackPipeline{path: "https://www.mixcloud.com/creator/show/", ytdlSeek: true}
 
-	tp, err := p.buildYTDLSeekPipeline(cur, 30)
+	tp, err := p.buildYTDLSeekPipeline(t.Context(), cur, 30)
 	if err != nil {
 		t.Fatalf("seek error = %v", err)
 	}
@@ -309,7 +379,7 @@ func TestBuildYTDLSeekPipelineReusesTheResolvedURL(t *testing.T) {
 	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
 	cur := &trackPipeline{path: "https://www.youtube.com/watch?v=seek", ytdlSeek: true}
 
-	first, err := p.buildYTDLSeekPipeline(cur, 30)
+	first, err := p.buildYTDLSeekPipeline(t.Context(), cur, 30)
 	if err != nil {
 		t.Fatalf("first seek error = %v", err)
 	}
@@ -318,7 +388,7 @@ func TestBuildYTDLSeekPipelineReusesTheResolvedURL(t *testing.T) {
 		t.Fatalf("first seek pipeline = %+v, want the direct URL at 30s", first)
 	}
 
-	second, err := p.buildYTDLSeekPipeline(first, 120)
+	second, err := p.buildYTDLSeekPipeline(t.Context(), first, 120)
 	if err != nil {
 		t.Fatalf("second seek error = %v", err)
 	}
@@ -348,7 +418,7 @@ func TestBuildYTDLSeekPipelineFallsBackToThePipe(t *testing.T) {
 			p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
 			cur := &trackPipeline{path: "https://www.youtube.com/watch?v=seek", ytdlSeek: true}
 
-			tp, err := p.buildYTDLSeekPipeline(cur, 30)
+			tp, err := p.buildYTDLSeekPipeline(t.Context(), cur, 30)
 			if err != nil {
 				t.Fatalf("seek error = %v", err)
 			}
@@ -361,7 +431,7 @@ func TestBuildYTDLSeekPipelineFallsBackToThePipe(t *testing.T) {
 			}
 
 			// The track keeps the pipe: the next seek does not resolve again.
-			next, err := p.buildYTDLSeekPipeline(tp, 60)
+			next, err := p.buildYTDLSeekPipeline(t.Context(), tp, 60)
 			if err != nil {
 				t.Fatalf("next seek error = %v", err)
 			}
@@ -388,7 +458,7 @@ func TestBuildYTDLSourceStartsYouTubeFromTheMediaURL(t *testing.T) {
 		t.Fatalf("pipeline media = %v, ytdlSeek = %v, duration = %v, want the direct URL, seek-by-restart and 240s", tp.ytdlMedia, tp.ytdlSeek, tp.knownDuration)
 	}
 
-	seek, err := p.buildYTDLSeekPipeline(tp, 90)
+	seek, err := p.buildYTDLSeekPipeline(t.Context(), tp, 90)
 	if err != nil {
 		t.Fatalf("seek error = %v", err)
 	}
@@ -469,7 +539,7 @@ var ytdlResolveEntries = []struct {
 		return p.buildYTDLSource("https://www.youtube.com/watch?v=a", time.Minute, false, nil)
 	}},
 	{name: "seek", build: func(p *Player) (*trackPipeline, error) {
-		return p.buildYTDLSeekPipeline(&trackPipeline{path: "https://www.youtube.com/watch?v=a", ytdlSeek: true}, 30)
+		return p.buildYTDLSeekPipeline(context.Background(), &trackPipeline{path: "https://www.youtube.com/watch?v=a", ytdlSeek: true}, 30)
 	}},
 }
 

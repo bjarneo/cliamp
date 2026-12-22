@@ -164,39 +164,28 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 		return nil
 	}
 	m.seek.inFlight = false
-	if m.seek.timer > 0 && len(m.seek.ipcJobs) > 0 {
-		// A key replaced the in-flight target. Its timer starts the next
-		// decoder, so this completion cannot settle the waiting calls.
+	if msg.resume {
+		// The hint is spent. A failed resume must not run again each time the
+		// track is opened, and a newer target must not go back to it.
+		m.resume.path = ""
+		m.resume.secs = 0
+	}
+	if m.seek.timer > 0 {
+		// A key replaced the target, so the player dropped this seek. The timer
+		// starts the next one.
 		m.seek.pending = false
 		return nil
 	}
 	if m.seek.pending {
-		// Commit the newer target even when this seek failed: the failure
-		// belongs to a position the user has already moved on from.
-		if msg.resume {
-			// The chained seek carries no resume marker, so spend it here
-			// or a later restart seeks back to the resume position.
-			m.resume.path = ""
-			m.resume.secs = 0
-		}
-		// A newer target arrived while this seek was running; land on it
-		// rather than reporting this now-stale position as final.
+		// A newer target arrived while this seek was running. Land on it, also
+		// when this seek failed: the failure belongs to a position the user has
+		// already moved on from.
 		return m.commitPendingSeek()
 	}
-	m.seek.pending = false
-	// Only clear seekActive if no new seek keypresses arrived during loading.
-	if m.seek.timer <= 0 {
-		m.seek.active = false
-	}
+	m.seek.active = false
 	// Grace period: suppress reconnect for a few ticks after seek completes.
 	m.seek.grace = 10
 	m.seek.graceFor = 0
-	if msg.resume {
-		// A failed resume must not be retried every time the track is opened
-		// during this session. The original pipeline remains playable.
-		m.resume.path = ""
-		m.resume.secs = 0
-	}
 	// A failed seek leaves the old stream in place, and that plays on.
 	m.finishUnpause()
 	if msg.err != nil {

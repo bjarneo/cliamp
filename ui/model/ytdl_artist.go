@@ -28,16 +28,21 @@ func needsYTDLArtist(track playlist.Track) bool {
 	return track.Artist == "" && !track.IsLive() && playlist.IsYTDL(track.Path)
 }
 
+// cancelYTDLArtist ends the running lookup and its yt-dlp process.
+func (m *Model) cancelYTDLArtist() {
+	if m.ytdlArtistCancel != nil {
+		m.ytdlArtistCancel()
+		m.ytdlArtistCancel = nil
+	}
+}
+
 // ytdlArtistCmd starts a lookup of the uploader of track when it needs one.
 // It advances the request generation and cancels the previous lookup on
 // every track start, so a lookup for a track the listener has already left
 // is dropped and its yt-dlp process ends.
 func (m *Model) ytdlArtistCmd(track playlist.Track) tea.Cmd {
 	gen := nextRequest(&m.requests.ytdlArtist)
-	if m.ytdlArtistCancel != nil {
-		m.ytdlArtistCancel()
-		m.ytdlArtistCancel = nil
-	}
+	m.cancelYTDLArtist()
 	if !needsYTDLArtist(track) {
 		return nil
 	}

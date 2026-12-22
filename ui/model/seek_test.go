@@ -211,6 +211,64 @@ func TestPendingSeekSurvivesFailedSeek(t *testing.T) {
 	}
 }
 
+// A key replaces the target of a seek in flight, and the timer starts the next
+// seek. The replaced seek ends at once and must report nothing.
+func TestReplacedSeekReportsNothing(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		err    error
+		resume bool
+	}{
+		{name: "lands"},
+		{name: "fails", err: errors.New("yt-dlp restart failed")},
+		{name: "resume", resume: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			eng := &playbackFakeEngine{
+				playing: true, paused: true, ytdlSeek: true, seekable: true,
+				position: time.Minute, duration: time.Hour,
+			}
+			m := streamSeekModel(eng)
+			m.seek.unpause = true
+			if tt.resume {
+				m.resume.path, m.resume.secs = m.playingTrack.Path, 300
+			}
+			debounce := time.Duration(seekDebounceTicks) * ui.TickFast
+
+			m.doSeek(10 * time.Second)
+			if m.tickSeek(debounce) == nil {
+				t.Fatal("the first seek did not start")
+			}
+			m.doSeek(10 * time.Second)
+			target := m.seek.targetPos
+			if cmd := m.handleSeekTick(seekTickMsg{err: tt.err, resume: tt.resume, gen: m.seek.gen}); cmd != nil {
+				t.Error("the replaced seek started a command")
+			}
+			if text := m.status.text; text != "" {
+				t.Errorf("status = %q, want none", text)
+			}
+			if !eng.paused || !m.seek.unpause {
+				t.Error("the replaced seek ended the pause")
+			}
+			if !m.seek.active || m.seek.targetPos != target {
+				t.Errorf("seek = %v to %v, want an active seek to %v", m.seek.active, m.seek.targetPos, target)
+			}
+			if m.resume.path != "" || m.resume.secs != 0 {
+				t.Errorf("resume = %q at %d s, want it consumed", m.resume.path, m.resume.secs)
+			}
+
+			next := m.tickSeek(debounce)
+			if next == nil {
+				t.Fatal("the timer did not start the next seek")
+			}
+			m.handleSeekTick(next().(seekTickMsg))
+			if m.seek.active || eng.paused {
+				t.Errorf("after the next seek: active = %v, paused = %v, want neither", m.seek.active, eng.paused)
+			}
+		})
+	}
+}
+
 // TestSeekBarPlayheadTracksProgress checks that the bar keeps the panel width,
 // carries a head everywhere but the very end, and never moves backwards.
 func TestSeekBarPlayheadTracksProgress(t *testing.T) {
