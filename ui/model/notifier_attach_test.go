@@ -78,3 +78,16 @@ func TestSpeedChangeReachesTheMediaControls(t *testing.T) {
 		t.Fatalf("updates = %+v, want the speeds 1.5 and 0.5", notifier.updates)
 	}
 }
+
+// A paused track sends no position updates. When it plays only at 1.0x, a
+// client that sets another rate still gets the real one back.
+func TestSpeedChangeKeepsTheRateOfAPausedRealTimeTrack(t *testing.T) {
+	notifier := &fakeNotifier{}
+	var m tea.Model = Model{player: &playbackFakeEngine{playing: true, paused: true, realTime: true}, playlist: playlist.New(), notifier: notifier}
+	for want, ratio := range []float64{1, 1.5, 1.5} {
+		m, _ = m.Update(playback.SetSpeedMsg{Ratio: ratio})
+		if n := len(notifier.updates); n != want+1 || notifier.updates[n-1].Speed != 1 {
+			t.Fatalf("updates after rate %v = %+v, want %d with the speed 1", ratio, notifier.updates, want+1)
+		}
+	}
+}

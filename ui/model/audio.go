@@ -161,6 +161,11 @@ func (m *Model) setSpeed(ratio float64) {
 	m.speedSaveAfter = speedSaveDebounce
 	if speed := m.player.Speed(); speed != m.player.TrackSpeed() {
 		m.status.Warningf(statusTTLDefault, "This track plays only at 1.0x. Speed for other tracks: %.2fx", speed)
+		// The playback state is the same as before. A media client that set
+		// Rate needs an Update to get the real rate back.
+		if m.notice != nil {
+			m.notice.sent = false
+		}
 	}
 }
 
