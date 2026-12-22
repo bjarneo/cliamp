@@ -87,10 +87,9 @@ func ProtocolStatus(out io.Writer) error {
 	return nil
 }
 
-// handlerExecutable resolves the absolute path recorded in the registration.
-// A relative or symlinked path would break as soon as the working directory
-// changed or the binary moved, and the desktop environment gives no useful
-// error when a handler fails to launch.
+// handlerExecutable returns the absolute path recorded in the registration.
+// A relative path would break as soon as the working directory changed, and the
+// desktop environment gives no useful error when a handler fails to launch.
 func handlerExecutable() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -101,6 +100,13 @@ func handlerExecutable() (string, error) {
 		// A broken symlink is worth reporting, but an unreadable one should
 		// not block registration when the original path is usable.
 		return exe, nil
+	}
+	// A package manager links bin/cliamp to a directory with the version in
+	// its name and removes that directory in an upgrade. The link stays.
+	if command, err := exec.LookPath("cliamp"); err == nil && filepath.IsAbs(command) {
+		if target, err := filepath.EvalSymlinks(command); err == nil && target == resolved {
+			return command, nil
+		}
 	}
 	return resolved, nil
 }

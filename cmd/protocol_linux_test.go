@@ -135,28 +135,60 @@ func TestHandlerEntryUsesAbsoluteExecutable(t *testing.T) {
 		if !ok {
 			continue
 		}
-		// The path is quoted so an install directory containing a space
-		// still parses as one argument.
-		if !strings.HasPrefix(after, `"`) {
-			t.Errorf("Exec line %q does not quote the executable", line)
+		exe, err := handlerExecutable()
+		if err != nil {
+			t.Fatal(err)
 		}
-		quoted, rest, ok := strings.Cut(strings.TrimPrefix(after, `"`), `"`)
-		if !ok {
-			t.Fatalf("Exec line %q has an unterminated quote", line)
-		}
-		if !filepath.IsAbs(quoted) {
-			t.Errorf("Exec line %q does not use an absolute path", line)
+		arg, err := desktopExecArg(exe)
+		if err != nil {
+			t.Fatal(err)
 		}
 		// Field codes must sit outside the quotes to be expanded.
-		if strings.TrimSpace(rest) != "open -- %u" {
-			t.Errorf("Exec line %q does not end with an unquoted `open -- %%u`", line)
+		if want := arg + " open -- %u"; after != want {
+			t.Errorf("Exec = %q, want %q", after, want)
 		}
 		return
 	}
 	t.Errorf("handler entry has no Exec line:\n%s", entry)
 }
 
-// TestDesktopExecArgQuoting covers the paths that break an unquoted Exec line.
+// TestHandlerExecutablePrefersStableLink covers a package manager that links
+// bin/cliamp to a directory with the version in its name.
+func TestHandlerExecutablePrefersStableLink(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	link := filepath.Join(bin, "cliamp")
+	if err := os.Symlink(resolved, link); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "cliamp"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ name, path, want string }{
+		{"link to this program", bin, link},
+		{"another cliamp", other, resolved},
+		{"no cliamp", t.TempDir(), resolved},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("PATH", tt.path)
+			got, err := handlerExecutable()
+			if err != nil || got != tt.want {
+				t.Errorf("handlerExecutable = %q, %v, want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// TestDesktopExecArgQuoting covers a plain path, which xdg-open runs only
+// without quotes, and the paths that break an unquoted Exec line.
 func TestDesktopExecArgQuoting(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -164,13 +196,15 @@ func TestDesktopExecArgQuoting(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{name: "plain", path: "/usr/bin/cliamp", want: `"/usr/bin/cliamp"`},
+		{name: "plain", path: "/usr/bin/cliamp", want: "/usr/bin/cliamp"},
 		{name: "space", path: "/home/a b/cliamp", want: `"/home/a b/cliamp"`},
-		{name: "quote", path: "/home/a\"b/cliamp", want: "\"/home/a\\\"b/cliamp\""},
-		{name: "backslash", path: `/home/a\b/cliamp`, want: `"/home/a\\b/cliamp"`},
-		{name: "dollar", path: "/home/a$b/cliamp", want: `"/home/a\$b/cliamp"`},
-		{name: "backtick", path: "/home/a`b/cliamp", want: "\"/home/a\\`b/cliamp\""},
-		{name: "percent", path: "/home/100%u/cliamp", want: `"/home/100%%u/cliamp"`},
+		{name: "quote", path: "/home/a\"b/cliamp", want: `"/home/a\\"b/cliamp"`},
+		{name: "backslash", path: `/home/a\b/cliamp`, want: `"/home/a\\\\b/cliamp"`},
+		{name: "dollar", path: "/home/a$b/cliamp", want: `"/home/a\\$b/cliamp"`},
+		{name: "backtick", path: "/home/a`b/cliamp", want: "\"/home/a\\\\`b/cliamp\""},
+		{name: "percent", path: "/home/100%u/cliamp", want: "/home/100%%u/cliamp"},
+		{name: "percent and space", path: "/home/100% a/cliamp", want: `"/home/100%% a/cliamp"`},
+		{name: "letters", path: "/home/bjørn/cliamp", want: "/home/bjørn/cliamp"},
 		{name: "newline rejected", path: "/home/a\nExec=evil/cliamp", wantErr: true},
 		{name: "carriage return rejected", path: "/home/a\rExec=evil/cliamp", wantErr: true},
 	}

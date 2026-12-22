@@ -34,14 +34,23 @@ MimeType=x-scheme-handler/%s;
 Categories=Audio;Music;Player;AudioVideo;
 `
 
-// desktopExecArg renders a path as a single Exec argument.
-// It escapes Desktop Entry reserved characters and percent signs, and rejects newlines.
+// execReserved holds the characters that need a quoted argument in an Exec line.
+const execReserved = " \t\"'\\><~|&;$*?#()`"
+
+// desktopExecArg renders a path as a single Exec argument, and rejects newlines.
+// A path without reserved characters stays unquoted, because xdg-open looks for
+// a program whose name includes the quotes. A quoted path needs 2 escape steps:
+// the quoting rule of Exec, and then the escape rule of each string value.
 func desktopExecArg(path string) (string, error) {
 	if strings.ContainsAny(path, "\r\n") {
 		return "", fmt.Errorf("executable path contains a newline")
 	}
-	replacer := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`, `%`, `%%`)
-	return `"` + replacer.Replace(path) + `"`, nil
+	path = strings.ReplaceAll(path, `%`, `%%`)
+	if !strings.ContainsAny(path, execReserved) {
+		return path, nil
+	}
+	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`).Replace(path)
+	return `"` + strings.ReplaceAll(quoted, `\`, `\\`) + `"`, nil
 }
 
 func applicationsDir() (string, error) {

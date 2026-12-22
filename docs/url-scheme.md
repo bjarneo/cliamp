@@ -6,7 +6,9 @@ running cliamp instance, or starts cliamp if it is not running.
 
 ## Quick Start
 
-The installer registers the scheme, so links work from a browser right away:
+`install.sh` registers the scheme, so links work from a browser right away. The
+AUR, Homebrew and Nix packages do not register it. Run `cliamp protocol register`
+once after you install one of them. To test a link:
 
 ```sh
 cliamp open 'cliamp://play?url=https://example.com/stream.mp3'
