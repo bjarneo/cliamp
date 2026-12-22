@@ -64,7 +64,7 @@ func TestTotalDurationSecsBound(t *testing.T) {
 		tracks []Track
 		want   int
 	}{
-		{"unknown values are skipped", []Track{{DurationSecs: 10}, {DurationSecs: -5}, {}, {DurationSecs: 20}}, 30},
+		{"a negative value is unknown", []Track{{DurationSecs: 10}, {DurationSecs: -5}, {DurationSecs: 20}}, 0},
 		{"sum stops at the bound", []Track{{DurationSecs: MaxDurationSecs}, {DurationSecs: 5}, {DurationSecs: MaxDurationSecs}}, MaxDurationSecs},
 	}
 	if v, ok := aboveBound(); ok {
@@ -72,7 +72,7 @@ func TestTotalDurationSecsBound(t *testing.T) {
 			name   string
 			tracks []Track
 			want   int
-		}{"a value above the bound is unknown", []Track{{DurationSecs: v}, {DurationSecs: 7}}, 7})
+		}{"a value above the bound is unknown", []Track{{DurationSecs: v}, {DurationSecs: 7}}, 0})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

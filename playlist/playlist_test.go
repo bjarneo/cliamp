@@ -774,13 +774,12 @@ func TestActivateSelectedFailureKeepsQueuedCurrentTrack(t *testing.T) {
 }
 
 func TestTotalDurationSecs(t *testing.T) {
-	tracks := []Track{
-		{DurationSecs: 100},
-		{DurationSecs: 0}, // unknown — skipped
-		{DurationSecs: 200},
-	}
+	tracks := []Track{{DurationSecs: 100}, {DurationSecs: 200}}
 	if got := TotalDurationSecs(tracks); got != 300 {
 		t.Errorf("TotalDurationSecs = %d, want 300", got)
+	}
+	if got := TotalDurationSecs(append(tracks, Track{})); got != 0 {
+		t.Errorf("TotalDurationSecs with an unknown length = %d, want 0", got)
 	}
 	if got := TotalDurationSecs(nil); got != 0 {
 		t.Errorf("TotalDurationSecs(nil) = %d, want 0", got)

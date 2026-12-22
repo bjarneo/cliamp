@@ -414,7 +414,8 @@ Navidrome, Podcasts, or Local Playlists:
 | `Esc` `b` | Back to the playlist pane; in Podcasts, clear show search first |
 
 Playlist rows show `Name · N tracks · 1h 23m` when the provider returns track
-counts and total duration. The header shows `Provider / Playlists`. The loaded
+counts and total duration. A saved playlist has a total duration when the length
+of each track is known. The header shows `Provider / Playlists`. The loaded
 playlist has a `●` marker. Spotify groups playlists under section headers (`── library ──`, `── your playlists ──`, `── followed playlists ──`). For configured accounts, Mixcloud shows Your Mixcloud first: Favorites and uploads. It then
 shows Browse shortcuts, public collections, Discover charts, and a
 Latest/Popular pair for each locally favorited genre under Music Styles. Leaving

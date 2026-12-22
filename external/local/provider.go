@@ -209,9 +209,11 @@ func (p *Provider) playlists(scan bool) ([]playlist.PlaylistInfo, error) {
 			continue
 		}
 		name := strings.TrimSuffix(fileName, filepath.Ext(fileName))
-		info := playlist.PlaylistInfo{ID: name, Name: name, DirSourceCount: len(doc.dirs), DurationSecs: playlist.TotalDurationSecs(doc.tracks)}
+		// The file holds no length for the tracks of a directory source.
+		info := playlist.PlaylistInfo{ID: name, Name: name, DirSourceCount: len(doc.dirs)}
 		if len(doc.dirs) == 0 {
 			info.TrackCount = len(doc.tracks)
+			info.DurationSecs = playlist.TotalDurationSecs(doc.tracks)
 		} else if scan {
 			info.TrackCount = doc.countTracks(scans)
 		}

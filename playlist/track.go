@@ -99,12 +99,16 @@ func (t Track) Meta(key string) string {
 	return t.ProviderMeta[key]
 }
 
-// TotalDurationSecs sums DurationSecs across a slice of tracks. It skips
-// unknown lengths. The sum stops at MaxDurationSecs.
+// TotalDurationSecs returns the total length of tracks, or 0 when the length
+// of a track is unknown. The sum stops at MaxDurationSecs.
 func TotalDurationSecs(tracks []Track) int {
 	var total int64
 	for _, t := range tracks {
-		total = min(total+int64(t.KnownDurationSecs()), MaxDurationSecs)
+		secs := t.KnownDurationSecs()
+		if secs == 0 {
+			return 0
+		}
+		total = min(total+int64(secs), MaxDurationSecs)
 	}
 	return int(total)
 }

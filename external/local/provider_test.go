@@ -676,6 +676,56 @@ title = "Live Radio"
 
 // --- Virtual "Recently Played" history playlist ---
 
+// The row of a list shows its total time, so the total is unknown while the
+// length of a track is unknown.
+func TestPlaylistsTotalTime(t *testing.T) {
+	known, more := playlist.Track{Path: "/a.mp3", Title: "A", DurationSecs: 100}, playlist.Track{Path: "/b.mp3", Title: "B", DurationSecs: 200}
+	unknown := playlist.Track{Path: "/c.mp3", Title: "C"}
+	for _, tc := range []struct {
+		name   string
+		tracks []playlist.Track
+		dir    bool
+		want   int
+	}{
+		{"each length is known", []playlist.Track{known, more}, false, 300},
+		{"a length is unknown", []playlist.Track{known, unknown, more}, false, 0},
+		{"a directory source", []playlist.Track{known, more}, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := &Provider{dir: filepath.Join(dir, "playlists"), history: history.NewAt(filepath.Join(dir, "history.toml")), favorites: favorites.NewAt(filepath.Join(dir, "favorites.toml"))}
+			if err := p.SavePlaylist("Mix", tc.tracks); err != nil {
+				t.Fatal(err)
+			}
+			for _, track := range tc.tracks {
+				if err := p.history.Record(track, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := p.favorites.Toggle(track); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.dir {
+				if _, err := p.AddDirSource("Mix", t.TempDir()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			lists, err := p.Playlists()
+			if err != nil || len(lists) != 3 {
+				t.Fatalf("Playlists = %+v, %v, want 3 lists", lists, err)
+			}
+			for _, list := range lists {
+				if tc.dir && list.Name != "Mix" {
+					continue
+				}
+				if list.DurationSecs != tc.want {
+					t.Errorf("%s: total time = %d s, want %d", list.Name, list.DurationSecs, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func newTestProviderWithHistory(t *testing.T) *Provider {
 	t.Helper()
 	dir := t.TempDir()
