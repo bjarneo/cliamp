@@ -302,6 +302,7 @@ func TestUsageErrorsExitWithCode2(t *testing.T) {
 // terminal.
 func TestMistypedCommand(t *testing.T) {
 	const starts = "stdout is not a terminal"
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir()) // the player opens its log before it ends
 	t.Chdir(t.TempDir())
 	if err := os.Mkdir("stats", 0o700); err != nil {
 		t.Fatal(err)

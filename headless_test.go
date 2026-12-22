@@ -556,6 +556,45 @@ func TestHeadlessSecondInstance(t *testing.T) {
 	}
 }
 
+// A start from cron or a hotkey shows no error, so cliamp.log names the reason
+// too.
+func TestFailedStartIsLogged(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		args   []string
+		config bool // config.toml does not load
+		want   string
+	}{
+		{name: "playlist", args: []string{"--daemon", "--playlist", "Nope"}, want: "Nope"},
+		{name: "file", args: []string{"--daemon", "/no/such/file.mp3"}, want: "/no/such/file.mp3"},
+		{name: "config", args: []string{"--daemon"}, config: true, want: "config.toml"},
+		{name: "terminal", want: "stdout is not a terminal"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			isolateProviderEnv(t)
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			if tt.config {
+				if err := os.Mkdir(filepath.Join(dir, "config.toml"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, _, err := runCLI(t, tt.args...)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want %q", err, tt.want)
+			}
+			log, err := os.ReadFile(filepath.Join(dir, "cliamp.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+			if last := lines[len(lines)-1]; !strings.Contains(last, "level=ERROR") || !strings.Contains(last, tt.want) {
+				t.Errorf("the last line of cliamp.log = %q, want an error with %q", last, tt.want)
+			}
+		})
+	}
+}
+
 // A client can send calls back to back without a wait for each result.
 // The dispatcher takes each call while the event loop is busy, and the
 // Model gets the calls in the order that they came in.

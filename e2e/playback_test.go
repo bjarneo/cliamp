@@ -498,3 +498,24 @@ func statusFields(text string) map[string]string {
 	}
 	return fields
 }
+
+// TestNoAudioDevice starts a daemon while no audio device opens. A daemon from
+// cron or autostart shows no output, so cliamp.log names the reason too.
+func TestNoAudioDevice(t *testing.T) {
+	e := newEnv(t)
+	// Without the system configuration, ALSA knows no device of the machine.
+	empty := filepath.Join(e.root, "asound.conf")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.setVar("ALSA_CONFIG_PATH=" + empty)
+	r := e.fails("--daemon")
+	const reason = "ALSA error at snd_pcm_open"
+	if r.code != 1 || !strings.Contains(r.stderr, reason) {
+		t.Errorf("want exit status 1 and %q:\n%s", reason, r)
+	}
+	log := strings.TrimSpace(e.readFile("cliamp.log"))
+	if last := log[strings.LastIndexByte(log, '\n')+1:]; !strings.Contains(last, "level=ERROR") || !strings.Contains(last, reason) {
+		t.Errorf("the last line of cliamp.log = %q, want an error with %q", last, reason)
+	}
+}

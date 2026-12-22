@@ -118,15 +118,8 @@ func logIgnored(cfg config.Config, headless bool) (notice string) {
 	return notice
 }
 
-func run(overrides config.Overrides, positional []string, headless bool) error {
-	if err := checkTerminalOutput(headless, os.Stdout); err != nil {
-		return err
-	}
-
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
+func run(overrides config.Overrides, positional []string, headless bool) (err error) {
+	cfg, loadErr := config.Load()
 	overrides.Apply(&cfg)
 
 	// Point every yt-dlp invocation at the configured binary before providers
@@ -135,11 +128,22 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 
 	closeLog, appliedLevel, logErr := initLogging(cfg.LogLevel)
 	defer closeLog()
+	applog.Info("cliamp starting (version=%s level=%s)", appmeta.Version(), appliedLevel)
+	// A start from cron or a hotkey shows no error, so the log names it too.
+	defer func() {
+		if err != nil {
+			applog.Error("cliamp ended with an error: %v", err)
+		}
+	}()
+	if err := checkTerminalOutput(headless, os.Stdout); err != nil {
+		return err
+	}
+	if loadErr != nil {
+		return fmt.Errorf("config: %w", loadErr)
+	}
 	if logErr != nil {
 		fmt.Fprintf(os.Stderr, "logging: %v (continuing without file log)\n", logErr)
 		applog.Status("logging: %v", logErr)
-	} else {
-		applog.Info("cliamp starting (version=%s level=%s)", appmeta.Version(), appliedLevel)
 	}
 	configNotice := logIgnored(cfg, headless)
 	if headless {
