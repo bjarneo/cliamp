@@ -1,10 +1,14 @@
 package model
 
 import (
+	"slices"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
+	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -200,4 +204,122 @@ func shownRows[T any](l *filterList, items []T) []T {
 		}
 	}
 	return rows
+}
+
+// Each filter with `/` finds a name with accents from plain letters. The split
+// form of an accent is a letter and a separate mark, as macOS writes file names.
+func TestFiltersIgnoreAccents(t *testing.T) {
+	const other, name = "Halo", "Sigur Ro\u0301s"
+	nav := func(mode navBrowseModeType, screen navBrowseScreenType, state navBrowserState) func(string) []int {
+		return func(query string) []int {
+			m := Model{navBrowser: state}
+			m.navBrowser.mode, m.navBrowser.screen, m.navBrowser.search = mode, screen, query
+			m.navUpdateSearch()
+			return m.navBrowser.searchIdx
+		}
+	}
+	artists := navBrowserState{artists: []provider.ArtistInfo{{Name: other}, {Name: name}}}
+	lists := []playlist.PlaylistInfo{{Name: other}, {Name: name}}
+	filter := func(query string) filterList { return filterList{filtering: true, filter: query} }
+
+	for _, tt := range []struct {
+		name string
+		rows func(query string) []int // the rows that match, of [other, name]
+	}{
+		{"playlist", func(query string) []int {
+			m := Model{playlist: playlist.New()}
+			m.playlist.Add(playlist.Track{Path: "/a.mp3", Title: other}, playlist.Track{Path: "/b.mp3", Title: name})
+			m.search.query = query
+			m.updateSearch()
+			return m.search.results
+		}},
+		{"provider lists", func(query string) []int {
+			m := Model{provPane: providerPane{lists: lists}}
+			m.provSearch.query = query
+			m.updateProvSearch()
+			return m.provSearch.results
+		}},
+		{"file browser", func(query string) []int {
+			m := Model{fileBrowser: fileBrowserState{filterList: filter(query), entries: []fbEntry{{name: other}, {name: name}}}}
+			m.fbUpdateFilter()
+			return m.fileBrowser.filtered
+		}},
+		{"shows", func(query string) []int {
+			m := Model{subs: subsOverlay{shows: []provider.SubscriptionInfo{{Name: other}, {Name: other, Author: name}}}}
+			m.subs.filter = query
+			m.updateSubsFilter()
+			return m.subs.filtered
+		}},
+		{"artists", nav(navBrowseModeByArtist, navBrowseScreenList, artists)},
+		{"artists with albums", nav(navBrowseModeByArtistAlbum, navBrowseScreenList, artists)},
+		{"album titles", nav(navBrowseModeByAlbum, navBrowseScreenList,
+			navBrowserState{albums: []provider.AlbumInfo{{Name: other}, {Name: name}}})},
+		{"album artists", nav(navBrowseModeByArtistAlbum, navBrowseScreenAlbums,
+			navBrowserState{albums: []provider.AlbumInfo{{Name: other}, {Name: other, Artist: name}}})},
+		{"genres", nav(navBrowseModeByGenre, navBrowseScreenList,
+			navBrowserState{genres: []provider.GenreInfo{{Name: other}, {Name: name}}})},
+		{"genre groups", nav(navBrowseModeByGenre, navBrowseScreenList,
+			navBrowserState{genres: []provider.GenreInfo{{Name: other}, {Name: other, Group: name}}})},
+		{"genre sorts", nav(navBrowseModeByGenre, navBrowseScreenAlbums,
+			navBrowserState{genreSorts: []provider.SortType{{Label: other}, {Label: name}}})},
+		{"track titles", nav(navBrowseModeByAlbum, navBrowseScreenTracks,
+			navBrowserState{tracks: []playlist.Track{{Title: other}, {Title: name}}})},
+		{"track artists", nav(navBrowseModeByAlbum, navBrowseScreenTracks,
+			navBrowserState{tracks: []playlist.Track{{Title: other}, {Title: other, Artist: name}}})},
+		{"track albums", nav(navBrowseModeByAlbum, navBrowseScreenTracks,
+			navBrowserState{tracks: []playlist.Track{{Title: other}, {Title: other, Album: name}}})},
+		{"playlist manager", func(query string) []int {
+			m := Model{plManager: plManagerState{screen: plMgrScreenList, filter: query, playlists: lists}}
+			m.plMgrRecomputeFilter()
+			return m.plManager.filtered
+		}},
+		{"playlist manager tracks", func(query string) []int {
+			m := Model{plManager: plManagerState{screen: plMgrScreenTracks, filter: query,
+				tracks: []playlist.Track{{Title: other}, {Title: other, Album: name}}}}
+			m.plMgrRecomputeFilter()
+			return m.plManager.filtered
+		}},
+		{"playlist picker", func(query string) []int {
+			m := Model{plPicker: playlistPickerState{filterList: filter(query), playlists: lists}}
+			m.plPickerRecomputeFilter()
+			return m.plPicker.filtered
+		}},
+		{"themes", func(query string) []int {
+			// Row 0 is the default theme.
+			m := Model{themes: []theme.Theme{{Name: name}}, themePicker: themePickerState{filterList: filter(query)}}
+			m.themePickerRecomputeFilter()
+			return m.themePicker.filtered
+		}},
+		{"visualizers", func(query string) []int {
+			m := Model{visPicker: visPickerState{filterList: filter(query), modes: []string{other, name}}}
+			m.visPickerRecomputeFilter()
+			return m.visPicker.filtered
+		}},
+		{"keymap", func(query string) []int {
+			m := Model{keymap: keymapOverlay{filterList: filter(query), entries: []keymapEntry{{action: other}, {action: name}}}}
+			m.updateKeymapFilter()
+			return m.keymap.filtered
+		}},
+		{"plugin screen", func(query string) []int {
+			s := &pluginScreen{Screen: plugin.Screen{Rows: [][]string{{other}, {other, name}}}, query: query}
+			s.filter()
+			return s.visible
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, query := range []string{"sigur ros", "Sigur Rós", name} {
+				if got := tt.rows(query); !slices.Equal(got, []int{1}) {
+					t.Errorf("%+q shows the rows %v, want [1]", query, got)
+				}
+			}
+		})
+	}
+}
+
+// An underline code between a letter and its mark would break the character.
+func TestMarkMatchesKeepsAnAccentOnItsLetter(t *testing.T) {
+	got := markMatches("Bjo\u0308rk — Joga", "bjo")
+	if want := "\x1b[4mBjo\u0308\x1b[24mrk — Joga"; got != want {
+		t.Errorf("markMatches = %q, want %q", got, want)
+	}
 }

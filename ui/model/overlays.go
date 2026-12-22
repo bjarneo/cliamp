@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/theme"
@@ -95,9 +96,9 @@ func (m Model) themePickerName(rawIdx int) string {
 }
 
 func (m *Model) themePickerRecomputeFilter() {
-	query := strings.ToLower(m.themePicker.filter)
+	query := fuzzy.Fold(m.themePicker.filter)
 	m.themePicker.recompute(m.themeCount(), func(rawIdx int) bool {
-		return strings.Contains(strings.ToLower(m.themePickerName(rawIdx)), query)
+		return strings.Contains(fuzzy.Fold(m.themePickerName(rawIdx)), query)
 	})
 }
 
@@ -174,9 +175,9 @@ func (m Model) visPickerRawIndex(viewIdx int) (int, bool) {
 }
 
 func (m *Model) visPickerRecomputeFilter() {
-	query := strings.ToLower(m.visPicker.filter)
+	query := fuzzy.Fold(m.visPicker.filter)
 	m.visPicker.recompute(len(m.visPicker.modes), func(rawIdx int) bool {
-		return strings.Contains(strings.ToLower(m.visPicker.modes[rawIdx]), query)
+		return strings.Contains(fuzzy.Fold(m.visPicker.modes[rawIdx]), query)
 	})
 }
 
@@ -576,17 +577,17 @@ func (m *Model) plMgrRecomputeFilter() {
 		m.plManager.filtered = nil
 		return
 	}
-	q := strings.ToLower(m.plManager.filter)
+	q := fuzzy.Fold(m.plManager.filter)
 	switch m.plManager.screen {
 	case plMgrScreenList:
 		for i, p := range m.plManager.playlists {
-			if strings.Contains(strings.ToLower(p.Name), q) {
+			if strings.Contains(fuzzy.Fold(p.Name), q) {
 				m.plManager.filtered = append(m.plManager.filtered, i)
 			}
 		}
 	case plMgrScreenTracks:
 		for i, t := range m.plManager.tracks {
-			hay := strings.ToLower(t.DisplayName() + " " + t.Album + " " + t.Artist)
+			hay := fuzzy.Fold(t.DisplayName() + " " + t.Album + " " + t.Artist)
 			if strings.Contains(hay, q) {
 				m.plManager.filtered = append(m.plManager.filtered, i)
 			}

@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlp"
 	"github.com/bjarneo/cliamp/theme"
@@ -188,11 +189,11 @@ func (m *setupModel) openAppearance() {
 }
 
 func (a *appearanceState) rebuildFilters() {
-	q := strings.ToLower(strings.TrimSpace(a.filter))
+	q := fuzzy.Fold(strings.TrimSpace(a.filter))
 	if a.focus == 0 {
 		a.filteredTheme = a.filteredTheme[:0]
 		for i, t := range a.themes {
-			if q == "" || strings.Contains(strings.ToLower(t.Name), q) {
+			if q == "" || strings.Contains(fuzzy.Fold(t.Name), q) {
 				a.filteredTheme = append(a.filteredTheme, i)
 			}
 		}
@@ -204,7 +205,7 @@ func (a *appearanceState) rebuildFilters() {
 	}
 	a.filteredVis = a.filteredVis[:0]
 	for i, name := range a.visModes {
-		if q == "" || strings.Contains(strings.ToLower(name), q) {
+		if q == "" || strings.Contains(fuzzy.Fold(name), q) {
 			a.filteredVis = append(a.filteredVis, i)
 		}
 	}

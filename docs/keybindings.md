@@ -453,9 +453,14 @@ inside a word, such as `allica`, also matches, ranked lower. Chinese, Japanese
 and Korean names have no spaces, so each of their characters starts a word:
 `天使テーゼ` finds "残酷な天使のテーゼ".
 
+Case and accents do not matter. `beyonce` finds "Beyoncé", `mo` finds "MØ" and
+`strasse` finds "Straße". When you type an accent, the names that have it come
+first.
+
 Start the query with `^` or `'` to match one literal phrase instead, spaces
-included and case ignored. `^queens of the stone age` finds the names that
-start with that phrase, and `'stone age` the names that contain it anywhere.
+included. Case and accents do not matter here either. `^queens of the stone age`
+finds the names that start with that phrase, and `'stone age` the names that
+contain it anywhere.
 
 This applies to:
 
@@ -465,6 +470,9 @@ This applies to:
   album "Metallica — Reload"
 - `/` subscribed shows filter, which matches the title or the author
 - `Ctrl+F` when the active provider is Local (your saved playlists)
+
+The other `/` filters, such as those of the provider browser and the playlist
+manager, show each name that contains the query. They ignore case and accents too.
 
 Other `Ctrl+F` providers, including Spotify, Navidrome, Jellyfin, Emby, Plex and Podcasts, send the query to their
 search API. Their services control matching rules.

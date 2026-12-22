@@ -10,6 +10,7 @@ import (
 
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -1036,7 +1037,7 @@ func (m *Model) cancelNavRequests() {
 // navUpdateSearch rebuilds navSearchIdx from the current navSearch query
 // against whichever list is active on the current nav screen.
 func (m *Model) navUpdateSearch() {
-	q := strings.ToLower(m.navBrowser.search)
+	q := fuzzy.Fold(m.navBrowser.search)
 	if q == "" {
 		m.navBrowser.searchIdx = nil
 		return
@@ -1046,36 +1047,36 @@ func (m *Model) navUpdateSearch() {
 	case m.navBrowser.mode == navBrowseModeByArtist && m.navBrowser.screen == navBrowseScreenList,
 		m.navBrowser.mode == navBrowseModeByArtistAlbum && m.navBrowser.screen == navBrowseScreenList:
 		for i, a := range m.navBrowser.artists {
-			if strings.Contains(strings.ToLower(a.Name), q) {
+			if strings.Contains(fuzzy.Fold(a.Name), q) {
 				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
 			}
 		}
 	case m.navBrowser.mode == navBrowseModeByAlbum && m.navBrowser.screen == navBrowseScreenList,
 		m.navBrowser.mode == navBrowseModeByArtistAlbum && m.navBrowser.screen == navBrowseScreenAlbums:
 		for i, a := range m.navBrowser.albums {
-			if strings.Contains(strings.ToLower(a.Name), q) ||
-				strings.Contains(strings.ToLower(a.Artist), q) {
+			if strings.Contains(fuzzy.Fold(a.Name), q) ||
+				strings.Contains(fuzzy.Fold(a.Artist), q) {
 				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
 			}
 		}
 	case m.navBrowser.mode == navBrowseModeByGenre && m.navBrowser.screen == navBrowseScreenList:
 		for i, genre := range m.navBrowser.genres {
-			if strings.Contains(strings.ToLower(genre.Name), q) ||
-				strings.Contains(strings.ToLower(genre.Group), q) {
+			if strings.Contains(fuzzy.Fold(genre.Name), q) ||
+				strings.Contains(fuzzy.Fold(genre.Group), q) {
 				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
 			}
 		}
 	case m.navBrowser.mode == navBrowseModeByGenre && m.navBrowser.screen == navBrowseScreenAlbums:
 		for i, sortType := range m.navBrowser.genreSorts {
-			if strings.Contains(strings.ToLower(sortType.Label), q) {
+			if strings.Contains(fuzzy.Fold(sortType.Label), q) {
 				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
 			}
 		}
 	case m.navBrowser.screen == navBrowseScreenTracks:
 		for i, t := range m.navBrowser.tracks {
-			if strings.Contains(strings.ToLower(t.Title), q) ||
-				strings.Contains(strings.ToLower(t.Artist), q) ||
-				strings.Contains(strings.ToLower(t.Album), q) {
+			if strings.Contains(fuzzy.Fold(t.Title), q) ||
+				strings.Contains(fuzzy.Fold(t.Artist), q) ||
+				strings.Contains(fuzzy.Fold(t.Album), q) {
 				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
 			}
 		}

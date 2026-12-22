@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -584,6 +585,23 @@ func TestAppearancePreviewAndFilter(t *testing.T) {
 				t.Fatalf("lost %s at %dx%d:\n%s", mode, m.w, m.h, ansi.Strip(view))
 			}
 		}
+	}
+}
+
+func TestSetupFiltersIgnoreAccents(t *testing.T) {
+	names := []string{"Mirror", "Été"}
+	a := appearanceState{themes: []theme.Theme{{Name: names[0]}, {Name: names[1]}}, visModes: names, filter: "ete"}
+	a.rebuildFilters()
+	a.focus = 1
+	a.rebuildFilters()
+	if !slices.Equal(a.filteredTheme, []int{1}) || !slices.Equal(a.filteredVis, []int{1}) {
+		t.Errorf("themes %v and visualizers %v, want [1] for both", a.filteredTheme, a.filteredVis)
+	}
+
+	m := setupModel{menuEntries: buildMenuEntries([]providerSpec{{name: names[1]}}), menuFilter: "ete"}
+	m.rebuildMenuFilter()
+	if e, ok := m.selectedMenuEntry(); !ok || e.title != names[1] || len(m.menuFiltered) != 1 {
+		t.Errorf("menu entry = %q of %d, want %q alone", e.title, len(m.menuFiltered), names[1])
 	}
 }
 

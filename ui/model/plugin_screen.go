@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/plugin"
 )
 
@@ -28,9 +29,9 @@ func newPluginScreen(page plugin.Screen) *pluginScreen {
 func (s *pluginScreen) filter() {
 	s.visible = s.visible[:0]
 	s.cursor = 0
-	q := strings.ToLower(s.query)
+	q := fuzzy.Fold(s.query)
 	for i, row := range s.Rows {
-		if q == "" || strings.Contains(strings.ToLower(strings.Join(row, " ")), q) {
+		if q == "" || strings.Contains(fuzzy.Fold(strings.Join(row, " ")), q) {
 			s.visible = append(s.visible, i)
 		}
 	}

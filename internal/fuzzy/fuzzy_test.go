@@ -4,7 +4,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
+
+// split returns s with each accented letter in its split Unicode form, as file
+// names from macOS have it.
+func split(s string) string { return norm.NFD.String(s) }
 
 func TestHighlights(t *testing.T) {
 	for _, tc := range []struct{ query, title, want string }{
@@ -15,8 +23,21 @@ func TestHighlights(t *testing.T) {
 		{"'love story", "A Love Story", "Love Story"},
 		{"^love", "A Love Story", ""},
 		{"x", "", ""},
+		{"beyonce", "Beyoncé — Déjà Vu", "Beyoncé"},
+		{"bjork", split("Björk — Jóga"), split("Björk")},
+		{"o", split("Sigur Rós"), split("ó")},
+		{"jóga", "Bjork — Joga", "Joga"},
+		{"strasse", "Die Straße", "Straße"},
+		{"s", "Fuß", "ß"},
+		{"^æ", "Aether", "Ae"},
+		{"방", split("방탄소년단"), split("방")},
+		{"bj", "Bj\xf6rk", "Bj"},
 	} {
 		mask := Highlights(tc.query, tc.title)
+		if want := utf8.RuneCountInString(tc.title); len(mask) != want {
+			t.Errorf("%q in %q has a mask of %d runes, want %d", tc.query, tc.title, len(mask), want)
+			continue
+		}
 		var got strings.Builder
 		for i, r := range []rune(tc.title) {
 			if mask[i] {
@@ -64,6 +85,28 @@ func TestMatch(t *testing.T) {
 		{"hiragana rune starts a word", "なの", "残酷な天使のテーゼ", true},
 		{"hangul syllables start words", "방탄", "방탄소년단 — 봄날", true},
 		{"cjk word among latin words", "yoko 天使", "Yoko Takahashi — 残酷な天使のテーゼ", true},
+		{"plain letters find an accent", "beyonce", "Beyoncé", true},
+		{"every word ignores accents", "ros sigur", "Sigur Rós", true},
+		{"accent finds plain letters", "beyoncé", "Beyonce", true},
+		{"plain letters find a split accent", "bjork", split("Björk"), true},
+		{"accent finds a split accent", "björk", split("Björk"), true},
+		{"split accent finds an accent", split("björk"), "Björk", true},
+		{"2 accents on a letter", "le hieu", "Lê Hiếu", true},
+		{"accent without a single rune", "spinal tap", "Spın̈al Tap", true},
+		{"letter without an accent mark", "mo", "MØ", true},
+		{"letter that stands for 2", "strasse", "Straße", true},
+		{"capital letter that stands for 2", "aether", "ÆTHER", true},
+		{"icelandic letters", "med blodnasir", "Með blóðnasir", true},
+		{"greek final sigma", "νίκος", "ΝΙΚΟΣ", true},
+		{"other letter with an accent", "bjark", "Björk", false},
+		{"prefix phrase ignores accents", "^bjork — j", "Björk — Jóga", true},
+		{"contains phrase ignores accents", "'deja vu", split("Beyoncé — Déjà Vu"), true},
+		{"lone accent matches", "\u0301", "anything", true},
+		{"phrase of a lone accent matches", "'\u0301", "anything", true},
+		{"voiced kana is another letter", "か", "が", false},
+		{"voiced kana finds its split form", "が", split("が"), true},
+		{"hangul syllable finds its split form", "방탄", split("방탄소년단"), true},
+		{"hangul syllable is one letter", "바", "방탄", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,6 +133,10 @@ func TestMatchRanking(t *testing.T) {
 		{"word start beats substring", "lica", "Lica Lu", "Metallica"},
 		{"contains phrase at a word start beats mid-word", "'load", "Metallica — Load (1996)", "Metallica — Reload (1997)"},
 		{"adjacent cjk runes beat scattered ones", "天使", "残酷な天使のテーゼ", "天の使い"},
+		{"typed accent beats a better position", "mø", "Songs of MØ", "Moby"},
+		{"typed accent finds its split form", "björk", split("Tribute to Björk"), "Bjork"},
+		{"typed accent in a phrase", "'mø", "Songs of MØ", "Moby"},
+		{"each typed accent counts", "björk jóga", "Jóga by Björk", "Björk — Joga"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,6 +150,47 @@ func TestMatchRanking(t *testing.T) {
 					tt.query, tt.high, hi, tt.query, tt.low, lo)
 			}
 		})
+	}
+}
+
+// Plain letters must not rank a name by its accents or by its Unicode form.
+func TestAccentsKeepTheScore(t *testing.T) {
+	const plain, accented = "Bjork — Joga", "Björk — Jóga"
+	for _, query := range []string{"bjork", "joga", "oga", "bjork joga", "^bjork", "'joga"} {
+		want, ok := Match(query, plain)
+		if !ok {
+			t.Fatalf("Match(%q, %q) failed", query, plain)
+		}
+		for _, target := range []string{accented, split(accented)} {
+			if got, ok := Match(query, target); !ok || got != want {
+				t.Errorf("Match(%q, %q) = %d, %v; want %d, true", query, target, got, ok, want)
+			}
+		}
+	}
+}
+
+func TestFold(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		{"", ""},
+		{"Metallica", "metallica"},
+		{"BEYONCÉ", "beyonce"},
+		{split("BEYONCÉ"), "beyonce"},
+		{"Straße", "strasse"},
+		{split("が"), "が"},
+		{"Bj\xf6rk", "bj\ufffdrk"},
+	} {
+		if got := Fold(tt.in); got != tt.want {
+			t.Errorf("Fold(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestFoldIgnoresTheUnicodeForm(t *testing.T) {
+	for r := rune(utf8.RuneSelf); r <= unicode.MaxRune; r++ {
+		joined := string(r)
+		if s := split(joined); s != joined && Fold(s) != Fold(joined) {
+			t.Errorf("Fold(%q) = %q, but Fold(%q) = %q", joined, Fold(joined), s, Fold(s))
+		}
 	}
 }
 

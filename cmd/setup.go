@@ -22,6 +22,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
@@ -199,10 +200,10 @@ func buildMenuEntries(provs []providerSpec) []menuEntry {
 		menuEntry{kind: menuGeneral, category: catEssentials, id: "tools", title: "System & Tools", keywords: "ffmpeg yt-dlp ytdlp_path codecs binary", provIdx: -1},
 	)
 	for i := range entries {
-		entries[i].keywords += " " + strings.ToLower(entries[i].title)
+		entries[i].keywords += " " + fuzzy.Fold(entries[i].title)
 	}
 	for i, p := range provs {
-		kw := strings.ToLower(p.key + " " + p.section + " " + p.name + " " + p.category.label() + " " + strings.Join(p.aliases, " ") + " " + p.summaryLine)
+		kw := fuzzy.Fold(p.key + " " + p.section + " " + p.name + " " + p.category.label() + " " + strings.Join(p.aliases, " ") + " " + p.summaryLine)
 		entries = append(entries, menuEntry{
 			kind:     menuProvider,
 			category: p.category,
@@ -539,7 +540,7 @@ func (m *setupModel) visibleMenuEntries() []menuEntry {
 }
 
 func (m *setupModel) rebuildMenuFilter() {
-	q := strings.ToLower(strings.TrimSpace(m.menuFilter))
+	q := fuzzy.Fold(strings.TrimSpace(m.menuFilter))
 	m.menuFiltered = m.menuFiltered[:0]
 	for i, e := range m.menuEntries {
 		if q == "" || strings.Contains(e.keywords, q) {

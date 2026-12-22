@@ -1,8 +1,10 @@
-// Package fuzzy provides lightweight case-insensitive fuzzy matching with
-// relevance scoring. It ranks in-memory search results (the playlist search,
-// the provider browser and the file browser filters) without an external
-// dependency, and stays small and allocation-light on the hot path of every
-// keystroke.
+// Package fuzzy provides lightweight fuzzy matching with relevance scoring. It
+// ranks in-memory search results (the playlist search, the provider browser and
+// the file browser filters), and stays small and allocation-light on the hot
+// path of every keystroke.
+//
+// Case and accents do not matter: "beyonce" finds "Beyoncé", and "beyoncé"
+// finds "Beyonce". A target with an accent that the query has ranks higher.
 //
 // A query is split into words at whitespace, and every word must match, in
 // any order. A query word matches when its characters appear in order and the
@@ -16,8 +18,8 @@
 // finds "残酷な天使のテーゼ".
 //
 // A query that starts with ^ or ' is one literal phrase instead, spaces
-// included and case ignored: "^queens of the stone age" finds the names that
-// start with it, "'reload" the names that contain it.
+// included and case and accents ignored: "^queens of the stone age" finds the
+// names that start with it, "'reload" the names that contain it.
 package fuzzy
 
 import (
@@ -26,6 +28,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Scoring weights. In order of preference, a candidate ranks higher when the
@@ -36,6 +41,11 @@ const (
 	bonusFirstChar   = 6 // matched rune is the first rune of the target
 	bonusBoundary    = 4 // matched rune follows a word separator
 	bonusConsecutive = 4 // matched rune immediately follows the previous match
+
+	// bonusAccent is for each query word with an accent that the target has. It
+	// is larger than the other bonuses of a word together: "mø" ranks "Songs of
+	// MØ" above "Moby".
+	bonusAccent = 1000
 )
 
 // noMatch marks an impossible state in the scoring table.
@@ -61,14 +71,17 @@ func isCJK(r rune) bool {
 	return r >= 0x1100 && unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
 }
 
-// compiledQuery stores pre-lowered query words so repeated Match calls with
-// the same query skip re-splitting and re-lowering.
+// compiledQuery stores folded query words so repeated Match calls with the
+// same query skip re-splitting and re-folding.
 type compiledQuery struct {
 	raw    string
 	empty  bool
 	phrase []rune
 	prefix bool
 	words  [][]rune
+	// accented holds the words with an accent, or the phrase, as joinedLower
+	// returns them.
+	accented []string
 }
 
 var lastCompiled atomic.Pointer[compiledQuery]
@@ -81,17 +94,19 @@ func compileQuery(query string) *compiledQuery {
 	}
 	switch trimmed := strings.TrimLeft(query, " "); trimmed[0] {
 	case '^':
-		cq.phrase = appendLower(nil, trimmed[1:])
+		cq.phrase = appendFold(nil, trimmed[1:])
 		cq.prefix = true
 		if len(cq.phrase) == 0 {
 			cq.empty = true
 		}
+		cq.addAccented(trimmed[1:])
 		return cq
 	case '\'':
-		cq.phrase = appendLower(nil, trimmed[1:])
+		cq.phrase = appendFold(nil, trimmed[1:])
 		if len(cq.phrase) == 0 {
 			cq.empty = true
 		}
+		cq.addAccented(trimmed[1:])
 		return cq
 	}
 
@@ -100,15 +115,41 @@ func compileQuery(query string) *compiledQuery {
 	var spans []span
 	for w := range strings.FieldsSeq(query) {
 		start := len(flat)
-		flat = appendLower(flat, w)
-		spans = append(spans, span{start: start, end: len(flat)})
+		flat = appendFold(flat, w)
+		if len(flat) > start {
+			spans = append(spans, span{start: start, end: len(flat)})
+		}
+		cq.addAccented(w)
 	}
+	cq.empty = len(spans) == 0
 	words := make([][]rune, len(spans))
 	for i, sp := range spans {
 		words[i] = flat[sp.start:sp.end:sp.end]
 	}
 	cq.words = words
 	return cq
+}
+
+// addAccented adds text to accented when it has a letter that Fold replaces.
+func (cq *compiledQuery) addAccented(text string) {
+	if lower := joinedLower(text); lower != Fold(text) {
+		cq.accented = append(cq.accented, lower)
+	}
+}
+
+// accentBonus returns the bonus for the accents of the query that target has.
+func (cq *compiledQuery) accentBonus(target string) int {
+	if len(cq.accented) == 0 {
+		return 0
+	}
+	target = joinedLower(target)
+	bonus := 0
+	for _, text := range cq.accented {
+		if strings.Contains(target, text) {
+			bonus += bonusAccent
+		}
+	}
+	return bonus
 }
 
 // Match reports whether every word of query matches target and, if so, a
@@ -120,20 +161,25 @@ func Match(query, target string) (score int, ok bool) {
 		return 0, true
 	}
 	if cq.phrase != nil {
-		return matchCompiledPhrase(cq.phrase, target, cq.prefix)
-	}
-	// Most targets miss a word altogether. Reject those before the scoring.
-	for _, w := range cq.words {
-		if !isLowerSubsequence(w, target) {
-			return 0, false
+		score, ok = matchCompiledPhrase(cq.phrase, target, cq.prefix)
+		if ok {
+			score += cq.accentBonus(target)
 		}
+		return score, ok
 	}
 	sc := scratchPool.Get().(*scratch)
 	defer func() {
 		sc.q = nil
 		scratchPool.Put(sc)
 	}()
-	sc.prepare(target)
+	sc.t = appendFold(sc.t[:0], target)
+	// Most targets miss a word altogether. Reject those before the scoring.
+	for _, w := range cq.words {
+		if !isSubsequence(w, sc.t) {
+			return 0, false
+		}
+	}
+	sc.markStarts()
 	for _, w := range cq.words {
 		sc.q = w
 		s, ok := sc.matchWord(nil)
@@ -142,7 +188,7 @@ func Match(query, target string) (score int, ok bool) {
 		}
 		score += s
 	}
-	return score, true
+	return score + cq.accentBonus(target), true
 }
 
 func compiled(query string) *compiledQuery {
@@ -154,8 +200,8 @@ func compiled(query string) *compiledQuery {
 	return cq
 }
 
-func (sc *scratch) prepare(target string) {
-	sc.t = appendLower(sc.t[:0], target)
+// markStarts fills starts for the target in t.
+func (sc *scratch) markStarts() {
 	sc.starts = sc.starts[:0]
 	for i := range sc.t {
 		sc.starts = append(sc.starts, startsWord(sc.t, i))
@@ -170,7 +216,33 @@ func Highlights(query, target string) []bool {
 		return nil
 	}
 	var sc scratch
-	sc.prepare(target)
+	// A letter of target can have more or fewer runes than its folded form.
+	type letter struct {
+		runes int // the letter and its marks in target
+		end   int // the end of the folded form in sc.t
+	}
+	letters := make([]letter, 0, len(target))
+	for rest := target; rest != ""; {
+		n := norm.NFC.NextBoundaryInString(rest, true)
+		sc.t = appendFold(sc.t, rest[:n])
+		letters = append(letters, letter{utf8.RuneCountInString(rest[:n]), len(sc.t)})
+		rest = rest[n:]
+	}
+	folded := sc.highlights(cq)
+	mask := make([]bool, 0, len(target))
+	start := 0
+	for _, l := range letters {
+		matched := slices.Contains(folded[start:l.end], true)
+		for range l.runes {
+			mask = append(mask, matched)
+		}
+		start = l.end
+	}
+	return mask
+}
+
+// highlights returns a mask of the runes of t that match cq.
+func (sc *scratch) highlights(cq *compiledQuery) []bool {
 	mask := make([]bool, len(sc.t))
 	if cq.phrase != nil {
 		for i := 0; i+len(cq.phrase) <= len(sc.t); i++ {
@@ -186,6 +258,7 @@ func Highlights(query, target string) []bool {
 		}
 		return mask
 	}
+	sc.markStarts()
 	for _, word := range cq.words {
 		sc.q = word
 		sc.matchWord(mask)
@@ -194,15 +267,15 @@ func Highlights(query, target string) []bool {
 }
 
 // matchCompiledPhrase reports whether target starts with phrase, or with prefix
-// false contains it, ignoring case. A match at the start ranks highest, then
-// one at a word start.
+// false contains it, ignoring case and accents. A match at the start ranks
+// highest, then one at a word start.
 func matchCompiledPhrase(q []rune, target string, prefix bool) (int, bool) {
 	if len(q) == 0 {
 		return 0, true
 	}
 	sc := scratchPool.Get().(*scratch)
 	defer scratchPool.Put(sc)
-	sc.t = appendLower(sc.t[:0], target)
+	sc.t = appendFold(sc.t[:0], target)
 	t := sc.t
 	for i := 0; i+len(q) <= len(t); i++ {
 		if !slices.Equal(t[i:i+len(q)], q) {
@@ -223,14 +296,6 @@ func matchCompiledPhrase(q []rune, target string, prefix bool) (int, bool) {
 	return 0, false
 }
 
-// appendLower appends the lowered runes of s to buf.
-func appendLower(buf []rune, s string) []rune {
-	for _, r := range s {
-		buf = append(buf, unicode.ToLower(r))
-	}
-	return buf
-}
-
 // scratch holds the buffers of one Match call, reused across calls so a
 // search over a long playlist does not allocate per track.
 type scratch struct {
@@ -241,22 +306,21 @@ type scratch struct {
 
 var scratchPool = sync.Pool{New: func() any { return new(scratch) }}
 
-// isLowerSubsequence reports whether the pre-lowered runes of qr appear in
-// order in target, ignoring case.
-func isLowerSubsequence(qr []rune, target string) bool {
+// isSubsequence reports whether the runes of q appear in order in t.
+func isSubsequence(q, t []rune) bool {
 	i := 0
-	for _, r := range target {
-		if i == len(qr) {
+	for _, r := range t {
+		if i == len(q) {
 			break
 		}
-		if unicode.ToLower(r) == qr[i] {
+		if r == q[i] {
 			i++
 		}
 	}
-	return i == len(qr)
+	return i == len(q)
 }
 
-// matchWord scores the best match of the query word q in the lowered target
+// matchWord scores the best match of the query word q in the folded target
 // t. A query rune may match a target rune that starts a word, or one in the
 // same word as the rune before it. Of all such matches it returns the best
 // score.

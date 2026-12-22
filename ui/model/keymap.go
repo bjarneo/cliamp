@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -497,14 +498,14 @@ func (m *Model) runKeymapEntry() tea.Cmd {
 // updateKeymapFilter rebuilds the filtered indices and clamps the cursor. An
 // empty query keeps every entry. A query skips the section dividers.
 func (m *Model) updateKeymapFilter() {
-	query := strings.ToLower(m.keymap.filter)
+	query := fuzzy.Fold(m.keymap.filter)
 	m.keymap.recompute(len(m.keymap.entries), func(i int) bool {
 		e := m.keymap.entries[i]
 		if query == "" {
 			return true
 		}
-		return !e.divider && (strings.Contains(strings.ToLower(e.key), query) ||
-			strings.Contains(strings.ToLower(e.action), query))
+		return !e.divider && (strings.Contains(fuzzy.Fold(e.key), query) ||
+			strings.Contains(fuzzy.Fold(e.action), query))
 	})
 }
 

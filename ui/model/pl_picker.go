@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -63,9 +64,9 @@ func (m *Model) plPickerCount() int {
 
 func (m *Model) plPickerRecomputeFilter() {
 	p := &m.plPicker
-	query := strings.ToLower(p.filter)
+	query := fuzzy.Fold(p.filter)
 	p.recompute(len(p.playlists), func(i int) bool {
-		return strings.Contains(strings.ToLower(p.playlists[i].Name), query)
+		return strings.Contains(fuzzy.Fold(p.playlists[i].Name), query)
 	})
 }
 
