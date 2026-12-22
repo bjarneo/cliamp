@@ -1151,7 +1151,8 @@ func sshFindAudio(host string, paths []string) ([]string, error) {
 		if !strings.HasPrefix(p, "/") {
 			where, root = "pwd; ", "./"+strings.TrimPrefix(p, "~/")
 		}
-		findCmd := fmt.Sprintf("%sfind %s -type f \\( %s \\)",
+		// -H opens a folder that a symbolic link names.
+		findCmd := fmt.Sprintf("%sfind -H %s -type f \\( %s \\)",
 			where, shellQuote(root), strings.Join(nameArgs, " "))
 
 		out, err := sshCommand(parsed, findCmd).Output()

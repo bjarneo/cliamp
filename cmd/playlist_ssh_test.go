@@ -147,19 +147,23 @@ func TestSSHFindAudioMatchesLocalScan(t *testing.T) {
 		writeAudioFile(t, filepath.Join(root, name))
 	}
 	remoteHost(t, login)
-
-	want, err := resolve.AudioFiles(root, true)
-	if err != nil || len(want) != 4 {
-		t.Fatalf("AudioFiles() = %q, %v, want 4 files", want, err)
+	link := filepath.Join(login, "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
 	}
+
 	// Some versions of find print 2 slashes after a trailing one.
-	for _, path := range []string{root, root + "/", ".music"} {
-		got, err := sshFindAudio("nas", []string{path})
+	for _, tt := range []struct{ path, local string }{{root, root}, {root + "/", root}, {".music", root}, {link, link}, {"link", link}} {
+		want, err := resolve.AudioFiles(tt.local, true)
+		if err != nil || len(want) != 4 {
+			t.Fatalf("AudioFiles(%q) = %q, %v, want 4 files", tt.local, want, err)
+		}
+		got, err := sshFindAudio("nas", []string{tt.path})
 		if err != nil {
-			t.Fatalf("sshFindAudio(%q) error = %v", path, err)
+			t.Fatalf("sshFindAudio(%q) error = %v", tt.path, err)
 		}
 		if !slices.Equal(got, want) {
-			t.Errorf("sshFindAudio(%q) = %q, want %q", path, got, want)
+			t.Errorf("sshFindAudio(%q) = %q, want %q", tt.path, got, want)
 		}
 	}
 }
