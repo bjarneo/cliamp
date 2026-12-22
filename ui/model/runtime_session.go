@@ -33,6 +33,7 @@ type runtimeServices struct {
 	resumeSaved  resumePoint
 	drainedAt    time.Time     // when the queue began to wait for a preload after the end of a track
 	jumped       time.Duration // how far the seeks of the listener moved the track in this play
+	rewound      bool          // the last seek of the listener in this play landed at 0:00
 }
 
 // resumePoint is the track and the position that the resume saver got last.

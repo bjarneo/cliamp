@@ -575,6 +575,17 @@ func TestLeftPositionReachesALocalStore(t *testing.T) {
 			msg: playback.QuitMsg{}, local: []string{"a.mp3 20s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
 		{name: "quit before a seek to the start lands", position: under, setup: seek(0),
 			msg: playback.QuitMsg{}, local: []string{"a.mp3 0s of 3m0s"}},
+		{name: "quit after a seek to the start", position: under, setup: func(c *playbackChange) { c.run(c.m.seekAbsolute(0)) },
+			msg: playback.QuitMsg{}, local: []string{"a.mp3 0s of 3m0s"}},
+		{name: "next after a seek of a stream to the start", position: under,
+			setup: func(c *playbackChange) {
+				c.m.playingTrack.Stream = true
+				c.engine.seekable = true
+				c.run(c.m.seekAbsolute(0))
+			}, msg: playback.NextMsg{}, local: []string{"a.mp3 0s of 3m0s"}},
+		{name: "quit after previous went to the start", position: over,
+			setup: func(c *playbackChange) { c.engine.seekable = true; c.run(c.m.prevTrack()) }, msg: playback.QuitMsg{},
+			local: []string{"a.mp3 2m30s of 3m0s", "a.mp3 0s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
 		{name: "quit before the engine knows the length", position: under, setup: func(c *playbackChange) { c.engine.duration = 0 },
 			msg: playback.QuitMsg{}, local: []string{"a.mp3 1m5s of 0s"}},
 		{name: "a stream without audio yet", position: 0, msg: playback.QuitMsg{}},
@@ -607,6 +618,25 @@ func TestLeftPositionReachesALocalStore(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The engine is at 0 while a broken stream starts again, also in a play that
+// went back to the start. The listener is not there.
+func TestRestartAfterARewindReportsNoStart(t *testing.T) {
+	local := &localReporter{}
+	c := newPlaybackChange()
+	c.m.providers = []provider.Entry{{Key: "p", Name: "P", Provider: local}}
+	c.engine.seekable = true
+	c.run(c.m.seekAbsolute(0))
+	c.play(65 * time.Second)
+	c.restart(t)
+	c.m.quit()
+	if !c.m.WaitReports(5 * time.Second) {
+		t.Fatal("the reports did not run")
+	}
+	if want := []string{"a.mp3 1m5s of 3m0s"}; !slices.Equal(local.reports, want) {
+		t.Errorf("reports = %q, want %q", local.reports, want)
 	}
 }
 

@@ -448,9 +448,10 @@ func (m *Model) reportLeftPosition(track playlist.Track, position, duration time
 	case m.seek.active:
 		// The engine is not there yet, but the listener already is.
 		position = m.seek.targetPos
-	case position <= 0:
-		// A stream can start and give no audio. A report of 0 would replace
-		// the position that the provider stored for the track.
+	case position <= 0 && !(m.ensureRuntime().rewound && m.player.IsPlaying()):
+		// A stream can start and give no audio, and a stopped engine is at 0
+		// too. A report of 0 would replace the position that the provider
+		// stored for the track, so it needs a seek to the start.
 		return
 	}
 	m.queueScrobble(reporter, track, position, duration)

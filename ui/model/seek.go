@@ -171,6 +171,7 @@ func (m *Model) finishSeek() {
 		m.playingTrackLeft = false
 		m.ensureRuntime().jumped = 0
 	}
+	m.ensureRuntime().rewound = m.player.Position() <= 0
 	if m.notice != nil {
 		m.notice.sent = false
 	}
