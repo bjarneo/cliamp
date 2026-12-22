@@ -221,6 +221,31 @@ func TestStateHoldsTheErrorOfAFailedStart(t *testing.T) {
 	}
 }
 
+// While a track loads, the engine still holds the stream before it. The state
+// does not give the error of that stream to the new track.
+func TestStateHidesTheErrorOfTheStreamBefore(t *testing.T) {
+	broken := playlist.Track{Path: "https://music.example/broken.mp3", Title: "Broken", Stream: true, DurationSecs: 180}
+	engine := &flakyEngine{play: func(path string, _ time.Duration) flakyPlay {
+		if path == broken.Path {
+			return flakyPlay{err: errors.New("unexpected EOF"), ends: true}
+		}
+		return flakyPlay{}
+	}}
+	m := newHeadlessModel(t, engine, nil, broken, playlist.Track{Path: "/music/next.flac"})
+	settleStarts(&m, m.playCurrentTrack())
+	if got := m.ipcState().Player.StreamError; got != "unexpected EOF" {
+		t.Fatalf("stream_error = %q, want the error of the broken stream", got)
+	}
+	start := m.skipNext()
+	if state := m.ipcState().Player; !state.Buffering || state.StreamError != "" {
+		t.Fatalf("while the next track loads: %+v, want buffering and no error", state)
+	}
+	settleStarts(&m, start)
+	if got := m.ipcState().Player.StreamError; got != "" {
+		t.Fatalf("stream_error = %q, want none", got)
+	}
+}
+
 // An unavailable video that repeat One plays again stops playback. A start
 // that the user asks for still skips to the next track.
 func TestUnavailableVideoDoesNotRepeatWithoutEnd(t *testing.T) {
@@ -256,21 +281,27 @@ func TestUnavailableVideoDoesNotRepeatWithoutEnd(t *testing.T) {
 	}
 }
 
-// A feed that does not load is a track that does not start.
+// A feed that does not load is a track that does not start. When the queue
+// reached the feed by itself, it also moves past an episode that does not start.
 func TestQueueSkipsAFeedThatDoesNotLoad(t *testing.T) {
 	first := playlist.Track{Path: "/music/first.flac", Title: "First"}
 	feed := playlist.Track{Path: "https://pod.example/feed.xml", Title: "Show", Feed: true}
 	last := playlist.Track{Path: "/music/last.flac", Title: "Last"}
+	dead := playlist.Track{Path: "https://pod.example/1.mp3", Title: "One", Stream: true}
+	second := playlist.Track{Path: "https://pod.example/2.mp3", Title: "Two", Stream: true}
 	for _, tt := range []struct {
-		name string
-		err  error
-		want string
+		name   string
+		tracks []playlist.Track
+		err    error
+		want   string
+		plays  string
 	}{
-		{name: "feed error", err: errors.New("http status 503"), want: "http status 503"},
-		{name: "empty feed", want: "no episodes found in feed"},
+		{name: "feed error", err: errors.New("http status 503"), want: "http status 503", plays: last.Path},
+		{name: "empty feed", want: "no episodes found in feed", plays: last.Path},
+		{name: "dead first episode", tracks: []playlist.Track{dead, second}, want: "Skipped One: http status 410", plays: second.Path},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			engine := &flakyEngine{play: playsUnless(nil, first.Path)}
+			engine := &flakyEngine{play: playsUnless(map[string]error{dead.Path: errors.New("http status 410")}, first.Path)}
 			m := newHeadlessModel(t, engine, nil, first, feed, last)
 			playFor(t, &m, 0)
 			// The tick returns the command that loads the feed. The test does
@@ -280,12 +311,48 @@ func TestQueueSkipsAFeedThatDoesNotLoad(t *testing.T) {
 			if m.playlist.Index() != 1 || !m.feedLoading {
 				t.Fatalf("index = %d, loading = %v, want the feed to load", m.playlist.Index(), m.feedLoading)
 			}
-			updated, cmd := m.Update(feedTrackResolvedMsg{err: tt.err, gen: m.requests.stream, queue: m.feedRequest})
+			if len(engine.preloadCalls) != 0 {
+				t.Fatalf("preloads = %v, want none, because a feed has no audio", engine.preloadCalls)
+			}
+			updated, cmd := m.Update(feedTrackResolvedMsg{tracks: tt.tracks, err: tt.err, gen: m.requests.stream, queue: m.feedRequest})
 			m = updated.(Model)
 			settleStarts(&m, cmd)
 
-			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != last.Path || !strings.Contains(m.status.text, tt.want) {
-				t.Fatalf("playing = %v, track = %q, status = %q, want the last track", engine.playing, got.Path, m.status.text)
+			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != tt.plays || !strings.Contains(m.status.text, tt.want) {
+				t.Fatalf("playing = %v, track = %q, status = %q, want %q", engine.playing, got.Path, m.status.text, tt.plays)
+			}
+		})
+	}
+}
+
+// The state holds the error of a feed that the user started, but not while
+// another track plays. The start of a feed clears an older error.
+func TestStateHoldsTheErrorOfAFeedThatDoesNotLoad(t *testing.T) {
+	song := playlist.Track{Path: "/music/song.flac", Title: "Song"}
+	dead := playlist.Track{Path: "/music/dead.flac", Title: "Dead"}
+	feed := playlist.Track{Path: "https://pod.example/feed.xml", Title: "Show", Feed: true}
+	for _, tt := range []struct {
+		name  string
+		first playlist.Track
+		err   error
+		want  string
+	}{
+		{name: "nothing plays", first: dead, err: errors.New("http status 503"), want: "http status 503"},
+		{name: "nothing plays, empty feed", first: dead, want: "no episodes found in feed"},
+		{name: "a song plays", first: song, err: errors.New("http status 503")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &flakyEngine{play: playsUnless(map[string]error{dead.Path: errors.New("no such file or directory")})}
+			m := newHeadlessModel(t, engine, nil, tt.first, feed)
+			settleStarts(&m, m.playCurrentTrack())
+			runIPC(t, &m, "queue.play", ipc.Params{Index: new(1)}).mustOK(t)
+			if got := m.ipcState().Player.StreamError; got != "" {
+				t.Fatalf("stream_error = %q while the feed loads, want none", got)
+			}
+			updated, _ := m.Update(feedTrackResolvedMsg{err: tt.err, gen: m.requests.stream, queue: m.feedRequest})
+			m = updated.(Model)
+			if got := m.ipcState().Player.StreamError; got != tt.want {
+				t.Fatalf("stream_error = %q, want %q", got, tt.want)
 			}
 		})
 	}

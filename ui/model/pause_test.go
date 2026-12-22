@@ -260,17 +260,16 @@ func TestPausedStartEndsWithTheNextAction(t *testing.T) {
 	song := playlist.Track{Path: "https://music.example/song.mp3", Title: "Song", Stream: true, DurationSecs: 180}
 	next := playlist.Track{Path: "https://music.example/next.mp3", Title: "Next", Stream: true, DurationSecs: 180}
 	tests := []struct {
-		name   string
-		msg    func(t *testing.T) tea.Msg
-		during string // the state while the track loads
-		want   string // the path that plays at the end, "" when nothing does
+		name string
+		msg  func(t *testing.T) tea.Msg
+		want string // the path that plays at the end, "" when nothing does
 	}{
-		{name: "play", msg: func(*testing.T) tea.Msg { return playback.PlayMsg{} }, during: "stopped", want: song.Path},
-		{name: "toggle", msg: func(*testing.T) tea.Msg { return playback.PlayPauseMsg{} }, during: "stopped", want: song.Path},
-		{name: "Enter on the row that loads", msg: func(*testing.T) tea.Msg { return tea.KeyPressMsg{Code: tea.KeyEnter} }, during: "stopped", want: song.Path},
-		{name: "next", msg: func(*testing.T) tea.Msg { return playback.NextMsg{} }, during: "stopped", want: next.Path},
-		{name: "IPC queue.play", msg: func(t *testing.T) tea.Msg { return ipcCall(t, "queue.play", ipc.Params{Index: ptr(1)}) }, during: "stopped", want: next.Path},
-		{name: "stop", msg: func(*testing.T) tea.Msg { return playback.StopMsg{} }, during: "stopped"},
+		{name: "play", msg: func(*testing.T) tea.Msg { return playback.PlayMsg{} }, want: song.Path},
+		{name: "toggle", msg: func(*testing.T) tea.Msg { return playback.PlayPauseMsg{} }, want: song.Path},
+		{name: "Enter on the row that loads", msg: func(*testing.T) tea.Msg { return tea.KeyPressMsg{Code: tea.KeyEnter} }, want: song.Path},
+		{name: "next", msg: func(*testing.T) tea.Msg { return playback.NextMsg{} }, want: next.Path},
+		{name: "IPC queue.play", msg: func(t *testing.T) tea.Msg { return ipcCall(t, "queue.play", ipc.Params{Index: ptr(1)}) }, want: next.Path},
+		{name: "stop", msg: func(*testing.T) tea.Msg { return playback.StopMsg{} }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -281,8 +280,8 @@ func TestPausedStartEndsWithTheNextAction(t *testing.T) {
 			sendMsg(&m, playback.PauseMsg{})
 
 			follow := sendMsg(&m, tt.msg(t))
-			if got := m.ipcState().Player.State; got != tt.during {
-				t.Fatalf("state = %q, want %q", got, tt.during)
+			if got := m.ipcState().Player.State; got != "stopped" {
+				t.Fatalf("state = %q while the track loads, want no pause", got)
 			}
 			settleStarts(&m, load)
 			settleStarts(&m, follow)
@@ -301,8 +300,8 @@ func TestPausedStartEndsWithTheNextAction(t *testing.T) {
 	}
 }
 
-// A skip while the old track is paused starts the new track with sound, so
-// the state does not name a pause while the new track loads.
+// A skip while the old track is paused starts the new track with sound. The
+// state then names no pause while the new track loads.
 func TestSkipWhilePausedPlaysTheNextTrack(t *testing.T) {
 	engine := &headlessEngine{}
 	m := newHeadlessModel(t, engine, nil,

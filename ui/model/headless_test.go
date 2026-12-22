@@ -259,14 +259,17 @@ func TestHeadlessTrackStartSkipsProviderPaneRefresh(t *testing.T) {
 // A failed start goes to the log, because a headless Model shows no error.
 func TestPlayFailureIsLogged(t *testing.T) {
 	const login = "&s=salt&t=token&u=user"
+	busy := errors.New("device busy")
 	for _, tc := range []struct {
 		name  string
 		track playlist.Track
+		err   error
 	}{
-		{name: "local file", track: playlist.Track{Path: "/music/broken.flac", Title: "Broken"}},
-		{name: "stream", track: playlist.Track{Path: "https://radio.example.com/offline", Title: "Offline", Stream: true}},
-		{name: "stream with a login", track: playlist.Track{Path: "https://old.example.com/rest/stream?id=s1" + login, Title: "Old", Stream: true}},
-		{name: "direct start with a login", track: playlist.Track{Path: "https://old.example.com/rest/stream?id=s1" + login, Title: "Old"}},
+		{name: "local file", track: playlist.Track{Path: "/music/broken.flac", Title: "Broken"}, err: busy},
+		{name: "stream", track: playlist.Track{Path: "https://radio.example.com/offline", Title: "Offline", Stream: true}, err: busy},
+		{name: "stream with a login", track: playlist.Track{Path: "https://old.example.com/rest/stream?id=s1" + login, Title: "Old", Stream: true}, err: busy},
+		{name: "direct start with a login", track: playlist.Track{Path: "https://old.example.com/rest/stream?id=s1" + login, Title: "Old"}, err: busy},
+		{name: "sign-in", track: playlist.Track{Path: "https://old.example.com/rest/stream?id=s1" + login, Title: "Old", Stream: true}, err: playlist.ErrNeedsAuth},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logPath := filepath.Join(t.TempDir(), "cliamp.log")
@@ -275,19 +278,18 @@ func TestPlayFailureIsLogged(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = closeLog() })
-			failure := errors.New("device busy")
-			m := newHeadlessModel(t, &headlessEngine{playbackFakeEngine: playbackFakeEngine{playErr: failure}}, nil, tc.track)
+			m := newHeadlessModel(t, &headlessEngine{playbackFakeEngine: playbackFakeEngine{playErr: tc.err}}, nil, tc.track)
 
 			settlePlay(t, &m, m.playCurrentTrack())
-			if !errors.Is(m.err, failure) {
-				t.Fatalf("model error = %v, want %v", m.err, failure)
+			if got := m.ipcState().Player.StreamError; got != tc.err.Error() {
+				t.Fatalf("stream_error = %q, want %q", got, tc.err)
 			}
 			data, err := os.ReadFile(logPath)
 			if err != nil {
 				t.Fatal(err)
 			}
 			path := strings.TrimSuffix(tc.track.Path, login)
-			if log := string(data); !strings.Contains(log, "level=WARN") || !strings.Contains(log, path) || !strings.Contains(log, "device busy") {
+			if log := string(data); !strings.Contains(log, "level=WARN") || !strings.Contains(log, path) || !strings.Contains(log, tc.err.Error()) {
 				t.Fatalf("log = %q, want a warning with the path and the error", log)
 			} else if strings.Contains(log, "token") {
 				t.Fatalf("log = %q holds the login", log)
@@ -334,23 +336,35 @@ func TestConfigSaveFailureIsLogged(t *testing.T) {
 	}
 }
 
-// The feeds and pages on the command line resolve after the start. A failure
-// goes to the log, because a headless Model shows no error.
+// The feeds and pages on the command line resolve after the start. A feed in
+// the queue resolves when it plays. A failure goes to the log, because a
+// headless Model shows no error.
 func TestURLResolveFailureIsLogged(t *testing.T) {
-	logPath := filepath.Join(t.TempDir(), "cliamp.log")
-	closeLog, err := applog.Init(logPath, applog.LevelWarn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = closeLog() })
-	m := newHeadlessModel(t, &headlessEngine{}, nil)
+	offline := errors.New("feed offline")
+	for _, tc := range []struct {
+		name string
+		msg  tea.Msg
+	}{
+		{name: "start arguments", msg: feedsLoadedMsg{err: offline}},
+		{name: "feed in the queue", msg: feedTrackResolvedMsg{err: offline}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logPath := filepath.Join(t.TempDir(), "cliamp.log")
+			closeLog, err := applog.Init(logPath, applog.LevelWarn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = closeLog() })
+			m := newHeadlessModel(t, &headlessEngine{}, nil)
 
-	m.Update(feedsLoadedMsg{err: errors.New("feed offline")})
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if log := string(data); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "feed offline") {
-		t.Fatalf("log = %q, want a warning with the error", log)
+			m.Update(tc.msg)
+			data, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if log := string(data); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "feed offline") {
+				t.Fatalf("log = %q, want a warning with the error", log)
+			}
+		})
 	}
 }

@@ -43,9 +43,13 @@ func playsLive(track playlist.Track, engine player.Engine) bool {
 }
 
 // playbackErr returns the error of the stream that plays. When nothing plays,
-// it returns why the last track did not start.
+// it returns why the last track did not start. While a track loads, it returns
+// nil, because the engine still holds the stream before it.
 func (m *Model) playbackErr() error {
-	if err := m.playerStreamErr(); err != nil || m.buffering {
+	if m.buffering {
+		return nil
+	}
+	if err := m.playerStreamErr(); err != nil {
 		return err
 	}
 	return m.startErr
@@ -128,7 +132,7 @@ func (m *Model) stopPlayback() (playlist.Track, bool) {
 	m.player.Stop()
 	m.clearPreload()
 	m.clockFresh = false
-	// The refused stream result would have cleared these; nothing else will.
+	// The refused stream result would have cleared these. Nothing else will.
 	m.buffering = false
 	m.startPaused = false
 	// A pending reconnect would restart the playlist's current track when its

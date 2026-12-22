@@ -97,8 +97,8 @@ func TestFailedStartStopsTheOldAudio(t *testing.T) {
 	}
 }
 
-// While the directory looks up the new URL of a dead station, the old audio
-// is off and the state shows that the station still starts.
+// The directory looks up the new URL of a dead station. Until it answers, the
+// old audio is off and the state shows that the station still starts.
 func TestStationLookupStopsTheOldAudio(t *testing.T) {
 	station := playlist.Track{
 		Path: "https://old.example/live", Title: "Power FM", Stream: true, Realtime: true,

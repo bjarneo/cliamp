@@ -256,8 +256,8 @@ func (m *Model) playTrackImmediate(track playlist.Track) tea.Cmd {
 
 // idleForNewTrack reports whether a track that is added now should start
 // playing: nothing plays or is paused, and no track is still starting. While a
-// stream or file is buffering, the player is not playing yet, and starting the
-// added track would replace the one the user asked for first.
+// track buffers, the player does not play yet. The added track must not replace
+// the one that the user asked for first.
 func (m *Model) idleForNewTrack() bool {
 	return !m.player.IsPlaying() && !m.buffering && !m.startHeld()
 }
@@ -499,9 +499,9 @@ func (m *Model) playFollowing(track playlist.Track) tea.Cmd {
 	return m.startTrack(track)
 }
 
-// startTrack starts a track. The start runs in a command, so a slow open, such
-// as a stream or a file on a network share, does not freeze the UI. The player
-// picks the pipeline, such as the yt-dlp | ffmpeg chain for a yt-dlp page URL.
+// startTrack starts a track. The start runs in a command, so that a slow stream
+// or a file on a network share does not freeze the UI. The player picks the
+// pipeline, such as the yt-dlp | ffmpeg chain for a yt-dlp page URL.
 func (m *Model) startTrack(track playlist.Track) tea.Cmd {
 	m.pausedAt = time.Time{}
 	if track.Feed || playlist.IsFeed(track.Path) {
@@ -509,6 +509,7 @@ func (m *Model) startTrack(track playlist.Track) tea.Cmd {
 		// continueQueueCmd does not see it. A batch that is still loading
 		// must not start another track in the meantime.
 		m.cancelQueueResume()
+		m.startErr = nil
 		return resolveFeedTrackCmd(track.Path, m.requests.stream, m.startFeedLoad("Loading feed..."))
 	}
 	// The track that plays now is left, so it can scrobble before the

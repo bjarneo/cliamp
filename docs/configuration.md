@@ -242,7 +242,7 @@ A pause holds the next restart. When you resume, cliamp restarts the stream at o
 
 A local file gets no restart. If it fails in the middle, cliamp shows the reason and plays the next track.
 When a track ends and the next one does not start, cliamp skips it. A sign-in error or a yt-dlp error that can hit each video stops playback instead. cliamp also skips an unavailable video that you start yourself. Such a video is, for example, private, removed, blocked in your country or for members only.
-When no track of the queue starts, playback stops on the first one that failed and shows its error. A track that you start yourself also stops with its error.
+When no track of the queue starts, playback stops on the first one that failed and shows its error. Any other track that you start yourself also stops with its error.
 
 The default Bars visualizer shows a static baseline when playback stops.
 When you pause, the main built-in visualizer keeps a dim copy of the last frame.

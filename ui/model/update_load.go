@@ -97,13 +97,19 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 	if msg.gen != m.requests.stream || msg.queue != m.requests.queue {
 		return nil
 	}
-	if m.failedRun.auto && len(msg.tracks) == 0 {
+	if len(msg.tracks) == 0 {
 		err := msg.err
 		if err == nil {
 			err = errors.New("no episodes found in feed")
 		}
 		track, _ := m.playlist.Current()
-		return m.skipFailedTrack(track, err)
+		applog.Warn("play %q: %v", playlist.WithoutLogin(track.Path), err)
+		if m.failedRun.auto {
+			return m.skipFailedTrack(track, err)
+		}
+		if !m.player.IsPlaying() {
+			m.startErr = err
+		}
 	}
 	if msg.err != nil {
 		m.failLoad(&loadError{error: msg.err, retry: func(m *Model) tea.Cmd {
@@ -125,7 +131,12 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 	m.applyHeightMode()
 	m.adjustScroll()
 	m.status.Showf(statusTTLDefault, "%sLoaded %s", m.offerReplaceUndo(undo), episodeCount(msg.tracks, 0))
-	return m.playCurrentTrack()
+	auto := m.failedRun.auto
+	cmd := m.playCurrentTrack()
+	// A queue that reached the feed by itself also moves past an episode that
+	// does not start.
+	m.failedRun.auto = auto
+	return cmd
 }
 
 // episodeCount names the loaded episodes in a status message. It says when
