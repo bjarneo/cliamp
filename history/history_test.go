@@ -436,9 +436,6 @@ func TestMergeTrackMeta(t *testing.T) {
 // Every cliamp process has its own Store, so the per-Store mutex cannot keep
 // two processes from overwriting each other's Record. The file lock must.
 func TestRecordFromSeparateStoresKeepsEveryEntry(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fileutil.LockFile takes no lock on Windows")
-	}
 	tests := []struct {
 		name   string
 		stores int

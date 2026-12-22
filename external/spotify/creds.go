@@ -27,8 +27,8 @@ func CredsPath() (string, error) { return credsFile.Path() }
 // Returns true if a file was removed, false if it did not exist.
 func DeleteCreds() (bool, error) { return credsFile.Delete() }
 
-// credsMu is the lock of lockCreds in this process. fileutil.LockFile does not
-// lock on Windows.
+// credsMu is the lock of lockCreds in this process. It also works when the file
+// lock fails.
 var credsMu sync.Mutex
 
 // lockCreds locks the stored sign-in in this process and in the other cliamp

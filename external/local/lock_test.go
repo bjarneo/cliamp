@@ -3,7 +3,6 @@ package local
 import (
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -16,9 +15,6 @@ import (
 // Provider. Two Provider values that change one playlist at the same time
 // must not lose each other's change.
 func TestSeparateProvidersKeepConcurrentChanges(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fileutil.LockFile takes no lock on Windows")
-	}
 	const n = 15
 	const name = "Mix"
 	track := func(worker, i int) playlist.Track {
