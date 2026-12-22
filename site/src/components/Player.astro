@@ -6,7 +6,7 @@ import Icon from './Icon.astro';
   <div class="titlebar">
     <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
     <span><Icon name="terminal" size={16} /> cliamp radio</span>
-    <button id="expand" aria-pressed="false" aria-label="Expand player" title="Expand player"><Icon name="expand" size={17} /><Icon name="collapse" size={17} /></button>
+    <button id="expand" aria-label="Expand player" title="Expand player"><Icon name="expand" size={17} /><Icon name="collapse" size={17} /></button>
   </div>
   <div class="terminal">
     <div class="row title"><strong>C L I A M P</strong><span>[Playlist]</span></div>
@@ -23,7 +23,7 @@ import Icon from './Icon.astro';
     <div class="progress" aria-hidden="true"><span>STREAMING</span></div>
     <div class="row settings">
       <button id="eq" title="Next EQ preset (e)" aria-keyshortcuts="e">EQ <span id="preset">Flat</span></button>
-      <button id="mute" aria-label="VOL: Mute" title="Mute volume" aria-pressed="false">VOL</button>
+      <button id="mute" aria-label="VOL: Mute" title="Mute volume">VOL</button>
       <label class="meter">
         <span id="blocks" aria-hidden="true">████████░░</span>
         <input id="volume" type="range" min="0" max="100" value="75" aria-label="Volume" />
@@ -51,7 +51,7 @@ import Icon from './Icon.astro';
       ))}
     </div>
     <div class="hints">
-      <button id="play" aria-pressed="false" aria-keyshortcuts="Space"><kbd>Space</kbd><span>Play</span></button>
+      <button id="play" aria-keyshortcuts="Space"><kbd>Space</kbd><span>Play</span></button>
       <button id="prev" title="Previous station" aria-keyshortcuts=","><kbd>&lt;</kbd> Prev</button>
       <button id="next" title="Next station" aria-keyshortcuts="."><kbd>&gt;</kbd> Next</button>
       <button id="visualizer" aria-keyshortcuts="v" title="Change visualizer"><kbd>v</kbd> Visualizer</button>
@@ -91,7 +91,7 @@ import Icon from './Icon.astro';
   .lights i:nth-child(2) { background: #ffd28a; }
   .lights i:nth-child(3) { background: #7cdaab; }
   #expand { width: 36px; height: 36px; justify-content: center; }
-  #expand[aria-pressed=false] :global(svg:last-child), #expand[aria-pressed=true] :global(svg:first-child) { display: none; }
+  #player:not(.expanded) #expand :global(svg:last-child), .expanded #expand :global(svg:first-child) { display: none; }
   .terminal { padding: 13px var(--pad) 10px; }
   .row { min-height: 21px; gap: 1ch; }
   .title { justify-content: space-between; color: var(--muted); margin-bottom: 3px; }

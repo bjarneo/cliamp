@@ -78,7 +78,7 @@
     {
       "name":"Keyboard actions", "kind":"button", "refersTo":"hints",
       "description":"Each hint is a button. The row follows the playlist above 920px and precedes it at 920px and below.",
-      "html":"<div class='ds-hints'><button type='button' aria-pressed='false' aria-keyshortcuts='Space'><kbd>Space</kbd>Play</button><button type='button' aria-keyshortcuts=','><kbd>&lt;</kbd>Prev</button><button type='button' aria-keyshortcuts='.'><kbd>&gt;</kbd>Next</button><button type='button' aria-keyshortcuts='v'><kbd>v</kbd>Visualizer</button></div>",
+      "html":"<div class='ds-hints'><button type='button' aria-keyshortcuts='Space'><kbd>Space</kbd>Play</button><button type='button' aria-keyshortcuts=','><kbd>&lt;</kbd>Prev</button><button type='button' aria-keyshortcuts='.'><kbd>&gt;</kbd>Next</button><button type='button' aria-keyshortcuts='v'><kbd>v</kbd>Visualizer</button></div>",
       "css":".ds-hints{display:flex;justify-content:space-between;gap:.5ch;padding-top:8px;font:500 clamp(12px,1vw,14px)/1.5 var(--mono,'JetBrains Mono',ui-monospace,monospace)}.ds-hints button{display:flex;align-items:center;gap:.7ch;height:32px;font:inherit;font-size:.94em;color:var(--fg,#f6f5ff);cursor:pointer;background:none;border:none;padding:0}.ds-hints kbd{font:inherit;border:0;border-radius:2px;background:var(--panel,#161627);color:var(--accent,#bda6ff);padding:1px .65ch}.ds-hints button:hover{color:var(--accent,#bda6ff)}.ds-hints button:hover kbd,.ds-hints button:first-child kbd{color:var(--bg,#0a0b17);background:var(--accent,#bda6ff)}.ds-hints button:first-child:hover kbd{background:var(--fg,#f6f5ff)}.ds-hints button:focus-visible{outline:2px solid var(--accent,#bda6ff);outline-offset:4px}@media(max-width:920px){.ds-hints{padding-top:0;font-size:clamp(12px,3.1vw,14px)}}@media(max-width:410px),(min-width:921px) and (max-width:1010px){.ds-hints button:last-child{display:none}}"
     },
     {
@@ -90,7 +90,7 @@
     {
       "name":"Volume", "kind":"input", "refersTo":"volume",
       "description":"VOL toggles mute. A transparent range input covers ten blocks. The initial level is 75 percent, or -2 dB.",
-      "html":"<div class='ds-volume'><button type='button' aria-label='VOL: Mute' aria-pressed='false'>VOL</button><label><span aria-hidden='true'>████████░░</span><input type='range' min='0' max='100' value='75' aria-label='Volume'></label><span>-2 dB</span></div>",
+      "html":"<div class='ds-volume'><button type='button' aria-label='VOL: Mute'>VOL</button><label><span aria-hidden='true'>████████░░</span><input type='range' min='0' max='100' value='75' aria-label='Volume'></label><span>-2 dB</span></div>",
       "css":".ds-volume{display:flex;align-items:center;gap:1ch;color:var(--secondary,#ceccdf);font:500 clamp(12px,1vw,14px)/1.5 var(--mono,'JetBrains Mono',ui-monospace,monospace)}.ds-volume button{cursor:pointer;font:inherit;border:0;background:none;padding:0;color:var(--muted,#a5a4bc)}.ds-volume button:hover{color:var(--accent,#bda6ff);text-decoration:underline;text-underline-offset:3px}.ds-volume label{position:relative;display:flex;align-items:center;height:26px;color:var(--accent,#bda6ff)}.ds-volume input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.ds-volume>span{min-width:6ch;text-align:right}.ds-volume button:focus-visible,.ds-volume label:focus-within{outline:2px solid var(--accent,#bda6ff);outline-offset:4px}.ds-volume label:focus-within{outline-offset:2px}@media(max-width:485px){.ds-volume label{height:25px}}"
     },
     {

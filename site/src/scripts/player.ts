@@ -35,7 +35,6 @@ function playbackState(state: 'idle' | 'loading' | 'playing', onTimeout?: () => 
   player.dataset.state = state;
   get('state').textContent = { idle: 'Stopped', loading: 'Buffering…', playing: 'Streaming' }[state];
   get('play').querySelector('span')!.textContent = on ? 'Stop' : 'Play';
-  get('play').setAttribute('aria-pressed', String(on));
   for (const button of tuneButtons) {
     const active = on && Number(button.dataset.tune) === selected;
     button.querySelector('[data-action]')!.textContent = active ? 'Stop' : 'Play';
@@ -227,7 +226,6 @@ function changeVolume() {
   get('decibels').textContent = value ? `${db || '+0'} dB` : 'Muted';
   if (value) lastVolume = volume.value;
   if (audio) audio.volume = value / 100;
-  get('mute').setAttribute('aria-pressed', String(!value));
   get('mute').setAttribute('aria-label', value ? 'VOL: Mute' : 'VOL: Unmute');
   get('mute').title = value ? 'Mute volume' : 'Unmute volume';
 }
@@ -246,7 +244,6 @@ function expand(open: boolean) {
   const height = player.offsetHeight;
   player.classList.toggle('expanded', open);
   const label = open ? 'Collapse player' : 'Expand player';
-  get('expand').setAttribute('aria-pressed', String(open));
   get('expand').setAttribute('aria-label', label);
   get('expand').title = label;
   if (open) {
