@@ -1,8 +1,8 @@
 A retro terminal music player inspired by Winamp. Play local files, streams, radio, podcasts, Spotify, Navidrome, Plex, Jellyfin and Emby. Add 12 [standalone Wasm providers](docs/providers.md) for other services.
 
-**[cliamp.stream](https://cliamp.stream)** | **[docs](https://docs.cliamp.stream)** | **[android](https://github.com/cliamp/cliamp-mobile)** | **[discord](https://discord.gg/4VpCzXPuj2)**
+**[cliamp.stream](https://cliamp.stream)** | **[docs](https://docs.cliamp.stream)** | **[android](https://github.com/cliamp/kleeamp)** | **[discord](https://discord.gg/4VpCzXPuj2)**
 
-On a phone, run [cliamp mobile](https://github.com/cliamp/cliamp-mobile). It is a native Android client for radio, podcasts, and the same servers this player talks to.
+On a phone, run [kleeamp](https://github.com/cliamp/kleeamp). It is a native Android client for radio, podcasts, and the same servers this player talks to.
 
 cliamp uses [Bubbletea](https://github.com/charmbracelet/bubbletea), [Lip Gloss](https://github.com/charmbracelet/lipgloss), [Beep](https://github.com/gopxl/beep), and [go-librespot](https://github.com/devgianlu/go-librespot).
 
@@ -41,7 +41,7 @@ curl -fsSL https://cliamp.stream/install.sh | sh
 brew install bjarneo/cliamp/cliamp
 ```
 
-The formula installs all required runtime libraries.
+On macOS, the formula installs all required runtime libraries. On Linux, cliamp also needs the ALSA library of your distribution, such as `libasound2` or `alsa-lib`.
 
 **Arch Linux (AUR)**
 
@@ -70,9 +70,9 @@ environment.systemPackages = [
 
 Download from [GitHub Releases](https://github.com/bjarneo/cliamp/releases/latest).
 
-> **macOS:** Pre-built binaries link dynamically to FLAC, Vorbis, Ogg, and mpg123
-> from Homebrew. If you download from Releases or use `install.sh`, install these
-> libraries first. Otherwise, you can see errors such as
+> **macOS on Apple Silicon:** The pre-built binary links dynamically to FLAC,
+> Vorbis, Ogg, and mpg123 from Homebrew. If you download from Releases or use
+> `install.sh`, install these libraries first. Otherwise, you can see errors such as
 > `Library not loaded: /opt/homebrew/opt/libvorbis/lib/libvorbisenc.2.dylib`:
 >
 > ```sh
@@ -80,6 +80,8 @@ Download from [GitHub Releases](https://github.com/bjarneo/cliamp/releases/lates
 > ```
 >
 > `brew install bjarneo/cliamp/cliamp` installs these libraries.
+>
+> **macOS on Intel:** The pre-built binary needs no extra codec packages.
 >
 > **Linux:** Pre-built binaries link FLAC, Vorbis, Ogg, and mpg123 statically. No
 > extra codec packages are required. You can still need an ALSA bridge for your
@@ -94,7 +96,7 @@ Download from [GitHub Releases](https://github.com/bjarneo/cliamp/releases/lates
 **Optional runtime dependencies** for all platforms and install methods:
 
 - [ffmpeg](https://ffmpeg.org/) for AAC, ALAC, Opus, WMA, and WavPack playback
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili, and NetEase Cloud Music
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) for YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp, Bilibili, and NetEase Cloud Music. These sites also need ffmpeg.
 
 On macOS, run `brew install ffmpeg yt-dlp`. On Linux, use your distribution package manager.
 
@@ -111,10 +113,12 @@ Do not use `go install github.com/bjarneo/cliamp@latest`. It installs version 1.
 ## Quick Start
 
 ```sh
-cliamp ~/Music                     # play a directory
-cliamp *.mp3 *.flac               # play files
-cliamp https://example.com/stream  # play a URL
+cliamp --auto-play ~/Music                     # play a directory
+cliamp --auto-play *.mp3 *.flac                # play files
+cliamp --auto-play https://example.com/stream  # play a URL
 ```
+
+Without `--auto-play`, cliamp loads the tracks and waits. Press `Space` to start playback.
 
 Press `Ctrl+K` to see all keybindings.
 
@@ -217,7 +221,7 @@ timezone, never from a geo-IP service. See [docs/radio.md](docs/radio.md).
 
 Add your own stations to `~/.config/cliamp/radios.toml` (or `%APPDATA%\cliamp\radios.toml` on Windows unless `HOME` names another directory). See [docs/configuration.md](docs/configuration.md#custom-radio-stations).
 
-To host a radio station, use [cliamp-server](https://github.com/bjarneo/cliamp-server).
+To host a radio station, use [cliamp-server](https://github.com/cliamp/cliamp-server).
 
 ## Building from source
 
@@ -229,19 +233,19 @@ To host a radio station, use [cliamp-server](https://github.com/bjarneo/cliamp-s
 **Linux (Debian/Ubuntu):**
 
 ```sh
-sudo apt install libasound2-dev libflac-dev libvorbis-dev libogg-dev libmpg123-dev
+sudo apt install build-essential pkg-config libasound2-dev libflac-dev libvorbis-dev libogg-dev libmpg123-dev
 ```
 
 **Linux (Fedora):**
 
 ```sh
-sudo dnf install alsa-lib-devel flac-devel libvorbis-devel libogg-devel mpg123-devel
+sudo dnf install gcc make pkgconf-pkg-config alsa-lib-devel flac-devel libvorbis-devel libogg-devel mpg123-devel
 ```
 
 **Linux (Arch):**
 
 ```sh
-sudo pacman -S alsa-lib flac libvorbis libogg mpg123
+sudo pacman -S base-devel alsa-lib flac libvorbis libogg mpg123
 ```
 
 **macOS:**
@@ -269,13 +273,13 @@ brew install flac libvorbis libogg mpg123 pkg-config
    ```
 
    If the command causes the error `go: cannot find GOROOT directory: 'go' binary is trimmed and GOROOT is not set`,
-   it means that the enviroment `GOROOT` variable has to be manually set:
+   it means that the environment variable `GOROOT` has to be manually set:
 
    ```sh
    export GOROOT=/mingw64/lib/go
    ```
 
-   Now, when running `go env GOROOT`, the output should be: `<mtsys2-install-folder>/mingw64/lib/go`
+   Now, when running `go env GOROOT`, the output should be: `<msys2-install-folder>/mingw64/lib/go`
 3. In that MinGW64 terminal, build with CGO enabled. This keeps `gcc` and `pkg-config` on `PATH`:
 
    ```sh
@@ -337,6 +341,24 @@ sudo apt install libasound2-plugins
 
 On WSL2 see [WSL2 setup](docs/configuration.md#wsl2-windows-subsystem-for-linux)
 for the extra ALSA routing step.
+
+**The kernel kills cliamp after the start**
+
+On Linux, the shell prints `Killed`, the exit code is 137 and `cliamp.log` shows
+no error. This can occur after you install `rtkit`. The ALSA plugin of PipeWire
+then gets a realtime audio thread with a CPU time limit. When the thread passes
+the limit, the kernel kills cliamp.
+
+To confirm the cause, stop `rtkit` and start cliamp:
+
+```sh
+sudo systemctl mask --now rtkit-daemon
+cliamp
+sudo systemctl unmask rtkit-daemon
+```
+
+When cliamp plays without `rtkit`, set higher values for `rt.time.soft` and
+`rt.time.hard` of `libpipewire-module-rt` in the PipeWire `client.conf`.
 
 ## Author
 
