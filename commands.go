@@ -980,8 +980,12 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 
 // knowServers lets a command that reads the saved tracks recognize the old
 // stream URLs of the configured servers, as the player does. When the config
-// does not load, these URLs stay as they are.
+// does not load, these URLs stay as they are. A completion reads no tracks, and
+// zsh shows its stderr in the prompt, so it does not load the config.
 func knowServers(ctx context.Context, _ *cli.Command) (context.Context, error) {
+	if slices.Contains(os.Args, "--generate-shell-completion") {
+		return ctx, nil
+	}
 	if cfg, err := cmd.LoadConfig(); err == nil {
 		playlist.SetStreamOwner(streamOwner(cfg, newNavidrome(cfg.Navidrome)))
 	}

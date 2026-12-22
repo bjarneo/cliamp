@@ -67,6 +67,9 @@ password = "hunter2"
 		if want := "warning: " + notice + "\n"; r.stderr != want || strings.TrimSpace(r.stdout) != "[]" || r.code != 0 {
 			t.Errorf("want %q on stderr and no change of the output:\n%s", want, r)
 		}
+		if r := e.run("history", "--generate-shell-completion"); r.stderr != "" || !strings.Contains(r.stdout, "clear") {
+			t.Errorf("want the completions and nothing on stderr:\n%s", r)
+		}
 	})
 	t.Run("setup", func(t *testing.T) {
 		e := newEnv(t)
