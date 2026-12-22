@@ -190,7 +190,7 @@ of its result.
 | Field | Description |
 | --- | --- |
 | `revision` | Increases each time the state changes. A change of the position alone does not count. |
-| `player.state` | `playing`, `paused` or `stopped`. |
+| `player.state` | `playing`, `paused` or `stopped`. After a pause, a track that loads or that waits for a restart is also `paused`. |
 | `player.position`, `player.duration` | Seconds. `duration` is 0 for a live stream. |
 | `player.seekable` | `false` for a stream that cannot seek. |
 | `player.buffering` | `true` while a stream fills its buffer. |
@@ -260,8 +260,8 @@ The default `limit` is 100, except for `provider.catalog`, which uses 50.
 
 | Method | Parameters | State |
 | --- | --- | --- |
-| `player.play` | none | ✓ |
-| `player.pause` | none | ✓ |
+| `player.play` | none. A stream that waits for a restart restarts at once. | ✓ |
+| `player.pause` | none. A track that still loads then starts paused. A stream that waits for a restart waits until `player.play`. | ✓ |
 | `player.toggle` | none | ✓ |
 | `player.stop` | none | ✓ |
 | `player.next` | none | ✓ |

@@ -33,7 +33,7 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 
 | Key | Action |
 |---|---|
-| `Space` | Play / Pause |
+| `Space` | Play / Pause. A track that still loads then starts paused. |
 | `s` | Stop |
 | `>` `.` | Next track |
 | `<` `,` | Previous track. After the first 3 seconds of a track, restart that track. |

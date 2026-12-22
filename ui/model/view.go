@@ -784,6 +784,8 @@ func (m Model) playbackReadout(track playlist.Track) (string, string) {
 
 	var status string
 	switch {
+	case m.startHeld():
+		status = labelStyle.Render("⏸ Paused")
 	case !m.reconnect.at.IsZero():
 		status = feedbackWarningStyle.Render(m.reconnectLabel())
 	case m.seek.active:

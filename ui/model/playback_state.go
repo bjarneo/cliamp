@@ -1,6 +1,10 @@
 package model
 
 import (
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -47,6 +51,39 @@ func (m *Model) playbackErr() error {
 	return m.startErr
 }
 
+// startPending reports a track that loads or that waits for a restart.
+func (m Model) startPending() bool {
+	return m.buffering || !m.reconnect.at.IsZero()
+}
+
+// startHeld reports that the user paused while the start of a track is
+// pending. A track that loads then starts paused, and a restart waits until
+// the user resumes.
+func (m Model) startHeld() bool {
+	return m.startPaused && m.startPending()
+}
+
+// holdStart pauses while the start of a track is pending. The engine can still
+// play the track before it, so that audio pauses too.
+func (m *Model) holdStart() {
+	m.startPaused = true
+	if m.player.IsPlaying() && !m.player.IsPaused() {
+		m.togglePlayerPause()
+	}
+}
+
+// releaseStart lets a pending start go on with sound. A restart does not wait
+// for its delay.
+func (m *Model) releaseStart() tea.Cmd {
+	m.startPaused = false
+	m.pausedAt = time.Time{}
+	if m.buffering {
+		return nil
+	}
+	cmd, _ := m.restartStream()
+	return cmd
+}
+
 func (m *Model) setPlaybackTrack(track playlist.Track) {
 	m.playingTrack = track
 	m.playingTrackActive = true
@@ -91,8 +128,9 @@ func (m *Model) stopPlayback() (playlist.Track, bool) {
 	m.player.Stop()
 	m.clearPreload()
 	m.clockFresh = false
-	// The refused stream result would have cleared this; nothing else will.
+	// The refused stream result would have cleared these; nothing else will.
 	m.buffering = false
+	m.startPaused = false
 	// A pending reconnect would restart the playlist's current track when its
 	// timer fires, and its "reconnecting in" message would stay up. An error
 	// shown since then is left alone.

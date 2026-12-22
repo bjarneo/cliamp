@@ -262,7 +262,7 @@ func (m *Model) isFullyIdle() bool {
 	if !m.status.expiresAt.IsZero() || len(m.logLines) > 0 {
 		return false
 	}
-	if !m.reconnect.at.IsZero() {
+	if !m.reconnect.at.IsZero() && !m.startPaused {
 		return false
 	}
 	if m.seek.active || m.seek.timer > 0 || m.seek.grace > 0 || m.speedSaveAfter > 0 || m.eqSaveAfter > 0 {
@@ -554,7 +554,8 @@ func (m *Model) tickExpire(now time.Time, dt time.Duration) {
 // schedules a reconnect for streams. When no restart is left, it returns the
 // command that starts the next track. It stays quiet during a yt-dlp seek and
 // its grace period, because killing the old pipeline triggers a transient
-// error that can persist for a few ticks. A lost audio output stops playback.
+// error that can persist for a few ticks. It also stays quiet in a pause,
+// because a restart plays. A lost audio output stops playback.
 func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 	err := m.playerStreamErr()
 	if errors.Is(err, player.ErrOutputLost) {
@@ -565,7 +566,7 @@ func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 		}
 		return nil
 	}
-	if err == nil || m.seek.active || m.seek.grace != 0 || m.buffering || !m.reconnect.at.IsZero() {
+	if err == nil || m.player.IsPaused() || m.seek.active || m.seek.grace != 0 || m.startPending() {
 		return nil
 	}
 	track, idx := m.currentPlaybackTrack()
@@ -649,11 +650,18 @@ func (m *Model) tickNetwork(dt time.Duration) {
 }
 
 // tickReconnect restarts the current track when the scheduled reconnect is
-// due. It returns true when it restarted a track, and the tick then ends.
+// due and the user did not pause. It returns true when it restarted a track,
+// and the tick then ends.
 func (m *Model) tickReconnect(now time.Time) (tea.Cmd, bool) {
-	if m.reconnect.at.IsZero() || !now.After(m.reconnect.at) {
+	if m.reconnect.at.IsZero() || m.startPaused || !now.After(m.reconnect.at) {
 		return nil, false
 	}
+	return m.restartStream()
+}
+
+// restartStream runs the scheduled reconnect. It returns true when it
+// restarted a track.
+func (m *Model) restartStream() (tea.Cmd, bool) {
 	track, idx := m.currentPlaybackTrack()
 	m.reconnect.at = time.Time{}
 	m.player.Stop()
@@ -714,7 +722,7 @@ func (m *Model) tickGapless() (cmds []tea.Cmd, playing bool) {
 // while a yt-dlp download still buffers, so that the playlist does not
 // advance on every tick while the resolve runs.
 func (m *Model) tickDrain(now time.Time) tea.Cmd {
-	if !m.player.IsPlaying() || m.player.IsPaused() || !m.player.Drained() || m.buffering || !m.reconnect.at.IsZero() {
+	if !m.player.IsPlaying() || m.player.IsPaused() || !m.player.Drained() || m.startPending() {
 		return nil
 	}
 	finishedTrack, idx := m.currentPlaybackTrack()

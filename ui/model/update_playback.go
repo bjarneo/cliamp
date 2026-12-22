@@ -15,6 +15,9 @@ import (
 )
 
 func (m *Model) reconnectLabel() string {
+	if m.startPaused {
+		return "Reconnects on resume"
+	}
 	left := max(0, time.Until(m.reconnect.at))
 	return fmt.Sprintf("Retry %d/%d in %ds", m.reconnect.attempts, m.reconnect.limit(), (left+time.Second-1)/time.Second)
 }
@@ -282,6 +285,10 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 			m.status.Errorf(statusTTLLong, "Couldn't play %s — track is gated, restricted, or unavailable.", track.DisplayName())
 		}
 		return nil
+	}
+	if m.startPaused {
+		m.startPaused = false
+		m.togglePlayerPause()
 	}
 	m.err = nil
 	// The restarts still count, because a server can accept a start and then

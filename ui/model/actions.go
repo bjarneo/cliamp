@@ -26,17 +26,24 @@ func (m *Model) skipPrev() tea.Cmd {
 	return m.prevTrack()
 }
 
-// play starts or resumes playback. It does nothing while a track plays.
+// play starts or resumes playback. It does nothing while a track plays or
+// loads. A stream that waits for a restart restarts at once.
 func (m *Model) play() tea.Cmd {
+	if m.startPending() {
+		return m.releaseStart()
+	}
 	if m.playerStatus() == "playing" {
 		return nil
 	}
 	return m.togglePlayPause()
 }
 
-// pause pauses the track that plays. It does nothing when no track plays.
+// pause pauses the track that plays, or the start of a track that loads or
+// waits for a restart. It does nothing when no track plays.
 func (m *Model) pause() {
-	if m.playerStatus() == "playing" {
+	if m.startPending() {
+		m.holdStart()
+	} else if m.playerStatus() == "playing" {
 		m.togglePlayerPause()
 	}
 }

@@ -81,12 +81,11 @@ func (m *Model) notifyPlaybackChange() {
 // controls show for it.
 func (m *Model) playbackState() (playlist.Track, playback.State) {
 	status := playback.StatusStopped
-	if m.player.IsPlaying() {
-		if m.player.IsPaused() {
-			status = playback.StatusPaused
-		} else {
-			status = playback.StatusPlaying
-		}
+	switch {
+	case m.isPaused():
+		status = playback.StatusPaused
+	case m.player.IsPlaying():
+		status = playback.StatusPlaying
 	}
 	track, _ := m.currentPlaybackTrack()
 	artist, title := m.resolveTrackDisplay(track)
@@ -211,12 +210,12 @@ func (m *Model) artworkURL(track playlist.Track) string {
 // "paused" or "stopped".
 func (m *Model) playerStatus() string {
 	switch {
-	case !m.player.IsPlaying():
-		return "stopped"
-	case m.player.IsPaused():
+	case m.isPaused():
 		return "paused"
+	case m.player.IsPlaying():
+		return "playing"
 	}
-	return "playing"
+	return "stopped"
 }
 
 // resolveTrackDisplay returns the display artist and title, applying ICY

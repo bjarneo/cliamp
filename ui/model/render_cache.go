@@ -297,7 +297,7 @@ func (m Model) helpCacheKey(mode commandMode, width int) helpCacheKey {
 		fullVis:        m.fullVis,
 		pureVis:        m.pureVis,
 		showMetadata:   m.showMetadata,
-		playing:        m.isPlaying(),
+		playing:        m.isPlaying() || m.startPending(),
 		paused:         m.isPaused(),
 		layoutTier:     m.layout.tier,
 	}

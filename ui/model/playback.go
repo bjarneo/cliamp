@@ -255,11 +255,11 @@ func (m *Model) playTrackImmediate(track playlist.Track) tea.Cmd {
 }
 
 // idleForNewTrack reports whether a track that is added now should start
-// playing: nothing plays and no track is still starting. While a stream or file
-// is buffering, the player is not playing yet, and starting the added track
-// would replace the one the user asked for first.
+// playing: nothing plays or is paused, and no track is still starting. While a
+// stream or file is buffering, the player is not playing yet, and starting the
+// added track would replace the one the user asked for first.
 func (m *Model) idleForNewTrack() bool {
-	return !m.player.IsPlaying() && !m.buffering
+	return !m.player.IsPlaying() && !m.buffering && !m.startHeld()
 }
 
 // appendTrack appends a track to the playlist; auto-plays if nothing is playing.
@@ -448,6 +448,7 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 // playTrack plays a track that the user asked for. When it does not start,
 // playback stops with the error.
 func (m *Model) playTrack(track playlist.Track) tea.Cmd {
+	m.startPaused = false
 	m.failedRun = failedRun{}
 	return m.startTrack(track)
 }
@@ -733,11 +734,16 @@ func (m *Model) fetchLyricsForTrack(track playlist.Track, artist, title string) 
 	}
 }
 
-// togglePlayPause starts playback if stopped, or toggles pause if playing.
+// togglePlayPause starts playback if stopped, or toggles pause if playing. A
+// pause while a track loads or waits for a restart holds that start.
 // For live streams and long-paused yt-dlp streams, unpausing reconnects instead
 // of playing stale data sitting in OS/decoder buffers from before the pause.
 func (m *Model) togglePlayPause() tea.Cmd {
-	if m.buffering {
+	if m.startPending() {
+		if m.startPaused {
+			return m.releaseStart()
+		}
+		m.holdStart()
 		return nil
 	}
 	if !m.player.IsPlaying() {

@@ -434,6 +434,7 @@ type Model struct {
 
 	// Async stream buffering (true while HTTP connect is in progress)
 	buffering   bool
+	startPaused bool      // the user paused while a track loads or waits for a restart, see startHeld
 	bufferingAt time.Time // when buffering started, for elapsed display
 
 	// resume holds the path and position to seek to when the matching track
@@ -641,6 +642,8 @@ func (m Model) isPlaying() bool {
 	return m.player != nil && m.player.IsPlaying()
 }
 
+// isPaused reports a track that is paused, or that starts paused. While a
+// track loads, the engine can still hold the pause of the track before it.
 func (m Model) isPaused() bool {
-	return m.player != nil && m.player.IsPaused()
+	return m.player != nil && (m.startHeld() || !m.buffering && m.player.IsPaused())
 }

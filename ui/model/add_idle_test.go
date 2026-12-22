@@ -3,6 +3,7 @@ package model
 import (
 	"slices"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -32,6 +33,14 @@ func TestAddedTracksStartOnlyWhenNothingPlays(t *testing.T) {
 		settleStarts(m, m.playCurrentTrack())
 		engine.playCalls = nil
 	}
+	// The last restart of a stream failed, so the engine is stopped. The user
+	// paused before the next one.
+	paused := func(m *Model, _ *headlessEngine) {
+		m.playlist.SetIndex(1)
+		startedPlaybackTrack(m, rows[1])
+		m.reconnect.attempts, m.reconnect.at = 2, time.Now()
+		m.pause()
+	}
 	shuffled := func(m *Model, _ *headlessEngine) { m.playlist.ToggleShuffle() }
 	for _, tc := range []struct {
 		name  string
@@ -46,6 +55,7 @@ func TestAddedTracksStartOnlyWhenNothingPlays(t *testing.T) {
 		{"file, empty queue", nil, stopped, files, added[0].Path},
 		{"file, a track buffers", rows, buffers, files, ""},
 		{"file, a track plays", rows, plays, files, ""},
+		{"file, a restart is paused", rows, paused, files, ""},
 		{"file, replace", rows, plays, replace, added[0].Path},
 		{"URL, stopped", rows, stopped, url, added[0].Path},
 		{"URL, queue ended", rows, ended, url, added[0].Path},
@@ -53,6 +63,7 @@ func TestAddedTracksStartOnlyWhenNothingPlays(t *testing.T) {
 		{"URL, empty queue", nil, stopped, url, added[0].Path},
 		{"URL, a track buffers", rows, buffers, url, ""},
 		{"URL, a track plays", rows, plays, url, ""},
+		{"URL, a restart is paused", rows, paused, url, ""},
 		{"arguments, stopped", rows, stopped, arguments, rows[0].Path},
 		{"arguments, empty queue", nil, stopped, arguments, added[0].Path},
 		{"arguments, a track buffers", rows, buffers, arguments, ""},

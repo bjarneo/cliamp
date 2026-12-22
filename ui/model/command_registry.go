@@ -735,9 +735,9 @@ func renderCommandHelp(commands []commandSpec, width int, m *Model) string {
 		key := command.KeyLabel
 		if key == "Space" && label == "Play / Pause" {
 			label = "Play"
-			if m.isPlaying() && m.isPaused() {
+			if m.isPaused() {
 				label = "Resume"
-			} else if m.isPlaying() {
+			} else if m.isPlaying() || m.startPending() {
 				label = "Pause"
 			} else if command.Mode&commandModeMain != 0 {
 				label = "Start"
