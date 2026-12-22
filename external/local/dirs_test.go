@@ -1195,6 +1195,25 @@ func TestMigrateFavoritesFile(t *testing.T) {
 	}
 }
 
+// Only the exact name Favorites is reserved. macOS and Windows also find
+// favorites.toml under the name Favorites.toml.
+func TestMigrateFavoritesFileKeepsOtherCase(t *testing.T) {
+	p := newTestProvider(t)
+	if err := p.SavePlaylist("favorites", []playlist.Track{{Path: "/a.mp3"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.MigrateFavoritesFile(); err != nil {
+		t.Fatal(err)
+	}
+	lists, err := p.Playlists()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lists) != 1 || lists[0].ID != "favorites" {
+		t.Errorf("playlists = %+v, want only favorites", lists)
+	}
+}
+
 // TestRebuildDocDuplicatePaths verifies that rebuildDoc matches the caller's
 // tracks onto the original slots by occurrence, so a path that the document
 // lists more than once keeps every copy. Titles tell the copies apart.

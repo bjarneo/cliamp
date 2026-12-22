@@ -453,7 +453,7 @@ mkdir -p ~/.config/cliamp/playlists
 ```
 
 ```toml
-# ~/.config/cliamp/playlists/favorites.toml
+# ~/.config/cliamp/playlists/road-trip.toml
 
 [[track]]
 path = "/home/user/Music/song.mp3"

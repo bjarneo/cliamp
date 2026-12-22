@@ -257,20 +257,18 @@ func (p *Provider) MigrateFavoritesFile() error {
 	if p == nil {
 		return nil
 	}
-	src := filepath.Join(p.dir, favoritesFileName)
-	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
-		return nil
+	if found, err := p.hasFavoritesFile(); !found {
+		return err
 	}
 	unlock, err := p.lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return fmt.Errorf("check %s: %w", favoritesFileName, err)
+	if found, err := p.hasFavoritesFile(); !found {
+		return err
 	}
+	src := filepath.Join(p.dir, favoritesFileName)
 	dst := filepath.Join(p.dir, favoritesLegacyName+".toml")
 	if _, err := os.Lstat(dst); err == nil {
 		return nil
@@ -281,6 +279,17 @@ func (p *Provider) MigrateFavoritesFile() error {
 		return fmt.Errorf("move %s: %w", favoritesFileName, err)
 	}
 	return nil
+}
+
+// hasFavoritesFile reports whether the folder holds a file with the exact name
+// Favorites.toml. On a file system that ignores case, os.Stat also finds a
+// playlist with the name favorites.
+func (p *Provider) hasFavoritesFile() (bool, error) {
+	entries, err := os.ReadDir(p.dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("check %s: %w", favoritesFileName, err)
+	}
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == favoritesFileName }), nil
 }
 
 // historyInfo returns the synthetic PlaylistInfo entry for "Recently Played",
