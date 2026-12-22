@@ -21,7 +21,7 @@ cliamp searches for its config directory in this order:
 
 The examples below use `~/.config/cliamp`. On Windows, use `%APPDATA%\cliamp` unless you set a custom `HOME`.
 
-The config directory can be a symlink, for example to a directory in a dotfiles repository. Both the symlink and the directory must belong to you. cliamp sets the mode of the directory to `0700`, because it holds the [IPC socket](remote-control.md).
+The config directory can be a symlink, for example to a directory in a dotfiles repository. cliamp sets the mode of the directory to `0700`, because it holds the [IPC socket](remote-control.md). Both the symlink and the directory must belong to you. In a directory of another user, cliamp saves its files but does not open the socket. The daemon then does not start, and the TUI runs without remote control.
 
 For other settings, copy and edit the example config:
 

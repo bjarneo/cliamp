@@ -2,10 +2,14 @@ package fileutil
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+
+	"github.com/bjarneo/cliamp/applog"
 )
 
 func TestWriteFileAtomicPreservesStricterMode(t *testing.T) {
@@ -293,5 +297,72 @@ func TestWriteFileAtomicRepairsUnsearchableDirectory(t *testing.T) {
 	}
 	if string(data) != "new" {
 		t.Errorf("contents = %q, want new", data)
+	}
+}
+
+// A directory of another user can be writable and still refuse the chmod. The
+// save works, and the log names the reason once.
+func TestWriteFileAtomicWithoutChmod(t *testing.T) {
+	original := chmodDir
+	t.Cleanup(func() { chmodDir = original })
+	chmodDir = func(dir string, _ os.FileMode) error {
+		return &fs.PathError{Op: "chmod", Path: dir, Err: errors.New("operation not permitted")}
+	}
+	logged := captureLog(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	for _, want := range []string{"one", "two"} {
+		if err := WriteFileAtomic(path, []byte(want), 0o600); err != nil {
+			t.Fatalf("write %q: %v", want, err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Fatalf("content = %q, %v, want %q", got, err, want)
+		}
+	}
+	if got := logged(); strings.Count(got, "operation not permitted") != 1 {
+		t.Fatalf("log = %q, want 1 line about the chmod", got)
+	}
+}
+
+// The new content is in the file when the directory does not sync, so the
+// save reports no error.
+func TestWriteFileAtomicWithoutDirectorySync(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires Unix directory permissions and a non-root user")
+	}
+	logged := captureLog(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "list.toml")
+	// The directory accepts a new file, but nobody can open it to sync it.
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := WriteFileAtomicInExistingDir(path, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "new" {
+		t.Fatalf("content = %q, %v, want new", got, err)
+	}
+	if got := logged(); !strings.Contains(got, "open "+dir) {
+		t.Fatalf("log = %q, want the failed sync", got)
+	}
+}
+
+// captureLog sends the log to a file and returns a function that reads it.
+func captureLog(t *testing.T) func() string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "cliamp.log")
+	closeLog, err := applog.Init(path, applog.LevelInfo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeLog() })
+	return func() string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
 	}
 }

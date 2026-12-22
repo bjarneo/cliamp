@@ -5,7 +5,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+
+	"github.com/bjarneo/cliamp/applog"
 )
+
+// chmodDir is os.Chmod. Tests replace it.
+var chmodDir = os.Chmod
+
+// warned holds the warnings that are in the log. A save can repeat each few
+// seconds, so each warning goes to the log once.
+var warned sync.Map
+
+func warnOnce(warning string) {
+	if _, logged := warned.LoadOrStore(warning, true); !logged {
+		applog.Warn("%s", warning)
+	}
+}
 
 // WriteFileAtomic replaces path only after data has been written and synced.
 // Preserves destination symlinks, creating missing target files.
@@ -27,8 +43,10 @@ func replaceFileAtomic(path string, data []byte, perm os.FileMode, secureDir boo
 		if err := os.MkdirAll(originalDir, 0o700); err != nil {
 			return fmt.Errorf("create directory: %w", err)
 		}
-		if err := os.Chmod(originalDir, 0o700); err != nil {
-			return fmt.Errorf("secure directory: %w", err)
+		// A directory of another user can be writable and still refuse the
+		// chmod. The mode of the file protects its content there too.
+		if err := chmodDir(originalDir, 0o700); err != nil {
+			warnOnce(fmt.Sprintf("cannot make the directory private: %v", err))
 		}
 	}
 	path, err = resolveAtomicDestination(path)
@@ -85,8 +103,9 @@ func replaceFileAtomic(path string, data []byte, perm os.FileMode, secureDir boo
 		return fmt.Errorf("replace file: %w", err)
 	}
 
-	if err = syncDir(dir); err != nil {
-		return fmt.Errorf("sync parent directory: %w", err)
+	// The new content is in place now, so a failed sync is not a failed save.
+	if err := syncDir(dir); err != nil {
+		warnOnce(fmt.Sprintf("saved a file, but its directory did not sync: %v", err))
 	}
 	return nil
 }
