@@ -148,7 +148,7 @@ func TestTracksExplainsForbiddenPlaylist(t *testing.T) {
 	if err == nil {
 		t.Fatal("Tracks() error = nil, want 403")
 	}
-	if !strings.Contains(err.Error(), "playlists you own or collaborate on") || !hasStatus(err, http.StatusForbidden) {
+	if !strings.Contains(err.Error(), "does not let this app read the playlist") || !hasStatus(err, http.StatusForbidden) {
 		t.Fatalf("error = %q, want an explanation that wraps the 403", err)
 	}
 }

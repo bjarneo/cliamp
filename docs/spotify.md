@@ -43,13 +43,11 @@ To register an app:
 
 Run `cliamp`, select Spotify, and press Enter to sign in. With your own `client_id`, the browser completes two authorization steps in one tab: one for Web API access and one for playback. The built-in client path needs one step. cliamp stores credentials in `~/.config/cliamp/spotify_credentials.json`. Later launches refresh them without a message.
 
-### Development Mode search page size
+### Personal tier search page size
 
-Spotify introduced the current Development Mode restrictions for new apps on February 11, 2026. It migrated existing Development Mode apps on March 9, 2026. Extended Quota Mode apps are not affected. See the Spotify [February 2026 migration guide](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide) for the full timeline.
+A registered app starts in the Personal tier of Spotify. Until December 2026, Spotify called this tier Development Mode. See the Spotify [Web API changelog](https://developer.spotify.com/documentation/web-api/references/changes/december-2026) for the current rules.
 
-Search remains available in Development Mode, but `/v1/search` accepts at most **10 results per request**. A larger request returns `400 "Invalid limit"`. This does not mean search is blocked. Cliamp uses `offset` to page results in groups of 10. <kbd>Ctrl+F</kbd> asks for 20 results of each kind — albums, tracks, and episodes — so a Development Mode app fetches them as two pages of 10.
-
-Other Development Mode changes remove endpoints such as `/v1/browse/new-releases`. They restrict playlist items to playlists the user owns or collaborates on. `/v1/search` remains available and does not require Extended Quota Mode.
+`/v1/search` accepts at most **10 results per request** from an app in the Personal tier. A larger request returns `400 "Invalid limit"`. This does not mean search is blocked. Cliamp uses `offset` to page results in groups of 10. <kbd>Ctrl+F</kbd> asks for 20 results of each kind — albums, tracks, and episodes — so an app in the Personal tier fetches them as two pages of 10.
 
 ### Alternative: built-in shared client ID
 
@@ -209,7 +207,7 @@ When focused on the provider panel:
 | `Enter` | Load the selected playlist. On the sign-in prompt, sign in. |
 | `Ctrl+R` | Reload playlists and tracks from Spotify |
 | `Tab` | Return to playback controls, starting at Source when visible ([navigation](keybindings.md#navigation)) |
-| `Esc` / `b` | Open provider browser |
+| `Esc` / `b` | Return to the playlist |
 
 After you load a playlist, Cliamp returns to the standard playlist view. Use the usual controls for seek, volume, EQ, shuffle, repeat, queue, search, and lyrics.
 
@@ -219,7 +217,7 @@ Large playlists fill in as they load. Cliamp shows the first tracks, appends the
 
 The provider lists both playlists and saved albums in the Spotify library. Playlists include those you created and saved, or followed. If a public playlist is missing, open Spotify and click **Save** first.
 
-Spotify lets apps read the tracks of only the playlists that you own or collaborate on. A followed playlist can fail to open with `403`. To play it, add its tracks to your own playlist in Spotify.
+Spotify lets apps read the tracks of a user playlist that your account can open. A playlist that belongs to Spotify can fail to open. To play it, add its tracks to your own playlist in Spotify.
 
 Saved albums appear under a **Saved albums** section, labelled `Artist - Album` and sorted alphabetically by artist. These are the albums in **Your Library**. To add one, open the album in Spotify and click **Save**. Selecting a saved album loads all of its tracks in disc and track order.
 
@@ -264,9 +262,9 @@ Podcast episodes work as tracks. Press `Ctrl+F` to search Spotify. Matching epis
 - **Visualizer does not follow the music and EQ has no effect with Soloist on Windows**: This is expected. Soloist sends audio straight to WASAPI without passing PCM samples through cliamp, so cliamp visualizers, EQ, mono, and speed do not process it. If your account does not receive audio key refusals, set `backend = "librespot"` to route Spotify through cliamp's Beep pipeline with full visualizers and EQ.
 - **Visualizer does not follow the music and EQ has no effect with Soloist on macOS**: Run `cliamp spotify soloist status` to inspect the active audio mode. The Core Audio tap requires macOS 14.2 or later, the [System Audio Recording permission](#macos-system-audio-recording-permission) for `cliamp`, and `soloist_capture` not set to `false`. Restart cliamp after you change the permission.
 - **No EQ or visualizer with Soloist on Linux**: Run `cliamp spotify soloist status` to inspect the active audio mode. PipeWire PCM capture requires `pactl` plus `parec` or `pw-record` on `PATH` and a running PipeWire server, and requires `soloist_capture` not set to `false`.
-- **`403` when you open a followed playlist**: Spotify lets apps read only the playlists that you own or collaborate on. Add the tracks to your own playlist in Spotify, then open that playlist.
+- **`403` when you open a followed playlist**: Spotify does not let the app read this playlist. Add the tracks to your own playlist in Spotify, then open that playlist.
 - **`429 Too Many Requests`, including `rate-limited on /v1/me`**: Spotify accepted the credentials and throttled the *app*, so re-authenticating does not help. With the built-in `client_id`, the quota is shared with librespot- and spotify-player-based clients worldwide, and a busy pool limits every client that uses it. Cliamp retries with exponential backoff, honoring `Retry-After`. If `Retry-After` is longer than 1 minute, cliamp shows the error at once and does not wait. A `Retry-After` of hours (for example `86400`) means the app has no quota left for that window: register a developer app and set `client_id` in `[spotify]`. Your app has a separate quota.
-- **`400 "Invalid limit"` on <kbd>Ctrl+F</kbd>**: Development Mode apps limit `/v1/search` to 10 results per request. Cliamp pages results automatically. This error means the limit is now less than 10. Open an issue.
+- **`400 "Invalid limit"` on <kbd>Ctrl+F</kbd>**: Spotify limits `/v1/search` to 10 results per request for an app in the Personal tier. Cliamp pages results automatically. This error means the limit is now less than 10. Open an issue.
 
 ## Requirements
 

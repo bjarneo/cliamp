@@ -115,7 +115,7 @@ func (p *SpotifyProvider) fetchTracksPage(ctx context.Context, playlistID string
 	resp, err := p.webAPI(ctx, "GET", path, query)
 	if err != nil {
 		if playlistID != savedTracksPlaylistID && hasStatus(err, http.StatusForbidden) {
-			return nil, 0, fmt.Errorf("spotify: Spotify lets apps read only playlists you own or collaborate on. Add the tracks to your own playlist in Spotify, then open that playlist: %w", err)
+			return nil, 0, fmt.Errorf("spotify: Spotify does not let this app read the playlist. Add the tracks to your own playlist in Spotify, then open that playlist: %w", err)
 		}
 		return nil, 0, fmt.Errorf("spotify: list tracks: %w", err)
 	}
