@@ -355,17 +355,19 @@ func trackName(t ipc.Track) string {
 
 // queuePaths prepares the paths of cliamp play and cliamp queue add. A local
 // path becomes absolute, because the running cliamp has its own working
-// directory. A URL or another URI, such as spotify:track:..., goes as it is.
-// A missing file is an error unless the path is a glob.
+// directory. A URL or another URI, such as spotify:track:..., goes as it is,
+// but the name of a file can also start like a URI. A missing file is an error
+// unless the path is a glob.
 func queuePaths(args []string) ([]string, error) {
 	paths := make([]string, 0, len(args))
 	for _, arg := range args {
-		if playlist.IsURL(arg) || resolve.URIScheme(arg) != "" {
+		_, missing := os.Stat(arg)
+		if playlist.IsURL(arg) || missing != nil && resolve.URIScheme(arg) != "" {
 			paths = append(paths, arg)
 			continue
 		}
-		if _, err := os.Stat(arg); err != nil && !strings.ContainsAny(arg, "*?[") {
-			return nil, usageErrorf("%w", err)
+		if missing != nil && !strings.ContainsAny(arg, "*?[") {
+			return nil, usageErrorf("%w", missing)
 		}
 		abs, err := filepath.Abs(arg)
 		if err != nil {

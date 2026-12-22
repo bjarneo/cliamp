@@ -901,12 +901,12 @@ func TestQueuePaths(t *testing.T) {
 }
 
 // The running cliamp has its own working directory. It still finds a file whose
-// name cannot go through JSON.
+// name starts like a URI or cannot go through JSON.
 func TestQueuePathsReachTheFile(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("only Linux allows these file names")
 	}
-	for _, name := range []string{"caf\xe9 #1.mp3"} {
+	for _, name := range []string{"Bach: Suite.wav", "caf\xe9 #1.mp3"} {
 		t.Run(fmt.Sprintf("%q", name), func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, name)
