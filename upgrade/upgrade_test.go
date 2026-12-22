@@ -1,11 +1,13 @@
 package upgrade
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
@@ -534,20 +537,55 @@ func TestDownloadOutlivesAPITimeout(t *testing.T) {
 	}
 }
 
+// pipeClient returns a client whose requests go to handler over in-memory
+// connections. Unlike a socket, they work with the clock of synctest.
+func pipeClient(t *testing.T, handler http.Handler) *http.Client {
+	t.Helper()
+	l := pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+	srv := &http.Server{Handler: handler}
+	go func() { _ = srv.Serve(l) }()
+	transport := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		l.conns <- server
+		return client, nil
+	}}
+	t.Cleanup(func() {
+		transport.CloseIdleConnections()
+		_ = srv.Close()
+	})
+	return &http.Client{Transport: transport}
+}
+
+// pipeListener accepts the connections that it gets from conns.
+type pipeListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+}
+
+func (l pipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l pipeListener) Close() error {
+	close(l.closed)
+	return nil
+}
+
+func (l pipeListener) Addr() net.Addr { return &net.UnixAddr{Name: "pipe", Net: "pipe"} }
+
 // TestDownloadIdleTimeout verifies that the binary download has no total
 // time limit, and that it fails when the server sends nothing for the idle
 // timeout.
 func TestDownloadIdleTimeout(t *testing.T) {
 	acceptAnyFile(t)
 	newContent := []byte("NEW BINARY BYTES FOR A SLOW LINK")
-	// stall blocks until the client gives up. The fallback ends the handler
-	// when the client does not.
-	stall := func(r *http.Request) {
-		select {
-		case <-r.Context().Done():
-		case <-time.After(5 * time.Second):
-		}
-	}
+	// Each pause is shorter than the idle timeout, but 2 of them are longer.
+	const pause = downloadIdleTimeout * 2 / 3
 	for _, tc := range []struct {
 		name        string
 		handler     http.HandlerFunc
@@ -557,25 +595,21 @@ func TestDownloadIdleTimeout(t *testing.T) {
 			name: "slow body that keeps sending",
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Length", strconv.Itoa(len(newContent)))
-				// 16 chunks with 50 ms between them take longer than the
-				// idle timeout, but no single gap reaches it.
 				for chunk := range slices.Chunk(newContent, 2) {
+					time.Sleep(pause)
 					_, _ = w.Write(chunk)
 					w.(http.Flusher).Flush()
-					time.Sleep(50 * time.Millisecond)
 				}
 			},
 		},
 		{
-			name: "slow headers then a short pause before the body",
+			name: "slow headers then a pause before the body",
 			handler: func(w http.ResponseWriter, r *http.Request) {
-				// Each wait is shorter than the idle timeout, but the
-				// two waits together are longer.
-				time.Sleep(200 * time.Millisecond)
+				time.Sleep(pause)
 				w.Header().Set("Content-Length", strconv.Itoa(len(newContent)))
 				w.WriteHeader(http.StatusOK)
 				w.(http.Flusher).Flush()
-				time.Sleep(200 * time.Millisecond)
+				time.Sleep(pause)
 				_, _ = w.Write(newContent)
 			},
 		},
@@ -585,52 +619,50 @@ func TestDownloadIdleTimeout(t *testing.T) {
 				w.Header().Set("Content-Length", strconv.Itoa(len(newContent)))
 				_, _ = w.Write(newContent[:4])
 				w.(http.Flusher).Flush()
-				stall(r)
+				<-r.Context().Done()
 			},
 			wantStalled: true,
 		},
 		{
 			name: "server sends no headers",
 			handler: func(w http.ResponseWriter, r *http.Request) {
-				stall(r)
+				<-r.Context().Done()
 			},
 			wantStalled: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			target := filepath.Join(dir, "cliamp")
+			target := filepath.Join(t.TempDir(), "cliamp")
 			if err := os.WriteFile(target, []byte("OLD"), 0o755); err != nil {
 				t.Fatalf("WriteFile: %v", err)
 			}
-			srv := httptest.NewServer(tc.handler)
-			defer srv.Close()
-			installTestClient(t, srv.URL)
-			oldIdle := downloadIdleTimeout
-			downloadIdleTimeout = 300 * time.Millisecond
-			t.Cleanup(func() { downloadIdleTimeout = oldIdle })
+			synctest.Test(t, func(t *testing.T) {
+				old := downloadClient
+				downloadClient = pipeClient(t, tc.handler)
+				defer func() { downloadClient = old }()
 
-			start := time.Now()
-			err := downloadAndReplace(srv.URL+"/cliamp-linux-amd64", target, testHash(newContent))
-			got, _ := os.ReadFile(target)
-			if !tc.wantStalled {
-				if err != nil {
-					t.Fatalf("downloadAndReplace: %v", err)
+				start := time.Now()
+				err := downloadAndReplace("http://cliamp.test/cliamp-linux-amd64", target, testHash(newContent))
+				got, _ := os.ReadFile(target)
+				if !tc.wantStalled {
+					if err != nil {
+						t.Fatalf("downloadAndReplace: %v", err)
+					}
+					if string(got) != string(newContent) {
+						t.Errorf("target content = %q, want %q", got, newContent)
+					}
+					return
 				}
-				if string(got) != string(newContent) {
-					t.Errorf("target content = %q, want %q", got, newContent)
+				if !errors.Is(err, errDownloadStalled) {
+					t.Fatalf("err = %v, want %v", err, errDownloadStalled)
 				}
-				return
-			}
-			if !errors.Is(err, errDownloadStalled) {
-				t.Fatalf("err = %v, want %v", err, errDownloadStalled)
-			}
-			if elapsed := time.Since(start); elapsed > 3*time.Second {
-				t.Errorf("stalled download took %s, want it to end after the idle timeout", elapsed)
-			}
-			if string(got) != "OLD" {
-				t.Errorf("target content = %q, want the original binary", got)
-			}
+				if elapsed := time.Since(start); elapsed != downloadIdleTimeout {
+					t.Errorf("stalled download took %s, want %s", elapsed, downloadIdleTimeout)
+				}
+				if string(got) != "OLD" {
+					t.Errorf("target content = %q, want the original binary", got)
+				}
+			})
 		})
 	}
 }

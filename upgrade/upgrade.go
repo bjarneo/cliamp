@@ -53,7 +53,7 @@ var downloadClient = newUpgradeClient(0)
 
 // downloadIdleTimeout is the longest wait of the binary download for the
 // response headers or for the next body bytes.
-var downloadIdleTimeout = 30 * time.Second
+const downloadIdleTimeout = 30 * time.Second
 
 // errDownloadStalled ends a binary download that got no data within
 // downloadIdleTimeout.
