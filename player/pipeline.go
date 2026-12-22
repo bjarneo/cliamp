@@ -414,6 +414,12 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		return tp, nil
 	}
 
+	if isSSH(path) && needsFFmpeg(ext) {
+		// SSH streams with ffmpeg-required formats cannot be decoded: ffmpeg
+		// expects a local file path or HTTP URL, not ssh:// pipes.
+		return nil, fmt.Errorf("SSH streaming does not support %s format (requires ffmpeg)", ext)
+	}
+
 	// Gate inline metadata updates so only the active pipeline changes streamTitle.
 	var meta *pipelineMeta
 	var onTitle, onMeta func(string)
@@ -542,27 +548,21 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 
 	if useFFmpeg {
 		if isSSH(path) {
-			if probedMP3 != nil {
-				decoder, format, err := decodeFFmpegPipeStream(rc, p.sr, p.bitDepth, false)
-				if err != nil {
-					rc.Close()
-					return nil, fmt.Errorf("decode ssh: %w", err)
-				}
-				if err := decoder.waitForInitialAudio(ffmpegPipeTimeout); err != nil {
-					return nil, fmt.Errorf("decode ssh: %w", err)
-				}
-				return p.prefetchNetworkPipeline(&trackPipeline{
-					decoder:         decoder,
-					stream:          decoder,
-					format:          format,
-					path:            path,
-					sourceInterrupt: sourceInterrupt,
-				}, src.prefetch), nil
+			decoder, format, err := decodeFFmpegPipeStream(rc, p.sr, p.bitDepth, false)
+			if err != nil {
+				rc.Close()
+				return nil, fmt.Errorf("decode ssh: %w", err)
 			}
-			rc.Close()
-			// SSH streams with ffmpeg-required formats cannot be decoded: ffmpeg
-			// expects a local file path or HTTP URL, not ssh:// pipes.
-			return nil, fmt.Errorf("SSH streaming does not support %s format (requires ffmpeg)", ext)
+			if err := decoder.waitForInitialAudio(ffmpegPipeTimeout); err != nil {
+				return nil, fmt.Errorf("decode ssh: %w", err)
+			}
+			return p.prefetchNetworkPipeline(&trackPipeline{
+				decoder:         decoder,
+				stream:          decoder,
+				format:          format,
+				path:            path,
+				sourceInterrupt: sourceInterrupt,
+			}, src.prefetch), nil
 		}
 		rc.Close()
 		return p.localFFmpegPipeline(path)

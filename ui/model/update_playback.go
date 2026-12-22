@@ -281,8 +281,9 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 			return m.skipFailedTrack(track, msg.err)
 		}
 		m.err = msg.err
-		// For a local file, m.err alone reports the failure.
-		if idx >= 0 && !plainLocalPath(msg.path) {
+		// For a file of the user, also one on an SSH host, m.err alone reports
+		// the failure.
+		if idx >= 0 && !plainLocalPath(msg.path) && !strings.HasPrefix(msg.path, "ssh://") {
 			m.status.Errorf(statusTTLLong, "Couldn't play %s — %s.", track.DisplayName(), streamFailure(msg.err))
 		}
 		return nil

@@ -1,6 +1,7 @@
 package player
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/sshurl"
+	"github.com/bjarneo/cliamp/internal/termtext"
 
 	"github.com/gopxl/beep/v2"
 
@@ -36,17 +38,47 @@ func isSSH(path string) bool {
 	return strings.HasPrefix(path, "ssh://")
 }
 
+// sshStderrWait bounds the wait for the last message of ssh. A shared
+// connection, as ControlPersist opens it, can keep stderr open.
+const sshStderrWait = time.Second
+
 // sshReadCloser wraps an SSH subprocess stdout pipe as an io.ReadCloser.
 // Close kills the SSH process and reaps the child once.
 type sshReadCloser struct {
 	pipe      io.ReadCloser // cmd.StdoutPipe()
+	reader    *bufio.Reader // reads pipe
 	cmd       *exec.Cmd
+	host      string
+	stderr    limitedBuffer
+	drained   chan struct{} // closed when stderr holds the last message of ssh
 	closeOnce sync.Once
 	closeErr  error
 }
 
 func (s *sshReadCloser) Read(p []byte) (int, error) {
-	return s.pipe.Read(p)
+	return s.reader.Read(p)
+}
+
+// awaitData waits for the first byte of the remote file. When ssh ends without
+// one, it closes s and returns the last message of ssh.
+func (s *sshReadCloser) awaitData() error {
+	if _, err := s.reader.Peek(1); err == nil {
+		return nil
+	}
+	select {
+	case <-s.drained:
+	case <-time.After(sshStderrWait):
+	}
+	exitErr := s.Close()
+	text := strings.TrimSpace(s.stderr.String())
+	line := termtext.Clean(text[strings.LastIndexByte(text, '\n')+1:])
+	switch {
+	case line != "":
+		return fmt.Errorf("ssh %s: %s", s.host, strings.TrimPrefix(line, "ssh: "))
+	case exitErr != nil:
+		return exitErr
+	}
+	return fmt.Errorf("ssh %s: the remote file is empty", s.host)
 }
 
 // interrupt stops the SSH child and closes its pipe without waiting for exit.
@@ -68,7 +100,7 @@ func (s *sshReadCloser) Close() error {
 		waitErr := s.cmd.Wait() // reap child process
 		if waitErr != nil {
 			if exitErr, ok := waitErr.(*exec.ExitError); ok && exitErr.ExitCode() != -1 {
-				s.closeErr = fmt.Errorf("ssh: %w", waitErr)
+				s.closeErr = fmt.Errorf("ssh %s: %w", s.host, waitErr)
 			}
 		}
 	})
@@ -104,10 +136,19 @@ func openSSHSource(path string) (sourceResult, error) {
 	if err != nil {
 		return sourceResult{}, fmt.Errorf("ssh stdout pipe: %w", err)
 	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return sourceResult{}, fmt.Errorf("ssh stderr pipe: %w", err)
+	}
 	if err := cmd.Start(); err != nil {
 		return sourceResult{}, fmt.Errorf("ssh start: %w", err)
 	}
-	rc := &sshReadCloser{pipe: stdout, cmd: cmd}
+	rc := &sshReadCloser{pipe: stdout, reader: bufio.NewReader(stdout), cmd: cmd, host: parsed.Host, drained: make(chan struct{})}
+	// Close ends this read, because cmd.Wait closes the pipe.
+	go func() {
+		defer close(rc.drained)
+		_, _ = io.Copy(&rc.stderr, stderr)
+	}()
 	return sourceResult{body: rc, contentLength: -1, prefetch: true}, nil
 }
 
@@ -251,7 +292,11 @@ func (s *stallReader) Close() error {
 // HTTP URLs, and SSH paths.
 func openSource(path string, onMeta func(string)) (sourceResult, error) {
 	if isSSH(path) {
-		return openSSHSource(path)
+		src, err := openSSHSource(path)
+		if err != nil {
+			return src, err
+		}
+		return src, src.body.(*sshReadCloser).awaitData()
 	}
 	if !isURL(path) {
 		f, err := os.Open(path)

@@ -7,8 +7,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/gopxl/beep/v2"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/playlist"
@@ -142,6 +146,113 @@ func TestOpenSSHSourcePrefetchInterruptAndDoubleClose(t *testing.T) {
 	}
 	if err := rc.Close(); err != nil {
 		t.Fatalf("second Close() error = %v", err)
+	}
+}
+
+// The decoder reported "mp3: EOF" for each failure of ssh, so a host that is
+// down and a missing file looked like a damaged song.
+func TestSSHFailureNamesTheReason(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixture")
+	}
+	tests := []struct {
+		name, script, want string
+	}{
+		{
+			"host is down",
+			`echo 'ssh: connect to host nas port 22: Connection refused' >&2; exit 255`,
+			"play at 0s: open source: ssh nas: connect to host nas port 22: Connection refused",
+		},
+		{
+			"changed host key",
+			`printf 'WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\r\n\033[31mHost key verification failed.\033[0m\r\n' >&2; exit 255`,
+			"play at 0s: open source: ssh nas: Host key verification failed.",
+		},
+		{
+			"missing file",
+			`echo 'cat: /music/song: No such file or directory' >&2; exit 1`,
+			"play at 0s: open source: ssh nas: cat: /music/song: No such file or directory",
+		},
+		{"no message", "exit 255", "play at 0s: open source: ssh nas: exit status 255"},
+		{"empty file", "exit 0", "play at 0s: open source: ssh nas: the remote file is empty"},
+	}
+	for _, tt := range tests {
+		for _, ext := range []string{".mp3", ".flac", ".ogg", ".wav"} {
+			t.Run(tt.name+ext, func(t *testing.T) {
+				dir := t.TempDir()
+				writeExecutable(t, filepath.Join(dir, "ssh"), "#!/bin/sh\n"+tt.script+"\n")
+				t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+				p := &Player{sr: beep.SampleRate(44100), bitDepth: 16, resampleQuality: 1}
+				tp, err := p.buildSource("ssh://nas/music/song"+ext, 0, 0, false, nil)
+				if err == nil {
+					tp.close()
+					t.Fatal("buildSource() error = nil, want the reason")
+				}
+				if err.Error() != tt.want {
+					t.Errorf("buildSource() error = %q, want %q", err, tt.want)
+				}
+			})
+		}
+	}
+}
+
+// A shared connection of ssh, as ControlPersist opens it, can keep stderr open
+// after the ssh of the track ended. Neither a failure nor a stop waits for it.
+func TestSSHDoesNotWaitForSharedConnection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixture")
+	}
+	wavData := testWAV(t)
+	tests := []struct {
+		name, script, wantErr string
+	}{
+		{"failure", `echo 'Connection closed' >&2; exit 255`, "ssh nas: Connection closed"},
+		{"stop", `cat "$TEST_SSH_PAYLOAD"`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			payload, pidFile := filepath.Join(dir, "song.wav"), filepath.Join(dir, "pid")
+			if err := os.WriteFile(payload, wavData, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			writeExecutable(t, filepath.Join(dir, "ssh"), "#!/bin/sh\nsleep 30 >/dev/null &\necho $! > \"$TEST_SSH_PID\"\n"+tt.script+"\n")
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("TEST_SSH_PAYLOAD", payload)
+			t.Setenv("TEST_SSH_PID", pidFile)
+			t.Cleanup(func() {
+				data, err := os.ReadFile(pidFile)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if sleep, err := os.FindProcess(pid); err == nil {
+					_ = sleep.Kill()
+				}
+			})
+
+			done := make(chan error, 1)
+			go func() {
+				p := &Player{sr: beep.SampleRate(44100), bitDepth: 16, resampleQuality: 1}
+				tp, err := p.buildSource("ssh://nas/music/song.wav", 0, 0, false, nil)
+				if err == nil {
+					tp.close()
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+					t.Errorf("buildSource() error = %v, want %q", err, tt.wantErr)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("cliamp waits for the shared connection")
+			}
+		})
 	}
 }
 

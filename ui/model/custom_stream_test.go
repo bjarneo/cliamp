@@ -375,6 +375,8 @@ func TestStreamPlayedFailureStatus(t *testing.T) {
 		{name: "yt-dlp page", path: "https://www.youtube.com/watch?v=abc", wantStatus: "Couldn't play Song — decode: ffmpeg is required."},
 		// A local file fails to start, for example, when ffmpeg is missing.
 		{name: "local ffmpeg format", path: "/music/local.m4a"},
+		// The error of ssh names the cause.
+		{name: "ssh file", path: "ssh://nas/music/song.mp3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

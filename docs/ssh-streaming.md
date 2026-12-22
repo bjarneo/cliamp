@@ -79,10 +79,13 @@ Formats that require ffmpeg (`.m4a`, `.wma`) might not work over SSH because the
 
 | Scenario | Behavior |
 |----------|----------|
-| Host unreachable | The player shows an error and advances to the next track. |
-| Auth failure | SSH uses `BatchMode=yes` and does not wait for password prompts. |
+| Host unreachable | The track does not start. The error holds the message of `ssh`, such as `Connection refused`. |
+| Auth failure | The track does not start. SSH uses `BatchMode=yes` and does not wait for password prompts. |
+| Missing remote file | The track does not start. The error holds the message of `cat`. |
 | Connection drops mid-stream | The player detects EOF and advances to the next track. |
 | Unknown host key | The connection is rejected. Add the host to `~/.ssh/known_hosts` first, or configure it in `~/.ssh/config`. |
+
+When a track ends and the next one does not start, cliamp skips it. A track that you start yourself stops playback and shows the error. `cliamp status` prints the error too, and `~/.config/cliamp/cliamp.log` holds each failed start.
 
 ## Mixing Local and SSH Tracks
 
