@@ -89,9 +89,9 @@ Download from [GitHub Releases](https://github.com/bjarneo/cliamp/releases/lates
 >
 > **Windows:** Download `cliamp-windows-amd64.exe` from Releases. Rename it to
 > `cliamp.exe`. On Windows on Arm, use `cliamp-windows-arm64.exe` instead. The
-> exe needs no other files. The zip files hold the same `cliamp.exe`. On
-> Windows, cliamp stores its config under `%APPDATA%\cliamp` unless `HOME`
-> names another directory.
+> exe needs no other files. The zip files hold the same `cliamp.exe` and the
+> [license texts](#license). On Windows, cliamp stores its config under
+> `%APPDATA%\cliamp` unless `HOME` names another directory.
 
 **Optional runtime dependencies** for all platforms and install methods:
 
@@ -378,9 +378,11 @@ Each binary contains [go-librespot](https://github.com/devgianlu/go-librespot),
 which has the GPL-3.0 license. The GPL-3.0 therefore applies to each binary as
 a whole. The packages name both licenses, as `MIT` and `GPL-3.0-only`.
 
-The source code of each release is in the Git tag of that release. The
-[releases page](https://github.com/bjarneo/cliamp/releases) also has it as an
-archive.
+The file `cliamp-licenses.txt` on the
+[releases page](https://github.com/bjarneo/cliamp/releases) holds the license
+texts of cliamp and of all parts of the binaries. The Windows zip files also
+hold this file. The source code of each release is in the Git tag of that
+release. The releases page also has it as an archive.
 
 ## Disclaimer
 

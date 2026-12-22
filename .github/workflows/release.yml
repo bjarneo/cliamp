@@ -239,6 +239,25 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+
+      - name: Write the license texts
+        # The Windows zip files hold the texts too, because install.sh gets a
+        # zip without the release page. Each zip holds 1 directory with the
+        # name of the zip.
+        run: |
+          .github/scripts/licenses.sh "$GITHUB_REF_NAME" artifacts/cliamp-licenses.txt
+          for ARCHIVE in artifacts/cliamp-windows-*.zip; do
+            PACKAGE=$(basename "$ARCHIVE" .zip)
+            unzip -tq "$ARCHIVE" "$PACKAGE/cliamp.exe"
+            mkdir "$PACKAGE"
+            cp artifacts/cliamp-licenses.txt "$PACKAGE/"
+            zip "$ARCHIVE" "$PACKAGE/cliamp-licenses.txt"
+          done
+
       - name: Generate checksums
         run: |
           cd artifacts
@@ -319,6 +338,8 @@ jobs:
             echo '```'
             cat artifacts/checksums.txt
             echo '```'
+            echo ""
+            echo "The GPL-3.0 applies to each binary as a whole. The file [cliamp-licenses.txt](https://github.com/${REPO}/releases/download/${TAG}/cliamp-licenses.txt) holds all license texts."
             echo ""
             if [ -n "$PREV_TAG" ]; then
               echo "**Full Changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${TAG}"

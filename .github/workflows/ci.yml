@@ -55,6 +55,10 @@ jobs:
           sudo install -m 755 "shellcheck-${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck
           shellcheck --version
       - run: make tools
+      - name: Write the license texts
+        # The release workflow runs this script too. The script fails when a
+        # module has no license file.
+        run: .github/scripts/licenses.sh "$GITHUB_SHA" "$RUNNER_TEMP/cliamp-licenses.txt"
       - name: Check the Rust guest SDK and visualizer
         run: |
           rustup target add wasm32-unknown-unknown
