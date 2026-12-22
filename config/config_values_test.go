@@ -1,8 +1,10 @@
 package config
 
 import (
+	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -215,6 +217,8 @@ func TestSectionHeader(t *testing.T) {
 		{"[navidrome] # my server", "navidrome", true},
 		{"[navidrome]\t# my server", "navidrome", true},
 		{"[navidrome]# no space", "navidrome", true},
+		{"[ navidrome\t]", "navidrome", true},
+		{"[ navidrome ] # my server", "navidrome", true},
 		{"[navidrome]x", "", false},
 		{"[[dir]]", "[dir]", true},
 		{"navidrome]", "", false},
@@ -228,6 +232,53 @@ func TestSectionHeader(t *testing.T) {
 				t.Fatalf("sectionHeader(%q) = %q, %v, want %q, %v", tt.in, got, ok, tt.want, tt.wantOK)
 			}
 		})
+	}
+}
+
+// TOML allows white space inside the brackets of a header, quotes around a
+// name, and an underscore in a number. Load reads these lines. A save changes
+// them and adds no second key or section.
+func TestSpacedHeadersAndQuotedNames(t *testing.T) {
+	const data = `"theme" = "one"
+'buffer_ms' = 1_000
+
+[ jellyfin ] # home
+"url" = "one"
+
+["emby"]
+url = "one"
+
+[plugins."hello"]
+"prefix" = "one"
+`
+	cfg := loadConfigText(t, data)
+	if cfg.BufferMs != 1000 {
+		t.Errorf("buffer_ms = %d, want 1000", cfg.BufferMs)
+	}
+	for name, got := range map[string]string{
+		"theme":                  cfg.Theme,
+		"[jellyfin] url":         cfg.Jellyfin.URL,
+		"[emby] url":             cfg.Emby.URL,
+		"[plugins.hello] prefix": cfg.Plugins["hello"]["prefix"],
+	} {
+		if got != "one" {
+			t.Errorf("%s = %q, want one", name, got)
+		}
+	}
+	if raw, err := LoadRawSection("jellyfin"); err != nil || raw["url"] != "one" {
+		t.Errorf("LoadRawSection = %q, %v, want the url", raw, err)
+	}
+
+	if err := SaveString("theme", "two"); err != nil {
+		t.Fatal(err)
+	}
+	for section, key := range map[string]string{"jellyfin": "url", "emby": "url", "plugins.hello": "prefix"} {
+		if err := SaveSection(section, []KeyValue{{key, `"two"`}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := readConfig(t, os.Getenv("HOME")), strings.ReplaceAll(data, `"one"`, `"two"`); got != want {
+		t.Errorf("config after the saves:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -311,6 +362,7 @@ func TestParseFloat(t *testing.T) {
 	}{
 		{"-5", -5, true},
 		{"1.25 # faster", 1.25, true},
+		{"96_000.5 # Hz", 96000.5, true},
 		{"", 0, false},
 		{"loud", 0, false},
 		{"nan", 0, false},

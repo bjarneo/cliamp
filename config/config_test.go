@@ -1088,6 +1088,8 @@ func TestCanonicalSectionPreservesPluginNameCase(t *testing.T) {
 		{"plugins.MyPlugin", "plugins.MyPlugin"},
 		{"PLUGINS.MyPlugin", "plugins.MyPlugin"},
 		{"Plugins.Camel.Sub", "plugins.Camel.Sub"},
+		{`"Navidrome"`, "navidrome"},
+		{`plugins."MyPlugin"`, "plugins.MyPlugin"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {

@@ -129,6 +129,12 @@ func quoteEnd(s string) int {
 	return -1
 }
 
+// keyName returns the name of key, the text before the = of a line. A key in
+// quotes is the same key as the one without quotes.
+func keyName(key string) string {
+	return unquote(strings.TrimSpace(key))
+}
+
 // isComment reports whether rest, the text after a value, is empty or a
 // # comment that whitespace separates from the value.
 func isComment(rest string) bool {
@@ -184,18 +190,24 @@ func parseBool(val string) (v, ok bool) {
 
 // parseInt reads an integer value. ok is false for any other value.
 func parseInt(val string) (int, bool) {
-	v, err := strconv.Atoi(scalar(val))
+	v, err := strconv.Atoi(number(val))
 	return v, err == nil
 }
 
 // parseFloat reads a finite number value. ok is false for any other value,
 // also for NaN and an infinity, which clamp cannot constrain.
 func parseFloat(val string) (float64, bool) {
-	v, err := strconv.ParseFloat(scalar(val), 64)
+	v, err := strconv.ParseFloat(number(val), 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
 	}
 	return v, true
+}
+
+// number returns the number token at the start of val. TOML allows an
+// underscore between two digits, as in 96_000.
+func number(val string) string {
+	return strings.ReplaceAll(scalar(val), "_", "")
 }
 
 // scalar returns the number or bool token at the start of val without its
@@ -241,14 +253,9 @@ func (n NavidromeConfig) IsSet() bool {
 }
 
 // setHeader applies one key of the [navidrome.headers] section. The key is
-// a bare or a quoted header name. The value follows the rules of parseString.
+// the header name. NewHostHeaders rejects an empty name with a warning. The
+// value follows the rules of parseString.
 func (n *NavidromeConfig) setHeader(key, val string) {
-	// A line with no key is no header. A quoted empty name is an entry that
-	// NewHostHeaders rejects with a warning.
-	if key == "" {
-		return
-	}
-	key = unquote(key)
 	if n.Headers == nil {
 		n.Headers = make(map[string]string)
 	}
@@ -626,10 +633,10 @@ func Load() (Config, error) {
 		}
 
 		key, val, ok := strings.Cut(line, "=")
-		if !ok {
+		if !ok || strings.TrimSpace(key) == "" {
 			continue
 		}
-		key = strings.TrimSpace(key)
+		key = keyName(key)
 		val = strings.TrimSpace(val)
 
 		switch section {
@@ -715,7 +722,7 @@ func LoadRawSection(section string) (map[string]string, error) {
 		if !ok {
 			continue
 		}
-		key = strings.TrimSpace(key)
+		key = keyName(key)
 		val = strings.TrimSpace(val)
 		if key == "" {
 			continue
@@ -826,17 +833,17 @@ func parseRawValue(val string) string {
 	}
 }
 
-// sectionHeader returns the name inside a [name] header line. A # comment
-// may follow the closing bracket.
+// sectionHeader returns the name inside a [name] header line, without the
+// white space around the name. A # comment may follow the closing bracket.
 func sectionHeader(line string) (string, bool) {
 	if !strings.HasPrefix(line, "[") {
 		return "", false
 	}
 	if end := strings.IndexByte(line, ']'); end > 0 && afterClose(line[end+1:]) {
-		return line[1:end], true
+		return strings.TrimSpace(line[1:end]), true
 	}
 	if strings.HasSuffix(line, "]") {
-		return line[1 : len(line)-1], true
+		return strings.TrimSpace(line[1 : len(line)-1]), true
 	}
 	return "", false
 }
@@ -844,13 +851,13 @@ func sectionHeader(line string) (string, bool) {
 // canonicalSection returns the name that Load uses for a section header.
 // It lowercases built-in section names and the plugins. prefix, keeps the
 // letter case of the plugin name after plugins., and maps yt and youtube to
-// ytmusic.
+// ytmusic. A name in quotes is the same name as the one without quotes.
 func canonicalSection(name string) string {
 	const prefix = "plugins."
 	if len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
-		return prefix + name[len(prefix):]
+		return prefix + unquote(name[len(prefix):])
 	}
-	name = strings.ToLower(name)
+	name = strings.ToLower(unquote(name))
 	switch name {
 	case "yt", "youtube":
 		return "ytmusic"
@@ -1144,7 +1151,7 @@ func editTopLevel(data, key, value string) string {
 		if !ok {
 			continue
 		}
-		if strings.TrimSpace(k) == key {
+		if keyName(k) == key {
 			lines[i] = replaceValue(lines[i], value) + commentAfter(old, value)
 			lines = slices.Delete(lines, i+1, next) // the other lines of a list
 			next = i + 1
@@ -1302,7 +1309,7 @@ func editSection(data, section string, kv []KeyValue, owned []string) string {
 		}
 		if inSection && !strings.HasPrefix(trimmed, "#") {
 			if before, _, ok := strings.Cut(lines[i], "="); ok {
-				key := strings.TrimSpace(before)
+				key := keyName(before)
 				if v, ok := values[key]; ok {
 					out = append(out, replaceValue(lines[i], v))
 					written[key] = true
