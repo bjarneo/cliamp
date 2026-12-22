@@ -482,13 +482,22 @@ func fetchPages[R, T any](ctx context.Context, method string, params ipc.Params,
 // samePage returns a page result as its own page, for fetchPages.
 func samePage[T any](page *ipc.Page[T]) *ipc.Page[T] { return page }
 
+// decibels returns the level that a command prints with 1 digit. A level that
+// rounds to 0.0 loses its sign, so it does not print as -0.0.
+func decibels(db float64) float64 {
+	if math.Abs(db) < 0.05 {
+		return 0
+	}
+	return db
+}
+
 // statusFields returns the fields of cliamp status --format.
 func statusFields(state ipc.State) map[string]string {
 	fields := map[string]string{
 		"state":        state.Player.State,
 		"position":     clock(state.Player.Position),
 		"duration":     "",
-		"volume":       strconv.FormatFloat(state.Settings.Volume, 'f', 1, 64),
+		"volume":       strconv.FormatFloat(decibels(state.Settings.Volume), 'f', 1, 64),
 		"muted":        onOff(state.Settings.Muted),
 		"speed":        strconv.FormatFloat(state.Settings.Speed, 'f', 2, 64),
 		"shuffle":      onOff(state.Queue.Shuffle),
@@ -589,7 +598,7 @@ func renderStatus(state ipc.State) string {
 		line("Queue", queue)
 	}
 	line("Source", state.Queue.Source)
-	volume := strconv.FormatFloat(state.Settings.Volume, 'f', 1, 64) + " dB"
+	volume := strconv.FormatFloat(decibels(state.Settings.Volume), 'f', 1, 64) + " dB"
 	if state.Settings.Muted {
 		volume += " (muted)"
 	}

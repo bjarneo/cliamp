@@ -297,7 +297,7 @@ func volumeCommand() *cli.Command {
 			if state.Settings.Muted {
 				muted = " (muted)"
 			}
-			fmt.Printf("Volume: %.1f dB%s\n", state.Settings.Volume, muted)
+			fmt.Printf("Volume: %.1f dB%s\n", decibels(state.Settings.Volume), muted)
 			return nil
 		},
 	}
@@ -535,7 +535,7 @@ func printEQBands(preset string, bands, frequencies []float64) error {
 		if i < len(frequencies) {
 			freq = formatFrequency(frequencies[i])
 		}
-		fmt.Fprintf(w, "%d\t%s\t%+.1f dB\t\n", i, freq, gain)
+		fmt.Fprintf(w, "%d\t%s\t%+.1f dB\t\n", i, freq, decibels(gain))
 	}
 	return w.Flush()
 }

@@ -663,6 +663,42 @@ func TestTrackName(t *testing.T) {
 	}
 }
 
+// A media client sets a volume of 0.5 as -0.02 dB. The commands print it as
+// 0.0 dB, not as -0.0 dB.
+func TestCLILevelNearZeroHasNoSign(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	for _, tc := range []struct {
+		db   float64
+		want string
+	}{
+		{-0.0206, "0.0"},
+		{0.0206, "0.0"},
+		{-0.05, "-0.1"},
+		{-6, "-6.0"},
+	} {
+		fake.mu.Lock()
+		fake.state.Settings.Volume = tc.db
+		fake.mu.Unlock()
+		for _, cmd := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"volume"}, "Volume: " + tc.want + " dB\n"},
+			{[]string{"status"}, "Volume:   " + tc.want + " dB\n"},
+			{[]string{"status", "--format", "{volume}"}, tc.want + "\n"},
+		} {
+			stdout, _, err := runCLI(t, cmd.args...)
+			if err != nil || !strings.Contains("\n"+stdout, "\n"+cmd.want) {
+				t.Errorf("%v at %v dB = %q, %v; want the line %q", cmd.args, tc.db, stdout, err, cmd.want)
+			}
+		}
+	}
+	stdout, _ := captureOutput(t, func() { _ = printEQBands("Custom", []float64{-0.02}, nil) })
+	if strings.Contains(stdout, "-0.0") {
+		t.Errorf("EQ = %q, want no -0.0 dB", stdout)
+	}
+}
+
 func TestExpandStatus(t *testing.T) {
 	state := newFakeState()
 	fields := statusFields(state)
