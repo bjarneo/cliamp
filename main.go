@@ -207,7 +207,7 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 	stopNotice := noticeWhenSlow(loading)
 	resolved, err := resolve.Args(positional)
 	stopNotice()
-	if welcome && (err != nil || len(resolved.Tracks) != 1 || resolved.Tracks[0].Path != positional[0]) {
+	if welcome && (err != nil || !welcomeResolved(resolved.Tracks, positional[0])) {
 		// A welcome track that cannot be read must not stop cliamp opening. A
 		// directory or playlist resolves to tracks of other names, and a feed
 		// resolves only after launch.
@@ -340,7 +340,7 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 		case restoredResumePath != "":
 			m.SetResume(restoredResumePath, resumeState.PositionSec)
 		case playlist.IsMixcloudURL(resumeState.Path) || (!defaultRadio && !welcome && len(positional) > 0):
-			m.SetResume(queuedPath(resolved.Tracks, resumeState.Path), resumeState.PositionSec)
+			m.SetResume(resumeState.Path, resumeState.PositionSec)
 		}
 	}
 
@@ -562,18 +562,6 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, m
 func saveOnExit(m model.Model, resumeServer *embyapi.Provider, welcomePath string) {
 	path, secs := m.ResumeState()
 	saveExitResume(path, secs, m.ResumeContext, resumeServer, welcomePath)
-}
-
-// queuedPath returns the path that the track at the saved resume path has in
-// tracks. A stream URL that the user gives keeps its form in the queue, and
-// resume.Load returns the playlist.StableTrack path of the same track.
-func queuedPath(tracks []playlist.Track, saved string) string {
-	for _, track := range tracks {
-		if playlist.StableTrack(track).Path == saved {
-			return track.Path
-		}
-	}
-	return saved
 }
 
 // saveExitResume saves the track and the position of the exit. When

@@ -144,7 +144,7 @@ func TestSaveExitResume(t *testing.T) {
 	server := emby.NewFromConfig(config.EmbyConfig{
 		URL: "https://emby.example.com", Token: "token", UserID: "user-1",
 	})
-	stream, typed := "emby:track:two", "https://emby.example.com/Items/two/Download?api_key=token"
+	stream, rawURL := "emby:track:two", "https://emby.example.com/Items/two/Download?api_key=token"
 	tracks := []playlist.Track{
 		{Path: "emby:track:one", Title: "One", Stream: true, ProviderMeta: map[string]string{"emby.id": "one"}},
 		{Path: stream, Title: "Two", Stream: true, ProviderMeta: map[string]string{"emby.id": "two"}},
@@ -163,8 +163,8 @@ func TestSaveExitResume(t *testing.T) {
 			want: resume.State{Path: stream, PositionSec: 95, Context: tracks, ContextIndex: 1},
 		},
 		{
-			name: "stream URL that the user gave", path: typed, secs: 95, server: server.Provider, useContext: true,
-			want: resume.State{Path: typed, PositionSec: 95, Context: tracks, ContextIndex: 1},
+			name: "raw stream URL", path: rawURL, secs: 95, server: server.Provider, useContext: true,
+			want: resume.State{Path: rawURL, PositionSec: 95, Context: tracks, ContextIndex: 1},
 		},
 		{
 			name: "stream of another server", path: "jellyfin:track:two", secs: 95, server: server.Provider,
@@ -248,32 +248,6 @@ func TestExitKeepsTheThemeLine(t *testing.T) {
 				t.Fatalf("warning about the theme = %v, want %v", warned, tt.warns)
 			}
 		})
-	}
-}
-
-// A stream URL on the command line resumes at the saved position in the next
-// run with the same URL, and so does a playlist file with an old URL.
-func TestQueuedPathOfSavedResume(t *testing.T) {
-	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
-	streamURL := "https://music.example.com/rest/stream?c=cliamp&id=s1&s=ab&t=cd&u=alice"
-	t.Cleanup(func() { playlist.SetStreamOwner(nil) })
-	playlist.SetStreamOwner(func(rawURL string) (server, id string, ok bool) {
-		return "navidrome", "s1", rawURL == streamURL
-	})
-	for _, tt := range []struct{ name, saved, queued string }{
-		{"stream URL", streamURL, streamURL},
-		{"track path", "navidrome:track:s1", "navidrome:track:s1"},
-		{"stream URL of an older version", streamURL, "navidrome:track:s1"},
-		{"local file", "/music/a.mp3", "/music/a.mp3"},
-	} {
-		resume.Save(tt.saved, 95)
-		tracks := []playlist.Track{{Path: "/music/b.mp3"}, {Path: tt.queued}}
-		if got := queuedPath(tracks, resume.Load().Path); got != tt.queued {
-			t.Errorf("%s: resume path = %q, want %q", tt.name, got, tt.queued)
-		}
-	}
-	if got := queuedPath(nil, "/music/a.mp3"); got != "/music/a.mp3" {
-		t.Errorf("resume path without tracks = %q, want the saved path", got)
 	}
 }
 

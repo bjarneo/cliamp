@@ -657,3 +657,29 @@ func TestParseEXTINFUnclosedQuoteKeepsFirstComma(t *testing.T) {
 func m3uEntryToTrack(e m3uEntry) playlist.Track {
 	return m3uEntryToTrackWithOptions(e, true)
 }
+
+// A list can hold the stream URL of a configured media server. Each kind of
+// list gives the song of the server, which is never live.
+func TestListEntryOfConfiguredServer(t *testing.T) {
+	const streamURL = "https://music.example.com/rest/stream?c=cliamp&id=s1&s=ab&t=cd&u=alice"
+	t.Cleanup(func() { playlist.SetStreamOwner(nil) })
+	playlist.SetStreamOwner(func(rawURL string) (server, id string, ok bool) {
+		return "navidrome", "s1", rawURL == streamURL
+	})
+	mirrors := []plsEntry{{File: streamURL, Title: "First (#1)"}, {File: streamURL, Title: "First (#2)"}}
+	for _, title := range []string{"", "First"} {
+		m3u := []m3uEntry{{Path: streamURL, Title: title, Duration: -1}}
+		pls := []plsEntry{{File: streamURL, Title: title, Length: -1, HasLength: true}}
+		for name, tracks := range map[string][]playlist.Track{
+			"local M3U":  entriesToTracks(m3u),
+			"remote M3U": remoteM3UEntriesToTracks(m3u),
+			"local PLS":  plsEntriesToTracks(pls),
+			"remote PLS": remotePLSEntriesToTracks(pls),
+			"mirrors":    plsEntriesToTracks(mirrors),
+		} {
+			if len(tracks) != 1 || tracks[0].Path != "navidrome:track:s1" || tracks[0].Meta("navidrome.id") != "s1" || tracks[0].Realtime {
+				t.Errorf("%s with title %q = %+v, want the song of the server", name, title, tracks)
+			}
+		}
+	}
+}

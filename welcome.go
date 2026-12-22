@@ -72,6 +72,13 @@ func watchWelcome(configDir string, tracks []playlist.Track) func(playlist.Track
 	}
 }
 
+// welcomeResolved reports whether arg, which welcomeArg returned, resolved to
+// itself. The stream URL of a configured media server resolves to its
+// playlist.StableTrack path.
+func welcomeResolved(tracks []playlist.Track, arg string) bool {
+	return len(tracks) == 1 && tracks[0].Path == playlist.StableTrack(playlist.Track{Path: arg}).Path
+}
+
 // welcomeArg turns welcome_track into a path or URL, expanded as the shell
 // would, with a relative path taken from configDir rather than wherever
 // cliamp happens to start.

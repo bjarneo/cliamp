@@ -117,8 +117,9 @@ func TestTrackFromPathServerURI(t *testing.T) {
 	tests := map[string]Track{
 		"navidrome:track:4f1c": {Path: "navidrome:track:4f1c", Title: "navidrome:track:4f1c", Stream: true, ProviderMeta: map[string]string{"navidrome.id": "4f1c"}},
 		"plex:track:server:42": {Path: "plex:track:server:42", Title: "plex:track:server:42", Stream: true},
-		// A URL that the user gives plays as it is.
-		savedNavidromeURL: {Path: savedNavidromeURL, Title: "music.example.com", Stream: true},
+		savedNavidromeURL:      {Path: "navidrome:track:s%2F1", Title: "music.example.com", Stream: true, ProviderMeta: map[string]string{"navidrome.id": "s/1"}},
+		// The URL of another server plays as it is.
+		"http://other.example.com/rest/stream?id=1&t=cd": {Path: "http://other.example.com/rest/stream?id=1&t=cd", Title: "other.example.com", Stream: true},
 	}
 	for path, want := range tests {
 		if got := TrackFromPath(path); !reflect.DeepEqual(got, want) {

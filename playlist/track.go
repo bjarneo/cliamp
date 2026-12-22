@@ -134,13 +134,11 @@ func CompareTracks(a, b Track, key string) int {
 
 // TrackFromPath creates a Track by parsing the filename or URL.
 // For local files, embedded tags (ID3v2, Vorbis, MP4) are tried first,
-// falling back to "Artist - Title" filename parsing.
+// falling back to "Artist - Title" filename parsing. The stream URL of a
+// configured media server gets its StableTrack form.
 func TrackFromPath(path string) Track {
-	if IsProviderURI(path) {
+	if IsURL(path) || IsProviderURI(path) {
 		return StableTrack(trackFromURL(path))
-	}
-	if IsURL(path) {
-		return trackFromURL(path)
 	}
 	return readTags(path)
 }

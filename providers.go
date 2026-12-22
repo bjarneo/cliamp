@@ -335,8 +335,8 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 		}
 	}
 	if len(servers) > 0 {
-		// Refresh a Jellyfin or Emby URL that the user gives without changing
-		// its logical path. The URL of another server plays as is.
+		// A feed or a plugin can give a Jellyfin or Emby URL. Refresh it without
+		// changing its logical path. The URL of another server plays as is.
 		refresh := func(rawURL string) (player.ResolvedSource, error) {
 			for _, server := range servers {
 				if server.OwnsSource(rawURL) {

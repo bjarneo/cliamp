@@ -19,6 +19,7 @@ import (
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
+	"github.com/bjarneo/cliamp/resolve"
 )
 
 // fakeNavidrome serves the playlist p1 with the song s1. It reports each
@@ -216,6 +217,25 @@ func TestNavidromeRowOfAnotherServerStays(t *testing.T) {
 				t.Errorf("the server got %q, want song s1 with the saved login", got)
 			}
 		})
+	}
+}
+
+// A stream URL on the command line or in queue.add is the song of the server
+// too, so the heart finds it and no file gets its login.
+func TestNavidromeURLArgumentIsTheServerSong(t *testing.T) {
+	isolateProviderEnv(t)
+	password := "password"
+	srv, _ := fakeNavidrome(t, &password)
+	set, _ := newSession(t, navidromeConfig(srv.URL, password))
+	song := navidromeSong(t, set)
+	tracks, err := resolve.URL(savedNavidromeURL(srv.URL, password, "ab"))
+	if err != nil || len(tracks) != 1 || tracks[0].Path != song.Path {
+		t.Fatalf("resolve.URL = %+v, %v; want %s", tracks, err, song.Path)
+	}
+	for _, want := range []bool{true, false} {
+		if on, err := set.favorites.Toggle(tracks[0]); err != nil || on != want || set.favorites.IsFavorited(tracks[0].Path) != want {
+			t.Errorf("Toggle = %v, %v; want %v", on, err, want)
+		}
 	}
 }
 

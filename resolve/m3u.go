@@ -184,7 +184,7 @@ func titledTrack(path, title string, stream, allowLocalFS bool) playlist.Track {
 	return playlist.Track{Path: path, Title: title, Stream: stream}
 }
 
-// entriesToTracks converts parsed local M3U entries to playlist tracks.
+// entriesToTracks converts parsed M3U entries to playlist tracks.
 func entriesToTracks(entries []m3uEntry) []playlist.Track {
 	return buildTracks(len(entries), func(i int) playlist.Track {
 		return playlist.StableTrack(m3uEntryToTrackWithOptions(entries[i], true))
@@ -194,7 +194,7 @@ func entriesToTracks(entries []m3uEntry) []playlist.Track {
 // remoteM3UEntriesToTracks converts filtered remote M3U entries without local file reads.
 func remoteM3UEntriesToTracks(entries []m3uEntry) []playlist.Track {
 	return buildTracks(len(entries), func(i int) playlist.Track {
-		return m3uEntryToTrackWithOptions(entries[i], false)
+		return playlist.StableTrack(m3uEntryToTrackWithOptions(entries[i], false))
 	})
 }
 

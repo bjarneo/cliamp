@@ -81,7 +81,9 @@ emby:track:<itemID>
 
 When playback starts, cliamp builds the download URL in memory from the current address and token. A saved song therefore still plays after a new sign-in or after you change the address of the server.
 
-Older versions saved the full download URL, which holds the token. cliamp reads such an entry as the same song with the new path when the URL starts with the `url` in `config.toml`. The URL of another server stays as it is, but logs, plugins and media controls get it without the login. The old URL leaves `favorites.toml` and `history.toml` when cliamp next writes the file, and a playlist file when you next edit the playlist. An old export or log file keeps it. To make an old token invalid, revoke the API key or remove the cliamp device in the Emby dashboard.
+Older versions saved the full download URL, which holds the token. cliamp reads such an entry as the same song with the new path when the URL starts with the `url` in `config.toml`. Such a URL on the command line or in an M3U or PLS file gets the new path too. The URL of another server stays as it is, but logs, plugins and media controls get it without the login.
+
+The old URL leaves `favorites.toml` and `history.toml` when cliamp next writes the file, and a playlist file when you next edit the playlist. An old export or log file keeps it. To make an old token invalid, revoke the API key or remove the cliamp device in the Emby dashboard.
 
 The path does not name the server, and a saved song plays only while a server is configured. If you change to a different server, remove the saved songs of the old server.
 

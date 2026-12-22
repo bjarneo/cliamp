@@ -80,3 +80,33 @@ func TestWelcomeArg(t *testing.T) {
 		t.Errorf("welcomeArg with a relative config directory = %q, want %q", got, want)
 	}
 }
+
+// A welcome track is one audio file or a direct URL, also of a configured media
+// server. A directory, a playlist and a feed do not play.
+func TestWelcomeResolved(t *testing.T) {
+	const streamURL = "https://music.example.com/rest/stream?c=cliamp&id=s1&s=ab&t=cd&u=alice"
+	t.Cleanup(func() { playlist.SetStreamOwner(nil) })
+	playlist.SetStreamOwner(func(rawURL string) (server, id string, ok bool) {
+		return "navidrome", "s1", rawURL == streamURL
+	})
+	for _, tt := range []struct {
+		arg   string
+		paths []string
+		want  bool
+	}{
+		{"/music/welcome.mp3", []string{"/music/welcome.mp3"}, true},
+		{"https://example.com/welcome.mp3", []string{"https://example.com/welcome.mp3"}, true},
+		{streamURL, []string{"navidrome:track:s1"}, true},
+		{"/music/album", []string{"/music/album/01.mp3"}, false},
+		{"/music/list.m3u", []string{"/music/01.mp3", "/music/02.mp3"}, false},
+		{"https://example.com/feed.xml", nil, false},
+	} {
+		tracks := make([]playlist.Track, len(tt.paths))
+		for i, path := range tt.paths {
+			tracks[i].Path = path
+		}
+		if got := welcomeResolved(tracks, tt.arg); got != tt.want {
+			t.Errorf("welcomeResolved(%q, %q) = %v, want %v", tt.paths, tt.arg, got, tt.want)
+		}
+	}
+}
