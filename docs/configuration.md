@@ -609,7 +609,9 @@ sudo apt install ffmpeg
 brew install ffmpeg
 ```
 
-MP3, WAV, FLAC, and OGG work without ffmpeg.
+MP3, WAV, FLAC, and OGG work without ffmpeg. A WAV file over 2 GiB needs ffmpeg.
+A WAV file without a data size in its header needs it too, for example an
+unfinished recording.
 
 cliamp starts a local file that ffmpeg decodes in the background and shows
 `Buffering...` until ffmpeg sends audio. The UI stays responsive on a slow

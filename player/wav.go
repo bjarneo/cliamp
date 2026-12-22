@@ -9,7 +9,20 @@ import (
 )
 
 func decodeWAV(rc io.ReadCloser) (beep.StreamSeekCloser, beep.Format, error) {
-	return wav.Decode(fullReader{rc})
+	d, format, err := wav.Decode(fullReader{rc})
+	if err != nil {
+		return nil, beep.Format{}, err
+	}
+	// The decoder takes the data size as a signed 32-bit number and plays
+	// nothing when the size is not above 0. Files over 2 GiB, files from a pipe
+	// and unfinished recordings have such a size. Leave them to ffmpeg. An
+	// empty track has no data after its header.
+	if d.Len() <= 0 {
+		if n, _ := rc.Read(make([]byte, 1)); n > 0 {
+			return nil, beep.Format{}, errors.New("wav: the header has no usable data size")
+		}
+	}
+	return d, format, nil
 }
 
 // fullReader fills each read. A pipe or an HTTP body can end a read inside a

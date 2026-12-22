@@ -60,7 +60,7 @@ SSH streaming supports formats that native decoders support:
 - `.mp3` (native decoder)
 - `.flac` (native decoder)
 - `.ogg` / `.opus` (native decoder)
-- `.wav` (native decoder)
+- `.wav` up to 2 GiB (native decoder)
 
 Formats that require ffmpeg (`.m4a`, `.wma`) might not work over SSH because the ffmpeg decoder expects a seekable file.
 

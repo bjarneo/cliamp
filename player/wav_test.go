@@ -158,3 +158,45 @@ func TestWAVDamagedChunkSize(t *testing.T) {
 		}
 	}
 }
+
+// The decoder takes the data size as a signed number and plays nothing when
+// the size is not above 0.
+func TestWAVWithoutUsableDataSize(t *testing.T) {
+	tone := quietTone(1000, 16)
+	tests := []struct {
+		name    string
+		size    uint32
+		data    []byte
+		wantErr bool
+	}{
+		{name: "over 2 GiB", size: 2_200_000_000, data: tone, wantErr: true},
+		{name: "written to a pipe", size: 0xFFFFFFFF, data: tone, wantErr: true},
+		{name: "unfinished recording", size: 0, data: tone, wantErr: true},
+		{name: "empty track", size: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := wavFile(2, 16, tt.size, tt.data)
+			d, _, err := decodeWithExt(io.NopCloser(bytes.NewReader(file)), ".wav")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("decode error = %v, want an error: %v", err, tt.wantErr)
+			}
+			if err != nil {
+				return
+			}
+			if n, ok := d.Stream(make([][2]float64, 8)); n != 0 || ok || d.Err() != nil {
+				t.Errorf("Stream = (%d, %v) with error %v, want a clean end", n, ok, d.Err())
+			}
+		})
+	}
+}
+
+// Len and Position divide by the frame size.
+func TestWAVFrameSizeOfZero(t *testing.T) {
+	tone := quietTone(1000, 16)
+	file := wavFile(2, 16, uint32(len(tone)), tone)
+	file[32] = 0
+	if _, _, err := decodeWithExt(io.NopCloser(bytes.NewReader(file)), ".wav"); err == nil {
+		t.Error("no error for a frame size of 0")
+	}
+}
