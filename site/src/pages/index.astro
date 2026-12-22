@@ -115,12 +115,12 @@ const schema = {
   h1 span, .prompt { color: var(--accent); }
   .intro p { max-width: 46ch; color: var(--secondary); font-size: clamp(17px, 1.35vw, 20px); margin: 25px 0 32px; line-height: 1.58; text-wrap: pretty; }
   .command { width: fit-content; max-width: 100%; }
-  .command :global(button) {
+  .command :global(.copy) {
     padding: 8px 9px 8px 19px; border: 1px solid var(--rim); background: var(--screen);
     box-shadow: 0 6px 20px #06031436; border-radius: 11px; max-width: 100%; color: var(--fg);
     font: 500 clamp(12px, 1.02vw, 14px)/1.5 var(--mono);
   }
-  .command :global(button:hover) { border-color: var(--accent); }
+  .command :global(.copy:hover) { border-color: var(--accent); }
   .command :global(.symbol) { color: var(--bg); background: var(--accent); border-radius: 6px; margin-left: 7px; }
   .command code { font: inherit; color: inherit; overflow-wrap: anywhere; }
   .prompt { font-weight: 700; font-size: 17px; }
@@ -157,7 +157,7 @@ const schema = {
   @media (max-width: 1100px) {
     .hero { grid-template-columns: 50% 45%; }
     .platforms { gap: 10px; }
-    .command :global(button) { gap: 7px; padding-left: 12px; }
+    .command :global(.copy) { gap: 7px; padding-left: 12px; }
     .command :global(.symbol) { margin-left: 0; }
     .logos a.jellyfin { display: none; }
   }
@@ -169,7 +169,7 @@ const schema = {
     .platforms { justify-content: center; }
     h1 { font-size: clamp(48px, 10vw, 75px); }
     .intro p { font-size: 18px; margin: 20px auto 26px; }
-    .command :global(button) { font-size: 14px; gap: 10px; }
+    .command :global(.copy) { font-size: 14px; gap: 10px; }
     .partners { display: block; padding: 0 0 42px; }
     #sponsors { flex-direction: row; justify-content: center; padding: 5px 0 32px; border: none; gap: 16px; }
     .logos { display: grid; grid-template-columns: repeat(3, 1fr); justify-items: center; gap: 30px 20px; border-top: 1px solid var(--line); padding-top: 32px; }
@@ -183,7 +183,7 @@ const schema = {
     .intro { grid-template-columns: minmax(0, 1fr); }
     .platforms { gap: 12px 18px; }
     .logos { grid-template-columns: repeat(2, 1fr); }
-    .command :global(button) { font-size: clamp(12px, 2.65vw, 14px); }
+    .command :global(.copy) { font-size: clamp(12px, 2.65vw, 14px); }
   }
   @media (max-width: 485px) {
     .night { padding-top: 20px; row-gap: 114px; }
@@ -191,7 +191,7 @@ const schema = {
     .intro p { line-height: 1.5; margin-block: 14px 18px; }
     .platforms { margin-top: 9px; row-gap: 0; }
     .platforms a { min-height: 28px; }
-    .command :global(button) { width: 100%; font-size: clamp(10.5px, 3.2vw, 14px); gap: 7px; }
+    .command :global(.copy) { width: 100%; font-size: clamp(10.5px, 3.2vw, 14px); gap: 7px; }
     .command :global(.symbol) { margin-left: auto; }
     .command { width: 100%; }
     .prompt { align-self: flex-start; line-height: 1.25; }

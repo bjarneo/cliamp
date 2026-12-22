@@ -20,6 +20,8 @@ const image = new URL('/og-image.png', Astro.site).href;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {/* The menu button and the copy buttons need JavaScript. The styles hide them without this class. */}
+    <script is:inline>document.documentElement.classList.add('js');</script>
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta name="application-name" content="cliamp" />
@@ -161,6 +163,9 @@ const image = new URL('/og-image.png', Astro.site).href;
     nav.open { display: block; }
     #menu { display: grid; place-items: center; min-width: 36px; height: 44px; }
     #menu[aria-expanded=false] :global(svg:last-child), #menu[aria-expanded=true] :global(svg:first-child) { display: none; }
+    :global(html:not(.js)) header { height: auto; flex-wrap: wrap; padding-block: 16px 12px; }
+    :global(html:not(.js)) nav { position: static; display: flex; flex-wrap: wrap; gap: 0 22px; order: 1; width: 100%; margin-top: 12px; padding-block: 2px; }
+    :global(html:not(.js)) #menu { display: none; }
   }
   @media (max-width: 760px) {
     .brand { font-size: 24px; gap: 8px; }

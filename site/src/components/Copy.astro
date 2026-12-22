@@ -3,29 +3,31 @@ import Icon from './Icon.astro';
 interface Props { text: string; label?: string; }
 const { text, label = 'Copy command' } = Astro.props;
 ---
-<button type="button" class="copy" data-copy={text} aria-label={Astro.slots.has('default') ? undefined : label} title={label}>
-  {Astro.slots.has('default') && <span class="sr-only">{label}: </span>}
+<div class="copy">
   <slot />
-  <span class="symbol"><Icon name="copy" size={18} /><Icon name="check" size={18} /></span>
+  <button type="button" class="symbol" data-copy={text} aria-label={label} title={label}>
+    <Icon name="copy" size={18} /><Icon name="check" size={18} />
+  </button>
   <span class="notice" role="status"></span>
-</button>
+</div>
 
 <script>
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
-    const notice = button.querySelector<HTMLElement>('.notice')!;
+    const row = button.parentElement!;
+    const notice = row.querySelector<HTMLElement>('.notice')!;
     let timeout: number;
     button.addEventListener('click', async () => {
       const text = button.dataset.copy!;
       try {
         await navigator.clipboard.writeText(text);
-        button.classList.add('copied');
+        row.classList.add('copied');
         notice.textContent = 'Copied';
       } catch {
         window.prompt('Copy this text:', text);
       }
       clearTimeout(timeout);
       timeout = window.setTimeout(() => {
-        button.classList.remove('copied');
+        row.classList.remove('copied');
         notice.textContent = '';
       }, 1600);
     });
@@ -33,8 +35,13 @@ const { text, label = 'Copy command' } = Astro.props;
 </script>
 
 <style>
-  .copy { position: relative; display: flex; align-items: center; text-align: left; gap: 12px; }
+  .copy { position: relative; display: flex; align-items: center; text-align: left; gap: 12px; transition: background-color .15s, border-color .15s; }
   .symbol { display: grid; place-items: center; flex: none; width: 38px; height: 38px; }
+  /* The button covers the row. The text stays outside the button, because the mouse cannot select text in a button. */
+  .symbol::after { content: ''; position: absolute; inset: 0; }
+  :global(html:not(.js)) .symbol { display: none; }
+  .copy:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .copy:has(:focus-visible) .symbol { outline: none; }
   .copy:not(.copied) .symbol :global(svg:last-child), .copied .symbol :global(svg:first-child) { display: none; }
   .notice { position: absolute; }
   .notice:not(:empty) {
