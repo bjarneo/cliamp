@@ -14,10 +14,10 @@ import (
 // Read reads the tags of the audio file r from its start. Without pictures, it
 // does not read the images of a FLAC file.
 //
-// For FLAC, dhowden/tag allocates the image size that a picture block names, up
-// to 4 GB, before it reads the image. Go cannot recover when the system refuses
-// that memory. Read thus copies the tag blocks and checks each size against the
-// size of the file.
+// For FLAC and Ogg, dhowden/tag allocates the image size that a picture block
+// names, up to 4 GB, before it reads the image. Go cannot recover when the
+// system refuses that memory. Read thus copies the tag blocks and checks each
+// size against the size of the file.
 func Read(r io.ReadSeeker, pictures bool) (tag.Metadata, error) {
 	size, err := r.Seek(0, io.SeekEnd)
 	if err != nil {
@@ -27,11 +27,15 @@ func Read(r io.ReadSeeker, pictures bool) (tag.Metadata, error) {
 		return nil, err
 	}
 	b := flacReader{r: r, left: size}
-	if string(b.take(4)) == "fLaC" {
+	magic := string(b.take(4))
+	if magic == "fLaC" {
 		return tag.ReadFLACTags(bytes.NewReader(b.tagBlocks(pictures)))
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
+	}
+	if magic == "OggS" {
+		return readOgg(r, pictures)
 	}
 	return tag.ReadFrom(r)
 }

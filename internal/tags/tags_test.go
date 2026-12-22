@@ -89,6 +89,81 @@ func TestReadFLAC(t *testing.T) {
 	}
 }
 
+// oggPages returns the pages of an Ogg stream with packet at position.
+func oggPages(stream byte, position uint64, packet []byte) []byte {
+	var out []byte
+	for ended := false; !ended; {
+		size := min(len(packet), 255*255)
+		sizes := slices.Repeat([]byte{255}, size/255)
+		if ended = size < 255*255; ended {
+			sizes = append(sizes, byte(size%255))
+		}
+		page := append([]byte("OggS\x00\x00"), binary.LittleEndian.AppendUint64(nil, position)...)
+		page = append(page, stream, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, byte(len(sizes)))
+		out = slices.Concat(out, page, sizes, packet[:size])
+		packet = packet[size:]
+	}
+	return out
+}
+
+func TestReadOgg(t *testing.T) {
+	packet := func(name string, list ...string) []byte { return append([]byte(name), comments(list...)...) }
+	cover := func(size uint32, image string) string {
+		return "METADATA_BLOCK_PICTURE=" + base64.StdEncoding.EncodeToString(picture(size, image))
+	}
+	image := string(make([]byte, 100_000))
+	long := oggPages(1, 0, packet("\x03vorbis", cover(100_000, image), "TITLE=Song", "ARTIST=Artist"))
+	first := len(long) - len(long)%(27+255+255*255) // the pages before the last one
+	video := oggPages(2, 0, []byte("\x81theora"))
+	audio := oggPages(1, 960, make([]byte, 1000))
+	tests := []struct {
+		name  string
+		file  []byte
+		image string
+		fails bool
+	}{
+		{"Vorbis", slices.Concat(oggPages(1, 0, []byte("\x01vorbis")), oggPages(1, 0, packet("\x03vorbis", "TITLE=Song", "ARTIST=Artist")), audio), "", false},
+		{"Opus", slices.Concat(oggPages(1, 0, []byte("OpusHead")), oggPages(1, 0, packet("OpusTags", "TITLE=Song", "ARTIST=Artist")), audio), "", false},
+		{"cover", slices.Concat(oggPages(1, 0, packet("OpusTags", "TITLE=Song", cover(5, "image"), "ARTIST=Artist")), audio), "image", false},
+		{"cover on 3 pages", slices.Concat(long, audio), image, false},
+		{"other stream between the pages", slices.Concat(video, long[:first], video, long[first:], audio), image, false},
+		{"damaged cover size", slices.Concat(oggPages(1, 0, packet("OpusTags", "TITLE=Song", cover(0xfffffff0, "image"), "ARTIST=Artist")), audio), "", false},
+		{"no comments", slices.Concat(oggPages(1, 0, []byte("\x7fFLAC")), audio, long), "", true},
+		{"cut in the comments", long[:first], "", true},
+		{"damaged page", slices.Concat(long[:first], []byte("OggX"), long[first+4:]), "", true},
+		{"damaged comment size", oggPages(1, 0, []byte("OpusTags\xff\xff\xff\xf0enc")), "", true},
+	}
+	for _, tt := range tests {
+		for _, pictures := range []bool{true, false} {
+			t.Run(tt.name, func(t *testing.T) {
+				var before, after runtime.MemStats
+				runtime.ReadMemStats(&before)
+				m, err := Read(bytes.NewReader(tt.file), pictures)
+				runtime.ReadMemStats(&after)
+				if n := after.TotalAlloc - before.TotalAlloc; n > 64<<20 {
+					t.Errorf("Read allocated %d bytes for a file of %d bytes", n, len(tt.file))
+				}
+				if (err != nil) != tt.fails {
+					t.Fatalf("Read error = %v, want an error: %v", err, tt.fails)
+				}
+				if tt.fails {
+					return
+				}
+				if m.Title() != "Song" || m.Artist() != "Artist" {
+					t.Errorf("title, artist = %q, %q, want Song, Artist", m.Title(), m.Artist())
+				}
+				var got string
+				if m.Picture() != nil {
+					got = string(m.Picture().Data)
+				}
+				if want := tt.image; got != want && pictures || got != "" && !pictures {
+					t.Errorf("image of %d bytes with pictures %v, want %d bytes", len(got), pictures, len(want))
+				}
+			})
+		}
+	}
+}
+
 // countReader counts the bytes that Read takes.
 type countReader struct {
 	io.ReadSeeker
