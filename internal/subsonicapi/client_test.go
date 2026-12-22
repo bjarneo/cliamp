@@ -738,6 +738,39 @@ func TestScrobble(t *testing.T) {
 	}
 }
 
+// A play report that the server refuses is an error, so that the log names it.
+func TestRefusedPlayReport(t *testing.T) {
+	song := trackWithNavidromeMeta("song-1")
+	reports := map[string]func(c *Client) error{
+		"now playing": func(c *Client) error { return c.ReportNowPlaying(song, 0, false) },
+		"scrobble":    func(c *Client) error { return c.ReportScrobble(song, 0, 0, false) },
+	}
+	for _, tt := range []struct {
+		name   string
+		status int
+		body   string
+		want   string // part of the error
+	}{
+		{name: "HTTP 500", status: http.StatusInternalServerError, want: "http status 500"},
+		{name: "HTTP 401", status: http.StatusUnauthorized, want: "http status 401"},
+		{name: "API error", status: http.StatusOK, want: "not authorized", body: `{"subsonic-response":{"status":"failed","error":{"code":50,"message":"not authorized"}}}`},
+	} {
+		for name, report := range reports {
+			t.Run(tt.name+"/"+name, func(t *testing.T) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(tt.status)
+					_, _ = w.Write([]byte(tt.body))
+				}))
+				defer srv.Close()
+				c := NewNavidromeClient(Config{BaseURL: srv.URL, User: "u", Password: "p"})
+				if err := report(c); err == nil || !strings.Contains(err.Error(), tt.want) {
+					t.Fatalf("error = %v, want %q", err, tt.want)
+				}
+			})
+		}
+	}
+}
+
 func TestCheckSubsonicError(t *testing.T) {
 	if err := checkSubsonicError("navidrome", "ok", nil); err != nil {
 		t.Errorf("expected nil for status ok, got %v", err)

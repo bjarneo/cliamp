@@ -202,6 +202,8 @@ Navidrome scrobbling is enabled by default. To disable now-playing and scrobble 
 scrobble = false
 ```
 
+When the server refuses a report, cliamp writes the reason to `cliamp.log`.
+
 ## Custom HTTP headers
 
 To reach a server behind a proxy that checks headers, such as Cloudflare Access, add a `[navidrome.headers]` table to `~/.config/cliamp/config.toml`. Put it after the other `[navidrome]` keys.

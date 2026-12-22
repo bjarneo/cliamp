@@ -882,10 +882,6 @@ func (c *Client) scrobble(id string, submission bool) error {
 		// the spec for submission=true (Subsonic API 1.8.0+).
 		params.Set("time", fmt.Sprintf("%d", time.Now().UnixMilli()))
 	}
-	resp, err := c.get(context.Background(), c.buildURL("scrobble", params))
-	if err != nil {
-		return fmt.Errorf("%s: scrobble: %w", c.prefix(), err)
-	}
-	resp.Body.Close()
-	return nil
+	var dummy struct{}
+	return c.subsonicGet(context.Background(), "scrobble", params, &dummy)
 }
