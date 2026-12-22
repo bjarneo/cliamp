@@ -80,15 +80,8 @@ func (m *Model) handleProvSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.editText("provider-search", &m.provSearch.query, msg)
 		m.updateProvSearch()
 		return nil
-	case "ctrl+d":
-		step := m.providerScrollStep() - 1
-		if step < 1 {
-			step = 1
-		}
-		m.provSearch.cursor += step
-		if m.provSearch.cursor >= len(m.provSearch.results) {
-			m.provSearch.cursor = max(0, len(m.provSearch.results)-1)
-		}
+	case "pgup", "pgdown", "ctrl+d":
+		stepListCursor(msg.String(), &m.provSearch.cursor, len(m.provSearch.results), max(1, m.providerScrollStep()-1))
 		m.provSearchMaybeAdjustScroll()
 		return nil
 	}
@@ -229,15 +222,8 @@ func (m *Model) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.editText("playlist-search", &m.search.query, msg)
 		m.updateSearch()
 		return nil
-	case "ctrl+d":
-		step := m.effectivePlaylistVisible()
-		if step < 1 {
-			step = 1
-		}
-		m.search.cursor += step
-		if m.search.cursor >= len(m.search.results) {
-			m.search.cursor = max(0, len(m.search.results)-1)
-		}
+	case "pgup", "pgdown", "ctrl+d":
+		stepListCursor(msg.String(), &m.search.cursor, len(m.search.results), max(1, m.effectivePlaylistVisible()))
 		m.searchMaybeAdjustScroll(m.effectivePlaylistVisible())
 		return nil
 	}
