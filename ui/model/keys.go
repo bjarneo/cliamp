@@ -1134,6 +1134,11 @@ func (m *Model) handleJumpKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.status.Warning(m.jump.err, statusTTLDefault)
 			return nil
 		}
+		if m.buffering {
+			m.jump.err = "The track still loads."
+			m.status.Warning(m.jump.err, statusTTLDefault)
+			return nil
+		}
 		if !m.player.Seekable() {
 			m.jump.err = "This track cannot be seeked."
 			m.status.Warning(m.jump.err, statusTTLDefault)

@@ -13,7 +13,7 @@ import (
 
 // seekDebounceTicks is how many ticks to wait after the last seek keypress
 // before actually executing the yt-dlp seek (restart).
-const seekDebounceTicks = 8 // ~800ms at 100ms tick interval
+const seekDebounceTicks = 8 // 400 ms, in units of ui.TickFast
 
 // seekTickMsg fires when an async seek completes.
 type seekTickMsg struct {
@@ -45,6 +45,9 @@ func (m *Model) seekRelative(d time.Duration, debounceTicks int) tea.Cmd {
 }
 
 func (m *Model) trySeekRelative(d time.Duration, debounceTicks int) (tea.Cmd, error) {
+	if m.buffering {
+		return nil, nil // The player still holds the track before this one.
+	}
 	if !m.needsDebouncedSeek() {
 		return nil, m.seekInPlace(d)
 	}
@@ -90,6 +93,9 @@ func (m *Model) warnSeekFailed(err error) {
 // seek. A seek that restarts a decoder runs in the returned Cmd and reports
 // its error through seekTickMsg.
 func (m *Model) trySeekAbsolute(target time.Duration) (tea.Cmd, error) {
+	if m.buffering {
+		return nil, nil // The player still holds the track before this one.
+	}
 	if !m.needsDebouncedSeek() {
 		return nil, m.seekInPlace(target - m.player.Position())
 	}

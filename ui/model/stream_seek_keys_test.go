@@ -1,12 +1,14 @@
 package model
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/internal/playback"
+	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/ui"
 )
 
@@ -103,5 +105,64 @@ func TestStreamSeekEntryPoints(t *testing.T) {
 				t.Fatalf("Seek calls = %v, want [%v]", eng.seekCalls, tt.want)
 			}
 		})
+	}
+}
+
+// The player holds the old track until the next one starts. A seek in that time
+// must not move the old track, and must not land in the new one.
+func TestSeekWaitsForTheTrackThatBuffers(t *testing.T) {
+	key := func(k tea.KeyPressMsg) func(*Model) tea.Cmd {
+		return func(m *Model) tea.Cmd { return m.handleKey(k) }
+	}
+	message := func(msg tea.Msg) func(*Model) tea.Cmd {
+		return func(m *Model) tea.Cmd {
+			updated, _ := m.Update(msg)
+			*m = updated.(Model)
+			return nil // the ticks and reports of Update are no seek
+		}
+	}
+	for _, tt := range []struct {
+		name   string
+		invoke func(*Model) tea.Cmd
+	}{
+		{"right", key(tea.KeyPressMsg{Code: tea.KeyRight})},
+		{"left", key(tea.KeyPressMsg{Code: tea.KeyLeft})},
+		{"shift+right", key(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift})},
+		{"5j", func(m *Model) tea.Cmd {
+			m.handleKey(tea.KeyPressMsg{Code: '5', Text: "5"})
+			return m.handleKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
+		}},
+		{"media control seek", message(playback.SeekMsg{Offset: 4 * time.Second})},
+		{"media control position", message(playback.SetPositionMsg{Position: 10 * time.Second})},
+		{"jump prompt", func(m *Model) tea.Cmd {
+			m.jump.active = true
+			m.jump.input = "10"
+			cmd := m.handleJumpKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+			if !m.jump.active || m.jump.err == "" {
+				t.Error("the jump prompt closed without a reason")
+			}
+			return cmd
+		}},
+	} {
+		for _, stream := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, stream %v", tt.name, stream), func(t *testing.T) {
+				eng := &playbackFakeEngine{playing: true, seekable: true, position: 3 * time.Minute, duration: time.Hour}
+				m := streamSeekModel(eng)
+				m.vis = ui.NewVisualizer(float64(eng.SampleRate()))
+				m.setPlaybackTrack(playlist.Track{Path: "https://nav/next", Stream: stream})
+				m.buffering = true
+
+				if cmd := tt.invoke(&m); cmd != nil {
+					t.Error("got a command, want none")
+				}
+				if len(eng.seekCalls) != 0 {
+					t.Errorf("seeks in the old track: %v", eng.seekCalls)
+				}
+				m.buffering = false // the next track starts
+				if cmd := m.tickSeek(seekDebounceTicks * ui.TickFast); cmd != nil || m.seek.active {
+					t.Errorf("the seek reached the next track, target %v", m.seek.targetPos)
+				}
+			})
+		}
 	}
 }

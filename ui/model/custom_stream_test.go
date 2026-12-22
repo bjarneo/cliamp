@@ -547,7 +547,10 @@ func TestReloadedResolverTracksStayOffUpdate(t *testing.T) {
 		seekErr error // the seek command fails with this error
 		act     func(m *Model, played streamPlayedMsg) tea.Cmd
 	}{
-		{name: "seek", act: func(m *Model, _ streamPlayedMsg) tea.Cmd { return m.seekAbsolute(30 * time.Second) }},
+		{name: "seek", act: func(m *Model, played streamPlayedMsg) tea.Cmd {
+			resume(m, played)
+			return m.seekAbsolute(30 * time.Second)
+		}},
 		{name: "resume", resume: true, act: resume},
 		{name: "failed resume", resume: true, seekErr: errors.New("connection reset"), act: resume},
 	}
