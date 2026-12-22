@@ -347,6 +347,7 @@ type Model struct {
 	titleOff        int       // scroll offset for the now-playing marquee
 	titleLastScroll time.Time // last time the title scrolled
 	err             error
+	startErr        error // why the last track did not play, for clients that do not see err
 	quitting        bool
 	width           int
 	height          int

@@ -148,5 +148,9 @@ func (m *Model) handleQueueContinued(msg queueContinuedMsg) tea.Cmd {
 	if !resume {
 		return m.rearmStalePreload()
 	}
-	return m.skipNext()
+	next, ok := m.advanceToNext(true)
+	if !ok {
+		return nil
+	}
+	return m.playFollowing(next)
 }

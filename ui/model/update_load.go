@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -45,6 +46,14 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 	}
 	if msg.gen != m.requests.stream || msg.queue != m.requests.queue {
 		return nil
+	}
+	if m.failedRun.auto && len(msg.tracks) == 0 {
+		err := msg.err
+		if err == nil {
+			err = errors.New("no episodes found in feed")
+		}
+		track, _ := m.playlist.Current()
+		return m.skipFailedTrack(track, err)
 	}
 	if msg.err != nil {
 		m.err = withRetryHint(msg.err)

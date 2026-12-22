@@ -77,37 +77,63 @@ func (m *Model) streamLost(track playlist.Track, cause error) tea.Cmd {
 	return m.skipFailedTrack(track, err)
 }
 
-// skipFailedTrack moves the queue past a track that does not play. It stops
-// with err when no other track follows.
+// skipFailedTrack moves the queue past a track that does not play. When
+// nothing else in the queue plays, playback stops and the queue goes back to
+// the track that failed first.
 func (m *Model) skipFailedTrack(track playlist.Track, err error) tea.Cmd {
 	run := m.failedRun
+	run.auto = true
+	if run.err == nil || run.revision != m.playlist.Revision() {
+		before := m.playlist.Snapshot()
+		run.err, run.before = err, &before
+	}
+	var next playlist.Track
+	var ok bool
 	// Only a row of the list can come up again. A play-next entry and a track
 	// that a replace detached play once.
-	if !m.playbackDetached && !m.playlist.CurrentIsQueued() {
-		run.count++
-		repeat := m.playlist.Repeat()
-		if repeat == playlist.RepeatOne && m.playlist.QueueLen() == 0 ||
-			repeat == playlist.RepeatAll && run.count >= m.playlist.Len() {
-			m.stopFailedTrack(err)
-			return nil
-		}
+	if m.playbackDetached || m.playlist.CurrentIsQueued() {
+		next, ok = m.advanceToNext(false)
+	} else if run.count++; !m.queueRepeats(run.count) {
+		next, ok = m.advanceToNext(false)
 	}
-	next, ok := m.advanceToNext(false)
 	if !ok {
-		m.stopFailedTrack(err)
+		m.playlist.Restore(*run.before)
+		m.normalizeQueueOverlay()
+		m.plCursor = m.playlist.Index()
+		m.adjustScroll()
+		m.stopFailedTrack(run.err)
 		return nil
 	}
 	m.status.Warningf(statusTTLDefault, "Skipped %s: %s", track.DisplayName(), err)
 	m.leaveTrack(m.player.PositionAndDuration())
 	m.player.Stop()
 	m.clockFresh = false
+	run.revision = m.playlist.Revision()
 	m.failedRun = run
 	return m.startTrack(next)
+}
+
+// queueRepeats reports whether the queue would only play tracks again that
+// failed already, after failed rows in a row did not play.
+func (m *Model) queueRepeats(failed int) bool {
+	switch m.playlist.Repeat() {
+	case playlist.RepeatOne:
+		return m.playlist.QueueLen() == 0
+	case playlist.RepeatAll:
+		rows := m.playlist.Len()
+		if m.playlist.Shuffled() {
+			// The order changes at the wrap, so a pass can span 2 orders.
+			rows *= 2
+		}
+		return failed >= rows
+	}
+	return false
 }
 
 // stopFailedTrack stops playback on a track that does not play and shows why.
 func (m *Model) stopFailedTrack(err error) {
 	m.stopPlayback()
+	m.startErr = err
 	m.err = fmt.Errorf("press Space to retry: %w", err)
 }
 
@@ -214,6 +240,7 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		// A restart that plays from the beginning is not a reconnect.
 		_, msg.err = m.player.MissedStart()
 	}
+	m.startErr = msg.err
 	if msg.err != nil {
 		// The engine plays the track before this one until a start succeeds.
 		// That audio must not play on under the name of the failed track.
@@ -245,12 +272,9 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		applog.Warn("play %q: %v", msg.path, msg.err)
 		// An unavailable YouTube video must not stall the queue. A live
 		// station stays put so its reconnect can run.
-		if playlist.IsYTDL(msg.path) && !m.currentPlaybackIsLive(track) && ytdlUnavailable(msg.err) {
-			if _, ok := m.playlist.PeekNext(); ok {
-				m.err = nil
-				m.status.Warningf(statusTTLDefault, "Skipped %s", track.DisplayName())
-				return m.nextTrack()
-			}
+		gone := playlist.IsYTDL(msg.path) && !m.currentPlaybackIsLive(track) && ytdlUnavailable(msg.err)
+		if gone || m.failedRun.auto && !failsEachVideo(msg.path, msg.err) {
+			return m.skipFailedTrack(track, msg.err)
 		}
 		m.err = msg.err
 		// A local file is never gated, so m.err alone reports its failure.
@@ -304,8 +328,11 @@ func (m *Model) handleStationRefreshed(msg stationRefreshedMsg) tea.Cmd {
 		return m.startTrack(msg.track)
 	}
 	m.buffering = false
-	m.err = msg.err
 	applog.Warn("play %q: %v", msg.path, msg.err)
+	if m.failedRun.auto {
+		return m.skipFailedTrack(track, msg.err)
+	}
+	m.err = msg.err
 	m.status.Errorf(statusTTLLong, "Couldn't play %s — the station's stream is unavailable.", track.DisplayName())
 	return nil
 }

@@ -234,6 +234,9 @@ When a restart gives 10 seconds of new audio, the count starts again. After the 
 A live station stops instead. A yt-dlp track that fails to start again also stops, unless the video is unavailable. Press `Space` to retry.
 For a drained live yt-dlp stream, cliamp tries three restarts before it advances. Press `s` in the playlist to stop retries.
 
+When a track ends and the next one does not start, cliamp skips it. A sign-in error or a yt-dlp error that can hit each video stops playback instead.
+When no track of the queue starts, playback stops on the first one that failed and shows its error. A track that you start yourself also stops with its error.
+
 The default Bars visualizer shows a static baseline when playback stops.
 When you pause, the main built-in visualizer keeps a dim copy of the last frame.
 

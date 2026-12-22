@@ -506,10 +506,22 @@ func (r reconnectState) limit() int {
 	return streamRestarts
 }
 
-// failedRun counts the rows of the queue that failed since a track last
-// played, so that repeat All stops when nothing in the queue plays.
+// failedRun follows the tracks that the queue moved past since a track last
+// played.
 type failedRun struct {
+	// auto is set when the queue moved on by itself. A track that does not
+	// start is then skipped. A track that the user starts stops with its error.
+	auto bool
+	// count is the number of rows that failed. It ends the run when nothing
+	// in the queue plays.
 	count int
+	// err is the error of the first track that failed, and before is the queue
+	// at that point. An outage then leaves the queue where it was.
+	err    error
+	before *playlist.Snapshot
+	// revision is the queue revision after the last skip. Another one means
+	// that the queue was edited, so before no longer applies.
+	revision uint64
 }
 
 // devicePickerState holds state for the audio device picker overlay.

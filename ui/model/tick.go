@@ -752,7 +752,7 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 	// This clears the gapless streamer so the finished track cannot
 	// replay while waiting for a yt-dlp pipe chain to spin up.
 	m.player.Stop()
-	return m.playTrack(next)
+	return m.playFollowing(next)
 }
 
 // tickPreloadRetry retries a deferred stream preload. preloadNext() returns

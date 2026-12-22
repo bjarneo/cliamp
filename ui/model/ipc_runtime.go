@@ -574,7 +574,7 @@ func (m *Model) ipcStateSnapshot() ipc.State {
 	state.Player.Seekable = !m.buffering && m.player.Seekable()
 	state.Player.Buffering = m.buffering
 	state.Player.Detached = m.playbackDetached
-	if err := m.player.StreamErr(); err != nil {
+	if err := m.playbackErr(); err != nil {
 		state.Player.StreamError = err.Error()
 	}
 	return state
@@ -742,7 +742,7 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 		screen := m.ipcScreen()
 		fingerprint.screen = screen.ID + "\x00" + screen.Label
 	}
-	if err := m.playerStreamErr(); err != nil {
+	if err := m.playbackErr(); err != nil {
 		fingerprint.streamError = err.Error()
 	}
 	return fingerprint

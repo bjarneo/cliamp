@@ -38,6 +38,15 @@ func playsLive(track playlist.Track, engine player.Engine) bool {
 	return engine != nil && engine.IsLiveStream()
 }
 
+// playbackErr returns the error of the stream that plays. When nothing plays,
+// it returns why the last track did not start.
+func (m *Model) playbackErr() error {
+	if err := m.playerStreamErr(); err != nil || m.buffering {
+		return err
+	}
+	return m.startErr
+}
+
 func (m *Model) setPlaybackTrack(track playlist.Track) {
 	m.playingTrack = track
 	m.playingTrackActive = true
@@ -90,6 +99,7 @@ func (m *Model) stopPlayback() (playlist.Track, bool) {
 	if m.err != nil && m.err == m.reconnect.notice {
 		m.err = nil
 	}
+	m.startErr = nil
 	m.reconnect = reconnectState{}
 	// A seek must not land on the stopped player.
 	m.resetSeek()

@@ -444,10 +444,17 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 	return m.rearmStalePreload()
 }
 
-// playTrack plays a track that the user or the queue chose. It ends a run of
-// failed tracks.
+// playTrack plays a track that the user asked for. When it does not start,
+// playback stops with the error.
 func (m *Model) playTrack(track playlist.Track) tea.Cmd {
 	m.failedRun = failedRun{}
+	return m.startTrack(track)
+}
+
+// playFollowing plays the track that the queue moved on to by itself. When it
+// does not start, the queue moves past it.
+func (m *Model) playFollowing(track playlist.Track) tea.Cmd {
+	m.failedRun = failedRun{auto: true}
 	return m.startTrack(track)
 }
 
@@ -692,6 +699,7 @@ func (m *Model) beginPlaybackTrack(track playlist.Track) (playlist.Track, tea.Cm
 	m.persistPlaybackContext(track, positionSec, time.Now())
 	m.missedStart = 0
 	cmd := tea.Batch(m.ytdlArtistCmd(track), metaCmd, m.continueQueueCmd(track))
+	m.startErr = nil
 	m.reconnect = reconnectState{}
 	m.streamTitle = ""
 	m.pluginStreamTitle = ""
