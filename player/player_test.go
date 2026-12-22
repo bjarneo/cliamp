@@ -1368,6 +1368,83 @@ func TestPreloadGenInvalidatedOnCommitAndSeek(t *testing.T) {
 	}
 }
 
+// countingDecoder counts the frames that the player reads. It ends when left
+// is 0.
+type countingDecoder struct {
+	levelDecoder
+	read int
+}
+
+func (d *countingDecoder) Stream(samples [][2]float64) (int, bool) {
+	n, ok := d.levelDecoder.Stream(samples)
+	d.read += n
+	return n, ok
+}
+
+type realTimeDecoder struct{ countingDecoder }
+
+func (*realTimeDecoder) RealTime() {}
+
+// A real-time source cannot deliver the audio for a higher speed, and it drops
+// the audio that a lower speed leaves.
+func TestPlayerSpeedSkipsRealTimeSource(t *testing.T) {
+	const frames = 1 << 16
+	for _, speed := range []float64{0.5, 1.5} {
+		t.Run(fmt.Sprintf("%vx", speed), func(t *testing.T) {
+			p := newTestPlayer()
+			p.sr = 44100
+			p.gapless = &gaplessStreamer{}
+			p.gapless.onSwap = p.handleGaplessSwap
+			p.tapBufferFrames = 64
+			p.suspended = true
+			t.Cleanup(speaker.Clear)
+			p.SetSpeed(speed)
+
+			play := func(dec beep.StreamSeekCloser) {
+				t.Helper()
+				if err := p.playPipelineForGeneration(&trackPipeline{decoder: dec, stream: dec}, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func(track string, dec *countingDecoder, want float64) {
+				t.Helper()
+				before := dec.read
+				p.speeder.Stream(make([][2]float64, frames))
+				// The speed stage reads up to 4 windows ahead.
+				if got := float64(dec.read-before) / frames; math.Abs(got-want) > 0.13 {
+					t.Errorf("%s: source frames per output frame = %.2f, want %v", track, got, want)
+				}
+				if got := p.TrackSpeed(); got != want {
+					t.Errorf("%s: TrackSpeed() = %v, want %v", track, got, want)
+				}
+			}
+
+			live := &realTimeDecoder{countingDecoder{levelDecoder: levelDecoder{left: frames}}}
+			next := &countingDecoder{levelDecoder: levelDecoder{left: -1}}
+			play(live)
+			check("real-time track", &live.countingDecoder, 1)
+			if err := p.preloadPipelineForGeneration(&trackPipeline{decoder: next, stream: next}, 0); err != nil {
+				t.Fatal(err)
+			}
+			p.speeder.Stream(make([][2]float64, 1))
+			check("next track", next, speed)
+			live.left = -1
+			play(live)
+			check("real-time track after a normal one", &live.countingDecoder, 1)
+			play(next)
+			check("normal track after a real-time one", next, speed)
+
+			p.activeExt = &fakeExternalPlayer{}
+			if got := p.TrackSpeed(); got != 1 {
+				t.Errorf("TrackSpeed() of an external player = %v, want 1", got)
+			}
+			if got := p.Speed(); got != speed {
+				t.Errorf("Speed() = %v, want %v", got, speed)
+			}
+		})
+	}
+}
+
 func TestPlayAndStopInterruptQueuedNextPipeline(t *testing.T) {
 	tests := []struct {
 		name string

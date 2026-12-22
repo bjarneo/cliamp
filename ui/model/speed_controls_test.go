@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestHandleSpeedKeyUsesArrowKeysWhenSpeedFocused(t *testing.T) {
@@ -89,5 +90,36 @@ func TestFlushPendingSpeedSavePersistsImmediately(t *testing.T) {
 	}
 	if got := m.speedSaveAfter; got != 0 {
 		t.Fatalf("speedSaveAfter after flush = %v, want 0", got)
+	}
+}
+
+// A track that plays only at 1.0x shows that speed. A new speed is then for
+// the other tracks, so cliamp saves it and tells the user.
+func TestSpeedDuringRealTimeTrack(t *testing.T) {
+	p := &playbackFakeEngine{playing: true}
+	saver := &recordingSaver{}
+	m := newColumnTestModel(100, 30)
+	m.player, m.configSaver, m.caches = p, saver, &renderCaches{}
+	if m.setSpeed(1.5); m.status.text != "" {
+		t.Errorf("status of a normal track = %q, want none", m.status.text)
+	}
+	p.realTime = true
+	m.changeSpeed(0.25)
+	m.flushPendingSpeedSave()
+	if got := saver.saved["speed"]; got != "1.75" {
+		t.Errorf("saved speed = %q, want 1.75", got)
+	}
+	if want := "This track plays only at 1.0x. Speed for other tracks: 1.75x"; m.status.text != want {
+		t.Errorf("status = %q, want %q", m.status.text, want)
+	}
+	if _, state := m.playbackState(); state.Speed != 1 {
+		t.Errorf("speed for the media controls = %v, want 1", state.Speed)
+	}
+	for _, realTime := range []bool{true, false} {
+		p.realTime = realTime
+		want := map[bool]string{true: "SPD   1.0x", false: "SPD   1.75x"}[realTime]
+		if got := ansi.Strip(m.renderSettingsBuiltin(settingsPaneMaxRows)); !strings.Contains(got, want) {
+			t.Errorf("settings with realTime %v miss %q:\n%s", realTime, want, got)
+		}
 	}
 }

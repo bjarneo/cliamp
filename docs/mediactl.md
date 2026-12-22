@@ -109,6 +109,9 @@ busctl --user set-property org.mpris.MediaPlayer2.cliamp /org/mpris/MediaPlayer2
 A value outside this range returns the D-Bus error
 `org.freedesktop.DBus.Error.InvalidArgs` and does not change the speed.
 
+A Spotify track that plays through Soloist always has a `Rate` of 1.0. cliamp
+keeps a rate that a client sets during such a track for the other tracks.
+
 ### Metadata
 
 cliamp publishes track metadata with standard MPRIS keys:

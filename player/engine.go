@@ -57,6 +57,7 @@ type AudioControls interface {
 
 	SetSpeed(ratio float64)
 	Speed() float64
+	TrackSpeed() float64
 
 	ToggleMono()
 	Mono() bool

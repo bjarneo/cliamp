@@ -49,6 +49,10 @@ type Service struct {
 	// reason that it reads volFloor without mu.
 	volSet atomic.Bool
 
+	// rateSet is volSet for Rate. A track that plays only at 1.0x keeps
+	// that speed when a client sets another one.
+	rateSet atomic.Bool
+
 	// metadata holds the map[string]dbus.Variant of Metadata. Service
 	// keeps Metadata out of the godbus properties: godbus stores a new
 	// map into the old one, so a key of the old track stays, and a Get
@@ -326,12 +330,12 @@ func newService(conn *dbus.Conn, send func(tea.Msg)) (*Service, error) {
 			}},
 			"Position": {Value: int64(0), Writable: false, Emit: prop.EmitFalse},
 			"Rate": {Value: svc.lastRate, Writable: true, Emit: prop.EmitTrue, Callback: func(c *prop.Change) *dbus.Error {
-				// The error keeps the published value. The model takes any
-				// other rate as it is, so Rate needs no new publish.
+				// The error keeps the published value.
 				rate, ok := c.Value.(float64)
 				if !ok || !(rate >= playback.MinSpeed && rate <= playback.MaxSpeed) {
 					return prop.ErrInvalidArg
 				}
+				svc.rateSet.Store(true)
 				svc.dispatch(playback.SetSpeedMsg{Ratio: rate})
 				return nil
 			}},
@@ -476,7 +480,7 @@ func (s *Service) Update(state playback.State) {
 		s.lastVol = vol
 	}
 
-	if state.Speed != s.lastRate {
+	if s.rateSet.Swap(false) || state.Speed != s.lastRate {
 		s.publish("Rate", state.Speed)
 		s.lastRate = state.Speed
 	}

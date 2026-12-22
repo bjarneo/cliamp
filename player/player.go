@@ -53,6 +53,13 @@ type LockFreeStatus interface {
 	LockFreeStatus()
 }
 
+// RealTime is an optional interface of a streamer from a StreamerFactory that
+// gets its audio only in real time. The player plays it at 1.0x, because each
+// other speed needs more or less audio than the source delivers.
+type RealTime interface {
+	RealTime()
+}
+
 // ExternalPlayer handles playback directly outside Beep's speaker chain, for
 // example Spotify Soloist in direct OS-audio mode. Implementations must be
 // safe for concurrent calls and must not block indefinitely in Stop, SetPaused,
@@ -264,7 +271,7 @@ func (p *Player) handleGaplessSwap(token uint64) {
 		return
 	}
 	old := p.current
-	p.current = next
+	p.setCurrentLocked(next)
 	p.nextPipeline = nil
 	p.streamTitle.Store(initialStreamTitle(next))
 	if old != nil {
@@ -484,7 +491,7 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		p.preloadGen.Add(1)
 		oldCurrent = p.current
 		oldNext = p.nextPipeline
-		p.current = tp
+		p.setCurrentLocked(tp)
 		p.nextPipeline = nil
 		p.streamTitle.Store(initialStreamTitle(tp))
 		p.playing.Store(true)
@@ -511,7 +518,7 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 		ctrl := &beep.Ctrl{Streamer: s}
 		p.ctrl = ctrl
 		p.started = true
-		p.current = tp
+		p.setCurrentLocked(tp)
 		p.nextPipeline = nil
 		p.streamTitle.Store(initialStreamTitle(tp))
 		p.playing.Store(true)
@@ -528,6 +535,15 @@ func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64)
 	// on slow Close operations.
 	p.closeAsync(oldCurrent, oldNext)
 	return nil
+}
+
+// setCurrentLocked makes tp the active pipeline. The caller holds the speaker
+// lock and p.mu.
+func (p *Player) setCurrentLocked(tp *trackPipeline) {
+	p.current = tp
+	if p.speeder != nil {
+		p.speeder.realTime = tp.realTime()
+	}
 }
 
 // BeginPreload invalidates older preload work and returns the current token.
@@ -709,7 +725,7 @@ func (p *Player) stopBeepLocked() (*trackPipeline, *trackPipeline) {
 	p.mu.Lock()
 	oldCurrent := p.current
 	oldNext := p.nextPipeline
-	p.current = nil
+	p.setCurrentLocked(nil)
 	p.nextPipeline = nil
 	p.streamTitle.Store("")
 	p.playing.Store(false)
@@ -1024,6 +1040,17 @@ func (p *Player) SetSpeed(ratio float64) {
 // Speed returns the current playback speed ratio.
 func (p *Player) Speed() float64 {
 	return math.Float64frombits(p.speed.Load())
+}
+
+// TrackSpeed returns the speed of the active track. It is 1.0 for a RealTime
+// source and an external player, and Speed for all others.
+func (p *Player) TrackSpeed() float64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.activeExt != nil || p.current.realTime() {
+		return 1
+	}
+	return p.Speed()
 }
 
 // ToggleMono switches between stereo and mono (L+R downmix) output.

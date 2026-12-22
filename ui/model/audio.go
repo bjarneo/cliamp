@@ -159,6 +159,9 @@ func (m *Model) changeSpeed(delta float64) {
 func (m *Model) setSpeed(ratio float64) {
 	m.player.SetSpeed(ratio)
 	m.speedSaveAfter = speedSaveDebounce
+	if speed := m.player.Speed(); speed != m.player.TrackSpeed() {
+		m.status.Warningf(statusTTLDefault, "This track plays only at 1.0x. Speed for other tracks: %.2fx", speed)
+	}
 }
 
 // scheduleEQSave mirrors speed persistence: audio changes immediately while

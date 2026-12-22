@@ -105,7 +105,7 @@ func (m *Model) playbackState() (playlist.Track, playback.State) {
 		},
 		VolumeDB:    m.player.Volume(),
 		VolumeMinDB: m.player.VolumeMin(),
-		Speed:       m.player.Speed(),
+		Speed:       m.player.TrackSpeed(),
 		Position:    position,
 		Seekable:    m.playerSeekable(),
 	}

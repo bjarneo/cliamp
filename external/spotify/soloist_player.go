@@ -534,12 +534,17 @@ func (s *soloistCaptureStreamer) Close() error {
 // Err read thread-safe tracker state without needing speaker.Lock().
 func (*soloistCaptureStreamer) LockFreeStatus() {}
 
+// RealTime implements player.RealTime because Soloist plays each track in real
+// time.
+func (*soloistCaptureStreamer) RealTime() {}
+
 // Compile-time checks for optional player streamer interfaces.
 var (
 	_ beep.StreamSeekCloser = (*soloistCaptureStreamer)(nil)
 	_ player.Interrupter    = (*soloistCaptureStreamer)(nil)
 	_ player.PauseNotifier  = (*soloistCaptureStreamer)(nil)
 	_ player.LockFreeStatus = (*soloistCaptureStreamer)(nil)
+	_ player.RealTime       = (*soloistCaptureStreamer)(nil)
 )
 
 // ----- Direct Soloist player (player.ExternalPlayer) ------------------------

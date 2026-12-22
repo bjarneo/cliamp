@@ -62,17 +62,19 @@ type atempoStreamer struct {
 	speed *atomic.Uint64 // ratio as Float64bits, 1.0 is normal speed
 	rate  int
 	st    *atempoState
+
+	realTime bool // the source plays only at 1.0x, guarded by the speaker lock
 }
 
 func newAtempoStreamer(s beep.Streamer, speed *atomic.Uint64, rate int) *atempoStreamer {
 	return &atempoStreamer{s: s, speed: speed, rate: rate}
 }
 
-// Stream fills samples. At speed 1.0 with no buffered state it reads the
-// source directly.
+// Stream fills samples. At speed 1.0 and for a RealTime source, it reads the
+// source directly when it holds no buffered state.
 func (a *atempoStreamer) Stream(samples [][2]float64) (int, bool) {
 	speed := math.Float64frombits(a.speed.Load())
-	if speed <= 0 || speed == 1.0 {
+	if speed <= 0 || speed == 1.0 || a.realTime {
 		if a.st == nil || a.st.idle() {
 			return a.s.Stream(samples)
 		}

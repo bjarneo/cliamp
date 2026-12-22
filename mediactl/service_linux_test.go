@@ -267,6 +267,14 @@ func TestServiceRate(t *testing.T) {
 	if msg := <-got; msg != (playback.NextMsg{}) {
 		t.Errorf("a refused rate sent %#v", msg)
 	}
+
+	// The track keeps its rate, so the next Update corrects the client.
+	if err := svc.props.Set(playerName, "Rate", dbus.MakeVariant(1.5)); err != nil {
+		t.Fatal(err)
+	}
+	<-got
+	svc.Update(playback.State{Speed: 2})
+	rate("Rate", 2)
 }
 
 // TestServiceSetPositionRange checks that SetPosition ignores a position

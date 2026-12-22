@@ -181,7 +181,7 @@ func (p *Player) commitYTDLSeek(cur, replacement *trackPipeline, gen int64) bool
 	p.gaplessAdvance.Store(false)
 	old := p.current
 	oldNext := p.nextPipeline
-	p.current = replacement
+	p.setCurrentLocked(replacement)
 	p.nextPipeline = nil
 	p.mu.Unlock()
 	speaker.Unlock()

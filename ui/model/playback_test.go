@@ -44,6 +44,7 @@ type playbackFakeEngine struct {
 	hasPreload          bool
 	eqBands             [eqBandCount]float64
 	speed               float64 // 0 reads as the default speed 1.0
+	realTime            bool    // the track plays only at 1.0x
 	volume              float64
 	muted               bool
 	mono                bool
@@ -161,6 +162,12 @@ func (f *playbackFakeEngine) Speed() float64 {
 		return 1
 	}
 	return f.speed
+}
+func (f *playbackFakeEngine) TrackSpeed() float64 {
+	if f.realTime {
+		return 1
+	}
+	return f.Speed()
 }
 
 func TestApplyResumeRestartsMixcloudAtSavedPosition(t *testing.T) {

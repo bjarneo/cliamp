@@ -298,6 +298,15 @@ func (p *Player) buildSource(path string, knownDuration, offset time.Duration, p
 	return tp, nil
 }
 
+// realTime reports whether the source delivers its audio only in real time.
+func (tp *trackPipeline) realTime() bool {
+	if tp == nil {
+		return false
+	}
+	_, ok := tp.decoder.(RealTime)
+	return ok
+}
+
 // startAt moves a new pipeline to offset. A failed seek starts the track from
 // its beginning and does not refuse to play it. missedStart then keeps offset,
 // so the caller does not take the low position for the place of the listener.

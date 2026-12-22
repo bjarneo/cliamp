@@ -171,7 +171,7 @@ func (m Model) renderSettingsBuiltin(rows int) string {
 			volume:        m.player.Volume(),
 			volumeMin:     m.player.VolumeMin(),
 			mono:          m.player.Mono(),
-			speed:         m.player.Speed(),
+			speed:         m.player.TrackSpeed(),
 			eqBands:       m.player.EQBands(),
 			eqPreset:      m.EQPresetName(),
 			eqCursor:      m.eqCursor,
@@ -407,7 +407,7 @@ func (m Model) settingsSource(w int) string {
 
 // settingsSpeed renders the playback-speed row.
 func (m Model) settingsSpeed() string {
-	speed := m.player.Speed()
+	speed := m.player.TrackSpeed()
 	if speed == 0 {
 		speed = 1.0
 	}
