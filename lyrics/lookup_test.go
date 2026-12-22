@@ -188,6 +188,16 @@ func TestLookup(t *testing.T) {
 			wantPaths: []string{"/api/search", "/api/search/get", "/api/song/lyric"},
 		},
 		{
+			name:   "the offset tag of a NetEase text moves its lines",
+			artist: "Artist", title: "Song",
+			api: lyricsAPI{
+				lrclib: reply(`[]`),
+				search: neteaseSongs,
+				lyric:  reply(`{"lrc":{"lyric":"[offset:500]\n[00:10.00]From NetEase"}}`),
+			},
+			want: []Line{{Start: 9500 * time.Millisecond, Text: "From NetEase"}},
+		},
+		{
 			name:   "NetEase after an LRCLIB error",
 			artist: "Artist", title: "Song",
 			api: lyricsAPI{

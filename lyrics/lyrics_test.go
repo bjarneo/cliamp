@@ -170,6 +170,88 @@ func TestParseLRCRepeatedTimestamps(t *testing.T) {
 	}
 }
 
+// Files in the wild write time tags in more than one form, shift all times
+// with an offset tag, and put time tags on single words.
+func TestParseLRCTagForms(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  []Line
+	}{
+		{
+			name:  "one minute digit",
+			input: "[1:02.30]One\n[2:05]Two",
+			want:  []Line{{Start: 62300 * time.Millisecond, Text: "One"}, {Start: 125 * time.Second, Text: "Two"}},
+		},
+		{
+			name:  "a colon before the decimals",
+			input: "[00:12:34]One",
+			want:  []Line{{Start: 12340 * time.Millisecond, Text: "One"}},
+		},
+		{
+			name:  "a comma before the decimals",
+			input: "[00:12,50]One",
+			want:  []Line{{Start: 12500 * time.Millisecond, Text: "One"}},
+		},
+		{
+			name:  "three minute digits",
+			input: "[100:00.00]One",
+			want:  []Line{{Start: 100 * time.Minute, Text: "One"}},
+		},
+		{
+			name:  "a positive offset shows the lines sooner",
+			input: "[ar:Artist]\n[offset:+2000]\n[00:12.00]One\n[00:15.50][00:20.00]Two",
+			want: []Line{
+				{Start: 10 * time.Second, Text: "One"},
+				{Start: 13500 * time.Millisecond, Text: "Two"},
+				{Start: 18 * time.Second, Text: "Two"},
+			},
+		},
+		{
+			name:  "a negative offset shows the lines later",
+			input: "[Offset: -500]\r\n[00:12.00]One\r\n",
+			want:  []Line{{Start: 12500 * time.Millisecond, Text: "One"}},
+		},
+		{
+			name:  "an offset after the lines",
+			input: "[00:12.00]One\n[offset:250]",
+			want:  []Line{{Start: 11750 * time.Millisecond, Text: "One"}},
+		},
+		{
+			name:  "a line does not start before the song",
+			input: "[offset:2000]\n[00:01.00]One\n[00:12.00]Two",
+			want:  []Line{{Text: "One"}, {Start: 10 * time.Second, Text: "Two"}},
+		},
+		{
+			name:  "an offset that is not a number changes nothing",
+			input: "[offset:]\n[offset:soon]\n[offset:99999999999999999999]\n[00:12.00]One",
+			want:  []Line{{Start: 12 * time.Second, Text: "One"}},
+		},
+		{
+			name:  "word times in angle brackets",
+			input: "[00:12.00] <00:12.00> Hello <00:12.60> wide <1:13:20>world <00:13.90>",
+			want:  []Line{{Start: 12 * time.Second, Text: "Hello wide world"}},
+		},
+		{
+			name:  "word times in square brackets",
+			input: "[00:12.00]Hel[00:12.30]lo [00:12.60]world[00:13.10]",
+			want:  []Line{{Start: 12 * time.Second, Text: "Hello world"}},
+		},
+		{
+			name:  "other brackets and spaces stay",
+			input: "[00:12.00]One  [x2] <3 (12:30)",
+			want:  []Line{{Start: 12 * time.Second, Text: "One  [x2] <3 (12:30)"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ParseEmbedded(tt.input); !slices.Equal(got, tt.want) {
+				t.Fatalf("ParseEmbedded(%q) = %+v, want %+v", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestLRCFile(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -201,6 +283,11 @@ func TestLRCFile(t *testing.T) {
 			name:  "plain text with ID tags",
 			files: map[string]string{"song.lrc": "[ar:Artist]\n[ti:Song]\n[offset:+250]\nFirst"},
 			want:  []Line{{Text: "First"}},
+		},
+		{
+			name:  "an offset tag",
+			files: map[string]string{"song.lrc": "[ar:Artist]\n[offset:+250]\n[00:12.00]First\n[1:02:50]Second\n"},
+			want:  []Line{{Start: 11750 * time.Millisecond, Text: "First"}, {Start: 62250 * time.Millisecond, Text: "Second"}},
 		},
 		{name: "only ID tags", files: map[string]string{"song.lrc": "[ar:Artist]\n[ti:Song]\n"}},
 		{name: "no file"},

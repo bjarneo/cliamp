@@ -66,8 +66,17 @@ type ncmLyricResponse struct {
 	} `json:"lrc"`
 }
 
-// lrcTimeRegex matches one leading [mm:ss], [mm:ss.xx] or [mm:ss.xxx] tag.
-var lrcTimeRegex = regexp.MustCompile(`^\[(\d{2,}):(\d{2})(?:\.(\d{1,3}))?\]`)
+// lrcTimeRegex matches one leading time tag, such as [00:12] or [00:12.34].
+// Files also write [1:02.30], [00:12:34] and [00:12,34].
+var lrcTimeRegex = regexp.MustCompile(`^\[(\d+):(\d{2})(?:[.:,](\d{1,3}))?\]`)
+
+// lrcWordTimeRegex matches the time tag of a word inside a line, such as
+// <00:12.60> or [00:12.60].
+var lrcWordTimeRegex = regexp.MustCompile(`[<\[]\d+:\d{2}(?:[.:,]\d{1,3})?[>\]]`)
+
+// lrcOffsetRegex matches the tag that moves all lines by milliseconds, such as
+// [offset:+250].
+var lrcOffsetRegex = regexp.MustCompile(`(?i)^\[offset:\s*([+-]?\d+)\s*\]$`)
 
 // cleanQuery strips noise from a search query: bracketed text like "[Official Video]",
 // parenthesized text like "(Lyric Video)", and common video/audio label suffixes.
@@ -180,7 +189,7 @@ func LRCFile(audioPath string) Source {
 			if err != nil {
 				return nil, err
 			}
-			if lines := ParseEmbedded(withoutIDTags(string(data))); len(lines) > 0 {
+			if lines := parseLRCText(string(data)); len(lines) > 0 {
 				return lines, nil
 			}
 		}
@@ -192,8 +201,16 @@ func LRCFile(audioPath string) Source {
 // [offset:+250]. A time tag starts with a digit, so it does not match.
 var lrcIDTagRegex = regexp.MustCompile(`^\[[A-Za-z#]+:[^\]]*\]$`)
 
+// parseLRCText is ParseEmbedded for the text of an LRC file. In plain text it
+// leaves out the ID tag lines, which ParseEmbedded would show.
+func parseLRCText(data string) []Line {
+	if lines := parseLRC(data); len(lines) > 0 {
+		return lines
+	}
+	return ParseEmbedded(withoutIDTags(data))
+}
+
 // withoutIDTags drops the ID tag lines of an LRC file, which are not lyrics.
-// parseLRC skips them anyway, but plain text would show them as lines.
 func withoutIDTags(data string) string {
 	var b strings.Builder
 	for line := range strings.SplitSeq(data, "\n") {
@@ -361,7 +378,7 @@ func fetchNetEase(ctx context.Context, query string) ([]Line, error) {
 		return nil, ErrNotFound
 	}
 
-	lines := ParseEmbedded(withoutIDTags(lyricRes.Lrc.Lyric))
+	lines := parseLRCText(lyricRes.Lrc.Lyric)
 	if len(lines) == 0 {
 		return nil, ErrNotFound
 	}
@@ -370,11 +387,19 @@ func fetchNetEase(ctx context.Context, query string) ([]Line, error) {
 
 // parseLRC converts standard LRC string blocks into a slice of timestamped Lines.
 // A line can carry several time tags ("[00:12.00][00:45.00]Chorus"); it is
-// shown at each of them, and the result is sorted by time.
+// shown at each of them, and the result is sorted by time. A positive offset
+// tag shows all lines sooner, and a negative one shows them later.
 func parseLRC(data string) []Line {
 	var lines []Line
+	var offset time.Duration
 	for raw := range strings.SplitSeq(data, "\n") {
 		rest := strings.TrimSpace(strings.TrimPrefix(raw, "\ufeff"))
+		if m := lrcOffsetRegex.FindStringSubmatch(rest); m != nil {
+			if ms, err := strconv.ParseInt(m[1], 10, 32); err == nil {
+				offset = time.Duration(ms) * time.Millisecond
+			}
+			continue
+		}
 		var starts []time.Duration
 		for {
 			matches := lrcTimeRegex.FindStringSubmatch(rest)
@@ -396,9 +421,16 @@ func parseLRC(data string) []Line {
 			rest = rest[len(matches[0]):]
 		}
 		text := strings.TrimSpace(rest)
+		if len(starts) > 0 && lrcWordTimeRegex.MatchString(text) {
+			// Tags between words can leave more than 1 space.
+			text = strings.Join(strings.Fields(lrcWordTimeRegex.ReplaceAllString(text, "")), " ")
+		}
 		for _, start := range starts {
 			lines = append(lines, Line{Start: start, Text: text})
 		}
+	}
+	for i := range lines {
+		lines[i].Start = max(0, lines[i].Start-offset)
 	}
 	slices.SortStableFunc(lines, func(a, b Line) int { return cmp.Compare(a.Start, b.Start) })
 	return lines

@@ -17,6 +17,8 @@ The playback keys work while the lyrics overlay is open. `Space` pauses, `>` and
 
 cliamp keeps timestamps in embedded LRC lyrics and in `.lrc` files. It shows plain-text lyrics from either in scroll mode.
 
+An `[offset:250]` tag in LRC lyrics shows all lines 250 ms sooner, and `[offset:-250]` shows them 250 ms later. cliamp does not show the time tags of single words, such as `<00:12.60>`.
+
 ## Streams
 
 cliamp updates lyrics when ICY metadata changes, for example when an internet radio station changes tracks.
