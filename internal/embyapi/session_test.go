@@ -254,7 +254,7 @@ func TestManyRefusedRequestsSignInOnce(t *testing.T) {
 	}
 }
 
-// Jellyfin locks an account after a few wrong passwords, so cliamp sends a
+// Jellyfin can disable an account after 3 wrong passwords, so cliamp sends a
 // refused password again only after a manual refresh.
 func TestRefusedPasswordIsNotSentAgain(t *testing.T) {
 	for _, tt := range passwordClients {

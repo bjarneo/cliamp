@@ -65,7 +65,7 @@ cliamp authenticates with a configured token or the supplied username and passwo
 
 cliamp sends a random device ID with each request. The first request creates the ID in `~/.local/share/cliamp/device_id`. Jellyfin 10.9 and later ends the older session when the same user signs in again with the same device ID. Do not copy this file to another computer.
 
-An administrator can end the session of a device on the server. cliamp then signs in again with `user` and `password` and repeats the request. When the server refuses the password, cliamp sends it again only after you press `Ctrl+R` in the provider pane or restart cliamp. Jellyfin disables an account after a few wrong passwords.
+An administrator can end the session of a device on the server. cliamp then signs in again with `user` and `password` and repeats the request. When the server refuses the password, cliamp sends it again only after you press `Ctrl+R` in the provider pane or restart cliamp. Jellyfin can disable an account after 3 wrong passwords.
 
 Queues, playlists, favorites, history, resume state, exports, plugins and IPC keep only a path without a login:
 

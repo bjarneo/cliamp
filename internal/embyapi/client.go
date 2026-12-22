@@ -64,8 +64,8 @@ type Client struct {
 	userID     string
 	albumCache []Album // cached after first Albums() call
 	// refusedAuth is the 401 that the server gave the configured password.
-	// It stops every further sign-in until ClearCache, because Jellyfin
-	// disables an account after a few wrong passwords.
+	// It stops every further sign-in until ClearCache, because Jellyfin can
+	// disable an account after 3 wrong passwords.
 	refusedAuth error
 }
 
@@ -94,7 +94,7 @@ func newClient(baseURL, token, userID, user, password string, d dialect) *Client
 
 // deviceID returns the ID that names this installation to the server. Jellyfin
 // 10.9 and later ends the older session when the same user signs in again with
-// the same device ID, so 2 computers must not share one ID.
+// the same device ID. Therefore 2 computers must not share one ID.
 func deviceID() string {
 	id, err := appdir.DeviceID()
 	if err != nil {
