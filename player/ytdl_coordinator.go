@@ -170,7 +170,6 @@ func (p *Player) muteYTDLSeekSource(cur *trackPipeline, gen int64) (time.Duratio
 	p.nextPipeline = nil
 	p.gapless.Replace(nil)
 	p.speeder.Reset()
-	p.gaplessAdvance.Store(false)
 	// The decoder of a prefetched pipeline reads ahead of the speaker. Seek
 	// from the audio that played, as the Position that the caller read does.
 	pos, _ := cur.positionAndDuration()
@@ -195,7 +194,6 @@ func (p *Player) commitYTDLSeek(cur, replacement *trackPipeline, gen int64) bool
 	p.gapless.Replace(replacement.stream)
 	p.speeder.Reset()
 	p.gapless.SetNext(nil)
-	p.gaplessAdvance.Store(false)
 	old := p.current
 	oldNext := p.nextPipeline
 	p.setCurrentLocked(replacement)
@@ -223,7 +221,6 @@ func (p *Player) restoreYTDLSeekSource(cur *trackPipeline, gen int64) {
 		p.nextPipeline = nil
 		p.gapless.Replace(cur.stream)
 		p.speeder.Reset()
-		p.gaplessAdvance.Store(false)
 	}
 	p.mu.Unlock()
 	speaker.Unlock()

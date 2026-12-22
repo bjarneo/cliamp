@@ -296,6 +296,7 @@ func (p *Player) handleGaplessSwap(token uint64) {
 	}
 	old := p.current
 	p.setCurrentLocked(next)
+	p.gaplessAdvance.Store(true)
 	p.nextPipeline = nil
 	p.streamTitle.Store(initialStreamTitle(next))
 	if old != nil {
@@ -309,7 +310,6 @@ func (p *Player) handleGaplessSwap(token uint64) {
 	}
 	p.mu.Unlock()
 	p.closeAsync(old)
-	p.gaplessAdvance.Store(true)
 }
 
 // LastPlayedDuration returns the real duration of the track finished by the
@@ -855,15 +855,15 @@ func (p *Player) SeekWaits() bool {
 }
 
 // restartLocked plays cur from its new position after a seek. It returns the
-// preloaded next pipeline for a close, because the gapless boundary moved. The
-// caller holds the speaker lock.
+// preloaded next pipeline for a close, because the gapless boundary moved. It
+// keeps gaplessAdvance, because the caller can still have to follow a switch to
+// cur. The caller holds the speaker lock.
 func (p *Player) restartLocked(cur *trackPipeline) (next *trackPipeline) {
 	p.speeder.Reset()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.preloadGen.Add(1)
 	p.gapless.Replace(cur.stream)
-	p.gaplessAdvance.Store(false)
 	next, p.nextPipeline = p.nextPipeline, nil
 	return next
 }

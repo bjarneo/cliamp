@@ -756,6 +756,26 @@ func TestFilePrefetchIsGapless(t *testing.T) {
 	}
 }
 
+// A seek can come after a gapless switch and before the Model follows it. The
+// Model must still learn of the switch.
+func TestSeekKeepsTheNoticeOfAGaplessSwitch(t *testing.T) {
+	setPrefetchWait(t, time.Minute)
+	p := playRampFile(t, newRampFile(1234))
+	defer p.Stop()
+	if err := p.preloadPipelineForGeneration(rampPipeline(p, newRampFile(5000)), 0); err != nil {
+		t.Fatal(err)
+	}
+	checkRamp(t, speakerRead(t, p, 1234), 0)
+	checkRamp(t, speakerRead(t, p, 100), 0)
+	if err := p.Seek(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	checkRamp(t, speakerRead(t, p, 100), 1100)
+	if !p.GaplessAdvanced() {
+		t.Fatal("the seek dropped the notice of the switch")
+	}
+}
+
 // The error of a damaged file is there with its last samples, because the player
 // then decides if the next track starts.
 func TestDamagedFileReportsItsError(t *testing.T) {

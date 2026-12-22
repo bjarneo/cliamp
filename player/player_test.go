@@ -68,8 +68,8 @@ func TestRestoreYTDLSeekSource(t *testing.T) {
 	if got != original {
 		t.Fatal("failed seek did not restore the original stream")
 	}
-	if p.GaplessAdvanced() {
-		t.Fatal("failed seek retained a stale gapless-advance notification")
+	if !p.GaplessAdvanced() {
+		t.Fatal("the failed seek dropped the notice of the switch to this track")
 	}
 
 	p.gapless.Replace(replacement)
