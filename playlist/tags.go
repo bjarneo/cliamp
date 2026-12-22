@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,6 +64,9 @@ func readTags(path string) Track {
 		t.Artist, t.Title = named.Artist, named.Title
 	} else {
 		t.Title = strings.TrimPrefix(named.DisplayName(), t.Artist+" - ")
+	}
+	if t.TrackNumber == 0 {
+		t.TrackNumber = named.TrackNumber
 	}
 	return t
 }
@@ -249,13 +253,26 @@ func FileURL(path string) string {
 }
 
 // TrackFromFilename creates a Track by parsing "Artist - Title" from the
-// filename, or using the bare filename as the title.
+// filename, or using the bare filename as the title. The filename can start
+// with a track number, as in "01 - Artist - Title".
 func TrackFromFilename(path string) Track {
 	base := filepath.Base(path)
 	name := sanitizeTag(strings.TrimSuffix(base, filepath.Ext(base)))
-	parts := strings.SplitN(name, " - ", 2)
-	if len(parts) == 2 {
-		return Track{Path: path, Artist: strings.TrimSpace(parts[0]), Title: strings.TrimSpace(parts[1])}
+	t := Track{Path: path}
+	if first, rest, ok := strings.Cut(name, " - "); ok && isTrackNumber(first) && strings.TrimSpace(rest) != "" {
+		t.TrackNumber, _ = strconv.Atoi(first)
+		name = strings.TrimSpace(rest)
 	}
-	return Track{Path: path, Title: name}
+	t.Title = name
+	if artist, title, ok := strings.Cut(name, " - "); ok {
+		t.Artist, t.Title = strings.TrimSpace(artist), strings.TrimSpace(title)
+	}
+	return t
+}
+
+// isTrackNumber reports whether the first part of a filename is a track number.
+// A number of 3 digits needs a leading zero, because 112 and 311 are artists.
+func isTrackNumber(s string) bool {
+	digits := strings.Trim(s, "0123456789") == ""
+	return digits && (len(s) == 1 || len(s) == 2 || len(s) == 3 && s[0] == '0')
 }

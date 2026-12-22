@@ -70,7 +70,7 @@ http://example.com/smooth
 
 For a local file, the title, artist and album come from the tags of the file. The title in the list names a file without a title tag. The same rule applies to `Title1=` in a PLS file.
 
-Entries without `#EXTINF` also work. cliamp uses the file name or URL as the title when it finds no title tag.
+Entries without `#EXTINF` also work. cliamp uses the file name or URL as the title when it finds no title tag. A file name such as `01 - Artist - Song.mp3` gives the track number, the artist and the title.
 
 A URL without a positive length is a live stream. cliamp connects to it again when it ends. A URL that ends in an audio extension such as `.mp3` names a song, so the next track plays when it ends. cliamp still treats such a URL as a live stream when its server sends ICY headers, as radio servers do.
 

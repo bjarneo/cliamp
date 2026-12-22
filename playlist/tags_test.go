@@ -108,6 +108,36 @@ func TestReadTagsWithoutTitle(t *testing.T) {
 	}
 }
 
+func TestTrackFromFilename(t *testing.T) {
+	tests := []struct {
+		file   string
+		artist string
+		title  string
+		number int
+	}{
+		{"Song.mp3", "", "Song", 0},
+		{"Artist - Song.mp3", "Artist", "Song", 0},
+		{"Artist - Song - Live.mp3", "Artist", "Song - Live", 0},
+		{"01 - Song.mp3", "", "Song", 1},
+		{"7 - Song.mp3", "", "Song", 7},
+		{"01 - Artist - Song.mp3", "Artist", "Song", 1},
+		{"012 - Chapter.mp3", "", "Chapter", 12},
+		{"311 - Down.mp3", "311", "Down", 0},
+		{"1349 - Riders.mp3", "1349", "Riders", 0},
+		{"01 Song.mp3", "", "01 Song", 0},
+		{"01 - .mp3", "01", "", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			path := filepath.Join("/music", tt.file)
+			want := Track{Path: path, Artist: tt.artist, Title: tt.title, TrackNumber: tt.number}
+			if got := TrackFromFilename(path); !equalTrack(got, want) {
+				t.Errorf("TrackFromFilename = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestCompareTracksKeepsDiscsApart(t *testing.T) {
 	want := []Track{
 		{Path: "/z/1.mp3", Title: "Z", Artist: "A", Album: "Live", TrackNumber: 1},
