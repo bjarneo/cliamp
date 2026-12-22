@@ -32,6 +32,7 @@ type gaplessStreamer struct {
 	currentVersion uint64        // increments whenever manual playback replaces current
 	nextToken      uint64        // identifies the pipeline represented by next
 	nextTokenSeq   uint64
+	ended          bool         // current played to its end with no next, so the next track starts when it arrives
 	drained        atomic.Bool  // true when current exhausts with no next
 	onSwap         func(uint64) // called on the audio goroutine, under the speaker lock, on a valid gapless transition
 	failed         func() bool  // called like onSwap when current ends, reports that current failed early
@@ -40,12 +41,29 @@ type gaplessStreamer struct {
 // Stream reads samples from the current track. On exhaustion, it seamlessly
 // fills remaining samples from the next track (like beep.Seq). If no next
 // track is available, or if the current track failed early, it sets drained=true
-// and fills silence.
+// and fills silence. A next track that arrives after the end of the current one
+// starts at once, but not after a track that failed early.
 func (g *gaplessStreamer) Stream(samples [][2]float64) (int, bool) {
 	g.mu.Lock()
+	late := g.current == nil && g.ended && g.next != nil
+	lateToken := g.nextToken
+	if late {
+		g.current, g.next, g.nextToken = g.next, nil, 0
+		g.currentVersion++
+		g.ended = false
+	}
 	cur := g.current
 	currentVersion := g.currentVersion
+	swapFn := g.onSwap
 	g.mu.Unlock()
+	if late {
+		// The Model starts the next track itself while drained is true, so
+		// this comes before the swap.
+		g.drained.Store(false)
+		if swapFn != nil {
+			swapFn(lateToken)
+		}
+	}
 
 	if cur == nil {
 		// No active track — fill silence
@@ -76,7 +94,7 @@ func (g *gaplessStreamer) Stream(samples [][2]float64) (int, bool) {
 		g.nextToken = 0
 		g.current = next
 		g.currentVersion++
-		swapFn := g.onSwap
+		g.ended = next == nil && !failed
 		g.mu.Unlock()
 
 		if next != nil {
@@ -130,6 +148,7 @@ func (g *gaplessStreamer) Replace(s beep.Streamer) {
 	g.next = nil
 	g.currentVersion++
 	g.nextToken = 0
+	g.ended = false
 	g.drained.Store(false)
 }
 
@@ -142,6 +161,7 @@ func (g *gaplessStreamer) Clear() {
 	g.next = nil
 	g.currentVersion++
 	g.nextToken = 0
+	g.ended = false
 	g.drained.Store(false)
 }
 

@@ -155,6 +155,8 @@ func TestHeadlessZeroSizePlayNextDrain(t *testing.T) {
 				t.Fatalf("tick interval while playing = %v, want %v", got, ui.TickLowPowerPlaying)
 			}
 
+			// The answer to the preload arrives long before the track ends.
+			sendMsg(&m, streamPreloadedMsg{path: tracks[2].Path, gen: m.requests.preload})
 			engine.drained = true
 			updated, cmd := m.Update(tickMsg(time.Now()))
 			m = updated.(Model)

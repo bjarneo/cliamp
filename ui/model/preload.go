@@ -22,6 +22,10 @@ const streamPreloadLeadTime = 3 * time.Second
 // takes 3-10 seconds, so we start preloading much earlier.
 const ytdlPreloadLeadTime = 15 * time.Second
 
+// preloadWait is how long the queue waits after the end of a track for a
+// preload that is still on its way.
+const preloadWait = 10 * time.Second
+
 // rearmStalePreload drops a preload that no longer holds the next track and
 // arms the next track at once. A preload that still holds it stays, so an
 // edit below the next track opens no new stream. Nothing is armed while

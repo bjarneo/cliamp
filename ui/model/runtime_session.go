@@ -31,6 +31,7 @@ type runtimeServices struct {
 	tracksCancel *cancelSlot
 	quitGuard    time.Time // q in the player asks before it quits until this time
 	resumeSaved  resumePoint
+	drainedAt    time.Time // when the queue began to wait for a preload after the end of a track
 }
 
 // resumePoint is the track and the position that the resume saver got last.

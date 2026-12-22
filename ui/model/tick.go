@@ -734,6 +734,7 @@ func (m *Model) followGapless() (tea.Cmd, bool) {
 // advance on every tick while the resolve runs.
 func (m *Model) tickDrain(now time.Time) tea.Cmd {
 	if !m.player.IsPlaying() || m.player.IsPaused() || !m.player.Drained() || m.startPending() {
+		m.ensureRuntime().drainedAt = time.Time{}
 		return nil
 	}
 	finishedTrack, idx := m.currentPlaybackTrack()
@@ -754,7 +755,11 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 		drainDur = finishedTrack.Duration()
 	}
 	elapsed := drainDur
-	if err := m.player.StreamErr(); err != nil && player.FailedEarly(pos, drainDur) {
+	err := m.player.StreamErr()
+	if err == nil && m.awaitPreload(now) {
+		return nil
+	}
+	if err != nil && player.FailedEarly(pos, drainDur) {
 		if idx >= 0 && reconnects(finishedTrack) {
 			// The error is newer than tickStreamHealth in this tick, or it
 			// falls in the grace period of a seek. A later tick reconnects.
@@ -788,6 +793,22 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 	// replay while waiting for a yt-dlp pipe chain to spin up.
 	m.player.Stop()
 	return m.playFollowing(next)
+}
+
+// awaitPreload reports whether the next track is still on its way when the
+// track before it ends. The player starts a preload as soon as it arrives, so
+// a start here would ask the server for the same track a second time. A
+// preload that takes too long loses its turn to a normal start.
+func (m *Model) awaitPreload(now time.Time) bool {
+	if !m.preloading && !m.player.HasPreload() {
+		// The player can start the preload just before the question above.
+		return !m.player.Drained()
+	}
+	rt := m.ensureRuntime()
+	if rt.drainedAt.IsZero() {
+		rt.drainedAt = now
+	}
+	return now.Sub(rt.drainedAt) < preloadWait
 }
 
 // tickPreloadRetry retries a deferred stream preload. preloadNext() returns

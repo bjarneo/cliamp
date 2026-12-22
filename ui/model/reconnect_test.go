@@ -72,17 +72,24 @@ func playFor(t *testing.T, m *Model, seconds int) {
 	tickFor(t, m, seconds)
 }
 
-// settleStarts applies the result of the start that cmd runs, and of each
-// start that follows from a result.
+// settleStarts applies the results of the starts and the preloads that cmd
+// runs, and of those that follow from a result.
 func settleStarts(m *Model, cmd tea.Cmd) {
-	for {
-		msg, ok := takeStreamPlayed(cmd)
-		if !ok {
-			return
+	pending := []tea.Cmd{cmd}
+	for len(pending) > 0 {
+		next := pending[0]
+		pending = pending[1:]
+		if next == nil {
+			continue
 		}
-		var updated tea.Model
-		updated, cmd = m.Update(msg)
-		*m = updated.(Model)
+		switch msg := next().(type) {
+		case tea.BatchMsg:
+			pending = append(pending, msg...)
+		case streamPlayedMsg, streamPreloadedMsg:
+			updated, cmd := m.Update(msg)
+			*m = updated.(Model)
+			pending = append(pending, cmd)
+		}
 	}
 }
 

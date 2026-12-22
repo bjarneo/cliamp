@@ -147,4 +147,58 @@ func TestGaplessKeepsATrackThatFailsEarly(t *testing.T) {
 	}
 }
 
+// The preload of a slow server can arrive after the end of the track before
+// it. The next track then starts at once. It does not start by itself after a
+// track that failed early or after a stop.
+func TestGaplessStartsAPreloadThatArrivesLate(t *testing.T) {
+	const second = 1000 // samples
+	for _, tt := range []struct {
+		name    string
+		err     error           // the first track fails after 10 of 60 seconds
+		between func(p *Player) // runs before the preload arrives
+		want    bool
+	}{
+		{name: "end of the track", want: true},
+		{name: "early failure", err: errors.New("unexpected EOF")},
+		{name: "stop", between: (*Player).Stop},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			useTestOutput(t)
+			ended := &endedDecoder{pos: 60 * second, n: 60 * second, err: tt.err}
+			if tt.err != nil {
+				ended.pos = 10 * second
+			}
+			ended.closed = make(chan struct{})
+			p := &Player{sr: second, gapless: &gaplessStreamer{}, tapBufferFrames: 4096, suspended: true}
+			p.gapless.onSwap, p.gapless.failed = p.handleGaplessSwap, p.currentFailed
+			p.speed.Store(math.Float64bits(1.0))
+			track := &trackPipeline{decoder: ended, stream: ended, format: beep.Format{SampleRate: second}}
+			if err := p.playPipelineForGeneration(track, 0); err != nil {
+				t.Fatal(err)
+			}
+			samples := make([][2]float64, 8)
+			p.gapless.Stream(samples)
+			if !p.Drained() || p.GaplessAdvanced() {
+				t.Fatal("the track did not end")
+			}
+
+			if tt.between != nil {
+				tt.between(p)
+			}
+			late := levelTrack(0.5, -1)
+			if err := p.preloadPipelineForGeneration(late, 0); err != nil {
+				t.Fatal(err)
+			}
+			p.gapless.Stream(samples)
+
+			if started := p.current == late && p.GaplessAdvanced() && samples[0][0] == 0.5 && samples[7][0] == 0.5; started != tt.want {
+				t.Fatalf("the late track plays: %v, want %v", started, tt.want)
+			}
+			if tt.want && p.Drained() {
+				t.Fatal("Drained() = true while the late track plays")
+			}
+		})
+	}
+}
+
 var _ beep.Streamer = (*blockingEndStreamer)(nil)
