@@ -92,6 +92,8 @@ func routeServer(t *testing.T, wavData []byte) *httptest.Server {
 			finite(wavData)
 		case "/chunked.wav":
 			chunked(wavData)
+		case "/surround.wav":
+			chunked(surroundWAV)
 		case "/radio.aac":
 			w.Header().Set("Icy-Name", "Test Radio")
 			live(garbage)
@@ -117,6 +119,14 @@ func routeServer(t *testing.T, wavData []byte) *httptest.Server {
 	return srv
 }
 
+// surroundWAV and surroundFLAC hold 100 silent samples in 6 channels.
+var (
+	surroundWAV  = wavFile(6, 16, 1200, make([]byte, 1200))
+	surroundFLAC = []byte("fLaC\x80\x00\x00\x22" +
+		"\x10\x00\x10\x00\x00\x00\x1b\x00\x00\x1b\x0b\xb8\x0a\xf0\x00\x00\x00\x64" + strings.Repeat("\x00", 16) +
+		"\xff\xf8\x6a\x58\x00\x63\x2d" + strings.Repeat("\x00", 18) + "\xbb\xd7")
+)
+
 // TestBuildPipelineRoutes pins the pipeline shape of each buildPipeline route.
 func TestBuildPipelineRoutes(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -126,10 +136,18 @@ func TestBuildPipelineRoutes(t *testing.T) {
 	wavData := testWAV(t)
 	srv := routeServer(t, wavData)
 
+	// The header names 4 channels and has a new checksum.
+	surroundOgg := readToneOgg(t)
+	surroundOgg[39] = 4
+	copy(surroundOgg[22:], "\x7e\x43\x56\xf4")
+
 	localFiles := map[string][]byte{
-		"track.m4a": []byte("container bytes"),
-		"tone.wav":  wavData,
-		"bad.wav":   []byte("not a native wav"),
+		"track.m4a":     []byte("container bytes"),
+		"tone.wav":      wavData,
+		"bad.wav":       []byte("not a native wav"),
+		"surround.wav":  surroundWAV,
+		"surround.flac": surroundFLAC,
+		"surround.ogg":  surroundOgg,
 	}
 	for name, data := range localFiles {
 		if err := os.WriteFile(filepath.Join(fixtures, name), data, 0o600); err != nil {
@@ -376,6 +394,38 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			wantDecoder: "*player.localFFmpegStreamer",
 			wantPath:    filepath.Join(fixtures, "bad.wav"),
 			seekable:    true,
+		},
+		{
+			name:         "local surround wav",
+			path:         filepath.Join(fixtures, "surround.wav"),
+			wantDecoder:  "*player.localFFmpegStreamer",
+			wantPath:     filepath.Join(fixtures, "surround.wav"),
+			seekable:     true,
+			wantDuration: 2267573 * time.Nanosecond,
+		},
+		{
+			name:         "local surround flac",
+			path:         filepath.Join(fixtures, "surround.flac"),
+			wantDecoder:  "*player.localFFmpegStreamer",
+			wantPath:     filepath.Join(fixtures, "surround.flac"),
+			seekable:     true,
+			wantDuration: 2083333 * time.Nanosecond,
+		},
+		{
+			name:         "local surround ogg",
+			path:         filepath.Join(fixtures, "surround.ogg"),
+			wantDecoder:  "*player.localFFmpegStreamer",
+			wantPath:     filepath.Join(fixtures, "surround.ogg"),
+			seekable:     true,
+			wantDuration: 1030 * time.Millisecond,
+		},
+		{
+			name:         "chunked surround format",
+			path:         srv.URL + "/surround.wav",
+			wantDecoder:  "*player.ffmpegPipeStreamer",
+			wantPath:     srv.URL + "/surround.wav",
+			prefetch:     true,
+			wantDuration: 2267573 * time.Nanosecond,
 		},
 		{
 			name:    "ssh source in an ffmpeg format",
@@ -840,5 +890,36 @@ func TestStreamTitleNotClearedOnBuildAndGatedByActivePipeline(t *testing.T) {
 	p.setStreamTitleFor(activeMeta, "Old Radio - Late")
 	if got := p.StreamTitle(); got != "" {
 		t.Fatalf("late onMeta from replaced pipeline updated StreamTitle: got %q", got)
+	}
+}
+
+// Without the downmix of ffmpeg, a surround file plays its first 2 channels.
+func TestSurroundFileKeepsNativeDecoder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	file := filepath.Join(t.TempDir(), "surround.wav")
+	if err := os.WriteFile(file, surroundWAV, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failing, missing := t.TempDir(), t.TempDir()
+	writeExecutable(t, filepath.Join(failing, "ffmpeg"), "#!/bin/sh\nexit 1\n")
+
+	for name, path := range map[string]string{"ffmpeg fails": failing, "no ffmpeg": missing} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("PATH", path)
+			p := &Player{sr: 44100, bitDepth: 16, resampleQuality: 1}
+			tp, err := p.buildPipeline(file, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tp.close()
+			if got := decoderType(tp.decoder); got != "*wav.decoder" {
+				t.Errorf("decoder = %s, want *wav.decoder", got)
+			}
+			if frames := streamToEnd(t, tp.stream); frames != 100 {
+				t.Errorf("streamed %d samples, want 100", frames)
+			}
+		})
 	}
 }

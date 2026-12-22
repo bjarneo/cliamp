@@ -62,7 +62,7 @@ SSH streaming supports formats that native decoders support:
 - `.ogg` / `.opus` (native decoder)
 - `.wav` up to 2 GiB (native decoder)
 
-Formats that require ffmpeg (`.m4a`, `.wma`) might not work over SSH because the ffmpeg decoder expects a seekable file.
+Formats that require ffmpeg (`.m4a`, `.wma`) might not work over SSH because the ffmpeg decoder expects a seekable file. For the same reason, cliamp plays only 2 channels of a surround file over SSH.
 
 ## Error Handling
 

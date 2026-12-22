@@ -594,6 +594,23 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		return p.localFFmpegPipeline(path)
 	}
 
+	// The native decoders play the first 2 channels of a surround file and drop
+	// the others. ffmpeg mixes all channels to stereo, but it cannot open an SSH
+	// source. The native decoder stays when ffmpeg fails.
+	if format.NumChannels > 2 && !isSSH(path) {
+		var tp *trackPipeline
+		if remote {
+			tp, err = p.ffmpegURLPipeline(path, src.live, src.prefetch)
+		} else {
+			tp, err = p.localFFmpegPipeline(path)
+		}
+		if err == nil {
+			tp.setKnownDuration(framesToDuration(int64(decoder.Len()), format.SampleRate))
+			_ = decoder.Close()
+			return tp, nil
+		}
+	}
+
 	// Native HTTP and SSH streams read from non-seekable pipes.
 	seekable := !remote && !isSSH(path)
 

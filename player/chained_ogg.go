@@ -181,7 +181,7 @@ func newRawVorbisStreamer(reader *oggvorbis.Reader) (*rawVorbisStreamer, beep.Fo
 	}
 	return raw, beep.Format{
 		SampleRate:  beep.SampleRate(reader.SampleRate()),
-		NumChannels: min(ch, 2),
+		NumChannels: ch,
 		Precision:   2,
 	}
 }

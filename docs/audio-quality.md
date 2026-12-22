@@ -29,9 +29,9 @@ All settings are optional. The defaults are shown above.
 | `sample_rate`      | Output rate sent to the sound card. 0 reads the rate of the default output device on macOS and uses 44100 on other platforms. 48000 matches most modern DACs. |
 | `buffer_ms`        | Lower values reduce latency. Higher values reduce glitches. The default is 250. Try 500 if audio pops, or 2000 for unstable radio streams. |
 | `resample_quality` | Sinc interpolation quality when a file rate differs from the output rate. 4 gives the best quality; 1 is fastest. |
-| `bit_depth`        | Sample size of the audio that FFmpeg decodes. 32 uses float samples and keeps all bits of 24-bit audio. FFmpeg decodes m4a, mp4, aac, alac, opus, wma, webm and wv files, and each finite track from a web server or a provider. Local mp3, flac, wav and ogg files always play at full precision, and this setting does not change them. |
+| `bit_depth`        | Sample size of the audio that FFmpeg decodes. 32 uses float samples and keeps all bits of 24-bit audio. FFmpeg decodes m4a, mp4, aac, alac, opus, wma, webm and wv files, flac, wav and ogg files with more than 2 channels, and each finite track from a web server or a provider. Local mp3, flac, wav and ogg files with 1 or 2 channels always play at full precision, and this setting does not change them. |
 
-cliamp sends 32-bit float samples to the audio device for each value of `bit_depth`.
+cliamp sends 32-bit float samples to the audio device for each value of `bit_depth`. It mixes files with more than 2 channels to stereo.
 
 ## Quick recipes
 
