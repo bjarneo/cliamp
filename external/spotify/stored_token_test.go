@@ -258,8 +258,8 @@ func TestTokenRefreshAfterOtherProcess(t *testing.T) {
 	}
 }
 
-// Each refresh ends the refresh token of the one before it, so a refresh has
-// to wait until the new refresh token is in the file.
+// Each refresh ends the refresh token of the one before it. So a refresh has to
+// wait until the new refresh token is in the file.
 func TestTokenRefreshesRunOneAtATime(t *testing.T) {
 	newTokenServer(t, "refresh-0")
 	creds := saveTestCreds(t, "refresh-0")

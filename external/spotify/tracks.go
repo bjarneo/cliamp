@@ -47,7 +47,7 @@ type pendingTracks struct {
 
 // Tracks returns all tracks for the given Spotify playlist ID.
 // Track.Path is set to the canonical spotify: URI for the player to resolve.
-// Results are cached; 1 request then checks whether the list has changed.
+// The result is cached. 1 request then checks whether the list has changed.
 // Saved-album entries (savedAlbumIDPrefix) are expanded via AlbumTracks.
 func (p *SpotifyProvider) Tracks(playlistID string) ([]playlist.Track, error) {
 	if err := p.ensureSession(); err != nil {

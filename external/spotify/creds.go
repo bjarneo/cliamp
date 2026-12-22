@@ -51,9 +51,9 @@ func lockCreds() (unlock func()) {
 }
 
 // updateCreds changes the stored sign-in that has refreshToken. It changes
-// nothing when the file is gone or has a different refresh token, because the
-// user cleared the sign-in or signed in again, or another cliamp process
-// refreshed the token.
+// nothing when the file is gone or has a different refresh token. The user then
+// cleared the sign-in or signed in again, or another cliamp process refreshed
+// the token.
 func updateCreds(refreshToken string, change func(*storedCreds)) error {
 	defer lockCreds()()
 	return updateCredsLocked(refreshToken, change)
