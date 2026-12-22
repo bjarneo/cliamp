@@ -131,6 +131,35 @@ func TestYouTubeVideoLinks(t *testing.T) {
 	}
 }
 
+// Only a stream that is live now has an HLS manifest and no length.
+func TestYouTubeVideoLive(t *testing.T) {
+	const manifest = "https://manifest.example.com/live.m3u8"
+	tests := []struct {
+		name, length, manifest string
+		want                   bool
+		wantSecs               int
+	}{
+		{name: "live", length: "0", manifest: manifest, want: true},
+		{name: "live without a length field", manifest: manifest, want: true},
+		{name: "past live stream", length: "3600", manifest: manifest, wantSecs: 3600},
+		{name: "video", length: "249", wantSecs: 249},
+		{name: "video without a length", length: "0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fakeYouTube(t, fmt.Sprintf(`{"playabilityStatus":{"status":"OK"},"videoDetails":{"title":"Radio","author":"Channel","lengthSeconds":%q},"streamingData":{"hlsManifestUrl":%q,"adaptiveFormats":[{"itag":140}]}}`, tt.length, tt.manifest))
+			got, err := Remote([]string{testVideoPage})
+			if err != nil {
+				t.Fatalf("Remote: %v", err)
+			}
+			want := []playlist.Track{{Path: testVideoPage, Title: "Radio", Artist: "Channel", Stream: true, Realtime: tt.want, DurationSecs: tt.wantSecs}}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("tracks = %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestYouTubeVideoFallbackStopsAtCancel(t *testing.T) {
 	fakeYouTube(t, playerAgeLimit)
 	fakeYTDL(t, "exec sleep 30")

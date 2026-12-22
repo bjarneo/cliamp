@@ -911,6 +911,7 @@ func resolveYouTube(ctx context.Context, pageURL string) ([]playlist.Track, erro
 		Title:        video.Title,
 		Artist:       video.Author,
 		Stream:       true,
+		Realtime:     video.Duration == 0 && video.HLSManifestURL != "", // live now
 		DurationSecs: int(video.Duration.Seconds()),
 	}}, nil
 }
