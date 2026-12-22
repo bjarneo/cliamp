@@ -381,9 +381,12 @@ cliamp reads a subset of TOML. These rules apply to every key:
 - A bool is `true`, `false`, `t` or `f` in any letter case. `1` and `0` also work. cliamp ignores any other value and keeps the default.
 - A number such as `volume`, `speed` or an `eq` band must be finite. cliamp ignores `nan`, `inf` and any other text and keeps the default.
 - In a list, a comma inside a quoted item stays part of the item, as in `libraries = ["Rock, Pop", "Jazz"]`.
+- A list in square brackets can continue on the next lines. Each of these lines can end with a comment, and the last item can end with a comma. When the closing bracket is missing, cliamp reads only the line with the key.
 - To add a comment at the end of a line, put whitespace and then `#`. This works after a quoted string, a number, a bool, a list in square brackets such as `eq` or `libraries`, or a section header such as `[navidrome]`. After a closing quote or a closing square bracket, the whitespace is optional. After an unquoted string, the `#` and the text after it stay part of the value. This rule also applies to an unquoted last string item of a list without square brackets, such as `libraries = Music, Jazz # x`.
 - When cliamp saves a key above the first section header, such as `theme` or `speed`, it keeps the comment at the end of the line.
-- A plugin gets each key of its `[plugins.<name>]` section as a string. cliamp reads `enabled`, and the `disabled`, `allowed_binaries`, `allowed_private_addresses` and `allowed_ipc` lists of `[plugins]`, with these rules. In `allowed_ipc`, cliamp ignores a quoted item that has a comma, in a list or as a quoted string. An unquoted value still splits at commas. See [local IPC](plugins.md#local-ipc) for the rules of this list.
+- When cliamp saves a list, it writes the list on one line and removes the comments between the items.
+- cliamp accepts a UTF-8 byte order mark at the start of the file.
+- A plugin gets each key of its `[plugins.<name>]` section as a string. A list on more than one line reaches the plugin as one line without the comments. cliamp reads `enabled`, and the `disabled`, `allowed_binaries`, `allowed_private_addresses` and `allowed_ipc` lists of `[plugins]`, with these rules. In `allowed_ipc`, cliamp ignores a quoted item that has a comma, in a list or as a quoted string. An unquoted value still splits at commas. See [local IPC](plugins.md#local-ipc) for the rules of this list.
 
 ```toml
 volume = -6                       # quieter start
@@ -393,6 +396,12 @@ initial_directory = 'D:\Music'    # single quotes keep backslashes
 
 [navidrome]                       # home server
 password = "back\\slash\"quote"   # reads as back\slash"quote
+
+[plex]
+libraries = [
+  "Music",                        # one item on each line
+  "Rock, Pop",
+]
 ```
 
 ## Secrets from Environment Variables

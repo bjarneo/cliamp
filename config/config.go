@@ -2,7 +2,6 @@
 package config
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -582,20 +581,19 @@ func Load() (Config, error) {
 		return cfg, nil
 	}
 
-	f, err := os.Open(path)
+	lines, err := readLines(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return cfg, nil
 		}
 		return cfg, err
 	}
-	defer f.Close()
 
-	scanner := bufio.NewScanner(f)
 	section := "" // current [section] header, empty = top-level
 	var legacyExpandPlaylist *bool
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	for i := 0; i < len(lines); {
+		var line string
+		line, i = nextLine(lines, i)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -664,7 +662,7 @@ func Load() (Config, error) {
 		cfg.ExpandPlaylist = legacyExpandPlaylist
 	}
 	cfg.clamp()
-	return cfg, scanner.Err()
+	return cfg, nil
 }
 
 // LoadRawSection returns the unexpanded key values from section in config.toml.
@@ -678,23 +676,22 @@ func LoadRawSection(section string) (map[string]string, error) {
 	if err != nil {
 		return out, nil
 	}
-	f, err := os.Open(path)
+	lines, err := readLines(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return out, nil
 		}
 		return out, err
 	}
-	defer f.Close()
 
 	target := ""
 	if section != "" {
 		target = canonicalSection(section)
 	}
 	current := ""
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	for i := 0; i < len(lines); {
+		var line string
+		line, i = nextLine(lines, i)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -716,7 +713,92 @@ func LoadRawSection(section string) (map[string]string, error) {
 		}
 		out[key] = parseRawValue(val)
 	}
-	return out, scanner.Err()
+	return out, nil
+}
+
+// byteOrderMark is the UTF-8 mark that an editor can put before the first
+// line.
+const byteOrderMark = "\ufeff"
+
+// readLines returns the lines of the file at path without the byte order mark.
+func readLines(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimPrefix(string(data), byteOrderMark), "\n"), nil
+}
+
+// nextLine returns the line at i without the white space around it, and the
+// index of the line after it. When a list starts on the line and ends on a
+// later one, nextLine returns all of it as one line without the comments in
+// the list. A list with no closing bracket stays on the line at i, so it does
+// not take the next key or section with it.
+func nextLine(lines []string, i int) (line string, next int) {
+	line = strings.TrimSpace(lines[i])
+	_, val, _ := strings.Cut(line, "=")
+	val = strings.TrimSpace(val)
+	if line == "" || line[0] == '#' || line[0] == '[' || !strings.HasPrefix(val, "[") {
+		return line, i + 1
+	}
+	open, end, ok := scanList(val, 0)
+	if !ok || open == 0 {
+		return line, i + 1
+	}
+	parts := []string{line[:len(line)-len(val)+end]}
+	for next = i + 1; next < len(lines); next++ {
+		part := strings.TrimSpace(lines[next])
+		if open, end, ok = scanList(part, open); !ok {
+			break
+		}
+		if part = strings.TrimSpace(part[:end]); part != "" {
+			parts = append(parts, part)
+		}
+		if open == 0 {
+			return strings.Join(parts, " "), next + 1
+		}
+	}
+	return line, i + 1
+}
+
+// scanList reads one line of a list that has open brackets before the line.
+// open is 0 for the line with the key. scanList returns the open brackets
+// after the line, and the length of the line without its comment. The text
+// after the last closing bracket stays. ok is false when the line does not
+// belong to a list: it holds a key, or a quote that does not close.
+//
+// A quote inside an unquoted item is text, as in splitItems. So is a # there,
+// when it follows the key or when no white space comes before it.
+func scanList(line string, open int) (left, end int, ok bool) {
+	keyLine := open == 0
+	item := false // inside an unquoted item
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == ' ' || c == '\t':
+		case c == '#' && (!item || !keyLine && (line[i-1] == ' ' || line[i-1] == '\t')):
+			return open, i, true
+		case !item && (c == '"' || c == '\''):
+			closing := quoteEnd(line[i:])
+			if closing < 0 {
+				return 0, 0, false
+			}
+			i += closing
+		case c == '=':
+			return 0, 0, false
+		case c == ',':
+			item = false
+		case c == '[':
+			open++
+			item = false
+		case c == ']':
+			if open--; open == 0 {
+				return 0, len(line), true
+			}
+		default:
+			item = true
+		}
+	}
+	return open, len(line), true
 }
 
 // parseRawValue decodes a single TOML value for display and editing without
@@ -1016,7 +1098,12 @@ func update(edit func(data string) string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read config: %w", err)
 	}
-	if err := fileutil.WriteFileAtomic(path, []byte(edit(string(data))), 0o600); err != nil {
+	text, marked := strings.CutPrefix(string(data), byteOrderMark)
+	text = edit(text)
+	if marked {
+		text = byteOrderMark + text
+	}
+	if err := fileutil.WriteFileAtomic(path, []byte(text), 0o600); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
 	return nil
@@ -1031,9 +1118,10 @@ func editTopLevel(data, key, value string) string {
 	// Load uses the last line of a duplicate key, so replace every line.
 	lines := strings.Split(data, "\n")
 	found := false
-	lastKey, header := -1, -1 // indexes of the last top-level key and the first header
-	for i, l := range lines {
-		trimmed := strings.TrimSpace(l)
+	lastKey, header := -1, -1 // indexes of the last line of a top-level key and the first header
+	for i, next := 0, 0; i < len(lines); i = next {
+		var trimmed string
+		trimmed, next = nextLine(lines, i)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
@@ -1047,11 +1135,13 @@ func editTopLevel(data, key, value string) string {
 		if !ok {
 			continue
 		}
-		lastKey = i
 		if strings.TrimSpace(k) == key {
-			lines[i] = replaceValue(l, value) + commentAfter(old, value)
+			lines[i] = replaceValue(lines[i], value) + commentAfter(old, value)
+			lines = slices.Delete(lines, i+1, next) // the other lines of a list
+			next = i + 1
 			found = true
 		}
+		lastKey = next - 1
 	}
 	switch {
 	case found:
@@ -1187,11 +1277,12 @@ func editSection(data, section string, kv []KeyValue, owned []string) string {
 	inSection := false
 	block := 0     // matching blocks seen so far
 	insertAt := -1 // missing keys go before out[insertAt]
-	for _, l := range lines {
-		trimmed := strings.TrimSpace(l)
+	for i, next := 0, 0; i < len(lines); i = next {
+		var trimmed string
+		trimmed, next = nextLine(lines, i)
 		if name, ok := sectionHeader(trimmed); ok {
 			inSection = canonicalSection(name) == target
-			out = append(out, l)
+			out = append(out, lines[i])
 			if inSection {
 				block++
 				if block == 1 {
@@ -1201,22 +1292,23 @@ func editSection(data, section string, kv []KeyValue, owned []string) string {
 			continue
 		}
 		if inSection && !strings.HasPrefix(trimmed, "#") {
-			if before, _, ok := strings.Cut(l, "="); ok {
+			if before, _, ok := strings.Cut(lines[i], "="); ok {
 				key := strings.TrimSpace(before)
 				if v, ok := values[key]; ok {
-					l = replaceValue(l, v)
+					out = append(out, replaceValue(lines[i], v))
 					written[key] = true
 				} else if slices.Contains(owned, key) {
 					continue
+				} else {
+					out = append(out, lines[i:next]...)
 				}
-				out = append(out, l)
 				if block == 1 {
 					insertAt = len(out)
 				}
 				continue
 			}
 		}
-		out = append(out, l)
+		out = append(out, lines[i:next]...)
 	}
 
 	var missing []string
