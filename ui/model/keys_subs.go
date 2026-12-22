@@ -3,7 +3,6 @@ package model
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -85,14 +84,7 @@ func (m *Model) updateSubsFilter() {
 	}
 	query, shows := m.subs.filter, m.subs.shows
 	m.subs.filtered = rankMatches(len(shows), func(i int) (int, bool) {
-		score, ok := fuzzy.Match(query, shows[i].Name)
-		if shows[i].Author == "" {
-			return score, ok
-		}
-		if s, aok := fuzzy.Match(query, shows[i].Author); aok && (!ok || s > score) {
-			return s, true
-		}
-		return score, ok
+		return bestMatch(query, shows[i].Name, shows[i].Author)
 	})
 }
 

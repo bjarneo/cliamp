@@ -29,6 +29,16 @@ func fuzzyRank(query string, n int, text func(int) string) []int {
 	})
 }
 
+// bestMatch returns the score of the text that query matches best.
+func bestMatch(query string, texts ...string) (score int, ok bool) {
+	for _, text := range texts {
+		if s, hit := fuzzy.Match(query, text); hit && (!ok || s > score) {
+			score, ok = s, true
+		}
+	}
+	return score, ok
+}
+
 // rankMatches returns the indices of the n items that score reports as
 // matches, best score first; equal scores keep their list order.
 func rankMatches(n int, score func(int) (int, bool)) []int {

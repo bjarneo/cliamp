@@ -3,14 +3,12 @@ package model
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
-	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -1034,52 +1032,35 @@ func (m *Model) cancelNavRequests() {
 	m.navBrowser.albumLoading = false
 }
 
-// navUpdateSearch rebuilds navSearchIdx from the current navSearch query
-// against whichever list is active on the current nav screen.
+// navUpdateSearch rebuilds searchIdx from the filter of the browser against the
+// list of the current screen, best match first.
 func (m *Model) navUpdateSearch() {
-	q := fuzzy.Fold(m.navBrowser.search)
-	if q == "" {
-		m.navBrowser.searchIdx = nil
+	nav, query := &m.navBrowser, m.navBrowser.search
+	nav.searchIdx = nil
+	if query == "" {
 		return
 	}
-	m.navBrowser.searchIdx = nil
 	switch {
-	case m.navBrowser.mode == navBrowseModeByArtist && m.navBrowser.screen == navBrowseScreenList,
-		m.navBrowser.mode == navBrowseModeByArtistAlbum && m.navBrowser.screen == navBrowseScreenList:
-		for i, a := range m.navBrowser.artists {
-			if strings.Contains(fuzzy.Fold(a.Name), q) {
-				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
-			}
-		}
-	case m.navBrowser.mode == navBrowseModeByAlbum && m.navBrowser.screen == navBrowseScreenList,
-		m.navBrowser.mode == navBrowseModeByArtistAlbum && m.navBrowser.screen == navBrowseScreenAlbums:
-		for i, a := range m.navBrowser.albums {
-			if strings.Contains(fuzzy.Fold(a.Name), q) ||
-				strings.Contains(fuzzy.Fold(a.Artist), q) {
-				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
-			}
-		}
-	case m.navBrowser.mode == navBrowseModeByGenre && m.navBrowser.screen == navBrowseScreenList:
-		for i, genre := range m.navBrowser.genres {
-			if strings.Contains(fuzzy.Fold(genre.Name), q) ||
-				strings.Contains(fuzzy.Fold(genre.Group), q) {
-				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
-			}
-		}
-	case m.navBrowser.mode == navBrowseModeByGenre && m.navBrowser.screen == navBrowseScreenAlbums:
-		for i, sortType := range m.navBrowser.genreSorts {
-			if strings.Contains(fuzzy.Fold(sortType.Label), q) {
-				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
-			}
-		}
-	case m.navBrowser.screen == navBrowseScreenTracks:
-		for i, t := range m.navBrowser.tracks {
-			if strings.Contains(fuzzy.Fold(t.Title), q) ||
-				strings.Contains(fuzzy.Fold(t.Artist), q) ||
-				strings.Contains(fuzzy.Fold(t.Album), q) {
-				m.navBrowser.searchIdx = append(m.navBrowser.searchIdx, i)
-			}
-		}
+	case nav.mode == navBrowseModeByArtist && nav.screen == navBrowseScreenList,
+		nav.mode == navBrowseModeByArtistAlbum && nav.screen == navBrowseScreenList:
+		nav.searchIdx = fuzzyRank(query, len(nav.artists), func(i int) string { return nav.artists[i].Name })
+	case nav.mode == navBrowseModeByAlbum && nav.screen == navBrowseScreenList,
+		nav.mode == navBrowseModeByArtistAlbum && nav.screen == navBrowseScreenAlbums:
+		nav.searchIdx = rankMatches(len(nav.albums), func(i int) (int, bool) {
+			a := nav.albums[i]
+			return bestMatch(query, a.Name, a.Artist+" - "+a.Name)
+		})
+	case nav.mode == navBrowseModeByGenre && nav.screen == navBrowseScreenList:
+		nav.searchIdx = rankMatches(len(nav.genres), func(i int) (int, bool) {
+			return bestMatch(query, nav.genres[i].Name, nav.genres[i].Group)
+		})
+	case nav.mode == navBrowseModeByGenre && nav.screen == navBrowseScreenAlbums:
+		nav.searchIdx = fuzzyRank(query, len(nav.genreSorts), func(i int) string { return nav.genreSorts[i].Label })
+	case nav.screen == navBrowseScreenTracks:
+		nav.searchIdx = rankMatches(len(nav.tracks), func(i int) (int, bool) {
+			t := nav.tracks[i]
+			return bestMatch(query, t.Title, t.DisplayName(), t.Album)
+		})
 	}
 }
 

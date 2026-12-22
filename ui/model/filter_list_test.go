@@ -206,6 +206,35 @@ func shownRows[T any](l *filterList, items []T) []T {
 	return rows
 }
 
+// The filter of the provider browser matches as the filter of the playlist does,
+// with the best match first.
+func TestNavFilterIsFuzzy(t *testing.T) {
+	tracks := []playlist.Track{{Title: "Cherry", Artist: "Halo"}, {Title: "Sakura", Artist: "Yuki"}, {Title: "Skirt", Artist: "Halo"}}
+	artists := []provider.ArtistInfo{{Name: "Musk"}, {Name: "Pink Floyd"}, {Name: "Skunk"}}
+	albums := []provider.AlbumInfo{{Name: "Animals", Artist: "Pink Floyd"}, {Name: "The Wall", Artist: "Pink Floyd"}}
+	for _, tt := range []struct {
+		name, query string
+		state       navBrowserState
+		want        []int
+	}{
+		{"track", "skr", navBrowserState{mode: navBrowseModeByAlbum, screen: navBrowseScreenTracks, tracks: tracks}, []int{2, 1}},
+		{"artist and title", "yuki sak", navBrowserState{mode: navBrowseModeByAlbum, screen: navBrowseScreenTracks, tracks: tracks}, []int{1}},
+		{"artist", "sk", navBrowserState{mode: navBrowseModeByArtist, screen: navBrowseScreenList, artists: artists}, []int{2, 0}},
+		{"album of an artist", "floyd wall", navBrowserState{mode: navBrowseModeByAlbum, screen: navBrowseScreenList, albums: albums}, []int{1}},
+		{"no match", "zzz", navBrowserState{mode: navBrowseModeByAlbum, screen: navBrowseScreenList, albums: albums}, nil},
+		{"no filter", "", navBrowserState{mode: navBrowseModeByAlbum, screen: navBrowseScreenList, albums: albums}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := Model{navBrowser: tt.state}
+			m.navBrowser.search = tt.query
+			m.navUpdateSearch()
+			if !slices.Equal(m.navBrowser.searchIdx, tt.want) {
+				t.Fatalf("filter %q finds %v, want %v", tt.query, m.navBrowser.searchIdx, tt.want)
+			}
+		})
+	}
+}
+
 // Each filter with `/` finds a name with accents from plain letters. The split
 // form of an accent is a letter and a separate mark, as macOS writes file names.
 func TestFiltersIgnoreAccents(t *testing.T) {
