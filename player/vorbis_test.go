@@ -206,6 +206,68 @@ func TestChainedOggLowRatePlaysNextSong(t *testing.T) {
 	}
 }
 
+// withSerial returns an Ogg file whose pages have another serial number.
+func withSerial(file []byte, serial uint32) []byte {
+	file = bytes.Clone(file)
+	for page := file; len(page) > 0; {
+		size := 27 + int(page[26])
+		for _, segment := range page[27:size] {
+			size += int(segment)
+		}
+		binary.LittleEndian.PutUint32(page[14:], serial)
+		clear(page[22:26])
+		binary.LittleEndian.PutUint32(page[22:], oggCRC(page[:size]))
+		page = page[size:]
+	}
+	return file
+}
+
+// A recording of a station has 1 Ogg stream for each song. Only its first song
+// played, and the length was the length of its last song.
+func TestRecordingPlaysEachSong(t *testing.T) {
+	song, dir := readToneOgg(t), t.TempDir()
+	recording := filepath.Join(dir, "recording.ogg")
+	if err := os.WriteFile(recording, append(withSerial(song, 1), withSerial(song, 2)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const length = time.Second * toneOggFrames / 16000
+	tests := []struct {
+		path             string
+		played, duration time.Duration
+		seekable         bool
+	}{
+		{filepath.Join("testdata", "tone.ogg"), length, length, true},
+		{recording, 2 * length, 0, false},
+	}
+	if runtime.GOOS != "windows" {
+		writeExecutable(t, filepath.Join(dir, "ssh"), "#!/bin/sh\ncat \"$TEST_SSH_PAYLOAD\"\n")
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("TEST_SSH_PAYLOAD", recording)
+		tests = append(tests, tests[1])
+		tests[2].path = "ssh://host/recording.ogg"
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			p := &Player{sr: 16000, bitDepth: 16, resampleQuality: 1}
+			tp, err := p.buildPipeline(tt.path, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tp.close()
+			streamToEnd(t, tp.stream)
+			if err := tp.streamErr(); err != nil {
+				t.Errorf("stream error = %v", err)
+			}
+			if played, duration := tp.positionAndDuration(); played != tt.played || duration != tt.duration {
+				t.Errorf("played %v of %v, want %v of %v", played, duration, tt.played, tt.duration)
+			}
+			if tp.seekable != tt.seekable {
+				t.Errorf("seekable = %v, want %v", tp.seekable, tt.seekable)
+			}
+		})
+	}
+}
+
 // The end of a file was an error, so cliamp reconnected and played the file
 // from the start again. The end of a radio stream is a lost connection.
 func TestOggURLWithoutLengthEnds(t *testing.T) {

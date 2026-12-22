@@ -86,6 +86,13 @@ func (c *Cache) duration(ctx context.Context, path string) int {
 
 // Duration returns whole seconds, or zero when ffprobe cannot read the file.
 func Duration(ctx context.Context, path string) int {
+	if f, err := os.Open(path); err == nil {
+		chained := ChainedOgg(f)
+		f.Close()
+		if chained {
+			return 0 // ffprobe gives the length of the last stream.
+		}
+	}
 	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", "-i", path)
 	out, err := cmd.Output()
 	if err != nil {

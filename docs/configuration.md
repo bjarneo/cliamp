@@ -665,6 +665,9 @@ needs it too, for example an unfinished recording. ffmpeg also mixes surround
 FLAC, WAV, and OGG files to stereo. Without ffmpeg, cliamp plays only 2 channels
 of a surround file.
 
+A recording of an OGG station can hold 2 or more songs. cliamp plays all of them,
+but it shows no length and cannot seek in such a file.
+
 cliamp starts each local file in the background and shows `Buffering...` until
 audio arrives. The UI stays responsive on a slow disk or network mount.
 

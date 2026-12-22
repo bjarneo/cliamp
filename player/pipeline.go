@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/gopxl/beep/v2"
+
+	"github.com/bjarneo/cliamp/internal/audioinfo"
 )
 
 // pipelineMeta stores inline metadata reported by one pipeline so only the
@@ -525,15 +528,23 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		}
 	}
 
-	// For OGG HTTP streams, use the chained decoder so Icecast radio
-	// continues across song boundaries instead of stopping at EOS.
-	// If Vorbis init fails (e.g. OggFLAC or OggOpus), fall back to ffmpeg.
-	if remote && ext == ".ogg" {
+	// A station starts a new OGG stream for each song, and so does a recording
+	// of it. The chained decoder goes on across these boundaries instead of
+	// stopping at EOS. If Vorbis init fails (e.g. OggFLAC or OggOpus), fall back
+	// to ffmpeg, which cannot open an SSH source.
+	file, local := rc.(*os.File)
+	if ext == ".ogg" && (!local || audioinfo.ChainedOgg(file)) {
 		// Vorbis comments are not inline ICY metadata. A known duration
 		// identifies a file, as for the ffmpeg pipe below.
 		tp, err := p.buildChainedOggPipeline(rc, src.live && knownDuration <= 0, onTitle)
+		if err != nil && isSSH(path) {
+			return nil, fmt.Errorf("decode ssh: %w", err)
+		}
 		if err != nil {
 			// buildChainedOggPipeline has closed rc.
+			if local {
+				return p.localFFmpegPipeline(path)
+			}
 			tp, err := p.ffmpegURLPipeline(path, src.live)
 			if err != nil {
 				return nil, fmt.Errorf("decode: %w", err)
@@ -545,6 +556,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		tp.path = path
 		tp.live = src.live
 		tp.meta = meta
+		tp.sourceInterrupt = sourceInterrupt
 		return p.prefetchNetworkPipeline(tp), nil
 	}
 
@@ -686,9 +698,9 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 }
 
 // buildChainedOggPipeline creates a pipeline with a chainedOggStreamer for
-// Icecast OGG/Vorbis radio streams that re-initializes the decoder at each
-// logical bitstream boundary. live is false for a file, which ends with its
-// last bitstream.
+// Icecast OGG/Vorbis radio streams and their recordings. It re-initializes the
+// decoder at each logical bitstream boundary. live is false for a file, which
+// ends with its last bitstream.
 func (p *Player) buildChainedOggPipeline(rc io.ReadCloser, live bool, onMeta func(string)) (*trackPipeline, error) {
 	cs, format, err := newChainedOggStreamer(rc, p.sr, p.resampleQuality, onMeta)
 	if err != nil {
