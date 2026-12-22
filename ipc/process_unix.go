@@ -7,11 +7,9 @@ import (
 	"syscall"
 )
 
-// checkDirOwner rejects a socket directory owned by another user.
-func checkDirOwner(info os.FileInfo) error {
+// fileOwnedByUser reports whether the effective user of this process owns
+// info.
+func fileOwnedByUser(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return nil
-	}
-	return peerUIDAllowed(st.Uid, os.Geteuid())
+	return !ok || peerUIDAllowed(st.Uid, os.Geteuid()) == nil
 }

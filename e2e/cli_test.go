@@ -5,8 +5,11 @@ package e2e
 import (
 	"bufio"
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -300,4 +303,38 @@ func TestProtocolAndEvents(t *testing.T) {
 func toJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// TestLinkedConfigDir runs the daemon with a config directory that is a
+// symlink, as GNU stow makes it. The commands reach the daemon, and it saves
+// its settings in the target.
+func TestLinkedConfigDir(t *testing.T) {
+	e := newEnv(t)
+	target := filepath.Join(e.root, "dotfiles", "cliamp")
+	for _, dir := range []string{target, filepath.Dir(e.config)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(target, e.config); err != nil {
+		t.Fatal(err)
+	}
+	p := e.startDaemon(fx.library[0].path)
+	if s := e.state(); s.Queue.Length != 1 {
+		t.Fatalf("state = %s, want 1 track in the queue", s)
+	}
+	e.ok("shuffle", "on")
+	if code := p.stop(syscall.SIGTERM); code != 0 {
+		t.Fatalf("exit status = %d", code)
+	}
+	data, err := os.ReadFile(filepath.Join(target, "config.toml"))
+	if err != nil || !strings.Contains(string(data), "shuffle = true") {
+		t.Fatalf("config.toml in the target = %q, %v, want the saved shuffle", data, err)
+	}
+	if _, err := os.Lstat(filepath.Join(target, "cliamp.sock")); !os.IsNotExist(err) {
+		t.Fatalf("the socket after the exit = %v, want none", err)
+	}
+	if info, err := os.Lstat(e.config); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the config directory = %v, %v, want the symlink", info, err)
+	}
 }

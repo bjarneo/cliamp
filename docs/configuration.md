@@ -21,6 +21,8 @@ cliamp searches for its config directory in this order:
 
 The examples below use `~/.config/cliamp`. On Windows, use `%APPDATA%\cliamp` unless you set a custom `HOME`.
 
+The config directory can be a symlink, for example to a directory in a dotfiles repository. Both the symlink and the directory must belong to you. cliamp sets the mode of the directory to `0700`, because it holds the [IPC socket](remote-control.md).
+
 For other settings, copy and edit the example config:
 
 ```sh

@@ -449,8 +449,14 @@ func (s *Server) acceptLoop() {
 	}
 }
 
-// secureSocketDir creates dir when missing, rejects symlinks and foreign owners,
-// and enforces 0700 permissions.
+// ownedByUser reports whether this user owns a directory or a symlink. Tests
+// replace it.
+var ownedByUser = fileOwnedByUser
+
+// secureSocketDir creates dir when missing, rejects foreign owners, and
+// enforces 0700 permissions. dir can be a symlink, for example to a directory
+// in a dotfiles repository. This user must own the symlink too, because its
+// owner can change the target at any time.
 func secureSocketDir(dir string) error {
 	info, err := os.Lstat(dir)
 	if os.IsNotExist(err) {
@@ -459,17 +465,20 @@ func secureSocketDir(dir string) error {
 		}
 		info, err = os.Lstat(dir)
 	}
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if !ownedByUser(info) {
+			return fmt.Errorf("ipc: socket directory %s is a symlink of another user", dir)
+		}
+		info, err = os.Stat(dir)
+	}
 	if err != nil {
 		return fmt.Errorf("ipc: stat socket directory: %w", err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("ipc: socket directory %s is a symlink", dir)
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("ipc: socket directory %s is not a directory", dir)
 	}
-	if err := checkDirOwner(info); err != nil {
-		return err
+	if !ownedByUser(info) {
+		return fmt.Errorf("ipc: socket directory %s belongs to another user", dir)
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return fmt.Errorf("ipc: chmod socket directory: %w", err)

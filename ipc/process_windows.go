@@ -4,7 +4,5 @@ package ipc
 
 import "os"
 
-// checkDirOwner is a no-op on Windows.
-func checkDirOwner(os.FileInfo) error {
-	return nil
-}
+// fileOwnedByUser does not check the owner on Windows.
+func fileOwnedByUser(os.FileInfo) bool { return true }

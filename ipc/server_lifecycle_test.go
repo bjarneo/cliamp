@@ -432,19 +432,48 @@ func TestNewServerSocketSecurity(t *testing.T) {
 			wantErr: "non-socket",
 		},
 		{
-			name: "refuses symlinked socket directory",
+			name: "follows a symlinked socket directory",
 			setup: func(t *testing.T, base string) (string, func(t *testing.T)) {
-				realDir := filepath.Join(base, "real")
-				if err := os.MkdirAll(realDir, 0o700); err != nil {
-					t.Fatal(err)
+				link, target := linkedDir(t, base)
+				return filepath.Join(link, "cliamp.sock"), func(t *testing.T) {
+					info, err := os.Stat(target)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if info.Mode().Perm() != 0o700 {
+						t.Fatalf("dir perm = %o, want 700", info.Mode().Perm())
+					}
+					if up, err := Listening(filepath.Join(target, "cliamp.sock")); !up || err != nil {
+						t.Fatalf("the socket in the target listens = %v, %v", up, err)
+					}
 				}
-				linkDir := filepath.Join(base, "link")
-				if err := os.Symlink(realDir, linkDir); err != nil {
-					t.Fatal(err)
-				}
-				return filepath.Join(linkDir, "cliamp.sock"), nil
 			},
-			wantErr: "symlink",
+		},
+		{
+			name: "refuses a dangling symlink as socket directory",
+			setup: func(t *testing.T, base string) (string, func(t *testing.T)) {
+				link := filepath.Join(base, "link")
+				if err := os.Symlink(filepath.Join(base, "missing"), link); err != nil {
+					t.Fatal(err)
+				}
+				return filepath.Join(link, "cliamp.sock"), nil
+			},
+			wantErr: "stat socket directory",
+		},
+		{
+			name: "refuses a symlink to a file as socket directory",
+			setup: func(t *testing.T, base string) (string, func(t *testing.T)) {
+				target := filepath.Join(base, "file")
+				if err := os.WriteFile(target, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				link := filepath.Join(base, "link")
+				if err := os.Symlink(target, link); err != nil {
+					t.Fatal(err)
+				}
+				return filepath.Join(link, "cliamp.sock"), nil
+			},
+			wantErr: "not a directory",
 		},
 		{
 			name: "refuses symlinked pid file",
@@ -506,6 +535,55 @@ func TestNewServerSocketSecurity(t *testing.T) {
 			}
 			if verify != nil {
 				verify(t)
+			}
+		})
+	}
+}
+
+// linkedDir makes the directory base/real with mode 0755 and the symlink
+// base/link to it.
+func linkedDir(t *testing.T, base string) (link, target string) {
+	t.Helper()
+	link, target = filepath.Join(base, "link"), filepath.Join(base, "real")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	return link, target
+}
+
+// Another user can change the target of a symlink that this user does not
+// own, and can replace the socket in a directory that this user does not own.
+// The server refuses both, and it leaves the mode of the directory alone.
+func TestNewServerRefusesTheDirectoryOfAnotherUser(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		foreign func(os.FileInfo) bool
+		wantErr string
+	}{
+		{"symlink", func(info os.FileInfo) bool { return info.Mode()&os.ModeSymlink != 0 }, "is a symlink of another user"},
+		{"target of the symlink", os.FileInfo.IsDir, "belongs to another user"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			original := ownedByUser
+			t.Cleanup(func() { ownedByUser = original })
+			ownedByUser = func(info os.FileInfo) bool { return original(info) && !tt.foreign(info) }
+			link, target := linkedDir(t, shortTempDir(t))
+			server, err := NewServer(filepath.Join(link, "cliamp.sock"))
+			if err == nil {
+				_ = server.Close()
+				t.Fatal("NewServer accepted the directory of another user")
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("NewServer error = %v, want %q", err, tt.wantErr)
+			}
+			if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o755 {
+				t.Fatalf("target mode = %v, %v, want 0755", info.Mode().Perm(), err)
 			}
 		})
 	}
