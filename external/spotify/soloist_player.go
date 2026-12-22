@@ -33,7 +33,11 @@ type soloistController struct {
 	daemon  *soloistDaemon
 	direct  *soloistDirectPlayer
 
-	// activeStreamer identifies the currently active capture streamer
+	// starts numbers the track starts in capture mode. Each start has its own
+	// goroutine, so an older one can come last. Only the newest may play.
+	starts atomic.Uint64
+
+	// activeStreamer is the number of the start that sent the last play command,
 	// so closing an older streamer after a track switch never pauses the new one.
 	activeStreamer atomic.Uint64
 
@@ -158,6 +162,7 @@ func (c *soloistController) NewCaptureStreamer(uri string) (_ beep.StreamSeekClo
 			c.trackEnded()
 		}
 	}()
+	token := c.starts.Add(1)
 	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 	defer cancel()
 
@@ -170,23 +175,28 @@ func (c *soloistController) NewCaptureStreamer(uri string) (_ beep.StreamSeekClo
 		return nil, beep.Format{}, 0, err
 	}
 
-	token := c.activeStreamer.Add(1)
-	ring := capObj.Ring()
-	ring.SetActive(false)
-
-	// Unity volume on Soloist so cliamp's volume, EQ, and visualizer get full-scale PCM.
-	// A capture that is not ready does not mute the direct output of Soloist
-	// yet, so Soloist stays silent until it is.
 	rate, err := capObj.waitReady(ctx, soloistCaptureStartWait)
 	if err != nil {
 		return nil, beep.Format{}, 0, err
 	}
-	if rate > 0 {
-		_ = d.ws.SetVolume(ctx, 100)
-	} else {
-		_ = d.ws.SetVolume(ctx, 0)
+	ring := capObj.Ring()
+	takeOver := func() bool {
+		if c.starts.Load() != token {
+			return false
+		}
+		c.activeStreamer.Store(token)
+		ring.SetActive(false)
+		// Unity volume on Soloist so cliamp's volume, EQ, and visualizer get full-scale PCM.
+		// A capture that is not ready does not mute the direct output of Soloist
+		// yet, so Soloist stays silent until it is.
+		if rate > 0 {
+			_ = d.ws.SetVolume(ctx, 100)
+		} else {
+			_ = d.ws.SetVolume(ctx, 0)
+		}
+		return true
 	}
-	if err := d.playTrack(ctx, uri, 0, 0); err != nil {
+	if err := d.playTrack(ctx, uri, 0, 0, takeOver); err != nil {
 		return nil, beep.Format{}, 0, err
 	}
 	if rate == 0 {
@@ -335,6 +345,8 @@ func (s *soloistCaptureStreamer) owner() bool {
 }
 
 func (s *soloistCaptureStreamer) execCmd(cmd soloistCmd) {
+	s.daemon.playMu.Lock()
+	defer s.daemon.playMu.Unlock()
 	if s.closing.Load() || !s.owner() || !s.daemon.alive() {
 		return
 	}
@@ -579,14 +591,12 @@ func (s *soloistCaptureStreamer) Close() error {
 	<-s.cmdDone
 
 	// Only pause Soloist and silence the ring if no newer capture streamer took over.
+	s.daemon.playMu.Lock()
+	defer s.daemon.playMu.Unlock()
 	if s.owner() {
 		s.ring.SetActive(false)
 		s.daemon.tracker.clearTrack()
-		if s.daemon.alive() {
-			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			_ = s.daemon.ws.Pause(ctx)
-			cancel()
-		}
+		s.daemon.pause()
 	}
 	return nil
 }
@@ -716,7 +726,7 @@ func (p *soloistDirectPlayer) Play(ctx context.Context, uri string, knownDuratio
 	if hasVol {
 		_ = d.ws.SetVolume(ctx, vol)
 	}
-	if err := d.playTrack(ctx, uri, knownDuration, offset); err != nil {
+	if err := d.playTrack(ctx, uri, knownDuration, offset, nil); err != nil {
 		p.mu.Lock()
 		p.active = false
 		p.mu.Unlock()

@@ -197,9 +197,9 @@ func TestProviderSetUsesCapabilities(t *testing.T) {
 
 	engine := &player.Player{}
 	set.registerPlayerHooks(engine)
-	err := engine.PlayAtForGeneration("fake:track:1", time.Minute, 0, 1)
+	err := engine.PlayAt("fake:track:1", time.Minute, 0)
 	if err == nil || !strings.Contains(err.Error(), "fake streamer opened") {
-		t.Fatalf("PlayAtForGeneration error = %v, want the error of the fake streamer", err)
+		t.Fatalf("PlayAt error = %v, want the error of the fake streamer", err)
 	}
 
 	set.Close()

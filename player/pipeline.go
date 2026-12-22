@@ -385,6 +385,9 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// Custom URI schemes (e.g., spotify:track:xxx) are handled by a
 	// registered StreamerFactory, bypassing normal file/HTTP decoding.
 	if factory := p.matchCustomURI(path); factory != nil {
+		if stale != nil && stale() {
+			return nil, errSourceSuperseded
+		}
 		decoder, format, dur, err := factory(path)
 		if err != nil {
 			return nil, fmt.Errorf("custom streamer: %w", err)

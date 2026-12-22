@@ -804,9 +804,15 @@ func (d *soloistDaemon) alive() bool {
 	return d.ws != nil && !d.ws.Closed()
 }
 
-// playTrack starts uri on Soloist and waits for playback confirmation.
-func (d *soloistDaemon) playTrack(ctx context.Context, uri string, knownDuration, offset time.Duration) error {
+// playTrack starts uri on Soloist and waits for playback confirmation. A
+// takeOver that is not nil runs together with the play command. When it returns
+// false, a newer track has Soloist, and playTrack sends no command.
+func (d *soloistDaemon) playTrack(ctx context.Context, uri string, knownDuration, offset time.Duration, takeOver func() bool) error {
 	d.playMu.Lock()
+	if takeOver != nil && !takeOver() {
+		d.playMu.Unlock()
+		return errors.New("spotify: a newer track replaced this one")
+	}
 	request := d.tracker.beginTrack(uri, knownDuration)
 	err := d.ws.Play(ctx, uri)
 	d.playMu.Unlock()

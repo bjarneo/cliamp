@@ -36,13 +36,20 @@ func (f *fakeSoloistWSServer) waitCommand(t *testing.T, name string) map[string]
 	}
 }
 
-// noCommand fails when Soloist gets a command.
+// noCommand fails when Soloist gets a command. A start that takes longer than a
+// second asks for the state, and that does not change the playback.
 func (f *fakeSoloistWSServer) noCommand(t *testing.T) {
 	t.Helper()
-	select {
-	case cmd := <-f.cmdCh:
-		t.Fatalf("Soloist got %v, want no command", cmd)
-	case <-time.After(100 * time.Millisecond):
+	deadline := time.After(100 * time.Millisecond)
+	for {
+		select {
+		case cmd := <-f.cmdCh:
+			if cmd["command"] != "get_state" {
+				t.Fatalf("Soloist got %v, want no command", cmd)
+			}
+		case <-deadline:
+			return
+		}
 	}
 }
 
@@ -106,7 +113,7 @@ func TestSoloistOldStartKeepsNewerTrack(t *testing.T) {
 	srv, d := newFakeSoloist(t)
 	play := func(ctx context.Context, uri string) chan error {
 		errCh := make(chan error, 1)
-		go func() { errCh <- d.playTrack(ctx, uri, 0, 0) }()
+		go func() { errCh <- d.playTrack(ctx, uri, 0, 0, nil) }()
 		if cmd := srv.waitCommand(t, "play"); cmd["uri"] != uri {
 			t.Fatalf("play command = %v, want %s", cmd, uri)
 		}
@@ -166,6 +173,37 @@ func TestSoloistOldStreamerLeavesLoadingTrackAlone(t *testing.T) {
 	}
 	srv.playing(t, "spotify:track:next")
 	waitCondition(t, d.tracker, func() bool { return d.tracker.started && !d.tracker.userPaused })
+}
+
+// The next track can take over Soloist while the old streamer sends a command.
+// Soloist must not get that command after the play command of the next track.
+func TestSoloistOldStreamerWaitsForTakeover(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		act  func(*soloistCaptureStreamer)
+	}{
+		{"pause", func(s *soloistCaptureStreamer) { s.SetPaused(true) }},
+		{"close", func(s *soloistCaptureStreamer) { _ = s.Close() }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, d := newFakeSoloist(t)
+			ctrl := &soloistController{}
+			old := newSoloistCaptureStreamer(ctrl, d, newPCMRing(1024), ctrl.activeStreamer.Add(1), soloistCaptureSampleRate)
+			defer old.Close()
+
+			d.playMu.Lock() // the start of the next track sends its play command
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				tt.act(old)
+			}()
+			time.Sleep(20 * time.Millisecond)
+			ctrl.activeStreamer.Add(1)
+			d.playMu.Unlock()
+			<-done
+			srv.noCommand(t)
+		})
+	}
 }
 
 // The capture delivers silence after the track. A ring that holds a backlog,

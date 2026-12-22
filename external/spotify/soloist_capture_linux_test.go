@@ -404,3 +404,52 @@ func TestSoloistCaptureStopsWhenIdle(t *testing.T) {
 	}
 	stops(daemon)
 }
+
+// Each start has its own goroutine, so the start of a skipped track can come
+// after the start of the newest one. Soloist must get only the newest track, and
+// the end of the skipped start must not pause it.
+func TestSoloistQuickSkipPlaysOnlyTheNewestTrack(t *testing.T) {
+	tools := newFakeAudioTools(t)
+	srv := newFakeSoloistWSServer(t)
+	c := newSoloistController(tools.options(t, srv))
+	defer c.Close()
+	if _, _, err := c.ensureDaemon(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		s   io.Closer
+		err error
+	}
+	start := func(uri string) chan result {
+		number := c.starts.Load() + 1
+		done := make(chan result, 1)
+		go func() {
+			s, _, _, err := c.NewCaptureStreamer(uri)
+			done <- result{s, err}
+		}()
+		for c.starts.Load() != number {
+			time.Sleep(time.Millisecond)
+		}
+		return done
+	}
+	const newest = "spotify:track:newest"
+	c.mu.Lock() // no start goes on before both have their number
+	skippedDone, newestDone := start("spotify:track:skipped"), start(newest)
+	c.mu.Unlock()
+
+	if cmd := srv.waitCommand(t, "play"); cmd["uri"] != newest {
+		t.Fatalf("play command = %v, want only %s", cmd, newest)
+	}
+	srv.playing(t, newest)
+	if r := <-skippedDone; r.err == nil {
+		t.Errorf("start of the skipped track = nil error, want an error")
+		_ = r.s.Close()
+	}
+	r := <-newestDone
+	if r.err != nil {
+		t.Fatalf("start of the newest track = %v, want nil", r.err)
+	}
+	srv.noCommand(t)
+	_ = r.s.Close()
+}

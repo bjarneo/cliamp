@@ -940,3 +940,18 @@ func TestSurroundFileKeepsNativeDecoder(t *testing.T) {
 		})
 	}
 }
+
+// The tracks of a provider can share one player, for example Spotify Soloist.
+// A start that a newer request replaced must not take it from the newer track.
+func TestReplacedStartOpensNoCustomStreamer(t *testing.T) {
+	p := newTestPlayer()
+	opened := false
+	p.RegisterStreamerFactory("fake:", func(string) (beep.StreamSeekCloser, beep.Format, time.Duration, error) {
+		opened = true
+		return nil, beep.Format{}, 0, errors.New("no stream")
+	})
+	p.SetPlaybackGeneration(2)
+	if err := p.PlayAtForGeneration("fake:track:1", 0, 0, 1); !errors.Is(err, errSourceSuperseded) || opened {
+		t.Errorf("PlayAtForGeneration() = %v, opened = %v, want %v and no streamer", err, opened, errSourceSuperseded)
+	}
+}
