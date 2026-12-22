@@ -85,7 +85,7 @@ func playCommand() *cli.Command {
 	}
 }
 
-// addToQueue adds paths to the queue of the running cliamp. next puts them
+// addToQueue adds args to the queue of the running cliamp. next puts them
 // in the play-next order. play plays the first one now. asJSON prints the
 // result of the call and does not wait for the start.
 func addToQueue(ctx context.Context, args []string, next, play, asJSON bool) error {
@@ -93,18 +93,61 @@ func addToQueue(ctx context.Context, args []string, next, play, asJSON bool) err
 	if err != nil {
 		return err
 	}
-	var result ipc.AddResult
-	if err := callIPC(ctx, "queue.add", &ipc.Params{Paths: paths, Next: next, Play: play}, &result); err != nil {
+	// A failed call can follow calls that added tracks. Print these too.
+	result, first, err := addPaths(ctx, paths, next, play)
+	if result.Added == 0 {
 		return err
 	}
 	if asJSON {
-		return printJSON(result)
+		return errors.Join(printJSON(result), err)
 	}
 	fmt.Printf("Added %d %s.\n", result.Added, plural(result.Added, "track", "tracks"))
-	if play && len(result.Items) > 0 {
-		return reportStart(ctx, result.State, trackName(result.Items[0]))
+	if play && err == nil && len(result.Items) > 0 {
+		return reportStart(ctx, first, trackName(result.Items[0]))
 	}
-	return nil
+	return err
+}
+
+// addPaths sends paths in order, in calls of at most ipc.MaxListItems paths.
+// It returns the sum of the new tracks, with the index and the items of the
+// first call that added some and the last state. first is the state after that
+// first call, which starts the track when play is set. A call that finds no
+// playable track is an error only when no other call finds one.
+func addPaths(ctx context.Context, paths []string, next, play bool) (sum ipc.AddResult, first ipc.State, err error) {
+	var noTracks error
+	for batch := range slices.Chunk(paths, ipc.MaxListItems) {
+		params := &ipc.Params{Paths: batch, Next: next, Play: play && sum.Added == 0}
+		var result ipc.AddResult
+		err := callIPC(ctx, "queue.add", params, &result)
+		switch {
+		case addedNothing(err):
+			noTracks = err
+		case err != nil:
+			return sum, first, err
+		case sum.Added == 0:
+			sum, first = result, result.State
+		default:
+			sum.Added += result.Added
+			sum.State = result.State
+		}
+	}
+	if sum.Added > 0 {
+		return sum, first, nil
+	}
+	return sum, first, noTracks
+}
+
+// addedNothing reports whether err says that queue.add found no playable
+// track in its paths.
+func addedNothing(err error) bool {
+	var failure *ipc.Error
+	if !errors.As(err, &failure) || len(failure.Data) == 0 {
+		return false
+	}
+	var data struct {
+		Added *int `json:"added"`
+	}
+	return json.Unmarshal(failure.Data, &data) == nil && data.Added != nil && *data.Added == 0
 }
 
 func plural(n int, one, many string) string {

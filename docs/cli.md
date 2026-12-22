@@ -372,6 +372,10 @@ because the running cliamp has its own working directory. A URL or another
 URI, such as `spotify:track:...`, goes unchanged. A missing file gives an
 error and sends nothing.
 
+These commands send a list with more than 1000 paths in more than one call, in
+order. If a call fails, the tracks of the calls before it stay in the queue. The
+command prints their number and the error.
+
 `cliamp play` with a path waits until the track plays. When the track does not
 start, the command prints the reason and exits with code 1. After 1 minute, it
 stops the wait and prints `Loading` instead of `Playing`. `cliamp queue play`,

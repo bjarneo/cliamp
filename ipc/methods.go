@@ -29,9 +29,12 @@ const (
 	TypeTracks  ParamType = "track[]"
 )
 
+// MaxListItems is the most items in the paths or the tracks of one call. A
+// client sends a longer list in more calls.
+const MaxListItems = 1000
+
 const (
 	maxStringLength = 8 << 10
-	maxListItems    = 1000
 	// A whole second below the conversion boundary leaves room for rounding.
 	maxSeekSeconds = math.MaxInt64 / int64(time.Second)
 )
@@ -445,7 +448,7 @@ func (p Param) maxItems() int {
 	if p.MaxItems > 0 {
 		return p.MaxItems
 	}
-	return maxListItems
+	return MaxListItems
 }
 
 func formatNumber(v float64) string {
@@ -653,8 +656,8 @@ func catalog() []Method {
 
 		control(Method{Name: "queue.list", Description: "List the tracks of the queue.", Params: pageParams()}),
 		control(state(long(Method{Name: "queue.add", Description: "Add files, folders, playlists, URLs or tracks to the queue. Paths, folders, playlist files, feeds and URLs resolve as on the command line.", OneOf: []string{"paths", "tracks"}, Params: []Param{
-			param("paths", TypeStrings, "Absolute paths, globs, playlist files, URLs or plugin URIs."),
-			param("tracks", TypeTracks, "Tracks as a provider list returns them. They are added as described."),
+			maxItems(param("paths", TypeStrings, "Absolute paths, globs, playlist files, URLs or plugin URIs."), MaxListItems),
+			maxItems(param("tracks", TypeTracks, "Tracks as a provider list returns them. They are added as described."), MaxListItems),
 			param("next", TypeBoolean, "Add the tracks after the current track, to play next. The default adds them at the end."),
 			param("play", TypeBoolean, "Play the first added track now."),
 			param("play_if_stopped", TypeBoolean, "Play the first added track only if the player is stopped and no track is loading. An explicit play takes precedence."),
@@ -771,7 +774,7 @@ func catalog() []Method {
 		}})),
 		library(long(Method{Name: "playlist.add", Description: "Add tracks to a saved playlist. A track that the playlist has is skipped.", Params: []Param{
 			pSaved, required(param("playlist", TypeString, "ID of the playlist.")),
-			required(param("tracks", TypeTracks, "The tracks.")),
+			required(maxItems(param("tracks", TypeTracks, "The tracks."), MaxListItems)),
 		}})),
 		library(long(Method{Name: "playlist.remove", Description: "Remove the track at an index of a saved playlist.", Params: []Param{
 			pSaved, required(param("playlist", TypeString, "ID of the playlist.")),
@@ -779,7 +782,7 @@ func catalog() []Method {
 		}})),
 		library(long(Method{Name: "playlist.replace", Description: "Replace the tracks of a saved playlist, in order.", Params: []Param{
 			pSaved, required(param("playlist", TypeString, "ID of the playlist.")),
-			required(param("tracks", TypeTracks, "The tracks.")),
+			required(maxItems(param("tracks", TypeTracks, "The tracks."), MaxListItems)),
 		}})),
 
 		library(long(Method{Name: "history.list", Description: "List the tracks that played, the newest first.", Params: []Param{

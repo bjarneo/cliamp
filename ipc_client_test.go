@@ -767,6 +767,111 @@ func TestCallTimeoutFor(t *testing.T) {
 	}
 }
 
+// A call takes at most 1000 paths. cliamp play and cliamp queue add send a
+// longer list in more calls and print the sum.
+func TestQueueAddManyPaths(t *testing.T) {
+	paths := make([]string, 2*ipc.MaxListItems+1)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("https://example.com/%d.mp3", i)
+	}
+	// found is the number of tracks that each call finds. -1 fails the call.
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		paths    int
+		found    []int
+		want     string // stdout
+		wantErr  string
+		wantPlay []bool // one for each call
+	}{
+		{name: "one full call", args: []string{"queue", "add"}, paths: 1000, found: []int{1000},
+			want: "Added 1000 tracks.\n", wantPlay: []bool{false}},
+		{name: "one path more", args: []string{"queue", "add"}, paths: 1001, found: []int{1000, 1},
+			want: "Added 1001 tracks.\n", wantPlay: []bool{false, false}},
+		{name: "queue without add", args: []string{"queue"}, paths: 1001, found: []int{1000, 1},
+			want: "Added 1001 tracks.\n", wantPlay: []bool{false, false}},
+		{name: "play", args: []string{"play"}, paths: 2001, found: []int{990, 1000, 1},
+			want: "Added 1991 tracks.\nPlaying: Track 0\n", wantPlay: []bool{true, false, false}},
+		{name: "play next", args: []string{"queue", "add", "--next", "--play"}, paths: 1001, found: []int{1000, 1},
+			want: "Added 1001 tracks.\nPlaying: Track 0\n", wantPlay: []bool{true, false}},
+		{name: "no track in the first call", args: []string{"play"}, paths: 2001, found: []int{0, 5, 1},
+			want: "Added 6 tracks.\nPlaying: Track 0\n", wantPlay: []bool{true, true, false}},
+		{name: "no track in the last call", args: []string{"queue", "add"}, paths: 1001, found: []int{1000, 0},
+			want: "Added 1000 tracks.\n", wantPlay: []bool{false, false}},
+		{name: "no track", args: []string{"queue", "add"}, paths: 1001, found: []int{0, 0},
+			wantErr: "found no playable tracks", wantPlay: []bool{false, false}},
+		{name: "second call fails", args: []string{"queue", "add"}, paths: 2001, found: []int{1000, -1, 1},
+			want: "Added 1000 tracks.\n", wantErr: "a playlist file is damaged", wantPlay: []bool{false, false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []ipc.Params
+			startFakeModel(t, true, func(call ipc.Call) (any, *ipc.Error) {
+				n := tc.found[len(calls)]
+				length := 0
+				for _, found := range tc.found[:len(calls)] {
+					length += max(found, 0)
+				}
+				calls = append(calls, call.Params)
+				switch n {
+				case -1:
+					return nil, ipc.Errorf(ipc.CodeFailed, "a playlist file is damaged")
+				case 0:
+					return nil, &ipc.Error{Code: ipc.CodeFailed, Message: "found no playable tracks", Data: json.RawMessage(`{"added":0}`)}
+				}
+				state := newFakeState()
+				state.Queue.Length = length + n
+				return ipc.AddResult{Added: n, Index: length, Items: []ipc.Track{{Path: "/a", Title: fmt.Sprint("Track ", length), Index: length}}, State: state}, nil
+			})
+			stdout, _, err := runCLI(t, append(slices.Clone(tc.args), paths[:tc.paths]...)...)
+			if stdout != tc.want || (err == nil) != (tc.wantErr == "") || err != nil && (err.Error() != tc.wantErr || exitCode(err) != exitFailed) {
+				t.Errorf("cliamp %v printed %q with error %v, want %q with error %q", tc.args, stdout, err, tc.want, tc.wantErr)
+			}
+			var sent []string
+			var play []bool
+			for _, params := range calls {
+				if len(params.Paths) > ipc.MaxListItems || params.Next != slices.Contains(tc.args, "--next") {
+					t.Errorf("a call has %d paths and next %v", len(params.Paths), params.Next)
+				}
+				sent = append(sent, params.Paths...)
+				play = append(play, params.Play)
+			}
+			if !slices.Equal(play, tc.wantPlay) {
+				t.Errorf("play of each call = %v, want %v", play, tc.wantPlay)
+			}
+			if !slices.Equal(sent, paths[:len(sent)]) || err == nil && len(sent) != tc.paths {
+				t.Errorf("the calls hold %d paths of %d, or another order", len(sent), tc.paths)
+			}
+		})
+	}
+}
+
+// With --json, the sum of the calls has the shape of one result: the index
+// and the items of the first new tracks, and the last state.
+func TestQueueAddManyPathsJSON(t *testing.T) {
+	calls := 0
+	startFakeModel(t, true, func(call ipc.Call) (any, *ipc.Error) {
+		calls++
+		state := newFakeState()
+		state.Queue.Length = 4 + calls*10
+		return ipc.AddResult{Added: 10, Index: calls*10 - 6, Items: []ipc.Track{{Path: fmt.Sprint("/", calls), Index: calls*10 - 6}}, State: state}, nil
+	})
+	args := []string{"queue", "add", "--json"}
+	for i := range ipc.MaxListItems + 1 {
+		args = append(args, fmt.Sprintf("https://example.com/%d.mp3", i))
+	}
+	stdout, _, err := runCLI(t, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got ipc.AddResult
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("%v in %s", err, stdout)
+	}
+	if calls != 2 || got.Added != 20 || got.Index != 4 || len(got.Items) != 1 || got.Items[0].Path != "/1" || got.State.Queue.Length != 24 {
+		t.Fatalf("%d calls, result %+v; want 20 tracks from index 4 and the last state", calls, got)
+	}
+}
+
 func TestQueuePaths(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "song.mp3"), nil, 0o600); err != nil {
@@ -791,6 +896,32 @@ func TestQueuePaths(t *testing.T) {
 		if err != nil && exitCode(err) != exitUsage {
 			t.Errorf("queuePaths(%q) exit code = %d, want %d", tc.arg, exitCode(err), exitUsage)
 		}
+	}
+}
+
+// The first call starts the track. The track can fail before the last call
+// ends, and the command still reports it.
+func TestPlayManyPathsReportsAFailedStart(t *testing.T) {
+	failed := ipc.State{Player: ipc.PlayerState{State: "stopped", StreamError: "http status 404 Not Found"}, Queue: newFakeState().Queue}
+	calls := 0
+	startFakeModel(t, true, func(call ipc.Call) (any, *ipc.Error) {
+		if call.Method == "state.get" {
+			return failed, nil
+		}
+		state := failed
+		if calls++; calls == 1 {
+			state = newFakeState()
+			state.Player.Buffering = true
+		}
+		return ipc.AddResult{Added: len(call.Params.Paths), Items: []ipc.Track{*newFakeState().Track}, State: state}, nil
+	})
+	args := []string{"play"}
+	for i := range ipc.MaxListItems + 1 {
+		args = append(args, fmt.Sprintf("https://example.com/%d.mp3", i))
+	}
+	stdout, _, err := runCLI(t, args...)
+	if want := "Artist - Song did not start: http status 404 Not Found"; err == nil || err.Error() != want || stdout != "Added 1001 tracks.\n" || calls != 2 {
+		t.Fatalf("%d calls printed %q with error %v, want 2 calls and %q", calls, stdout, err, want)
 	}
 }
 

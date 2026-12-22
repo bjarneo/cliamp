@@ -93,6 +93,10 @@ take exactly one parameter of a set, for example `db` or `delta` of
 range, the allowed values and the description of each parameter. `cliamp
 remote methods` prints the same list as a table.
 
+The schema of a list has its exact length in `items` or its longest length in
+`max_items`. `paths` and `tracks` hold at most 1000 items. To add more, send
+them in more calls of `queue.add` or `playlist.add`.
+
 ### Errors
 
 Clients branch on `error.code`. The `message` is for people and can change.
@@ -111,10 +115,11 @@ Clients branch on `error.code`. The `message` is for people and can change.
 | `failed` | The call ran and failed for an external reason, such as a network error. |
 | `internal_error` | An unexpected error in cliamp. |
 
-`error.data` holds details for 2 errors:
+`error.data` holds details for 3 errors:
 
 - An index out of range has `{"index":9,"length":4}`.
 - A stale `if_revision` has `{"revision":43}`, the current queue revision.
+- A `queue.add` that finds no playable track has `{"added":0}`.
 
 ## Jobs
 

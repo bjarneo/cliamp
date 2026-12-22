@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,6 +30,9 @@ func TestRemoteControlDocMatchesTheRegistry(t *testing.T) {
 		if !strings.Contains(doc, "| `"+code+"` |") {
 			t.Errorf("docs/remote-control.md has no row for the error code %s", code)
 		}
+	}
+	if want := fmt.Sprintf("at most %d items", MaxListItems); !strings.Contains(doc, want) {
+		t.Errorf("docs/remote-control.md does not name the limit of a list: %s", want)
 	}
 	// A table row of the method reference must name a method.
 	start, end := strings.Index(doc, "\n## Methods\n"), strings.Index(doc, "\n## Events\n")

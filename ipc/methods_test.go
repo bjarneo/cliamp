@@ -12,6 +12,9 @@ func TestRegistryCheck(t *testing.T) {
 	registry := DefaultRegistry()
 	topics := `{"topics":[` + strings.TrimSuffix(strings.Repeat(`"state",`, 33), ",") + `]}`
 	long := `{"name":"` + strings.Repeat("a", maxStringLength+1) + `"}`
+	pathList := func(n int) string {
+		return `{"paths":[` + strings.TrimSuffix(strings.Repeat(`"/a",`, n), ",") + `]}`
+	}
 	tests := []struct {
 		name, method, params, code, message string
 	}{
@@ -48,6 +51,8 @@ func TestRegistryCheck(t *testing.T) {
 		{"empty plugin argument", "plugin.call", `{"plugin":"test","command":"echo","args":[""," "]}`, "", ""},
 		{"null plugin argument", "plugin.call", `{"plugin":"test","command":"echo","args":[null]}`, CodeInvalidParams, `parameter "args" must be a list of strings`},
 		{"list too long", "events.subscribe", topics, CodeInvalidParams, `parameter "topics" must hold 32 items or less`},
+		{"longest path list", "queue.add", pathList(MaxListItems), "", ""},
+		{"path list too long", "queue.add", pathList(MaxListItems + 1), CodeInvalidParams, `parameter "paths" must hold 1000 items or less`},
 		{"empty required list", "events.subscribe", `{"topics":[]}`, CodeInvalidParams, `parameter "topics" must not be empty`},
 		{"number list of the wrong length", "eq.set", `{"bands":[1,2]}`, CodeInvalidParams, `parameter "bands" must hold 10 items`},
 		{"number list out of range", "eq.set", `{"bands":[0,0,0,0,0,0,0,0,0,13]}`, CodeInvalidParams, `parameter "bands" must be from -12 to 12`},
@@ -156,6 +161,9 @@ func TestDefaultRegistryIsConsistent(t *testing.T) {
 			}
 			if p.Min != nil && p.Max != nil && *p.Min > *p.Max {
 				t.Errorf("%s: parameter %q has min above max", m.Name, p.Name)
+			}
+			if strings.HasSuffix(string(p.Type), "[]") && p.Items == 0 && p.MaxItems == 0 {
+				t.Errorf("%s: the schema of the list %q has no items or max_items", m.Name, p.Name)
 			}
 		}
 		for _, name := range m.OneOf {

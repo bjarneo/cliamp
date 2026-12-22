@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -288,7 +289,9 @@ func (m *Model) ipcInsert(j ipcJob, tracks []playlist.Track, p ipc.Params) tea.C
 		return nil
 	}
 	if len(tracks) == 0 {
-		j.fail(ipc.Errorf(ipc.CodeFailed, "found no playable tracks"))
+		failure := ipc.Errorf(ipc.CodeFailed, "found no playable tracks")
+		failure.Data = json.RawMessage(`{"added":0}`)
+		j.fail(failure)
 		return nil
 	}
 	if p.IfRevision != nil && *p.IfRevision != m.playlist.Revision() {

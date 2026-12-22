@@ -1020,6 +1020,24 @@ func TestIPCQueueAddReturnsTheCommittedState(t *testing.T) {
 	}
 }
 
+// A client that sends a long list in more calls skips a call that finds no
+// track, so the error says it in its data.
+func TestIPCQueueAddWithoutPlayableTracks(t *testing.T) {
+	dir := t.TempDir()
+	cover := filepath.Join(dir, "cover.jpg")
+	if err := os.WriteFile(cover, []byte("image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := newHeadlessModel(t, &headlessEngine{}, nil, playlist.Track{Path: "/music/existing.flac", Title: "Existing"})
+	outcome := runIPC(t, &m, "queue.add", ipc.Params{Paths: []string{cover, dir}, Play: true})
+	if outcome.code() != ipc.CodeFailed || outcome.message() != "found no playable tracks" || string(outcome.job.Error.Data) != `{"added":0}` {
+		t.Fatalf("queue.add = %+v, want failed with the data {\"added\":0}", outcome.job.Error)
+	}
+	if m.playlist.Len() != 1 {
+		t.Fatalf("queue length = %d, want 1", m.playlist.Len())
+	}
+}
+
 func TestIPCResultItemCap(t *testing.T) {
 	const totalItems = 250
 	tracks := make([]playlist.Track, totalItems)
