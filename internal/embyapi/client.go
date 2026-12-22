@@ -63,6 +63,10 @@ type Client struct {
 	token      string
 	userID     string
 	albumCache []Album // cached after first Albums() call
+	// refusedAuth is the 401 that the server gave the configured password.
+	// It stops every further sign-in until ClearCache, because Jellyfin
+	// disables an account after a few wrong passwords.
+	refusedAuth error
 }
 
 // NewEmbyClient returns a Client configured for an Emby server.
@@ -117,10 +121,12 @@ func (c *Client) setUserID(id string) {
 	c.mu.Unlock()
 }
 
-// ClearCache discards the cached album list so the next Albums call re-fetches.
+// ClearCache discards the cached album list and a refused password, so the
+// next call asks the server again.
 func (c *Client) ClearCache() {
 	c.mu.Lock()
 	c.albumCache = nil
+	c.refusedAuth = nil
 	c.mu.Unlock()
 }
 
@@ -616,6 +622,24 @@ func (c *Client) ResolveSource(rawURL string) (string, error) {
 	return c.streamURL(itemID, c.authToken()), nil
 }
 
+// SourceRefused handles a download of streamURL that the server refused with
+// cause. When the server ended the session, it signs in again and returns the
+// URL with the new token. Otherwise it returns an error.
+func (c *Client) SourceRefused(streamURL string, cause error) (string, error) {
+	itemID, ok := c.StreamItemID(streamURL)
+	if !ok {
+		return "", cause
+	}
+	// Ping proves that the server accepts the token, or replaces the token.
+	if err := c.Ping(); err != nil {
+		return "", err
+	}
+	if u := c.streamURL(itemID, c.authToken()); u != streamURL {
+		return u, nil
+	}
+	return "", cause
+}
+
 // StreamURLFromCurrentAuth returns an authenticated stream URL without doing
 // network I/O. It reports false when password authentication has not run yet.
 func (c *Client) StreamURLFromCurrentAuth(itemID string) (string, bool) {
@@ -728,14 +752,9 @@ func (c *Client) getContext(ctx context.Context, p string, params url.Values, ou
 		return err
 	}
 
-	req, err := c.newRequestContext(ctx, http.MethodGet, p, params)
+	resp, err := c.send(ctx, http.MethodGet, p, params, nil)
 	if err != nil {
 		return err
-	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("%s: %s: %w", c.dialect.name(), p, netdiag.Explain(err))
 	}
 	defer resp.Body.Close()
 
@@ -772,15 +791,9 @@ func (c *Client) postJSON(p string, payload any) error {
 		return fmt.Errorf("%s: %s: %w", c.dialect.name(), p, err)
 	}
 
-	req, err := c.newRequestWithBody(http.MethodPost, p, nil, bytes.NewReader(body))
+	resp, err := c.send(context.Background(), http.MethodPost, p, nil, body)
 	if err != nil {
-		return fmt.Errorf("%s: %s: %w", c.dialect.name(), p, err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("%s: %s: %w", c.dialect.name(), p, netdiag.Explain(err))
+		return err
 	}
 	defer resp.Body.Close()
 
@@ -791,6 +804,32 @@ func (c *Client) postJSON(p string, payload any) error {
 	return nil
 }
 
+// send sends an API request and returns the response, whatever its status.
+// A 401 means that the server ended the session. With a configured password,
+// send then signs in again and repeats the request 1 time.
+func (c *Client) send(ctx context.Context, method, p string, params url.Values, body []byte) (*http.Response, error) {
+	for repeated := false; ; repeated = true {
+		token := c.authToken()
+		req, err := c.newRequest(ctx, method, p, params, body, token)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s: %w", c.dialect.name(), p, netdiag.Explain(err))
+		}
+		if resp.StatusCode != http.StatusUnauthorized || repeated || !c.hasPassword() {
+			return resp, nil
+		}
+		resp.Body.Close()
+		if err := c.replaceToken(ctx, token); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (c *Client) hasPassword() bool { return c.user != "" && c.password != "" }
+
 func (c *Client) ensureAuth() error {
 	return c.ensureAuthContext(context.Background())
 }
@@ -799,16 +838,34 @@ func (c *Client) ensureAuthContext(ctx context.Context) error {
 	if c.authToken() != "" {
 		return nil
 	}
+	return c.replaceToken(ctx, "")
+}
+
+// replaceToken signs in when old is still the current token. The first of the
+// requests that the server refused at the same time signs in. The others wait
+// for it and find a new token.
+func (c *Client) replaceToken(ctx context.Context, old string) error {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	c.mu.Lock()
+	token, refused := c.token, c.refusedAuth
+	c.mu.Unlock()
+	if token != old {
+		return nil
+	}
+	if refused != nil {
+		return refused
+	}
+	return c.signIn(ctx)
+}
+
+// signIn gets a new token for the configured user and password. The caller
+// holds authMu.
+func (c *Client) signIn(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-
-	c.authMu.Lock()
-	defer c.authMu.Unlock()
-	if c.authToken() != "" {
-		return nil
-	}
-	if c.user == "" || c.password == "" {
+	if !c.hasPassword() {
 		return fmt.Errorf("%s: missing token or user/password", c.dialect.name())
 	}
 
@@ -835,7 +892,13 @@ func (c *Client) ensureAuthContext(ctx context.Context) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: auth: http status %s", c.dialect.name(), resp.Status)
+		err := fmt.Errorf("%s: auth: http status %s", c.dialect.name(), resp.Status)
+		if resp.StatusCode == http.StatusUnauthorized {
+			c.mu.Lock()
+			c.refusedAuth = err
+			c.mu.Unlock()
+		}
+		return err
 	}
 
 	var out authResponseDTO
@@ -854,30 +917,23 @@ func (c *Client) ensureAuthContext(ctx context.Context) error {
 	return nil
 }
 
-func (c *Client) newRequestContext(ctx context.Context, method, p string, params url.Values) (*http.Request, error) {
-	return c.newRequestWithBodyContext(ctx, method, p, params, nil)
-}
-
-func (c *Client) newRequestWithBody(method, p string, params url.Values, body io.Reader) (*http.Request, error) {
-	return c.newRequestWithBodyContext(context.Background(), method, p, params, body)
-}
-
-func (c *Client) newRequestWithBodyContext(ctx context.Context, method, p string, params url.Values, body io.Reader) (*http.Request, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+// newRequest builds an API request that carries token. A body is JSON.
+func (c *Client) newRequest(ctx context.Context, method, p string, params url.Values, body []byte, token string) (*http.Request, error) {
 	u := c.baseURL + p
 	if len(params) > 0 {
 		u += "?" + params.Encode()
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", c.dialect.name(), p, err)
 	}
 	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	c.mu.Lock()
-	token, userID := c.token, c.userID
+	userID := c.userID
 	c.mu.Unlock()
 	c.dialect.applyAuth(req, token, userID, c.deviceID())
 	return req, nil

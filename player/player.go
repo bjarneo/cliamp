@@ -1407,6 +1407,10 @@ type ResolvedSource struct {
 	// Open supplies a finite encoded stream on the download worker. The
 	// reader must stop when its context ends. The player owns decoding.
 	Open func(context.Context) (io.ReadCloser, int64, error) `json:"-"`
+	// Refused gets the error when the server answers 401 or 403 to the
+	// buffered download of URL. It returns the URL that the player tries next,
+	// 1 time, or the error to report.
+	Refused func(error) (string, error) `json:"-"`
 }
 
 // SourceResolver turns a custom URI (e.g. "tidal://track/123") into a

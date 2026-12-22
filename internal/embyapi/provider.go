@@ -108,9 +108,21 @@ func (p *Provider) RestoreTrack(track playlist.Track) (playlist.Track, bool) {
 	return track, true
 }
 
+// OwnsSource reports whether rawURL is a download URL of this server.
+func (p *Provider) OwnsSource(rawURL string) bool {
+	_, ok := p.client.StreamItemID(rawURL)
+	return ok
+}
+
 // ResolveSource refreshes this server's download URLs when the engine opens them.
 func (p *Provider) ResolveSource(rawURL string) (string, error) {
 	return p.client.ResolveSource(rawURL)
+}
+
+// SourceRefused returns the URL that replaces streamURL after the server
+// refused its download with cause, or the error to report.
+func (p *Provider) SourceRefused(streamURL string, cause error) (string, error) {
+	return p.client.SourceRefused(streamURL, cause)
 }
 
 func (p *Provider) ReportNowPlaying(track playlist.Track, position time.Duration, canSeek bool) error {

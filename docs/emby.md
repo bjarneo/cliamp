@@ -71,6 +71,8 @@ cliamp authenticates with an API key or the supplied username and password. It r
 
 cliamp sends a random device ID with each request, so the server keeps the sessions of 2 computers apart. The first request creates the ID in `~/.local/share/cliamp/device_id`. Do not copy this file to another computer.
 
+An administrator can end the session of a device on the server. cliamp then signs in again with `user` and `password` and repeats the request. When the server refuses the password, cliamp sends it again only after you press `Ctrl+R` in the provider pane or restart cliamp.
+
 ## Troubleshooting
 
 ### macOS: `dial tcp ... connect: no route to host`

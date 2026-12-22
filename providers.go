@@ -281,13 +281,16 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 	}
 	if len(servers) > 0 {
 		// Refresh saved Jellyfin and Emby URLs without changing logical
-		// playlist paths. A server returns the URL of another server as is.
+		// playlist paths. The URL of another server plays as is.
 		refresh := func(rawURL string) (player.ResolvedSource, error) {
 			for _, server := range servers {
-				u, err := server.ResolveSource(rawURL)
-				if err != nil || u != rawURL {
-					return player.ResolvedSource{URL: u}, err
+				if !server.OwnsSource(rawURL) {
+					continue
 				}
+				u, err := server.ResolveSource(rawURL)
+				return player.ResolvedSource{URL: u, Refused: func(cause error) (string, error) {
+					return server.SourceRefused(u, cause)
+				}}, err
 			}
 			return player.ResolvedSource{URL: rawURL}, nil
 		}

@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -129,6 +132,78 @@ func TestServerSourceResolutionPicksOwner(t *testing.T) {
 			}
 			if got, _ := tt.token.Load().(string); got != tt.want {
 				t.Fatalf("server got token %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The player sends the download request itself. When the server ended the
+// session, the provider signs in again and the player repeats the download.
+func TestServerSourceSignsInAgain(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		prov func(url string) (playlist.Provider, func(string) (string, error))
+	}{
+		{"jellyfin", func(url string) (playlist.Provider, func(string) (string, error)) {
+			p := jellyfin.NewFromConfig(config.JellyfinConfig{URL: url, User: "user", Password: "password"})
+			return p, p.ResolveSource
+		}},
+		{"emby", func(url string) (playlist.Provider, func(string) (string, error)) {
+			p := emby.NewFromConfig(config.EmbyConfig{URL: url, User: "user", Password: "password"})
+			return p, p.ResolveSource
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir()) // the sign-in creates the device ID
+			var mu sync.Mutex
+			var signIns int
+			var session string
+			var downloads []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case r.URL.Path == "/Users/AuthenticateByName":
+					signIns++
+					session = fmt.Sprintf("session-%d", signIns)
+					fmt.Fprintf(w, `{"User":{"Id":"user-1"},"AccessToken":%q}`, session)
+				case strings.HasSuffix(r.URL.Path, "/Download"):
+					token := r.URL.Query().Get("api_key")
+					downloads = append(downloads, token)
+					if token != session {
+						http.Error(w, "session ended", http.StatusUnauthorized)
+						return
+					}
+					http.Error(w, "stop before decoding", http.StatusServiceUnavailable)
+				case r.Header.Get("X-Emby-Token") != session:
+					http.Error(w, "session ended", http.StatusUnauthorized)
+				default:
+					io.WriteString(w, `{}`)
+				}
+			}))
+			defer srv.Close()
+
+			prov, resolve := tt.prov(srv.URL)
+			path, err := resolve(srv.URL + "/Items/one/Download")
+			if err != nil {
+				t.Fatalf("ResolveSource() error: %v", err)
+			}
+			engine := &player.Player{}
+			set := &providerSet{entries: []provider.Entry{{Key: tt.name, Name: tt.name, Provider: prov}}}
+			set.registerPlayerHooks(engine)
+
+			mu.Lock()
+			session = "" // an administrator ends the session
+			mu.Unlock()
+			err = engine.PlayAtForGeneration(path, time.Minute, 0, 1)
+			if err == nil || !strings.Contains(err.Error(), "http status 503") {
+				t.Fatalf("engine error = %v, want the deliberate rejection of the repeated download", err)
+			}
+			if want := []string{"session-1", "session-2"}; !slices.Equal(downloads, want) {
+				t.Fatalf("downloads with the tokens %q, want %q", downloads, want)
+			}
+			if signIns != 2 {
+				t.Fatalf("sign-ins = %d, want 2", signIns)
 			}
 		})
 	}

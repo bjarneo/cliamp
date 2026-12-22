@@ -137,9 +137,23 @@ func navBufferGetWith(ctx context.Context, client *http.Client, rawURL string) (
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("nav buffer: http status %s", resp.Status)
+		return nil, &httpStatusError{code: resp.StatusCode, status: resp.Status}
 	}
 	return resp, nil
+}
+
+// httpStatusError is the answer of a server that does not send the download.
+type httpStatusError struct {
+	code   int
+	status string
+}
+
+func (e *httpStatusError) Error() string { return "nav buffer: http status " + e.status }
+
+// isRefusal reports whether err is a 401 or 403 answer to a download.
+func isRefusal(err error) bool {
+	e, ok := errors.AsType[*httpStatusError](err)
+	return ok && (e.code == http.StatusUnauthorized || e.code == http.StatusForbidden)
 }
 
 // newNavBufferFor builds the file-backed buffer for an opened response.

@@ -105,6 +105,10 @@ func routeServer(t *testing.T, wavData []byte) *httptest.Server {
 			live(garbage)
 		case "/buffered", "/seg0", "/seg1":
 			chunked(garbage)
+		case "/unauthorized":
+			w.WriteHeader(http.StatusUnauthorized)
+		case "/forbidden":
+			w.WriteHeader(http.StatusForbidden)
 		default:
 			http.NotFound(w, r)
 		}
@@ -133,6 +137,13 @@ func TestBuildPipelineRoutes(t *testing.T) {
 		}
 	}
 	garbageLen := int64(len(bytes.Repeat([]byte("not audio "), 64)))
+	refusedSource := func(route string, refused func(error) (string, error)) func(p *Player) {
+		return func(p *Player) {
+			p.RegisterSourceResolver("buf://", func(string) (ResolvedSource, error) {
+				return ResolvedSource{URL: srv.URL + route, Buffered: true, Refused: refused}, nil
+			})
+		}
+	}
 
 	tests := []struct {
 		name     string
@@ -215,6 +226,47 @@ func TestBuildPipelineRoutes(t *testing.T) {
 			seekable:    true,
 			counted:     true,
 			wantLength:  -1,
+		},
+		{
+			name:        "source resolver replaces a refused url",
+			path:        "buf://track/1",
+			register:    refusedSource("/unauthorized", func(error) (string, error) { return srv.URL + "/buffered", nil }),
+			wantDecoder: "*player.navFFmpegStreamer",
+			wantPath:    srv.URL + "/buffered",
+			seekable:    true,
+			counted:     true,
+			wantLength:  -1,
+		},
+		{
+			name: "source resolver replaces a refused url 1 time",
+			path: "buf://track/1",
+			register: refusedSource("/unauthorized", func() func(error) (string, error) {
+				calls := 0
+				return func(error) (string, error) {
+					if calls++; calls > 1 {
+						t.Errorf("Refused called %d times, want 1", calls)
+					}
+					return srv.URL + "/forbidden", nil
+				}
+			}()),
+			wantErr: "buffer source: nav buffer: http status 403 Forbidden",
+		},
+		{
+			name: "source resolver explains a refused url",
+			path: "buf://track/1",
+			register: refusedSource("/forbidden", func(cause error) (string, error) {
+				return "", fmt.Errorf("no permission: %w", cause)
+			}),
+			wantErr: "buffer source: no permission: nav buffer: http status 403 Forbidden",
+		},
+		{
+			name: "source resolver does not get another status",
+			path: "buf://track/1",
+			register: refusedSource("/missing", func(cause error) (string, error) {
+				t.Errorf("Refused called for %v", cause)
+				return "", cause
+			}),
+			wantErr: "buffer source: nav buffer: http status 404",
 		},
 		{
 			name: "buffered url matcher",

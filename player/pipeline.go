@@ -321,6 +321,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// URLs fall through to the normal HTTP handling below. A Buffered URL
 	// takes the buffered route there without a URL matcher.
 	buffered := false
+	var refused func(error) (string, error)
 	if resolver := p.matchSourceResolver(path); resolver != nil {
 		src, err := resolver(path)
 		if err != nil {
@@ -345,6 +346,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		}
 		path = src.URL
 		buffered = src.Buffered
+		refused = src.Refused
 	}
 
 	remote := isURL(path)
@@ -356,6 +358,11 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	client, useBuffer := p.bufferedRoute(path, buffered)
 	if remote && useBuffer {
 		nb, contentLen, err := newNavBufferWith(client, path)
+		if refused != nil && isRefusal(err) {
+			if path, err = refused(err); err == nil {
+				nb, contentLen, err = newNavBufferWith(client, path)
+			}
+		}
 		if err != nil {
 			return nil, fmt.Errorf("buffer source: %w", err)
 		}
