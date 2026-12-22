@@ -4,9 +4,9 @@ import "math"
 
 const mirrorSpanPercent = 84
 
-// renderMirror draws one vertical bar per spectrum slot around a persistent
-// horizontal axis. Braille subcells preserve the taper and narrow gaps in a
-// small terminal panel.
+// renderMirror draws vertical bars around a persistent horizontal axis. The bars
+// ripple all the time, and the mean level of the bands sets their height.
+// Braille subcells preserve the taper and narrow gaps in a small terminal panel.
 func (v *Visualizer) renderMirror(bands []float64) string {
 	dotRows := v.Rows * 4
 	dotCols := v.columns() * 2

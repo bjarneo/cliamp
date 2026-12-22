@@ -35,7 +35,7 @@ const (
 	VisGeyser                      // bass-driven particle fountain
 	VisClassicLED                  // Winamp 2.9 LED matrix with falling peak caps
 	VisStereo                      // stereo L/R horizontal LED peak meters
-	VisMirror                      // Braille spectrum bars mirrored about a horizontal axis
+	VisMirror                      // Braille bars mirrored about a horizontal axis
 	VisOmarchy                     // dithered pixel field with the Omarchy mark (omarchy.org style)
 	VisRedSector                   // tumbling wireframe equalizer over a drifting starfield
 	VisYinYang                     // two koi chasing round a lily pad, flicking their tails to the drums
