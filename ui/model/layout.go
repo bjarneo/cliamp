@@ -29,6 +29,7 @@ type layoutInputs struct {
 	simplified     bool
 	headless       bool
 	contentFirst   bool
+	bottomStatus   bool
 	visDisabled    bool
 	screen         topLevelScreen
 	providerCount  int
@@ -193,6 +194,7 @@ func (m *Model) recomputeLayout() {
 		simplified:     simplified,
 		headless:       m.headless,
 		contentFirst:   contentFirst,
+		bottomStatus:   m.showsBottomStatus(),
 		visDisabled:    visDisabled,
 		screen:         screen,
 		providerCount:  len(m.providers),
@@ -292,6 +294,10 @@ func (m *Model) recomputeLayout() {
 	if !m.fullVis && !simplified && !layout.tooSmall() {
 		room := height - layout.fixedRows - layout.footerRows - minListRows
 		layout.paddingV = min(paddingV, max(0, room/2))
+	}
+	// The row of an empty status line goes to the list, not to the margins.
+	if !key.bottomStatus && !simplified && !layout.twoColumn && !layout.closedSettings {
+		layout.fixedRows = max(0, layout.fixedRows-1)
 	}
 
 	// The track, the time, a blank row, the seek bar, the messages and the

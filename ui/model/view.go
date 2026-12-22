@@ -404,7 +404,7 @@ func (m Model) mainSections(playlist string, includeTransient, contentFirst bool
 	}
 	// The two-column pane carries speed and the download counters, and the
 	// closed layout deliberately shows neither.
-	if !m.layout.twoColumn && !m.layout.closedSettings {
+	if !m.layout.twoColumn && !m.layout.closedSettings && m.showsBottomStatus() {
 		sections = append(sections, m.renderBottomStatus())
 	}
 
@@ -1597,6 +1597,12 @@ func (m Model) renderHelp() string {
 	}
 	mode, _ := m.commandContext()
 	return m.commandHelp(mode)
+}
+
+// showsBottomStatus reports whether the bottom status line has something to
+// say. At the normal speed and without a stream, its row goes to the list.
+func (m Model) showsBottomStatus() bool {
+	return m.focus == focusSpeed || m.player != nil && m.player.Speed() != 1 || m.hasNetworkStats()
 }
 
 // renderBottomStatus renders the bottom status line: speed (left) and

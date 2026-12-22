@@ -148,6 +148,44 @@ func TestExpandedPlaylistUsesAvailableRows(t *testing.T) {
 	}
 }
 
+// TestIdleStatusRowGoesToTheList checks that the status line takes a row of
+// the list only while it shows a changed speed or the counters of a stream.
+func TestIdleStatusRowGoesToTheList(t *testing.T) {
+	for _, size := range [][2]int{{40, 10}, {40, 12}, {56, 16}, {60, 24}, {79, 24}} {
+		for _, tt := range []struct {
+			name  string
+			setup func(*Model)
+			want  string
+		}{
+			{name: "local file at 1.0x", setup: func(*Model) {}},
+			{name: "speed 1.25", setup: func(m *Model) { m.player.SetSpeed(1.25) }, want: "SPD"},
+			{name: "speed focus", setup: func(m *Model) { m.focus = focusSpeed }, want: "SPD"},
+			{name: "stream", setup: func(m *Model) { m.player = &perfStreamBytesEngine{downloaded: 2048, total: 4096} }, want: "↓"},
+		} {
+			t.Run(fmt.Sprintf("%dx%d %s", size[0], size[1], tt.name), func(t *testing.T) {
+				idle := newLayoutTestModel(size[0], size[1])
+				m := newLayoutTestModel(size[0], size[1])
+				tt.setup(&m)
+				m.recomputeLayout()
+				view := ansi.Strip(m.View().Content)
+				assertViewFits(t, m.View().Content, size[0], size[1])
+				if tt.want == "" {
+					if strings.Contains(view, "SPD") {
+						t.Fatalf("the status line shows the normal speed:\n%s", view)
+					}
+					return
+				}
+				if !strings.Contains(view, tt.want) {
+					t.Fatalf("the status line does not show %q:\n%s", tt.want, view)
+				}
+				if got, want := m.layout.bodyRows, idle.layout.bodyRows-1; got != want {
+					t.Fatalf("body rows with a status line = %d, want %d", got, want)
+				}
+			})
+		}
+	}
+}
+
 func TestExpandedPlaylistWithoutVisualizerFillsTerminal(t *testing.T) {
 	for _, size := range []struct {
 		width, height int
@@ -158,7 +196,7 @@ func TestExpandedPlaylistWithoutVisualizerFillsTerminal(t *testing.T) {
 		// height plus the blank row that framed it at the full tier.
 		{width: 80, height: 50, wantFixed: 10, extraBodyRows: ui.DefaultVisRows + 1},
 		{width: 80, height: 24, wantFixed: 10, extraBodyRows: ui.DefaultVisRows + 1},
-		{width: 56, height: 20, wantFixed: 9, extraBodyRows: compactVisRows},
+		{width: 56, height: 20, wantFixed: 8, extraBodyRows: compactVisRows},
 	} {
 		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
 			mWithVis := newLayoutTestModel(size.width, size.height)

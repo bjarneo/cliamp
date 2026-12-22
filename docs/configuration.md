@@ -199,7 +199,7 @@ The tiers use the full terminal size. `padding_horizontal` and
 in columns and rows. The defaults are 3 and 1. cliamp clamps
 `padding_horizontal` to 0-10 and `padding_vertical` to 0-5. On a small
 terminal, cliamp reduces the vertical padding to keep the selection and status
-messages visible. At `40x10` and `56x16`, the list has three rows with the default settings.
+messages visible. At `40x10` and `56x16`, the list has four rows with the default settings.
 
 At the full tier the playback screen splits below the seek bar: the playlist
 fills the left column and a `Settings` pane fills the right one. The pane reads
@@ -244,7 +244,9 @@ The default Bars visualizer shows a static baseline when playback stops.
 When you pause, the main built-in visualizer keeps a dim copy of the last frame.
 
 Narrower terminals, simplified mode, overlays, and list views keep the stacked
-single-column layout, with shuffle and repeat back in the header.
+single-column layout, with shuffle and repeat back in the header. The bottom row
+shows the speed and the network counters. At 1.0x and without a stream, the list
+gets this row.
 
 In full and compact playback layouts, `Tab` cycles from Playlist through Source,
 Volume, EQ, Shuffle, Repeat, and Speed, then returns to Playlist. `Shift+Tab`
