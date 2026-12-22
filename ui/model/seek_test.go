@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +117,59 @@ func TestStreamSeekWaitsForRunningSeek(t *testing.T) {
 	}
 	if !m.seek.active {
 		t.Fatal("seek.active = false, want the seek still marked active")
+	}
+}
+
+// A seek in a local M4A or Opus file starts ffmpeg, which is slower than the
+// repeat of a held key. The first press seeks at once, in a command. The
+// presses that follow while it runs make one more seek.
+func TestHeldSeekKeyInALocalFFmpegFile(t *testing.T) {
+	eng := &changeEngine{playbackFakeEngine{playing: true, seekable: true, seekStartsDecoder: true, position: time.Minute, duration: time.Hour}}
+	m := startedModel(eng, playlist.Track{Path: "/music/song.m4a"})
+
+	seek := m.handleKey(tea.KeyPressMsg{Code: tea.KeyRight})
+	if seek == nil {
+		t.Fatal("the first press started no seek")
+	}
+	for range 9 {
+		if cmd := m.handleKey(tea.KeyPressMsg{Code: tea.KeyRight}); cmd != nil {
+			t.Fatal("a press during the seek started another seek")
+		}
+	}
+	if len(eng.seekCalls) != 0 {
+		t.Fatalf("seeks inside the key handler = %v, want none", eng.seekCalls)
+	}
+	for seek != nil {
+		msg, ok := seek().(seekTickMsg)
+		if !ok {
+			break
+		}
+		updated, next := m.Update(msg)
+		m, seek = updated.(Model), next
+	}
+
+	if want := []time.Duration{5 * time.Second, 45 * time.Second}; !slices.Equal(eng.seekCalls, want) {
+		t.Errorf("seeks = %v, want %v", eng.seekCalls, want)
+	}
+	if eng.position != 110*time.Second || m.seek.active {
+		t.Errorf("position = %v, seek active %v, want 1m50s and no active seek", eng.position, m.seek.active)
+	}
+}
+
+// The seek to a resume position in such a file also runs in a command.
+func TestResumeSeekInALocalFFmpegFile(t *testing.T) {
+	eng := &changeEngine{playbackFakeEngine{playing: true, seekable: true, seekStartsDecoder: true, duration: time.Hour}}
+	m := startedModel(eng, playlist.Track{Path: "/music/song.m4a"})
+	m.SetResume("/music/song.m4a", 300)
+
+	seek := m.applyResume()
+	if seek == nil || len(eng.seekCalls) != 0 {
+		t.Fatalf("resume command %v, seeks inside applyResume = %v, want a command and no seek", seek != nil, eng.seekCalls)
+	}
+	updated, _ := m.Update(seek())
+	m = updated.(Model)
+	if eng.position != 5*time.Minute || m.seek.active || m.resume.path != "" {
+		t.Fatalf("position = %v, seek active %v, hint %q, want 5m0s and no hint", eng.position, m.seek.active, m.resume.path)
 	}
 }
 

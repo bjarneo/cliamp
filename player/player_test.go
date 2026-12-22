@@ -321,6 +321,28 @@ func (preparedSeekTestDecoder) commitPreparedSeek(*preparedFFmpegSeek) (*ffmpegP
 }
 func (preparedSeekTestDecoder) interrupt() {}
 
+// Only a seek in an ffmpeg decoder starts a process. A yt-dlp page has its own
+// seek, SeekYTDL.
+func TestSeekStartsDecoder(t *testing.T) {
+	tests := []struct {
+		name    string
+		current *trackPipeline
+		want    bool
+	}{
+		{name: "no track"},
+		{name: "native decoder", current: &trackPipeline{decoder: newPlaybackTestDecoder()}},
+		{name: "local ffmpeg", current: &trackPipeline{decoder: &localFFmpegStreamer{}}, want: true},
+		{name: "buffered ffmpeg", current: &trackPipeline{decoder: &navFFmpegStreamer{}}, want: true},
+		{name: "yt-dlp pipe", current: &trackPipeline{decoder: &ytdlPipeStreamer{}, ytdlSeek: true}},
+	}
+	for _, tt := range tests {
+		p := &Player{current: tt.current}
+		if got := p.SeekStartsDecoder(); got != tt.want {
+			t.Errorf("%s: SeekStartsDecoder() = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
 // A seek of a local track runs on the UI goroutine and drops the preload,
 // because the gapless boundary moved. It must not wait while that preload
 // closes.

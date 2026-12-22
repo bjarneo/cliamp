@@ -580,6 +580,10 @@ func (p *Player) PreloadForGeneration(path string, knownDuration time.Duration, 
 	p.building.Add(1)
 	defer p.building.Add(-1)
 	tp, err := p.buildSource(path, knownDuration, 0, false, staleFor(&p.preloadGen, generation))
+	if errors.Is(err, errSourceSuperseded) {
+		// A seek or a newer preload replaced this one, so nothing failed.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -842,6 +846,22 @@ func (p *Player) Seek(d time.Duration) error {
 	p.lifecycleMu.Unlock()
 	p.closeAsync(old)
 	return nil
+}
+
+// SeekStartsDecoder reports whether Seek starts a new ffmpeg process for the
+// current track. The caller then waits for the first audio of that process.
+func (p *Player) SeekStartsDecoder() bool {
+	if p.activeExternal() != nil {
+		return false
+	}
+	p.mu.Lock()
+	cur := p.current
+	p.mu.Unlock()
+	if cur == nil {
+		return false
+	}
+	_, ok := cur.decoder.(preparedFFmpegSeeker)
+	return ok
 }
 
 type preparedFFmpegSeeker interface {

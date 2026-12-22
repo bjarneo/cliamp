@@ -54,6 +54,7 @@ type playbackFakeEngine struct {
 	streamErr           error // StreamErr returns it
 	startsAtOffset      bool  // PlayAt moves position to its offset, as a seekable decoder does
 	missedStartErr      error // MissedStart returns it with the last offset of PlayAt
+	seekStartsDecoder   bool
 }
 
 func (f *playbackFakeEngine) PlayAt(path string, _, offset time.Duration) error {
@@ -122,6 +123,9 @@ func (f *playbackFakeEngine) HasPreload() bool   { return f.hasPreload }
 func (f *playbackFakeEngine) Seekable() bool     { return f.seekable }
 func (f *playbackFakeEngine) IsYTDLSeek() bool   { return f.ytdlSeek }
 func (f *playbackFakeEngine) IsLiveStream() bool { return f.live }
+func (f *playbackFakeEngine) SeekStartsDecoder() bool {
+	return f.seekStartsDecoder
+}
 func (f *playbackFakeEngine) GaplessAdvanced() bool {
 	if !f.gaplessAdvanced {
 		return false

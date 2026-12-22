@@ -685,6 +685,27 @@ func TestBuildYTDLSourceAndProbeRespectStaleCancellation(t *testing.T) {
 	}
 }
 
+// A seek replaces the preload that runs. That is no failure of the next track,
+// or the Model does not preload it again.
+func TestSupersededPreloadReportsNoError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"yt-dlp", "ffmpeg"} {
+		writeExecutable(t, filepath.Join(dir, name), "#!/bin/sh\nexec sleep 30\n")
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
+	p.RegisterYTDLMatcher(func(string) bool { return true })
+	generation := p.BeginPreload()
+	time.AfterFunc(80*time.Millisecond, func() { p.preloadGen.Add(1) })
+	if err := p.PreloadForGeneration("https://www.youtube.com/watch?v=next", time.Minute, generation); err != nil {
+		t.Fatalf("PreloadForGeneration() = %v, want nil", err)
+	}
+}
+
 func TestYTDLPipeStreamCapturesDelayedCauseWithinGraceWindow(t *testing.T) {
 	wantErr := errors.New("yt-dlp: mid-stream HTTP 403")
 	ytdlCh := make(chan error, 1)
