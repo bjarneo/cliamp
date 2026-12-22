@@ -1,9 +1,11 @@
 package embyapi
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/bjarneo/cliamp/provider"
@@ -136,6 +138,48 @@ func TestAlbumList(t *testing.T) {
 					t.Fatalf("AlbumList(%q, %d, %d) = %v, want %v", tt.sortType, tt.offset, tt.size, got, tt.want)
 				}
 			})
+		}
+	}
+}
+
+// The album browser reads a large catalog in many pages. Only the first page of
+// a sort type copies and sorts the catalog. A change to a page changes no other
+// page.
+func TestAlbumListSortsTheCatalogOnce(t *testing.T) {
+	const albums, page = 2000, 100
+	var items []string
+	for i := range albums {
+		items = append(items, fmt.Sprintf(`{"Id":"%d","Name":"Album %04d","AlbumArtist":"Artist"}`, i, albums-1-i))
+	}
+	c := mock(NewJellyfinClient("https://jf.example.com", "tok", "user-1", "", ""), func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/Users/user-1/Views" {
+			return jsonResponse(`{"Items":[{"Id":"lib-1","Name":"Music","CollectionType":"music"}]}`), nil
+		}
+		start, _ := strconv.Atoi(req.URL.Query().Get("startIndex"))
+		limit, _ := strconv.Atoi(req.URL.Query().Get("limit"))
+		start = min(start, albums)
+		return jsonResponse(`{"Items":[` + strings.Join(items[start:min(start+limit, albums)], ",") + `]}`), nil
+	})
+	for _, sortType := range []string{SortAlbumsByName, SortAlbumsByArtist, SortAlbumsByYear} {
+		first, err := c.AlbumList(sortType, 0, page)
+		if err != nil || len(first) != page || first[0].Name != "Album 0000" {
+			t.Fatalf("%s: first page = %d albums, %v, want %d from Album 0000", sortType, len(first), err, page)
+		}
+		first[0].Name = "changed"
+		_ = append(first, provider.AlbumInfo{Name: "added"})
+
+		var second []provider.AlbumInfo
+		allocs := testing.AllocsPerRun(5, func() {
+			second, err = c.AlbumList(sortType, page, page)
+		})
+		if err != nil || len(second) != page || second[0].Name != "Album 0100" {
+			t.Fatalf("%s: second page = %d albums, %v, want %d from Album 0100", sortType, len(second), err, page)
+		}
+		if allocs > 10 {
+			t.Errorf("%s: a further page makes %.0f allocations, want at most 10", sortType, allocs)
+		}
+		if again, _ := c.AlbumList(sortType, 0, 1); len(again) != 1 || again[0].Name != "Album 0000" {
+			t.Errorf("%s: first album = %v after a change to a page, want Album 0000", sortType, again)
 		}
 	}
 }

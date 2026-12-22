@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -63,6 +64,8 @@ type Client struct {
 	token      string
 	userID     string
 	albumCache []Album // cached after first Albums() call
+	// sortedAlbums holds the album list of AlbumList for each sort type.
+	sortedAlbums map[string][]provider.AlbumInfo
 	// albumCacheGen changes with each ClearCache, so a request that started
 	// before it does not store its older answer.
 	albumCacheGen uint64
@@ -129,6 +132,7 @@ func (c *Client) setUserID(id string) {
 func (c *Client) ClearCache() {
 	c.mu.Lock()
 	c.albumCache = nil
+	c.sortedAlbums = nil
 	c.albumCacheGen++
 	c.refusedAuth = nil
 	c.mu.Unlock()
@@ -373,7 +377,36 @@ func (c *Client) ArtistAlbums(artistID string) ([]provider.AlbumInfo, error) {
 }
 
 // AlbumList returns one page from the full album catalog, sorted client-side.
+// Callers get a copy, so a change to the page does not change the cache.
 func (c *Client) AlbumList(sortType string, offset, size int) ([]provider.AlbumInfo, error) {
+	albums, err := c.albumsBy(sortType)
+	if err != nil {
+		return nil, err
+	}
+	offset = max(offset, 0)
+	if offset >= len(albums) {
+		return nil, nil
+	}
+	end := len(albums)
+	if size > 0 && offset+size < end {
+		end = offset + size
+	}
+	return slices.Clone(albums[offset:end]), nil
+}
+
+// albumsBy returns all albums in the order of sortType. The sorted list stays
+// in memory until ClearCache, because a browser reads it in many pages.
+func (c *Client) albumsBy(sortType string) ([]provider.AlbumInfo, error) {
+	if sortType != SortAlbumsByArtist && sortType != SortAlbumsByYear {
+		sortType = SortAlbumsByName
+	}
+	c.mu.Lock()
+	sorted, cacheGen := c.sortedAlbums[sortType], c.albumCacheGen
+	c.mu.Unlock()
+	if sorted != nil {
+		return sorted, nil
+	}
+
 	albums, err := c.Albums()
 	if err != nil {
 		return nil, err
@@ -392,17 +425,16 @@ func (c *Client) AlbumList(sortType string, offset, size int) ([]provider.AlbumI
 	}
 
 	sortAlbums(out, sortType)
-	if offset < 0 {
-		offset = 0
+
+	c.mu.Lock()
+	if c.albumCacheGen == cacheGen && len(out) > 0 {
+		if c.sortedAlbums == nil {
+			c.sortedAlbums = make(map[string][]provider.AlbumInfo)
+		}
+		c.sortedAlbums[sortType] = out
 	}
-	if offset >= len(out) {
-		return nil, nil
-	}
-	end := len(out)
-	if size > 0 && offset+size < end {
-		end = offset + size
-	}
-	return out[offset:end], nil
+	c.mu.Unlock()
+	return out, nil
 }
 
 func (c *Client) AlbumSortTypes() []provider.SortType {
