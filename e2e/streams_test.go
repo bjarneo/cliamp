@@ -307,7 +307,7 @@ func TestEncodedFormats(t *testing.T) {
 		t.Run(ext, func(t *testing.T) {
 			e := newEnv(t)
 			e.startDaemon("--auto-play", tn.path)
-			s := e.waitState("playing", func(s state) bool { return s.Player.State == "playing" })
+			s := e.waitState("playing", state.plays)
 			if ext == "wv" {
 				// cliamp reads no WavPack tags. The title is the file name.
 				if s.Track == nil || s.Track.Title != "tone" {

@@ -22,7 +22,7 @@ func TestPlaybackControls(t *testing.T) {
 	p := e.startDaemon("--auto-play", fx.libraryDir)
 
 	t.Log("auto-play starts the first track of the directory")
-	s := e.waitState("auto-play", func(s state) bool { return s.Player.State == "playing" && s.title() == lib[0].title })
+	s := e.waitState("auto-play", func(s state) bool { return s.plays() && s.title() == lib[0].title })
 	if s.Queue.Length != len(lib) || s.Queue.Index != 0 || !s.Player.Seekable || !near(s.Player.Duration, lib[0].secs, 0.1) {
 		t.Fatalf("state after auto-play = %s, want 4 tracks, index 0, seekable, 60 s", s)
 	}

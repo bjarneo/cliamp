@@ -638,6 +638,12 @@ func (s state) title() string {
 	return s.Track.Title
 }
 
+// plays reports whether the track started. The player can play before the
+// start ends, and the state then has no length and no seek yet.
+func (s state) plays() bool {
+	return s.Player.State == "playing" && !s.Player.Buffering
+}
+
 func (s state) String() string {
 	return fmt.Sprintf("{state:%s title:%q index:%d/%d pos:%.2f/%.2f vol:%.1f speed:%.2f shuffle:%v repeat:%s mono:%v eq:%s next:%d}",
 		s.Player.State, s.title(), s.Queue.Index, s.Queue.Length, s.Player.Position, s.Player.Duration, s.Settings.Volume,
