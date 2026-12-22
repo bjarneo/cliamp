@@ -260,8 +260,14 @@ func (s *soloistCaptureStreamer) cmdLoop() {
 	}
 }
 
+// owner reports whether Soloist still belongs to this streamer. The next track
+// takes over the daemon, the tracker and the ring when it starts to load.
+func (s *soloistCaptureStreamer) owner() bool {
+	return s.ctrl.activeStreamer.Load() == s.token
+}
+
 func (s *soloistCaptureStreamer) execCmd(cmd soloistCmd) {
-	if s.closing.Load() || !s.daemon.alive() {
+	if s.closing.Load() || !s.owner() || !s.daemon.alive() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -435,7 +441,7 @@ func (s *soloistCaptureStreamer) Position() int {
 }
 
 func (s *soloistCaptureStreamer) Seek(p int) error {
-	if s.closing.Load() {
+	if s.closing.Load() || !s.owner() {
 		return nil
 	}
 	posMs := int64(p) * 1000 / int64(s.rate)
@@ -446,9 +452,11 @@ func (s *soloistCaptureStreamer) Seek(p int) error {
 }
 
 // SetPaused implements player.PauseNotifier so Soloist pauses and resumes in
-// lockstep with Beep's speaker suspend/resume.
+// lockstep with Beep's speaker suspend/resume. While the next track loads, a
+// pause must not reach Soloist, or the load does not end. The Model pauses that
+// track after its start.
 func (s *soloistCaptureStreamer) SetPaused(paused bool) {
-	if s.closing.Load() {
+	if s.closing.Load() || !s.owner() {
 		return
 	}
 	s.paused.Store(paused)
@@ -483,7 +491,7 @@ func (s *soloistCaptureStreamer) Close() error {
 	<-s.cmdDone
 
 	// Only pause Soloist and silence the ring if no newer capture streamer took over.
-	if s.ctrl.activeStreamer.Load() == s.token {
+	if s.owner() {
 		s.ring.SetActive(false)
 		s.daemon.tracker.clearTrack()
 		if s.daemon.alive() {

@@ -36,19 +36,13 @@ func (f *fakeSoloistWSServer) waitCommand(t *testing.T, name string) map[string]
 	}
 }
 
-// noCommand fails when Soloist gets a command with this name.
-func (f *fakeSoloistWSServer) noCommand(t *testing.T, name string) {
+// noCommand fails when Soloist gets a command.
+func (f *fakeSoloistWSServer) noCommand(t *testing.T) {
 	t.Helper()
-	deadline := time.After(100 * time.Millisecond)
-	for {
-		select {
-		case cmd := <-f.cmdCh:
-			if cmd["command"] == name {
-				t.Fatalf("Soloist got a %s command", name)
-			}
-		case <-deadline:
-			return
-		}
+	select {
+	case cmd := <-f.cmdCh:
+		t.Fatalf("Soloist got %v, want no command", cmd)
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 
@@ -103,7 +97,7 @@ func TestSoloistAbandonedStartPauses(t *testing.T) {
 func TestSoloistLeavesOtherPlaybackAlone(t *testing.T) {
 	srv, _ := newFakeSoloist(t)
 	srv.playing(t, "spotify:track:phone")
-	srv.noCommand(t, "pause")
+	srv.noCommand(t)
 }
 
 // The end of an old start can come after the next start. It must not pause or
@@ -129,7 +123,7 @@ func TestSoloistOldStartKeepsNewerTrack(t *testing.T) {
 	if err := <-newErr; err != nil {
 		t.Fatalf("new playTrack() = %v, want nil", err)
 	}
-	srv.noCommand(t, "pause")
+	srv.noCommand(t)
 }
 
 // A write whose context ends closes the connection, and Soloist then gets no
@@ -147,4 +141,29 @@ func TestSoloistCancelledCommandKeepsConnection(t *testing.T) {
 		t.Fatalf("Pause() after the cancelled commands = %v, want nil", err)
 	}
 	srv.waitCommand(t, "pause")
+}
+
+// The player still controls the old streamer while the next track loads. All
+// streamers share one Soloist, so a command of the old one hits the new track.
+func TestSoloistOldStreamerLeavesLoadingTrackAlone(t *testing.T) {
+	srv, d := newFakeSoloist(t)
+	ctrl := &soloistController{}
+	ring := newPCMRing(1024)
+	ring.SetActive(true)
+	old := newSoloistCaptureStreamer(ctrl, d, ring, ctrl.activeStreamer.Add(1), soloistCaptureSampleRate)
+	defer old.Close()
+
+	ctrl.activeStreamer.Add(1)
+	d.tracker.beginTrack("spotify:track:next", time.Minute)
+
+	old.SetPaused(true)
+	if err := old.Seek(30 * soloistCaptureSampleRate); err != nil {
+		t.Fatalf("Seek() = %v, want nil", err)
+	}
+	srv.noCommand(t)
+	if pos, _ := d.tracker.positionAndDuration(); pos != 0 {
+		t.Errorf("position of the loading track = %v, want 0", pos)
+	}
+	srv.playing(t, "spotify:track:next")
+	waitCondition(t, d.tracker, func() bool { return d.tracker.started && !d.tracker.userPaused })
 }
