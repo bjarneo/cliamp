@@ -159,9 +159,14 @@ func (p playerIface) SetPosition(trackID dbus.ObjectPath, position int64) *dbus.
 	// Ignore a seek aimed at a track that is no longer current (the MPRIS
 	// spec treats a mismatched TrackId as stale).
 	p.svc.mu.Lock()
-	cur := p.svc.trackID
+	cur, length := p.svc.trackID, p.svc.lastTrack.Duration
 	p.svc.mu.Unlock()
 	if trackID != cur {
+		return nil
+	}
+	// The MPRIS spec also ignores a position outside the track. A length of
+	// 0 is unknown.
+	if position < 0 || (length > 0 && position > length.Microseconds()) {
 		return nil
 	}
 	p.svc.dispatch(playback.SetPositionMsg{Position: time.Duration(position) * time.Microsecond})

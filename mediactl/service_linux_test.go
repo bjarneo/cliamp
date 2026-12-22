@@ -199,6 +199,57 @@ func TestServiceFirstUpdatePublishesState(t *testing.T) {
 	}
 }
 
+// TestServiceSetPositionRange checks that SetPosition ignores a position
+// outside the track and a track that is no longer current.
+func TestServiceSetPositionRange(t *testing.T) {
+	const length = 30 * time.Second
+	tests := []struct {
+		name     string
+		length   time.Duration
+		old      bool // use the ID of the track before
+		position time.Duration
+		want     bool // cliamp seeks
+	}{
+		{name: "start", length: length, position: 0, want: true},
+		{name: "inside", length: length, position: 12 * time.Second, want: true},
+		{name: "end", length: length, position: length, want: true},
+		{name: "before the start", length: length, position: -5 * time.Second},
+		{name: "past the end", length: length, position: length + time.Second},
+		{name: "unknown length", position: 45 * time.Second, want: true},
+		{name: "before the start without a length", position: -time.Second},
+		{name: "old track", length: length, old: true, position: 12 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := make(chan tea.Msg, 2)
+			svc := newTestService(t, func(msg tea.Msg) { got <- msg })
+			old := svc.trackID
+			svc.Update(playback.State{Track: playback.Track{Title: "Song", Duration: tt.length}})
+			id := svc.trackID
+			if tt.old {
+				id = old
+			}
+			if err := (playerIface{svc}).SetPosition(id, tt.position.Microseconds()); err != nil {
+				t.Fatal(err)
+			}
+			// Next arrives after a seek that cliamp accepted.
+			svc.dispatch(playback.NextMsg{})
+			want := tea.Msg(playback.NextMsg{})
+			if tt.want {
+				want = playback.SetPositionMsg{Position: tt.position}
+			}
+			select {
+			case msg := <-got:
+				if msg != want {
+					t.Errorf("message = %#v, want %#v", msg, want)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("no message")
+			}
+		})
+	}
+}
+
 // TestServiceVolumeUsesStateFloor checks that the Volume property and a
 // Volume Set use the engine floor from the last Update. Before the first
 // Update, a Volume Set uses the player default floor.
