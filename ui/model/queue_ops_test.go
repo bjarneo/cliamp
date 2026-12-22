@@ -466,6 +466,32 @@ func TestPlaylistUndoRestoresOnlyTheLastEdit(t *testing.T) {
 	}
 }
 
+// x on the playing track stops playback and makes the next row the current one.
+// Once that row plays, Ctrl+Z puts the removed track back above it.
+func TestUndoAfterTheNextRowStarts(t *testing.T) {
+	for _, tc := range []struct {
+		key     string // the key between x and Ctrl+Z
+		playing string
+		next    string // the track that plays after the current one
+	}{
+		{key: "down", next: "/music/b.mp3"},
+		{key: "enter", playing: "/music/b.mp3", next: "/music/c.mp3"},
+		{key: "space", playing: "/music/b.mp3", next: "/music/c.mp3"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			m, _, _ := queueOpModel(t, false, "", 0)
+			pressKeys(t, &m, "x", tc.key, "ctrl+z")
+			if got := queueOpPaths(m.playlist.Tracks()); got != "a b c" {
+				t.Fatalf("queue = %q, want the removed track back", got)
+			}
+			next, _ := m.playlist.PeekNext()
+			if m.playingTrack.Path != tc.playing || next.Path != tc.next {
+				t.Errorf("%q plays and %q is next, want %q and %q", m.playingTrack.Path, next.Path, tc.playing, tc.next)
+			}
+		})
+	}
+}
+
 // With shuffle on, a play-now action must not skip the tracks that wait in
 // the play order. An action that adds a track starts it after the current
 // one. An action that replaces the queue puts its start track first.

@@ -465,7 +465,10 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 	}
 	m.playlistUndo = nil
 	rows, row := m.playlist.Len(), m.plCursorRow()
-	if undo.revision == m.playlist.Revision() {
+	// The row that moved up to the place of a removed current row is current
+	// already, so its start leaves the revision alone.
+	started := undo.current && m.playingTrackActive && !m.playbackDetached
+	if undo.revision == m.playlist.Revision() && !started {
 		m.playlist.Restore(undo.snapshot)
 	} else if !m.playlist.Undo(undo.snapshot, undo.queue, undo.removed) {
 		m.status.Warning("Can't undo: the track already played", statusTTLDefault)

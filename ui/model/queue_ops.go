@@ -164,16 +164,17 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 			}
 		}
 	}
+	current := idx == m.playlist.Index()
 	// A detached track plays outside the list, so the selected row of the
 	// list is not the playing track.
-	wasActive := !m.playbackDetached && idx == m.playlist.Index()
+	wasActive := !m.playbackDetached && current
 	if !m.playlist.Remove(idx) {
 		return nil, errQueueIndex
 	}
 	m.normalizeQueueOverlay()
 	note := ""
 	if recordUndo {
-		m.recordPlaylistUndo(playlistUndo{snapshot: snapshot, removed: idx, restore: restore})
+		m.recordPlaylistUndo(playlistUndo{snapshot: snapshot, removed: idx, current: current, restore: restore})
 		note = undoKeyHint + " "
 	}
 	if wasActive {
