@@ -3,6 +3,7 @@ package model
 import (
 	"math"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/bjarneo/cliamp/ui"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type stereoFakeEngine struct {
@@ -597,5 +599,100 @@ func TestTickReconnect(t *testing.T) {
 				t.Errorf("reconnect.attempts = %d after the restart, want %d", m.reconnect.attempts, tt.wantAttempts)
 			}
 		})
+	}
+}
+
+// toneEngine plays a loud tone. After a stop, it keeps the last samples as the
+// audio tap of the player does, and counts the reads.
+type toneEngine struct {
+	*playbackFakeEngine
+	reads int
+}
+
+func (e *toneEngine) SamplesInto(dst []float64) int {
+	e.reads++
+	for i := range dst {
+		dst[i] = 0.6*math.Sin(2*math.Pi*60*float64(i)/44100) + 0.3*math.Sin(2*math.Pi*3000*float64(i)/44100)
+	}
+	return len(dst)
+}
+
+func (e *toneEngine) WaveformSamplesInto(dst []float64) int { return e.SamplesInto(dst) }
+
+func (e *toneEngine) StereoSamplesInto(dst [][2]float64) int {
+	mono := make([]float64, len(dst))
+	n := e.SamplesInto(mono)
+	for i, sample := range mono {
+		dst[i] = [2]float64{sample, sample}
+	}
+	return n
+}
+
+// After a pause or a stop, each visualizer eases to rest and then stays still,
+// so the tick can become slow. It must not draw the sound that the audio tap
+// still holds.
+func TestVisualizersRestWithoutSound(t *testing.T) {
+	for mode := ui.VisMode(0); mode < ui.VisCount; mode++ {
+		if mode == ui.VisNone {
+			continue
+		}
+		for _, state := range []string{"paused", "stopped"} {
+			m := newLayoutTestModel(100, 40)
+			m.ensureCaches()
+			m.vis.Mode = mode
+			player := &toneEngine{playbackFakeEngine: &playbackFakeEngine{playing: true}}
+			m.player = player
+			now := time.Unix(1000, 0)
+			for range 60 {
+				m.tickVisualizer(now)
+				now = now.Add(ui.TickFast)
+			}
+
+			player.playing, player.paused, player.reads = state == "paused", state == "paused", 0
+			ticks := 0
+			for ; ticks < 200 && m.tickInterval() == ui.TickFast; ticks++ {
+				m.tickVisualizer(now)
+				now = now.Add(ui.TickFast)
+			}
+			name := m.vis.ModeName()
+			if !m.isFullyIdle() {
+				t.Errorf("%s still moves %v after it is %s", name, time.Duration(ticks)*ui.TickFast, state)
+				continue
+			}
+			rest := m.vis.Render()
+			for range 5 {
+				m.tickVisualizer(now)
+				now = now.Add(ui.TickIdle)
+			}
+			if player.reads != 0 {
+				t.Errorf("%s read the old samples %d times while %s", name, player.reads, state)
+			}
+			if after := m.vis.Render(); after != rest {
+				t.Errorf("%s still changes while %s:\n%s\n%s", name, state, ansi.Strip(rest), ansi.Strip(after))
+			}
+		}
+	}
+}
+
+// A mode change without sound must draw the picture of the new mode at once.
+// The next tick can come 1.5 seconds later, and a pause holds the frame.
+func TestModeChangeWithoutSound(t *testing.T) {
+	for _, state := range []string{"paused", "stopped"} {
+		for _, mode := range []ui.VisMode{ui.VisBars, ui.VisFlame, ui.VisDreamWarp, ui.VisEmberScope} {
+			m := newLayoutTestModel(100, 40)
+			m.ensureCaches()
+			m.player = &playbackFakeEngine{playing: state == "paused", paused: state == "paused"}
+			m.vis.Mode = ui.VisWave
+			m.View()
+			m.vis.SetMode(mode)
+			m.View()
+			first := m.renderSpectrum()
+			if strings.Trim(ansi.Strip(first), " \n\u2800") == "" {
+				t.Errorf("%s while %s: the picture is empty", m.vis.ModeName(), state)
+			}
+			if state == "paused" && first != dimStyle.Render(ansi.Strip(first)) {
+				t.Errorf("%s while paused: the first frame is not dim: %q", m.vis.ModeName(), first)
+			}
+		}
 	}
 }

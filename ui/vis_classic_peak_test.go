@@ -612,3 +612,28 @@ func (d *classicPeakDriver) sync(v *Visualizer) {
 func (d *classicPeakDriver) advance(v *Visualizer, now time.Time) {
 	d.advanceLevels(d.levels(v), now)
 }
+
+// A bar never eases to exactly 0. A cap that follows it must not keep the fast
+// tick for minutes after a pause.
+func TestClassicPeakComesToRestAfterAPause(t *testing.T) {
+	v := NewVisualizer(44100)
+	v.Cols, v.Rows = 100, 7
+	activateMode(t, v, VisClassicPeak)
+	now := time.Unix(1000, 0)
+	loud := func(VisAnalysisSpec) []float64 {
+		return slices.Repeat([]float64{1, 0.4, 0.7, 0.2}, classicPeakSpectrumBands/4)
+	}
+	for range 40 {
+		v.Tick(VisTickContext{Now: now, Playing: true, Analyze: loud})
+		now = now.Add(TickAnim)
+	}
+	paused := VisTickContext{Paused: true}
+	ticks := 0
+	for ; ticks < 200 && v.PausedDecayPending(paused); ticks++ {
+		now = now.Add(TickFast)
+		v.Tick(VisTickContext{Now: now, Paused: true})
+	}
+	if ticks == 0 || ticks == 200 {
+		t.Fatalf("the peaks came to rest after %d ticks of %v, want more than 0 and less than 200", ticks, TickFast)
+	}
+}

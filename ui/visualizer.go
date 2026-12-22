@@ -43,6 +43,7 @@ type Visualizer struct {
 	drivers           [VisCount]visModeDriver
 	activeMode        VisMode
 	activeModeSet     bool
+	modeEntered       bool // the active mode had no tick yet
 	refreshPending    bool
 	pluginVisNames    []string
 	pluginHost        PluginVisHost
@@ -287,10 +288,13 @@ func (v *Visualizer) Tick(ctx VisTickContext) {
 		return
 	}
 	v.refreshPending = false
-	if ctx.Paused {
-		if spec := NormalizeAnalysisSpec(driver.AnalysisSpec(v)); spec.BandCount == 0 {
-			v.waveBuf = v.waveBuf[:0]
-		}
+	entered := v.modeEntered
+	v.modeEntered = false
+	if ctx.Paused && NormalizeAnalysisSpec(driver.AnalysisSpec(v)).BandCount == 0 {
+		v.waveBuf = v.waveBuf[:0]
+	}
+	// A scene builds its first picture in its first tick, also without sound.
+	if ctx.Paused && !entered {
 		// Keep easing the visual down to rest instead of freezing mid-frame.
 		// Drivers already know how to decay when not playing (silent band
 		// analysis, target-zero physics); we just keep ticking until settled.
@@ -448,6 +452,7 @@ func (v *Visualizer) syncDriverMode() visModeDriver {
 		}
 		v.activeMode = v.Mode
 		v.activeModeSet = true
+		v.modeEntered = true
 		return driver
 	}
 	if v.activeMode != v.Mode {
@@ -472,6 +477,7 @@ func (v *Visualizer) syncDriverMode() visModeDriver {
 			driver.OnEnter(v)
 		}
 		v.activeMode = v.Mode
+		v.modeEntered = true
 	}
 	return driver
 }

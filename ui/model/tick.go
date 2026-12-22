@@ -52,23 +52,18 @@ func (m *Model) visualizerPlaying() bool {
 		m.player.IsPlaying() && !m.player.IsPaused()
 }
 
+// visualizerPaused reports whether the visible visualizer gets no sound,
+// because playback is paused or stopped. It then eases to rest.
 func (m *Model) visualizerPaused() bool {
-	return m.player != nil && m.visualizerVisible() &&
-		m.player.IsPlaying() && m.player.IsPaused()
+	return m.player != nil && m.visualizerVisible() && !m.visualizerPlaying()
 }
 
-// visualizerSettlingPaused reports whether playback is paused and the
-// visualizer still has spectrum content easing to zero. While true the tick
+// visualizerSettlingPaused reports whether playback is paused or stopped and
+// the visualizer still has spectrum content easing to zero. While true the tick
 // stays above the idle cadence so the bars fall; once settled the model can
 // return to the fully-idle cadence.
 func (m *Model) visualizerSettlingPaused() bool {
-	if m.headless || m.player == nil || !m.player.IsPaused() {
-		return false
-	}
-	if !m.visualizerVisible() {
-		return false
-	}
-	return m.vis.PausedDecayPending(m.visualizerMetaContext())
+	return !m.headless && m.visualizerPaused() && m.vis.PausedDecayPending(m.visualizerMetaContext())
 }
 
 // visualizerMetaContext builds a zero-allocation tick context for cadence and
@@ -133,10 +128,10 @@ func (m *Model) visualizerTickContext(now time.Time) ui.VisTickContext {
 			if bands, ok := scratch.get(spec); ok {
 				return bands
 			}
-			if m.player.IsPaused() || (m.visVolumeLinked && m.player.Muted()) {
-				// Paused playback yields no new samples; feed silence so
-				// spectrum content eases down to rest instead of freezing on
-				// the last played frame held in the audio tap.
+			if !m.visualizerPlaying() || (m.visVolumeLinked && m.player.Muted()) {
+				// Paused or stopped playback yields no new samples; feed
+				// silence so spectrum content eases down to rest instead of
+				// freezing on the last played frame held in the audio tap.
 				bands := m.vis.Analyze(nil, spec)
 				scratch.put(spec, bands)
 				return bands
@@ -234,7 +229,7 @@ func (m *Model) tickInterval() time.Duration {
 		}
 		return ui.TickFast
 	}
-	// Paused visualizer content still easing to rest: run at the fast cadence
+	// Visualizer content still easing to rest: run at the fast cadence
 	// so the bars fall smoothly instead of in ~5 fps steps, then drop to idle
 	// once the content has settled.
 	if m.visualizerSettlingPaused() {

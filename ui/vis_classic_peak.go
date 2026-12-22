@@ -198,8 +198,10 @@ func (d *classicPeakDriver) animatingLevels(levels []float64) bool {
 		return false
 	}
 	for i, vel := range d.peakVel {
+		// A cap that falls on a bar counts only while it is visibly above it. A
+		// bar never eases to exactly 0, so the cap would follow it for minutes.
 		if math.Abs(d.barPos[i]-levels[i]) > classicPeakVisibleEpsilon ||
-			vel != 0 || d.peakPos[i] > d.barPos[i]+classicPeakVisibleEpsilon {
+			vel > 0 || d.peakPos[i] > d.barPos[i]+classicPeakVisibleEpsilon {
 			return true
 		}
 	}

@@ -835,21 +835,30 @@ func (m *Model) builtinSpectrum(cols int) string {
 		if cache != nil {
 			*cache = spectrumFrame{}
 		}
-		switch vis.Mode {
-		case ui.VisBars, ui.VisBarsDot, ui.VisBarsOutline, ui.VisBricks, ui.VisColumns:
-			base := dimStyle.Render(ui.RestingBars(cols))
-			return strings.Repeat(repeatSpaces(cols)+"\n", vis.Rows-1) + base
-		}
-		return vis.RenderAt(cols)
+		return m.restingSpectrum(cols)
 	}
 	if cache == nil {
 		return vis.RenderAt(cols)
 	}
-	if m.isPaused() && cache.frame != "" && cache.mode == vis.Mode && cache.track == m.playingTrack.Path {
-		return cache.dimmed(cols, vis.Rows)
+	if !m.isPaused() {
+		*cache = spectrumFrame{mode: vis.Mode, track: m.playingTrack.Path, frame: vis.RenderAt(cols)}
+		return cache.frame
 	}
-	*cache = spectrumFrame{mode: vis.Mode, track: m.playingTrack.Path, frame: vis.RenderAt(cols)}
-	return cache.frame
+	// A pause holds the last frame. A new mode or track has none.
+	if cache.frame == "" || cache.mode != vis.Mode || cache.track != m.playingTrack.Path {
+		*cache = spectrumFrame{mode: vis.Mode, track: m.playingTrack.Path, frame: m.restingSpectrum(cols)}
+	}
+	return cache.dimmed(cols, vis.Rows)
+}
+
+// restingSpectrum draws the active mode without sound.
+func (m *Model) restingSpectrum(cols int) string {
+	switch m.vis.Mode {
+	case ui.VisBars, ui.VisBarsDot, ui.VisBarsOutline, ui.VisBricks, ui.VisColumns:
+		base := dimStyle.Render(ui.RestingBars(cols))
+		return strings.Repeat(repeatSpaces(cols)+"\n", m.vis.Rows-1) + base
+	}
+	return m.vis.RenderAt(cols)
 }
 
 func (m Model) renderSpectrum() string {
