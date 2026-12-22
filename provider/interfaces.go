@@ -228,6 +228,9 @@ type PlaybackState struct {
 // The UI calls this while rendering every visible row, so an implementation
 // must not reach the network or the disk. A provider whose state lives on a
 // server implements TrackPosition instead.
+//
+// When it is also a PlaybackReporter, the UI calls its ReportScrobble each time
+// the listener leaves a track, also before half of the track played.
 type PlaybackStateReporter interface {
 	// HasPlaybackState reports whether any state is stored at all, so the UI
 	// can decide whether to reserve a marker column.

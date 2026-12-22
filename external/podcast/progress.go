@@ -569,8 +569,8 @@ func (p *Provider) ReportProgress(track playlist.Track, position time.Duration) 
 }
 
 // ReportScrobble stores the final position for a track being left. The UI
-// only calls it past half the duration, so shorter listens rely on the
-// interim reports above.
+// calls it each time the listener leaves an episode, because this provider is a
+// PlaybackStateReporter.
 func (p *Provider) ReportScrobble(track playlist.Track, elapsed, duration time.Duration, _ bool) error {
 	if !p.recordable(track) {
 		return nil

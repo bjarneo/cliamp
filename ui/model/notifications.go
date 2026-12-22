@@ -394,9 +394,45 @@ func (m *Model) maybeScrobble(track playlist.Track, elapsed, duration time.Durat
 	}
 
 	reporter := m.findPlaybackReporter(track)
-	if reporter == nil {
+	if reporter == nil || keepsPlaybackState(reporter) {
 		return
 	}
+	m.queueScrobble(reporter, track, elapsed, duration)
+}
+
+// reportLeftPosition gives the position where the listener left track to a
+// provider that keeps the listening state on this computer. The last interim
+// report can be progressReportInterval old, so a seek since then would be lost.
+// The 50% rule of a scrobble does not apply, because the listener can leave a
+// track anywhere.
+func (m *Model) reportLeftPosition(track playlist.Track, position, duration time.Duration) {
+	reporter := m.findPlaybackReporter(track)
+	if !keepsPlaybackState(reporter) {
+		return
+	}
+	switch {
+	case m.seek.active:
+		// The engine is not there yet, but the listener already is.
+		position = m.seek.targetPos
+	case position <= 0:
+		// A stream can start and give no audio. A report of 0 would replace
+		// the position that the provider stored for the track.
+		return
+	}
+	if duration <= 0 {
+		duration = track.Duration()
+	}
+	m.queueScrobble(reporter, track, position, duration)
+}
+
+// keepsPlaybackState reports whether reporter keeps the listening state on this
+// computer.
+func keepsPlaybackState(reporter provider.PlaybackReporter) bool {
+	_, ok := provider.As[provider.PlaybackStateReporter](reporter)
+	return ok
+}
+
+func (m *Model) queueScrobble(reporter provider.PlaybackReporter, track playlist.Track, elapsed, duration time.Duration) {
 	canSeek := m.player.Seekable()
 	m.queueReport("", func() {
 		if err := reporter.ReportScrobble(track, elapsed, duration, canSeek); err != nil {
@@ -418,6 +454,7 @@ func (m *Model) leaveTrack(elapsed, dur time.Duration) {
 	m.playingTrackLeft = true
 	m.rememberSource(elapsed, dur)
 	m.maybeScrobble(m.playingTrack, elapsed, dur)
+	m.reportLeftPosition(m.playingTrack, elapsed, dur)
 }
 
 // findTrackPosition returns the provider that can report track's saved

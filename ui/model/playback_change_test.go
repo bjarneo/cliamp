@@ -2,6 +2,8 @@ package model
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -358,6 +360,106 @@ func TestRewindStartsAReplayWhenItLands(t *testing.T) {
 			}
 			if got := c.reporter.scrobbled(); len(got) != tt.want {
 				t.Fatalf("scrobbles = %v, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// serverReporter records the reports of a provider that keeps the listening
+// position on a server.
+type serverReporter struct {
+	plainProv
+	mu      sync.Mutex
+	reports []string
+}
+
+func (r *serverReporter) CanReportPlayback(playlist.Track) bool { return true }
+
+func (r *serverReporter) ReportNowPlaying(playlist.Track, time.Duration, bool) error { return nil }
+
+func (r *serverReporter) ReportProgress(playlist.Track, time.Duration) error { return nil }
+
+func (r *serverReporter) ReportScrobble(track playlist.Track, elapsed, duration time.Duration, _ bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reports = append(r.reports, fmt.Sprintf("%s %v of %v", track.Path, elapsed, duration))
+	return nil
+}
+
+// localReporter is a serverReporter that keeps the listening state on this
+// computer, as Podcasts does.
+type localReporter struct{ serverReporter }
+
+func (*localReporter) HasPlaybackState() bool { return true }
+
+func (*localReporter) PlaybackState(playlist.Track) (provider.PlaybackState, bool) {
+	return provider.PlaybackState{}, false
+}
+
+// A provider that keeps the listening state on this computer gets the position
+// where the listener leaves a track, however short the listen was. A provider
+// with a server gets only a listen of half the track.
+func TestLeftPositionReachesALocalStore(t *testing.T) {
+	const under, over = 65 * time.Second, 150 * time.Second
+	seek := func(target time.Duration) func(*playbackChange) {
+		return func(c *playbackChange) {
+			c.m.playingTrack.Stream = true
+			c.engine.seekable = true
+			c.m.seekRelative(target-c.engine.position, seekDebounceTicks)
+		}
+	}
+	for _, tt := range []struct {
+		name     string
+		position time.Duration
+		setup    func(c *playbackChange)
+		msg      tea.Msg
+		local    []string
+		server   []string
+	}{
+		{name: "quit", position: under, msg: tea.KeyPressMsg{Code: 'q', Text: "q"}, local: []string{"a.mp3 1m5s of 3m0s"}},
+		{name: "quit message", position: under, msg: playback.QuitMsg{}, local: []string{"a.mp3 1m5s of 3m0s"}},
+		{name: "next", position: under, msg: playback.NextMsg{}, local: []string{"a.mp3 1m5s of 3m0s"}},
+		{name: "stop", position: under, msg: playback.StopMsg{}, local: []string{"a.mp3 1m5s of 3m0s"}},
+		{name: "quit while paused", position: under, setup: func(c *playbackChange) { c.engine.paused = true },
+			msg: playback.QuitMsg{}, local: []string{"a.mp3 1m5s of 3m0s"}},
+		{name: "quit past half", position: over, msg: playback.QuitMsg{},
+			local: []string{"a.mp3 2m30s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
+		{name: "natural end", position: 180 * time.Second, setup: func(c *playbackChange) { c.engine.drained = true },
+			msg: tickMsg(time.Now()), local: []string{"a.mp3 3m0s of 3m0s"}, server: []string{"a.mp3 3m0s of 3m0s"}},
+		{name: "quit before a seek lands", position: under, setup: seek(100 * time.Second),
+			msg: playback.QuitMsg{}, local: []string{"a.mp3 1m40s of 3m0s"}},
+		{name: "quit past half before a seek back lands", position: over, setup: seek(20 * time.Second),
+			msg: playback.QuitMsg{}, local: []string{"a.mp3 20s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
+		{name: "quit before a seek to the start lands", position: under, setup: seek(0),
+			msg: playback.QuitMsg{}, local: []string{"a.mp3 0s of 3m0s"}},
+		{name: "a stream without audio yet", position: 0, msg: playback.QuitMsg{}},
+		{name: "a track that never started", position: under,
+			setup: func(c *playbackChange) { c.m.playingTrackStarted = false }, msg: playback.QuitMsg{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			local, server := &localReporter{}, &serverReporter{}
+			for _, side := range []struct {
+				name string
+				prov playlist.Provider
+				got  func() []string
+				want []string
+			}{
+				{"local", local, func() []string { return local.reports }, tt.local},
+				{"server", server, func() []string { return server.reports }, tt.server},
+			} {
+				c := newPlaybackChange()
+				c.m.providers = []provider.Entry{{Key: "p", Name: "P", Provider: side.prov}}
+				c.engine.position = tt.position
+				if tt.setup != nil {
+					tt.setup(&c)
+				}
+				next, _ := c.m.Update(tt.msg)
+				if !next.(Model).WaitReports(5 * time.Second) {
+					t.Fatal("the reports did not run")
+				}
+				if got := side.got(); !slices.Equal(got, side.want) {
+					t.Errorf("%s reports = %q, want %q", side.name, got, side.want)
+				}
 			}
 		})
 	}
