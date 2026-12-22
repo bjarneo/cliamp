@@ -505,6 +505,7 @@ func PlaylistDoctor(name string, fix bool) error {
 			return fmt.Errorf("loading playlist %q: %w", plName, err)
 		}
 		missing, unavailable := 0, 0
+		gone := make(map[string]bool)
 		for _, t := range tracks {
 			if !missingLocalFile(t) {
 				continue
@@ -519,6 +520,7 @@ func PlaylistDoctor(name string, fix bool) error {
 				fmt.Printf("  [%s] kept unavailable file: %s\n", label, path)
 			default:
 				missing++
+				gone[t.Path] = true
 				fmt.Printf("  [%s] missing: %s\n", label, path)
 			}
 		}
@@ -528,12 +530,10 @@ func PlaylistDoctor(name string, fix bool) error {
 		}
 		totalUnavailable += unavailable
 		if fix && missing > 0 {
-			// Prune the tracks that are missing now, so a track that another
-			// writer added after the check above is kept.
+			// Prune only the tracks from the check above. A check of the files can
+			// be slow, so it must not hold the playlist lock.
 			err := prov.UpdatePlaylist(plName, func(tracks []playlist.Track) ([]playlist.Track, error) {
-				kept := slices.DeleteFunc(tracks, func(t playlist.Track) bool {
-					return filepath.IsAbs(t.Path) && missingLocalFile(t) && !unavailableFile(t.Path)
-				})
+				kept := slices.DeleteFunc(tracks, func(t playlist.Track) bool { return gone[t.Path] })
 				missing = len(tracks) - len(kept)
 				if missing == 0 {
 					return nil, playlist.ErrPlaylistUnchanged

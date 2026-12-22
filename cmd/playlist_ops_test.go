@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/appdir"
+	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -1041,6 +1043,66 @@ func TestPlaylistPathsSurviveDirectoryChange(t *testing.T) {
 		if err != nil || len(tracks) != 1 || tracks[0].Path != a {
 			t.Errorf("%s: %v, %v", name, tracks, err)
 		}
+	}
+}
+
+// Doctor checks the files before it takes the playlist lock. Under the lock, it
+// removes only the tracks that it reported.
+func TestPlaylistDoctorFixRemovesOnlyReportedTracks(t *testing.T) {
+	home := setupTestEnv(t)
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	song, reported, added := filepath.Join(home, "song.mp3"), filepath.Join(home, "reported.mp3"), filepath.Join(home, "added.mp3")
+	writeAudioFile(t, song)
+	if err := p.SavePlaylist("mix", []playlist.Track{{Path: song}, {Path: reported}}); err != nil {
+		t.Fatal(err)
+	}
+	config, err := appdir.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := fileutil.LockFile(filepath.Join(config, "playlists.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	stdout := os.Stdout
+	os.Stdout = w
+	done := make(chan error, 1)
+	go func() {
+		err := PlaylistDoctor("mix", true)
+		w.Close()
+		done <- err
+	}()
+	line, readErr := bufio.NewReader(r).ReadString('\n')
+
+	// The process that holds the lock adds a track while doctor waits for it.
+	file, err := os.OpenFile(filepath.Join(config, "playlists", "mix.toml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err == nil {
+		_, err = fmt.Fprintf(file, "\n[[track]]\npath = %q\n", added)
+		file.Close()
+	}
+	unlockErr := unlock()
+	doctorErr := <-done
+	os.Stdout = stdout
+	if err := errors.Join(readErr, err, unlockErr, doctorErr); err != nil {
+		t.Fatal(err)
+	}
+	if want := "  [mix] missing: " + reported + "\n"; line != want {
+		t.Errorf("report = %q, want %q", line, want)
+	}
+	tracks, err := p.Tracks("mix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tracks) != 2 || tracks[0].Path != song || tracks[1].Path != added {
+		t.Errorf("tracks after doctor = %+v, want %s and %s", tracks, song, added)
 	}
 }
 
