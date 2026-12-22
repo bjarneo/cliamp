@@ -174,6 +174,9 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 		return nil
 	}
 	m.seek.inFlight = false
+	if msg.err == nil && !msg.resume {
+		m.noteJump(msg.jump)
+	}
 	if msg.resume {
 		// The hint is spent. A failed resume must not run again each time the
 		// track is opened, and a newer target must not go back to it.

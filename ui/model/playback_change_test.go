@@ -13,6 +13,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -362,6 +363,143 @@ func TestRewindStartsAReplayWhenItLands(t *testing.T) {
 				t.Fatalf("scrobbles = %v, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+// play lets the track play on for d.
+func (c *playbackChange) play(d time.Duration) { c.engine.position += d }
+
+// run runs the command of a seek and gives its result to the Model.
+func (c *playbackChange) run(cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	next, _ := c.m.Update(cmd())
+	c.m = next.(Model)
+}
+
+// restart breaks the stream and lets it start again where it broke.
+func (c *playbackChange) restart(t *testing.T) {
+	t.Helper()
+	c.m.scheduleReconnect(time.Now())
+	cmd, ok := c.m.restartStream()
+	if !ok {
+		t.Fatal("the stream did not restart")
+	}
+	next, _ := c.m.Update(streamPlayedFrom(t, cmd))
+	c.m = next.(Model)
+}
+
+// A play counts by the time that the listener heard. A part that a seek skips
+// does not count, and a part that a seek repeats does. The part before a resume
+// position counts, because the listener heard it before.
+func TestScrobbleCountsWhatPlayed(t *testing.T) {
+	const s = time.Second
+	seek := func(c *playbackChange, target time.Duration) { c.run(c.m.seekAbsolute(target)) }
+	for _, tt := range []struct {
+		name  string
+		start time.Duration // the track plays from here, of 180 s
+		steps func(t *testing.T, c *playbackChange)
+		want  int
+	}{
+		{name: "a short play", steps: func(_ *testing.T, c *playbackChange) { c.play(10 * s) }},
+		{name: "a seek past half and a skip",
+			steps: func(_ *testing.T, c *playbackChange) { c.play(10 * s); seek(c, 150*s); c.play(5 * s) }},
+		{name: "a seek past half and the rest",
+			steps: func(_ *testing.T, c *playbackChange) { c.play(10 * s); seek(c, 150*s); c.play(30 * s) }},
+		{name: "half of the track around a seek",
+			steps: func(_ *testing.T, c *playbackChange) { c.play(60 * s); seek(c, 100*s); c.play(40 * s) }, want: 1},
+		{name: "half of the track and a seek back",
+			steps: func(_ *testing.T, c *playbackChange) { c.play(95 * s); seek(c, 10*s); c.play(5 * s) }, want: 1},
+		{name: "a resume past half and the rest", start: 150 * s,
+			steps: func(_ *testing.T, c *playbackChange) { c.play(30 * s) }, want: 1},
+		{name: "a full play and a replay with a seek",
+			steps: func(_ *testing.T, c *playbackChange) {
+				c.play(100 * s)
+				c.run(c.m.prevTrack())
+				seek(c, 150*s)
+				c.play(5 * s)
+			}, want: 1},
+		{name: "a play with a seek and a full replay",
+			steps: func(_ *testing.T, c *playbackChange) {
+				c.play(10 * s)
+				seek(c, 150*s)
+				c.run(c.m.prevTrack())
+				c.play(100 * s)
+			}, want: 1},
+		{name: "a restart after a seek",
+			steps: func(t *testing.T, c *playbackChange) {
+				c.play(10 * s)
+				seek(c, 150*s)
+				c.restart(t)
+				c.play(5 * s)
+			}},
+		{name: "a restart after a seek back",
+			steps: func(t *testing.T, c *playbackChange) {
+				c.play(95 * s)
+				seek(c, 2*s)
+				c.restart(t)
+				c.play(5 * s)
+			}, want: 1},
+	} {
+		for _, decoder := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/starts a decoder=%t", tt.name, decoder), func(t *testing.T) {
+				c := newPlaybackChange()
+				c.engine.position, c.engine.seekable, c.engine.seekWaits = tt.start, true, decoder
+				tt.steps(t, &c)
+				c.m.nextTrack()
+				if !c.m.WaitReports(5 * time.Second) {
+					t.Fatal("the reports did not run")
+				}
+				if got := c.reporter.scrobbled(); len(got) != tt.want {
+					t.Errorf("scrobbles = %v, want %d", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
+// The scrobble event gives plugins the time that played.
+func TestScrobbleEventGivesWhatPlayed(t *testing.T) {
+	c := newPlaybackChange()
+	mgr, messages, _ := newReportTestPlugin(t, plugin.EventTrackScrobble, "played")
+	c.m.pluginMgr = mgr
+	c.engine.position, c.engine.seekable = 95*time.Second, true
+	c.run(c.m.seekAbsolute(10 * time.Second))
+	c.play(5 * time.Second)
+	c.m.nextTrack()
+	select {
+	case got := <-messages:
+		if got != "100" {
+			t.Errorf("played_secs = %s, want 100", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no track.scrobble event")
+	}
+}
+
+// positionReporter is a serverReporter that starts a track at its stored
+// position, as Audiobookshelf does.
+type positionReporter struct{ serverReporter }
+
+func (*positionReporter) CanTrackPosition(playlist.Track) bool { return true }
+
+func (*positionReporter) TrackPosition(playlist.Track) time.Duration { return 0 }
+
+// A server that stores the position gets the place where the listener left the
+// track, also when a seek skipped most of it. The next start uses that place.
+func TestASeekReachesAStoredPosition(t *testing.T) {
+	reporter := &positionReporter{}
+	c := newPlaybackChange()
+	c.m.providers = []provider.Entry{{Key: "p", Name: "P", Provider: reporter}}
+	c.engine.position, c.engine.seekable = 10*time.Second, true
+	c.run(c.m.seekAbsolute(150 * time.Second))
+	c.m.nextTrack()
+	if !c.m.WaitReports(5 * time.Second) {
+		t.Fatal("the reports did not run")
+	}
+	if want := []string{"a.mp3 2m30s of 3m0s"}; !slices.Equal(reporter.reports, want) {
+		t.Errorf("reports = %q, want %q", reporter.reports, want)
 	}
 }
 

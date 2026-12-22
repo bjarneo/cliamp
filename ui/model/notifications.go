@@ -401,22 +401,25 @@ func (m *Model) refreshHistoryViews() tea.Cmd {
 }
 
 // maybeScrobble fires a playback-complete report for the given track when it
-// is left (skip, stop, natural end) and past 50% of its known duration,
-// matching Last.fm-style play-count conventions. Local history is recorded
-// separately at track start via recordListenedTrack.
+// is left (skip, stop, natural end) and at least 50% of its known duration
+// played, matching Last.fm-style play-count conventions. A part that a seek
+// skipped did not play. The part before a resume position counts. Local history
+// is recorded separately at track start via recordListenedTrack.
 func (m *Model) maybeScrobble(track playlist.Track, elapsed, duration time.Duration) {
 	if duration <= 0 {
 		// Unknown duration: use DurationSecs metadata as fallback.
 		duration = track.Duration()
 	}
-	if duration <= 0 || elapsed < duration/2 {
-		return // unknown duration, or less than 50% played
+	if duration <= 0 {
+		return
 	}
+	played := elapsed - m.ensureRuntime().jumped
+	counts := played >= duration/2
 
 	// Emit scrobble event to Wasm plugins for all tracks (not just Navidrome).
-	if m.pluginMgr != nil && m.pluginMgr.HasHook(plugin.EventTrackScrobble) {
+	if counts && m.pluginMgr != nil && m.pluginMgr.HasHook(plugin.EventTrackScrobble) {
 		data := trackEventData(track, duration)
-		data["played_secs"] = elapsed.Seconds()
+		data["played_secs"] = played.Seconds()
 		m.emitPlugin(plugin.EventTrackScrobble, data)
 	}
 
@@ -424,7 +427,11 @@ func (m *Model) maybeScrobble(track playlist.Track, elapsed, duration time.Durat
 	if reporter == nil || keepsPlaybackState(reporter) {
 		return
 	}
-	m.queueScrobble(reporter, track, elapsed, duration)
+	// A provider that starts a track at its stored position takes the position
+	// and the end of the track from this report, so a seek counts there.
+	if counts || elapsed >= duration/2 && m.findTrackPosition(track) != nil {
+		m.queueScrobble(reporter, track, elapsed, duration)
+	}
 }
 
 // reportLeftPosition gives the position where the listener left track to a

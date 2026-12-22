@@ -172,6 +172,8 @@ func handle(method string, params json.RawMessage) (any, error) {
 			text = fmt.Sprintf("%s\n%s\n%s", ev["path"], ev["artist"], ev["title"])
 		case "duration":
 			text = fmt.Sprint(ev["duration"])
+		case "played":
+			text = fmt.Sprint(ev["played_secs"])
 		case "event_status":
 			text = fmt.Sprint(ev["status"])
 		case "title":

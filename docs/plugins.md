@@ -207,7 +207,7 @@ The host sends these event methods only to subscribers:
 |---|---|
 | `app.start`, `app.quit` | Empty object after setup or before shutdown |
 | `track.change` | Track after a successful start, including gapless transitions |
-| `track.scrobble` | Track plus `played_secs` after at least half a track |
+| `track.scrobble` | Track plus `played_secs` when a track ends or you leave it, after at least half of it played. A part that a seek skips did not play |
 | `playback.state` | Status, track, position and stream title on change and once per second during playback |
 | `playback.stop` | Empty object on an explicit stop |
 | `queue.end` | Last track that started when playback runs out of tracks. Playback can start again after this event, for example when the next tracks of a radio station arrive |
@@ -379,6 +379,8 @@ Each optional feature enables the following methods with the `provider.` prefix:
 | `position`, `resume` | `position` with `track` returns seconds. `resume` with `id,tracks` returns `index,position` |
 | `write`, `create`, `delete` | `add` with `id,track`, `create` with `name` returns an ID, `delete` with `id`, `remove` with `id,index` |
 | `rename`, `save` | `rename` with `id,name`, `save` with `id,tracks` |
+
+cliamp sends `provider.scrobble` under the same rule as the event `track.scrobble`. A provider with the `position` feature gets it as soon as the position passed half of the track, also after a seek.
 
 Track arguments from the provider bridge use the exported fields of `playlist.Track`. The original track ID is `ProviderMeta["plugin.track"]`.
 

@@ -234,11 +234,11 @@ cliamp tells the Plex server what it plays, in the TUI and in headless mode. The
 |------|-------------------|
 | A track starts | The `playing` state with the start position |
 | About every 15 seconds while the track plays | The `playing` state with the current position |
-| A track ends or you leave it after half its length | The `stopped` state, and a scrobble when the server has not counted the play |
+| A track ends or you leave it, after half of it played | The `stopped` state, and a scrobble when the server has not counted the play |
 
 Plex counts some plays by itself when the reported position passes half of the track, and others not, for example after a seek. So cliamp reads the play count of a track when it starts and again when it ends, and sends the scrobble only when the count has not grown.
 
-cliamp sends no report while playback is paused and none when you leave a track before half its length. See [Known limitations](#known-limitations).
+cliamp sends no report while playback is paused and none when you leave a track before half of it played. A part that you skip with a seek did not play. See [Known limitations](#known-limitations).
 
 Each report is sent once. A report that fails is written to `cliamp.log` and is not sent again. A track of unknown length gets no `playing` reports. A track entry saved by an early cliamp version, with the full stream URL as its path, gets no reports.
 
@@ -252,7 +252,7 @@ Fix: Open **System Settings > Privacy & Security > Local Network**. Enable acces
 
 ## Known limitations
 
-- **No pause or early stop report**: cliamp does not tell Plex that playback paused. It also sends no `stopped` state when you skip, stop or quit before half of a track. The Plex dashboard can show such a track as playing until Plex ends the session by itself.
+- **No pause or early stop report**: cliamp does not tell Plex that playback paused. It also sends no `stopped` state when you skip, stop or quit before half of a track played. The Plex dashboard can show such a track as playing until Plex ends the session by itself.
 - **A seek shows late**: Plex learns a new position with the next report, up to 15 seconds after the seek.
 - **Manual setups share one player name**: With a manual `url` and `token`, every cliamp reports as the same player. Two of them playing on one server at the same time can replace each other on the dashboard. A browser sign-in gives each installation its own identifier.
 - **No playlist write-back**: cliamp cannot create or change Plex playlists.

@@ -104,6 +104,7 @@ func (m *Model) setPlaybackTrack(track playlist.Track) {
 	m.playingTrackStarted = false
 	m.playingTrackLeft = false
 	m.playbackDetached = false
+	m.ensureRuntime().jumped = 0
 }
 
 func (m *Model) detachPlaybackTrack() {

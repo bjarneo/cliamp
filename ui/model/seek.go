@@ -20,6 +20,7 @@ type seekTickMsg struct {
 	err    error
 	resume bool
 	target time.Duration
+	jump   time.Duration // how far the seek moved the position
 	gen    uint64
 }
 
@@ -115,9 +116,11 @@ func (m *Model) trySeekAbsolute(target time.Duration) (tea.Cmd, error) {
 }
 
 func (m *Model) seekInPlace(delta time.Duration) error {
+	from := m.player.Position()
 	if err := m.player.Seek(delta); err != nil {
 		return err
 	}
+	m.noteJump(m.player.Position() - from)
 	if m.preloading || m.player.HasPreload() {
 		m.clearPreload()
 	}
@@ -145,6 +148,15 @@ func (m *Model) queueSeekTarget(target time.Duration, debounceTicks int) tea.Cmd
 	return m.commitPendingSeek()
 }
 
+// noteJump notes that a seek of the listener moved the track by d, so that
+// maybeScrobble counts only what played. A rewind with previous ends the play at
+// rewindAt, so a seek that lands after it does not count for that play.
+func (m *Model) noteJump(d time.Duration) {
+	if !m.seek.rewind {
+		m.ensureRuntime().jumped += d
+	}
+}
+
 // finishSeek tells the media controls and plugins that a seek landed. The
 // media controls get the new state before the MPRIS Seeked signal, also for
 // a seek within the same second, so a client that reads Position on the
@@ -157,6 +169,7 @@ func (m *Model) finishSeek() {
 		m.seek.rewind = false
 		m.leaveTrack(m.seek.rewindAt, m.seek.rewindDur)
 		m.playingTrackLeft = false
+		m.ensureRuntime().jumped = 0
 	}
 	if m.notice != nil {
 		m.notice.sent = false
@@ -193,13 +206,14 @@ func (m *Model) seekCmd(target time.Duration, resume bool) tea.Cmd {
 	p := m.player
 	gen := m.seek.gen
 	return func() tea.Msg {
+		from := p.Position()
 		var err error
 		if p.IsYTDLSeek() {
-			err = p.SeekYTDL(target - p.Position())
+			err = p.SeekYTDL(target - from)
 		} else {
-			err = p.Seek(target - p.Position())
+			err = p.Seek(target - from)
 		}
-		return seekTickMsg{err: err, resume: resume, target: target, gen: gen}
+		return seekTickMsg{err: err, resume: resume, target: target, jump: p.Position() - from, gen: gen}
 	}
 }
 

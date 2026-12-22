@@ -680,7 +680,13 @@ func (m *Model) restartStream() (tea.Cmd, bool) {
 	if retry.position > 0 {
 		m.SetResume(track.Path, retry.position)
 	}
+	// The same play goes on, so its seeks still count. startTrack reads the
+	// position 0 of the stopped engine, and that must not count with them.
+	rt := m.ensureRuntime()
+	jumped := rt.jumped
+	rt.jumped = 0
 	playCmd := m.startTrack(track)
+	rt.jumped = jumped
 	if m.buffering {
 		m.reconnect, m.playbackDetached = retry, detached
 	}
@@ -747,9 +753,9 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 		}
 		return m.streamLost(finishedTrack, nil)
 	}
-	// Track drained to end — always ≥ 50%. The player is still on
-	// the finished track here, so its live duration is authoritative
-	// even when playlist metadata (DurationSecs) is unknown.
+	// Track drained to end. The player is still on the finished track
+	// here, so its live duration is authoritative even when playlist
+	// metadata (DurationSecs) is unknown.
 	pos, drainDur := m.player.PositionAndDuration()
 	if drainDur <= 0 {
 		drainDur = finishedTrack.Duration()

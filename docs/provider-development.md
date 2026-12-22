@@ -170,7 +170,7 @@ are in `provider/interfaces.go`.
 | `AlbumBrowser` | Paginated album browsing with sort | `AlbumList(sort, offset, size)`, `AlbumSortTypes()`, `DefaultAlbumSort()` |
 | `AlbumSortSaver` | Save the album sort that the user picks | `SaveAlbumSort(sort)` |
 | `AlbumTrackLoader` | Album track listing | `AlbumTracks(albumID)` |
-| `PlaybackReporter` | Playback reporting at track start and finish | `CanReportPlayback(track)`, `ReportNowPlaying(track, position, canSeek) error`, `ReportScrobble(track, elapsed, duration, canSeek) error` |
+| `PlaybackReporter` | Playback reporting at track start and finish. `ReportScrobble` runs when a track ends or is left after half of it played. A part that a seek skips did not play. A provider with `TrackPosition` gets the report as soon as the position passed half of the track, also after a seek | `CanReportPlayback(track)`, `ReportNowPlaying(track, position, canSeek) error`, `ReportScrobble(track, elapsed, duration, canSeek) error` |
 | `ProgressReporter` | Interim position updates while playing, in addition to the start and finish reports of `PlaybackReporter` | `ReportProgress(track, position) error` |
 | `TrackPosition` | Server-side position for one track, read on every play and before a gapless preload. A track with a position above 0 does not preload | `CanTrackPosition(track)`, `TrackPosition(track)` |
 | `ResumeTarget` | Server-side resume position of a playlist | `ResumeTarget(playlistID, tracks)` |
