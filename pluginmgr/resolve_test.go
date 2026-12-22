@@ -107,9 +107,11 @@ func TestResolveSourceWebPage(t *testing.T) {
 		{"https://github.com/cliamp/provider-lyrion?tab=readme-ov-file#install", "cliamp/provider-lyrion"},
 		{"https://github.com/cliamp/provider-lyrion/tree/v1.0.0", "cliamp/provider-lyrion@v1.0.0"},
 		{"https://github.com/cliamp/provider-lyrion/releases/tag/v1.0.0", "cliamp/provider-lyrion@v1.0.0"},
+		{"https://github.com/cliamp/provider-lyrion/releases/tag/v1.0.0%2B1", "cliamp/provider-lyrion@v1.0.0+1"},
 		{"https://github.com/user/repo/blob/main/dist/eq.wasm?raw=true", "https://github.com/user/repo/raw/main/dist/eq.wasm"},
 		{"https://gitlab.com/user/cliamp-plugin-vis", "gitlab:user/cliamp-plugin-vis"},
 		{"https://gitlab.com/user/cliamp-plugin-vis/-/tree/v1", "gitlab:user/cliamp-plugin-vis@v1"},
+		{"https://gitlab.com/user/cliamp-plugin-vis/-/tags/v1", "gitlab:user/cliamp-plugin-vis@v1"},
 		{"https://gitlab.com/user/repo/-/blob/main/vis.wasm?ref_type=heads", "https://gitlab.com/user/repo/-/raw/main/vis.wasm"},
 		{"https://gitlab.com/group/sub/deep/cliamp-plugin-vis", "gitlab:group/sub/deep/cliamp-plugin-vis"},
 		{"https://gitlab.com/group/sub/cliamp-plugin-vis.git", "gitlab:group/sub/cliamp-plugin-vis"},
@@ -123,6 +125,7 @@ func TestResolveSourceWebPage(t *testing.T) {
 		{"https://github.com/user/repo/raw/main/eq.wasm", "https://github.com/user/repo/raw/main/eq.wasm"},
 		{"https://gitlab.com/group/sub/repo/-/raw/main/vis.wasm", "https://gitlab.com/group/sub/repo/-/raw/main/vis.wasm"},
 		{"https://gitlab.com/group/sub/repo/uploads/1f/vis.wasm", "https://gitlab.com/group/sub/repo/uploads/1f/vis.wasm"},
+		{"https://github.com/user/repo/raw/tag/eq.wasm", "https://github.com/user/repo/raw/tag/eq.wasm"},
 		{"https://example.org/user/eq.wasm?token=1", "https://example.org/user/eq.wasm?token=1"},
 	} {
 		urls, name, err := resolveSource(tt.page)

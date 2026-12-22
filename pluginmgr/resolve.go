@@ -133,8 +133,9 @@ func webPage(u *url.URL) string {
 		return prefix + repo
 	case (page[0] == "blob" || page[0] == "src") && strings.HasSuffix(u.Path, ".wasm"):
 		return files + "/raw/" + strings.Join(page[1:], "/")
-	case len(page) == 2 && page[0] == "tree", len(page) == 3 && page[1] == "tag":
-		return prefix + repo + "@" + page[len(page)-1]
+	case slices.Contains([]string{"tree", "tags", "src/tag", "releases/tag"}, strings.Join(page[:len(page)-1], "/")):
+		tag, _ := url.PathUnescape(page[len(page)-1]) // the page of the tag v1+2 is v1%2B2
+		return prefix + repo + "@" + tag
 	}
 	return ""
 }
