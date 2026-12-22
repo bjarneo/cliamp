@@ -59,7 +59,7 @@ func buildApp() *cli.Command {
 	}
 	// The root flags set up the player that cliamp starts. The commands do
 	// not use them, so the help of a command does not list them, and a
-	// command refuses them.
+	// command refuses them. refusePlayerFlags covers a flag before the command.
 	for _, flag := range rootFlags {
 		switch flag := flag.(type) {
 		case *cli.BoolWithInverseFlag:
@@ -165,8 +165,37 @@ func buildApp() *cli.Command {
 			c.Category = "Integration"
 		}
 	}
+	refusePlayerFlags(app.Commands, rootFlags)
 	configureHelp(app)
 	return app
+}
+
+// refusePlayerFlags makes the commands return a usage error when one of the
+// player flags stands before them. The setup wizard and the globe read the
+// theme. A retired flag is hidden, and it has no effect on any command.
+func refusePlayerFlags(commands []*cli.Command, playerFlags []cli.Flag) {
+	for _, c := range commands {
+		refusePlayerFlags(c.Commands, playerFlags)
+		action := c.Action
+		if action == nil {
+			continue // the library shows the help
+		}
+		c.Action = func(ctx context.Context, c *cli.Command) error {
+			readsTheme := c.Name == "setup" || c.Bool("globe")
+			for _, flag := range playerFlags {
+				name := flag.Names()[0]
+				visible, ok := flag.(cli.VisibleFlag)
+				if !flag.IsSet() || ok && !visible.IsVisible() || readsTheme && name == "start-theme" {
+					continue
+				}
+				if f, ok := flag.(*cli.BoolWithInverseFlag); ok && f.Get() == false {
+					name = "no-" + name
+				}
+				return usageErrorf("%s: --%s is an option of the player, not of this command\nRun %s --help for usage", c.FullName(), name, c.FullName())
+			}
+			return action(ctx, c)
+		}
+	}
 }
 
 func configureHelp(c *cli.Command) {

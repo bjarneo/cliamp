@@ -304,6 +304,87 @@ func TestRootFlagsAreLocal(t *testing.T) {
 	}
 }
 
+// A command does not read a player option before its name, so the option is a
+// usage error there too. A retired option has no effect on any command.
+func TestPlayerFlagBeforeCommand(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--shuffle", "queue", "list"}, "cliamp queue list: --shuffle is an option of the player"},
+		{[]string{"--vol", "5", "--repeat", "all", "status"}, "cliamp status: --vol is an option of the player"},
+		{[]string{"--no-mono", "mono", "on"}, "cliamp mono: --no-mono is an option of the player"},
+		{[]string{"-d", "play"}, "cliamp play: --daemon is an option of the player"},
+		{[]string{"--start-theme", "Nord", "theme"}, "cliamp theme: --start-theme is an option of the player"},
+		{[]string{"--provider", "radio", "provider", "list"}, "cliamp provider list: --provider is an option of the player"},
+		{[]string{"--visualizer-60fps", "status"}, ""},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			fake.reset()
+			stdout, _, err := runCLI(t, tc.args...)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %v (exit %d), want %q and exit %d", err, exitCode(err), tc.want, exitUsage)
+			}
+			if calls := fake.methods(t); stdout != "" || len(calls) != 0 {
+				t.Errorf("output = %q, calls = %q, want none", stdout, calls)
+			}
+		})
+	}
+}
+
+// The setup wizard and the globe read --start-theme. No other command runs
+// with a player option before its name.
+func TestCommandsThatReadTheTheme(t *testing.T) {
+	var paths [][]string
+	var walk func(path []string, commands []*cli.Command)
+	walk = func(path []string, commands []*cli.Command) {
+		for _, c := range commands {
+			path := append(slices.Clone(path), c.Name)
+			if c.Action != nil {
+				paths = append(paths, path)
+			}
+			walk(path, c.Commands)
+		}
+	}
+	walk(nil, buildApp().Commands)
+	paths = append(paths, []string{"radio", "--globe"})
+
+	var got []string
+	for _, path := range paths {
+		for _, flag := range []string{"--start-theme", "--playlist"} {
+			// The stub keeps this test away from the real actions.
+			app := buildApp()
+			c, ran := app, false
+			for _, name := range path {
+				if sub := c.Command(name); sub != nil {
+					c = sub
+				}
+			}
+			c.Action = func(context.Context, *cli.Command) error { ran = true; return nil }
+			refusePlayerFlags([]*cli.Command{c}, app.Flags)
+
+			err := app.Run(t.Context(), append([]string{"cliamp", flag, "Nord"}, path...))
+			if ran != (err == nil) || err != nil && exitCode(err) != exitUsage {
+				t.Errorf("cliamp %s Nord %v: ran = %v, error = %v", flag, path, ran, err)
+			}
+			if ran {
+				got = append(got, flag+" "+strings.Join(path, " "))
+			}
+		}
+	}
+	want := []string{"--start-theme setup", "--start-theme plugins setup", "--start-theme radio --globe"}
+	if !slices.Equal(got, want) {
+		t.Errorf("commands that run with a player option = %q, want %q", got, want)
+	}
+}
+
 func TestRadioCommandFlags(t *testing.T) {
 	app := buildApp()
 	radioCmd := app.Command("radio")
