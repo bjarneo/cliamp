@@ -365,7 +365,7 @@ var listKeys = []string{"up", "down", "k", "j", "ctrl+p", "ctrl+n", "pgup", "pgd
 // delete it here.
 var unlistedKeys = map[string][]string{
 	"handleDeviceKey":          {"d"},
-	"handleFileBrowserKey":     {"o", "right", "l", "backspace", "left", "h", "~", "."},
+	"handleFileBrowserKey":     {"o", "right", "l"},
 	"handleInfoKey":            {"i"},
 	"handleKeymapKey":          {"backspace", "h", "l"},
 	"handleLyricsKey":          {"y"},

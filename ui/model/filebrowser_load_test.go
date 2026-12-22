@@ -289,3 +289,37 @@ func TestFileBrowserShowsTheErrorOfAFolder(t *testing.T) {
 		t.Fatalf("dir = %q, error = %q, want the parent folder without an error", m.fileBrowser.dir, m.fileBrowser.err)
 	}
 }
+
+// The keymap of the file browser lists the keys that open another folder, and
+// Enter on the row runs the key.
+func TestFileBrowserKeymapListsTheFolderKeys(t *testing.T) {
+	root := t.TempDir()
+	home, work, music := filepath.Join(root, "home"), filepath.Join(root, "work"), filepath.Join(root, "music", "album")
+	writeFiles(t, filepath.Join(home, "1.mp3"), filepath.Join(work, "2.mp3"), filepath.Join(music, "3.mp3"))
+	useHome(t, home)
+	t.Chdir(work)
+	work, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ label, action, want string }{
+		{"Left / h", "Parent folder", filepath.Dir(music)},
+		{"~", "Home folder", home},
+		{".", "Current working directory", work},
+	} {
+		t.Run(tt.action, func(t *testing.T) {
+			m := newLayoutTestModel(80, 24)
+			m.initialDir = music
+			deliver(&m, m.openFileBrowser())
+			rows := m.keymapRows()
+			i := slices.IndexFunc(rows, func(r keymapRow) bool { return r.section == keymapSectionCurrent && r.action == tt.action })
+			if i < 0 || rows[i].label != tt.label {
+				t.Fatalf("the keymap of the file browser does not list %s as %q", tt.label, tt.action)
+			}
+			deliver(&m, pressKey(t, &m, rows[i].run))
+			if m.fileBrowser.dir != tt.want {
+				t.Errorf("%s opens %q, want %q", rows[i].run, m.fileBrowser.dir, tt.want)
+			}
+		})
+	}
+}
