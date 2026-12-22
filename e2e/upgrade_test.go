@@ -41,6 +41,8 @@ func TestUpgrade(t *testing.T) {
 		switch r.Host + r.URL.Path {
 		case "api.github.com/repos/bjarneo/cliamp/releases/latest":
 			fmt.Fprintf(w, `{"tag_name":%q}`, tag)
+		case "api.github.com/repos/bjarneo/cliamp/commits": // for a cliamp of go build
+			fmt.Fprintf(w, `[{"commit":{"committer":{"date":%q}}}]`, time.Now().Add(time.Hour).Format(time.RFC3339))
 		case "github.com/bjarneo/cliamp/releases/download/" + tag + "/checksums.txt":
 			fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(file), asset)
 		case "github.com/bjarneo/cliamp/releases/download/" + tag + "/" + asset:

@@ -972,6 +972,7 @@ func TestRunNeverDowngrades(t *testing.T) {
 		{"v3.2.0-rc.1", "The installed version v3.2.0-rc.1 is newer than the latest release v3.1.0\n"},
 		{"v3.1.0-14-gabcdef0", "The installed version v3.1.0-14-gabcdef0 is newer than the latest release v3.1.0\n"},
 		{"dev-20261220192331-a10f10f5f082", "Already up to date (dev-20261220192331-a10f10f5f082)\n"},
+		{"dev-20261220192331-a10f10f5f082-dirty", "The installed version dev-20261220192331-a10f10f5f082-dirty is newer than the latest release v3.1.0\n"},
 		{"dev-20261220195000-0123456789ab", "The installed version dev-20261220195000-0123456789ab is newer than the latest release v3.1.0\n"},
 	} {
 		for _, prerelease := range []bool{false, true} {
@@ -979,6 +980,42 @@ func TestRunNeverDowngrades(t *testing.T) {
 				t.Errorf("Run(%q, %v) prints %q, %v, want %q", tc.current, prerelease, out, err, tc.want)
 			}
 		}
+	}
+}
+
+// Without the commit time of the release, Run does not know which cliamp is
+// newer. The installed one stays.
+func TestRunWithoutCommitTime(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{"request limit", http.StatusForbidden, `{}`, "GitHub API returned 403"},
+		{"no JSON", http.StatusOK, `<html>`, "parsing response"},
+		{"no commit", http.StatusOK, `[]`, "no commit time"},
+		{"no time", http.StatusOK, `[{"sha":"a10f10f5"}]`, "no commit time"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/releases/latest"):
+					_, _ = w.Write([]byte(`{"tag_name":"v3.1.0"}`))
+				case strings.HasSuffix(r.URL.Path, "/commits"):
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.body))
+				default:
+					t.Errorf("Run requested %q, want no download", r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+			installTestClient(t, srv.URL)
+			out, err := runOutput(t, "dev-20261220192331-a10f10f5f082", false)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || out != "" {
+				t.Errorf("Run prints %q, %v, want only the error %q", out, err, tc.want)
+			}
+		})
 	}
 }
 

@@ -132,7 +132,7 @@ At the end, the command lists the provider sections and the Lua plugins of cliam
 
 Select prerelease updates for each upgrade. `--prerelease` installs the release with the highest SemVer version, stable or prerelease. Normal installs, package-manager updates, and `cliamp upgrade` use stable releases only.
 
-`cliamp upgrade` never installs a release that is older than the installed cliamp. When you run a release candidate or a source build of a later commit, the command says so and changes nothing. A build with only `dev` as its version, such as a build from a source archive, has nothing to compare, so the command replaces it. To go back to the latest stable release, run the [install script](../README.md#install) again.
+`cliamp upgrade` never installs a release that is older than the installed cliamp. When you run a release candidate or a source build of a later commit, the command says so and changes nothing. A build from a source archive has the version `dev`, and `make build` in a clone without tags names only the commit. The command has nothing to compare, so it replaces such a build. To go back to the latest stable release, run the [install script](../README.md#install) again.
 
 When Homebrew, Nix, pacman or dpkg owns the installed file, `cliamp upgrade` changes nothing. It names the command that upgrades the package. The install script also keeps such a file, and it names another cliamp in your `PATH`.
 
