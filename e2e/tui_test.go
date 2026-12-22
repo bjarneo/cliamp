@@ -8,8 +8,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -355,6 +357,45 @@ func TestTUIClosedTerminal(t *testing.T) {
 				t.Fatalf("resume.json has %q at %d s, want %q after 5 s", path, secs, track.path)
 			}
 		})
+	}
+}
+
+// TestTUIQuitStopsASave quits while Ctrl+S downloads a track. yt-dlp must end,
+// and no partial file stays.
+func TestTUIQuitStopsASave(t *testing.T) {
+	e := newEnv(t)
+	pidFile, ytdl := filepath.Join(e.root, "pid"), filepath.Join(e.root, "yt-dlp")
+	script := "#!/bin/sh\necho $$ > " + pidFile + "\nexec sleep 60\n"
+	if err := os.WriteFile(ytdl, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.setVar("CLIAMP_YTDLP=" + ytdl)
+	playlists := filepath.Join(e.config, "playlists")
+	if err := os.MkdirAll(playlists, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	web := "[[track]]\npath = \"https://soundcloud.com/artist/song\"\ntitle = \"Web song\"\n"
+	if err := os.WriteFile(filepath.Join(playlists, "Web.toml"), []byte(web), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tu := e.startTUI("--playlist", "Web")
+	tu.waitText(0, "Web song")
+	tu.press("\x13")
+	var pid int
+	waitFor(t, 10*time.Second, "the download", func() (bool, string) {
+		data, _ := os.ReadFile(pidFile)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid > 0, string(data)
+	})
+	tu.press("q")
+	if code := tu.wait(15 * time.Second); code != 0 {
+		t.Fatalf("exit status = %d, want 0", code)
+	}
+	waitFor(t, 5*time.Second, "the end of the download", func() (bool, string) {
+		return syscall.Kill(pid, 0) != nil, "it still runs"
+	})
+	if left, err := os.ReadDir(filepath.Join(e.home, "Music", "cliamp")); err != nil || len(left) != 0 {
+		t.Fatalf("download directory = %v, %v, want an empty directory", left, err)
 	}
 }
 

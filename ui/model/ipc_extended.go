@@ -453,8 +453,12 @@ func (m *Model) ipcTrackCall(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		return m.rateTrack(track, *p.Rating, &j)
 	case "track.save":
 		directory := m.downloadsDirectory
+		saves := &m.ensureRuntime().saves
 		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
-			path, err := tracksave.SaveTo(ctx, track, directory)
+			path, err := saves.Save(ctx, track, directory)
+			if errors.Is(err, tracksave.ErrSaving) {
+				return nil, ipc.Errorf(ipc.CodeConflict, "%v", err)
+			}
 			if err != nil {
 				return nil, failed(err)
 			}

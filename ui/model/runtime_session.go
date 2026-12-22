@@ -9,18 +9,20 @@ import (
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/internal/audioinfo"
 	"github.com/bjarneo/cliamp/internal/playback"
+	"github.com/bjarneo/cliamp/tracksave"
 	"github.com/bjarneo/cliamp/ui"
 )
 
 // runtimeServices holds the pointer-owned session runtime services that must
 // survive Bubbletea value copies of Model (IPC broker/revision state, plugin
 // event diffing & published snapshot, ordered provider report/favorite/rating
-// queues, and in-flight request cancel slots).
+// queues, track saves, and in-flight request cancel slots).
 type runtimeServices struct {
 	ipc          *ipcRuntimeState
 	pluginEmit   *pluginEmitState
 	pluginState  *atomic.Pointer[PluginState]
 	reports      *reportQueue
+	saves        tracksave.Saver
 	favSync      *favorites.SyncQueue
 	ratingSync   *favorites.SyncQueue
 	lengths      audioinfo.Cache

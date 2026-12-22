@@ -1,13 +1,20 @@
 package model
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/tracksave"
 )
 
 func TestSaveUsesConfiguredDirectory(t *testing.T) {
@@ -163,5 +170,55 @@ func TestSaveTrackStartsDownloadForYTDLTracks(t *testing.T) {
 				t.Errorf("pendingDownloads = %d, want %d", m.save.pendingDownloads, tc.want)
 			}
 		})
+	}
+}
+
+// A track that cliamp saves refuses a second save, from the key and from IPC.
+// StopSaves ends the first save.
+func TestSaveRefusesATrackThatIsBeingSaved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("skipping Unix shell script test on Windows")
+	}
+	bin := t.TempDir()
+	started := filepath.Join(bin, "started")
+	if err := os.WriteFile(filepath.Join(bin, "yt-dlp"), []byte("#!/bin/sh\ntouch '"+started+"'\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	tracks := playlist.New()
+	tracks.Add(playlist.Track{Path: "https://www.youtube.com/watch?v=abc", Title: "Song"})
+	m, downloads := Model{playlist: tracks}, t.TempDir()
+	m.SetDownloadsDirectory(downloads)
+
+	save, saved := m.saveTrack(), make(chan tea.Msg, 1)
+	go func() { saved <- save() }()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the download did not start")
+		}
+	}
+
+	m.handleTrackSaved(m.saveTrack()().(trackSavedMsg))
+	if want := tracksave.ErrSaving.Error(); m.status.text != want || m.save.pendingDownloads != 1 {
+		t.Errorf("second Ctrl+S: status = %q with %d downloads, want %q with 1", m.status.text, m.save.pendingDownloads, want)
+	}
+	if outcome := handleIPC(t, &m, "track.save", ipc.Params{}); outcome.code() != ipc.CodeConflict {
+		t.Errorf("track.save = %s, want %s", outcome.code(), ipc.CodeConflict)
+	}
+
+	m.StopSaves(20 * time.Second)
+	if left, err := os.ReadDir(downloads); err != nil || len(left) != 0 {
+		t.Errorf("download directory after StopSaves = %v, %v, want an empty directory", left, err)
+	}
+	select {
+	case msg := <-saved:
+		if err := msg.(trackSavedMsg).err; !errors.Is(err, context.Canceled) {
+			t.Errorf("error of the stopped save = %v, want context.Canceled", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("the save still runs after StopSaves")
 	}
 }

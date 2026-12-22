@@ -690,6 +690,9 @@ gets a number, such as `Artist - Song (1).m4a`. cliamp cuts an artist name after
 60 bytes and a title after 150 bytes. yt-dlp writes to a hidden directory inside
 the download directory, and cliamp moves the finished file out of it.
 
+cliamp runs one save of a track at a time. When you quit, cliamp stops the
+downloads that still run and removes their partial files.
+
 ## Proxy
 
 cliamp reads the proxy variables `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and

@@ -1125,7 +1125,7 @@ func (m *Model) handleFullVisualizerKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // saveTrack saves the current track in the configured downloads directory.
-// tracksave.SaveTo runs in a tea.Cmd, so neither a yt-dlp download nor a file
+// The save runs in a tea.Cmd, so neither a yt-dlp download nor a file
 // copy blocks the Update goroutine. IPC save uses the same routine.
 func (m *Model) saveTrack() tea.Cmd {
 	track, idx := m.currentPlaybackTrack()
@@ -1139,9 +1139,18 @@ func (m *Model) saveTrack() tea.Cmd {
 		m.save.startDownload()
 	}
 	directory := m.downloadsDirectory
+	saves := &m.ensureRuntime().saves
 	return func() tea.Msg {
-		path, err := tracksave.SaveTo(context.Background(), track, directory)
+		path, err := saves.Save(context.Background(), track, directory)
 		return trackSavedMsg{path: path, err: err, download: download}
+	}
+}
+
+// StopSaves cancels the saves that still run and waits up to timeout for their
+// end. main calls it after the program ends, so no yt-dlp outlives cliamp.
+func (m Model) StopSaves(timeout time.Duration) {
+	if m.rt != nil {
+		m.rt.saves.Stop(timeout)
 	}
 }
 

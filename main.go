@@ -381,6 +381,7 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 	finalModel, err := runProgram(prog, svc)
 	stopIPC()
 	if fm, ok := finalModel.(model.Model); ok {
+		fm.StopSaves(savesExitWait)
 		fm.WaitReports(reportsExitWait)
 	}
 	return err
@@ -401,6 +402,10 @@ func runProgram(prog *tea.Program, svc *mediactl.Service) (tea.Model, error) {
 // reportsExitWait bounds the wait at exit for the playback reports that the
 // Model queued, such as the scrobble of the track that played at quit.
 const reportsExitWait = 3 * time.Second
+
+// savesExitWait bounds the wait at exit for the saves that StopSaves cancels.
+// A child process of yt-dlp can keep a canceled download open for 3 seconds.
+const savesExitWait = 5 * time.Second
 
 // checkNotRunning returns an error when another instance serves the socket.
 // Headless mode calls it before it builds the providers, opens the audio

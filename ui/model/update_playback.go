@@ -17,6 +17,7 @@ import (
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
+	"github.com/bjarneo/cliamp/tracksave"
 )
 
 func (m *Model) reconnectLabel() string {
@@ -477,6 +478,8 @@ func (m *Model) handleTrackSaved(msg trackSavedMsg) {
 	switch {
 	case msg.err == nil:
 		m.status.Showf(statusTTLMedium, "Saved to %s", msg.path)
+	case errors.Is(msg.err, tracksave.ErrSaving):
+		m.status.Warning(msg.err.Error(), statusTTLShort)
 	case msg.download:
 		m.status.Errorf(statusTTLMedium, "Download failed: %s", msg.err)
 	default:
