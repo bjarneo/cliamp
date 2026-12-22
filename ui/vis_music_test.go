@@ -82,6 +82,53 @@ func TestDreamWarpPick(t *testing.T) {
 	}
 }
 
+// TestScopeFormsHypercubeTurnsSmoothly draws the hypercube past the wrap of its
+// angle and checks that no frame moves its points much more than the others.
+func TestScopeFormsHypercubeTurnsSmoothly(t *testing.T) {
+	e := newScopeFormsEngine().(*scopeFormsEngine)
+	e.from, e.to = sfHyper, sfHyper
+	e.quiet = 0
+	var canvas musicVisCanvas
+	canvas.resize(148, 96)
+	e.resize(148, 96)
+	in := musicVisInput{playing: true, bands: 32, loudness: 0.3, dt: 0.05}
+	for i := range in.levels {
+		in.levels[i] = 0.3
+	}
+	const settle = 100
+	var prev [sfPoints]sfFormPt
+	var usual float64
+	wraps := 0
+	for frame := range 2600 {
+		e.sinceChange, e.beats = 0, 0
+		before := e.hyper
+		e.draw(&in, &canvas)
+		var move float64
+		for i := range prev {
+			var d float64
+			for axis := range 3 {
+				x := float64(e.forms[i].at[axis] - prev[i].at[axis])
+				d += x * x
+			}
+			move += math.Sqrt(d) / sfPoints
+		}
+		prev = e.forms
+		if e.hyper < before {
+			wraps++
+		}
+		switch {
+		case frame < settle:
+		case frame == settle:
+			usual = move
+		case move > 5*usual:
+			t.Fatalf("frame %d moved the points by %.3f, frame %d by %.3f", frame, move, settle, usual)
+		}
+	}
+	if wraps == 0 {
+		t.Fatal("the angle never wrapped")
+	}
+}
+
 func TestMusicVisualizersBrailleAndTransparentBG(t *testing.T) {
 	signal := make([]float64, 2048)
 	for i := range signal {

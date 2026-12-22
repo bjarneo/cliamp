@@ -769,7 +769,9 @@ func (e *scopeFormsEngine) draw(in *musicVisInput, canvas *musicVisCanvas) {
 	}
 	e.scroll = mvFract(e.scroll + dt*(sfScrollRest+sfScrollLoud*e.loud))
 	e.twist = sfWrap(e.twist+dt*(sfTwistRest+sfTwistLoud*e.loud), mvTau)
-	e.hyper = sfWrap(e.hyper+dt*(sfHyperRest+sfHyperMids*e.mids+sfHyperBass*e.bass), mvTau)
+	// The second rotation of the hypercube uses 0.7 of this angle. It ends 10
+	// turns with a full turn, so the shape does not jump at the wrap.
+	e.hyper = sfWrap(e.hyper+dt*(sfHyperRest+sfHyperMids*e.mids+sfHyperBass*e.bass), 10*mvTau)
 	e.orbit = sfWrap(e.orbit+dt*(sfOrbitRest+sfOrbitLoud*e.loud), mvTau)
 	e.fan = sfWrap(e.fan+dt*(sfFanRest+sfFanBass*e.bass)*e.swirl, mvTau)
 	spin := sfSpinRest + sfSpinMids*e.mids
