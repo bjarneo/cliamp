@@ -103,6 +103,27 @@ func TestExpandPathEnvAndTilde(t *testing.T) {
 	}
 }
 
+// A dollar sign can be part of a folder name, and no escape exists for it.
+func TestExpandPathKeepsDollarOfFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_TEST_DIR", "Rap")
+	for _, name := range []string{"A$AP Rocky", "Joey Bada$$", "Ke$ha"} {
+		dir := filepath.Join(home, name)
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{dir, "~/" + name} {
+			if got := ExpandPath(path); got != dir {
+				t.Errorf("ExpandPath(%q) = %q, want %q", path, got, dir)
+			}
+		}
+	}
+	if got, want := ExpandPath("~/$CLIAMP_TEST_DIR"), filepath.Join(home, "Rap"); got != want {
+		t.Errorf("ExpandPath() of a variable = %q, want %q", got, want)
+	}
+}
+
 func TestValidateDirSource(t *testing.T) {
 	dir := t.TempDir()
 	if err := validateDirSource(dir); err != nil {

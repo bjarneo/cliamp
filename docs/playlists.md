@@ -214,7 +214,7 @@ Each `[[dir]]` section supports these keys:
 
 | Key | Required | Description |
 |-----|----------|-------------|
-| `path` | Yes | Directory path. cliamp expands `~` and environment variables. |
+| `path` | Yes | Directory path. cliamp expands `~` and environment variables. A dollar sign in the name of an existing directory stays, as in `A$AP Rocky`. |
 | `recursive` | No | Also scan subdirectories (default `true`) |
 
 cliamp returns directory tracks in document order and sorts each directory by

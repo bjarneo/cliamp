@@ -14,22 +14,30 @@ import (
 	"github.com/bjarneo/cliamp/resolve"
 )
 
-// ExpandPath expands a leading ~ and environment variables in p.
+// ExpandPath expands a leading ~ and environment variables in p. A dollar sign
+// can be part of a name, as in "A$AP Rocky", so a path that exists keeps it.
 func ExpandPath(p string) string {
-	if p == "" {
-		return p
+	if strings.Contains(p, "$") {
+		literal := expandHome(p)
+		if _, err := os.Stat(literal); err == nil {
+			return literal
+		}
+		p = os.ExpandEnv(p)
 	}
-	expanded := os.ExpandEnv(p)
-	isTildeRel := strings.HasPrefix(expanded, "~/") || (runtime.GOOS == "windows" && strings.HasPrefix(expanded, `~\`))
-	if expanded == "~" || isTildeRel {
+	return expandHome(p)
+}
+
+func expandHome(p string) string {
+	isTildeRel := strings.HasPrefix(p, "~/") || (runtime.GOOS == "windows" && strings.HasPrefix(p, `~\`))
+	if p == "~" || isTildeRel {
 		if home, err := userHomeDir(); err == nil {
-			if expanded == "~" {
+			if p == "~" {
 				return home
 			}
-			return filepath.Join(home, expanded[2:])
+			return filepath.Join(home, p[2:])
 		}
 	}
-	return expanded
+	return p
 }
 
 func userHomeDir() (string, error) {
