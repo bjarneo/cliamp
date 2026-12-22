@@ -270,6 +270,44 @@ func TestMissedStartKeepsSavedPosition(t *testing.T) {
 	}
 }
 
+// A Mixcloud show starts at 0:00 and then seeks to its saved position. No store
+// may take the low position while that seek runs or after it fails.
+func TestResumeSeekKeepsSavedPosition(t *testing.T) {
+	const saved = 5400 // seconds
+	track := playlist.Track{Path: "https://www.mixcloud.com/creator/show/", Stream: true, DurationSecs: 7200}
+	for _, tt := range []struct {
+		name     string
+		ended    bool // the seek ended before the quit
+		err      error
+		position time.Duration
+		want     int
+	}{
+		{name: "the seek runs", position: 8 * time.Second, want: saved},
+		{name: "the seek failed", ended: true, err: errors.New("no audio data"), position: 8 * time.Second, want: saved},
+		{name: "the seek landed", ended: true, position: (saved - 2) * time.Second, want: saved - 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			readLog := readTestLog(t)
+			engine := &playbackFakeEngine{playing: true, ytdlSeek: true, seekable: true, duration: 2 * time.Hour, seekYTDLErr: tt.err}
+			m := startedModel(engine, track)
+			m.SetResume(track.Path, saved)
+			seek := m.applyResume()
+			if tt.ended {
+				updated, _ := m.Update(seek())
+				m = updated.(Model)
+			}
+			engine.position = tt.position
+			m.quit()
+			if _, got := m.ResumeState(); got != tt.want {
+				t.Errorf("exit save at %d, want %d", got, tt.want)
+			}
+			if got := readLog(); strings.Contains(got, "no audio data") != (tt.err != nil) {
+				t.Errorf("log = %q, want the cause %v", got, tt.err)
+			}
+		})
+	}
+}
+
 // Quit ends a start in flight. Its report must not act on the closed player.
 func TestQuitIgnoresTheStartInFlight(t *testing.T) {
 	readLog := readTestLog(t)

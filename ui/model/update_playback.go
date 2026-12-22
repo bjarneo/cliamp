@@ -206,6 +206,8 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 		m.finishIPCSeek(msg.err)
 		m.seek.rewind = false
 		if msg.resume {
+			track, _ := m.currentPlaybackTrack()
+			applog.Warn("resume %q at %s: %v", playlist.WithoutLogin(track.Path), formatClock(msg.target), msg.err)
 			m.status.Warningf(statusTTLLong, "Couldn't resume this track; playing from the previous position: %s", msg.err)
 		} else {
 			m.warnSeekFailed(msg.err)

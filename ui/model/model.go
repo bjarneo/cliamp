@@ -450,7 +450,7 @@ type Model struct {
 	}
 
 	// missedStart is the saved position of the playing track when the engine
-	// could not start it there. savedPosition reads it.
+	// could not start it there, or while it seeks to it. savedPosition reads it.
 	missedStart time.Duration
 
 	// playbackContext is the complete list the active track was chosen from,

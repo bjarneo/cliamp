@@ -997,6 +997,8 @@ func (m *Model) applyResume() tea.Cmd {
 		return nil
 	}
 	if m.needsDebouncedSeek() {
+		// The saved position stays until the seek lands, also when it fails.
+		m.missedStart = target
 		m.seek.active = true
 		m.seek.inFlight = true
 		m.seek.pending = false
