@@ -3,6 +3,7 @@
 package spotify
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -261,5 +262,35 @@ func TestSoloistFailedStartKeepsReason(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Quit closes the controller. It must not wait for a Soloist that starts
+// slowly.
+func TestSoloistCloseEndsSlowStart(t *testing.T) {
+	tools := newFakeAudioTools(t)
+	bin := tools.script(t, "soloist", "[ \"$1\" = --version ] && exit 0\n: > DIR/started\nexec SLEEP 60")
+	c := newSoloistController(SoloistOptions{APIKey: "key", BinaryPath: bin, DataDir: t.TempDir(), CacheDir: t.TempDir()})
+	started := make(chan error, 1)
+	go func() {
+		_, _, _, err := c.NewCaptureStreamer("spotify:track:a")
+		started <- err
+	}()
+	for range 500 {
+		if _, err := os.Stat(filepath.Join(tools.dir, "started")); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	begin := time.Now()
+	c.Close()
+	if took := time.Since(begin); took > 5*time.Second {
+		t.Errorf("Close took %v during a slow start", took)
+	}
+	if err := <-started; !errors.Is(err, context.Canceled) {
+		t.Errorf("start error = %v, want %v", err, context.Canceled)
+	}
+	if got := tools.pactl(t); len(got) != 2 || got[1] != "unload-module 100" {
+		t.Errorf("pactl commands = %q, want the sink to be removed", got)
 	}
 }

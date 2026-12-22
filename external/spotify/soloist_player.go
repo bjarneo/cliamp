@@ -22,6 +22,11 @@ type soloistController struct {
 	opts       SoloistOptions
 	useCapture bool
 
+	// ctx is the parent of each start in capture mode. Close cancels it before
+	// it takes mu, because a start holds mu.
+	ctx    context.Context
+	cancel context.CancelFunc
+
 	mu      sync.Mutex
 	closed  bool
 	capture *soloistCapture
@@ -35,6 +40,7 @@ type soloistController struct {
 
 func newSoloistController(opts SoloistOptions) *soloistController {
 	c := &soloistController{opts: opts}
+	c.ctx, c.cancel = context.WithCancel(context.Background())
 	if soloistCaptureWanted(opts.Capture) {
 		mode, hint := soloistCaptureProbe(true)
 		c.useCapture = mode != ""
@@ -101,7 +107,7 @@ func (c *soloistController) ensureDaemon(ctx context.Context, withCapture bool) 
 // NewCaptureStreamer starts uri on Soloist routed through the PCM capture and
 // returns a beep.StreamSeekCloser feeding cliamp's Beep pipeline.
 func (c *soloistController) NewCaptureStreamer(uri string) (beep.StreamSeekCloser, beep.Format, time.Duration, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 	defer cancel()
 
 	d, capObj, err := c.ensureDaemon(ctx, true)
@@ -158,6 +164,9 @@ func (c *soloistController) NewCaptureStreamer(uri string) (beep.StreamSeekClose
 func (c *soloistController) Close() {
 	if c == nil {
 		return
+	}
+	if c.cancel != nil {
+		c.cancel()
 	}
 	c.mu.Lock()
 	c.closed = true
