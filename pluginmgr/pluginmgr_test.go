@@ -664,12 +664,14 @@ func TestBadTrustManifest(t *testing.T) {
 // untrusted. It drops control characters, so the metadata cannot clear the
 // screen, move the cursor or add lines.
 func TestListDropsControlCharacters(t *testing.T) {
-	installForTest(t, "evil", string(wasmtest.Module(t, wasm.Manifest{ID: "evil", Description: "hidden\r\x1b]52;c;aGk=\x07", Version: "v1\nline"})))
+	installForTest(t, "evil", string(wasmtest.Module(t, wasm.Manifest{ID: "evil", Name: "a\u202egnp.b\u2066", Description: "hidden\r\x1b]52;c;aGk=\x07", Version: "v1\nline"})))
 	out := silenceOutput(t)
 	if err := List(); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(out.String(), "\n") != 2 || strings.IndexFunc(out.String(), func(r rune) bool { return unicode.IsControl(r) && r != '\n' }) >= 0 {
+	if strings.Count(out.String(), "\n") != 2 || strings.IndexFunc(out.String(), func(r rune) bool {
+		return unicode.IsControl(r) && r != '\n' || unicode.Is(unicode.Bidi_Control, r)
+	}) >= 0 {
 		t.Fatalf("list: %q", out)
 	}
 }

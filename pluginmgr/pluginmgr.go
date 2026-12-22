@@ -26,6 +26,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/pluginipc"
 	"github.com/bjarneo/cliamp/internal/pluginservice"
 	"github.com/bjarneo/cliamp/internal/plugintrust"
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/plugin"
 )
@@ -130,7 +131,7 @@ func List() error {
 	}
 
 	// The metadata comes from plugin code that may be untrusted. Drop its
-	// control characters, so it cannot move the cursor or hide text.
+	// control characters, so it cannot move the cursor, hide text or reverse it.
 	for i := range plugins {
 		if plugins[i].Name != plugins[i].id {
 			plugins[i].Name = plugins[i].id + " / " + plugins[i].Name
@@ -178,15 +179,9 @@ func List() error {
 	return errors.Join(trustErr, cfgErr)
 }
 
-// printable returns s without control characters, such as ESC or a newline.
-func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
-}
+// printable returns s on 1 line, without control characters, such as ESC, and
+// without the characters that reverse the direction of the text after them.
+func printable(s string) string { return termtext.Clean(s) }
 
 // manifestError explains how to recover from a trust manifest that does not
 // load. cliamp plugins trust cannot add to such a file.
