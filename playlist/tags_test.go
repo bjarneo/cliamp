@@ -58,6 +58,7 @@ func TestReadTagsDiscNumber(t *testing.T) {
 		{"ID3 without a disc", "a.mp3", id3File("TIT2", "Song"), 0},
 		{"FLAC disc 2", "a.flac", flacFile(nil, "TITLE=Song", "DISCNUMBER=2"), 2},
 		{"FLAC disc 1", "a.flac", flacFile(nil, "TITLE=Song", "DISCNUMBER=1"), 0},
+		{"FLAC with a damaged cover", "a.flac", flacFile(nil, "TITLE=Song", "DISCNUMBER=2", "METADATA_BLOCK_PICTURE=?"), 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

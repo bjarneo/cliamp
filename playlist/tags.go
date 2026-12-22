@@ -15,6 +15,7 @@ import (
 
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/fileutil"
+	"github.com/bjarneo/cliamp/internal/tags"
 )
 
 const (
@@ -89,7 +90,7 @@ func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
 	}
 	defer f.Close()
 
-	m, err := tag.ReadFrom(f)
+	m, err := tags.Read(f, cacheArt)
 	if err != nil || m == nil {
 		if wav, ok := readWAVInfo(f, path); ok {
 			return wav, true

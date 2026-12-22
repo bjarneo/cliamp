@@ -5,10 +5,10 @@ import (
 	"math"
 	"sync"
 
-	"github.com/dhowden/tag"
 	"github.com/gopxl/beep/v2"
 
 	"github.com/bjarneo/cliamp/internal/replaygain"
+	"github.com/bjarneo/cliamp/internal/tags"
 )
 
 // replayGainState is the player's normalisation setting.
@@ -145,7 +145,7 @@ func streamReplayGain(nb *navBuffer, stale func() bool) replaygain.Values {
 	if size <= 0 || size > streamTagLimit {
 		return replaygain.Values{}
 	}
-	m, err := tag.ReadFrom(bytes.NewReader(readStream(nb, 0, size, cancel)))
+	m, err := tags.Read(bytes.NewReader(readStream(nb, 0, size, cancel)), false)
 	if err != nil || m == nil {
 		return replaygain.Values{}
 	}

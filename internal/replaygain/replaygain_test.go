@@ -2,6 +2,8 @@ package replaygain
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/dhowden/tag"
@@ -142,5 +144,21 @@ func TestFromTags(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The gain of a FLAC file does not depend on its cover.
+func TestReadFileWithADamagedCover(t *testing.T) {
+	const gain = "REPLAYGAIN_TRACK_GAIN=-6.50 dB"
+	file := []byte("fLaC\x04\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00" + string(rune(len(gain))) + "\x00\x00\x00" + gain)
+	// A picture block with no texts and an image size of 4 GB.
+	file = append(file, 0x86, 0, 0, 32, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0)
+	file = append(append(file, make([]byte, 16)...), 0xff, 0xff, 0xff, 0xf0)
+	path := filepath.Join(t.TempDir(), "a.flac")
+	if err := os.WriteFile(path, file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if v := ReadFile(path); !v.HasTrack || v.TrackGain != -6.5 {
+		t.Errorf("ReadFile = %+v, want a track gain of -6.5", v)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/dhowden/tag"
+
+	"github.com/bjarneo/cliamp/internal/tags"
 )
 
 // Modes accepted by GainFrom.
@@ -58,7 +60,7 @@ func ReadFile(path string) Values {
 		return Values{}
 	}
 	defer f.Close()
-	m, err := tag.ReadFrom(f)
+	m, err := tags.Read(f, false)
 	if err != nil || m == nil {
 		return Values{}
 	}
