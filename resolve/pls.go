@@ -53,7 +53,8 @@ func parsePLS(r io.Reader) ([]plsEntry, error) {
 		lower := strings.ToLower(key)
 		switch {
 		case strings.HasPrefix(lower, "file"):
-			if n, err := strconv.Atoi(key[4:]); err == nil {
+			// An entry without a value names no file.
+			if n, err := strconv.Atoi(key[4:]); err == nil && val != "" {
 				files[n] = val
 			}
 		case strings.HasPrefix(lower, "title"):

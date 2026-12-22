@@ -117,6 +117,19 @@ Title1=Station
 	}
 }
 
+func TestParsePLSSkipsEmptyFiles(t *testing.T) {
+	entries, err := parsePLS(strings.NewReader("[playlist]\nFile1=/a.mp3\nFile2=\nTitle2=No file\nFile3=/c.mp3\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0].File != "/a.mp3" || entries[1].File != "/c.mp3" || entries[1].Title != "" {
+		t.Errorf("entries = %+v, want /a.mp3 and /c.mp3", entries)
+	}
+	if entries, err := parsePLS(strings.NewReader("[playlist]\nFile1=\n")); err == nil {
+		t.Errorf("entries of a list with no file = %+v, want an error", entries)
+	}
+}
+
 func TestStripMirrorSuffix(t *testing.T) {
 	tests := []struct {
 		input string

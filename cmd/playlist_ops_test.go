@@ -834,6 +834,29 @@ func TestPlaylistImportExportM3U(t *testing.T) {
 	}
 }
 
+// A PLS entry without a value is not a track. A saved track without a path makes
+// cliamp refuse each later edit of the playlist.
+func TestPlaylistImportSkipsEmptyPLSEntries(t *testing.T) {
+	home := setupTestEnv(t)
+	pls := filepath.Join(home, "mix.pls")
+	if err := os.WriteFile(pls, []byte("[playlist]\nFile1=https://media.example.com/a.mp3\nFile2=\nNumberOfEntries=2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := PlaylistImport(pls, "mix"); err != nil {
+		t.Fatal(err)
+	}
+	prov, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prov.AddTrack("mix", playlist.Track{Path: "https://media.example.com/b.mp3"}); err != nil {
+		t.Fatalf("edit after the import: %v", err)
+	}
+	if tracks, err := prov.Tracks("mix"); err != nil || len(tracks) != 2 {
+		t.Errorf("tracks = %+v, %v, want 2", tracks, err)
+	}
+}
+
 // An export writes a new file and then puts it in the place of the old one. A
 // failed write thus keeps the old playlist. The second name of the old file shows
 // whether the export wrote into it.
