@@ -293,3 +293,38 @@ func TestEncodedFormats(t *testing.T) {
 		})
 	}
 }
+
+// TestOutputKeeps24BitAudio plays 24-bit files with a tone that is smaller
+// than 1 step of a 16-bit sample. A 16-bit stage in the audio path turns the
+// tone into silence.
+func TestOutputKeeps24BitAudio(t *testing.T) {
+	requireFFmpeg(t)
+	const step16 = 1.0 / (1 << 15)
+	for _, tc := range []struct {
+		name, codec string
+		args        []string
+	}{
+		{name: "tone.wav", codec: "pcm_s24le"},
+		{name: "tone.m4a", codec: "alac", args: []string{"--bit-depth", "32"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			path := filepath.Join(e.root, tc.name)
+			// The sine filter gives a tone with a peak of 1/8.
+			out, err := exec.Command("ffmpeg", "-loglevel", "error", "-f", "lavfi",
+				"-i", "sine=frequency=500:sample_rate=44100:duration=4", "-ac", "2",
+				"-af", "aformat=sample_fmts=dbl,volume=0.0001:precision=double", "-c:a", tc.codec, path).CombinedOutput()
+			if err != nil {
+				t.Skipf("no 24-bit fixture: %v: %s", err, out)
+			}
+			e.startDaemon(append(tc.args, "--auto-play", path)...)
+			waitFor(t, 10*time.Second, "the quiet tone in the audio output", func() (bool, string) {
+				var peak float64
+				for _, w := range e.sink.since(0) {
+					peak = max(peak, w.peak)
+				}
+				return peak > step16/4 && peak < step16, fmt.Sprintf("the highest peak is %g", peak)
+			})
+		})
+	}
+}

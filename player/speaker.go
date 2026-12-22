@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sync"
 
 	"github.com/ebitengine/oto/v3"
@@ -16,8 +17,10 @@ import (
 // that oto has queued, so after a pause the next track played them first.
 var speaker = &audioOutput{}
 
-// outputBytesPerFrame is the size of one 16-bit stereo frame.
-const outputBytesPerFrame = 4
+// outputBytesPerFrame is the size of one stereo frame of 32-bit float
+// samples. oto gives float samples to the device, so 16-bit samples would only
+// cut a 24-bit track.
+const outputBytesPerFrame = 8
 
 // outputDevice is the part of the oto context that the output uses.
 type outputDevice interface {
@@ -53,7 +56,7 @@ func (o *audioOutput) Init(sampleRate beep.SampleRate, bufferSize int) error {
 	ctx, ready, err := oto.NewContext(&oto.NewContextOptions{
 		SampleRate:   int(sampleRate),
 		ChannelCount: 2,
-		Format:       oto.FormatSignedInt16LE,
+		Format:       oto.FormatFloat32LE,
 		BufferSize:   sampleRate.D(bufferSize / 2),
 	})
 	if err != nil {
@@ -201,29 +204,24 @@ func (o *audioOutput) Drop() {
 }
 
 // mixerReader is the source of the oto player. It reads the mixer and
-// encodes the samples as 16-bit little-endian stereo PCM.
+// encodes the samples as 32-bit little-endian stereo float PCM.
 type mixerReader struct {
 	out *audioOutput
 	mu  sync.Mutex // oto reads on two goroutines while Drop fills the queue
 	buf [][2]float64
 }
 
-const (
-	pcm16Max = 1<<15 - 1
-	pcm16Min = uint16(0x8001) // two's complement of -32767
-)
-
-// clampPCM16 converts one float64 sample to signed 16-bit PCM.
+// clampSample converts one sample to 32-bit float PCM and returns its bits.
 // It maps NaN to 0 and clamps values outside [-1, 1] to full scale.
-func clampPCM16(v float64) uint16 {
+func clampSample(v float64) uint32 {
 	if v >= -1 && v <= 1 {
-		return uint16(int16(v * pcm16Max))
+		return math.Float32bits(float32(v))
 	}
 	if v > 1 {
-		return pcm16Max
+		return math.Float32bits(1)
 	}
 	if v < -1 {
-		return pcm16Min
+		return math.Float32bits(-1)
 	}
 	return 0
 }
@@ -250,9 +248,8 @@ func (r *mixerReader) Read(p []byte) (int, error) {
 	}
 	out := p[:n*outputBytesPerFrame]
 	for i, frame := range r.buf[:n] {
-		l := clampPCM16(frame[0])
-		rc := clampPCM16(frame[1])
-		binary.LittleEndian.PutUint32(out[i*outputBytesPerFrame:], uint32(l)|uint32(rc)<<16)
+		l, r := clampSample(frame[0]), clampSample(frame[1])
+		binary.LittleEndian.PutUint64(out[i*outputBytesPerFrame:], uint64(l)|uint64(r)<<32)
 	}
 	if n < frames {
 		clear(p[n*outputBytesPerFrame:])

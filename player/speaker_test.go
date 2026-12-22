@@ -15,7 +15,7 @@ import (
 type testOutput struct {
 	t         *testing.T
 	src       *mixerReader
-	queued    []int16 // the left channel of each queued frame
+	queued    []float32 // the left channel of each queued frame
 	suspended bool
 	err       error // a failed device write. As in oto, it stays for good
 }
@@ -41,6 +41,11 @@ func (o *testOutput) Seek(int64, int) (int64, error) {
 	return 0, nil
 }
 
+// outputSample returns the first sample of the PCM data that the mixer wrote.
+func outputSample(pcm []byte) float32 {
+	return math.Float32frombits(binary.LittleEndian.Uint32(pcm))
+}
+
 // readAhead reads frames from the mixer into the queue.
 func (o *testOutput) readAhead(frames int) {
 	o.t.Helper()
@@ -49,13 +54,13 @@ func (o *testOutput) readAhead(frames int) {
 		o.t.Fatalf("Read = %d, %v, want %d, nil", n, err, len(buf))
 	}
 	for i := 0; i < len(buf); i += outputBytesPerFrame {
-		o.queued = append(o.queued, int16(binary.LittleEndian.Uint16(buf[i:])))
+		o.queued = append(o.queued, outputSample(buf[i:]))
 	}
 }
 
 // play returns the next frames that the device plays: the queue first, then
 // new reads from the mixer.
-func (o *testOutput) play(frames int) []int16 {
+func (o *testOutput) play(frames int) []float32 {
 	o.t.Helper()
 	if o.suspended {
 		o.t.Fatal("the device plays while it is suspended")
@@ -267,23 +272,27 @@ func TestLostOutputLeavesExternalPlayer(t *testing.T) {
 	}
 }
 
-// The mixer reader encodes the samples as the speaker package of beep does:
-// 16-bit little-endian stereo PCM, clamped to [-1, 1].
+// The mixer reader encodes the samples as 32-bit little-endian stereo float
+// PCM, clamped to [-1, 1]. A 24-bit sample keeps all its bits.
 func TestMixerReaderEncodesPCM(t *testing.T) {
+	const bit24 = 1.0 / (1 << 23)
 	tests := []struct {
 		level float64
-		want  int16
+		want  float32
 	}{
 		{0, 0},
-		{0.5, 16383},
-		{-0.5, -16383},
-		{1, 32767},
-		{-1, -32767},
-		{2, 32767},
-		{-2, -32767},
+		{0.5, 0.5},
+		{-0.5, -0.5},
+		{bit24, bit24},
+		{0.5 + bit24, 0.5 + bit24},
+		{bit24 - 1, bit24 - 1},
+		{1, 1},
+		{-1, -1},
+		{2, 1},
+		{-2, -1},
 		{math.NaN(), 0},
-		{math.Inf(1), 32767},
-		{math.Inf(-1), -32767},
+		{math.Inf(1), 1},
+		{math.Inf(-1), -1},
 	}
 	for _, tt := range tests {
 		out := &audioOutput{}
@@ -293,9 +302,9 @@ func TestMixerReaderEncodesPCM(t *testing.T) {
 		if err != nil || n != len(buf) {
 			t.Fatalf("level %v: Read = %d, %v, want %d, nil", tt.level, n, err, len(buf))
 		}
-		for i := 0; i < len(buf); i += 2 {
-			if got := int16(binary.LittleEndian.Uint16(buf[i:])); got != tt.want {
-				t.Errorf("level %v: sample %d = %d, want %d", tt.level, i/2, got, tt.want)
+		for i := 0; i < len(buf); i += outputBytesPerFrame / 2 {
+			if got := outputSample(buf[i:]); got != tt.want {
+				t.Errorf("level %v: sample at byte %d = %v, want %v", tt.level, i, got, tt.want)
 			}
 		}
 	}
@@ -339,10 +348,8 @@ func TestMixerReaderSingleSlotDirectAndMultiFallback(t *testing.T) {
 		if src.calls != 1 {
 			t.Fatalf("single streamer Stream calls = %d, want 1", src.calls)
 		}
-		gotL := int16(binary.LittleEndian.Uint16(buf[0:2]))
-		gotR := int16(binary.LittleEndian.Uint16(buf[2:4]))
-		if gotL != 16383 || gotR != -8191 {
-			t.Fatalf("first stereo frame = (%d, %d), want (16383, -8191)", gotL, gotR)
+		if gotL, gotR := outputSample(buf), outputSample(buf[4:]); gotL != 0.5 || gotR != -0.25 {
+			t.Fatalf("first stereo frame = (%v, %v), want (0.5, -0.25)", gotL, gotR)
 		}
 	})
 
@@ -360,13 +367,13 @@ func TestMixerReaderSingleSlotDirectAndMultiFallback(t *testing.T) {
 			t.Fatalf("Read = (%d, %v), want (%d, nil)", n, err, len(buf))
 		}
 		for frame := range 4 {
-			got := int16(binary.LittleEndian.Uint16(buf[frame*4:]))
-			want := int16(16383)
+			got := outputSample(buf[frame*outputBytesPerFrame:])
+			want := float32(0.5)
 			if frame >= 2 {
 				want = 0
 			}
 			if got != want {
-				t.Fatalf("frame %d = %d, want %d", frame, got, want)
+				t.Fatalf("frame %d = %v, want %v", frame, got, want)
 			}
 		}
 		if out.single != nil {
@@ -386,15 +393,12 @@ func TestMixerReaderSingleSlotDirectAndMultiFallback(t *testing.T) {
 			t.Fatalf("first Read error = %v", err)
 		}
 		// Frames 0..1 mix short + steady: L=0.5, R=0.
-		if gotL := int16(binary.LittleEndian.Uint16(buf[0:2])); gotL != 16383 {
-			t.Fatalf("mixed frame 0 left = %d, want 16383", gotL)
-		}
-		if gotR := int16(binary.LittleEndian.Uint16(buf[2:4])); gotR != 0 {
-			t.Fatalf("mixed frame 0 right = %d, want 0", gotR)
+		if gotL, gotR := outputSample(buf), outputSample(buf[4:]); gotL != 0.5 || gotR != 0 {
+			t.Fatalf("mixed frame 0 = (%v, %v), want (0.5, 0)", gotL, gotR)
 		}
 		// Frames 2..3 carry only steady: L=0.25, R=-0.25.
-		if gotL := int16(binary.LittleEndian.Uint16(buf[8:10])); gotL != 8191 {
-			t.Fatalf("frame 2 left = %d, want 8191", gotL)
+		if gotL := outputSample(buf[2*outputBytesPerFrame:]); gotL != 0.25 {
+			t.Fatalf("frame 2 left = %v, want 0.25", gotL)
 		}
 		if out.single != steady || len(out.multi) != 0 {
 			t.Fatalf("after short drained: single=%v len(multi)=%d, want steady and 0", out.single, len(out.multi))

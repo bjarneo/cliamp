@@ -16,7 +16,7 @@ buffer_ms = 250
 # Resample quality (1-4, where 4 is best)
 resample_quality = 4
 
-# PCM bit depth for FFmpeg-decoded formats: 16 (default) or 32 (lossless)
+# Sample size of the audio that FFmpeg decodes: 16 (default) or 32 (lossless)
 bit_depth = 16
 ```
 
@@ -29,7 +29,9 @@ All settings are optional. The defaults are shown above.
 | `sample_rate`      | Output rate sent to the sound card. 0 reads the rate of the default output device on macOS and uses 44100 on other platforms. 48000 matches most modern DACs. |
 | `buffer_ms`        | Lower values reduce latency. Higher values reduce glitches. The default is 250. Try 500 if audio pops, or 2000 for unstable radio streams. |
 | `resample_quality` | Sinc interpolation quality when a file rate differs from the output rate. 4 gives the best quality; 1 is fastest. |
-| `bit_depth`        | PCM precision for FFmpeg-decoded formats (m4a, mp4, aac, alac, opus, wma, webm, wv). 32 uses float PCM and preserves up to 24-bit audio without truncation. Native formats (mp3, flac, wav, ogg) always decode at full precision. This setting does not affect them. |
+| `bit_depth`        | Sample size of the audio that FFmpeg decodes. 32 uses float samples and keeps all bits of 24-bit audio. FFmpeg decodes m4a, mp4, aac, alac, opus, wma, webm and wv files, and each finite track from a web server or a provider. Local mp3, flac, wav and ogg files always play at full precision, and this setting does not change them. |
+
+cliamp sends 32-bit float samples to the audio device for each value of `bit_depth`.
 
 ## Quick recipes
 
