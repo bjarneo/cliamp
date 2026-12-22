@@ -31,3 +31,17 @@ func TestPluginScreen(t *testing.T) {
 		t.Fatal("cancel submitted form values")
 	}
 }
+
+// A plugin can open a screen before the terminal reports its size, and some
+// terminals report 0.
+func TestPluginScreenWithoutTerminalSize(t *testing.T) {
+	page := plugin.Screen{Owner: "test", Title: "Select", Text: "one\ntwo", Rows: [][]string{{"Alpha"}, {"Beta"}}, Fields: []plugin.Input{{Key: "name"}}, Actions: []string{"Play"}}
+	for _, size := range [][2]int{{0, 0}, {80, 0}, {0, 24}, {80, 3}, {80, 24}} {
+		m := newLayoutTestModel(size[0], size[1])
+		m.pluginScreen = newPluginScreen(page)
+		if got := m.renderPluginScreen(); size[0] > 0 && !strings.Contains(got, "Play") {
+			t.Errorf("%dx%d shows no button:\n%s", size[0], size[1], got)
+		}
+		m.View()
+	}
+}

@@ -177,9 +177,10 @@ func (m Model) renderPluginScreen() string {
 			}
 		}
 	}
-	if len(lines) > m.height-3 {
-		start := max(0, min(len(lines)-m.height+3, s.focus-1))
-		lines = lines[start : start+m.height-3]
+	// The height is 0 until the terminal reports its size.
+	if rows := max(1, m.height-3); len(lines) > rows {
+		start := max(0, min(len(lines)-rows, s.focus-1))
+		lines = lines[start : start+rows]
 	}
 	add("")
 	buttons := make([]string, len(s.Actions))
