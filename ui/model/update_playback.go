@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -398,16 +399,35 @@ func failsEachVideo(path string, err error) bool {
 	return playlist.IsYTDL(path) && !ytdlUnavailable(err)
 }
 
-// ytdlUnavailable reports a YouTube video that will not play. A transient
+// ytdlTrackErrors are parts of the yt-dlp errors that name a fault of this one
+// track, in lower case. The other tracks of the queue can still play.
+var ytdlTrackErrors = []string{
+	"video unavailable",
+	"private video",
+	"this video has been removed",
+	"in your country",
+	"geo restriction",
+	"members-only",
+	"music premium members",
+	"requires payment",
+	"confirm your age",
+	"live event will begin",
+	"premieres in",
+	"drm protected",
+	"track not found",
+	"http error 404",
+}
+
+// ytdlUnavailable reports a yt-dlp track that will not play. A transient
 // yt-dlp failure stays on the track so the user can retry it.
 func ytdlUnavailable(err error) bool {
 	if err == nil {
 		return false
 	}
 	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "video unavailable") ||
-		strings.Contains(msg, "private video") ||
-		strings.Contains(msg, "this video has been removed")
+	return slices.ContainsFunc(ytdlTrackErrors, func(part string) bool {
+		return strings.Contains(msg, part)
+	})
 }
 
 // handleTrackSaved reports the result of a track save or download.

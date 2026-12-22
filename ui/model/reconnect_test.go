@@ -386,6 +386,7 @@ func TestLostVideoSkipsOnlyWhenItIsUnavailable(t *testing.T) {
 	}{
 		{name: "sign-in check", refused: "yt-dlp: Sign in to confirm you're not a bot"},
 		{name: "removed video", refused: "yt-dlp: Video unavailable", want: 1},
+		{name: "blocked video", refused: "yt-dlp: The uploader has not made this video available in your country", want: 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			engine := &flakyEngine{}
@@ -408,6 +409,46 @@ func TestLostVideoSkipsOnlyWhenItIsUnavailable(t *testing.T) {
 				t.Fatalf("index = %d, playing = %v, err = %v, want index %d", m.playlist.Index(), engine.playing, m.err, tt.want)
 			}
 		})
+	}
+}
+
+// The texts come from yt-dlp 2026.12.12 and from YouTube.
+func TestYTDLUnavailable(t *testing.T) {
+	for _, tt := range []struct {
+		text string
+		want bool
+	}{
+		{"[youtube] a: Video unavailable. This video is no longer available due to a copyright claim", true},
+		{"[youtube] a: Private video. Sign in if you've been granted access to this video", true},
+		{"[youtube] a: This video has been removed for violating YouTube's Terms of Service", true},
+		{"[youtube] a: The uploader has not made this video available in your country", true},
+		{"[youtube] a: Join this channel to get access to members-only content like this video, and other exclusive perks.", true},
+		{"[youtube] a: This video is only available to Music Premium members", true},
+		{"[youtube] a: This video requires payment to watch.", true},
+		{"[youtube] a: Sign in to confirm your age. This video may be inappropriate for some users.", true},
+		{"[youtube] a: This live event will begin in 3 hours.", true},
+		{"[youtube] a: Premieres in 47 minutes", true},
+		{"[soundcloud] 1: This video is DRM protected", true},
+		{"[soundcloud] 1: This video is not available from your location due to geo restriction", true},
+		{"[soundcloud] a/b: Unable to download JSON metadata: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)", true},
+		{"[mixcloud] a_b: Track not found", true},
+		{"[mixcloud] a_b: Track unavailable in your country due to licensing restrictions", true},
+
+		// These hit each video, or they end by themselves.
+		{"[youtube] a: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.", false},
+		{"[youtube] a: This content isn't available, try again later. The current session has been rate-limited by YouTube for up to an hour.", false},
+		{"[youtube] a: Requested format is not available. Use --list-formats for a list of available formats", false},
+		{"[youtube] a: The following content is not available on this app.", false},
+		{"[youtube] a: Unable to download API page: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)", false},
+		{"[youtube] a: Unable to download webpage: HTTP Error 429: Too Many Requests", false},
+		{"[youtube] a: Unable to download webpage: <urllib3.connection.HTTPSConnection>: Failed to resolve 'www.youtube.com'", false},
+	} {
+		if got := ytdlUnavailable(errors.New("yt-dlp: " + tt.text)); got != tt.want {
+			t.Errorf("ytdlUnavailable(%q) = %v, want %v", tt.text, got, tt.want)
+		}
+	}
+	if ytdlUnavailable(nil) {
+		t.Error("ytdlUnavailable(nil) = true")
 	}
 }
 
