@@ -6,7 +6,22 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 )
+
+// TestLongEscapeSequenceDraws covers a plugin frame with an escape sequence of
+// more than 32 parameters. It ended cliamp in the renderer of Bubble Tea.
+func TestLongEscapeSequenceDraws(t *testing.T) {
+	for _, n := range []int{32, 33, 200} {
+		sgr := "\x1b[1" + strings.Repeat(";1", n-1) + "m"
+		frame := fitVisualizerFrame(sgr+"ab", 2, 1)
+		screen := uv.NewScreenBuffer(2, 1)
+		uv.NewStyledString(frame).Draw(screen, screen.Bounds())
+		if got := screen.CellAt(1, 0).String(); got != "b" {
+			t.Errorf("%d parameters: second cell = %q, want b", n, got)
+		}
+	}
+}
 
 func TestBuiltinModesExactFrameMatchesFitter(t *testing.T) {
 	sizes := []struct{ cols, rows int }{
