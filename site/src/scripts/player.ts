@@ -6,7 +6,7 @@ const get = (id: string) => document.getElementById(id)!;
 const volume = document.querySelector<HTMLInputElement>('#volume')!;
 const list = get('station-list');
 const tuneButtons = document.querySelectorAll<HTMLButtonElement>('[data-tune]');
-const favorites = new Set<number>();
+let favorites = new Set<string>();
 let selected = 0;
 let audio: HTMLAudioElement | null = null;
 let context: AudioContext | undefined;
@@ -52,7 +52,7 @@ function updateControls() {
   get('genre').textContent = station.genre;
   get('index').textContent = `${selected + 1}/${stations.length}`;
   player.style.setProperty('--offset', `${100 * selected / stations.length}%`);
-  get('favorite').setAttribute('aria-pressed', String(favorites.has(selected)));
+  showFavorites();
   get('player-command').textContent = `cliamp ${station.url}.pls`;
   for (const button of tuneButtons) {
     button.setAttribute('aria-current', String(Number(button.dataset.tune) === selected));
@@ -211,13 +211,27 @@ get('browse').onclick = () => {
 for (const button of tuneButtons) {
   button.onclick = () => tune(Number(button.dataset.tune));
 }
+function showFavorites() {
+  get('favorite').setAttribute('aria-pressed', String(favorites.has(stations[selected].slug)));
+  stations.forEach(({ slug }, i) => list.children[i].classList.toggle('saved', favorites.has(slug)));
+}
+// The browser can block the storage. The favorites then last until the page closes.
+function loadFavorites() {
+  try {
+    favorites = new Set<string>(JSON.parse(localStorage.getItem('favorites') ?? '[]'));
+  } catch {}
+  showFavorites();
+}
 get('favorite').onclick = () => {
-  if (favorites.has(selected)) favorites.delete(selected);
-  else favorites.add(selected);
-  updateControls();
-  const row = list.querySelector(`[data-tune="${selected}"]`)!;
-  row.classList.toggle('saved', favorites.has(selected));
+  const { slug } = stations[selected];
+  if (!favorites.delete(slug)) favorites.add(slug);
+  try {
+    localStorage.setItem('favorites', JSON.stringify([...favorites]));
+  } catch {}
+  showFavorites();
 };
+// Another tab changed the favorites.
+addEventListener('storage', loadFavorites);
 function changeVolume() {
   const value = Number(volume.value);
   const blocks = Math.round(value / 10);
@@ -317,3 +331,4 @@ demo?.querySelector('video')?.addEventListener('play', () => {
 demo?.addEventListener('close', () => takeMediaKeys(true));
 
 changeVolume();
+loadFavorites();
