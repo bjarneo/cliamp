@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -683,7 +684,7 @@ func (m *Model) plMgrFinishUndo(undo plManagerUndo) {
 	m.plMgrRefreshList()
 	if m.plManager.screen == plMgrScreenTracks && m.plManager.selPlaylist == undo.name {
 		if undo.restore != nil {
-			m.plManager.reload = true
+			m.plManager.reload, m.plManager.undone = true, true
 		} else {
 			m.plMgrRestoreTracks(undo.tracks, undo.missingLocal)
 		}
@@ -843,12 +844,20 @@ func (m *Model) plMgrRemoveSelectedTracks() {
 // are real track indices in ascending order.
 func (m *Model) plMgrDropRows(indices []int) {
 	m.plMgrEnsureMissingLocal()
+	marked := make(map[int]bool)
+	for i := range m.plManager.marked {
+		if above, dropped := slices.BinarySearch(indices, i); !dropped {
+			marked[i-above] = true
+		}
+	}
+	above, _ := slices.BinarySearch(indices, m.plManager.savedCursor)
+	m.plManager.savedCursor -= above
 	for i := len(indices) - 1; i >= 0; i-- {
 		idx := indices[i]
 		m.plManager.tracks = append(m.plManager.tracks[:idx], m.plManager.tracks[idx+1:]...)
 		m.plManager.missingLocal = append(m.plManager.missingLocal[:idx], m.plManager.missingLocal[idx+1:]...)
 	}
-	m.plManager.marked = make(map[int]bool)
+	m.plManager.marked = marked
 	if m.plManager.filter != "" {
 		m.plMgrRecomputeFilter()
 	}

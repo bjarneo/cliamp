@@ -291,6 +291,7 @@ type plManagerState struct {
 	loading          string
 	reload           bool // the open tracks are older than their playlist
 	reloading        bool // a command reads the open tracks again
+	undone           bool // the reload shows an undo
 	reloadGen        uint64
 	visible          bool
 	screen           plMgrScreenType

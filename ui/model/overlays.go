@@ -330,7 +330,7 @@ func (m *Model) plMgrShowTracks(name string, tracks []playlist.Track, missing []
 	m.plManager.selPlaylist = name
 	m.plManager.tracks, m.plManager.missingLocal = tracks, missing
 	// A read that still runs is older than these tracks.
-	m.plManager.reload, m.plManager.reloading = false, false
+	m.plManager.reload, m.plManager.reloading, m.plManager.undone = false, false, false
 	nextRequest(&m.plManager.reloadGen)
 	m.plManager.marked = make(map[int]bool)
 	m.plManager.sortMode = 0

@@ -209,6 +209,8 @@ func TestManagerHeaderNamesTheSortOfTheRows(t *testing.T) {
 		{[]string{"s", "x"}, "track"},
 		{[]string{"s", "x", "u"}, "track"},
 		{[]string{"s", "add"}, ""},
+		{[]string{"s", "dir"}, ""},
+		{[]string{"s", "down", "w", "p"}, ""},
 	} {
 		t.Run(strings.Join(tc.keys, " "), func(t *testing.T) {
 			m, _, _ := queueOpModel(t, false, "", 0)
@@ -216,13 +218,21 @@ func TestManagerHeaderNamesTheSortOfTheRows(t *testing.T) {
 			m.plManager.visible = true
 			m.plMgrEnterTrackList("Mix")
 			for _, key := range tc.keys {
-				if key == "add" {
+				switch key {
+				case "add":
 					if _, _, err := m.writeTracksToPlaylist("Mix", []playlist.Track{{Path: "/music/0.mp3", Title: "0"}}); err != nil {
 						t.Fatal(err)
 					}
 					m.refreshPlaylistManagerAfterWrite("Mix")
-				} else {
-					m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: key})
+				case "dir":
+					dir := t.TempDir()
+					if err := os.WriteFile(filepath.Join(dir, "0.mp3"), nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					m.plMgrAddDirSources("Mix", []string{dir})
+				default:
+					msg, _ := keyPressFor(key)
+					m.handleKey(msg)
 				}
 				deliver(&m, m.reloadLocalTracks())
 			}
@@ -308,6 +318,81 @@ func TestManagerMarkFollowsPrepend(t *testing.T) {
 	got, err := p.Tracks("Mix")
 	if err != nil || !slices.Equal(trackTitles(got), []string{"A", "B"}) {
 		t.Fatalf("remaining tracks: %v, %v", got, err)
+	}
+}
+
+// An undo of a removal puts the cursor back on the track that returns.
+func TestManagerUndoReturnsToTheRemovedRow(t *testing.T) {
+	m, _, _ := queueOpModel(t, false, "", 0)
+	m.openPlaylistManager()
+	m.plMgrEnterTrackList("Mix")
+	for _, key := range []string{"down", "x", "u"} {
+		msg, _ := keyPressFor(key)
+		m.handleKey(msg)
+		deliver(&m, m.reloadLocalTracks())
+	}
+	if got := trackTitles(m.plMgrSelectedTracks()); !slices.Equal(got, []string{"B"}) {
+		t.Fatalf("the cursor is on %v, want B", got)
+	}
+}
+
+// A reload of the open tracks screen can put a new row first. The cursor, the
+// marks and the place from before a filter stay on their tracks.
+func TestManagerReloadFollowsTheTracks(t *testing.T) {
+	for _, tc := range []struct {
+		list      string
+		steps     string // keys, and play:X for a track X that starts
+		cursor    string
+		wantMarks string
+	}{
+		{history.PlaylistName, "down space play:N", "C", "B"},
+		{history.PlaylistName, "down space play:D", "C", "B"},
+		{history.PlaylistName, "down space play:C", "C", "B"},
+		{history.PlaylistName, "space space play:B play:N", "C", "BA"},
+		{history.PlaylistName, "/ b a n d enter down space play:N", "C", "B"},
+		{history.PlaylistName, "down down / b a n d play:N esc", "C", ""},
+		{favorites.PlaylistName, "down space f", "D", "B"},
+		{favorites.PlaylistName, "space end f", "C", "A"},
+	} {
+		t.Run(tc.list+" "+tc.steps, func(t *testing.T) {
+			m, _, _ := queueOpModel(t, false, "", 0)
+			m.favStore, m.historyStore = favorites.New(), history.New()
+			m.localProvider = local.New(m.favStore, m.historyStore)
+			band := func(title string) playlist.Track {
+				return playlist.Track{Path: "/music/" + title + ".mp3", Title: title, Artist: "Band"}
+			}
+			for i, title := range []string{"D", "C", "B", "A"} {
+				if err := m.historyStore.Record(band(title), time.Unix(int64(1000+i), 0)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := m.favStore.Toggle(band(title)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.openPlaylistManager()
+			m.plMgrEnterTrackList(tc.list)
+			for _, step := range strings.Fields(tc.steps) {
+				if title, ok := strings.CutPrefix(step, "play:"); ok {
+					m.nowPlaying(band(title))
+				} else {
+					msg, _ := keyPressFor(step)
+					m.handleKey(msg)
+				}
+				deliver(&m, m.reloadLocalTracks())
+			}
+			cursor, marks := "", ""
+			for i, track := range m.plManager.tracks {
+				if i == m.plMgrTrackRealIndex(m.plManager.cursor) {
+					cursor = track.Title
+				}
+				if m.plManager.marked[i] {
+					marks += track.Title
+				}
+			}
+			if cursor != tc.cursor || marks != tc.wantMarks {
+				t.Errorf("rows %v: cursor on %q with the marks %q, want %q and %q", trackTitles(m.plManager.tracks), cursor, marks, tc.cursor, tc.wantMarks)
+			}
+		})
 	}
 }
 

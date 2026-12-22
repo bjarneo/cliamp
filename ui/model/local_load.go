@@ -128,8 +128,10 @@ func (m *Model) reloadLocalTracks() tea.Cmd {
 	}
 }
 
-// finishLocalReload puts the new rows in place. The cursor keeps its row
-// number, and the marks follow their tracks. An active filter runs again.
+// finishLocalReload puts the new rows in place. A new row can go first, so the
+// cursor and the marks follow their tracks. The cursor keeps its row number
+// when its track is gone and after an undo, which puts a removed track back
+// there. An active filter runs again.
 func (m *Model) finishLocalReload(msg localReloadMsg) {
 	pm := &m.plManager
 	if msg.gen != pm.reloadGen {
@@ -139,22 +141,37 @@ func (m *Model) finishLocalReload(msg localReloadMsg) {
 	if pm.reload || msg.err != nil || !pm.visible || pm.screen != plMgrScreenTracks {
 		return
 	}
-	marked := make(map[pathRow]bool)
+	rows := make(map[pathRow]int, len(msg.tracks))
+	for i, row := range pathRowsOf(msg.tracks) {
+		rows[row] = i
+	}
+	cursor, savedCursor, marked := -1, pm.savedCursor, make(map[int]bool)
+	oldCursor := m.plMgrTrackRealIndex(pm.cursor)
 	for i, row := range pathRowsOf(pm.tracks) {
+		to, ok := rows[row]
+		if !ok {
+			continue
+		}
 		if pm.marked[i] {
-			marked[row] = true
+			marked[to] = true
+		}
+		if i == oldCursor && !pm.undone {
+			cursor = to
+		}
+		if i == pm.savedCursor {
+			savedCursor = to
 		}
 	}
+	pm.undone = false
 	pm.tracks, pm.missingLocal = msg.tracks, msg.missing
 	pm.showAlbumHeaders = m.headersFor(msg.tracks)
-	pm.marked = make(map[int]bool)
-	for i, row := range pathRowsOf(pm.tracks) {
-		if marked[row] {
-			pm.marked[i] = true
-		}
-	}
+	pm.marked, pm.savedCursor = marked, savedCursor
 	if pm.filter != "" {
 		m.plMgrRecomputeFilter()
+		cursor = slices.Index(pm.filtered, cursor)
+	}
+	if cursor >= 0 {
+		pm.cursor = cursor
 	}
 	m.plMgrClampTrackCursor()
 }
