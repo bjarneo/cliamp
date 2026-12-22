@@ -94,6 +94,38 @@ exec SLEEP 60`, time.Now().Format(time.DateOnly), u.Hostname(), u.Port()))
 	return SoloistOptions{APIKey: "key", BinaryPath: bin, DataDir: t.TempDir(), CacheDir: t.TempDir()}
 }
 
+// Without capture, the EQ has no effect on Soloist, so the hint must name what
+// the user has to install or to start.
+func TestSoloistCaptureProbeNamesTheGap(t *testing.T) {
+	for _, tt := range []struct {
+		name             string
+		pactl            string // body of the pactl script, empty when pactl is missing
+		recorder         string
+		wantMode, wantIn string
+	}{
+		{name: "no pactl", recorder: "parec", wantIn: "needs pactl on PATH"},
+		{name: "no recorder", pactl: "exit 0", wantIn: "needs parec or pw-record on PATH"},
+		{name: "no server", pactl: "echo 'Connection failure: Connection refused' >&2; exit 1", recorder: "parec", wantIn: "Connection refused"},
+		{name: "parec", pactl: "exit 0", recorder: "parec", wantMode: "pipewire-capture"},
+		{name: "pw-record", pactl: "exit 0", recorder: "pw-record", wantMode: "pipewire-capture"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tools := &fakeAudioTools{dir: t.TempDir()}
+			t.Setenv("PATH", tools.dir)
+			if tt.pactl != "" {
+				tools.script(t, "pactl", tt.pactl)
+			}
+			if tt.recorder != "" {
+				tools.script(t, tt.recorder, "exit 0")
+			}
+			mode, hint := soloistCaptureProbe(false)
+			if mode != tt.wantMode || (hint == "") != (tt.wantIn == "") || !strings.Contains(hint, tt.wantIn) {
+				t.Errorf("soloistCaptureProbe() = (%q, %q), want mode %q and a hint with %q", mode, hint, tt.wantMode, tt.wantIn)
+			}
+		})
+	}
+}
+
 // A restart of the audio server ends the capture process and removes the sink
 // that Soloist plays to. The next track needs a new sink, capture and Soloist.
 func TestSoloistRestartsEndedCapture(t *testing.T) {

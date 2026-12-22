@@ -28,31 +28,26 @@ const (
 
 var soloistSinkSeq atomic.Uint64
 
-// CanPipeWireCapture reports whether Linux PipeWire/PulseAudio capture tools
-// (pactl plus parec or pw-record) are available and the audio server responds.
-func CanPipeWireCapture() bool {
+// soloistCaptureProbe returns the audio mode of the PCM capture. The mode is
+// empty when a tool is missing or the audio server does not respond, and the
+// hint then names the cause. Only macOS uses request.
+func soloistCaptureProbe(request bool) (mode, hint string) {
 	if _, err := exec.LookPath("pactl"); err != nil {
-		return false
+		return "", "audio capture needs pactl on PATH"
 	}
 	if _, err := exec.LookPath("parec"); err != nil {
 		if _, err := exec.LookPath("pw-record"); err != nil {
-			return false
+			return "", "audio capture needs parec or pw-record on PATH"
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "pactl", "info")
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	return cmd.Run() == nil
-}
-
-// soloistCaptureProbe returns the audio mode of the PCM capture, or an empty
-// mode when cliamp cannot capture. Only macOS has a hint and uses request.
-func soloistCaptureProbe(request bool) (mode, hint string) {
-	if CanPipeWireCapture() {
-		return "pipewire-capture", ""
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", strings.TrimSpace(fmt.Sprintf("audio capture needs a running PipeWire server. pactl info: %v. %s", err, firstMeaningfulLine(string(out))))
 	}
-	return "", ""
+	return "pipewire-capture", ""
 }
 
 // soloistCapture owns a private PipeWire/PulseAudio virtual null sink and a
