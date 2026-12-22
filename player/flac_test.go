@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -246,6 +247,55 @@ func TestFLACPlaysPastDamagedFrames(t *testing.T) {
 			t.Fatalf("from sample %d to the damage at %d: %d samples played", pos, end, n)
 		}
 		got, pos = got[n:], part.next*flacTestBlock
+	}
+}
+
+// The FLAC library reads a lost part of zeros as 1 value, so a limit for each
+// frame ends that read. The file is longer than this limit.
+func TestFLACPlaysPastALostPart(t *testing.T) {
+	limit := flacMaxFrame
+	flacMaxFrame = 8 << 10
+	t.Cleanup(func() { flacMaxFrame = limit })
+
+	const lost, next = 20, 25 // frame numbers
+	data, frames := testFLAC(false, flacTestLen)
+	// The subframe header after the 8 bytes of the frame header announces a
+	// number that ends at the next bit with the value 1.
+	cut := append(data[:frames[lost]+8:frames[lost]+8], 0x03)
+	data = append(append(cut, make([]byte, 64<<10)...), data[frames[next]:]...)
+
+	path := filepath.Join(t.TempDir(), "lost.flac")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, err := decodeFLAC(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	d := s.(*flacDecoder)
+
+	if _, err := d.decoderAt(int64(frames[lost])); err == nil || !strings.Contains(err.Error(), "a frame has no end") {
+		t.Errorf("the decoder at the lost part gives the error %v, want the limit", err)
+	}
+	got := playFLAC(d)
+	if want := flacTestLen - (next-lost)*flacTestBlock; len(got) > want || len(got) <= want-flacReadFrames || d.Err() != nil {
+		t.Errorf("%d samples played with error %v, want %d", len(got), d.Err(), want)
+	}
+	if last := got[len(got)-1]; last != flacTestValue(flacTestLen-1) {
+		t.Errorf("the last sample is %d, want %d", last, flacTestValue(flacTestLen-1))
+	}
+	for _, tt := range []struct{ seek, want int }{
+		{flacTestBlock*lost + 5, flacTestBlock * next},
+		{flacTestBlock*lost - 5, flacTestBlock*lost - 5},
+	} {
+		if err := d.Seek(tt.seek); err != nil || d.Position() != tt.want {
+			t.Errorf("Seek(%d) = %v at %d, want %d", tt.seek, err, d.Position(), tt.want)
+		}
 	}
 }
 

@@ -22,6 +22,11 @@ const flacHeaderSize = 4 + 4 + 34
 // the sample size.
 const flacFixedBits = 0xffff0f0f
 
+// flacMaxFrame limits the bytes of 1 frame, because the FLAC library reads a
+// lost part of zeros as 1 value. The largest frame, with 65535 samples in 8
+// channels of 32 bits, needs 2 MiB. It is a variable so that tests can lower it.
+var flacMaxFrame = 3 << 20
+
 // flacReadFrames is the size of 1 read from the FLAC library. When a frame does
 // not decode, the library also drops the samples before it in the same read.
 const flacReadFrames = 512
@@ -56,6 +61,9 @@ func decodeFLAC(rc io.ReadCloser) (beep.StreamSeekCloser, beep.Format, error) {
 	d := &flacDecoder{StreamSeekCloser: s, source: rc, pos: s.Position()}
 	if file, ok := rc.(*os.File); ok && d.readHeader(file) == nil {
 		d.file = file
+		if first, err := d.decoderAt(d.start); err == nil {
+			d.StreamSeekCloser = first
+		}
 	}
 	return d, format, nil
 }
@@ -176,9 +184,10 @@ func (d *flacDecoder) find(p int) (before, after beep.StreamSeekCloser, err erro
 	if err != nil {
 		return nil, nil, err
 	}
+	damaged := make(map[int64]bool)
 	for lo, hi := d.start, info.Size(); lo < hi; {
 		mid := lo + (hi-lo)/2
-		s, at, err := d.frameFrom(mid, hi)
+		s, at, err := d.frameFrom(mid, hi, damaged)
 		switch {
 		case err != nil:
 			return nil, nil, err
@@ -195,8 +204,9 @@ func (d *flacDecoder) find(p int) (before, after beep.StreamSeekCloser, err erro
 
 // frameFrom returns a decoder at the first intact frame that starts in the
 // bytes from off to end, and the offset of that frame. The decoder is nil when
-// there is no such frame.
-func (d *flacDecoder) frameFrom(off, end int64) (beep.StreamSeekCloser, int64, error) {
+// there is no such frame. damaged keeps the offsets that do not decode, because
+// the search comes to the frame before a lost part many times.
+func (d *flacDecoder) frameFrom(off, end int64, damaged map[int64]bool) (beep.StreamSeekCloser, int64, error) {
 	buf := make([]byte, 32<<10)
 	for off < end {
 		n, err := d.file.ReadAt(buf, off)
@@ -214,14 +224,54 @@ func (d *flacDecoder) frameFrom(off, end int64) (beep.StreamSeekCloser, int64, e
 			// The audio data can hold the same bits. Only a frame has the
 			// correct checksums.
 			at := off + int64(i)
-			r := io.MultiReader(bytes.NewReader(d.header), io.NewSectionReader(d.file, at, math.MaxInt64-at))
-			if s, _, err := flac.Decode(r); err == nil {
+			if damaged[at] {
+				continue
+			}
+			if s, err := d.decoderAt(at); err == nil {
 				return s, at, nil
 			}
+			damaged[at] = true
 		}
 		off += int64(n)
 	}
 	return nil, 0, nil
+}
+
+// decoderAt returns a decoder at the frame that starts at offset at.
+func (d *flacDecoder) decoderAt(at int64) (beep.StreamSeekCloser, error) {
+	data := &flacData{io.NewSectionReader(d.file, at, math.MaxInt64-at), flacMaxFrame}
+	s, _, err := flac.Decode(io.MultiReader(bytes.NewReader(d.header), data))
+	if err != nil {
+		return nil, err
+	}
+	return &flacFrames{s, data}, nil
+}
+
+// flacFrames is a decoder of the FLAC library that reads a limited number of
+// bytes for each call.
+type flacFrames struct {
+	beep.StreamSeekCloser
+	data *flacData
+}
+
+func (f *flacFrames) Stream(samples [][2]float64) (int, bool) {
+	f.data.left = flacMaxFrame
+	return f.StreamSeekCloser.Stream(samples)
+}
+
+// flacData is the input of flacFrames. It fails when left is 0.
+type flacData struct {
+	io.Reader
+	left int
+}
+
+func (r *flacData) Read(p []byte) (int, error) {
+	if r.left <= 0 {
+		return 0, errors.New("a frame has no end")
+	}
+	n, err := r.Reader.Read(p[:min(len(p), r.left)])
+	r.left -= n
+	return n, err
 }
 
 func (d *flacDecoder) Close() error { return d.source.Close() }
