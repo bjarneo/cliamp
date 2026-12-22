@@ -14,6 +14,16 @@ import (
 	"time"
 )
 
+// savedStations returns the stations in the favorites file at path.
+func savedStations(t *testing.T, path string) []CatalogStation {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parseStations(data)
+}
+
 func TestFavoritesToggle(t *testing.T) {
 	f := &Favorites{path: filepath.Join(t.TempDir(), favoritesFile)}
 	station := CatalogStation{Name: "Test FM", URL: "https://test.example/stream"}
@@ -25,9 +35,8 @@ func TestFavoritesToggle(t *testing.T) {
 		if f.Contains(station.URL) != wantAdded || f.Revision() != uint64(i+1) {
 			t.Fatal("toggle did not update membership and revision")
 		}
-		loaded, err := loadFavoriteStations(f.path)
-		if err != nil || !slices.Equal(loaded, f.Stations()) {
-			t.Fatalf("disk and snapshot differ: %+v, %v", loaded, err)
+		if loaded := savedStations(t, f.path); !slices.Equal(loaded, f.Stations()) {
+			t.Fatalf("disk and snapshot differ: %+v", loaded)
 		}
 	}
 }
@@ -65,10 +74,7 @@ func TestFavoritesRoundTrip(t *testing.T) {
 	}
 
 	// Reload
-	loaded, err := loadFavoriteStations(path)
-	if err != nil {
-		t.Fatalf("loadFavoriteStations: %v", err)
-	}
+	loaded := savedStations(t, path)
 	if len(loaded) != 2 {
 		t.Fatalf("expected 2 stations, got %d", len(loaded))
 	}
@@ -415,9 +421,8 @@ func TestFavoritesUpdateMovesAStationToItsNewURL(t *testing.T) {
 	if got := f.Stations(); len(got) != 1 || got[0] != next {
 		t.Fatalf("Stations = %+v, want %+v", got, next)
 	}
-	loaded, err := loadFavoriteStations(path)
-	if err != nil || len(loaded) != 1 || loaded[0] != next {
-		t.Fatalf("disk = %+v, %v", loaded, err)
+	if loaded := savedStations(t, path); len(loaded) != 1 || loaded[0] != next {
+		t.Fatalf("disk = %+v", loaded)
 	}
 
 	if updated, err := f.Update(next.URL, next); err != nil || updated {
@@ -468,5 +473,68 @@ func TestRestoreFavorite(t *testing.T) {
 		if got := LoadFavorites().Stations(); !slices.Equal(got, stations) {
 			t.Fatalf("file after the undo = %+v, want %+v", got, stations)
 		}
+	}
+}
+
+// A write must not drop the lines that the parser cannot read. The other
+// stations and places still show.
+func TestWriteRefusesDamagedFile(t *testing.T) {
+	const (
+		stations = "[[station]]\nname = \"Jazz\"\nurl = \"https://jazz.example/live\"\n\n[station]\nname = \"Rock\"\nurl = \"https://rock.example/live\"\n"
+		places   = "[[country]]\ncode = \"NO\"\nname = \"\"\"Norway\"\n\n[[country]]\ncode = \"DE\"\n"
+	)
+	news := CatalogStation{Name: "News", URL: "https://news.example/live"}
+	tests := []struct {
+		name, file, content, want string
+		write                     func(f *Favorites, p *Pins) error
+		shown                     func(f *Favorites, p *Pins) int
+	}{
+		{"favorite", favoritesFile, stations, "cannot edit radio_favorites.toml: line 5",
+			func(f *Favorites, _ *Pins) error { _, err := f.Toggle(news); return err },
+			func(f *Favorites, _ *Pins) int { return f.Count() }},
+		{"new address of a favorite", favoritesFile, stations, "cannot edit radio_favorites.toml: line 5",
+			func(f *Favorites, _ *Pins) error {
+				_, err := f.Update("https://jazz.example/live", CatalogStation{Name: "Jazz", URL: "https://jazz.example/new"})
+				return err
+			},
+			func(f *Favorites, _ *Pins) int { return f.Count() }},
+		{"pin", pinsFile, places, "cannot edit radio_countries.toml: line 3",
+			func(_ *Favorites, p *Pins) error { _, err := p.Toggle(Place{Code: "SE", Name: "Sweden"}); return err },
+			func(_ *Favorites, p *Pins) int { return len(p.Places()) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			path := filepath.Join(dir, tt.file)
+			writeFile(t, path, tt.content)
+			f, p := LoadFavorites(), LoadPins()
+			if err := tt.write(f, p); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error = %v, want %q", err, tt.want)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != tt.content {
+				t.Errorf("file = %q, %v, want no change", data, err)
+			}
+			if n := tt.shown(f, p); n != 1 {
+				t.Errorf("%d entries show, want 1", n)
+			}
+		})
+	}
+}
+
+// A station that a user added by hand can have no name. The next write must
+// keep it.
+func TestFavoriteWithoutAName(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	path := filepath.Join(dir, favoritesFile)
+	const url = "https://jazz.example/live"
+	writeFile(t, path, "[[station]]\nurl = \""+url+"\"\n")
+	f := LoadFavorites()
+	if _, err := f.Toggle(CatalogStation{Name: "News", URL: "https://news.example/live"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := savedStations(t, path); len(got) != 2 || got[0].URL != url || got[0].Name != url {
+		t.Errorf("stations = %+v, want the station without a name first, with its URL as the name", got)
 	}
 }

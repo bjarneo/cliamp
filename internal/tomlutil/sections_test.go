@@ -416,7 +416,7 @@ func TestCheckEntries(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckEntries([]byte(tt.data))
+			err := CheckEntries([]byte(tt.data), "entry", "path")
 			if (err != nil) != (tt.wantErr != "") || err != nil && !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("CheckEntries() = %v, want %q", err, tt.wantErr)
 			}

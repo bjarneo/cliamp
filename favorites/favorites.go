@@ -321,7 +321,7 @@ func (s *Store) loadForWriteLocked() ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := tomlutil.CheckEntries(data); err != nil {
+	if err := tomlutil.CheckEntries(data, "entry", "path"); err != nil {
 		return nil, fmt.Errorf("cannot edit %s: %w", filepath.Base(s.path), err)
 	}
 	return parse(data), nil

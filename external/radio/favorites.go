@@ -1,6 +1,7 @@
 package radio
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -40,12 +41,12 @@ func LoadFavorites() *Favorites {
 		return f
 	}
 	f.path = filepath.Join(dir, favoritesFile)
-	stations, err := loadFavoriteStations(f.path)
+	data, err := os.ReadFile(f.path)
 	if err != nil {
 		return f
 	}
-	f.stations = stations
-	for _, s := range stations {
+	f.stations = parseStations(data)
+	for _, s := range f.stations {
 		f.byURL[s.URL] = struct{}{}
 	}
 	return f
@@ -157,10 +158,11 @@ func (f *Favorites) setFavoriteLocked(s CatalogStation, favorite bool, at int) e
 	}
 	defer func() { _ = unlock() }()
 
-	stations, err := loadFavoriteStations(f.path)
+	data, err := readForEdit(f.path, "station", "url")
 	if err != nil {
 		return fmt.Errorf("load radio favorites: %w", err)
 	}
+	stations := parseStations(data)
 	same := func(station CatalogStation) bool { return station.URL == s.URL }
 	if slices.ContainsFunc(stations, same) != favorite {
 		if favorite {
@@ -194,10 +196,11 @@ func (f *Favorites) Update(oldURL string, s CatalogStation) (bool, error) {
 	}
 	defer func() { _ = unlock() }()
 
-	stations, err := loadFavoriteStations(f.path)
+	data, err := readForEdit(f.path, "station", "url")
 	if err != nil {
 		return false, fmt.Errorf("load radio favorites: %w", err)
 	}
+	stations := parseStations(data)
 	idx := -1
 	for i, station := range stations {
 		if station.URL == oldURL || (s.StationUUID != "" && station.StationUUID == s.StationUUID) {
@@ -270,16 +273,26 @@ func (f *Favorites) save(stations []CatalogStation) error {
 	return fileutil.WriteFileAtomic(f.path, []byte(b.String()), 0o644)
 }
 
-// loadFavoriteStations parses the favorites TOML file.
-func loadFavoriteStations(path string) ([]CatalogStation, error) {
+// readForEdit reads a file for a caller that writes its sections back. It fails
+// when the file holds a line that the write would lose. Each section needs the
+// key required. It returns nil when the file does not exist.
+func readForEdit(path, section, required string) ([]byte, error) {
 	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
 		return nil, err
 	}
+	if err := tomlutil.CheckEntries(data, section, required); err != nil {
+		return nil, fmt.Errorf("cannot edit %s: %w", filepath.Base(path), err)
+	}
+	return data, nil
+}
 
+// parseStations returns the stations of the favorites file. A station without a
+// name shows its URL.
+func parseStations(data []byte) []CatalogStation {
 	var stations []CatalogStation
 	tomlutil.ParseSections(data, "station", func(f map[string]string) {
 		s := CatalogStation{
@@ -296,9 +309,10 @@ func loadFavoriteStations(path string) ([]CatalogStation, error) {
 		if n, err := strconv.Atoi(f["bitrate"]); err == nil {
 			s.Bitrate = n
 		}
-		if s.Name != "" && s.URL != "" {
+		s.Name = cmp.Or(s.Name, s.URL)
+		if s.URL != "" {
 			stations = append(stations, s)
 		}
 	})
-	return stations, nil
+	return stations
 }

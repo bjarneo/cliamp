@@ -136,6 +136,8 @@ same surviving station, and completed catalog pages remain visible even when
 favorites change during loading. Favoriting does not fetch more catalog stations
 or interrupt an in-progress station load. Press `f` again to remove a favorite.
 After a removal in the Radio source, `Ctrl+Z` brings the station back to its place.
+When `radio_favorites.toml` holds a damaged section or a station without a URL,
+`f` shows an error that names the line and does not change the file.
 
 A favorite saved from the directory stores the station's Radio Browser UUID as
 well as its stream URL. If the saved URL stops working, cliamp asks the
@@ -187,8 +189,8 @@ state = "Oslo"
 
 On Linux and macOS, a pin or unpin uses the latest file contents under a shared
 file lock, so it keeps the pins of other cliamp instances. As with favorites,
-the action follows the marker in this instance. If cliamp cannot read the file,
-`f` shows an error and does not change the file.
+the action follows the marker in this instance. If cliamp cannot read the file
+or a section of it, `f` shows an error and does not change the file.
 
 ## Using your location
 

@@ -13,7 +13,7 @@ import (
 // validateDocument accepts the scalar fields that the playlist writer can
 // reproduce. Never discard an unknown field or a broken section on save.
 func validateDocument(data []byte) error {
-	return tomlutil.CheckFields(data, []string{"track", "dir"}, func(section, key, value string) bool {
+	return tomlutil.CheckFields(data, []string{"track", "dir"}, "path", func(section, key, value string) bool {
 		if section == "[[dir]]" {
 			return key == "recursive" && (value == "true" || value == "false")
 		}

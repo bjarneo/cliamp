@@ -1,9 +1,7 @@
 package radio
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,11 +62,11 @@ func LoadPins() *Pins {
 		return p
 	}
 	p.path = filepath.Join(dir, pinsFile)
-	places, err := loadPlaces(p.path)
+	data, err := os.ReadFile(p.path)
 	if err != nil {
 		return p
 	}
-	p.places = places
+	p.places = parsePlaces(data)
 	return p
 }
 
@@ -117,10 +115,11 @@ func (p *Pins) Toggle(place Place) (pinned bool, err error) {
 	}
 	defer func() { _ = unlock() }()
 
-	places, err := loadPlaces(p.path)
+	data, err := readForEdit(p.path, "country", "code")
 	if err != nil {
 		return wasPinned, fmt.Errorf("load radio pins: %w", err)
 	}
+	places := parsePlaces(data)
 	if slices.ContainsFunc(places, match) == wasPinned {
 		if wasPinned {
 			places = slices.DeleteFunc(places, match)
@@ -152,15 +151,7 @@ func (p *Pins) save(places []Place) error {
 	return fileutil.WriteFileAtomic(p.path, []byte(b.String()), 0o644)
 }
 
-func loadPlaces(path string) ([]Place, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
+func parsePlaces(data []byte) []Place {
 	var places []Place
 	tomlutil.ParseSections(data, "country", func(f map[string]string) {
 		code := normalizeCountryCode(f["code"])
@@ -173,5 +164,5 @@ func loadPlaces(path string) ([]Place, error) {
 		}
 		places = append(places, place)
 	})
-	return places, nil
+	return places
 }

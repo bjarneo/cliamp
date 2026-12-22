@@ -9,12 +9,13 @@ import (
 
 // CheckFields checks each line before a store rewrites a document. The
 // permissive reader can still show the valid sections of a damaged file. Each
-// section needs one of the given names and a path. Each value must end on its
-// line, because an open string or array takes the sections below it. check
-// gets the header of the section and each other field. Values keep their quotes.
-func CheckFields(data []byte, sections []string, check func(section, key, value string) bool) error {
+// section needs one of the given names and the field required. Each value must
+// end on its line, because an open string or array takes the sections below it.
+// check gets the header of the section and each other field. Values keep their
+// quotes.
+func CheckFields(data []byte, sections []string, required string, check func(section, key, value string) bool) error {
 	var section string
-	hasPath := true
+	complete := true
 	seen := make(map[string]bool)
 	var lines lineScanner
 	n := 0
@@ -28,10 +29,10 @@ func CheckFields(data []byte, sections []string, check func(section, key, value 
 		if strings.HasPrefix(line, "[") {
 			section = headerKey(line)
 			known := slices.ContainsFunc(sections, func(name string) bool { return section == "[["+name+"]]" })
-			if !hasPath || !known {
+			if !complete || !known {
 				return fmt.Errorf("line %d: invalid section or incomplete previous section", n)
 			}
-			hasPath = false
+			complete = false
 			clear(seen)
 			continue
 		}
@@ -40,9 +41,9 @@ func CheckFields(data []byte, sections []string, check func(section, key, value 
 		switch {
 		case !ok || key == "" || section == "" || seen[key] || lines.open():
 			ok = false
-		case key == "path":
-			hasPath = ValidString(val) && Unquote(val) != ""
-			ok = hasPath
+		case key == required:
+			complete = ValidString(val) && Unquote(val) != ""
+			ok = complete
 		default:
 			ok = check(section, key, val)
 		}
@@ -51,16 +52,16 @@ func CheckFields(data []byte, sections []string, check func(section, key, value 
 		}
 		seen[key] = true
 	}
-	if !hasPath {
-		return fmt.Errorf("the last section has no path")
+	if !complete {
+		return fmt.Errorf("the last section has no %s", required)
 	}
 	return nil
 }
 
-// CheckEntries is CheckFields for a store of [[entry]] sections. It accepts
+// CheckEntries is CheckFields for a store with 1 kind of section. It accepts
 // each key, because a later version can add one.
-func CheckEntries(data []byte) error {
-	return CheckFields(data, []string{"entry"}, func(_, _, value string) bool {
+func CheckEntries(data []byte, section, required string) error {
+	return CheckFields(data, []string{section}, required, func(_, _, value string) bool {
 		quoted := strings.HasPrefix(value, `"`) || strings.HasPrefix(value, "'")
 		return value != "" && (!quoted || ValidString(value))
 	})
