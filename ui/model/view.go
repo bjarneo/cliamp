@@ -510,7 +510,7 @@ func (m *Model) advanceTitleScroll(now time.Time) {
 func (m Model) renderTransient() string {
 	if !m.reconnect.at.IsZero() {
 		label := m.reconnectLabel()
-		if m.activeScreen() == screenMain && m.focus == focusPlaylist {
+		if mode, _ := m.commandContext(); mode&playerModes != 0 {
 			label += " · s stops"
 		}
 		if cause := m.playbackErr(); cause != nil {

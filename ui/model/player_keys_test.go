@@ -1,11 +1,14 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/ui"
@@ -115,6 +118,40 @@ func TestSpeedKeyDuringRealTimeTrack(t *testing.T) {
 		pressKey(t, m, tt.key)
 		if m.status.text != tt.want {
 			t.Errorf("%s: status = %q, want %q", tt.key, m.status.text, tt.want)
+		}
+	}
+}
+
+// The error of a failed save says more than the new value, so it stays.
+func TestProviderPaneKeepsTheErrorOfAFailedSave(t *testing.T) {
+	for _, key := range []string{"z", "r", "v", "m"} {
+		m, _ := playerKeyModel(t, focusProvider)
+		m.configSaver = &recordingSaver{err: errors.New("disk full")}
+		pressKey(t, m, key)
+		if m.status.kind != feedbackError || !strings.Contains(m.status.text, "disk full") {
+			t.Errorf("%s: status = %q, want the error of the save", key, m.status.text)
+		}
+	}
+}
+
+func TestReconnectNamesTheStopKeyWhereItWorks(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		focus focusArea
+		setup func(*Model)
+		want  bool
+	}{
+		{"playlist", focusPlaylist, func(*Model) {}, true},
+		{"provider pane", focusProvider, func(*Model) {}, true},
+		{"Source", focusProvPill, func(*Model) {}, true},
+		{"provider filter", focusProvider, func(m *Model) { m.provSearch.active = true }, false},
+		{"file browser", focusPlaylist, func(m *Model) { m.fileBrowser.visible = true }, false},
+	} {
+		m, _ := playerKeyModel(t, tt.focus)
+		m.reconnect.at = time.Now().Add(time.Minute)
+		tt.setup(m)
+		if got := ansi.Strip(m.renderTransient()); strings.Contains(got, "s stops") != tt.want {
+			t.Errorf("%s: message = %q, want the stop key = %t", tt.name, got, tt.want)
 		}
 	}
 }
