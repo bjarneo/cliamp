@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -330,6 +331,23 @@ func (m *Model) replacePlayerPlaylist(tracks []playlist.Track) {
 
 func (m Model) isActiveProvider(name string) bool {
 	return m.provider != nil && m.provider.Name() == name
+}
+
+// uriSource returns the name of the source that a track URI names, or "". The
+// URI starts with the key of its source, as spotify:track:1 does. A plugin URI
+// holds the key as its host, as plugin://qobuz/1 does. Unlike trackSource, it
+// makes no guess for other tracks.
+func (m *Model) uriSource(uri string) string {
+	key, rest, _ := strings.Cut(uri, ":")
+	if key == "plugin" || strings.HasPrefix(key, "plugin+") {
+		key, _, _ = strings.Cut(strings.TrimPrefix(rest, "//"), "/")
+	}
+	for _, e := range m.providers {
+		if e.Key == key {
+			return providerName(e.Provider)
+		}
+	}
+	return ""
 }
 
 // Provider keys of the sources that have their own UI rules. buildProviders

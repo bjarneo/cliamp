@@ -332,6 +332,56 @@ func TestStreamPlayedNeedsAuthAsksForSignIn(t *testing.T) {
 	}
 }
 
+// Only the source that owns the track asks for the sign-in in its pane. The
+// pane of another source keeps its list, because Enter opens the row there.
+func TestSignInErrorKeepsTheListOfAnotherSource(t *testing.T) {
+	for _, tt := range []struct {
+		name, path, open string
+		prompt           bool
+		want             string
+	}{
+		{"Spotify track in Spotify", "spotify:track:1", "Spotify", true, "Sign-in required to play Song."},
+		{"Spotify track in Radio", "spotify:track:1", "Radio", false, "Sign in to Spotify to play Song."},
+		{"Spotify track in Qobuz", "spotify:track:1", "Qobuz", false, "Sign in to Spotify to play Song."},
+		{"plugin track in its source", "plugin://qobuz/1", "Qobuz", true, "Sign-in required to play Song."},
+		{"plugin track in Radio", "plugin://qobuz/1", "Radio", false, "Sign in to Qobuz to play Song."},
+		{"plugin web address in Radio", "plugin+https://qobuz/1", "Radio", false, "Sign in to Qobuz to play Song."},
+		{"track of an older version in Radio", "qobuz://track/1", "Radio", false, "Sign in to Qobuz to play Song."},
+		{"plugin without a source", "plugin://resolver/1", "Radio", false, "Sign-in required to play Song."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newLayoutTestModel(100, 30)
+			m.player = &playbackFakeEngine{}
+			for _, key := range []string{"radio", "spotify", "qobuz"} {
+				name := strings.ToUpper(key[:1]) + key[1:]
+				prov := customStreamTestProvider{commandsTestProvider{name: name, lists: []playlist.PlaylistInfo{{ID: "1", Name: name + " list"}}}}
+				m.providers = append(m.providers, provider.Entry{Key: key, Name: name, Provider: prov})
+				if name == tt.open {
+					m.provider, m.provPane.lists = prov, prov.lists
+				}
+			}
+			m.focus = focusProvider
+			m.recomputeLayout()
+			track := playlist.Track{Path: tt.path, Title: "Song", Stream: true}
+			m.playlist.Replace([]playlist.Track{track})
+			m.playTrack(track)
+
+			sendMsg(&m, streamPlayedMsg{path: tt.path, gen: m.requests.stream, err: fmt.Errorf("start: %w", playlist.ErrNeedsAuth)})
+
+			want := tt.open + " list"
+			if tt.prompt {
+				want = "Sign in to " + tt.open + ". Press Enter to continue."
+			}
+			if body := stripAnsi(m.renderProviderList()); !strings.Contains(body, want) {
+				t.Errorf("the pane shows %q, want %q", strings.TrimSpace(body), want)
+			}
+			if m.status.text != tt.want || m.err != nil {
+				t.Errorf("status = %q, err = %v, want %q", m.status.text, m.err, tt.want)
+			}
+		})
+	}
+}
+
 // A saved server track can fail to play, for example when its server is not
 // configured. The user sees the status, as for any other remote track.
 func TestFailedServerTrackShowsStatus(t *testing.T) {

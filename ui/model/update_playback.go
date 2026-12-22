@@ -278,9 +278,16 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 	if errors.Is(msg.err, playlist.ErrNeedsAuth) {
 		// The provider session went stale, for example after Spotify
 		// revoked the refresh token. Ask for sign-in, not a raw error.
-		m.provPane.signIn = true
+		applog.Warn("play %q: %v", playlist.WithoutLogin(msg.path), msg.err)
 		m.err = nil
-		m.status.Warningf(statusTTLLong, "Sign-in required to play %s.", track.DisplayName())
+		need := "Sign-in required"
+		if source := m.uriSource(track.Path); m.isActiveProvider(source) {
+			m.provPane.signIn = true
+		} else if source != "" {
+			// The pane shows another source, which keeps its list.
+			need = "Sign in to " + source
+		}
+		m.status.Warningf(statusTTLLong, "%s to play %s.", need, track.DisplayName())
 		return nil
 	}
 	if msg.err != nil {
