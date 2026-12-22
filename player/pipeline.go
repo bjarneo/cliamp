@@ -385,7 +385,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		if err != nil {
 			return nil, fmt.Errorf("custom streamer: %w", err)
 		}
-		s := resampleWithHeadroom(p.resampleQuality, format.SampleRate, p.sr, decoder)
+		s := resampled(p.resampleQuality, format.SampleRate, p.sr, decoder)
 		return &trackPipeline{
 			decoder:       decoder,
 			stream:        s,
@@ -664,7 +664,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// Native HTTP and SSH streams read from non-seekable pipes.
 	seekable := !remote && !isSSH(path)
 
-	s := resampleWithHeadroom(p.resampleQuality, format.SampleRate, p.sr, decoder)
+	s := resampled(p.resampleQuality, format.SampleRate, p.sr, decoder)
 
 	tp := &trackPipeline{
 		decoder:         decoder,

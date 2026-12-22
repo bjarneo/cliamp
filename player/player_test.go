@@ -2049,7 +2049,7 @@ func TestNativeSeekResetsResamplerAndClearsDrained(t *testing.T) {
 		}
 	}
 	dec := &seekableRampDecoder{samples: samples}
-	stream := resampleWithHeadroom(4, 44100, 48000, dec)
+	stream := resampled(4, 44100, 48000, dec)
 	cur := &trackPipeline{
 		decoder:  dec,
 		stream:   stream,

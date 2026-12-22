@@ -15,9 +15,9 @@ const (
 	limiterMinGain = 1.0 / 8
 )
 
-// limiter lowers the level when a peak is over full scale. An EQ band or a
-// volume above 0 dB can push loud music there, and the output would cut off
-// each peak. The limiter sets the gain that the highest peak needs, and the
+// limiter lowers the level when a peak is over full scale. An EQ band, a volume
+// above 0 dB or the resampler can push loud music there, and the output would
+// cut off each peak. The limiter sets the gain that the highest peak needs, and the
 // gain then rises slowly. It changes nothing while all peaks fit.
 type limiter struct {
 	drop    float64 // the current gain is 1 - drop

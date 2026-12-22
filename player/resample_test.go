@@ -119,11 +119,9 @@ func TestResampleOvershootClips(t *testing.T) {
 	}
 }
 
-// TestResampleWithHeadroomAvoidsClipping verifies the fix: applying
-// resampleHeadroomGain before resampling keeps the overshoot of a signal
-// that peaks at full scale within [-1, 1], so the final output stage no
-// longer hard-clips it.
-func TestResampleWithHeadroomAvoidsClipping(t *testing.T) {
+// The limiter of the output lowers the peaks that the resampler makes, so the
+// output does not cut them off.
+func TestLimiterLowersResamplerPeaks(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		src  beep.Streamer
@@ -135,21 +133,25 @@ func TestResampleWithHeadroomAvoidsClipping(t *testing.T) {
 		{"hot broadcast tones 22k to 44k", newHotBroadcastStreamer(22050), 22050, 44100},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := resampleWithHeadroom(4, tc.from, tc.to, tc.src)
-			if peak := peakAbs(s, 4096); peak > 1.0 {
-				t.Fatalf("resampleWithHeadroom still overshoots 1.0: peak=%v", peak)
+			s := resampled(4, tc.from, tc.to, tc.src)
+			l := newLimiter(tc.to)
+			limited := beep.StreamerFunc(func(samples [][2]float64) (int, bool) {
+				n, ok := s.Stream(samples)
+				l.apply(samples[:n])
+				return n, ok
+			})
+			if peak := peakAbs(limited, 4096); peak > 1+1e-9 || peak < 0.7 {
+				t.Fatalf("the highest peak is %v, want at most 1 and no large drop", peak)
 			}
 		})
 	}
 }
 
-// TestResampleWithHeadroomNoopWhenRatesMatch ensures no gain is applied
-// (and no beep.Resample wrapping happens) when source and target sample
-// rates already match, so non-resampled playback loses no level.
-func TestResampleWithHeadroomNoopWhenRatesMatch(t *testing.T) {
+// Matching sample rates need no resampler.
+func TestResampledNoopWhenRatesMatch(t *testing.T) {
 	src := &squareStreamer{sr: 44100, hz: 1000}
 	unwrapped := &squareStreamer{sr: 44100, hz: 1000}
-	s := resampleWithHeadroom(4, 44100, 44100, src)
+	s := resampled(4, 44100, 44100, src)
 
 	got := make([][2]float64, 4)
 	s.Stream(got)
@@ -213,7 +215,7 @@ func TestResampleDCGain(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src := &levelDecoder{level: 1.0, left: -1}
-			r := resampleWithHeadroom(tt.quality, tt.from, tt.to, src)
+			r := resampled(tt.quality, tt.from, tt.to, src)
 			buf := make([][2]float64, 1024)
 			n, ok := r.Stream(buf)
 			if n != len(buf) || !ok {
@@ -221,11 +223,11 @@ func TestResampleDCGain(t *testing.T) {
 			}
 			// Skip edge transient of at most 128 output frames.
 			for i := 256; i < n; i++ {
-				if diff := math.Abs(buf[i][0] - resampleHeadroomGain); diff > 1e-12 {
-					t.Fatalf("sample %d left = %.15f, want %.15f (diff %.3e)", i, buf[i][0], resampleHeadroomGain, diff)
+				if diff := math.Abs(buf[i][0] - 1); diff > 1e-12 {
+					t.Fatalf("sample %d left = %.15f, want 1 (diff %.3e)", i, buf[i][0], diff)
 				}
-				if diff := math.Abs(buf[i][1] - resampleHeadroomGain); diff > 1e-12 {
-					t.Fatalf("sample %d right = %.15f, want %.15f (diff %.3e)", i, buf[i][1], resampleHeadroomGain, diff)
+				if diff := math.Abs(buf[i][1] - 1); diff > 1e-12 {
+					t.Fatalf("sample %d right = %.15f, want 1 (diff %.3e)", i, buf[i][1], diff)
 				}
 			}
 		})
@@ -252,7 +254,7 @@ func TestResampleSinePhaseAndSNR(t *testing.T) {
 			const freqL = 440.0
 			const freqR = 880.0
 			src := &stereoSineStreamer{freqL: freqL, freqR: freqR, sr: float64(tt.from), count: -1}
-			r := resampleWithHeadroom(tt.quality, tt.from, tt.to, src)
+			r := resampled(tt.quality, tt.from, tt.to, src)
 
 			const totalOut = 4096
 			buf := make([][2]float64, totalOut)
@@ -264,8 +266,8 @@ func TestResampleSinePhaseAndSNR(t *testing.T) {
 			var sigL, errL, sigR, errR float64
 			for i := 256; i < totalOut-256; i++ {
 				tm := float64(i) / float64(tt.to)
-				wantL := resampleHeadroomGain * math.Sin(2*math.Pi*freqL*tm)
-				wantR := resampleHeadroomGain * math.Cos(2*math.Pi*freqR*tm)
+				wantL := math.Sin(2 * math.Pi * freqL * tm)
+				wantR := math.Cos(2 * math.Pi * freqR * tm)
 				dL := buf[i][0] - wantL
 				dR := buf[i][1] - wantR
 				sigL += wantL * wantL
@@ -288,7 +290,7 @@ func TestResampleSinePhaseAndSNR(t *testing.T) {
 func TestResampleDownsampleAntiAliasing(t *testing.T) {
 	// A 36 kHz tone at 96 kHz lies above the 24 kHz Nyquist of 48 kHz output.
 	src := &stereoSineStreamer{freqL: 36000, freqR: 36000, sr: 96000, count: -1}
-	r := resampleWithHeadroom(4, 96000, 48000, src)
+	r := resampled(4, 96000, 48000, src)
 	buf := make([][2]float64, 4096)
 	n, ok := r.Stream(buf)
 	if n != len(buf) || !ok {
@@ -298,7 +300,7 @@ func TestResampleDownsampleAntiAliasing(t *testing.T) {
 	for i := 256; i < n-256; i++ {
 		peak = max(peak, math.Abs(buf[i][0]))
 	}
-	attenuationDB := -20 * math.Log10(peak/resampleHeadroomGain)
+	attenuationDB := -20 * math.Log10(peak)
 	if attenuationDB < 70 {
 		t.Fatalf("36 kHz stopband attenuation = %.2f dB (peak=%e), want >= 70 dB", attenuationDB, peak)
 	}
@@ -324,7 +326,7 @@ func TestResampleEOFDrainAndExactCount(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src := &fakeStreamer{val: [2]float64{0.5, -0.5}, count: tt.inFrames}
-			r := resampleWithHeadroom(4, tt.from, tt.to, src)
+			r := resampled(4, tt.from, tt.to, src)
 			buf := make([][2]float64, tt.chunkSize)
 			total := 0
 			for {
@@ -351,7 +353,7 @@ func TestResampleEOFDrainAndExactCount(t *testing.T) {
 	}
 
 	wantErr := errors.New("decode failure")
-	r := resampleWithHeadroom(4, 44100, 48000, &errStreamer{err: wantErr})
+	r := resampled(4, 44100, 48000, &errStreamer{err: wantErr})
 	if err := r.Err(); !errors.Is(err, wantErr) {
 		t.Fatalf("Err() = %v, want %v", err, wantErr)
 	}
@@ -370,7 +372,7 @@ func TestResampleZeroStreamAllocs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src := &levelDecoder{level: 0.5, left: -1}
-			r := resampleWithHeadroom(4, tt.from, tt.to, src)
+			r := resampled(4, tt.from, tt.to, src)
 			buf := make([][2]float64, 1024)
 			allocs := testing.AllocsPerRun(50, func() {
 				if n, ok := r.Stream(buf); n != len(buf) || !ok {
@@ -397,7 +399,7 @@ func BenchmarkResample(b *testing.B) {
 	for _, tc := range cases {
 		b.Run("polyphase/"+tc.name, func(b *testing.B) {
 			src := &levelDecoder{level: 0.5, left: -1}
-			r := resampleWithHeadroom(4, tc.from, tc.to, src)
+			r := resampled(4, tc.from, tc.to, src)
 			buf := make([][2]float64, 1024)
 			b.ReportAllocs()
 			for b.Loop() {

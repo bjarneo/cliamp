@@ -6,12 +6,6 @@ import (
 	"github.com/gopxl/beep/v2"
 )
 
-// resampleHeadroomGain is the linear gain folded into the resampler filter
-// coefficients. Windowed-sinc interpolation can overshoot a full-scale signal
-// such as a loudness-normalized radio stream. A -2 dB gain in the taps keeps
-// intersample peaks below 1.0 before the output stage.
-const resampleHeadroomGain = 0.7943282347242815 // 10^(-2/20)
-
 const (
 	resampleMaxExactPhases = 256
 	resampleInterpPhases   = 256
@@ -20,9 +14,10 @@ const (
 	resampleBufFrames      = 4096
 )
 
-// resampleWithHeadroom resamples s from from to to with resampleHeadroomGain
-// folded into the filter taps. When the rates match, it returns s unchanged.
-func resampleWithHeadroom(quality int, from, to beep.SampleRate, s beep.Streamer) beep.Streamer {
+// resampled returns s at the sample rate to. When the rates match, it returns s
+// unchanged. A peak of loud music can go over full scale between 2 samples of s,
+// and the limiter of the output lowers it.
+func resampled(quality int, from, to beep.SampleRate, s beep.Streamer) beep.Streamer {
 	if from == to || from <= 0 || to <= 0 {
 		return s
 	}
@@ -31,7 +26,7 @@ func resampleWithHeadroom(quality int, from, to beep.SampleRate, s beep.Streamer
 
 // polyphaseResampler converts a stereo stream between sample rates with a
 // Kaiser-windowed sinc FIR filter. It shares each phase weight across both
-// channels and folds resampleHeadroomGain into every phase row.
+// channels and keeps the level of the stream.
 type polyphaseResampler struct {
 	s       beep.Streamer
 	num     int64
@@ -147,9 +142,8 @@ func fillSincPhaseRow(row []float64, frac float64, halfLen int, fc, beta, invI0B
 		row[k] = w
 		sum += w
 	}
-	scale := resampleHeadroomGain / sum
 	for k := range taps {
-		row[k] *= scale
+		row[k] /= sum
 	}
 }
 

@@ -75,7 +75,7 @@ type vorbisFloatReader interface {
 func (cs *chainedOggStreamer) initDecoder(reader *oggvorbis.Reader) {
 	cs.reader = reader
 	cs.raw, cs.format = newRawVorbisStreamer(reader)
-	cs.stream = resampleWithHeadroom(cs.resampleQuality, cs.format.SampleRate, cs.targetSR, cs.raw)
+	cs.stream = resampled(cs.resampleQuality, cs.format.SampleRate, cs.targetSR, cs.raw)
 }
 
 // notifyMeta extracts ARTIST/TITLE from Vorbis comments and fires onMeta.
