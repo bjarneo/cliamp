@@ -67,12 +67,19 @@ func Example(t testing.TB, name string) []byte {
 	return data
 }
 
-func Module(t testing.TB, m wasm.Manifest) []byte {
+// Reactor returns the module as the compiler writes it, without a manifest.
+func Reactor(t testing.TB) []byte {
 	t.Helper()
 	data, err := fixture()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return data
+}
+
+func Module(t testing.TB, m wasm.Manifest) []byte {
+	t.Helper()
+	data := Reactor(t)
 	m.ABI = wasm.ABI
 	manifest, err := json.Marshal(m)
 	if err != nil {

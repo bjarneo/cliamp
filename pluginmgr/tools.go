@@ -2,10 +2,12 @@ package pluginmgr
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -240,6 +242,45 @@ func Package(module, manifest string) (string, error) {
 	return path, nil
 }
 
+// cargoTarget locks and returns the target directory of a Rust project. It
+// stays in the user cache directory, so cargo compiles only the changed crates
+// of the next build.
+func cargoTarget(dir string) (target string, unlock func() error, err error) {
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", nil, err
+	}
+	sum := sha256.Sum256([]byte(dir))
+	target = filepath.Join(cache, "cliamp", "plugin-build", fmt.Sprintf("%s-%x", filepath.Base(dir), sum[:4]))
+	if err := os.MkdirAll(target, 0o700); err != nil {
+		return "", nil, err
+	}
+	unlock, err = fileutil.LockFile(filepath.Join(target, ".cliamp-lock"))
+	if err != nil {
+		return "", nil, err
+	}
+	// A renamed crate leaves its old module. Cargo writes the current one
+	// again, also when no source changed.
+	for _, path := range rustModules(target) {
+		_ = os.Remove(path)
+	}
+	return target, unlock, nil
+}
+
+// rustModules lists the modules that cargo wrote to target.
+func rustModules(target string) (paths []string) {
+	release := filepath.Join(target, "wasm32-unknown-unknown", "release")
+	names, _ := fs.Glob(os.DirFS(release), "*.wasm")
+	for _, name := range names {
+		paths = append(paths, filepath.Join(release, name))
+	}
+	return paths
+}
+
 func Build(ctx context.Context, dir string) (string, error) {
 	if dir == "" {
 		dir = "."
@@ -251,8 +292,13 @@ func Build(ctx context.Context, dir string) (string, error) {
 	defer os.RemoveAll(tmp)
 	var cmd *exec.Cmd
 	module := filepath.Join(tmp, "module.wasm")
+	target := tmp // for a Rust build without a cache directory
 	if _, err := os.Stat(filepath.Join(dir, "Cargo.toml")); err == nil {
-		cmd = exec.CommandContext(ctx, "cargo", "build", "--lib", "--release", "--target", "wasm32-unknown-unknown", "--target-dir", tmp)
+		if kept, unlock, err := cargoTarget(dir); err == nil {
+			defer unlock()
+			target = kept
+		}
+		cmd = exec.CommandContext(ctx, "cargo", "build", "--lib", "--release", "--target", "wasm32-unknown-unknown", "--target-dir", target)
 		module = ""
 	} else {
 		cmd = exec.CommandContext(ctx, "go", "build", "-buildmode=c-shared", "-buildvcs=false", "-trimpath", "-ldflags=-s -w", "-o", module, ".")
@@ -265,8 +311,8 @@ func Build(ctx context.Context, dir string) (string, error) {
 		return "", fmt.Errorf("build plugin: %w", err)
 	}
 	if module == "" {
-		paths, err := filepath.Glob(filepath.Join(tmp, "wasm32-unknown-unknown", "release", "*.wasm"))
-		if err != nil || len(paths) != 1 {
+		paths := rustModules(target)
+		if len(paths) != 1 {
 			return "", errors.New("expected one Rust cdylib")
 		}
 		module = paths[0]

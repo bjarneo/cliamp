@@ -3,6 +3,7 @@ package pluginmgr
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +20,9 @@ func TestFreshSDKProject(t *testing.T) {
 		t.Run(lang, func(t *testing.T) {
 			if lang == "rust" && os.Getenv("CLIAMP_TEST_RUST") == "" {
 				t.Skip("set CLIAMP_TEST_RUST after installing wasm32-unknown-unknown")
+			}
+			if lang == "rust" {
+				t.Setenv("XDG_CACHE_HOME", t.TempDir()) // for the target directory
 			}
 			t.Chdir(t.TempDir())
 			out := silenceOutput(t)
@@ -46,6 +50,72 @@ func TestFreshSDKProject(t *testing.T) {
 				t.Fatalf("guest did not reply: %s", out)
 			}
 		})
+	}
+}
+
+// The builds of a Rust project share 1 target directory, so cargo compiles only
+// the changed crates. A script stands for cargo. It prints cached when it finds
+// the files of an earlier build.
+func TestRustBuildKeepsTargetDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script stands for cargo")
+	}
+	home := withTempHome(t)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	out := silenceOutput(t)
+	bin := t.TempDir()
+	module := filepath.Join(bin, "module.wasm")
+	if err := os.WriteFile(module, wasmtest.Reactor(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+while [ "$1" != --target-dir ]; do shift; done
+release=$2/wasm32-unknown-unknown/release
+[ -e "$2/crates" ] && echo cached
+mkdir -p "$release" && : > "$2/crates" && cp "$TEST_MODULE" "$release/$TEST_CRATE.wasm"
+`
+	if err := os.WriteFile(filepath.Join(bin, "cargo"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TEST_MODULE", module)
+
+	first, second := filepath.Join(home, "a", "[p]"), filepath.Join(home, "b", "[p]")
+	for _, dir := range []string{first, second} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range map[string]string{"Cargo.toml": "", "plugin.json": `{"abi":1,"id":"p"}`} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, tt := range []struct {
+		name, dir, crate string
+		cached           bool
+	}{
+		{"first build", first, "guest", false},
+		{"next build", first, "guest", true},
+		{"renamed crate", first, "other", true},
+		{"project with the same name", second, "guest", false},
+	} {
+		t.Setenv("TEST_CRATE", tt.crate)
+		out.Reset()
+		if _, err := Build(t.Context(), tt.dir); err != nil {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+		if cached := strings.Contains(out.String(), "cached\n"); cached != tt.cached {
+			t.Errorf("%s: cargo found the earlier files: %v, want %v", tt.name, cached, tt.cached)
+		}
+	}
+
+	// A cache directory that does not work costs only the cached crates.
+	t.Setenv("XDG_CACHE_HOME", module)
+	if runtime.GOOS == "linux" {
+		if _, err := Build(t.Context(), first); err != nil {
+			t.Errorf("build without a cache directory: %v", err)
+		}
 	}
 }
 
