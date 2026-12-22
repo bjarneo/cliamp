@@ -18,6 +18,8 @@ Override a config option for one session without editing `~/.config/cliamp/confi
 
 cliamp turns a relative path into an absolute path. Favorites, history and saved playlists then find the file from every directory.
 
+cliamp loads local files and folders before it opens the player. It also asks a URL without a known extension for its type. When this takes longer than 1 second, a line such as `cliamp: loading /mnt/nas/music` shows what cliamp loads.
+
 An argument can also be a `file://` URL or the `ssh://` path of a remote file, such as `ssh://nas/music/song.mp3`. See [ssh-streaming.md](ssh-streaming.md).
 
 ## Playback

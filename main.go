@@ -69,6 +69,22 @@ func checkTerminalOutput(headless bool, stdout *os.File) error {
 	return nil
 }
 
+// noticeWhenSlow prints a line to stderr when what takes longer than 1 second
+// to load. The terminal shows nothing else before the TUI starts. The caller
+// runs stop after the load.
+func noticeWhenSlow(what string) (stop func()) {
+	printed := make(chan struct{})
+	timer := time.AfterFunc(time.Second, func() {
+		defer close(printed)
+		fmt.Fprintf(os.Stderr, "cliamp: loading %s\n", termtext.Clean(what))
+	})
+	return func() {
+		if !timer.Stop() {
+			<-printed // so that no line reaches the screen of the TUI
+		}
+	}
+}
+
 func run(overrides config.Overrides, positional []string, headless bool) error {
 	if err := checkTerminalOutput(headless, os.Stdout); err != nil {
 		return err
@@ -132,7 +148,13 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if cfg.ExpandPlaylist != nil {
 		resolve.ExpandYTPlaylist = *cfg.ExpandPlaylist
 	}
+	loading := fmt.Sprintf("%d arguments", len(positional))
+	if len(positional) == 1 {
+		loading = playlist.WithoutLogin(positional[0])
+	}
+	stopNotice := noticeWhenSlow(loading)
 	resolved, err := resolve.Args(positional)
+	stopNotice()
 	if welcome && (err != nil || len(resolved.Tracks) != 1 || resolved.Tracks[0].Path != positional[0]) {
 		// A welcome track that cannot be read must not stop cliamp opening. A
 		// directory or playlist resolves to tracks of other names, and a feed
@@ -166,7 +188,9 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 
 	pl := playlist.New()
 	if cfg.Playlist != "" && providers.local != nil {
+		stopNotice := noticeWhenSlow("playlist " + cfg.Playlist)
 		tracks, err := providers.local.Tracks(cfg.Playlist)
+		stopNotice()
 		if err != nil {
 			return fmt.Errorf("playlist %q: %w", cfg.Playlist, err)
 		}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bjarneo/cliamp/applog"
@@ -70,6 +71,31 @@ func TestCheckTerminalOutput(t *testing.T) {
 	}
 	if err := checkTerminalOutput(true, writeEnd); err != nil {
 		t.Fatalf("headless with pipe output error = %v, want nil", err)
+	}
+}
+
+// The start names a source that takes longer than 1 second to load.
+func TestNoticeWhenSlow(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		load time.Duration
+		want string
+	}{
+		{"fast", time.Second - time.Millisecond, ""},
+		{"slow", time.Second + time.Millisecond, "cliamp: loading /mnt/nas/music\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := captureStderr(t, func() {
+				synctest.Test(t, func(t *testing.T) {
+					stop := noticeWhenSlow("/mnt/nas/music\x1b[2J")
+					time.Sleep(tt.load)
+					stop()
+				})
+			})
+			if got != tt.want {
+				t.Errorf("stderr = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
