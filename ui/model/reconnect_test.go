@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/player"
@@ -449,6 +451,56 @@ func TestYTDLUnavailable(t *testing.T) {
 	}
 	if ytdlUnavailable(nil) {
 		t.Error("ytdlUnavailable(nil) = true")
+	}
+}
+
+// A headless user finds an outage in the log and in the runtime state.
+func TestOutageLeavesALogAndAnError(t *testing.T) {
+	const path = "https://radio.example/live"
+	readLog := readTestLog(t)
+	engine := &flakyEngine{}
+	engine.play = func(string, time.Duration) flakyPlay {
+		if len(engine.playCalls) == 0 {
+			return flakyPlay{until: time.Minute, err: errors.New("connection reset"), ends: true}
+		}
+		return flakyPlay{refused: errors.New("no route to host")}
+	}
+	m := newHeadlessModel(t, engine, nil, playlist.Track{Path: path, Title: "Radio", Stream: true, Realtime: true})
+	playFor(t, &m, 100)
+
+	log := readLog()
+	for i, delay := range []string{"1s", "2s", "4s", "8s", "16s"} {
+		cause := "no route to host"
+		if i == 0 {
+			cause = "connection reset"
+		}
+		if want := fmt.Sprintf("reconnecting in %s (cause: %s)", delay, cause); strings.Count(log, want) != 1 {
+			t.Errorf("restart %d is not in the log once: %q", i+1, want)
+		}
+	}
+	if !strings.Contains(log, "stream lost: no route to host") {
+		t.Error("the log does not hold the end of the restarts")
+	}
+	if t.Failed() {
+		t.Logf("log:\n%s", log)
+	}
+	if state := m.ipcState(); state.Player.State != "stopped" || !strings.Contains(state.Player.StreamError, "no route to host") {
+		t.Errorf("state = %q with the error %q, want stopped with the cause", state.Player.State, state.Player.StreamError)
+	}
+}
+
+// The row of a restart names the cause, so that the listener can act on it.
+func TestRestartRowNamesTheCause(t *testing.T) {
+	m := keybindingTestModel()
+	m.focus, m.layout.panelWidth = focusPlaylist, 74
+	m.reconnect = reconnectState{attempts: 2, at: time.Now().Add(4 * time.Second)}
+	const label = "Retry 2/5 in 4s · s stops"
+	if got := ansi.Strip(m.renderTransient()); got != label {
+		t.Errorf("row = %q, want %q", got, label)
+	}
+	m.startErr = fmt.Errorf("play at 0s: http get: %w", errors.New("no route to host"))
+	if got, want := ansi.Strip(m.renderTransient()), label+" · no route to host"; got != want {
+		t.Errorf("row = %q, want %q", got, want)
 	}
 }
 

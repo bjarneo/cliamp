@@ -56,13 +56,23 @@ func (m *Model) scheduleReconnect(now time.Time) bool {
 	delay := time.Second << m.reconnect.attempts
 	m.reconnect.at = now.Add(delay)
 	m.reconnect.attempts++
-	if err := m.player.StreamErr(); err != nil {
-		m.reconnect.notice = fmt.Errorf("reconnecting in %s (cause: %v)", delay, err)
-	} else {
-		m.reconnect.notice = fmt.Errorf("reconnecting in %s", delay)
+	m.reconnect.notice = fmt.Errorf("reconnecting in %s", delay)
+	cause := m.restartCause()
+	if cause != nil {
+		m.reconnect.notice = fmt.Errorf("reconnecting in %s (cause: %w)", delay, cause)
 	}
 	m.err = m.reconnect.notice
+	track, _ := m.currentPlaybackTrack()
+	applog.Warn("play %q: %v", playlist.WithoutLogin(track.Path), m.reconnect.notice)
 	return true
+}
+
+// restartCause returns why the stream broke, or why its last restart failed.
+func (m *Model) restartCause() error {
+	if err := m.player.StreamErr(); err != nil {
+		return err
+	}
+	return m.startErr
 }
 
 // streamLost ends the restarts of a stream that gives no more audio. A live

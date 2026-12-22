@@ -226,5 +226,5 @@ cliamp --daemon --auto-play http://radio.cliamp.stream/lofi/stream
 
 - When the audio device fails, for example because PipeWire restarts, playback stops. `cliamp status` and `~/.config/cliamp/cliamp.log` then show `audio output lost`. Restart the daemon to play again.
 - The daemon and TUI share one Unix socket. Only one cliamp instance can own the socket. A second daemon exits with the error `cliamp is already running`. It exits before it opens the audio device or loads the plugins, so it does not change the running instance. A second TUI runs without the socket.
-- When a track does not start and playback stops, `cliamp status` prints the error. cliamp also writes each failed start to `~/.config/cliamp/cliamp.log`.
+- When a track does not start and playback stops, `cliamp status` prints the error. cliamp also writes each failed start and each restart of a stream to `~/.config/cliamp/cliamp.log`.
 - cliamp resolves feed, M3U, PLS, and yt-dlp arguments in the background after start. If one of these URLs fails, cliamp adds none of them. The daemon keeps running with the local files and the direct stream URLs. Check `cliamp status`, and look in `~/.config/cliamp/cliamp.log` for the error.

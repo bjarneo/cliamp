@@ -513,6 +513,9 @@ func (m Model) renderTransient() string {
 		if m.activeScreen() == screenMain && m.focus == focusPlaylist {
 			label += " · s stops"
 		}
+		if cause := m.playbackErr(); cause != nil {
+			label += " · " + terminalText(streamFailure(cause))
+		}
 		return feedbackWarningStyle.Render(truncate(label, m.layout.panelWidth))
 	}
 	// Fresh status wins over a sticky m.err so confirmations are not masked
