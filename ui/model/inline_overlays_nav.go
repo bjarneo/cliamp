@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/bjarneo/cliamp/provider"
@@ -221,9 +223,19 @@ func (m Model) fbHeaderLine() string {
 	if n := len(m.fileBrowser.selected); n > 0 {
 		selection = fmt.Sprintf("  [%d selected]", n)
 	}
-	room := m.layout.panelWidth - len("   Files: ") - len(selection)
-	dir := truncateLeft(terminalText(m.fileBrowser.dir), room)
+	// sectionHeader takes 6 cells around the label.
+	room := m.layout.panelWidth - 6 - len("Files: ") - len(selection)
+	dir := truncateLeft(terminalText(fbDirLabel(m.fileBrowser.dir)), room)
 	return sepHeader("Files: "+dir+selection, m.layout.panelWidth)
+}
+
+// fbDirLabel writes the home folder in the path of dir as ~.
+func fbDirLabel(dir string) string {
+	home, _ := os.UserHomeDir()
+	if rel, err := filepath.Rel(home, dir); err == nil && home != "" && filepath.IsLocal(rel) {
+		return filepath.Join("~", rel)
+	}
+	return dir
 }
 
 func (m Model) renderFileBrowserBody() string {

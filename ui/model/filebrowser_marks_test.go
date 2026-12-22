@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -190,5 +191,39 @@ func TestFileBrowserEscIsDoneForAPlaylist(t *testing.T) {
 				t.Errorf("the keymap does not list Esc as %s", want)
 			}
 		})
+	}
+}
+
+// The header keeps the name of the open folder and the count of the marks when
+// the path is too long for the panel. It writes the home folder as ~.
+func TestFileBrowserHeaderNamesTheOpenFolder(t *testing.T) {
+	useHome(t, filepath.FromSlash("/home/user"))
+	deep := strings.Repeat("/a folder with a long name", 4) + "/music"
+	for _, tt := range []struct {
+		dir   string
+		marks int
+		want  string
+	}{
+		{"/home/user", 0, "── Files: ~ ─"},
+		{"/home/user/Music", 0, "── Files: ~/Music ─"},
+		{"/home/user/Music", 1, "── Files: ~/Music  [1 selected] ─"},
+		{"/home/user2/Music", 0, "── Files: /home/user2/Music ─"},
+		{"/home", 0, "── Files: /home ─"},
+		{deep, 0, "/music ──"},
+		{"/home/user" + deep, 1, "/music  [1 selected] ──"},
+		{deep, 120, "/music  [120 selected] ──"},
+	} {
+		m := newLayoutTestModel(80, 24)
+		m.fileBrowser = fileBrowserState{visible: true, dir: filepath.FromSlash(tt.dir), selected: map[string]bool{}}
+		for i := range tt.marks {
+			m.fileBrowser.selected[strconv.Itoa(i)] = true
+		}
+		header := ansi.Strip(m.fbHeaderLine())
+		if !strings.Contains(header, filepath.FromSlash(tt.want)) {
+			t.Errorf("header of %s with %d marks = %q, want %q", tt.dir, tt.marks, header, tt.want)
+		}
+		if got := ansi.StringWidth(header); got != m.layout.panelWidth {
+			t.Errorf("header of %s is %d cells wide, want %d", tt.dir, got, m.layout.panelWidth)
+		}
 	}
 }
