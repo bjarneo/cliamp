@@ -56,14 +56,14 @@ shows the code for the main items.
   `TestLoadGolden` in `config/config_golden_test.go` uncomments every setting
   of the example, so add the expected values to `allWant`.
 - [ ] For a setting that the provider saves while it runs, give the provider
-  a save function from `buildProviders`. Navidrome gets `SaveSort`, Mixcloud
-  gets `SaveStyles` and Radio gets `SaveCountry`. The save function calls
+  a save function from `buildProviders`. Navidrome gets `SaveSort` and Radio
+  gets `SaveCountry`. The save function calls
   `config.SaveSection`, which keeps the other lines and comments of the file.
 
 ### Registration in providers.go
 
-- [ ] `providerKeys`: add the key, the display name, an optional alias, and
-  `optional: true` when the provider registers only when it is configured.
+- [ ] `providerKeys`: add the key, the display name, and `optional: true` when
+  the provider registers only when it is configured.
   The `--provider` flag, its help text and the log of skipped providers read
   this table.
 - [ ] `buildProviders`: register the provider with `add(key, p)` when
@@ -71,7 +71,7 @@ shows the code for the main items.
 - [ ] `providers_test.go`: add a case to `TestBuildProviders`. The test fails
   for an entry that `providerKeys` does not list.
 - [ ] `registerPlayerHooks`: add a case when the provider resolves its own URI
-  scheme when playback starts, such as `qobuz://`. Set `Buffered` in the
+  scheme when playback starts, such as `plex:track:`. Set `Buffered` in the
   `player.ResolvedSource` when the resolved URL is a finite file.
 - [ ] `isBufferedProviderURL`: add a matcher when the stream URLs of the
   provider are finite files that need the buffered pipeline.
@@ -97,13 +97,13 @@ the provider list.
 
 ### CLI
 
-- [ ] `cmd/setup.go`: add a `providerSpec` to `providers()` for the setup
+- [ ] `cmd/setup_providers.go`: add a `providerSpec` to `providers()` for the setup
   wizard. `body` returns the keys that setup writes with `config.SaveSection`.
   `owned` lists every key that setup manages. `TestSetupBodyRoundTrip` in
   `cmd/setup_roundtrip_test.go` fails until the section has a case.
 - [ ] `commands.go`: when the provider keeps a credentials file, add a
-  `<name>Command()` that returns `providerCredsCommand(...)` for
-  `cliamp <name> reset`. Add it to the `Commands` list of `buildApp`.
+  `<name>Command()` with a `reset` command, as `spotifyCommand` does. Add it to
+  the `Commands` list of `buildApp`.
 - [ ] `resolve/` and `playlist/url.go`: add URL detection when users can
   paste links of the service.
 
@@ -189,11 +189,13 @@ are in `provider/interfaces.go`.
 | `PlaylistDirSourceManager` | Directory sources of a playlist | `DirSources`, `AddDirSource`, `RemoveDirSource`, `SetDirRecursive` |
 | `TrackPager` | Fill the queue one page at a time | `TracksPage(playlistID, offset)` |
 | `QueueContinuer` | Lists that never end, such as radio stations, loaded in batches. When a track that ends a batch starts as the last track of the queue, the UI appends the next batch. `CanContinueAfter` must not do I/O. Mark the track that ends a batch with the `ProviderMeta` key `playlist.MetaQueueContinue`. cliamp does not save this key, so a favorite, a history entry or a saved playlist does not continue the list | `CanContinueAfter(track)`, `ContinueAfter(ctx, track)` |
-| `TrackWindow` | Fetch tracks around a saved resume index before loading the rest | `TrackWindow(playlistID, index)` |
+| `TrackWindow` | Read one window of a playlist without loading the rest | `TracksWindow(playlistID, offset, limit)` |
 | `ArtworkProvider` | Resolve cover artwork on demand for the active track | `ArtworkFor(track)` |
 | `CodeAuthenticator` | Interactive code sign-in inside the provider pane | `Prompt()`, `Authenticate(code)` |
 | `ChatFilter` | Filter dialogs inside the provider pane with `Ctrl+P` | `Dialogs()`, `Chats()`, `SetChats(ids)` |
 | `CustomStreamer` | Custom URI decode pipeline | `URISchemes()`, `NewStreamer(uri)` |
+| `PlaybackFormatReporter` | Show the source format of the active stream. It must do no I/O | `PlaybackFormat(uri)` |
+| `StationRefresher` | Look up the current stream URL of a station when the saved URL does not open | `CanRefreshStation(track)`, `RefreshStation(track)` |
 | `FavoriteToggler` | Favorite toggling for provider list items, such as stations and shows | `ToggleFavorite(id)` |
 | `TrackFavoriter` | Copy the ♥ favorite of a track to the service, such as liked or starred songs. The UI calls it in a `tea.Cmd` and keeps the local favorite when it fails | `CanFavoriteTrack(track)`, `SetTrackFavorite(ctx, track, favorite) error` |
 | `TrackRater` | Set or clear a provider-owned numeric track rating | `CanRateTrack(track)`, `SetTrackRating(ctx, track, rating) error` |
@@ -202,6 +204,9 @@ are in `provider/interfaces.go`.
 | `LocationConsenter` | Ask before the provider uses the location of the listener | `NeedsLocationConsent()`, `LocationConsentID()`, `LocationPrompt()`, `SetLocationConsent(allowed)` |
 | `SectionedList` | Sections in the playlist list | `IDPrefix(id)`, `IsFavoritableID(id)` |
 | `SectionTitler` | Section headings that change at run time | `SectionTitle(prefix)` |
+| `LocalPlaylistProjector` | Call `Playlists()` on the UI loop, because it only reads memory | `ProjectPlaylistsLocally()` |
+| `ListenerCounter` | Live listener counts by playlist ID | `ListenerCounts(ctx)` |
+| `ImmediateListOpener` | Move the focus to the playlist at once while the tracks load | `OpenListImmediately()` |
 | `Closer` | Cleanup on shutdown | `Close()` |
 
 ## Steps
@@ -359,7 +364,7 @@ the provider list:
 - At shutdown, cliamp calls `Close` on each provider that implements `Closer`.
 
 If the provider resolves its own URI scheme when playback starts, such as
-Qobuz `qobuz://` URIs, add a case to `registerPlayerHooks` in `providers.go`.
+Plex `plex:track:` URIs, add a case to `registerPlayerHooks` in `providers.go`.
 When the resolved URL is a finite file, set `Buffered` in the
 `player.ResolvedSource` that the resolver returns. The player then buffers the
 file for seeking, and no URL matcher is necessary:

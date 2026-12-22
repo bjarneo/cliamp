@@ -37,6 +37,45 @@ func isSearcher(p playlist.Provider) bool {
 	return ok
 }
 
+// TestProviderGuideListsInterfaces checks the interface table of the provider
+// guide against provider/interfaces.go.
+func TestProviderGuideListsInterfaces(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("provider", "interfaces.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide, err := os.ReadFile(filepath.Join("docs", "provider-development.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, m := range regexp.MustCompile(`(?m)^type (\w+) interface`).FindAllStringSubmatch(string(source), -1) {
+		// The radio favorites store implements this one, not a provider.
+		if m[1] != "StationFavoriteStore" {
+			names = append(names, m[1])
+		}
+	}
+	_, section, ok := strings.Cut(string(guide), "\n## Capability Interfaces (optional)\n")
+	if !ok {
+		t.Fatal("docs/provider-development.md has no Capability Interfaces section")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	var rows []string
+	for _, m := range regexp.MustCompile("(?m)^\\| `(\\w+)` \\|").FindAllStringSubmatch(section, -1) {
+		rows = append(rows, m[1])
+	}
+	for _, name := range names {
+		if !slices.Contains(rows, name) {
+			t.Errorf("docs/provider-development.md has no table row for %s", name)
+		}
+	}
+	for _, row := range rows {
+		if !slices.Contains(names, row) {
+			t.Errorf("docs/provider-development.md has a row for %s, which provider/interfaces.go does not declare", row)
+		}
+	}
+}
+
 // TestDocsNameProviderCapabilities checks the provider lists of the docs
 // against the interfaces that each registered provider implements.
 func TestDocsNameProviderCapabilities(t *testing.T) {
