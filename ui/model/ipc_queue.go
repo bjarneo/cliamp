@@ -369,9 +369,11 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 	return ipcApply(j, func(ctx context.Context) ([]playlist.Track, error) {
 		tracks, err := fetch(ctx)
 		// A station is a list of 1 track. When its URL is a list of channels,
-		// the queue gets each channel.
+		// the queue gets each channel. A list with 1 stream keeps its row.
 		if len(tracks) == 1 {
-			tracks, expanded = resolveWrapperURLs(tracks)
+			if channels, _ := resolveWrapperURLs(tracks); len(channels) > 1 {
+				tracks, expanded = channels, true
+			}
 		}
 		return tracks, err
 	}, func(m *Model, tracks []playlist.Track, err error) tea.Cmd {

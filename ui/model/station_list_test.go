@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -78,11 +79,15 @@ func TestStationListPlaysItsStream(t *testing.T) {
 }
 
 // queue.load lists each channel of a station whose URL is a list. Such a queue
-// is no copy of a saved playlist. A list with more rows keeps them.
+// is no copy of a saved playlist. A list with more rows keeps them, and so does
+// a saved station whose URL names 1 stream.
 func TestIPCQueueLoadListsTheChannelsOfAStation(t *testing.T) {
 	server := stationListServer(t)
 	station := playlist.Track{Path: server + "/channels.m3u", Title: "Radio", Stream: true, Realtime: true}
 	song := playlist.Track{Path: "/music/song.mp3", Title: "Song"}
+	saved := func(file string) playlist.Track {
+		return playlist.Track{Path: server + file, Title: "Radio", Artist: "Jazz", Stream: true, Realtime: true, ProviderMeta: map[string]string{"example.id": "7"}}
+	}
 	for _, tc := range []struct {
 		name       string
 		tracks     []playlist.Track
@@ -95,6 +100,8 @@ func TestIPCQueueLoadListsTheChannelsOfAStation(t *testing.T) {
 		{name: "last channel", tracks: []playlist.Track{station}, index: new(2), want: []string{server + "/one", server + "/two", server + "/three"}, wantPlay: server + "/three"},
 		{name: "saved playlist", tracks: []playlist.Track{station, song}, want: []string{station.Path, song.Path}, wantPlay: server + "/one", wantLoaded: "Mix"},
 		{name: "saved song", tracks: []playlist.Track{song}, want: []string{song.Path}, wantPlay: song.Path, wantLoaded: "Mix"},
+		{name: "saved PLS station", tracks: []playlist.Track{saved("/station.pls")}, want: []string{server + "/station.pls"}, wantPlay: server + "/one", wantLoaded: "Mix"},
+		{name: "saved HLS station", tracks: []playlist.Track{saved("/hls.m3u8")}, want: []string{server + "/hls.m3u8"}, wantPlay: server + "/hls.m3u8", wantLoaded: "Mix"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			engine := &headlessEngine{}
@@ -112,6 +119,9 @@ func TestIPCQueueLoadListsTheChannelsOfAStation(t *testing.T) {
 			result := ipcResult[ipc.AddResult](t, ipcOutcome{method: "queue.load", job: job})
 			if got := trackPaths(m.playlist.Tracks()); !slices.Equal(got, tc.want) || result.Added != len(tc.want) {
 				t.Fatalf("queue = %q, added = %d, want %q", got, result.Added, tc.want)
+			}
+			if got := m.playlist.Tracks()[0]; tc.wantLoaded != "" && (got.Title != tc.tracks[0].Title || got.Artist != tc.tracks[0].Artist || !maps.Equal(got.ProviderMeta, tc.tracks[0].ProviderMeta)) {
+				t.Fatalf("first row = %+v, want %+v", got, tc.tracks[0])
 			}
 			if !slices.Equal(engine.playCalls, []string{tc.wantPlay}) {
 				t.Fatalf("the player opened %q, want %q", engine.playCalls, tc.wantPlay)
