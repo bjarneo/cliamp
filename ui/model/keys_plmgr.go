@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/playlist"
@@ -897,6 +898,7 @@ func (m *Model) plMgrSortTracks() {
 		m.status.Warning("Directory tracks keep their scan order", statusTTLDefault)
 		return
 	}
+	previous := m.plManager.undo
 	undo := m.plMgrTrackUndo()
 	mode := plMgrSortModes[m.plManager.sortMode%len(plMgrSortModes)]
 	sort.SliceStable(order, func(i, j int) bool {
@@ -916,6 +918,7 @@ func (m *Model) plMgrSortTracks() {
 		m.plManager.missingLocal[i] = undo.missingLocal[idx]
 	}
 	if m.plMgrSaveOrder(undo, rows, fmt.Sprintf("Sorted %q by %s", undo.name, mode)) {
+		m.plMgrJoinSorts(previous)
 		m.plManager.sortMode++
 		m.plManager.marked = make(map[int]bool)
 		m.plManager.cursor = 0
@@ -923,6 +926,31 @@ func (m *Model) plMgrSortTracks() {
 		m.plMgrRecomputeFilter()
 	} else {
 		m.plMgrRestoreTracks(undo.tracks, undo.missingLocal)
+	}
+}
+
+// plMgrJoinSorts makes the sorts of one playlist in a row a single edit. The
+// undo of the sort that just ran then also undoes the sorts in previous, so it
+// returns to the order that the user made.
+func (m *Model) plMgrJoinSorts(previous *plManagerUndo) {
+	undo := m.plManager.undo
+	undo.sorted = true
+	if previous == nil || !previous.sorted || previous.name != undo.name {
+		return
+	}
+	undo.tracks, undo.missingLocal = previous.tracks, previous.missingLocal
+	if last, first := undo.restore, previous.restore; last != nil && first != nil {
+		undo.restore = func(name string) error {
+			if err := last(name); err != nil {
+				return err
+			}
+			// After another change to the file between the sorts, the undo
+			// ends at the order before the last sort.
+			if err := first(name); err != nil {
+				applog.Warn("undo an earlier sort of %q: %v", name, err)
+			}
+			return nil
+		}
 	}
 }
 

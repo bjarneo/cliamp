@@ -108,6 +108,88 @@ func TestManagerUndoProtectsLaterWrites(t *testing.T) {
 	}
 }
 
+// Each press of s sorts and saves the playlist. The presses in a row are one
+// edit, so one undo returns to the order that the user made.
+func TestManagerUndoReturnsToTheOrderBeforeTheSorts(t *testing.T) {
+	added := playlist.Track{Path: "/music/added.mp3", Title: "Added", TrackNumber: 9}
+	for _, tc := range []struct {
+		name string
+		keys []string
+		// between runs after the first key.
+		between func(t *testing.T, other *local.Provider)
+		want    []string
+	}{
+		{name: "one sort", keys: []string{"s"}, want: []string{"A3", "B2", "A1", "B5", "A2"}},
+		{name: "three sorts", keys: []string{"s", "s", "s"}, want: []string{"A3", "B2", "A1", "B5", "A2"}},
+		{name: "a sort in each mode", keys: []string{"s", "s", "s", "s", "s", "s", "s"}, want: []string{"A3", "B2", "A1", "B5", "A2"}},
+		{
+			name: "a track that another writer adds stays",
+			keys: []string{"s", "s"},
+			between: func(t *testing.T, other *local.Provider) {
+				if err := other.AddTrack("Trip", added); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: []string{"A3", "B2", "A1", "B5", "A2", "Added"},
+		},
+		{
+			// The first sort can no longer be undone, so the order before
+			// the last sort returns.
+			name: "a change of another writer stays",
+			keys: []string{"s", "s"},
+			between: func(t *testing.T, other *local.Provider) {
+				if err := other.SavePlaylist("Trip", []playlist.Track{{Path: "/music/B2.mp3", Title: "B2"}, {Path: "/music/A1.mp3", Title: "A1"}}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: []string{"B2", "A1"},
+		},
+		{
+			// A move ends the row of sorts, so the undo returns to the last
+			// sorted order.
+			name: "a move after the sorts",
+			keys: []string{"s", "s", "]"},
+			want: []string{"A1", "A2", "A3", "B2", "B5"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+			lp := local.New(nil, nil)
+			tracks := []playlist.Track{
+				{Path: "/music/A3.mp3", Title: "A3", TrackNumber: 3, Artist: "Alpha", Album: "Z"},
+				{Path: "/music/B2.mp3", Title: "B2", TrackNumber: 2, Artist: "Beta", Album: "Y"},
+				{Path: "/music/A1.mp3", Title: "A1", TrackNumber: 1, Artist: "Alpha", Album: "Z"},
+				{Path: "/music/B5.mp3", Title: "B5", TrackNumber: 5, Artist: "Beta", Album: "X"},
+				{Path: "/music/A2.mp3", Title: "A2", TrackNumber: 2, Artist: "Alpha", Album: "Z"},
+			}
+			if err := lp.SavePlaylist("Trip", tracks); err != nil {
+				t.Fatal(err)
+			}
+			m := Model{player: &playbackFakeEngine{}, playlist: playlist.New(), vis: ui.NewVisualizer(44100), provider: lp, localProvider: lp}
+			m.plManager.visible = true
+			m.plMgrEnterTrackList("Trip")
+			for i, key := range tc.keys {
+				m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: key})
+				if m.status.kind == feedbackError || m.status.kind == feedbackWarning {
+					t.Fatalf("status after %s: %s", key, m.status.text)
+				}
+				if i == 0 && tc.between != nil {
+					tc.between(t, local.New(nil, nil))
+				}
+			}
+			m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: "u"})
+			got, err := lp.Tracks("Trip")
+			if err != nil || !slices.Equal(trackTitles(got), tc.want) || !slices.Equal(trackTitles(m.plManager.tracks), tc.want) {
+				t.Fatalf("after undo: file %v, screen %v, error %v, status %q, want %v", trackTitles(got), trackTitles(m.plManager.tracks), err, m.status.text, tc.want)
+			}
+			m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: "u"})
+			if m.status.text != "Nothing to undo" {
+				t.Fatalf("status after a second undo = %q", m.status.text)
+			}
+		})
+	}
+}
+
 func TestQueueEditKeepsDuplicateIdentityAndDirectorySlots(t *testing.T) {
 	m, lp, _ := queueOpModel(t, false, "Mix", 0)
 	dir := t.TempDir()

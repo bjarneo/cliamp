@@ -286,7 +286,7 @@ reordered, so `p` leaves them alone and reports them as skipped.
 | `d` | Open the audio device picker |
 | `x` | List: delete playlist (confirms; `Favorites` and `Recently Played` cannot be deleted). Tracks: remove marked tracks, or highlighted track when none are marked |
 | `A` | List: append the selected playlist to the current one, keeping what is loaded. Tracks: append the marked tracks, or the highlighted one. |
-| `Ctrl+Z` / `u` | Undo the last manager edit |
+| `Ctrl+Z` / `u` | Undo the last manager edit. Sorts in a row count as one edit. |
 | `←` `Backspace` `h` `q` | Tracks screen: go back to the list |
 | `Esc` `q` | Close the playlist or go back |
 

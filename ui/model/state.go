@@ -316,6 +316,7 @@ type plManagerUndo struct {
 	tracks       []playlist.Track
 	missingLocal []bool
 	doc          []byte // raw TOML snapshot; when set, undo restores it verbatim
+	sorted       bool   // the undo of one or more sorts in a row
 }
 
 type playlistPickerScreen int
