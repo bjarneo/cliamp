@@ -393,6 +393,21 @@ func pluginTool(name, usage string) *cli.Command {
 	}}
 }
 
+// eachPlugin runs one plugin command for each argument. A failure does not
+// stop the next argument. With more than 1 argument, each error names its own.
+func eachPlugin(args []string, run func(string) error) error {
+	var errs []error
+	for _, arg := range args {
+		if err := run(arg); err != nil {
+			if len(args) > 1 {
+				err = fmt.Errorf("%s: %w", arg, err)
+			}
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func pluginsCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "plugins",
@@ -450,7 +465,7 @@ func pluginsCommand() *cli.Command {
 				Name:        "install",
 				Usage:       "install a plugin",
 				Description: pluginmgr.InstallNotice,
-				ArgsUsage:   "<source>",
+				ArgsUsage:   "<source> ...",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "approve plugin trust without prompting"},
 				},
@@ -458,13 +473,13 @@ func pluginsCommand() *cli.Command {
 					if c.Args().Len() == 0 {
 						return fmt.Errorf("usage: cliamp plugins install <source>")
 					}
-					return pluginmgr.Install(c.Args().First(), c.Bool("yes"))
+					return eachPlugin(c.Args().Slice(), func(source string) error { return pluginmgr.Install(source, c.Bool("yes")) })
 				},
 			},
 			{
 				Name:      "trust",
 				Usage:     "approve the current contents of an installed plugin",
-				ArgsUsage: "<name>",
+				ArgsUsage: "<name> ...",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "approve plugin trust without prompting"},
 				},
@@ -472,18 +487,18 @@ func pluginsCommand() *cli.Command {
 					if c.Args().Len() == 0 {
 						return fmt.Errorf("usage: cliamp plugins trust <name>")
 					}
-					return pluginmgr.Trust(c.Args().First(), c.Bool("yes"))
+					return eachPlugin(c.Args().Slice(), func(name string) error { return pluginmgr.Trust(name, c.Bool("yes")) })
 				},
 			},
 			{
 				Name:      "remove",
 				Usage:     "remove a plugin",
-				ArgsUsage: "<name>",
+				ArgsUsage: "<name> ...",
 				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.Args().Len() == 0 {
 						return fmt.Errorf("usage: cliamp plugins remove <name>")
 					}
-					return pluginmgr.Remove(c.Args().First())
+					return eachPlugin(c.Args().Slice(), pluginmgr.Remove)
 				},
 			},
 			{

@@ -18,6 +18,7 @@ import (
 	cli "github.com/urfave/cli/v3"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/plugintrust"
 	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/ipc"
@@ -204,6 +205,58 @@ func TestWasmProviderFlags(t *testing.T) {
 	slices.Sort(keys)
 	if !slices.Equal(keys, []string{"audiobookshelf", "youtube", "yt", "ytmusic"}) {
 		t.Errorf("registered plugin IDs = %v", keys)
+	}
+}
+
+// install, trust and remove handle each argument, also after a failure. The
+// error names the argument that failed.
+func TestPluginCommandsHandleEachArgument(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	plugins := filepath.Join(dir, "plugins")
+	var files []string
+	for _, id := range []string{"one", "two"} {
+		file := filepath.Join(dir, id+".wasm")
+		if err := os.WriteFile(file, wasmtest.Module(t, wasm.Manifest{ID: id}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, file)
+	}
+	for _, step := range []struct {
+		args []string
+		want []string // the installed and approved plugins
+	}{
+		{[]string{"install", "--yes", files[0], "nosuch", files[1]}, []string{"one", "two"}},
+		{[]string{"trust", "--yes", "one", "nosuch", "two"}, []string{"one", "two"}},
+		{[]string{"remove", "one", "nosuch", "two"}, nil},
+	} {
+		if step.args[0] == "trust" {
+			// Only the new approvals count.
+			if err := plugintrust.Save(plugins, plugintrust.Manifest{Plugins: map[string]string{}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, _, err := runCLI(t, append([]string{"plugins"}, step.args...)...)
+		if err == nil || !strings.HasPrefix(err.Error(), "nosuch: ") || strings.Contains(err.Error(), "\n") || exitCode(err) != exitFailed {
+			t.Errorf("plugins %v = %v, want only the error of nosuch", step.args, err)
+		}
+		trust, err := plugintrust.Load(plugins)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := plugin.Discover(plugins)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range found {
+			if plugintrust.Verify(trust, f.Name, f.Path) == nil {
+				got = append(got, f.Name)
+			}
+		}
+		if !slices.Equal(got, step.want) {
+			t.Errorf("plugins after plugins %v = %q, want %q", step.args, got, step.want)
+		}
 	}
 }
 
