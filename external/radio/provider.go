@@ -660,6 +660,9 @@ func (p *Provider) SearchCatalog(query string) (int, error) {
 		return 0, nil
 	}
 	p.searchResults = filtered
+	if len(stations) == searchLimit {
+		applog.Status("Showing the %d most voted stations. Type more to find others.", searchLimit)
+	}
 	return len(filtered), nil
 }
 

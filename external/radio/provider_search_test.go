@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bjarneo/cliamp/applog"
 )
 
 func TestProviderSearchCatalogPendingLookup(t *testing.T) {
@@ -175,6 +177,51 @@ func TestProviderSearchStations(t *testing.T) {
 			}
 			if len(lists) != 1 || lists[0].Name != "pane" {
 				t.Errorf("pane rows = %+v, want the pane search row", lists)
+			}
+		})
+	}
+}
+
+// The directory can hold more matches than 1 search shows, so a full answer
+// gets a message.
+func TestSearchCatalogNamesTheLimit(t *testing.T) {
+	const message = "Showing the 200 most voted stations. Type more to find others."
+	for _, tt := range []struct {
+		name     string
+		stations int
+		unusable int // of these stations, how many the search leaves out
+		want     []string
+	}{
+		{name: "all matches", stations: searchLimit - 1},
+		{name: "more matches", stations: searchLimit, want: []string{message}},
+		{name: "more matches, 1 without a stream", stations: searchLimit, unusable: 1, want: []string{message}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			stations := make([]CatalogStation, tt.stations)
+			for i := range stations {
+				stations[i] = CatalogStation{Name: "Jazz " + itoa(i), URL: "https://radio.example/" + itoa(i)}
+				if i < tt.unusable {
+					stations[i].URL = "ftp://radio.example/" + itoa(i)
+				}
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(stations)
+			}))
+			defer srv.Close()
+			installCatalogClient(t, srv.URL)
+			p := newTestProvider(t)
+
+			applog.Drain()
+			count, err := p.SearchCatalog("jazz")
+			if err != nil || count != tt.stations-tt.unusable {
+				t.Fatalf("SearchCatalog() = %d, %v; want %d stations", count, err, tt.stations-tt.unusable)
+			}
+			var got []string
+			for _, entry := range applog.Drain() {
+				got = append(got, entry.Text)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("messages = %q, want %q", got, tt.want)
 			}
 		})
 	}

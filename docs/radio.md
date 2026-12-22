@@ -38,6 +38,9 @@ cliamp loads the channel list from `https://radio.cliamp.stream/stations`. The v
 | `f` on a country | Pin it, so it gets its own row in the radio pane |
 | `Enter` on a country row | That country's stations as a playlist |
 | `Enter` on "Use my location" | Offers to work out your country, once, and only if you say yes |
+| `/` in the radio pane | Search the directory by station name |
+
+A search shows up to 200 stations, most voted first. If a station is missing, type more of its name.
 
 ## The radio pane
 
