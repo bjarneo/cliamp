@@ -213,7 +213,7 @@ Selecting it asks:
 Answer with `y` or `n`. Either answer is remembered, so you are asked once and
 the row goes away. Saying yes writes your country to `[radio] country` and adds
 a "near you" row for it; saying no writes `country = "none"` and changes
-nothing else.
+nothing else. `Esc` closes the question without an answer, and the row stays.
 
 Nothing else in cliamp reads your location, and no other feature is gated on
 this. The country browser, pinning, and the catalog all work the same whether

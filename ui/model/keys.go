@@ -395,10 +395,13 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		switch msg.String() {
 		case "y", "Y", "enter":
 			return m.answerLocationPrompt(true)
-		case "n", "N", "esc":
+		case "n", "N":
 			return m.answerLocationPrompt(false)
+		case "esc":
+			// An answer is saved for good, so Esc gives none. The row stays.
+			m.provPane.askLoc = false
 		default:
-			m.status.Show("Answer y for yes, n for no.", statusTTLShort)
+			m.status.Show("Answer y for yes, n for no. Esc closes the question.", statusTTLShort)
 		}
 		return nil
 	}

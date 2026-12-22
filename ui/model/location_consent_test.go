@@ -147,7 +147,7 @@ func TestLocationPromptKeys(t *testing.T) {
 		{name: "enter", key: tea.KeyPressMsg{Code: tea.KeyEnter}, wantAnswer: ptr(true)},
 		{name: "n", key: tea.KeyPressMsg{Text: "n"}, wantAnswer: ptr(false)},
 		{name: "N", key: tea.KeyPressMsg{Text: "N"}, wantAnswer: ptr(false)},
-		{name: "esc", key: tea.KeyPressMsg{Code: tea.KeyEscape}, wantAnswer: ptr(false)},
+		{name: "esc closes the question", key: tea.KeyPressMsg{Code: tea.KeyEscape}},
 		{name: "j scrolls elsewhere", key: tea.KeyPressMsg{Text: "j"}, wantOnScreen: true, wantHint: true},
 		{name: "f favorites elsewhere", key: tea.KeyPressMsg{Text: "f"}, wantOnScreen: true, wantHint: true},
 		{name: "slash searches elsewhere", key: tea.KeyPressMsg{Text: "/"}, wantOnScreen: true, wantHint: true},
@@ -174,6 +174,28 @@ func TestLocationPromptKeys(t *testing.T) {
 				t.Errorf("%s left no hint; want the valid keys named", tc.name)
 			}
 		})
+	}
+}
+
+// cliamp saves an answer for good, so Esc gives none. The offer stays, and the
+// hint bar names the key.
+func TestEscKeepsTheLocationOffer(t *testing.T) {
+	p := &locationProvider{asking: true, detected: "Norway"}
+	m := newLocationModel(p)
+	m.openProviderList(0)
+	if hint := m.promptCommands(); len(hint) != 3 || hint[0].KeyLabel != "Esc" {
+		t.Errorf("hint bar = %+v, want Esc, n and y", hint)
+	}
+
+	if cmd := m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape}); cmd != nil {
+		t.Error("Esc started a command")
+	}
+	if p.consent != nil {
+		t.Errorf("Esc saved the answer %v", *p.consent)
+	}
+	m.openProviderList(0)
+	if !m.provPane.askLoc {
+		t.Error("the offer does not ask again")
 	}
 }
 
