@@ -746,9 +746,9 @@ func TestServerCapsConcurrentConnections(t *testing.T) {
 	if err == nil {
 		defer extra.Close()
 		_ = extra.SetReadDeadline(time.Now().Add(time.Second))
-		var buf [1]byte
-		if n, readErr := extra.Read(buf[:]); readErr == nil || n > 0 {
-			t.Fatalf("connection past limit stayed open: n=%d, err=%v", n, readErr)
+		// The server names the limit before it closes the connection.
+		if _, readErr := io.ReadAll(extra); readErr != nil {
+			t.Fatalf("connection past limit stayed open: %v", readErr)
 		}
 	}
 

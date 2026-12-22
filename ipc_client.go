@@ -715,9 +715,11 @@ func watchStatus(ctx context.Context, live bool, render func(ipc.State) (string,
 		if ctx.Err() != nil {
 			return nil
 		}
+		// A cliamp that quits or that has too many connections is unavailable
+		// only for a time.
 		var failure *ipc.Error
 		var exit *exitError
-		if errors.As(err, &failure) || errors.As(err, &exit) && exit.code == exitUsage {
+		if errors.As(err, &failure) && failure.Code != ipc.CodeUnavailable || errors.As(err, &exit) && exit.code == exitUsage {
 			return err
 		}
 		emit(offline)

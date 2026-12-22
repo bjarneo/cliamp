@@ -790,6 +790,46 @@ func TestOversizedFrameEndsTheConnection(t *testing.T) {
 	}
 }
 
+// The server names the connection limit to a client that comes too late. The
+// client reports it for each call, also when the server closed first. The next
+// client gets the place of a connection that ends.
+func TestConnectionLimitNamesTheReason(t *testing.T) {
+	sock, _ := startTestServer(t)
+	open := make([]*rawConn, maxConcurrentConns)
+	for i := range open {
+		open[i] = dialRaw(t, sock)
+	}
+	for _, conn := range open {
+		conn.write(`{"version":3,"id":1,"method":"job.list"}`)
+		if response := conn.response(); !response.OK {
+			t.Fatalf("response = %+v", response)
+		}
+	}
+
+	refused := dialRaw(t, sock).response()
+	if refused.OK || len(refused.ID) != 0 || refused.Error == nil || refused.Error.Code != CodeUnavailable || !strings.Contains(refused.Error.Message, "64") {
+		t.Fatalf("response over the limit = %+v, want an unavailable error with the limit and no id", refused)
+	}
+	for range 50 {
+		if err := capabilitiesOnce(sock); err == nil || asError(err).Code != CodeUnavailable {
+			t.Fatalf("call over the limit = %v, want an unavailable error", err)
+		}
+	}
+
+	_ = open[0].conn.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		err := capabilitiesOnce(sock)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("call after a connection ended = %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestClientCloseEndsPendingCalls(t *testing.T) {
 	h := newHeld()
 	sock, _ := startTestServer(t, WithDispatcher(h))

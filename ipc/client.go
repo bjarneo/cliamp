@@ -107,6 +107,11 @@ func (c *Client) readLoop() {
 			}
 			continue
 		}
+		if id := string(frame.ID); frame.Error != nil && (id == "" || id == "null") {
+			// Each request has an id, so the error is about the connection.
+			err = frame.Error
+			break
+		}
 		c.mu.Lock()
 		reply, ok := c.pending[string(frame.ID)]
 		delete(c.pending, string(frame.ID))
@@ -248,6 +253,14 @@ func (c *Client) writeRequest(ctx context.Context, frame []byte) error {
 	if err != nil {
 		if n == 0 && ctx.Err() != nil {
 			return ctx.Err()
+		}
+		// A server that refuses the connection sends the reason and closes, so
+		// the reader can have the better error.
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			select {
+			case <-c.done:
+			case <-time.After(100 * time.Millisecond):
+			}
 		}
 		c.shutdown(fmt.Errorf("send the request: %w", err))
 		return c.Err()

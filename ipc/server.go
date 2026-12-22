@@ -415,9 +415,12 @@ func removeOwnedSocket(sockPath string, socketInfo, pidInfo os.FileInfo) {
 	}
 }
 
-// acceptLoop accepts incoming connections until the server is closed.
+// acceptLoop accepts incoming connections until the server is closed. At the
+// connection limit it refuses each new one, and writes 1 line to the log until
+// a connection fits again.
 func (s *Server) acceptLoop() {
 	defer s.wg.Done()
+	full := false
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil {
@@ -441,12 +444,33 @@ func (s *Server) acceptLoop() {
 			continue
 		}
 		if !s.addConn(conn) {
+			if !s.closing() {
+				if !full {
+					applog.Warn("ipc: refuse a connection: %d connections are open", maxConcurrentConns)
+				}
+				full = true
+				refuseConn(conn)
+			}
 			_ = conn.Close()
 			continue
 		}
+		full = false
 		s.wg.Add(1)
 		go s.handleConn(conn)
 	}
+}
+
+// refuseConn names the connection limit to the client. The frame has no id,
+// because the server reads no request.
+func refuseConn(conn net.Conn) {
+	frame, err := Response{Error: Errorf(CodeUnavailable, "too many connections: cliamp serves %d at the same time", maxConcurrentConns)}.MarshalJSON()
+	if err != nil {
+		return
+	}
+	// The frame fits in the buffer of a new connection, so the write does not
+	// hold up the accept loop.
+	_ = conn.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+	_, _ = conn.Write(append(frame, '\n'))
 }
 
 // ownedByUser reports whether this user owns a directory or a symlink. Tests
