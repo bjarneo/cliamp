@@ -1,8 +1,14 @@
 package spotify
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestSoloistEnv(t *testing.T) {
@@ -47,6 +53,48 @@ func TestSoloistEnv(t *testing.T) {
 			if !slices.Equal(base, tt.base) {
 				t.Fatalf("soloistEnv() changed its input: %q", base)
 			}
+		})
+	}
+}
+
+// Only a Soloist without a stored session needs a pairing. A paired Soloist
+// that does not log in has a problem with the network.
+func TestSoloistLoginFailureNamesTheCause(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		session, auth bool // a stored session, and an auth_state event with logged_in false
+		wantNetwork   bool
+		wantWait      time.Duration
+	}{
+		{name: "session, not logged in", session: true, auth: true, wantNetwork: true, wantWait: soloistLoginWaitTimeout},
+		{name: "session, no answer", session: true, wantNetwork: true, wantWait: soloistLoginWaitTimeout},
+		{name: "no session, not logged in", auth: true},
+		{name: "no session, no answer", wantWait: soloistLoginWaitTimeout},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.session {
+				if err := os.MkdirAll(filepath.Join(dir, "settings", "Users", "me-user"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			synctest.Test(t, func(t *testing.T) {
+				d := &soloistDaemon{tracker: newSoloistTrackTracker(), dataDir: dir, done: make(chan struct{})}
+				if tt.auth {
+					d.tracker.handleEvent(soloistEvent{Type: "auth_state"})
+				}
+				start := time.Now()
+				err := d.waitLoggedIn(t.Context())
+				if got := time.Since(start); got != tt.wantWait {
+					t.Errorf("wait = %v, want %v", got, tt.wantWait)
+				}
+				if tt.wantNetwork && (err == nil || !strings.Contains(err.Error(), "network connection")) {
+					t.Errorf("error = %v, want a hint about the network connection", err)
+				}
+				if errors.Is(err, ErrSoloistNotPaired) == tt.wantNetwork {
+					t.Errorf("error = %v, want ErrSoloistNotPaired only without a session", err)
+				}
+			})
 		})
 	}
 }

@@ -756,6 +756,9 @@ func (d *soloistDaemon) waitLoggedIn(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-deadline.C:
+			if HasSoloistSession(d.dataDir) {
+				return fmt.Errorf("spotify: Soloist did not log in to Spotify within %v. Check the network connection and play the track again", soloistLoginWaitTimeout)
+			}
 			return ErrSoloistNotPaired
 		case <-poll.C:
 		}
