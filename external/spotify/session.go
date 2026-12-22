@@ -77,6 +77,45 @@ type Session struct {
 	clientID    string             // Spotify Developer app client ID
 	tokenSource oauth2.TokenSource // auto-refreshing OAuth2 token source
 	web         *http.Client       // Web API and lyrics client, or nil for webHTTPClient
+	rebuilding  sharedCall         // the silent reconnect that runs, see Reconnect
+}
+
+// sharedCall lets one call run at a time. A call that comes while another one
+// runs waits and returns the result of that one.
+//
+// Session builds need this. Spotify can replace a refresh token at its first
+// use, so a second build with the same stored token gets invalid_grant and
+// deletes the stored sign-in.
+type sharedCall struct {
+	mu      sync.Mutex
+	running *callResult // nil when no call runs
+}
+
+// callResult is the result of a call. It is valid when done is closed.
+type callResult struct {
+	done chan struct{}
+	err  error
+}
+
+func (c *sharedCall) do(call func() error) error {
+	c.mu.Lock()
+	if r := c.running; r != nil {
+		c.mu.Unlock()
+		<-r.done
+		return r.err
+	}
+	r := &callResult{done: make(chan struct{})}
+	c.running = r
+	c.mu.Unlock()
+
+	defer func() {
+		c.mu.Lock()
+		c.running = nil
+		c.mu.Unlock()
+		close(r.done)
+	}()
+	r.err = call()
+	return r.err
 }
 
 // webClient returns the client for Web API and lyrics requests.
@@ -801,8 +840,9 @@ func (s *Session) Close() {
 
 // Reconnect rebuilds the session from stored credentials (no browser).
 // Returns an error if stored credentials are missing or the refresh fails.
+// Calls at the same time share one build, see sharedCall.
 func (s *Session) Reconnect(ctx context.Context) error {
-	return s.reconnect(ctx, NewSessionSilent)
+	return s.rebuilding.do(func() error { return s.reconnect(ctx, newSessionSilent) })
 }
 
 // ReconnectInteractive forces a fresh browser-based OAuth2 flow.

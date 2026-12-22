@@ -41,6 +41,7 @@ type Options struct {
 // for audio streaming.
 type SpotifyProvider struct {
 	session    *Session
+	building   sharedCall // the session build that runs, see ensureSession
 	clientID   string
 	bitrate    int
 	soloist    *soloistController // non-nil when backend == "soloist"
@@ -114,7 +115,20 @@ var newWebAPISessionSilent = NewWebAPISessionSilent
 
 // ensureSession tries to create a session using stored credentials only
 // (no browser). Returns playlist.ErrNeedsAuth if interactive sign-in is needed.
+// Calls at the same time share one build, see sharedCall.
 func (p *SpotifyProvider) ensureSession() error {
+	p.mu.Lock()
+	ready := p.session != nil
+	p.mu.Unlock()
+	if ready {
+		return nil
+	}
+	return p.building.do(p.buildSession)
+}
+
+// buildSession creates the session for ensureSession, unless an earlier build
+// or a sign-in already did.
+func (p *SpotifyProvider) buildSession() error {
 	p.mu.Lock()
 	if p.session != nil {
 		p.mu.Unlock()
