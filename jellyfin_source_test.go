@@ -18,6 +18,7 @@ import (
 )
 
 func TestJellyfinSourceResolutionForPlayAndPreload(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // the sign-in creates the device ID
 	var authCalls, streamCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

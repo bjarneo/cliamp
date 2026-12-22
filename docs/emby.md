@@ -69,6 +69,8 @@ Press `N` in the Emby pane to open the Emby browser. Select **By Album**, **By A
 
 cliamp authenticates with an API key or the supplied username and password. It resolves the active Emby user and lists the music library views. It reads the albums of each view in pages of 500 and derives an alphabetical artist index from them. Then it gets the tracks for the selected album. Playback uses Emby's authenticated download endpoint and streams through the cliamp HTTP pipeline.
 
+cliamp sends a random device ID with each request, so the server keeps the sessions of 2 computers apart. The first request creates the ID in `~/.local/share/cliamp/device_id`. Do not copy this file to another computer.
+
 ## Troubleshooting
 
 ### macOS: `dial tcp ... connect: no route to host`

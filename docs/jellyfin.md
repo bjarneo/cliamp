@@ -63,6 +63,8 @@ Press `N` while browsing Jellyfin to temporarily switch to **By Album** or **By 
 
 cliamp authenticates with a configured token or the supplied username and password. It resolves the active Jellyfin user, lists music library views, derives an alphabetical artist index from the album catalog, then gets tracks for the selected album. Playback uses Jellyfin's authenticated download endpoint and streams through the cliamp HTTP pipeline.
 
+cliamp sends a random device ID with each request. The first request creates the ID in `~/.local/share/cliamp/device_id`. Jellyfin 10.9 and later ends the older session when the same user signs in again with the same device ID. Do not copy this file to another computer.
+
 Jellyfin API tokens apply to the server and have no current user. Without `user`, cliamp selects the first user that the server lists. On a server with more than one user, set `user` or `user_id` in `[jellyfin]`. Otherwise favorites and play reports can go to the account of another person.
 
 ## Troubleshooting

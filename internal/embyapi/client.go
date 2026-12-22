@@ -7,6 +7,7 @@ package embyapi
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/internal/netdiag"
 	"github.com/bjarneo/cliamp/playlist"
@@ -46,7 +49,7 @@ type Client struct {
 	baseURL    string
 	user       string
 	password   string
-	deviceID   string
+	deviceID   func() string // the first request creates the ID
 	dialect    dialect
 	httpClient *http.Client
 
@@ -79,10 +82,22 @@ func newClient(baseURL, token, userID, user, password string, d dialect) *Client
 		userID:     userID,
 		user:       user,
 		password:   password,
-		deviceID:   "cliamp",
+		deviceID:   sync.OnceValue(deviceID),
 		dialect:    d,
 		httpClient: defaultHTTPClient,
 	}
+}
+
+// deviceID returns the ID that names this installation to the server. Jellyfin
+// 10.9 and later ends the older session when the same user signs in again with
+// the same device ID, so 2 computers must not share one ID.
+func deviceID() string {
+	id, err := appdir.DeviceID()
+	if err != nil {
+		applog.Warn("%v", err)
+		return rand.Text()
+	}
+	return id
 }
 
 // SetHTTPClient overrides the HTTP client used for requests. Mainly for tests
@@ -811,7 +826,7 @@ func (c *Client) ensureAuthContext(ctx context.Context) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	c.dialect.applyAuth(req, "", "", c.deviceID)
+	c.dialect.applyAuth(req, "", "", c.deviceID())
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -864,7 +879,7 @@ func (c *Client) newRequestWithBodyContext(ctx context.Context, method, p string
 	c.mu.Lock()
 	token, userID := c.token, c.userID
 	c.mu.Unlock()
-	c.dialect.applyAuth(req, token, userID, c.deviceID)
+	c.dialect.applyAuth(req, token, userID, c.deviceID())
 	return req, nil
 }
 
