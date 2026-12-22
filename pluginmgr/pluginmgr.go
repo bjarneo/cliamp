@@ -3,7 +3,6 @@
 package pluginmgr
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -63,6 +62,27 @@ var (
 	input  io.Reader = os.Stdin
 	output io.Writer = os.Stdout
 )
+
+// readLine returns the next line of input without its line break. It reads
+// 1 byte at a time, so the rest of a piped input stays for the next prompt.
+// The last line needs no line break.
+func readLine() (string, error) {
+	var line strings.Builder
+	b := []byte{0}
+	for {
+		n, err := input.Read(b)
+		end := n > 0 && b[0] == '\n'
+		if n > 0 && !end {
+			line.WriteByte(b[0])
+		}
+		if end || err == io.EOF && line.Len() > 0 {
+			return strings.TrimSuffix(line.String(), "\r"), nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+}
 
 // pluginInfo holds metadata from the cliamp section.
 type pluginInfo struct {
@@ -251,8 +271,8 @@ func install(source, updateID string, yes bool) error {
 
 	if !yes {
 		fmt.Fprint(output, "Trust and install this plugin? [y/N] ")
-		answer, err := bufio.NewReader(input).ReadString('\n')
-		if err != nil && len(answer) == 0 {
+		answer, err := readLine()
+		if err != nil {
 			return errors.New("approval required; rerun with --yes for non-interactive installation")
 		}
 		answer = strings.ToLower(strings.TrimSpace(answer))
@@ -327,8 +347,8 @@ func Trust(name string, assumeYes bool) error {
 	showApproval(hash, md.Permissions)
 	if !assumeYes {
 		fmt.Fprint(output, "Trust this plugin content? [y/N] ")
-		answer, readErr := bufio.NewReader(input).ReadString('\n')
-		if readErr != nil && len(answer) == 0 {
+		answer, readErr := readLine()
+		if readErr != nil {
 			return errors.New("approval required; rerun with --yes")
 		}
 		answer = strings.ToLower(strings.TrimSpace(answer))

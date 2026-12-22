@@ -439,6 +439,14 @@ func silenceOutput(t *testing.T) *bytes.Buffer {
 	return &out
 }
 
+// setInput makes text the piped input for the rest of the test.
+func setInput(t *testing.T, text string) {
+	t.Helper()
+	old := input
+	input = strings.NewReader(text)
+	t.Cleanup(func() { input = old })
+}
+
 func TestTrustMatchesRuntime(t *testing.T) {
 	for _, tc := range []struct {
 		name, source string

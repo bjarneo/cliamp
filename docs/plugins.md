@@ -89,7 +89,7 @@ After an update or fresh approval, use `cliamp plugins reload hello` to replace 
 Restart cliamp for new plugins, changes to registrations, or new configuration. If verification fails, the old instance continues to run.
 
 cliamp reads `~/.config/cliamp/plugins/<id>.wasm` at startup. The ID must match the file stem. Use 1 to 63 lowercase ASCII letters, digits, underscores or hyphens. Start with a letter or digit.
-The trust prompt shows the source or ID, SHA-256 and permissions. `--yes` accepts them without a prompt.
+The trust prompt shows the source or ID, SHA-256 and permissions. `--yes` accepts them without a prompt. With piped input, each prompt reads one line.
 The player checks both bytes and permissions against `plugins/.trust.json`. A changed file needs fresh approval. Removal revokes approval.
 If the trust file cannot load, replace it with a valid backup or delete it and approve each plugin again.
 

@@ -3,6 +3,7 @@ package pluginmgr
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,5 +107,48 @@ func TestLocalPluginLifecycle(t *testing.T) {
 	cfg, err = config.Load()
 	if err != nil || cfg.Plugins[md.ID]["enabled"] != "false" {
 		t.Fatal("plugin remains enabled")
+	}
+}
+
+// writeModules writes 1 module for each ID to dir and returns their paths.
+func writeModules(t *testing.T, dir, version string, ids ...string) (paths []string) {
+	t.Helper()
+	for _, id := range ids {
+		path := filepath.Join(dir, id+".wasm")
+		if err := os.WriteFile(path, wasmtest.Module(t, wasm.Manifest{ID: id, Version: version}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+// Each prompt of update --all takes 1 line of the piped input and leaves the
+// rest for the next plugin.
+func TestUpdateAllReadsOneAnswerForEachPlugin(t *testing.T) {
+	home := withTempHome(t)
+	silenceOutput(t)
+	for _, path := range writeModules(t, home, "1", "a", "b", "c") {
+		if err := Install(path, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeModules(t, home, "2", "a", "b", "c")
+	setInput(t, "y\nn\nyes")
+
+	err := Update("", true, false)
+	if err == nil || !strings.Contains(err.Error(), "b: plugin installation not approved") || strings.Contains(err.Error(), "\n") {
+		t.Fatalf("Update() error = %v, want only the refusal of b", err)
+	}
+	plugins, err := scanPlugins(filepath.Join(home, ".config", "cliamp", "plugins"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range plugins {
+		got = append(got, p.id+" "+p.Version)
+	}
+	if want := []string{"a 2", "b 1", "c 2"}; !slices.Equal(got, want) {
+		t.Fatalf("installed versions = %q, want %q", got, want)
 	}
 }
