@@ -7,8 +7,10 @@ import (
 	"github.com/bjarneo/cliamp/plugin"
 )
 
+// currentPlaybackTrack returns the track that plays, that starts or that waits
+// for a restart. Otherwise it returns the current row of the playlist.
 func (m Model) currentPlaybackTrack() (playlist.Track, int) {
-	if m.playingTrackActive && (m.buffering || (m.player != nil && m.player.IsPlaying())) {
+	if m.playingTrackActive && (m.buffering || !m.reconnect.at.IsZero() || (m.player != nil && m.player.IsPlaying())) {
 		return m.playingTrack, 0
 	}
 	if m.playlist == nil {

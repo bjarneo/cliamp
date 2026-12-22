@@ -446,8 +446,13 @@ func (m *Model) tickProgressReport(now time.Time) {
 	if !ok {
 		return
 	}
-	m.lastProgressReport = now
+	// A stream can start and give no audio. A report of 0 would replace the
+	// position that the provider stored for the track.
 	position := m.player.Position()
+	if position <= 0 {
+		return
+	}
+	m.lastProgressReport = now
 	m.queueReport(track.Path, func() {
 		if err := reporter.ReportProgress(track, position); err != nil {
 			applog.Warn("progress report failed for %q: %v", track.Title, err)

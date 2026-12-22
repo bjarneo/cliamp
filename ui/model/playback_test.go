@@ -1066,8 +1066,8 @@ func TestYTDLLiveStreamRestartThatSucceedsStaysOnStream(t *testing.T) {
 	if got := m.playlist.Index(); got != 0 {
 		t.Fatalf("playlist index = %d, want 0 after the stream came back", got)
 	}
-	if m.reconnect.ytdlLiveDrain || m.reconnect.attempts != 0 || !m.reconnect.at.IsZero() {
-		t.Fatalf("reconnect state = %+v, want cleared after a successful restart", m.reconnect)
+	if m.reconnect.ytdlLiveDrain || !m.reconnect.at.IsZero() {
+		t.Fatalf("reconnect state = %+v, want no pending restart after a successful one", m.reconnect)
 	}
 }
 

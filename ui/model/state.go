@@ -468,16 +468,27 @@ type ytdlBatchState struct {
 	loading bool
 }
 
-// reconnectState holds state for stream auto-reconnect with exponential backoff.
 // ytdlLiveDrainRestarts bounds the backed-off restarts (1s, 2s, 4s) of a
 // drained yt-dlp live stream before playback advances.
 const ytdlLiveDrainRestarts = 3
 const streamRestarts = 5
 
+// streamRecovery is the audio that a restarted stream plays past the point of
+// its last failure before its restarts count from 1 again. A start alone does
+// not count, because a server can accept each start and send no audio.
+const streamRecovery = 10 * time.Second
+
+// reconnectState holds state for stream auto-reconnect with exponential backoff.
 type reconnectState struct {
 	attempts int
 	at       time.Time
 	position int
+	// failedAt is the engine position of the last failure. It is 0 for a live
+	// stream, whose clock starts again with each connection.
+	failedAt time.Duration
+	// live marks a stream with no end. Its last failed restart stops playback
+	// instead of moving the queue on.
+	live bool
 	// ytdlLiveDrain marks restarts scheduled because a yt-dlp live stream
 	// drained. Once ytdlLiveDrainRestarts of them have failed the stream is
 	// taken to be over or unreachable, and playback advances instead of
@@ -485,6 +496,20 @@ type reconnectState struct {
 	ytdlLiveDrain bool
 	// notice is the "reconnecting in" error shown while a restart waits.
 	notice error
+}
+
+// limit returns how many restarts the stream gets.
+func (r reconnectState) limit() int {
+	if r.ytdlLiveDrain {
+		return ytdlLiveDrainRestarts
+	}
+	return streamRestarts
+}
+
+// failedRun counts the rows of the queue that failed since a track last
+// played, so that repeat All stops when nothing in the queue plays.
+type failedRun struct {
+	count int
 }
 
 // devicePickerState holds state for the audio device picker overlay.

@@ -1,0 +1,408 @@
+package model
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
+)
+
+// flakyEngine accepts each start, as the buffered HTTP pipeline does before it
+// decodes a frame. play then tells where the audio of that start ends.
+type flakyEngine struct {
+	headlessEngine
+	play      func(path string, offset time.Duration) flakyPlay
+	streamErr error
+}
+
+// flakyPlay is the result of one start. The zero value plays without an end.
+type flakyPlay struct {
+	until   time.Duration // the position when the audio ends
+	err     error         // the decoder error at that point
+	ends    bool
+	refused error // the start itself fails with it
+}
+
+func (e *flakyEngine) PlayAtForGeneration(path string, dur, offset time.Duration, generation uint64) error {
+	if e.playGeneration != generation {
+		return nil
+	}
+	p := e.play(path, offset)
+	if p.refused != nil {
+		e.playCalls = append(e.playCalls, path)
+		return p.refused
+	}
+	if err := e.PlayAt(path, dur, offset); err != nil {
+		return err
+	}
+	e.position, e.streamErr, e.drained = p.until, p.err, p.ends
+	return nil
+}
+
+func (e *flakyEngine) Stop() {
+	e.headlessEngine.Stop()
+	e.position, e.streamErr, e.drained = 0, nil, false
+}
+
+func (e *flakyEngine) StreamErr() error { return e.streamErr }
+
+// IsLiveStream knows the stream only while the engine has it.
+func (e *flakyEngine) IsLiveStream() bool { return e.live && e.playing }
+
+// playFor starts the current track and runs tickFor.
+func playFor(t *testing.T, m *Model, seconds int) {
+	t.Helper()
+	fireTicksAtOnce(t)
+	settleStarts(m, m.playCurrentTrack())
+	tickFor(t, m, seconds)
+}
+
+// settleStarts applies the result of the start that cmd runs, and of each
+// start that follows from a result.
+func settleStarts(m *Model, cmd tea.Cmd) {
+	for {
+		msg, ok := takeStreamPlayed(cmd)
+		if !ok {
+			return
+		}
+		var updated tea.Model
+		updated, cmd = m.Update(msg)
+		*m = updated.(Model)
+	}
+}
+
+// tickFor runs one tick a second for that many seconds and applies the result
+// of each start.
+func tickFor(t *testing.T, m *Model, seconds int) {
+	t.Helper()
+	tickUntil(t, m, seconds, func() bool { return false })
+}
+
+// tickUntil is tickFor that ends early when done is true.
+func tickUntil(t *testing.T, m *Model, seconds int, done func() bool) {
+	t.Helper()
+	now := time.Now()
+	for range seconds {
+		if done() {
+			return
+		}
+		now = now.Add(time.Second)
+		updated, cmd := m.Update(tickMsg(now))
+		*m = updated.(Model)
+		settleStarts(m, cmd)
+	}
+}
+
+// startsOf counts the starts of path.
+func startsOf(calls []string, path string) int {
+	n := 0
+	for _, call := range calls {
+		if call == path {
+			n++
+		}
+	}
+	return n
+}
+
+// A server can answer each request with status 200 and still send no audio, or
+// send a file that always breaks at the same byte. Such a stream gets a fixed
+// number of restarts. Then the queue goes on, and a live station stops.
+func TestStreamWithoutAudioGetsBoundedRestarts(t *testing.T) {
+	const bad = "https://music.example/bad.mp3"
+	song := playlist.Track{Path: bad, Title: "Bad", Stream: true, DurationSecs: 180}
+	station := playlist.Track{Path: bad, Title: "Station", Stream: true, Realtime: true}
+	broadcast := playlist.Track{Path: "https://www.youtube.com/watch?v=live", Title: "Live", Stream: true, Realtime: true}
+	next := playlist.Track{Path: "https://music.example/next.mp3", Title: "Next", Stream: true, DurationSecs: 180}
+	other := song
+	other.Path = "https://music.example/other.mp3"
+	broken := errors.New("ffmpeg decode: exit status 183")
+
+	tests := []struct {
+		name     string
+		tracks   []playlist.Track
+		repeat   playlist.RepeatMode
+		until    time.Duration
+		err      error
+		seekable bool
+		starts   int
+		want     string // the path that plays at the end, "" when playback stops
+	}{
+		{name: "page instead of a song", tracks: []playlist.Track{song, next}, err: broken, seekable: true, starts: 1 + streamRestarts, want: next.Path},
+		{name: "file that breaks at one byte", tracks: []playlist.Track{song, next}, until: time.Minute, err: broken, seekable: true, starts: 1 + streamRestarts, want: next.Path},
+		{name: "file without ranges that breaks at one byte", tracks: []playlist.Track{song, next}, until: time.Minute, err: broken, starts: 1 + streamRestarts, want: next.Path},
+		{name: "last track of the queue", tracks: []playlist.Track{song}, err: broken, seekable: true, starts: 1 + streamRestarts},
+		{name: "single track with repeat all", tracks: []playlist.Track{song}, repeat: playlist.RepeatAll, err: broken, seekable: true, starts: 1 + streamRestarts},
+		{name: "repeat one", tracks: []playlist.Track{song, next}, repeat: playlist.RepeatOne, err: broken, seekable: true, starts: 1 + streamRestarts},
+		{name: "each track with repeat all", tracks: []playlist.Track{song, other}, repeat: playlist.RepeatAll, err: broken, seekable: true, starts: 1 + streamRestarts},
+		{name: "station", tracks: []playlist.Track{station, next}, err: broken, starts: 1 + streamRestarts},
+		{name: "station that closes each connection", tracks: []playlist.Track{station, next}, starts: 1 + streamRestarts},
+		{name: "yt-dlp live stream that ends at once", tracks: []playlist.Track{broadcast, next}, starts: 1 + ytdlLiveDrainRestarts, want: next.Path},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &flakyEngine{}
+			engine.seekable = tt.seekable
+			engine.play = func(path string, _ time.Duration) flakyPlay {
+				if path == next.Path {
+					return flakyPlay{}
+				}
+				return flakyPlay{until: tt.until, err: tt.err, ends: true}
+			}
+			m := newHeadlessModel(t, engine, nil, tt.tracks...)
+			m.playlist.SetRepeat(tt.repeat)
+			playFor(t, &m, 200)
+
+			if got := startsOf(engine.playCalls, tt.tracks[0].Path); got != tt.starts {
+				t.Fatalf("starts of the bad stream = %d, want %d", got, tt.starts)
+			}
+			if limit := tt.starts * len(tt.tracks); len(engine.playCalls) > limit {
+				t.Fatalf("starts = %d, want at most %d", len(engine.playCalls), limit)
+			}
+			if tt.want == "" {
+				if engine.playing || m.err == nil || !strings.Contains(m.err.Error(), "Space to retry") {
+					t.Fatalf("playing = %v, err = %v, want a stop with the key that retries", engine.playing, m.err)
+				}
+				return
+			}
+			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != tt.want {
+				t.Fatalf("playing = %v, track = %q, want %q", engine.playing, got.Path, tt.want)
+			}
+		})
+	}
+}
+
+// Ten seconds of new audio past the last failure count as a recovery, so a
+// long track or a station can lose its connection any number of times.
+func TestRecoveredStreamGetsNewRestarts(t *testing.T) {
+	const drops = 12
+	path := "https://music.example/long.mp3"
+	song := playlist.Track{Path: path, Title: "Long", Stream: true, DurationSecs: 7200}
+	station := playlist.Track{Path: path, Title: "Station", Stream: true, Realtime: true}
+	tests := []struct {
+		name      string
+		track     playlist.Track
+		seekable  bool
+		progress  time.Duration // the new audio of each connection
+		recovered bool
+	}{
+		{name: "song that goes on after each drop", track: song, seekable: true, progress: 30 * time.Second, recovered: true},
+		{name: "song with less audio than a recovery", track: song, seekable: true, progress: 9 * time.Second},
+		{name: "station that drops each minute", track: station, progress: time.Minute, recovered: true},
+		{name: "station that plays a moment", track: station, progress: 9 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &flakyEngine{}
+			engine.seekable = tt.seekable
+			engine.play = func(_ string, offset time.Duration) flakyPlay {
+				if len(engine.playCalls) >= drops {
+					return flakyPlay{until: offset}
+				}
+				return flakyPlay{until: offset + tt.progress, err: errors.New("connection reset"), ends: true}
+			}
+			m := newHeadlessModel(t, engine, nil, tt.track)
+			playFor(t, &m, 100)
+
+			want := 1 + streamRestarts
+			if tt.recovered {
+				want = 1 + drops
+			}
+			if len(engine.playCalls) != want || engine.playing != tt.recovered {
+				t.Fatalf("starts = %d, playing = %v, want %d and %v", len(engine.playCalls), engine.playing, want, tt.recovered)
+			}
+			if tt.seekable && engine.playAtOffsets[2] != 2*tt.progress {
+				t.Fatalf("offsets = %v, want each restart at the last failure", engine.playAtOffsets)
+			}
+		})
+	}
+}
+
+// The engine knows that a plain URL is live only while it plays. When each
+// restart fails, the station still stops instead of moving the queue on.
+func TestUnflaggedStationThatDoesNotRestartStops(t *testing.T) {
+	station := playlist.Track{Path: "https://radio.example/live", Title: "Radio", Stream: true}
+	engine := &flakyEngine{}
+	engine.live = true
+	engine.play = func(string, time.Duration) flakyPlay {
+		if len(engine.playCalls) > 0 {
+			return flakyPlay{refused: errors.New("connection refused")}
+		}
+		return flakyPlay{until: time.Minute, err: errors.New("connection reset"), ends: true}
+	}
+	m := newHeadlessModel(t, engine, nil, station, playlist.Track{Path: "/music/next.flac", Title: "Next"})
+	playFor(t, &m, 100)
+
+	if engine.playing || m.playlist.Index() != 0 || m.err == nil || len(engine.playCalls) != 1+streamRestarts {
+		t.Fatalf("playing = %v, index = %d, err = %v, starts = %d, want a stop on the station", engine.playing, m.playlist.Index(), m.err, len(engine.playCalls))
+	}
+}
+
+// A replace can put a new list in the queue while a stream plays on. The
+// restarts still belong to that stream, and after the last one the new list
+// starts at its first row.
+func TestDetachedStreamKeepsItsRestarts(t *testing.T) {
+	song := playlist.Track{Path: "https://music.example/song.mp3", Title: "Song", Stream: true, DurationSecs: 180}
+	for _, tt := range []struct {
+		name    string
+		restart flakyPlay
+	}{
+		{name: "each restart breaks", restart: flakyPlay{until: 30 * time.Second, err: errors.New("connection reset"), ends: true}},
+		{name: "each restart fails", restart: flakyPlay{refused: errors.New("connection refused")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &flakyEngine{}
+			engine.play = func(path string, _ time.Duration) flakyPlay {
+				switch {
+				case path != song.Path:
+					return flakyPlay{}
+				case len(engine.playCalls) == 0:
+					return flakyPlay{until: 30 * time.Second, err: errors.New("connection reset"), ends: true}
+				}
+				return tt.restart
+			}
+			m := newHeadlessModel(t, engine, nil, song)
+			playFor(t, &m, 0)
+			m.replacePlayerPlaylist([]playlist.Track{
+				{Path: "/music/one.flac", Title: "One"},
+				{Path: "/music/two.flac", Title: "Two"},
+			})
+			tickFor(t, &m, 100)
+
+			want := append(slices.Repeat([]string{song.Path}, 1+streamRestarts), "/music/one.flac")
+			if !slices.Equal(engine.playCalls, want) {
+				t.Fatalf("starts = %v, want %v", engine.playCalls, want)
+			}
+		})
+	}
+}
+
+// When the queue gives up on a stream, the status and the log name the track
+// and the error. The track scrobbles only when enough of it played.
+func TestLostStreamReportsAndScrobblesWhatPlayed(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		until time.Duration
+		want  int
+	}{
+		{name: "breaks near the start", until: 5 * time.Second},
+		{name: "breaks past half its length", until: 120 * time.Second, want: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			reporter := &countingReporter{}
+			engine := &flakyEngine{play: func(path string, _ time.Duration) flakyPlay {
+				if strings.HasSuffix(path, "bad.mp3") {
+					return flakyPlay{until: tt.until, err: errors.New("unexpected EOF"), ends: true}
+				}
+				return flakyPlay{}
+			}}
+			engine.seekable, engine.duration = true, 180*time.Second
+			m := newHeadlessModel(t, engine, []provider.Entry{{Key: "p", Name: "P", Provider: reporter}},
+				playlist.Track{Path: "https://music.example/bad.mp3", Title: "Bad", Stream: true, DurationSecs: 180},
+				playlist.Track{Path: "https://music.example/next.mp3", Title: "Next", Stream: true, DurationSecs: 180})
+			logPath := filepath.Join(t.TempDir(), "cliamp.log")
+			closeLog, err := applog.Init(logPath, applog.LevelWarn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = closeLog() })
+			playFor(t, &m, 0)
+			tickUntil(t, &m, 100, func() bool { return m.playlist.Index() == 1 })
+			m.rt.reports.waitIdle(t)
+
+			if m.playlist.Index() != 1 || !strings.Contains(m.status.text, "Skipped Bad") || !strings.Contains(m.status.text, "unexpected EOF") {
+				t.Fatalf("index = %d, status = %q, want the next track and the reason", m.playlist.Index(), m.status.text)
+			}
+			if log, err := os.ReadFile(logPath); err != nil || !strings.Contains(string(log), "bad.mp3") || !strings.Contains(string(log), "unexpected EOF") {
+				t.Fatalf("log = %q, %v, want the path and the error", log, err)
+			}
+			if got := reporter.scrobbled(); len(got) != tt.want {
+				t.Fatalf("scrobbles = %v, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// A start without audio reports no progress, so the position that the provider
+// stored for an episode stays.
+func TestStreamWithoutAudioKeepsTheStoredPosition(t *testing.T) {
+	reporter := &progressPathProvider{}
+	engine := &flakyEngine{play: func(string, time.Duration) flakyPlay {
+		return flakyPlay{err: errors.New("ffmpeg decode: exit status 183"), ends: true}
+	}}
+	m := newHeadlessModel(t, engine, []provider.Entry{{Key: "p", Name: "P", Provider: reporter}},
+		playlist.Track{Path: "https://pod.example/1.mp3", Title: "Episode", Stream: true, DurationSecs: 3600})
+	playFor(t, &m, 100)
+	m.rt.reports.waitIdle(t)
+
+	if len(reporter.progress) != 0 {
+		t.Fatalf("progress reports = %v, want none", reporter.progress)
+	}
+}
+
+// A restart that fails with a yt-dlp error can fail the same way for each
+// video, so the queue stays on the track. An unavailable video is skipped.
+func TestLostVideoSkipsOnlyWhenItIsUnavailable(t *testing.T) {
+	video := playlist.Track{Path: "https://www.youtube.com/watch?v=one", Title: "One", Stream: true, DurationSecs: 180}
+	next := playlist.Track{Path: "https://www.youtube.com/watch?v=two", Title: "Two", Stream: true, DurationSecs: 180}
+	for _, tt := range []struct {
+		name    string
+		refused string
+		want    int
+	}{
+		{name: "sign-in check", refused: "yt-dlp: Sign in to confirm you're not a bot"},
+		{name: "removed video", refused: "yt-dlp: Video unavailable", want: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &flakyEngine{}
+			engine.play = func(path string, _ time.Duration) flakyPlay {
+				switch {
+				case path != video.Path:
+					return flakyPlay{}
+				case len(engine.playCalls) == 0:
+					return flakyPlay{until: time.Minute, err: errors.New("yt-dlp: connection reset"), ends: true}
+				}
+				return flakyPlay{refused: errors.New(tt.refused)}
+			}
+			m := newHeadlessModel(t, engine, nil, video, next)
+			playFor(t, &m, 100)
+
+			if got := startsOf(engine.playCalls, video.Path); got != 1+streamRestarts {
+				t.Fatalf("starts of the video = %d, want %d", got, 1+streamRestarts)
+			}
+			if m.playlist.Index() != tt.want || engine.playing != (tt.want == 1) || (m.err != nil) != (tt.want == 0) {
+				t.Fatalf("index = %d, playing = %v, err = %v, want index %d", m.playlist.Index(), engine.playing, m.err, tt.want)
+			}
+		})
+	}
+}
+
+// A play-next entry that breaks does not count as a row of the queue, so
+// repeat All still reaches the row that plays.
+func TestBrokenPlayNextEntriesDoNotEndThePass(t *testing.T) {
+	bad := playlist.Track{Path: "https://music.example/bad.mp3", Title: "Bad", Stream: true, DurationSecs: 180}
+	good := playlist.Track{Path: "https://music.example/good.mp3", Title: "Good", Stream: true, DurationSecs: 180}
+	engine := &flakyEngine{play: func(path string, _ time.Duration) flakyPlay {
+		if path == bad.Path {
+			return flakyPlay{err: errors.New("ffmpeg decode: exit status 183"), ends: true}
+		}
+		return flakyPlay{}
+	}}
+	m := newHeadlessModel(t, engine, nil, bad, good)
+	m.playlist.SetRepeat(playlist.RepeatAll)
+	m.playlist.Queue(0)
+	m.playlist.Queue(0)
+	playFor(t, &m, 150)
+
+	if track, _ := m.currentPlaybackTrack(); !engine.playing || track.Path != good.Path {
+		t.Fatalf("playing = %v, track = %q, want the good row", engine.playing, track.Path)
+	}
+}

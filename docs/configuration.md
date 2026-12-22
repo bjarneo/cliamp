@@ -229,7 +229,9 @@ Unknown durations show `--:--`. Repeat mode replaces the estimate when playback 
 `Z` cycles the sleep timer. When time expires, cliamp stops playback and stays open.
 These controls apply to the current session.
 
-If a stream drops, the player shows the retry number and countdown. Failed restarts use delays of 1, 2, 4, 8 and 16 seconds.
+If a stream drops, the player shows the retry number and countdown. cliamp restarts the stream up to 5 times, after 1, 2, 4, 8 and 16 seconds.
+When a restart gives 10 seconds of new audio, the count starts again. After the last restart, cliamp plays the next track.
+A live station stops instead. A yt-dlp track that fails to start again also stops, unless the video is unavailable. Press `Space` to retry.
 For a drained live yt-dlp stream, cliamp tries three restarts before it advances. Press `s` in the playlist to stop retries.
 
 The default Bars visualizer shows a static baseline when playback stops.

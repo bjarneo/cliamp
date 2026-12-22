@@ -392,7 +392,9 @@ func (m *Model) handleTick(msg tickMsg) tea.Cmd {
 		cmds = append(cmds, cmd)
 	}
 	m.tickExpire(now, dt)
-	m.tickStreamHealth(now)
+	if cmd := m.tickStreamHealth(now); cmd != nil {
+		cmds = append(cmds, cmd)
+	}
 	if cmd := m.tickStreamTitle(); cmd != nil {
 		cmds = append(cmds, cmd)
 	}
@@ -549,10 +551,11 @@ func (m *Model) tickExpire(now time.Time, dt time.Duration) {
 }
 
 // tickStreamHealth surfaces stream errors, such as a dropped connection, and
-// schedules a reconnect for streams. It stays quiet during a yt-dlp seek and
+// schedules a reconnect for streams. When no restart is left, it returns the
+// command that starts the next track. It stays quiet during a yt-dlp seek and
 // its grace period, because killing the old pipeline triggers a transient
 // error that can persist for a few ticks. A lost audio output stops playback.
-func (m *Model) tickStreamHealth(now time.Time) {
+func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 	err := m.playerStreamErr()
 	if errors.Is(err, player.ErrOutputLost) {
 		// The player refuses a start that still runs, and handleStreamPlayed
@@ -560,19 +563,21 @@ func (m *Model) tickStreamHealth(now time.Time) {
 		if m.player.IsPlaying() && !m.buffering {
 			m.stopOnLostOutput(err)
 		}
-		return
+		return nil
 	}
 	if err == nil || m.seek.active || m.seek.grace != 0 || m.buffering || !m.reconnect.at.IsZero() {
-		return
+		return nil
 	}
 	track, idx := m.currentPlaybackTrack()
 	isStream := idx >= 0 && (track.Stream || playlist.IsYouTubeURL(track.Path) || playlist.IsYTDL(track.Path))
-	if isStream && m.reconnect.attempts < streamRestarts {
-		m.scheduleReconnect(now)
-	} else {
+	if !isStream {
 		m.err = err
-		m.reconnect.at = time.Time{}
+		return nil
 	}
+	if m.scheduleReconnect(now) {
+		return nil
+	}
+	return m.streamLost(track, err)
 }
 
 // tickStreamTitle polls the stream title for live radio display and drops a
@@ -649,21 +654,21 @@ func (m *Model) tickReconnect(now time.Time) (tea.Cmd, bool) {
 	if m.reconnect.at.IsZero() || !now.After(m.reconnect.at) {
 		return nil, false
 	}
-	m.reconnect.at = time.Time{}
 	track, idx := m.currentPlaybackTrack()
+	m.reconnect.at = time.Time{}
 	m.player.Stop()
 	m.clockFresh = false
 	if idx < 0 {
 		return nil, false
 	}
 	// A failed restart must continue the backoff instead of starting at one.
-	retry := m.reconnect
+	retry, detached := m.reconnect, m.playbackDetached
 	if retry.position > 0 {
 		m.SetResume(track.Path, retry.position)
 	}
-	playCmd := m.playTrack(track)
+	playCmd := m.startTrack(track)
 	if m.buffering {
-		m.reconnect = retry
+		m.reconnect, m.playbackDetached = retry, detached
 	}
 	return playCmd, true
 }
@@ -688,6 +693,7 @@ func (m *Model) tickGapless() (cmds []tea.Cmd, playing bool) {
 	if !ok {
 		return nil, false
 	}
+	m.failedRun = failedRun{}
 	newTrack, startCmd := m.beginPlaybackTrack(newTrack)
 	m.clockFresh = false
 	// The preload that just fired is consumed — clear the in-flight flag
@@ -715,9 +721,11 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 	if idx >= 0 && m.currentPlaybackIsLive(finishedTrack) {
 		// A live stream has no natural end. A clean decoder EOF is a
 		// disconnect, so retry this station instead of advancing.
-		m.scheduleReconnect(now)
 		m.reconnect.ytdlLiveDrain = playlist.IsYTDL(finishedTrack.Path)
-		return nil
+		if m.scheduleReconnect(now) {
+			return nil
+		}
+		return m.streamLost(finishedTrack, nil)
 	}
 	// Track drained to end — always ≥ 50%. The player is still on
 	// the finished track here, so its live duration is authoritative

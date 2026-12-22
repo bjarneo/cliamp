@@ -391,6 +391,7 @@ type Model struct {
 	ytdlBatch      ytdlBatchState
 	queueContinue  queueContinueState
 	reconnect      reconnectState
+	failedRun      failedRun
 	save           saveState
 	status         statusMsg
 	logLines       []logLine

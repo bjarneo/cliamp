@@ -15,22 +15,35 @@ import (
 )
 
 func (m *Model) reconnectLabel() string {
-	limit := streamRestarts
-	if m.reconnect.ytdlLiveDrain {
-		limit = ytdlLiveDrainRestarts
-	}
 	left := max(0, time.Until(m.reconnect.at))
-	return fmt.Sprintf("Retry %d/%d in %ds", m.reconnect.attempts, limit, (left+time.Second-1)/time.Second)
+	return fmt.Sprintf("Retry %d/%d in %ds", m.reconnect.attempts, m.reconnect.limit(), (left+time.Second-1)/time.Second)
 }
 
-func (m *Model) scheduleReconnect(now time.Time) {
-	if !m.reconnect.at.IsZero() || m.reconnect.attempts >= streamRestarts {
-		return
+// scheduleReconnect plans the next restart of a stream that broke. It returns
+// false when the stream has no restart left.
+func (m *Model) scheduleReconnect(now time.Time) bool {
+	if !m.reconnect.at.IsZero() {
+		return true
 	}
-	if m.reconnect.attempts == 0 && m.player.Seekable() {
-		if t, _ := m.currentPlaybackTrack(); !m.currentPlaybackIsLive(t) {
-			m.reconnect.position = max(0, int(m.player.Position().Seconds()))
+	// A failed restart stops the engine, so it says nothing new about the
+	// position.
+	if m.player.IsPlaying() {
+		pos := m.player.Position()
+		if pos >= m.reconnect.failedAt+streamRecovery {
+			m.reconnect.attempts = 0
+			m.failedRun = failedRun{}
 		}
+		track, _ := m.currentPlaybackTrack()
+		m.reconnect.live = m.currentPlaybackIsLive(track)
+		if !m.reconnect.live {
+			m.reconnect.failedAt = pos
+			if m.player.Seekable() && pos > 0 {
+				m.reconnect.position = int(pos.Seconds())
+			}
+		}
+	}
+	if m.reconnect.attempts >= m.reconnect.limit() {
+		return false
 	}
 	delay := time.Second << m.reconnect.attempts
 	m.reconnect.at = now.Add(delay)
@@ -41,6 +54,61 @@ func (m *Model) scheduleReconnect(now time.Time) {
 		m.reconnect.notice = fmt.Errorf("reconnecting in %s", delay)
 	}
 	m.err = m.reconnect.notice
+	return true
+}
+
+// streamLost ends the restarts of a stream that gives no more audio. A live
+// station stays, so that Space can retry it, and so does a video that fails to
+// start with an error that the next video can hit too. The queue moves past
+// any other track, and past a yt-dlp live stream that drained.
+func (m *Model) streamLost(track playlist.Track, cause error) tea.Cmd {
+	err := errors.New("stream lost")
+	if cause != nil {
+		err = fmt.Errorf("stream lost: %w", cause)
+	}
+	applog.Warn("play %q: %v", track.Path, err)
+	// A restart that fails to start leaves the engine stopped.
+	startFailed := !m.player.IsPlaying()
+	stay := m.reconnect.live || startFailed && failsEachVideo(track.Path, cause)
+	if stay && !m.reconnect.ytdlLiveDrain {
+		m.stopFailedTrack(err)
+		return nil
+	}
+	return m.skipFailedTrack(track, err)
+}
+
+// skipFailedTrack moves the queue past a track that does not play. It stops
+// with err when no other track follows.
+func (m *Model) skipFailedTrack(track playlist.Track, err error) tea.Cmd {
+	run := m.failedRun
+	// Only a row of the list can come up again. A play-next entry and a track
+	// that a replace detached play once.
+	if !m.playbackDetached && !m.playlist.CurrentIsQueued() {
+		run.count++
+		repeat := m.playlist.Repeat()
+		if repeat == playlist.RepeatOne && m.playlist.QueueLen() == 0 ||
+			repeat == playlist.RepeatAll && run.count >= m.playlist.Len() {
+			m.stopFailedTrack(err)
+			return nil
+		}
+	}
+	next, ok := m.advanceToNext(false)
+	if !ok {
+		m.stopFailedTrack(err)
+		return nil
+	}
+	m.status.Warningf(statusTTLDefault, "Skipped %s: %s", track.DisplayName(), err)
+	m.leaveTrack(m.player.PositionAndDuration())
+	m.player.Stop()
+	m.clockFresh = false
+	m.failedRun = run
+	return m.startTrack(next)
+}
+
+// stopFailedTrack stops playback on a track that does not play and shows why.
+func (m *Model) stopFailedTrack(err error) {
+	m.stopPlayback()
+	m.err = fmt.Errorf("press Space to retry: %w", err)
 }
 
 // handleSeekTick finishes an async seek. A newer target that arrived while
@@ -142,32 +210,19 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		m.stopOnLostOutput(msg.err)
 		return nil
 	}
-	ytdlLiveDrain := m.reconnect.ytdlLiveDrain
-	m.reconnect.ytdlLiveDrain = false
 	if msg.err != nil {
 		// The engine plays the track before this one until a start succeeds.
 		// That audio must not play on under the name of the failed track.
 		m.player.Stop()
 	}
-	if msg.err != nil && ytdlLiveDrain {
-		// The drained live stream did not restart. The cause may be a
-		// network outage or the end of the broadcast, so retry with
-		// backoff before giving up on it and advancing.
-		if m.reconnect.attempts < ytdlLiveDrainRestarts {
-			m.scheduleReconnect(time.Now())
-			m.reconnect.ytdlLiveDrain = true
-			return nil
-		}
-		m.reconnect.attempts = 0
-		return m.nextTrack()
-	}
 	if msg.err != nil && m.reconnect.attempts > 0 && !errors.Is(msg.err, playlist.ErrNeedsAuth) {
-		if m.reconnect.attempts < streamRestarts {
-			m.scheduleReconnect(time.Now())
+		// The stream did not restart. The cause may be a network outage or
+		// the end of a live broadcast, so retry with backoff before giving
+		// up on it.
+		if m.scheduleReconnect(time.Now()) {
 			return nil
 		}
-		m.err = fmt.Errorf("stream lost. Press Space to retry: %w", msg.err)
-		return nil
+		return m.streamLost(track, msg.err)
 	}
 	if errors.Is(msg.err, playlist.ErrNeedsAuth) {
 		// The provider session went stale, for example after Spotify
@@ -201,7 +256,9 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		return nil
 	}
 	m.err = nil
-	m.reconnect = reconnectState{}
+	// The restarts still count, because a server can accept a start and then
+	// send no audio. scheduleReconnect resets them after streamRecovery.
+	m.reconnect.ytdlLiveDrain = false
 	resumeCmd := m.applyResume()
 	historyCmd := m.nowPlaying(track)
 	// A local ffmpeg format starts here too, and its decoded duration can
@@ -240,7 +297,7 @@ func (m *Model) handleStationRefreshed(msg stationRefreshedMsg) tea.Cmd {
 		m.replacePlaylistTrack(msg.path, msg.track)
 		m.err = nil
 		m.status.Activity("Station moved; reconnecting...", statusTTLLong)
-		return m.playTrack(msg.track)
+		return m.startTrack(msg.track)
 	}
 	m.buffering = false
 	m.err = msg.err
@@ -261,6 +318,13 @@ func (m *Model) replacePlaylistTrack(oldPath string, next playlist.Track) {
 			m.playlist.SetTrack(i, next)
 		}
 	}
+}
+
+// failsEachVideo reports a yt-dlp start error that says nothing about the
+// video, such as a sign-in check or a missing yt-dlp. The queue must not run
+// through its videos for it.
+func failsEachVideo(path string, err error) bool {
+	return playlist.IsYTDL(path) && !ytdlUnavailable(err)
 }
 
 // ytdlUnavailable reports a YouTube video that will not play. A transient

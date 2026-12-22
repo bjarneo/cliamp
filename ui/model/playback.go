@@ -443,10 +443,17 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 	return m.rearmStalePreload()
 }
 
-// playTrack plays a track. The start runs in a command, so a slow open, such
+// playTrack plays a track that the user or the queue chose. It ends a run of
+// failed tracks.
+func (m *Model) playTrack(track playlist.Track) tea.Cmd {
+	m.failedRun = failedRun{}
+	return m.startTrack(track)
+}
+
+// startTrack starts a track. The start runs in a command, so a slow open, such
 // as a stream or a file on a network share, does not freeze the UI. The player
 // picks the pipeline, such as the yt-dlp | ffmpeg chain for a yt-dlp page URL.
-func (m *Model) playTrack(track playlist.Track) tea.Cmd {
+func (m *Model) startTrack(track playlist.Track) tea.Cmd {
 	m.pausedAt = time.Time{}
 	if track.Feed || playlist.IsFeed(track.Path) {
 		// A feed row starts no track until its feed resolves, so
