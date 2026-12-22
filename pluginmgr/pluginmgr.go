@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/internal/httpclient"
@@ -428,11 +429,37 @@ func Remove(name string) error {
 	}
 	_ = os.Remove(filepath.Join(dir, "."+name+".source"))
 	fmt.Fprintf(output, "Removed %s\n", printable(filePath))
+	showSavedData(name)
 	// A stale approval would trust a later file with the same content.
 	if err := plugintrust.Revoke(dir, name); err != nil {
 		return fmt.Errorf("revoke plugin approval: %w", err)
 	}
 	return nil
+}
+
+// showSavedData names the data that stays after the removal of a plugin. The
+// data belongs to the ID, so another plugin with the same ID can read it.
+func showSavedData(id string) {
+	var kept []string
+	credentials, data := pluginservice.SavedFiles(id)
+	if credentials != "" {
+		kept = append(kept, "Passwords and tokens: "+credentials)
+	}
+	if data != "" {
+		kept = append(kept, "Plugin data: "+data)
+	}
+	if section, err := config.LoadRawSection("plugins." + id); err == nil && len(section) > 0 {
+		if path, err := config.Path(); err == nil {
+			kept = append(kept, fmt.Sprintf("Settings: the section [plugins.%s] in %s", id, path))
+		}
+	}
+	if len(kept) == 0 {
+		return
+	}
+	fmt.Fprintf(output, "The saved data of %s stays on the disk. A later plugin with this ID can read it. To remove the data, delete:\n", id)
+	for _, line := range kept {
+		fmt.Fprintf(output, "  %s\n", printable(line))
+	}
 }
 
 // downloadWithURL fetches rawURL and returns the body along with the final

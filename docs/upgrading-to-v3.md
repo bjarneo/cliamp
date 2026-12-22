@@ -232,7 +232,7 @@ The commands also changed in these ways:
 
 ### Clear the sign-in of a plugin
 
-A plugin keeps its passwords and tokens in its own file in the config directory. `cliamp plugins remove` does not delete this file. To clear the sign-in of a plugin:
+A plugin keeps its passwords and tokens in its own file in the config directory. `cliamp plugins remove` does not delete this file. It prints the path. To clear the sign-in of a plugin:
 
 1. Quit cliamp.
 2. Delete the credential file of the plugin. Replace `qobuz` with the plugin ID:

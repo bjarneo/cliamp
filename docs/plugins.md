@@ -94,6 +94,7 @@ Restart cliamp for new plugins, changes to registrations, or new configuration. 
 cliamp reads `~/.config/cliamp/plugins/<id>.wasm` at startup. The ID must match the file stem. Use 1 to 63 lowercase ASCII letters, digits, underscores or hyphens. Start with a letter or digit.
 The trust prompt shows the source or ID, the version, SHA-256 and permissions. It marks each permission that is new since your last approval. `--yes` accepts them without a prompt. With piped input, each prompt reads one line.
 The player checks both bytes and permissions against `plugins/.trust.json`. A changed file needs fresh approval. Removal revokes approval.
+Removal keeps the saved passwords and tokens, the data and the `[plugins.<id>]` section. A later plugin with the same ID can read them. `cliamp plugins remove` prints where they are, so you can delete them.
 If the trust file cannot load, replace it with a valid backup or delete it and approve each plugin again.
 
 ## Migration from Lua

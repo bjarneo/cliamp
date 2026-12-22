@@ -49,6 +49,18 @@ func newCredentialStore(id string) *pluginStore {
 	return s
 }
 
+// SavedFiles returns the credential file and the data file of a plugin. A path
+// is empty when the file does not exist.
+func SavedFiles(id string) (credentials, data string) {
+	existing := func(s *pluginStore) string {
+		if _, err := os.Stat(s.path); err != nil {
+			return ""
+		}
+		return s.path
+	}
+	return existing(newCredentialStore(id)), existing(newPluginStore(id))
+}
+
 // CredentialFields reports which settings already have values. The setup
 // form never needs the stored strings or the plugin's account data.
 func CredentialFields(id string) (map[string]bool, error) {

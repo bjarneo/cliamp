@@ -270,6 +270,69 @@ func TestRemoveRevokesTrust(t *testing.T) {
 	}
 }
 
+// remove deletes no saved data. It names the data, because a later plugin with
+// the same ID can read it.
+func TestRemoveNamesSavedData(t *testing.T) {
+	home := withTempHome(t)
+	out := silenceOutput(t)
+	module := filepath.Join(home, "p.wasm")
+	manifest := wasm.Manifest{ID: "p", Permissions: []string{"credentials"}, Fields: []wasm.Field{{Key: "url", Label: "Server"}, {Key: "password", Label: "Password", Secret: true}}}
+	if err := os.WriteFile(module, wasmtest.Module(t, manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	remove := func() string {
+		t.Helper()
+		if err := Install(module, true); err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		if err := Remove("p"); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if got := remove(); strings.Count(got, "\n") != 1 || !strings.HasPrefix(got, "Removed ") {
+		t.Errorf("remove without saved data printed %q", got)
+	}
+
+	if err := Install(module, true); err != nil {
+		t.Fatal(err)
+	}
+	setInput(t, "https://example.org\nprivate-value\n")
+	if err := Setup(t.Context(), "p"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove("p"); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(home, ".config", "cliamp")
+	credentials, err := filepath.Glob(filepath.Join(config, "plugin_*_credentials.json"))
+	if err != nil || len(credentials) != 1 {
+		t.Fatalf("credential files after remove = %q, %v, want 1", credentials, err)
+	}
+	data := filepath.Join(home, ".local", "share", "cliamp", "plugins", "p", "store.json")
+	if err := os.MkdirAll(filepath.Dir(data), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(data, []byte(`{"last":"1"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := remove()
+	for _, want := range []string{credentials[0], data, "[plugins.p]", filepath.Join(config, "config.toml")} {
+		if !strings.Contains(got, want) {
+			t.Errorf("remove does not name %s:\n%s", want, got)
+		}
+	}
+	for _, path := range []string{credentials[0], data} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("remove deleted saved data: %v", err)
+		}
+	}
+	if strings.Contains(got, "private-value") {
+		t.Errorf("remove printed a secret:\n%s", got)
+	}
+}
+
 func TestRemoveMissing(t *testing.T) {
 	withTempHome(t)
 	err := Remove("ghost")
