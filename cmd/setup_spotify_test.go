@@ -63,14 +63,11 @@ func startSoloistForm(t *testing.T, values map[string]string) (*setupModel, tea.
 	return m, cmd
 }
 
-// runSoloistWork runs cmd and gives its result to m. It drops the spinner tick,
-// which waits.
+// runSoloistWork runs cmd and the commands that follow it, and gives the results
+// to m. It drops the spinner tick, which waits.
 func runSoloistWork(m *setupModel, cmd tea.Cmd) {
-	if cmd == nil {
-		return
-	}
-	for _, c := range cmd().(tea.BatchMsg)[1:] {
-		m.Update(c())
+	for cmd != nil {
+		_, cmd = m.Update(cmd().(tea.BatchMsg)[1]())
 	}
 }
 
@@ -147,11 +144,7 @@ func TestSpotifySoloistSetupInstallAndPairFlow(t *testing.T) {
 	if m.stage != stageValidating || !m.soloistRunning() || cmd == nil {
 		t.Fatalf("after y: stage=%v running=%v cmd=%v", m.stage, m.soloistRunning(), cmd != nil)
 	}
-	for _, c := range cmd().(tea.BatchMsg) {
-		if msg, ok := c().(soloistInstallDoneMsg); ok {
-			m.Update(msg)
-		}
-	}
+	runSoloistWork(m, cmd)
 	if !installed {
 		t.Fatal("download did not run")
 	}
@@ -295,21 +288,32 @@ func TestSpotifySoloistSetupChecksBinary(t *testing.T) {
 		})
 	}
 
-	t.Run("cancelled", func(t *testing.T) {
-		soloistResolveBinary = func(string) (string, error) { return "/fake/soloist", nil }
-		var checkErr error
-		soloistCheckVersion = func(ctx context.Context, _ string) (spotify.SoloistBuildInfo, error) {
-			checkErr = ctx.Err()
-			return spotify.SoloistBuildInfo{}, checkErr
-		}
-		m, cmd := startSoloistForm(t, nil)
-		m.handleKey(keyPress(tea.KeyEscape, ""))
-		runSoloistWork(m, cmd)
-		if checkErr == nil {
-			t.Error("Esc did not cancel the check")
-		}
-		if m.stage != stageResult || m.resultWarning || !strings.Contains(m.resultNote, "cliamp spotify soloist status") {
-			t.Errorf("stage = %v, warning = %v, note = %q, want the note about the cancelled check", m.stage, m.resultWarning, m.resultNote)
-		}
-	})
+	for name, install := range map[string]bool{"cancelled": false, "cancelled after the install": true} {
+		t.Run(name, func(t *testing.T) {
+			soloistResolveBinary = func(string) (string, error) {
+				if install {
+					return "", spotify.ErrSoloistNotInstalled
+				}
+				return "/fake/soloist", nil
+			}
+			var checkErr error
+			soloistCheckVersion = func(ctx context.Context, _ string) (spotify.SoloistBuildInfo, error) {
+				checkErr = ctx.Err()
+				return spotify.SoloistBuildInfo{}, checkErr
+			}
+			m, cmd := startSoloistForm(t, nil)
+			if install {
+				_, cmd = m.handleKey(keyPress('y', "y"))
+				_, cmd = m.Update(cmd().(tea.BatchMsg)[1]()) // the download
+			}
+			m.handleKey(keyPress(tea.KeyEscape, ""))
+			runSoloistWork(m, cmd)
+			if checkErr == nil {
+				t.Error("Esc did not cancel the check")
+			}
+			if m.stage != stageResult || m.resultWarning || !strings.Contains(m.resultNote, "cliamp spotify soloist status") {
+				t.Errorf("stage = %v, warning = %v, note = %q, want the note about the cancelled check", m.stage, m.resultWarning, m.resultNote)
+			}
+		})
+	}
 }

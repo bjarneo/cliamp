@@ -53,15 +53,15 @@ type soloistState struct {
 }
 
 type soloistCheckDoneMsg struct {
-	gen uint64
-	err error
+	gen           uint64
+	justInstalled bool
+	err           error
 }
 
 type soloistInstallDoneMsg struct {
-	gen      uint64
-	path     string
-	err      error
-	checkErr error // version check of the new build
+	gen  uint64
+	path string
+	err  error
 }
 
 type soloistPairDoneMsg struct {
@@ -144,12 +144,12 @@ func (m *setupModel) submitSoloist() (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 	}
 
-	model, cmd := m.startSoloistCheck(binPath)
+	model, cmd := m.startSoloistCheck(binPath, false)
 	return model, cmd, true
 }
 
 // startSoloistCheck runs the version check of binPath, which starts Soloist.
-func (m *setupModel) startSoloistCheck(binPath string) (tea.Model, tea.Cmd) {
+func (m *setupModel) startSoloistCheck(binPath string, justInstalled bool) (tea.Model, tea.Cmd) {
 	m.stopSoloistWork()
 	ctx, cancel := context.WithCancel(context.Background())
 	m.soloist.cancel = cancel
@@ -160,7 +160,7 @@ func (m *setupModel) startSoloistCheck(binPath string) (tea.Model, tea.Cmd) {
 	m.spinFrame = 0
 	return m, tea.Batch(spinTickCmd(), func() tea.Msg {
 		_, err := soloistCheckVersion(ctx, binPath)
-		return soloistCheckDoneMsg{gen: gen, err: err}
+		return soloistCheckDoneMsg{gen: gen, justInstalled: justInstalled, err: err}
 	})
 }
 
@@ -247,11 +247,8 @@ func (m *setupModel) startSoloistInstall() (tea.Model, tea.Cmd) {
 	m.stage = stageValidating
 	m.spinFrame = 0
 	return m, tea.Batch(spinTickCmd(), func() tea.Msg {
-		msg := soloistInstallDoneMsg{gen: gen}
-		if msg.path, msg.err = soloistDownload(ctx, nil); msg.err == nil {
-			_, msg.checkErr = soloistCheckVersion(ctx, msg.path)
-		}
-		return msg
+		path, err := soloistDownload(ctx, nil)
+		return soloistInstallDoneMsg{gen: gen, path: path, err: err}
 	})
 }
 
@@ -297,7 +294,7 @@ func (m *setupModel) soloistUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.stopSoloistWork()
-		return m.soloistChecked(msg.err, false), nil
+		return m.soloistChecked(msg.err, msg.justInstalled), nil
 
 	case soloistInstallDoneMsg:
 		if msg.gen != m.soloist.gen {
@@ -311,7 +308,8 @@ func (m *setupModel) soloistUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.stage = stageResult
 			return m, nil
 		}
-		return m.soloistChecked(msg.checkErr, true), nil
+		m.soloist.prompt = soloistPromptNone
+		return m.startSoloistCheck(msg.path, true)
 
 	case soloistPairDoneMsg:
 		if msg.gen != m.soloist.gen {
