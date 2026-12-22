@@ -399,6 +399,29 @@ func TestTUIQuitStopsASave(t *testing.T) {
 	}
 }
 
+// TestTUIHidesLibraryMessages plays a FLAC file at 176.4 kHz. The FLAC library
+// writes a message for each frame of such a file. It must not reach the screen.
+func TestTUIHidesLibraryMessages(t *testing.T) {
+	if !haveFFmpeg {
+		t.Skip("ffmpeg is not installed")
+	}
+	e := newEnv(t)
+	song := filepath.Join(e.root, "song.flac")
+	if out, err := exec.Command("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=r=176400:d=20", song).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v: %s", err, out)
+	}
+	tu := e.startTUI(song)
+	e.waitSocket(tu.proc)
+	e.ok("play")
+	e.waitState("2 seconds of the song", func(s state) bool { return s.Player.Position > 2 })
+	if strings.Contains(tu.text(), "sample rate 176400") {
+		t.Error("the message of the FLAC library is on the screen")
+	}
+	if log := e.readFile("cliamp.log"); strings.Count(log, "sample rate 176400") != 1 {
+		t.Errorf("cliamp.log = %s, want the message 1 time", log)
+	}
+}
+
 // TestTUIQuitKeepsTheTheme quits the TUI with a theme on the screen that the
 // user did not pick for the next start. config.toml must stay as it is.
 func TestTUIQuitKeepsTheTheme(t *testing.T) {

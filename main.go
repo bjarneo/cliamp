@@ -828,6 +828,7 @@ func wireMediaCtl(prog *tea.Program) (*mediactl.Service, error) {
 }
 
 func main() {
+	applog.CaptureLibraryLog()
 	appmeta.SetVersion(buildVersion())
 	spotify.SetSoloistTapCommand("spotify", "soloist", "tap")
 	app := buildApp()

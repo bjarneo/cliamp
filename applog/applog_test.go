@@ -2,6 +2,7 @@ package applog
 
 import (
 	"io"
+	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -345,5 +346,44 @@ func TestInitMissingDirCreatesIt(t *testing.T) {
 		if got := fileInfo.Mode().Perm(); got != 0o600 {
 			t.Errorf("log file mode = %o, want 600", got)
 		}
+	}
+}
+
+// A library can write the same message many times in a second. The log file gets
+// it once, and stderr gets nothing.
+func TestCaptureLibraryLog(t *testing.T) {
+	reset(t)
+	out, flags := log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		log.SetOutput(out)
+		log.SetFlags(flags)
+	})
+	path := filepath.Join(t.TempDir(), "cliamp.log")
+	closeLog, err := Init(path, LevelInfo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	CaptureLibraryLog()
+	for range 3 {
+		log.Printf("no test file with sample rate %d", 176400)
+		log.Print("other message")
+	}
+	for i := range 2 * maxLibraryMessages {
+		log.Printf("frame %d", i)
+	}
+	if err := closeLog(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`msg="library: no test file with sample rate 176400"`, `msg="library: other message"`} {
+		if n := strings.Count(string(data), want); n != 1 {
+			t.Errorf("the log has %d times %s, want 1", n, want)
+		}
+	}
+	if n := strings.Count(string(data), "\n"); n != maxLibraryMessages {
+		t.Errorf("the log has %d lines, want %d", n, maxLibraryMessages)
 	}
 }

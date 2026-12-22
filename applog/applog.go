@@ -23,6 +23,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -95,6 +96,38 @@ func Init(path string, level Level) (func() error, error) {
 		logger.Store(slog.New(slog.NewTextHandler(io.Discard, nil)))
 		return f.Close()
 	}, nil
+}
+
+// maxLibraryMessages limits the messages of CaptureLibraryLog in a session.
+const maxLibraryMessages = 100
+
+// CaptureLibraryLog sends the messages of package log to the log file. Some
+// libraries use that package. Its default output is stderr, which is the screen
+// of the TUI.
+func CaptureLibraryLog() {
+	log.SetFlags(0)
+	log.SetOutput(&libraryLog{seen: make(map[string]bool)})
+}
+
+// libraryLog logs each message once, because the FLAC library repeats a message
+// for each frame of a file.
+type libraryLog struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}
+
+func (l *libraryLog) Write(p []byte) (int, error) {
+	msg := strings.TrimSpace(string(p))
+	l.mu.Lock()
+	fresh := !l.seen[msg] && len(l.seen) < maxLibraryMessages
+	if fresh {
+		l.seen[msg] = true
+	}
+	l.mu.Unlock()
+	if fresh {
+		Info("library: %s", msg)
+	}
+	return len(p), nil
 }
 
 // ParseLevel maps a string to a Level. Empty input maps to LevelInfo.
