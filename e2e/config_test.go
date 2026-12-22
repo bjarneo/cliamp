@@ -3,8 +3,11 @@
 package e2e
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestConfigProblems starts cliamp with lines in config.toml that it does not
@@ -65,6 +68,11 @@ password = "hunter2"
 			t.Errorf("want %q on stderr and no change of the output:\n%s", want, r)
 		}
 	})
+	t.Run("setup", func(t *testing.T) {
+		e := newEnv(t)
+		e.writeConfig(config)
+		e.startTUI("setup").waitText(0, notice)
+	})
 	t.Run("no problem", func(t *testing.T) {
 		e := newEnv(t)
 		e.writeConfig("provider = \"local\"\ncompact = true\n[soundcloud]\nuser = \"alice\"\n")
@@ -73,4 +81,18 @@ password = "hunter2"
 			t.Errorf("a message for a config without a problem:\n%s\n%s", r, p.out.String())
 		}
 	})
+}
+
+// TestSetupWithoutConfig starts the wizard with a config.toml that does not
+// load. The wizard ends with the error, as the player does.
+func TestSetupWithoutConfig(t *testing.T) {
+	e := newEnv(t)
+	path := filepath.Join(e.config, "config.toml")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tu := e.startTUI("setup")
+	if code := tu.wait(15 * time.Second); code != 1 || !strings.Contains(tu.text(), path) {
+		t.Errorf("exit status %d, want 1 and an error that names %s:\n%s", code, path, tu.text())
+	}
 }

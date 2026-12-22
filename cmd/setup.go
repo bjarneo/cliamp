@@ -35,6 +35,10 @@ import (
 // setup releases the terminal. An empty provider selects the saved startup
 // source.
 func SetupWithPlayer(target, themeName string, start func(string) error) error {
+	// No screen can save a setting while config.toml does not load.
+	if _, err := config.Load(); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
 	m := newSetupModelWithTheme(themeName)
 	m.canLaunch = start != nil
 	ytdlbin.Configure(m.cfg.YtdlpPath)

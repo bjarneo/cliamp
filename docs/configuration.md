@@ -414,7 +414,7 @@ cliamp reads a subset of TOML. These rules apply to every key:
 - Save the file as UTF-8, with or without a byte order mark. cliamp also reads UTF-16, which Windows PowerShell 5.1 writes for `>` and `Out-File`. The next save writes the file as UTF-8.
 - A plugin gets each key of its `[plugins.<name>]` section as a string. A list on more than one line reaches the plugin as one line without the comments. cliamp reads `enabled`, and the `disabled`, `allowed_binaries`, `allowed_private_addresses` and `allowed_ipc` lists of `[plugins]`, with these rules. In `allowed_ipc`, cliamp ignores a quoted item that has a comma, in a list or as a quoted string. An unquoted value still splits at commas. See [local IPC](plugins.md#local-ipc) for the rules of this list.
 
-cliamp ignores a line with a wrong key, a wrong section name or a value that it cannot read. At start, it names each ignored line in `~/.config/cliamp/cliamp.log`, for example `config.toml line 12: unknown key shufle`. The status line shows the first one and the count. Headless mode and the commands that read the config, such as `cliamp playlist`, print it to stderr.
+cliamp ignores a line with a wrong key, a wrong section name or a value that it cannot read. At start, it names each ignored line in `~/.config/cliamp/cliamp.log`, for example `config.toml line 12: unknown key shufle`. The status line and the first screen of `cliamp setup` show the first one and the count. Headless mode and the commands that read the config, such as `cliamp playlist`, print it to stderr.
 
 A message never holds the value, because a value can be a password. The keys of plugins and the provider sections of older versions give no message.
 

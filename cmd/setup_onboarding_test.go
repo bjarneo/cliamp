@@ -690,6 +690,50 @@ func TestSecretRevealToggle(t *testing.T) {
 	}
 }
 
+// No screen can save a setting while config.toml does not load, so setup ends
+// with the error before it draws a screen.
+func TestSetupNeedsAConfigThatLoads(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "config.toml")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"", "navidrome"} {
+		if err := SetupWithPlayer(target, "", nil); err == nil || !strings.Contains(err.Error(), path) {
+			t.Errorf("SetupWithPlayer(%q) = %v, want an error that names %s", target, err, path)
+		}
+	}
+}
+
+// The menu names a line of config.toml that cliamp does not use, until the line
+// is gone.
+func TestSetupMenuNamesIgnoredLine(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(path, []byte("[navidrom]\nurl = \"x\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const want = "config.toml line 1: unknown section"
+	m := newSetupModel()
+	for _, size := range [][2]int{{40, 10}, {60, 16}, {80, 24}, {140, 40}} {
+		m.w, m.h = size[0], size[1]
+		m.handleKey(keyPress('j', "j"))
+		view := ansi.Strip(m.View().Content)
+		if rows := strings.Count(view, "\n") + 1; !strings.Contains(view, want) || rows > m.h {
+			t.Errorf("%dx%d: want %q in at most %d rows, got %d:\n%s", m.w, m.h, want, m.h, rows, view)
+		}
+	}
+	if err := os.WriteFile(path, []byte("[navidrome]\nurl = \"x\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.reloadSnapshot()
+	if view := ansi.Strip(m.View().Content); strings.Contains(view, "config.toml line") {
+		t.Errorf("the menu keeps the message:\n%s", view)
+	}
+}
+
 func TestSetupViewsFitViewport(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	sizes := []struct {

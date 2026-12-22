@@ -367,13 +367,19 @@ func (m *setupModel) buildMenuRows(entries []menuEntry) []menuDisplayRow {
 
 func (m *setupModel) viewMenu(fw int) string {
 	budget := m.bodyBudget()
+	// A provider can miss its settings because of such a line.
+	notice := m.cfg.IgnoredNotice()
+	if notice != "" {
+		notice = m.styles.warn.Render(ansi.Truncate(notice, fw, "…")) + "\n"
+		budget--
+	}
 	if m.shortView() {
-		return m.renderMenuList(fw, budget)
+		return notice + m.renderMenuList(fw, budget)
 	}
 	if fw >= setupSplitMinWidth {
-		return m.viewMenuSplit(fw, budget)
+		return notice + m.viewMenuSplit(fw, budget)
 	}
-	return m.viewMenuCompact(fw, budget)
+	return notice + m.viewMenuCompact(fw, budget)
 }
 
 func (m *setupModel) viewMenuSplit(fw, budget int) string {
