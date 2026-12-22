@@ -126,7 +126,7 @@ type Client struct {
 	mu            sync.Mutex
 	playlistCache []playlist.PlaylistInfo
 	trackCache    map[string][]playlist.Track
-	trackCacheGen uint64
+	cacheGen      uint64           // changes when a cache loses an entry, so an older request stores nothing
 	unsupported   map[string]error // endpoints the server rejects, memoized until Refresh
 	art           artwork
 }
@@ -405,6 +405,7 @@ func (c *Client) Playlists() ([]playlist.PlaylistInfo, error) {
 		c.mu.Unlock()
 		return cached, nil
 	}
+	cacheGen := c.cacheGen
 	c.mu.Unlock()
 
 	var result struct {
@@ -432,7 +433,9 @@ func (c *Client) Playlists() ([]playlist.PlaylistInfo, error) {
 	}
 
 	c.mu.Lock()
-	c.playlistCache = lists
+	if c.cacheGen == cacheGen {
+		c.playlistCache = lists
+	}
 	c.mu.Unlock()
 
 	return slices.Clone(lists), nil
@@ -446,7 +449,7 @@ func (c *Client) Tracks(id string) ([]playlist.Track, error) {
 			return slices.Clone(cached), nil
 		}
 	}
-	cacheGen := c.trackCacheGen
+	cacheGen := c.cacheGen
 	c.mu.Unlock()
 
 	var result struct {
@@ -467,7 +470,7 @@ func (c *Client) Tracks(id string) ([]playlist.Track, error) {
 
 	const maxTrackCacheEntries = 1000
 	c.mu.Lock()
-	if c.trackCacheGen == cacheGen {
+	if c.cacheGen == cacheGen {
 		if c.trackCache == nil {
 			c.trackCache = make(map[string][]playlist.Track)
 		} else if _, exists := c.trackCache[id]; !exists && len(c.trackCache) >= maxTrackCacheEntries {
@@ -486,7 +489,7 @@ func (c *Client) Refresh() {
 	c.mu.Lock()
 	c.playlistCache = nil
 	c.trackCache = nil
-	c.trackCacheGen++
+	c.cacheGen++
 	c.unsupported = nil
 	c.mu.Unlock()
 }
@@ -670,6 +673,7 @@ func (c *Client) CreatePlaylist(ctx context.Context, name string) (string, error
 	}
 	c.mu.Lock()
 	c.playlistCache = nil
+	c.cacheGen++
 	c.clearPlaylistMemo() // a working mutation proves the playlist endpoints serve
 	c.mu.Unlock()
 	if result.SubsonicResponse.Playlist.ID == "" {
@@ -715,7 +719,7 @@ func (c *Client) AddTracksToPlaylist(ctx context.Context, playlistID string, tra
 		c.mu.Lock()
 		c.playlistCache = nil
 		delete(c.trackCache, playlistID)
-		c.trackCacheGen++
+		c.cacheGen++
 		if added > 0 {
 			c.clearPlaylistMemo()
 		}

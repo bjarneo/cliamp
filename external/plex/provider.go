@@ -60,6 +60,7 @@ type Provider struct {
 	mu            sync.Mutex
 	playlistCache []playlist.PlaylistInfo
 	trackCache    map[string][]playlist.Track
+	cacheGen      uint64            // changes with each Refresh, so an older request stores nothing
 	partKeys      map[string]string // ratingKey to stream part
 	stations      []string          // [plex] stations: nil shows all, empty hides all
 	// startedKey and startedPlays hold the track whose play started last and
@@ -105,6 +106,7 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 		p.mu.Unlock()
 		return cached, nil
 	}
+	cacheGen := p.cacheGen
 	p.mu.Unlock()
 
 	var lists []playlist.PlaylistInfo
@@ -159,7 +161,9 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	}
 
 	p.mu.Lock()
-	p.playlistCache = lists
+	if p.cacheGen == cacheGen {
+		p.playlistCache = lists
+	}
 	p.mu.Unlock()
 
 	return slices.Clone(lists), nil
@@ -172,6 +176,7 @@ func (p *Provider) Refresh() {
 	p.playlistCache = nil
 	p.trackCache = nil
 	p.partKeys = nil
+	p.cacheGen++
 	p.mu.Unlock()
 	p.client.RefreshConnection()
 }
@@ -202,6 +207,7 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 			return slices.Clone(cached), nil
 		}
 	}
+	cacheGen := p.cacheGen
 	p.mu.Unlock()
 
 	var (
@@ -223,16 +229,16 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 	}
 	tracks := p.convertTracks(plexTracks, serverID, 0)
 
-	if !isPlaylist {
-		p.mu.Lock()
+	p.mu.Lock()
+	if !isPlaylist && p.cacheGen == cacheGen {
 		if p.trackCache == nil {
 			p.trackCache = make(map[string][]playlist.Track)
 		} else if _, exists := p.trackCache[playlistID]; !exists && len(p.trackCache) >= maxTrackCacheEntries {
 			clear(p.trackCache)
 		}
 		p.trackCache[playlistID] = tracks
-		p.mu.Unlock()
 	}
+	p.mu.Unlock()
 
 	return slices.Clone(tracks), nil
 }

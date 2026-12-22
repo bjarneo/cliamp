@@ -802,6 +802,48 @@ func TestFailedBatchAddInvalidatesCache(t *testing.T) {
 	}
 }
 
+// A refresh or a new playlist can come while the playlists still load. The
+// answer on its way is then older, so it must not come back from the cache.
+func TestPlaylistsDropAnOlderAnswer(t *testing.T) {
+	changes := map[string]func(c *Client) error{
+		"refresh":      func(c *Client) error { c.Refresh(); return nil },
+		"new playlist": func(c *Client) error { _, err := c.CreatePlaylist(t.Context(), "New"); return err },
+		"added track": func(c *Client) error {
+			return c.AddTrackToPlaylist(t.Context(), "1", trackWithNavidromeMeta("song-1"))
+		},
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			var c *Client
+			var requests atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				lists := `{"id":"1","name":"Old"}`
+				if strings.HasSuffix(r.URL.Path, "/rest/getPlaylists") {
+					if requests.Add(1) == 1 {
+						if err := change(c); err != nil {
+							t.Error(err)
+						}
+					} else {
+						lists += `,{"id":"2","name":"New"}`
+					}
+				}
+				fmt.Fprintf(w, `{"subsonic-response":{"status":"ok","playlist":{"id":"2"},"playlists":{"playlist":[%s]}}}`, lists)
+			}))
+			defer srv.Close()
+
+			c = NewNavidromeClient(Config{BaseURL: srv.URL, User: "u", Password: "p"})
+			for i, want := range []int{1, 2, 2} {
+				if lists, err := c.Playlists(); err != nil || len(lists) != want {
+					t.Fatalf("load %d = %v, %v, want %d playlists", i+1, lists, err, want)
+				}
+			}
+			if got := requests.Load(); got != 2 {
+				t.Errorf("requests = %d, want 2, the last load reads the cache", got)
+			}
+		})
+	}
+}
+
 // roundTripFunc lets a test answer requests without a server.
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

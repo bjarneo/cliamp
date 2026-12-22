@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -196,6 +197,62 @@ func TestProvider_Playlists_Cached(t *testing.T) {
 	}
 	if callCount != 1 {
 		t.Errorf("expected /library/sections called once, called %d times", callCount)
+	}
+}
+
+// A refresh can run while a request still waits for its answer. That answer is
+// older than the refresh, so it must not come back from a cache.
+func TestProviderRefreshDropsAnOlderAnswer(t *testing.T) {
+	const (
+		album = `{"ratingKey":"1","title":"Old","parentTitle":"Artist","Media":[{"Part":[{"key":"/library/parts/1/1/a.flac"}]}]}`
+		added = `,{"ratingKey":"2","title":"New","parentTitle":"Artist","Media":[{"Part":[{"key":"/library/parts/2/2/b.flac"}]}]}`
+	)
+	tests := []struct {
+		name string
+		path string // the request that the refresh overtakes
+		load func(p *Provider) (int, error)
+	}{
+		{"playlists", "/library/sections/3/all", func(p *Provider) (int, error) {
+			lists, err := p.Playlists()
+			return len(lists), err
+		}},
+		{"album tracks", "/library/metadata/100/children", func(p *Provider) (int, error) {
+			tracks, err := p.Tracks("100")
+			return len(tracks), err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var p *Provider
+			var requests atomic.Int64
+			srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case tt.path:
+					if requests.Add(1) == 1 {
+						p.Refresh()
+						w.Write([]byte(`{"MediaContainer":{"totalSize":1,"Metadata":[` + album + `]}}`))
+						return
+					}
+					w.Write([]byte(`{"MediaContainer":{"totalSize":2,"Metadata":[` + album + added + `]}}`))
+				case "/library/sections":
+					w.Write([]byte(`{"MediaContainer":{"Directory":[{"key":"3","type":"artist","title":"Music"}]}}`))
+				default:
+					w.Write([]byte(`{"MediaContainer":{}}`))
+				}
+			}))
+			defer srv.Close()
+
+			p = newProvider(NewClient(srv.URL, "tok"))
+			for i, want := range []int{1, 2, 2} {
+				if got, err := tt.load(p); err != nil || got != want {
+					t.Fatalf("load %d = %d rows, %v, want %d", i+1, got, err, want)
+				}
+			}
+			if got := requests.Load(); got != 2 {
+				t.Errorf("requests = %d, want 2, the last load reads the cache", got)
+			}
+		})
 	}
 }
 

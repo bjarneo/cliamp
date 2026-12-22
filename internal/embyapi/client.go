@@ -63,6 +63,9 @@ type Client struct {
 	token      string
 	userID     string
 	albumCache []Album // cached after first Albums() call
+	// albumCacheGen changes with each ClearCache, so a request that started
+	// before it does not store its older answer.
+	albumCacheGen uint64
 	// refusedAuth is the 401 that the server gave the configured password.
 	// It stops every further sign-in until ClearCache, because Jellyfin can
 	// disable an account after 3 wrong passwords.
@@ -126,6 +129,7 @@ func (c *Client) setUserID(id string) {
 func (c *Client) ClearCache() {
 	c.mu.Lock()
 	c.albumCache = nil
+	c.albumCacheGen++
 	c.refusedAuth = nil
 	c.mu.Unlock()
 }
@@ -276,7 +280,7 @@ func (c *Client) MusicLibraries() ([]Library, error) {
 // Results are cached after the first successful call.
 func (c *Client) Albums() ([]Album, error) {
 	c.mu.Lock()
-	cached := c.albumCache
+	cached, cacheGen := c.albumCache, c.albumCacheGen
 	c.mu.Unlock()
 	if cached != nil {
 		return cached, nil
@@ -296,7 +300,9 @@ func (c *Client) Albums() ([]Album, error) {
 		out = append(out, albums...)
 	}
 	c.mu.Lock()
-	c.albumCache = out
+	if c.albumCacheGen == cacheGen {
+		c.albumCache = out
+	}
 	c.mu.Unlock()
 	return out, nil
 }

@@ -454,6 +454,50 @@ func TestProviderFavoritesAfterRefresh(t *testing.T) {
 	}
 }
 
+// A refresh can run while a request still waits for its answer. That answer is
+// older than the refresh, so it must not come back from a cache.
+func TestRefreshDropsAnOlderAnswer(t *testing.T) {
+	loads := map[string]func(p *Provider) (int, error){
+		"playlists": func(p *Provider) (int, error) {
+			lists, err := p.Playlists()
+			return len(lists) - 1, err // without the Favorites row
+		},
+		"album browser": func(p *Provider) (int, error) {
+			albums, err := p.AlbumList(SortAlbumsByName, 0, 0)
+			return len(albums), err
+		},
+		"album tracks": func(p *Provider) (int, error) {
+			tracks, err := p.Tracks("album-1")
+			return len(tracks), err
+		},
+	}
+	for name, load := range loads {
+		t.Run(name, func(t *testing.T) {
+			var p *Provider
+			requests := 0
+			p = NewProvider(mock(NewJellyfinClient("https://media.example.com", "tok", "user-1", "", ""), func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/Users/user-1/Views" {
+					return jsonResponse(`{"Items":[{"Id":"lib-1","Name":"Music","CollectionType":"music"}]}`), nil
+				}
+				if requests++; requests > 1 {
+					return jsonResponse(`{"Items":[{"Id":"1","Name":"Old"},{"Id":"2","Name":"New"}]}`), nil
+				}
+				p.Refresh()
+				return jsonResponse(`{"Items":[{"Id":"1","Name":"Old"}]}`), nil
+			}), "Jellyfin")
+
+			for i, want := range []int{1, 2, 2} {
+				if got, err := load(p); err != nil || got != want {
+					t.Fatalf("load %d = %d rows, %v, want %d", i+1, got, err, want)
+				}
+			}
+			if requests != 2 {
+				t.Errorf("requests = %d, want 2, the last load reads the cache", requests)
+			}
+		})
+	}
+}
+
 // TestProviderFavoritesFailure checks that a failed favorites request returns
 // an error and that the album rows still load.
 func TestProviderFavoritesFailure(t *testing.T) {

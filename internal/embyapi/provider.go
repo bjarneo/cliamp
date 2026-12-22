@@ -32,6 +32,7 @@ type Provider struct {
 	mu            sync.Mutex
 	playlistCache []playlist.PlaylistInfo
 	trackCache    map[string][]playlist.Track
+	cacheGen      uint64 // changes with each Refresh, so an older request stores nothing
 }
 
 // NewProvider returns a Provider for client. name is the display name in the
@@ -46,11 +47,14 @@ func (p *Provider) Name() string { return p.name }
 // Refresh clears cached playlist, track, and album data so the next call
 // re-fetches from the server. Implements playlist.Refresher.
 func (p *Provider) Refresh() {
+	// The client goes first. A list that is built now from its old albums
+	// still has the old cacheGen.
+	p.client.ClearCache()
 	p.mu.Lock()
 	p.playlistCache = nil
 	p.trackCache = nil
+	p.cacheGen++
 	p.mu.Unlock()
-	p.client.ClearCache()
 }
 
 func (p *Provider) Artists() ([]provider.ArtistInfo, error) {
@@ -152,6 +156,7 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 		p.mu.Unlock()
 		return cached, nil
 	}
+	cacheGen := p.cacheGen
 	p.mu.Unlock()
 
 	albums, err := p.client.Albums()
@@ -178,7 +183,9 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	}
 
 	p.mu.Lock()
-	p.playlistCache = out
+	if p.cacheGen == cacheGen {
+		p.playlistCache = out
+	}
 	p.mu.Unlock()
 
 	return slices.Clone(out), nil
@@ -217,6 +224,7 @@ func (p *Provider) Tracks(albumID string) ([]playlist.Track, error) {
 			return slices.Clone(cached), nil
 		}
 	}
+	cacheGen := p.cacheGen
 	p.mu.Unlock()
 
 	tracks, err := p.client.Tracks(albumID)
@@ -227,12 +235,14 @@ func (p *Provider) Tracks(albumID string) ([]playlist.Track, error) {
 	out := p.toPlaylistTracks(tracks)
 
 	p.mu.Lock()
-	if p.trackCache == nil {
-		p.trackCache = make(map[string][]playlist.Track)
-	} else if _, exists := p.trackCache[albumID]; !exists && len(p.trackCache) >= maxTrackCacheEntries {
-		clear(p.trackCache)
+	if p.cacheGen == cacheGen {
+		if p.trackCache == nil {
+			p.trackCache = make(map[string][]playlist.Track)
+		} else if _, exists := p.trackCache[albumID]; !exists && len(p.trackCache) >= maxTrackCacheEntries {
+			clear(p.trackCache)
+		}
+		p.trackCache[albumID] = out
 	}
-	p.trackCache[albumID] = out
 	p.mu.Unlock()
 
 	return slices.Clone(out), nil
