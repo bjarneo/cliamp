@@ -458,6 +458,7 @@ Restart cliamp after you add a plugin, change its manifest or change its configu
 - When a skip or an edit of a search cancels a provider request, return within 10 seconds to keep the instance. The host ends the waits of the plugin and refuses new HTTP requests.
 - A new sign-in in the browser cancels the one that runs. Until the sign-in ends, the guest gets no other provider call, and cliamp handles such a call as `auth_required`.
 - A timeout closes the instance and its connections, and the next call starts a new instance. Keep data that must stay in `store.set`, not in a variable.
+- The host stops a hook that computes until its limit 3 times in sequence. To start the hook again, reload the plugin.
 
 See [Plugin commands](plugins.md#plugin-commands) for each command.
 

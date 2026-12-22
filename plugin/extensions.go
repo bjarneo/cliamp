@@ -68,9 +68,10 @@ func (m *Manager) Enrich(t playlist.Track) {
 				if !p.supports(op) {
 					continue
 				}
-				ctx, cancel := context.WithTimeout(m.ctx, hookTimeout)
-				data, err := p.invoke(ctx, op, t.WithoutLogin())
-				cancel()
+				data, err := p.hook(m.ctx, op, t.WithoutLogin())
+				if err == errHangs {
+					continue
+				}
 				if err == nil {
 					if op == "artwork" {
 						err = json.Unmarshal(data, &result.ArtURL)

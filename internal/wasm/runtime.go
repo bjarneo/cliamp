@@ -27,6 +27,7 @@ type Instance struct {
 	module   api.Module
 	host     Host
 	reply    []byte
+	waited   time.Duration
 	music    musicState
 }
 
@@ -115,6 +116,7 @@ func (i *Instance) Start(ctx context.Context, host Host) error {
 	// WASI has no preopened directories, environment, arguments or terminal.
 	cfg := wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize").WithRandSource(rand.Reader).WithSysNanotime().WithSysWalltime()
 	i.host = nil
+	i.waited = 0
 	if i.Music {
 		cfg = cfg.WithStartFunctions()
 	}
@@ -133,6 +135,10 @@ func (i *Instance) Start(ctx context.Context, host Host) error {
 func (i *Instance) Close() { i.runtime.Close(context.Background()) }
 
 func (i *Instance) Closed() bool { return i.module == nil || i.module.IsClosed() }
+
+// Waited returns how long the last call of the guest waited for the host. The
+// guest computed in the rest of the time.
+func (i *Instance) Waited() time.Duration { return i.waited }
 
 type request struct {
 	Method string          `json:"method"`
@@ -165,7 +171,9 @@ func (i *Instance) call(ctx context.Context, mod api.Module, ptr, size uint32) u
 			req.Params = json.RawMessage(`{}`)
 		}
 		var value any
+		start := time.Now()
 		value, err = i.host(ctx, req.Method, req.Params)
+		i.waited += time.Since(start)
 		if err == nil {
 			i.reply, err = json.Marshal(map[string]any{"result": value})
 		}
@@ -221,6 +229,7 @@ func (i *Instance) Render(ctx context.Context, data []byte) ([]byte, error) {
 
 func (i *Instance) exchange(ctx context.Context, name string, data []byte) ([]byte, error) {
 	defer func() { i.reply = nil }()
+	i.waited = 0
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

@@ -419,4 +419,5 @@ An HTTP request takes at most 5 seconds, and its response body has at most 1 MiB
 A skip, an edit of a search or a client can cancel a provider request. The host keeps the instance when the guest returns within 10 seconds. A canceled command has 250 ms. The host ends a running `GET`, `catalog` call, `sleep` or `browser.oauth` with an error, and it refuses new HTTP requests. A running `POST` still finishes, so the guest can store a new token.
 The WASI runtime supplies no directories, terminal or environment. A timeout or a late return after a cancel closes the instance and its IPC, WebSocket and Telegram connections. The next event or command starts a fresh instance.
 A plugin with a WebSocket then gets `websocket.close`, so connect again there.
+A hook that computes until its limit 3 times in sequence stops until a reload. The host shows a message and writes a log line. The other hooks, the requests and the commands of the plugin go on. A hook that waits for a host call does not stop.
 Read `plugins.log` in the config directory for errors and timeouts.

@@ -90,6 +90,59 @@ func TestRequestLimit(t *testing.T) {
 	}
 }
 
+// A hook that computes until its limit keeps 1 CPU core busy, so the host stops
+// it after 3 times. A hook that waits for a host call goes on.
+func TestStopHookThatHangs(t *testing.T) {
+	m, dir, _ := limitManager(t, http.NotFound)
+	p := m.plugins[0]
+	var shown []string
+	m.SetUIProvider(UIProvider{ShowMessage: func(text string, _ time.Duration) { shown = append(shown, text) }})
+	// ended runs a hook and reports whether the limit ended it.
+	ended := func(method string, limit time.Duration) bool {
+		t.Helper()
+		done := make(chan bool, 1)
+		if err := p.enqueue(func() {
+			ctx, cancel := context.WithTimeout(m.ctx, limit)
+			defer cancel()
+			p.event(ctx, method, args{"seconds": 10})
+			done <- ctx.Err() != nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return <-done
+	}
+	for range maxHangs {
+		if !ended("spin", 100*time.Millisecond) {
+			t.Fatal("the hook stopped too early")
+		}
+	}
+	if ended("spin", 3*time.Second) {
+		t.Errorf("the hook runs after %d hangs", maxHangs)
+	}
+	if len(shown) != 1 || !strings.Contains(shown[0], "library") || !strings.Contains(shown[0], "spin") {
+		t.Errorf("messages = %q, want 1 with the plugin and the hook", shown)
+	}
+	log, err := os.ReadFile(filepath.Join(dir, pluginLogName))
+	if err != nil || strings.Count(string(log), "cliamp plugins reload library") != 1 {
+		t.Errorf("log = %q, %v, want the step that starts the hook again", log, err)
+	}
+	for range maxHangs + 1 {
+		// The command starts the instance again, so the hook only waits.
+		if _, err := m.EmitCommand(t.Context(), "library", "ping", nil); err != nil {
+			t.Errorf("command after a timeout: %v", err)
+		}
+		if !ended("sleep", 300*time.Millisecond) {
+			t.Error("a hook that waits for the host stopped")
+		}
+	}
+	if err := m.Reload(t.Context(), "library"); err != nil {
+		t.Fatal(err)
+	}
+	if !ended("spin", 100*time.Millisecond) {
+		t.Error("the hook does not run after a reload")
+	}
+}
+
 // A guest that calls its own provider holds the only worker, so the request
 // can never start. An error at once is better than the end of the limit.
 func TestOwnProviderCall(t *testing.T) {

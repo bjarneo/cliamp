@@ -27,7 +27,12 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
-const hookTimeout = 5 * time.Second
+const (
+	hookTimeout = 5 * time.Second
+	// maxHangs is how many times in sequence a hook can compute until
+	// hookTimeout before the host stops it.
+	maxHangs = 3
+)
 
 // limit bounds a guest call. Each host call that brings data restarts idle, so
 // a long list can load. total bounds the whole call. grace is the time to
@@ -48,6 +53,7 @@ var (
 	errClosed    = errors.New("plugin is closed")
 	errOwnCall   = errors.New("a plugin cannot call its own provider")
 	errAbandoned = errors.New("no return after the cancel. The next call starts a new instance")
+	errHangs     = errors.New("stopped until a reload")
 )
 
 // workerKey marks the context of a library or ipc call with the guest whose
@@ -86,6 +92,7 @@ type guest struct {
 	service   *pluginservice.Service
 	caller    context.Context // ends when the caller of the running request leaves
 	progress  func()          // restarts the idle limit of the running request
+	hangs     map[string]int  // the hangs in sequence of each hook
 	config    map[string]string
 	queue     chan func()
 	output    chan func() // the events of its programs, nil without the exec permission
@@ -231,7 +238,7 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 			return fmt.Errorf("duplicate plugin name %q", i.Name)
 		}
 	}
-	p := &guest{Manifest: i, manager: m, instance: instance, config: cfg[i.ID], queue: make(chan func(), eventQueueSize), keys: maps.Clone(i.Keys), retained: make(map[string]bool), timers: make(map[string]context.CancelFunc), images: make(map[int]bool)}
+	p := &guest{Manifest: i, manager: m, instance: instance, config: cfg[i.ID], queue: make(chan func(), eventQueueSize), keys: maps.Clone(i.Keys), retained: make(map[string]bool), timers: make(map[string]context.CancelFunc), images: make(map[int]bool), hangs: make(map[string]int)}
 	if p.keys == nil {
 		p.keys = map[string]string{}
 	}
@@ -363,6 +370,7 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		clear(p.timers)
 		clear(p.images)
 		clear(p.retained)
+		clear(p.hangs)
 		p.frame.Store(nil)
 		p.enriched.Store(nil)
 		p.lastErr = ""
@@ -546,10 +554,34 @@ func (p *guest) event(parent context.Context, method string, data any) {
 		p.report(method, err)
 		return
 	}
+	if _, err := p.hook(parent, method, data); err != errHangs {
+		p.report(method, err)
+	}
+}
+
+// hook runs a short call of the guest. A hook that hangs each time keeps 1 CPU
+// core busy, so the host stops that hook after maxHangs. A hook that waits for
+// a host call uses no CPU time. The other hooks, requests and commands go on.
+func (p *guest) hook(parent context.Context, method string, data any) (json.RawMessage, error) {
+	if p.hangs[method] == maxHangs {
+		return nil, errHangs
+	}
 	ctx, cancel := context.WithTimeout(parent, hookTimeout)
 	defer cancel()
-	_, err := p.invoke(ctx, method, data)
-	p.report(method, err)
+	start := time.Now()
+	out, err := p.invoke(ctx, method, data)
+	if err == nil || !errors.Is(ctx.Err(), context.DeadlineExceeded) || p.instance.Waited() > time.Since(start)/2 {
+		delete(p.hangs, method)
+		return out, err
+	}
+	p.hangs[method]++
+	if p.hangs[method] == maxHangs {
+		p.manager.logger.log(p.ID, "error", "%s: stopped after %d timeouts. To start it again, run `cliamp plugins reload %s`", method, maxHangs, p.ID)
+		if ui := p.manager.ui.Load(); ui != nil && ui.ShowMessage != nil {
+			ui.ShowMessage(fmt.Sprintf("Plugin %s hangs. cliamp stopped its %s hook.", p.ID, method), 10*time.Second)
+		}
+	}
+	return out, err
 }
 
 func (p *guest) emit(method string, data any) {
