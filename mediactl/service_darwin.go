@@ -241,6 +241,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/internal/playback"
 )
 
@@ -657,7 +658,7 @@ var defaultRemoteArtClient = &http.Client{
 		if !strings.EqualFold(req.URL.Scheme, "https") {
 			return fmt.Errorf("non-https artwork redirect")
 		}
-		return nil
+		return httpclient.CheckRedirect(req, via)
 	},
 }
 

@@ -75,6 +75,24 @@ func TestHTTPCalls(t *testing.T) {
 	}
 }
 
+// The URL of a request can hold a token. After a redirect to another server,
+// that server must not get the URL as the Referer.
+func TestHTTPRedirectSendsNoReferer(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "referer="+r.Header.Get("Referer"))
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	defer srv.Close()
+	s := testService(t, "allowed", map[string]map[string]string{"": {
+		"allowed_private_addresses": srv.Listener.Addr().String() + "," + other.Listener.Addr().String(),
+	}}, nil)
+	got := call(t, s, "http.get", args{"url": srv.URL + "/audio?token=secret"}).(args)
+	if got["body"] != "referer=" {
+		t.Errorf("the other server got %q, want no referer", got["body"])
+	}
+}
+
 // A provider loads whole playlists, so its requests have larger limits than
 // the requests of other plugins. No request returns a part of a body.
 func TestHTTPLimits(t *testing.T) {

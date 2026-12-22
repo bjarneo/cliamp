@@ -116,8 +116,9 @@ func resolveAllowedPrivateAddrs(pluginCfg map[string]map[string]string) (allowed
 func newHTTPClient(allowed privateAddrs, timeout time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: requestTimeout, Control: allowed.ssrfGuard}
 	return &http.Client{
-		Timeout:   timeout,
-		Transport: &http.Transport{DialContext: dialer.DialContext},
+		Timeout:       timeout,
+		Transport:     &http.Transport{DialContext: dialer.DialContext},
+		CheckRedirect: httpclient.CheckRedirect,
 	}
 }
 
