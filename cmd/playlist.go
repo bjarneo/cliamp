@@ -613,12 +613,25 @@ func PlaylistExport(name, format, output string) error {
 }
 
 // writeExport replaces the file at path in one step, so a failed write keeps its
-// old content. A pipe or a device gets the data directly.
+// old content. A pipe or a device gets the data directly. So does a file in a
+// folder that takes no new file.
 func writeExport(path string, data []byte) error {
-	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+	if info, err := os.Stat(path); err == nil {
+		if !info.Mode().IsRegular() {
+			return os.WriteFile(path, data, 0o666)
+		}
+		// The new file would also replace a file that the user cannot write.
+		old, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		_ = old.Close()
+	}
+	err := fileutil.WriteFileAtomicInExistingDir(path, data, 0o666)
+	if errors.Is(err, os.ErrPermission) {
 		return os.WriteFile(path, data, 0o666)
 	}
-	return fileutil.WriteFileAtomicInExistingDir(path, data, 0o666)
+	return err
 }
 
 // PlaylistImport converts a local M3U/PLS file into a TOML playlist.
