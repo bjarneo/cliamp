@@ -233,14 +233,14 @@ func TestStartupSources(t *testing.T) {
 }
 
 // TestSlowStart gives a URL whose server answers late. cliamp asks for its type
-// before the player starts, so a line on stderr names the URL.
+// before the player starts, so a line on stderr names the URL without its login.
 func TestSlowStart(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(1500 * time.Millisecond)
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	p := newEnv(t).startDaemon(srv.URL + "/stream")
+	p := newEnv(t).startDaemon(srv.URL + "/stream?api_key=secret")
 	if want := "cliamp: loading " + srv.URL + "/stream\n"; !strings.Contains(p.out.String(), want) {
 		t.Fatalf("output = %q, want %q", p.out.String(), want)
 	}
