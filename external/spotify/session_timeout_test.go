@@ -278,7 +278,7 @@ func (p *freezeProxy) close() {
 // request does not close an HTTP/2 connection, so without the ping health
 // check every retry of librespot uses the dead connection again.
 func TestChunkTransportReplacesDeadHTTP2Connection(t *testing.T) {
-	const stall = 400 * time.Millisecond
+	const stall = 2 * time.Second
 	backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(chunkTrack))
 	}))
