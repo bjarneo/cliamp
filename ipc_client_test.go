@@ -19,6 +19,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/ipc"
+	"github.com/bjarneo/cliamp/resolve"
 	"github.com/bjarneo/cliamp/ui/model"
 )
 
@@ -896,6 +897,41 @@ func TestQueuePaths(t *testing.T) {
 		if err != nil && exitCode(err) != exitUsage {
 			t.Errorf("queuePaths(%q) exit code = %d, want %d", tc.arg, exitCode(err), exitUsage)
 		}
+	}
+}
+
+// The running cliamp has its own working directory. It still finds a file whose
+// name cannot go through JSON.
+func TestQueuePathsReachTheFile(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux allows these file names")
+	}
+	for _, name := range []string{"caf\xe9 #1.mp3"} {
+		t.Run(fmt.Sprintf("%q", name), func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, name)
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Skipf("the file system refuses the name: %v", err)
+			}
+			t.Chdir(dir)
+			paths, err := queuePaths([]string{name})
+			if err != nil {
+				t.Fatal(err)
+			}
+			line, err := json.Marshal(ipc.Params{Paths: paths})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var sent ipc.Params
+			if err := json.Unmarshal(line, &sent); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(t.TempDir())
+			got, err := resolve.Args(sent.Paths)
+			if err != nil || len(got.Tracks) != 1 || got.Tracks[0].Path != path {
+				t.Fatalf("cliamp finds %+v, %v for %q, want %q", got.Tracks, err, sent.Paths, path)
+			}
+		})
 	}
 }
 

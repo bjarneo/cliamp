@@ -18,6 +18,7 @@ import (
 	"sync"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/term"
 	"github.com/urfave/cli/v3"
@@ -369,6 +370,10 @@ func queuePaths(args []string) ([]string, error) {
 		abs, err := filepath.Abs(arg)
 		if err != nil {
 			return nil, err
+		}
+		if !utf8.ValidString(abs) {
+			// JSON cannot hold these bytes. A file:// URL escapes them.
+			abs = playlist.FileURL(abs)
 		}
 		paths = append(paths, abs)
 	}
