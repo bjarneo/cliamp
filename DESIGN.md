@@ -118,7 +118,7 @@ Use small rounded corners for keycaps and square directory artwork. The player h
 - **Demo:** Put Watch demo beside the install options. Use the same video dialog for the cover under Get cliamp. Stop live radio when the video starts.
 - **Terminal:** Show station, state, genre and elapsed time above the spectrum. Below it, show the stream indicator, EQ, ten-block volume meter, decibels, source and Favorite.
 - **Spectrum:** Switch between segmented `ClassicLED` and solid `Bars`. Both use 60 bands from 32 Hz to 16 kHz. Keep the preview static at rest, without audio analysis or under reduced motion.
-- **Actions:** Pair each keycap with its action in one button: `Space` Play or Stop, `<` Prev, `>` Next and `v` Visualizer. Fill the Space keycap with the accent. Hide Visualizer at `410px` and below and from `921px` through `1010px`.
+- **Actions:** Pair each keycap with its action in one button: `Space` Play or Stop, `<` Prev, `>` Next and `v` Visualizer. Fill the Space keycap with the accent. Outside of the player, `Space`, `<` and `>` work only while a station plays. Hide Visualizer at `410px` and below and from `921px` through `1010px`.
 - **Playlist:** Show four numbered rows by default and eight on expansion. Mark the current row with a cursor, bold text and a 16% accent tint.
 - **Compact player:** At `485px` and below, use a `36px` title bar, `54px` spectrum and three `25px` rows. At heights up to `770px`, use a `42px` spectrum and two rows. Widths up to `355px` also show two rows.
 - **Sources:** Underline the selected filter with a `2px` accent line. Directory filters use the same tabs and show a count after each label.
@@ -136,4 +136,5 @@ Use small rounded corners for keycaps and square directory artwork. The player h
 ### Don't:
 
 - **Don't** start audio before a user action.
+- **Don't** give a button both a name that changes and `aria-pressed`.
 - **Don't** animate the spectrum or rotate the globe automatically under reduced motion.
