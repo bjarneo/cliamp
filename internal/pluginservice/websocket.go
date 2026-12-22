@@ -85,12 +85,12 @@ func (s *Service) readSocket(id int64, conn *websocket.Conn) {
 			break
 		}
 		if typ == websocket.MessageText {
-			s.emit("websocket.message", map[string]any{"id": id, "message": string(data)})
+			s.emit(s.ctx, "websocket.message", map[string]any{"id": id, "message": string(data)})
 		}
 	}
 	conn.CloseNow()
 	s.mu.Lock()
 	delete(s.sockets, id)
 	s.mu.Unlock()
-	s.emit("websocket.close", map[string]any{"id": id})
+	s.emit(s.ctx, "websocket.close", map[string]any{"id": id})
 }

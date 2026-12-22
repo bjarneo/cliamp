@@ -88,6 +88,7 @@ type guest struct {
 	progress  func()          // restarts the idle limit of the running request
 	config    map[string]string
 	queue     chan func()
+	output    chan func() // the events of its programs, nil without the exec permission
 	dropping  atomic.Bool
 	lastErr   string
 	keys      map[string]string // protected by manager.mu
@@ -234,6 +235,9 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 	if p.keys == nil {
 		p.keys = map[string]string{}
 	}
+	if slices.Contains(i.Permissions, "exec") {
+		p.output = make(chan func(), outputQueueSize)
+	}
 	for key := range p.keys {
 		if m.reserved[key] {
 			delete(p.keys, key)
@@ -248,7 +252,7 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 		instance.Close()
 		return err
 	}
-	p.service = pluginservice.New(i.ID, cfg, p.emit, i.Permissions)
+	p.service = pluginservice.New(i.ID, cfg, p.serviceEvent, i.Permissions)
 	if i.Provider != nil && slices.Contains(i.Permissions, "catalog") && p.config["cookies_from"] != "" {
 		for _, domain := range map[string][]string{"ytmusic": {"youtube.com", "youtu.be", "music.youtube.com"}, "soundcloud": {"soundcloud.com"}, "mixcloud": {"mixcloud.com"}, "netease": {"music.163.com"}}[i.ID] {
 			resolve.SetYTDLCookiesForHost(domain, p.config["cookies_from"])
@@ -260,11 +264,15 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 }
 
 func (p *guest) run() {
-	for job := range p.queue {
-		if p.manager.ctx.Err() != nil {
-			break
+	for open := true; open && p.manager.ctx.Err() == nil; {
+		var job func()
+		select {
+		case job, open = <-p.queue:
+		case job = <-p.output:
 		}
-		job()
+		if job != nil {
+			job()
+		}
 	}
 	if p.instance != nil && slices.Contains(p.Events, EventAppQuit) {
 		p.event(context.Background(), EventAppQuit, struct{}{})
@@ -346,6 +354,9 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 			return
 		}
 		p.release()
+		for len(p.output) > 0 {
+			<-p.output // the new service gives the ID of this program again
+		}
 		clear(p.timers)
 		clear(p.images)
 		clear(p.retained)
@@ -354,7 +365,7 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		p.lastErr = ""
 		p.instance = i
 		p.deferred = nil
-		p.service = pluginservice.New(p.ID, p.manager.settings, p.emit, p.Permissions)
+		p.service = pluginservice.New(p.ID, p.manager.settings, p.serviceEvent, p.Permissions)
 		if slices.Contains(p.Events, EventAppStart) {
 			p.event(p.manager.ctx, EventAppStart, struct{}{})
 		}
@@ -529,6 +540,25 @@ func (p *guest) event(parent context.Context, method string, data any) {
 
 func (p *guest) emit(method string, data any) {
 	p.enqueue(func() { p.event(p.manager.ctx, method, data) })
+}
+
+// serviceEvent queues an event of the services. A program waits until the
+// plugin takes its output, so no line and no exec.exit is lost. A WebSocket
+// does not wait, because it must answer its server.
+func (p *guest) serviceEvent(ctx context.Context, method string, data any) {
+	if !strings.HasPrefix(method, "exec.") {
+		p.emit(method, data)
+		return
+	}
+	job := func() {
+		if p.manager.requests.Err() == nil {
+			p.event(p.manager.ctx, method, data)
+		}
+	}
+	select {
+	case p.output <- job:
+	case <-ctx.Done():
+	}
 }
 
 // request runs a call and waits for its result. The limit starts when the

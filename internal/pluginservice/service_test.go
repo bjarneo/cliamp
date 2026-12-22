@@ -20,7 +20,11 @@ type args = map[string]any
 
 func testService(t *testing.T, id string, cfg map[string]map[string]string, emit func(string, any)) *Service {
 	t.Helper()
-	s := New(id, cfg, emit, nil)
+	s := New(id, cfg, func(_ context.Context, name string, data any) {
+		if emit != nil {
+			emit(name, data)
+		}
+	}, nil)
 	t.Cleanup(s.Close)
 	return s
 }

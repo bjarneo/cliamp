@@ -27,6 +27,8 @@ var (
 	searches int
 	covers   int
 	streams  int // the byte streams that are open
+	lines    int // the numbers from seq that came in order
+	exits    int
 )
 
 func handle(method string, params json.RawMessage) (any, error) {
@@ -174,6 +176,20 @@ func handle(method string, params json.RawMessage) (any, error) {
 		var value json.RawMessage
 		err := cliamp.Call(args[0], json.RawMessage(args[1]), &value)
 		return value, err
+	case "exec.stdout":
+		var event struct{ Line string }
+		if err := json.Unmarshal(params, &event); err != nil {
+			return nil, err
+		}
+		if event.Line == fmt.Sprint(lines+1) {
+			lines++
+		}
+		return nil, nil
+	case "exec.exit":
+		exits++
+		return nil, nil
+	case "command.output":
+		return [2]int{lines, exits}, nil
 	case "command.say":
 		var args []string
 		if err := json.Unmarshal(params, &args); err != nil {

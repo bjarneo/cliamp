@@ -19,7 +19,7 @@ import (
 type Service struct {
 	ctx                context.Context
 	cancel             context.CancelFunc
-	emit               func(string, any)
+	emit               func(context.Context, string, any)
 	rules              writeRules
 	client             *http.Client
 	maxBody            int64
@@ -39,12 +39,12 @@ type Service struct {
 }
 
 // New captures the host policy and approved manifest permissions before the
-// plugin starts. emit must accept concurrent events and return without waiting
-// for the plugin to run.
-func New(id string, cfg map[string]map[string]string, emit func(string, any), permissions []string) *Service {
+// plugin starts. emit must accept concurrent events. It can wait for space in
+// the queue of the plugin until ctx ends, but not for the plugin to run.
+func New(id string, cfg map[string]map[string]string, emit func(ctx context.Context, name string, data any), permissions []string) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	if emit == nil {
-		emit = func(string, any) {}
+		emit = func(context.Context, string, any) {}
 	}
 	addrs, _ := resolveAllowedPrivateAddrs(cfg)
 	timeout, maxBody := requestTimeout, int64(maxResponseBody)

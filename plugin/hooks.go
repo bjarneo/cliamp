@@ -2,6 +2,10 @@ package plugin
 
 const eventQueueSize = 256
 
+// outputQueueSize is the number of output lines of programs that can wait for
+// a plugin. A program waits while the queue is full.
+const outputQueueSize = 4096
+
 // Event name constants.
 const (
 	EventAppStart      = "app.start"

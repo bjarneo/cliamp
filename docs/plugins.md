@@ -412,7 +412,7 @@ A text frame keeps SGR escapes, so `\x1b[39m` and `\x1b[49m` select the default 
 `vis.init` supplies `rows,cols`. `vis.destroy` runs on deselection. Render calls run off the UI thread. A busy plugin keeps its previous frame.
 
 The player loads at most 64 modules. The normal limits are 8 MiB per file, 64 MiB of linear memory and 256 queued events. A provider larger than 8 MiB can use a 64 MiB file and 256 MiB of linear memory. Messages have an 8 MiB limit.
-Events and keys run in order. A full queue drops new events. The host allows 5 seconds per hook, 50 ms per frame and 5 minutes per command.
+Events and keys run in order. A full queue drops new events. The output of a program has its own queue and no line is lost. While 4,096 lines wait for the plugin, the program waits too. The host allows 5 seconds per hook, 50 ms per frame and 5 minutes per command.
 A provider request can run for 20 minutes, but it ends after 90 seconds without new data. Each `http`, `catalog` or `library` call that succeeds restarts the 90 seconds. A `telegram.read` or an `ipc.read` restarts them when it returns data.
 The first call of a provider after a start of cliamp compiles the module. The limits start after the compile.
 An HTTP request takes at most 5 seconds, and its response body has at most 1 MiB. With the `provider` permission, the limits are 30 seconds and 6 MB. A longer body returns an error. Load a long list in pages.

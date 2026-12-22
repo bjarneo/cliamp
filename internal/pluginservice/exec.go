@@ -162,7 +162,7 @@ func (s *Service) startProcess(path string, argv []string, cwd string, timeout t
 		s.mu.Lock()
 		delete(s.processes, id)
 		s.mu.Unlock()
-		s.emit("exec.exit", map[string]any{"id": id, "code": code})
+		s.emit(s.ctx, "exec.exit", map[string]any{"id": id, "code": code})
 	})
 	return map[string]any{"id": id}, nil
 }
@@ -179,7 +179,7 @@ func (s *Service) drainOutput(ctx context.Context, id int64, stdout, stderr io.R
 			if ctx.Err() != nil || used.Add(int64(len(scanner.Bytes())+1)) > execMaxOutputBytes {
 				return
 			}
-			s.emit(name, map[string]any{"id": id, "line": scanner.Text()})
+			s.emit(ctx, name, map[string]any{"id": id, "line": scanner.Text()})
 		}
 	}
 	var readers sync.WaitGroup

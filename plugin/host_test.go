@@ -2,9 +2,12 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -66,5 +69,55 @@ func TestConnectionsEndWithInstance(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("endless command: %v", err)
 		}
+	}
+}
+
+// A program can print lines faster than the plugin takes them. The plugin gets
+// each line in order and then the exit.
+func TestProgramOutput(t *testing.T) {
+	if _, err := exec.LookPath("seq"); err != nil {
+		t.Skip("needs seq")
+	}
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	t.Setenv("HOME", dir)
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{ID: "programs", Commands: []string{"host", "output"}, Permissions: []string{"exec"}})
+	m, err := New(map[string]map[string]string{"": {"allowed_binaries": "seq"}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	count := func(last int) {
+		t.Helper()
+		if _, err := m.EmitCommand(t.Context(), "programs", "host", []string{"exec.run", fmt.Sprintf(`{"binary":"seq","args":["1","%d"]}`, last)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const lines = 6000 // more than the plugin can have in its queue
+	count(lines)
+	var got [2]int // the lines in order and the exits
+	for end := time.Now().Add(time.Minute); got[1] == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("no exec.exit after %d of %d lines", got[0], lines)
+		}
+		out, err := m.EmitCommand(t.Context(), "programs", "output", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got != [2]int{lines, 1} {
+		t.Fatalf("%d lines in order and %d exits, want %d lines and 1 exit", got[0], got[1], lines)
+	}
+
+	// A program that waits for the plugin does not hold the end of cliamp.
+	count(1_000_000)
+	start := time.Now()
+	m.Close()
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("Close took %v", elapsed)
 	}
 }
