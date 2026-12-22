@@ -46,8 +46,8 @@ func TestUpdateProvSearchFuzzy(t *testing.T) {
 	}
 }
 
-// The playlist filter and the source filter move through the matches while the
-// query is open, so the page keys work there as they do in a list.
+// The cursor moves through the matches while the query of the playlist filter or
+// of the source filter is open. The page keys work there as they do in a list.
 func TestFilterPageKeysMoveThroughTheMatches(t *testing.T) {
 	tracks, lists := make([]playlist.Track, 60), make([]playlist.PlaylistInfo, 60)
 	for i := range 60 {
@@ -153,6 +153,27 @@ func TestFilterKeepsEveryRowWithoutAQuery(t *testing.T) {
 				t.Error("Enter does not act on the selected row")
 			}
 		})
+	}
+}
+
+// The queue can change under an open filter, as when the rest of a long
+// playlist arrives. The filter then shows the rows of the new queue.
+func TestFilterFollowsTheQueue(t *testing.T) {
+	for _, keys := range [][]string{{"/", "down"}, {"/", "s", "down"}} {
+		m := newLayoutTestModel(80, 24)
+		m.replacePlayerPlaylist([]playlist.Track{{Path: "1", Title: "Song 1"}, {Path: "2", Title: "Song 2"}})
+		m.recomputeLayout()
+		pressKeys(t, &m, keys...)
+		m.appendTracks(playlist.Track{Path: "3", Title: "Song 3"})
+		sendMsg(&m, nil)
+		if !slices.Equal(m.search.results, []int{0, 1, 2}) || m.search.cursor != 1 {
+			t.Errorf("%v: rows = %v at %d after an append, want 3 rows at 1", keys, m.search.results, m.search.cursor)
+		}
+		m.replacePlayerPlaylist([]playlist.Track{{Path: "4", Title: "Song 4"}})
+		sendMsg(&m, nil)
+		if !slices.Equal(m.search.results, []int{0}) || m.search.cursor != 0 {
+			t.Errorf("%v: rows = %v at %d in a new queue, want 1 row", keys, m.search.results, m.search.cursor)
+		}
 	}
 }
 

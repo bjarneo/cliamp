@@ -10,6 +10,7 @@ import (
 // matches by fuzzy relevance (best match first). With no query it keeps every
 // row of the playlist, in the order and at the place that the playlist shows.
 func (m *Model) updateSearch() {
+	m.search.revision = m.playlist.Revision()
 	m.search.results = nil
 	m.search.cursor = 0
 	m.search.scroll = 0
@@ -23,6 +24,18 @@ func (m *Model) updateSearch() {
 	m.search.results = fuzzyRank(m.search.query, len(names), func(i int) string {
 		return names[i]
 	})
+}
+
+// refreshSearch filters the playlist again when the queue changed under the open
+// filter. The cursor keeps its row number.
+func (m *Model) refreshSearch() {
+	if !m.search.active || m.search.revision == m.playlist.Revision() {
+		return
+	}
+	cursor, scroll := m.search.cursor, m.search.scroll
+	m.updateSearch()
+	m.search.cursor, m.search.scroll = cursor, scroll
+	m.searchMaybeAdjustScroll(m.effectivePlaylistVisible())
 }
 
 // fuzzyRank returns the indices of the n items whose text fuzzy-matches

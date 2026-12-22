@@ -262,6 +262,7 @@ func (m Model) captureUISnapshot() uiUpdateSnapshot {
 // postUpdateUI reconciles TUI-only state (layout, visualizer refresh, deferred
 // probes, terminal color queries, and spinner ticks) after a message runs.
 func (m *Model) postUpdateUI(msg tea.Msg, snap uiUpdateSnapshot, cmd tea.Cmd) tea.Cmd {
+	m.refreshSearch()
 	if m.plManager.refreshCounts {
 		cmd = tea.Batch(cmd, m.refreshLocalCounts())
 	}

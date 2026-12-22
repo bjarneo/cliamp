@@ -44,11 +44,12 @@ func (s *cancelSlot) cancelActive() {
 
 // searchState holds state for the playlist search overlay.
 type searchState struct {
-	active  bool
-	query   string
-	results []int // indices into playlist tracks
-	cursor  int
-	scroll  int
+	active   bool
+	query    string
+	results  []int  // indices into playlist tracks
+	revision uint64 // the playlist revision of results
+	cursor   int
+	scroll   int
 }
 
 // playlistUndo is the Ctrl+Z undo of the last queue edit. snapshot holds the
