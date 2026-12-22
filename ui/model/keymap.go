@@ -129,10 +129,10 @@ func (m Model) keymapRows() []keymapRow {
 		seen[id] = true
 		row := keymapRow{keys: command.Keys, label: command.KeyLabel, action: label, section: section}
 		switch run := command.runKey(); {
-		case run == "":
-			row.hint = "Close the keymap. Then press " + command.KeyLabel + "."
 		case command.Mode&mode == 0:
 			row.hint = label + " is not available in " + screen + "."
+		case run == "":
+			row.hint = "Close the keymap. Then press " + command.KeyLabel + "."
 		default:
 			row.run = run
 		}

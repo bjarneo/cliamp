@@ -9,7 +9,8 @@ To run a command, select it and press `Enter`. The command acts as if you
 pressed its key on the screen that opened the keymap. Press `/` to filter the
 list first. The keymap cannot run key pairs such as `Left` `Right`, the `N`
 then `j` seek, or a player command while another screen is open. For these
-entries, a status message tells you which key to press.
+entries, a status message tells you which key to press, or that the command
+does not work on this screen.
 
 Scripts read the same list with `cliamp keymap`. The `screen` field of
 `cliamp status --json` names the screen that owns the keyboard. See
@@ -48,6 +49,8 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `]` `[` | Change speed by 0.25x |
 | `m` | Toggle mono and save the choice in `config.toml` |
 | `Ctrl+J` | Jump to time |
+
+These keys also work in the provider pane, except the `N` then `j` seek.
 
 ## Navigation
 
@@ -104,6 +107,8 @@ shown.
 | Speed | `Right` `Up` / `l` `k` / `]` increase by 0.25x; `Left` `Down` / `h` `j` / `[` decrease by 0.25x |
 
 Press `Esc`, `Backspace` or `b` to go from a setting back to the playlist.
+
+`Space` `s` `>` `<` `+` `-` `]` `[` `m` `z` `r` `e` `t` and `v` keep their action while a control has the focus.
 
 ## Text Input
 
@@ -409,6 +414,7 @@ Navidrome, Podcasts, or Local Playlists:
 | `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider |
 | `N` | Open the browser of the provider on screen |
 | `Ctrl+P` | In Telegram, pick the chats, groups and bots that show up in the list |
+| `Space` `s` `>` `<` `←` `→` `+` `-` `]` `[` `m` `z` `r` `e` `t` `v` | The same action as in the player. A message shows the new value of a setting. |
 | `Tab` | Leave the provider pane and focus Source, or the first visible playback control |
 | `Shift+Tab` | Leave the provider pane and focus the last visible playback control (Speed, or Repeat with Settings closed) |
 | `Esc` `b` | Back to the playlist pane; in Podcasts, clear show search first |

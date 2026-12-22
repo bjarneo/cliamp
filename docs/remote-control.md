@@ -621,9 +621,9 @@ only the keys of that screen. Each row has these fields:
 | `section` | `current` for the commands of the screen, `main` for the player and library commands, or `plugins` for the key bindings of Wasm plugins |
 
 A `main` row lists a player or library command. Some of them work on every
-screen, such as `Ctrl+Z`. Others work only on the playlist, such as `s` for
-Stop. On another screen, the overlay lists those rows but does not run them,
-and a client must not send their keys there.
+screen, such as `Ctrl+Z`. Others work only on the playlist, such as `w` for
+the save to a playlist. On another screen, the overlay lists those rows but
+does not run them, and a client must not send their keys there.
 
 ```json
 {

@@ -14,7 +14,7 @@ import (
 // the overlays and the focused areas that own a command mode. The path ends
 // in the plugin forward of handleMainKey. The test adds the keys of the
 // provider shortcut helpers through shortcutKeys.
-var mainKeyPath = []string{"handleKey", "handleGlobalKey", "handleMainKey"}
+var mainKeyPath = []string{"handleKey", "handleGlobalKey", "handleMainKey", "settingKey"}
 
 // modalKeyHandlers own the keys while their modal is open. They are not part of
 // a command mode, so the registry drift guard does not apply to them.
@@ -146,6 +146,12 @@ func TestKeymapEnterRunsSelectedCommand(t *testing.T) {
 			check: func(m *Model) bool { return m.focus == focusPlaylist },
 		},
 		{
+			name:  "stop from the provider pane",
+			setup: func(m *Model) { m.focus = focusProvider },
+			key:   "s", action: "Stop",
+			check: func(m *Model) bool { return m.player.(*playbackFakeEngine).stopCalls == 1 },
+		},
+		{
 			name:  "cancel an open playlist search",
 			setup: func(m *Model) { m.search.active = true; m.focus = focusSearch },
 			key:   "Esc", action: "Cancel",
@@ -186,6 +192,18 @@ func TestKeymapEnterExplainsCommandsItCannotRun(t *testing.T) {
 			setup: func(m *Model) { m.fileBrowser.visible = true },
 			key:   "s", action: "Stop",
 			want: "Stop is not available in Files.",
+		},
+		{
+			name:  "key pair in the provider pane",
+			setup: func(m *Model) { m.focus = focusProvider },
+			key:   "+ -", action: "Volume up/down",
+			want: "Close the keymap. Then press + -.",
+		},
+		{
+			name:  "key pair over the file browser",
+			setup: func(m *Model) { m.fileBrowser.visible = true },
+			key:   "+ -", action: "Volume up/down",
+			want: "Volume up/down is not available in Files.",
 		},
 		{
 			name:  "quit over the file browser",

@@ -78,8 +78,8 @@ func (m *Model) handleSpeedKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.focus = m.previousMainFocus(focusSpeed)
 	case "esc", "backspace", "b":
 		m.focus = focusPlaylist
-	case "space":
-		return m.togglePlayPause()
+	default:
+		return m.playerKey(msg.String())
 	}
 	return nil
 }
@@ -414,8 +414,6 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "up", "k":
 		m.providerMoveUp()
-	case "space":
-		return m.togglePlayPause()
 	case "down", "j":
 		m.providerMoveDown()
 		// Auto-load next catalog page when scrolling near the bottom.
@@ -495,6 +493,8 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		if _, ok := provider.As[provider.ChatFilter](m.provider); ok {
 			return m.startChatPicker()
 		}
+	default:
+		return m.playerKey(msg.String())
 	}
 	return nil
 }
@@ -523,8 +523,8 @@ func (m *Model) handleProvPillKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.focus = m.previousMainFocus(focusProvPill)
 	case "esc", "backspace", "b":
 		m.focus = focusPlaylist
-	case "space":
-		return m.togglePlayPause()
+	default:
+		return m.playerKey(msg.String())
 	}
 	return nil
 }
@@ -574,7 +574,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	// Focused settings reuse the global actions below, including notifications,
 	// config persistence, and gapless rearming.
 	key := msg.String()
-	repeatStep := playlist.RepeatMode(1)
 	switch m.focus {
 	case focusVolume:
 		switch key {
@@ -591,14 +590,16 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	case focusRepeat:
 		switch key {
 		case "left", "h", "down", "j":
-			repeatStep = -1
-			key = "r"
+			return m.stepRepeat(-1)
 		case "right", "l", "up", "k", "enter":
 			key = "r"
 		}
 	}
 
 	if cmd, ok := m.providerShortcut(key); ok {
+		return cmd
+	}
+	if cmd, ok := m.settingKey(key); ok {
 		return cmd
 	}
 	switch key {
@@ -628,10 +629,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	case "space":
 		return m.togglePlayPause()
-
-	case "s":
-		m.stopByUser()
-		return nil
 
 	case ">", ".":
 		return m.skipNext()
@@ -742,21 +739,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "-":
 		m.volumeKey(-1)
 
-	case "r":
-		const repeatModes = playlist.RepeatOne + 1
-		cmd := m.setRepeat((m.playlist.Repeat() + repeatStep + repeatModes) % repeatModes)
-		m.showHiddenMode("Repeat: " + m.playlist.Repeat().String())
-		return cmd
-
-	case "z":
-		cmd := m.setShuffle(!m.playlist.Shuffled())
-		if m.playlist.Shuffled() {
-			m.showHiddenMode("Shuffle")
-		} else {
-			m.showHiddenMode("Shuffle: Off")
-		}
-		return cmd
-
 	case "tab":
 		m.focus = m.nextMainFocus(m.focus)
 	case "shift+tab":
@@ -771,12 +753,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.focus == focusEQ && m.eqCursor < eqBandCount-1 {
 			m.eqCursor++
 		}
-
-	case "e":
-		m.eqPresetKey(m.cycleEQPreset)
-
-	case "alt+e":
-		m.eqPresetKey(m.previousEQPreset)
 
 	case "a":
 		if m.focus == focusPlaylist {
@@ -804,15 +780,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+s":
 		return m.saveTrack()
 
-	case "m":
-		on := !m.player.Mono()
-		text := "Mono off"
-		if on {
-			text = "Mono on"
-		}
-		m.status.Show(text, statusTTLShort)
-		m.setMono(on)
-
 	case "/":
 		m.search.active = true
 		m.search.query = ""
@@ -835,9 +802,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.localProvider != nil {
 			m.openPlaylistManager()
 		}
-
-	case "t":
-		m.openThemePicker()
 
 	case "y":
 		if m.lyrics.visible {
@@ -877,25 +841,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.toggleSettingsPane()
 		m.adjustScroll()
 
-	case "v":
-		if m.simplified {
-			break
-		}
-		m.visualizerKey()
-
-	case "ctrl+v":
-		if m.simplified {
-			break
-		}
-		m.openVisPicker()
-
-	case "V":
-		if m.simplified {
-			break
-		}
-		m.fullVis = !m.fullVis
-		m.recomputeLayout()
-
 	case "ctrl+x":
 		if !m.simplified && m.focus == focusPlaylist {
 			m.toggleExpandedView()
@@ -910,12 +855,6 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	case "d":
 		return m.openDevicePicker()
-
-	case "]":
-		m.speedKey(0.25)
-
-	case "[":
-		m.speedKey(-0.25)
 
 	default:
 		if m.pluginMgr != nil {
@@ -980,8 +919,78 @@ func (m *Model) handleLyricsKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// playbackKey runs the playback keys that the lyrics overlay and the
-// full-screen visualizer share. It reports false for any other key.
+// playerKey runs the keys of the player in an area beside the playlist, so
+// they work the same there.
+func (m *Model) playerKey(key string) tea.Cmd {
+	if cmd, ok := m.playbackKey(key); ok {
+		return cmd
+	}
+	cmd, _ := m.settingKey(key)
+	return cmd
+}
+
+// settingKey runs the stop key and the keys of the settings and the
+// visualizer. It reports false for any other key.
+func (m *Model) settingKey(key string) (tea.Cmd, bool) {
+	switch key {
+	case "s":
+		m.stopByUser()
+	case "z":
+		cmd := m.setShuffle(!m.playlist.Shuffled())
+		if m.playlist.Shuffled() {
+			m.showHiddenMode("Shuffle")
+		} else {
+			m.showHiddenMode("Shuffle: Off")
+		}
+		return cmd, true
+	case "r":
+		return m.stepRepeat(1), true
+	case "m":
+		on := !m.player.Mono()
+		text := "Mono off"
+		if on {
+			text = "Mono on"
+		}
+		m.status.Show(text, statusTTLShort)
+		m.setMono(on)
+	case "]":
+		m.speedKey(0.25)
+	case "[":
+		m.speedKey(-0.25)
+	case "e":
+		m.eqPresetKey(m.cycleEQPreset)
+	case "alt+e":
+		m.eqPresetKey(m.previousEQPreset)
+	case "t":
+		m.openThemePicker()
+	case "v":
+		if !m.simplified {
+			m.visualizerKey()
+		}
+	case "ctrl+v":
+		if !m.simplified {
+			m.openVisPicker()
+		}
+	case "V":
+		if !m.simplified {
+			m.fullVis = !m.fullVis
+			m.recomputeLayout()
+		}
+	default:
+		return nil, false
+	}
+	return nil, true
+}
+
+func (m *Model) stepRepeat(step playlist.RepeatMode) tea.Cmd {
+	const modes = playlist.RepeatOne + 1
+	cmd := m.setRepeat((m.playlist.Repeat() + step + modes) % modes)
+	m.showHiddenMode("Repeat: " + m.playlist.Repeat().String())
+	return cmd
+}
+
+// playbackKey runs the playback keys that the lyrics overlay, the full-screen
+// visualizer and playerKey share. It reports false for any other key.
 func (m *Model) playbackKey(key string) (tea.Cmd, bool) {
 	switch key {
 	case "space":
@@ -1017,15 +1026,21 @@ func (m *Model) volumeKey(delta float64) {
 	}
 }
 
+// eqKeysOn reports whether e and Alt+E change the EQ preset. They do nothing
+// in the layouts that never show the EQ.
+func (m *Model) eqKeysOn() bool {
+	return !m.simplified && m.layout.tier != layoutMinimal
+}
+
 // eqPresetKey switches the EQ preset with change. A message shows the new
-// preset while the Settings pane is closed.
+// preset while the Settings pane is closed, and in the provider pane.
 func (m *Model) eqPresetKey(change func()) {
-	if m.simplified || m.layout.tier == layoutMinimal {
+	if !m.eqKeysOn() {
 		return
 	}
 	change()
 	m.scheduleEQSave()
-	if m.layout.closedSettings {
+	if m.layout.closedSettings || m.usesContentFirstLayout() {
 		m.status.Show("EQ "+m.EQPresetName(), statusTTLShort)
 	}
 }
@@ -1036,7 +1051,7 @@ func (m *Model) showHiddenMode(mode string) {
 	if m.layout.twoColumn || m.status.text != "" && m.status.kind == feedbackError {
 		return
 	}
-	if m.usesSimplifiedLayout() || !strings.Contains(m.renderPlaybackHeader(), "["+mode+"]") {
+	if m.usesSimplifiedLayout() || m.usesContentFirstLayout() || !strings.Contains(m.renderPlaybackHeader(), "["+mode+"]") {
 		m.status.Show(mode, statusTTLShort)
 	}
 }
@@ -1045,7 +1060,7 @@ func (m *Model) showHiddenMode(mode string) {
 // layouts that have no speed row.
 func (m *Model) speedKey(delta float64) {
 	m.changeSpeed(delta)
-	if m.layout.closedSettings || m.usesSimplifiedLayout() {
+	if m.layout.closedSettings || m.usesSimplifiedLayout() || m.usesContentFirstLayout() {
 		m.status.Showf(statusTTLShort, "Speed %gx", m.player.Speed())
 	}
 }

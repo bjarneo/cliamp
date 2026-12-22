@@ -168,7 +168,7 @@ func handlerCalls(fd *ast.FuncDecl) []string {
 
 // keyHelpers take keys on behalf of the handler that calls them, in the mode
 // of that handler. Their keys count as keys of the caller.
-var keyHelpers = []string{"filterKey", "stepListCursor", "playbackKey"}
+var keyHelpers = []string{"filterKey", "stepListCursor", "playbackKey", "settingKey", "playerKey"}
 
 // helperCalls returns the names of the keyHelpers that fd calls, as methods
 // on m or as plain functions.
@@ -451,7 +451,11 @@ func TestKeyHandlersMatchCommandRegistry(t *testing.T) {
 		if slices.Contains(calls, "stepNavCursor") {
 			keys = append(keys, handlerKeys(t, lookupFunc(t, funcs, "stepListCursor"))...)
 		}
-		for _, helper := range helperCalls(fd) {
+		helpers := helperCalls(fd)
+		if slices.Contains(helpers, "playerKey") {
+			helpers = append(helpers, helperCalls(lookupFunc(t, funcs, "playerKey"))...)
+		}
+		for _, helper := range helpers {
 			hd := lookupFunc(t, funcs, helper)
 			for _, key := range handlerKeys(t, hd) {
 				if !slices.Contains(keys, key) {

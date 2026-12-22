@@ -98,7 +98,11 @@ var commandModeIDs = map[commandMode]string{
 	commandModeFullVis:              "full_visualizer",
 }
 
-const listeningModes = commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed | commandModeFullVis
+// playerModes are the playlist, its focused controls and the provider pane. The
+// keys of the player work the same in all of them.
+const playerModes = commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed
+
+const listeningModes = playerModes | commandModeFullVis
 
 // commandSpec is the single source of metadata for in-app commands. Dispatch
 // remains in the focused handlers, while keymap, plugin reservations, and help
@@ -167,7 +171,7 @@ var commandRegistry = []commandSpec{
 	}, ContextHelp: true, Prominent: true},
 	{Mode: commandModeMain | commandModeProvider, Keys: []string{"o"}, KeyLabel: "o", Label: "Open file browser", Hint: "Files", Keymap: true, ContextHelp: true},
 	{Mode: commandModeMain | commandModeProvider, Keys: []string{"u"}, KeyLabel: "u", Label: "Load URL (stream/playlist)", Hint: "URL", Keymap: true, ContextHelp: true},
-	{Mode: commandModeMain, Keys: []string{"s"}, KeyLabel: "s", Label: "Stop", Keymap: true},
+	{Mode: playerModes, Keys: []string{"s"}, KeyLabel: "s", Label: "Stop", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"alt+n"}, KeyLabel: "Alt+N", Label: "Jump to the playing track", Keymap: true},
 	{Mode: listeningModes, Keys: []string{"\\"}, KeyLabel: "\\", Label: "Mute or restore audio", Keymap: true},
 	{Mode: listeningModes, Keys: []string{"alt+t"}, KeyLabel: "Alt+T", Label: "Cycle elapsed, remaining and total time", Keymap: true},
@@ -175,23 +179,23 @@ var commandRegistry = []commandSpec{
 	{Mode: listeningModes, Keys: []string{"Z"}, KeyLabel: "Z", Label: "Sleep timer: 15, 30, 45, 60, 90 min or off", Keymap: true},
 	{Mode: commandModeMain | commandModeProvider, Keys: []string{"alt+r"}, KeyLabel: "Alt+R", Label: "Restore this source's last playback", Keymap: true},
 	{Mode: commandModePlaylistManager, Keys: []string{"alt+r"}, KeyLabel: "Alt+R", Label: "Restore this source's last playback", Keymap: true, Enabled: (*Model).localManagerInline},
-	{Mode: commandModeMain, Keys: []string{">", "."}, KeyLabel: "> .", RunKey: ">", Label: "Next track", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"<", ","}, KeyLabel: "< ,", RunKey: "<", Label: "Previous track", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"left", "right"}, KeyLabel: "Left Right", Label: "Seek +/-5s", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"shift+left", "shift+right"}, KeyLabel: "Shift+Left Right", Label: "Seek +/-large step", Keymap: true},
+	{Mode: playerModes, Keys: []string{">", "."}, KeyLabel: "> .", RunKey: ">", Label: "Next track", Keymap: true},
+	{Mode: playerModes, Keys: []string{"<", ","}, KeyLabel: "< ,", RunKey: "<", Label: "Previous track", Keymap: true},
+	{Mode: commandModeMain | commandModeProvider, Keys: []string{"left", "right"}, KeyLabel: "Left Right", Label: "Seek +/-5s", Keymap: true},
+	{Mode: playerModes, Keys: []string{"shift+left", "shift+right"}, KeyLabel: "Shift+Left Right", Label: "Seek +/-large step", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "j"}, KeyLabel: "Nj", Label: "Seek to N x 10% of track (e.g. 7j = 70%)", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"*", "0", "1", "2", "3", "4", "5"}, KeyLabel: "* then 0-5", Label: "Rate selected track", Keymap: true},
-	{Mode: commandModeMain | commandModeVolume | commandModeShuffle | commandModeRepeat, Keys: []string{"+", "=", "-"}, KeyLabel: "+ -", Label: "Volume up/down", Keymap: true},
-	{Mode: commandModeMain | commandModeSpeed, Keys: []string{"]", "["}, KeyLabel: "] [", Label: "Speed up/down (+/-0.25x)", Keymap: true},
-	{Mode: commandModeMain | commandModeVolume | commandModeShuffle | commandModeRepeat, Keys: []string{"z"}, KeyLabel: "z", Label: "Toggle shuffle", Keymap: true},
-	{Mode: commandModeMain | commandModeVolume | commandModeShuffle | commandModeRepeat, Keys: []string{"r"}, KeyLabel: "r", Label: "Cycle repeat", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"m"}, KeyLabel: "m", Label: "Toggle mono", Keymap: true},
-	{Mode: commandModeMain | commandModeEQ, Keys: []string{"e"}, KeyLabel: "e", Label: "Cycle EQ preset", Enabled: func(m *Model) bool { return !m.simplified && m.layout.tier != layoutMinimal }, Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"alt+e"}, KeyLabel: "Alt+E", Label: "Previous EQ preset", Enabled: func(m *Model) bool { return !m.simplified && m.layout.tier != layoutMinimal }, Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"t"}, KeyLabel: "t", Label: "Choose theme", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"v"}, KeyLabel: "v", Label: "Cycle visualizer", Enabled: func(m *Model) bool { return !m.simplified }, Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"ctrl+v"}, KeyLabel: "Ctrl+V", Label: "Choose visualizer", Enabled: func(m *Model) bool { return !m.simplified }, Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"V"}, KeyLabel: "V", Label: "Full-screen visualizer", Enabled: func(m *Model) bool { return !m.simplified }, Keymap: true},
+	{Mode: playerModes, Keys: []string{"+", "=", "-"}, KeyLabel: "+ -", Label: "Volume up/down", Keymap: true},
+	{Mode: playerModes, Keys: []string{"]", "["}, KeyLabel: "] [", Label: "Speed up/down (+/-0.25x)", Keymap: true},
+	{Mode: playerModes, Keys: []string{"z"}, KeyLabel: "z", Label: "Toggle shuffle", Keymap: true},
+	{Mode: playerModes, Keys: []string{"r"}, KeyLabel: "r", Label: "Cycle repeat", Keymap: true},
+	{Mode: playerModes, Keys: []string{"m"}, KeyLabel: "m", Label: "Toggle mono", Keymap: true},
+	{Mode: playerModes, Keys: []string{"e"}, KeyLabel: "e", Label: "Cycle EQ preset", Enabled: (*Model).eqKeysOn, Keymap: true},
+	{Mode: playerModes, Keys: []string{"alt+e"}, KeyLabel: "Alt+E", Label: "Previous EQ preset", Enabled: (*Model).eqKeysOn, Keymap: true},
+	{Mode: playerModes, Keys: []string{"t"}, KeyLabel: "t", Label: "Choose theme", Keymap: true},
+	{Mode: playerModes, Keys: []string{"v"}, KeyLabel: "v", Label: "Cycle visualizer", Enabled: func(m *Model) bool { return !m.simplified }, Keymap: true},
+	{Mode: playerModes, Keys: []string{"ctrl+v"}, KeyLabel: "Ctrl+V", Label: "Choose visualizer", Enabled: func(m *Model) bool { return !m.simplified }, Keymap: true},
+	{Mode: playerModes, Keys: []string{"V"}, KeyLabel: "V", Label: "Full-screen visualizer", Enabled: func(m *Model) bool { return !m.simplified }, Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"up", "down", "k", "j"}, KeyLabel: "Up Down", Label: "Playlist scroll / EQ adjust (wraps around)", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"pgup", "pgdown", "ctrl+u", "ctrl+d"}, KeyLabel: "PgUp PgDn / Ctrl+U D", Label: "Scroll playlist/browser by page", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"home", "end", "g", "G"}, KeyLabel: "Home End / g G", Label: "Go to top/end of playlist/browser", Keymap: true},
