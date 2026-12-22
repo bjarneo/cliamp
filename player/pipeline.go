@@ -423,7 +423,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		return tp, nil
 	}
 
-	if isSSH(path) && needsFFmpeg(ext) {
+	if isSSH(path) && !PlaysOverSSH(path) {
 		// SSH streams with ffmpeg-required formats cannot be decoded: ffmpeg
 		// expects a local file path or HTTP URL, not ssh:// pipes.
 		return nil, fmt.Errorf("SSH streaming does not support %s format (requires ffmpeg)", ext)

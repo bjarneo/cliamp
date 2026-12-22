@@ -23,6 +23,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/audioinfo"
 	"github.com/bjarneo/cliamp/internal/sshurl"
 	"github.com/bjarneo/cliamp/internal/termtext"
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/resolve"
 )
@@ -108,7 +109,7 @@ func PlaylistCreate(name string, paths []string, sshHost string, dirs []string) 
 		if err != nil {
 			return err
 		}
-		audioPaths = remotePaths
+		audioPaths = playableOverSSH(remotePaths)
 	} else {
 		collected, err := collectLocalAudio(paths)
 		if err != nil {
@@ -1150,6 +1151,27 @@ func sshFindAudio(host string, paths []string) ([]string, error) {
 	}
 
 	return allFiles, nil
+}
+
+// playableOverSSH returns the files that play from an ssh:// path. It prints a
+// warning about the other ones.
+func playableOverSSH(files []string) []string {
+	var playable, formats []string
+	for _, file := range files {
+		if player.PlaysOverSSH(file) {
+			playable = append(playable, file)
+			continue
+		}
+		if ext := strings.ToLower(pathpkg.Ext(file)); !slices.Contains(formats, ext) {
+			formats = append(formats, ext)
+		}
+	}
+	if skipped := len(files) - len(playable); skipped > 0 {
+		slices.Sort(formats)
+		fmt.Fprintf(os.Stderr, "warning: skipped %d file%s, because SSH playback does not support %s\n",
+			skipped, pluralS(skipped), strings.Join(formats, ", "))
+	}
+	return playable
 }
 
 // foundFiles returns the sorted absolute paths of the files that find printed

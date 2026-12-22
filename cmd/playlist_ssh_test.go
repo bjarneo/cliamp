@@ -190,6 +190,62 @@ func TestSSHFindAudioFailures(t *testing.T) {
 	}
 }
 
+// SSH playback has no ffmpeg, so a playlist holds no file that needs it.
+func TestPlaylistCreateSSHSkipsFFmpegFormats(t *testing.T) {
+	tests := []struct {
+		name        string
+		found       string
+		want        []string
+		wantWarning string
+	}{
+		{"no other format", "/music/a.mp3\n/music/b.FLAC\n/music/c.ogg\n/music/d.wav",
+			[]string{"ssh://nas/music/a.mp3", "ssh://nas/music/b.FLAC", "ssh://nas/music/c.ogg", "ssh://nas/music/d.wav"}, ""},
+		{"other formats", "/music/a.mp3\n/music/b.opus\n/music/c.M4A\n/music/d.m4a", []string{"ssh://nas/music/a.mp3"},
+			"warning: skipped 3 files, because SSH playback does not support .m4a, .opus\n"},
+		{"only other formats", "/music/b.wv", nil, "warning: skipped 1 file, because SSH playback does not support .wv\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setupTestEnv(t)
+			fakeSSH(t, tt.found)
+			stderr, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stderr.Close()
+			old := os.Stderr
+			os.Stderr = stderr
+			_, err = captureStdout(t, func() error { return PlaylistCreate("Live", []string{"/music"}, "nas", nil) })
+			os.Stderr = old
+			if (err == nil) != (tt.want != nil) {
+				t.Fatalf("PlaylistCreate() error = %v, want tracks %q", err, tt.want)
+			}
+
+			prov, err := newProvider()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			if prov.Exists("Live") {
+				tracks, err := prov.Tracks("Live")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, track := range tracks {
+					got = append(got, track.Path)
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("playlist holds %q, want %q", got, tt.want)
+			}
+			warning, err := os.ReadFile(stderr.Name())
+			if err != nil || string(warning) != tt.wantWarning {
+				t.Errorf("stderr = %q, %v, want %q", warning, err, tt.wantWarning)
+			}
+		})
+	}
+}
+
 func TestSSHFindAudioRejectsBadHost(t *testing.T) {
 	tests := []struct {
 		name string

@@ -63,6 +63,21 @@ func TestAudioExtensionsHaveADecoder(t *testing.T) {
 	}
 }
 
+// The guide names each format that plays over SSH, and no other one.
+func TestSSHGuideNamesTheFormats(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "docs", "ssh-streaming.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(string(data), "\n## Supported Formats\n")
+	section, _, _ = strings.Cut(section, "\n## ")
+	for _, ext := range playlist.AudioExtensions() {
+		if got, want := strings.Contains(section, "\n- `"+ext+"`"), PlaysOverSSH("/music/song"+ext); got != want {
+			t.Errorf("the list of docs/ssh-streaming.md names %s: %v, want %v", ext, got, want)
+		}
+	}
+}
+
 func TestOpenSourceClassifiesHTTPResponse(t *testing.T) {
 	tests := []struct {
 		name     string

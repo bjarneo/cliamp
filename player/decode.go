@@ -421,6 +421,12 @@ func needsFFmpeg(ext string) bool {
 	return false
 }
 
+// PlaysOverSSH reports whether the player decodes the format of path from an
+// ssh:// track. ffmpeg opens only a local file or an HTTP URL.
+func PlaysOverSSH(path string) bool {
+	return !needsFFmpeg(formatExt(path))
+}
+
 // isHLS reports whether the extension denotes an HLS playlist that ffmpeg must
 // open by URL (so it can fetch and demux the segments itself).
 func isHLS(ext string) bool { return ext == ".m3u8" }

@@ -70,14 +70,14 @@ Host mac-mini-ts
 
 ## Supported Formats
 
-SSH streaming supports formats that native decoders support:
+SSH streaming supports the formats that cliamp decodes without ffmpeg:
 
-- `.mp3` (native decoder, or ffmpeg at a sample rate of 24 kHz or less)
-- `.flac` (native decoder)
-- `.ogg` / `.opus` (native decoder)
-- `.wav` up to 2 GiB (native decoder)
+- `.mp3`. At a sample rate of 24 kHz or less, ffmpeg decodes it.
+- `.flac`
+- `.ogg` with Vorbis audio
+- `.wav` up to 2 GiB
 
-Formats that require ffmpeg (`.m4a`, `.wma`) might not work over SSH because the ffmpeg decoder expects a seekable file. For the same reason, cliamp plays only 2 channels of a surround file over SSH.
+The other formats, such as `.m4a`, `.opus` and `.wma`, do not play over SSH, because ffmpeg opens only a local file or an HTTP URL. `playlist create --ssh` skips these files and prints how many it skipped. For the same reason, cliamp plays only 2 channels of a surround file over SSH.
 
 ## Error Handling
 
