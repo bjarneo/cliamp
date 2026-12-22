@@ -118,7 +118,7 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 	sniffed := sniffFeedURLs(ctx, args)
 
 	for i, arg := range args {
-		if playlist.IsPluginURI(arg) {
+		if playlist.IsProviderURI(arg) {
 			files = append(files, arg)
 			continue
 		}

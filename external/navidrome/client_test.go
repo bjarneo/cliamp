@@ -42,12 +42,16 @@ func streamQuery(t *testing.T, c *NavidromeClient) url.Values {
 	if len(tracks) != 1 {
 		t.Fatalf("expected 1 track, got %d", len(tracks))
 	}
-	u, err := url.Parse(tracks[0].Path)
+	stream, err := c.ResolveSource(tracks[0].Path)
+	if err != nil {
+		t.Fatalf("ResolveSource(%q) error: %v", tracks[0].Path, err)
+	}
+	u, err := url.Parse(stream)
 	if err != nil {
 		t.Fatalf("stream URL invalid: %v", err)
 	}
-	if !IsSubsonicStreamURL(tracks[0].Path) {
-		t.Errorf("IsSubsonicStreamURL(%q) = false, want true", tracks[0].Path)
+	if !IsSubsonicStreamURL(stream) {
+		t.Errorf("IsSubsonicStreamURL(%q) = false, want true", stream)
 	}
 	return u.Query()
 }

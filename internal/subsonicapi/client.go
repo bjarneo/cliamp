@@ -737,7 +737,6 @@ func (c *Client) AddTracksToPlaylist(ctx context.Context, playlistID string, tra
 // for tracks in both getPlaylist and getAlbum responses.
 type subsonicSong struct {
 	ID          string `json:"id"`
-	CoverArt    string `json:"coverArt"`
 	Title       string `json:"title"`
 	Artist      string `json:"artist"`
 	Album       string `json:"album"`
@@ -748,14 +747,12 @@ type subsonicSong struct {
 	UserRating  int    `json:"userRating"`
 }
 
+// songToTrack converts a song of the server. No field holds a server URL,
+// because each one has the login in its query, and the track goes to files,
+// plugins, IPC clients and the media controls.
 func (c *Client) songToTrack(s subsonicSong) playlist.Track {
-	artURL := ""
-	if c.d.coverArtSupported() && s.CoverArt != "" {
-		artURL = c.buildURL("getCoverArt", url.Values{"id": {s.CoverArt}})
-	}
 	return playlist.Track{
-		Path:         c.streamURL(s.ID),
-		AlbumArtURL:  artURL,
+		Path:         playlist.ServerTrackURI(c.prefix(), s.ID),
 		Title:        s.Title,
 		Artist:       s.Artist,
 		Album:        s.Album,
@@ -793,13 +790,24 @@ func albumFromSubsonic(a subsonicAlbum) provider.AlbumInfo {
 	}
 }
 
+// ResolveSource returns the stream URL of a track path with the current
+// login. The player calls it when playback starts. It does no I/O.
+func (c *Client) ResolveSource(path string) (string, error) {
+	id, ok := playlist.ServerTrackID(c.prefix(), path)
+	if !ok {
+		return "", fmt.Errorf("%s: not a track path", c.prefix())
+	}
+	return c.streamURL(id), nil
+}
+
 // streamURL generates the authenticated streaming URL for a track ID.
 // Without a format parameter the server applies its own transcoding policy
 // (Navidrome: the player's setting, else the original file); format=raw
 // (Subsonic 1.9.0+) always requests the original. The token in the URL is
-// password-derived and never expires, so the URL is safe to keep in
-// Track.Path; servers that redirect to short-lived CDN URLs (Bandcamp) are
-// re-followed on every GET, so the post-redirect URL must never be cached.
+// password-derived and works until the password changes, so the URL must
+// never reach Track.Path. Servers that redirect to short-lived CDN URLs
+// (Bandcamp) are re-followed on every GET, so the post-redirect URL must
+// never be cached.
 func (c *Client) streamURL(id string) string {
 	params := url.Values{"id": {id}}
 	if c.streamFormat != "" {

@@ -28,7 +28,7 @@ func (c *Client) SetTrackRating(ctx context.Context, track playlist.Track, ratin
 	}
 	id := track.Meta(c.d.metaKey())
 	if id == "" {
-		return fmt.Errorf("%s: %q has no song ID", c.prefix(), track.Path)
+		return fmt.Errorf("%s: the track has no song ID", c.prefix())
 	}
 	defer c.invalidateTrackCaches(id)
 	var result struct{}

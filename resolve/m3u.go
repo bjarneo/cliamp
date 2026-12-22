@@ -158,7 +158,7 @@ func m3uEntryToTrackWithOptions(e m3uEntry, allowLocalFS bool) playlist.Track {
 	}
 	duration := max(e.Duration, 0)
 	realtime := isURL && e.Duration <= 0 && !isAudioFileURL(e.Path)
-	stream := isURL || playlist.IsPluginURI(e.Path)
+	stream := isURL || playlist.IsProviderURI(e.Path)
 
 	var t playlist.Track
 	switch {
@@ -183,10 +183,10 @@ func titledTrack(path, title string, stream, allowLocalFS bool) playlist.Track {
 	return playlist.Track{Path: path, Title: title, Stream: stream}
 }
 
-// entriesToTracks converts parsed M3U entries to playlist tracks.
+// entriesToTracks converts parsed local M3U entries to playlist tracks.
 func entriesToTracks(entries []m3uEntry) []playlist.Track {
 	return buildTracks(len(entries), func(i int) playlist.Track {
-		return m3uEntryToTrackWithOptions(entries[i], true)
+		return playlist.StableTrack(m3uEntryToTrackWithOptions(entries[i], true))
 	})
 }
 
@@ -215,12 +215,13 @@ func resolveLocalM3U(path string) ([]playlist.Track, error) {
 }
 
 // resolveM3UPath resolves an entry of a local M3U or PLS file against the
-// directory of that file. It returns the entry unchanged for URLs or empty
-// paths. The text of the entry is the name of the file when such a file
-// exists. Other players also write names in another form, so otherSpellings
-// gives the names to try next. When no file exists, the text stands, in UTF-8.
+// directory of that file. It returns the entry unchanged for URLs, provider
+// URIs or empty paths. The text of the entry is the name of the file when such
+// a file exists. Other players also write names in another form, so
+// otherSpellings gives the names to try next. When no file exists, the text
+// stands, in UTF-8.
 func resolveM3UPath(baseDir, entry string) string {
-	if entry == "" || playlist.IsURL(entry) {
+	if entry == "" || playlist.IsURL(entry) || playlist.IsProviderURI(entry) {
 		return entry
 	}
 	if path, ok := fileURIPath(entry); ok {

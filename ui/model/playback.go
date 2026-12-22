@@ -486,7 +486,7 @@ func (m *Model) startTrack(track playlist.Track) tea.Cmd {
 
 // plainLocalPath reports a filesystem path.
 func plainLocalPath(path string) bool {
-	return path != "" && !playlist.IsURL(path) && !playlist.IsYTDL(path) && !strings.HasPrefix(path, "ssh://")
+	return path != "" && !playlist.IsURL(path) && !playlist.IsYTDL(path) && !playlist.IsProviderURI(path) && !strings.HasPrefix(path, "ssh://")
 }
 
 // isCustomStreamURI reports whether a provider decodes path itself, as the

@@ -393,15 +393,17 @@ func TestNavidromeHostHeadersWithStartView(t *testing.T) {
 			engine := &player.Player{}
 			set.registerPlayerHooks(engine)
 			engine.SetPlaybackGeneration(1)
-			// The server answers 404, so the play call fails. The header check follows.
-			_ = engine.PlayAtForGeneration(srv.URL+"/rest/stream?id=1", time.Minute, 0, 1)
-			select {
-			case v := <-got:
-				if v != "s3cret" {
-					t.Fatalf("stream request header = %q, want the configured value", v)
+			for _, path := range []string{"navidrome:track:1", srv.URL + "/rest/stream?id=1"} {
+				// The server answers 404, so the play call fails. The header check follows.
+				_ = engine.PlayAtForGeneration(path, time.Minute, 0, 1)
+				select {
+				case v := <-got:
+					if v != "s3cret" {
+						t.Fatalf("%s: stream request header = %q, want the configured value", path, v)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatalf("%s: the server got no stream request", path)
 				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("the server got no stream request")
 			}
 		})
 	}

@@ -567,6 +567,54 @@ func TestPlaylistExportImportKeepsLive(t *testing.T) {
 	}
 }
 
+// An export of server tracks holds no login, and an import gives the same
+// tracks again.
+func TestPlaylistExportImportServerTracks(t *testing.T) {
+	home := setupTestEnv(t)
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SavePlaylist("servers", []playlist.Track{
+		// An older version saved the stream URL with the login.
+		{Path: "https://music.example.com/rest/stream?c=cliamp&f=json&id=s1&s=abcd&t=secret&u=alice&v=1.0.0", Title: "Navidrome song", DurationSecs: 180},
+		{Path: "plex:track:server:42", Title: "Plex song", Stream: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"m3u", "pls"} {
+		t.Run(format, func(t *testing.T) {
+			file := filepath.Join(home, "export-"+format+"."+format)
+			if err := PlaylistExport("servers", format, file); err != nil {
+				t.Fatalf("PlaylistExport: %v", err)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(data), "secret") {
+				t.Errorf("the export holds the login:\n%s", data)
+			}
+			if err := PlaylistImport(file, format); err != nil {
+				t.Fatalf("PlaylistImport: %v", err)
+			}
+			tracks, err := p.Tracks(format)
+			if err != nil || len(tracks) != 2 {
+				t.Fatalf("Tracks = %+v, %v; want 2 tracks", tracks, err)
+			}
+			for i, want := range []playlist.Track{
+				{Path: "navidrome:track:s1", Title: "Navidrome song", DurationSecs: 180},
+				{Path: "plex:track:server:42", Title: "Plex song"},
+			} {
+				got := tracks[i]
+				if got.Path != want.Path || got.Title != want.Title || got.DurationSecs != want.DurationSecs || !got.Stream || got.Realtime {
+					t.Errorf("track %d = %+v, want the stream %+v", i, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestPlaylistPathsSurviveDirectoryChange(t *testing.T) {
 	home := setupTestEnv(t)
 	t.Chdir(home)

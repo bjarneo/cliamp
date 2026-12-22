@@ -51,6 +51,23 @@ func TestSaveStateLoadContextRoundTrip(t *testing.T) {
 	}
 }
 
+// A state that an older version saved holds the stream URL with the login of
+// that time. The queue holds the stable path, so the state must match it.
+func TestLoadConvertsSavedStreamURL(t *testing.T) {
+	withTempHome(t)
+	saved := "https://music.example.com/rest/stream?c=cliamp&id=s1&s=ab&t=cd&u=alice"
+	SaveState(State{Path: saved, PositionSec: 95, Context: []playlist.Track{{Path: "/a.mp3"}, {Path: saved, Title: "One"}}, ContextIndex: 1})
+
+	got := Load()
+	want := State{
+		Path: "navidrome:track:s1", PositionSec: 95, ContextIndex: 1,
+		Context: []playlist.Track{{Path: "/a.mp3"}, {Path: "navidrome:track:s1", Title: "One", Stream: true, ProviderMeta: map[string]string{"navidrome.id": "s1"}}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Load() = %+v, want %+v", got, want)
+	}
+}
+
 func TestSaveStatePersistsZeroPositionWithContext(t *testing.T) {
 	withTempHome(t)
 	state := State{

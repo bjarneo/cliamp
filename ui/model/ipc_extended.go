@@ -551,9 +551,10 @@ func ipcTrack(track playlist.Track, index, playNext int, favorite bool) ipc.Trac
 	}
 }
 
-// ipcTrackToPlaylist converts a track of a call. A URL path is a stream.
+// ipcTrackToPlaylist converts a track of a call. A URL path is a stream. A
+// client can keep a track, so an old one gets its StableTrack form.
 func ipcTrackToPlaylist(info ipc.Track) playlist.Track {
-	return playlist.Track{
+	return playlist.StableTrack(playlist.Track{
 		Path: info.Path, Title: info.Title, Artist: info.Artist, Album: info.Album, Genre: info.Genre,
 		Year: info.Year, TrackNumber: info.TrackNumber, DurationSecs: info.Duration,
 		AlbumArtURL: info.AlbumArtURL,
@@ -561,7 +562,7 @@ func ipcTrackToPlaylist(info ipc.Track) playlist.Track {
 		Realtime:    info.Live, Feed: info.Feed, Restricted: info.Restricted,
 		Unplayable: info.Unplayable, DirSourced: info.DirSourced,
 		ProviderMeta: maps.Clone(info.ProviderMeta),
-	}
+	})
 }
 
 // afterPlaylistWrite detaches the queue from a local playlist that a call

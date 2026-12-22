@@ -242,18 +242,9 @@ func TestTracks(t *testing.T) {
 	if tr.UserRating != 4 {
 		t.Errorf("UserRating = %d, want 4", tr.UserRating)
 	}
-	artURL, err := url.Parse(tr.AlbumArtURL)
-	if err != nil {
-		t.Fatalf("parse AlbumArtURL: %v", err)
-	}
-	if artURL.Host != srv.Listener.Addr().String() || artURL.Path != "/rest/getCoverArt" {
-		t.Errorf("AlbumArtURL = %q, want this server's getCoverArt endpoint", tr.AlbumArtURL)
-	}
-	q := artURL.Query()
-	salt := q.Get("s")
-	token := md5.Sum([]byte("testpass" + salt))
-	if q.Get("id") != "cover-1" || q.Get("u") != "testuser" || salt == "" || q.Get("t") != hex.EncodeToString(token[:]) {
-		t.Errorf("AlbumArtURL query = %v, want cover-1 and authenticated parameters", q)
+	// Files, plugins and clients get the track, so it must not hold the login.
+	if tr.Path != "navidrome:track:song-1" || tr.AlbumArtURL != "" {
+		t.Errorf("Path = %q, AlbumArtURL = %q; want navidrome:track:song-1 and no cover", tr.Path, tr.AlbumArtURL)
 	}
 	if !tr.Stream {
 		t.Error("Stream = false, want true")
@@ -261,11 +252,36 @@ func TestTracks(t *testing.T) {
 	if got := tr.Meta(provider.MetaNavidromeID); got != "song-1" {
 		t.Errorf("Meta(NavidromeID) = %q, want %q", got, "song-1")
 	}
-	if !strings.Contains(tr.Path, "/rest/stream") {
-		t.Errorf("Path %q missing /rest/stream", tr.Path)
+}
+
+func TestResolveSource(t *testing.T) {
+	c := NewNavidromeClient(Config{BaseURL: "https://music.example.com", User: "testuser", Password: "testpass"})
+	for _, id := range []string{"song-1", "a/b?c=d&e f:g%2F"} {
+		stream, err := c.ResolveSource(playlist.ServerTrackURI("navidrome", id))
+		if err != nil {
+			t.Fatalf("ResolveSource(%q) error: %v", id, err)
+		}
+		u, err := url.Parse(stream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := u.Query()
+		token := md5.Sum([]byte("testpass" + q.Get("s")))
+		if u.Host != "music.example.com" || u.Path != "/rest/stream" || q.Get("id") != id ||
+			q.Get("u") != "testuser" || q.Get("t") != hex.EncodeToString(token[:]) {
+			t.Errorf("ResolveSource(%q) = %q, want the stream of this song with the login", id, stream)
+		}
+		if q.Has("format") {
+			t.Errorf("ResolveSource(%q) = %q, want no format parameter without StreamFormat", id, stream)
+		}
 	}
-	if strings.Contains(tr.Path, "format=") {
-		t.Errorf("Path %q sets a format param without StreamFormat configured", tr.Path)
+	for _, path := range []string{"", "/music/a.mp3", "navidrome:track:", "plex:track:server:1", "https://music.example.com/rest/stream?id=1&t=secret"} {
+		stream, err := c.ResolveSource(path)
+		if err == nil || stream != "" {
+			t.Errorf("ResolveSource(%q) = %q, %v; want an error", path, stream, err)
+		} else if strings.Contains(err.Error(), "secret") {
+			t.Errorf("ResolveSource error shows the login: %v", err)
+		}
 	}
 }
 

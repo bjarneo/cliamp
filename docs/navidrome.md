@@ -163,6 +163,18 @@ The Subsonic client in `internal/subsonicapi/client.go` implements this interfac
 
 Bubbletea commands get playlists and tracks asynchronously. The UI remains responsive while the server responds.
 
+Queues, playlists, favorites, history, resume state, exports, plugins and IPC keep only a path without a login:
+
+```
+navidrome:track:<songID>
+```
+
+When playback starts, cliamp builds the stream URL in memory from the current address, user and password. A saved song therefore still plays after you change the password or the address of the server.
+
+Older versions saved the full stream URL, which holds a token of your password. cliamp reads such an entry as the same song with the new path. The old URL leaves `favorites.toml` and `history.toml` when cliamp next writes the file, and a playlist file when you next edit the playlist. An old export or log file keeps it. To make each old token invalid, change your password.
+
+The path does not name the server. If you change to a different server, remove the saved songs of the old server.
+
 For another Subsonic-compatible server, such as Airsonic or Gonic, use the same `[navidrome]` section with the URL and the account of that server.
 
 ## Transcoding
@@ -215,7 +227,6 @@ Rules:
 - cliamp plays a track from this server through its own download. ffmpeg never gets the URL, so no header appears in a process list.
 - An `http://` server URL sends the header values in clear text. Use `https://`.
 - `cliamp setup` sends no custom headers. For a server that needs them, edit `config.toml` by hand. `cliamp setup` shows the count of the headers of the table and never edits the table.
-- Cover art for the system media controls and `cliamp setup` do not send the headers.
 
 ## Requirements
 

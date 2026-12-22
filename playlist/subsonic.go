@@ -25,3 +25,14 @@ func isSubsonicStreamPath(p string) bool {
 		strings.HasSuffix(p, "/rest/download") ||
 		strings.HasSuffix(p, "/rest/download.view")
 }
+
+// isSubsonicCoverURL reports whether rawURL is a Subsonic cover endpoint. Its
+// query holds the login.
+func isSubsonicCoverURL(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	p := strings.ToLower(u.Path)
+	return strings.HasSuffix(p, "/rest/getcoverart") || strings.HasSuffix(p, "/rest/getcoverart.view")
+}

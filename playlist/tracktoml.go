@@ -98,7 +98,8 @@ func ValidMetaKey(k string) bool {
 // a store can keep its own keys in the same section. Stream is set for an
 // HTTP path and for the stream key. ProviderMeta stays nil when the section
 // has no provider_meta keys. The legacy provider_meta.mixcloud.exclusive key
-// sets Restricted and does not reach ProviderMeta.
+// sets Restricted and does not reach ProviderMeta. A stream URL of a media
+// server that an older version saved gets its StableTrack form.
 func TrackFromTOML(f map[string]string) Track {
 	t := Track{
 		Path:        f["path"],
@@ -139,5 +140,5 @@ func TrackFromTOML(f map[string]string) Track {
 			t.ProviderMeta[metaKey] = v
 		}
 	}
-	return t
+	return StableTrack(t)
 }

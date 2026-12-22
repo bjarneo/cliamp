@@ -123,7 +123,7 @@ cliamp publishes track metadata with standard MPRIS keys:
 | `xesam:trackNumber` | Track number, when available |
 | `xesam:userRating` | Your rating of the track from 0.0 to 1.0, when the provider has one |
 | `xesam:url` | File path or stream URL |
-| `mpris:artUrl` | Album art from local files and providers such as Navidrome, when available |
+| `mpris:artUrl` | Album art from local files and from providers that serve it without a login, when available |
 | `mpris:length` | Duration in microseconds |
 
 Query metadata:
@@ -172,8 +172,9 @@ On macOS, cliamp publishes now-playing information to the system MPNowPlayingInf
 - Hardware media keys (play/pause, next, previous)
 - Bluetooth headphone buttons
 
-Local files with embedded cover art and providers that serve artwork over HTTPS
-publish it to Control Centre and Lock Screen media controls. cliamp caches local-file art by content in
+Local files with embedded cover art, and providers that serve artwork over HTTPS
+without a login, publish it to Control Centre and Lock Screen media controls.
+cliamp caches local-file art by content in
 `~/.local/share/cliamp/album-art/`. It removes cached art as needed to keep the
 cache near 100 MB.
 

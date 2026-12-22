@@ -212,7 +212,9 @@ with empty, zero or `false` values, including `favorite`, `year` and `duration`.
 
 A track has a `path` and the metadata that its source knows: `title`,
 `artist`, `album`, `genre`, `year`, `track_number`, `duration` in seconds and
-`album_art_url`. These fields describe it further:
+`album_art_url`. The `path` is a file path, a URL or a URI of the provider, such
+as `navidrome:track:4f1c`. A provider URI holds no login. These fields describe
+the track further:
 
 | Field | Description |
 | --- | --- |

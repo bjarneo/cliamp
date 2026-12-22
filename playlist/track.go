@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/url"
 	pathpkg "path"
+	"slices"
 	"strings"
 	"time"
 )
@@ -51,6 +52,10 @@ func (t Track) Duration() time.Duration {
 
 // Track represents a single audio file or HTTP stream.
 type Track struct {
+	// Path is a file path, a URL or a provider URI such as
+	// navidrome:track:4f1c. It identifies the track in the queue, the
+	// favorites, the history and the playlists. Files, plugins, IPC clients
+	// and the media controls get it, so a provider must not put a login in it.
 	Path         string
 	Title        string
 	Artist       string
@@ -58,7 +63,7 @@ type Track struct {
 	Genre        string
 	Year         int
 	TrackNumber  int
-	Stream       bool // true for HTTP/HTTPS URLs
+	Stream       bool // true for HTTP/HTTPS URLs and for the URIs of a media server
 	Realtime     bool // true for real-time/live streams (e.g. radio)
 	Feed         bool // true for RSS/podcast feed URLs (resolved before playback)
 	DurationSecs int  // known duration in seconds (0 = unknown)
@@ -126,20 +131,30 @@ func CompareTracks(a, b Track, key string) int {
 // For local files, embedded tags (ID3v2, Vorbis, MP4) are tried first,
 // falling back to "Artist - Title" filename parsing.
 func TrackFromPath(path string) Track {
-	if IsURL(path) || IsPluginURI(path) {
+	if IsProviderURI(path) {
+		return StableTrack(trackFromURL(path))
+	}
+	if IsURL(path) {
 		return trackFromURL(path)
 	}
 	return readTags(path)
 }
 
-// IsPluginURI identifies stable, namespaced provider URIs. The player resolves
-// them at play time instead of sending them through HTTP feed detection.
-func IsPluginURI(path string) bool {
-	return strings.HasPrefix(path, "plugin://") || strings.HasPrefix(path, "plugin+") && strings.Contains(path, "://")
+// IsProviderURI identifies stable, namespaced provider URIs, such as
+// plugin://example/42, plex:track:server:42 or navidrome:track:42. The player
+// resolves them at play time instead of sending them through HTTP feed
+// detection.
+func IsProviderURI(path string) bool {
+	if strings.HasPrefix(path, "plugin://") || strings.HasPrefix(path, "plugin+") && strings.Contains(path, "://") {
+		return true
+	}
+	server, id, ok := strings.Cut(path, ":track:")
+	return ok && id != "" && (server == "plex" || slices.Contains(trackServers, server))
 }
 
-// trackFromURL creates a Track from an HTTP/HTTPS URL, extracting a clean
-// display title from the URL path (ignoring query parameters).
+// trackFromURL creates a Track from an HTTP/HTTPS URL or a provider URI,
+// extracting a clean display title from the URL path (ignoring query
+// parameters).
 func trackFromURL(rawURL string) Track {
 	t := Track{Path: rawURL, Stream: true}
 
@@ -160,8 +175,8 @@ func trackFromURL(rawURL string) Track {
 		}
 	}
 
-	// Fallback: use hostname
-	t.Title = u.Hostname()
+	// Fallback: use the hostname. A URI such as plex:track:42 has none.
+	t.Title = cmp.Or(u.Hostname(), rawURL)
 	return t
 }
 

@@ -239,6 +239,13 @@ func (s *providerSet) resumeServer(key string) *embyapi.Provider {
 // registerPlayerHooks registers with p the stream factories and source
 // resolvers of the providers, and the rules that pick the pipeline of a URL.
 func (s *providerSet) registerPlayerHooks(p *player.Player) {
+	// A saved track of a server that is not configured gets a clear error. A
+	// configured server replaces its resolver below.
+	for _, key := range []string{"navidrome", "plex"} {
+		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), func(string) (player.ResolvedSource, error) {
+			return player.ResolvedSource{}, fmt.Errorf("%s is not configured", providerName(key))
+		})
+	}
 	var servers []*embyapi.Provider
 	for _, e := range s.entries {
 		if sp, ok := e.Provider.(*spotify.SpotifyProvider); ok && sp.UsesSoloist() {
@@ -270,9 +277,14 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 				}
 				return player.ResolvedSource{URL: u, Buffered: true}, nil
 			})
-		case hostHeaderProvider:
-			// Matches the Navidrome client and its start_view wrapper.
+		case navidromeProvider:
 			p.RegisterHostHeaders(prov.HostHeaders())
+			// Navidrome tracks carry token-free navidrome:track: URIs, as
+			// Plex tracks do.
+			p.RegisterSourceResolver(playlist.ServerTrackURI(e.Key, ""), func(uri string) (player.ResolvedSource, error) {
+				u, err := prov.ResolveSource(uri)
+				return player.ResolvedSource{URL: u, Buffered: true}, err
+			})
 		case *jellyfin.Provider:
 			servers = append(servers, prov.Provider)
 		case *emby.Provider:
@@ -415,7 +427,8 @@ func logProviderWiring(providers []provider.Entry) {
 	}
 }
 
-// hostHeaderProvider is a provider with custom headers for one server.
-type hostHeaderProvider interface {
+// navidromeProvider matches the Navidrome client and its start_view wrapper.
+type navidromeProvider interface {
 	HostHeaders() *httpclient.HostHeaders
+	ResolveSource(uri string) (string, error)
 }

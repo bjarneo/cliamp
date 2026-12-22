@@ -87,7 +87,7 @@ func pluginControlProvider(send func(tea.Msg), methods *ipc.Registry, state func
 		QueueAppend: func(rows []plugin.Track) {
 			tracks := make([]playlist.Track, len(rows))
 			for j, t := range rows {
-				tracks[j] = playlist.Track{Path: t.Path, Title: t.Title, Artist: t.Artist, Album: t.Album, Genre: t.Genre, Year: t.Year, TrackNumber: t.Number, DurationSecs: t.Duration, Stream: t.Stream || playlist.IsURL(t.Path) || playlist.IsPluginURI(t.Path), Realtime: t.Live}
+				tracks[j] = playlist.Track{Path: t.Path, Title: t.Title, Artist: t.Artist, Album: t.Album, Genre: t.Genre, Year: t.Year, TrackNumber: t.Number, DurationSecs: t.Duration, Stream: t.Stream || playlist.IsURL(t.Path) || playlist.IsProviderURI(t.Path), Realtime: t.Live}
 			}
 			send(model.PluginQueueMsg{Op: "append", Tracks: tracks})
 		},

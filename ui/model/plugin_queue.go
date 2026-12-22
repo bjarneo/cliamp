@@ -126,10 +126,14 @@ func (m *Model) refreshStreamTitleUI() {
 
 // appendPluginTracks appends tracks a plugin added to the end of the playlist
 // and re-arms the gapless preload, since an append can change the next track
-// (repeat-all on the last track, or a shuffle of the upcoming order).
+// (repeat-all on the last track, or a shuffle of the upcoming order). A plugin
+// can keep a track in its store, so an old one gets its StableTrack form.
 func (m *Model) appendPluginTracks(tracks ...playlist.Track) tea.Cmd {
 	if len(tracks) == 0 {
 		return nil
+	}
+	for i, track := range tracks {
+		tracks[i] = playlist.StableTrack(track)
 	}
 	m.appendTracks(tracks...)
 	return m.rearmStalePreload()

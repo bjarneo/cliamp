@@ -829,7 +829,7 @@ func probeDuration(path string) int {
 		}
 		return probeRemoteDuration(parsed)
 	}
-	if playlist.IsURL(path) || path == "" {
+	if path == "" || playlist.IsURL(path) || playlist.IsProviderURI(path) {
 		return 0
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -609,6 +610,48 @@ func TestIPCTrackConversion(t *testing.T) {
 	converted := ipcTrackToPlaylist(info)
 	if info.Index != 3 || info.PlayNext != 2 || !info.Restricted || !info.Live || converted.Path != track.Path || !converted.Stream || !converted.Realtime || !converted.Restricted {
 		t.Fatalf("conversion lost metadata: info=%+v converted=%+v", info, converted)
+	}
+}
+
+// A client or a plugin can keep a track of an older version. Its path is a
+// stream URL with the login of that time. The queue takes it as the song that
+// the provider gives now, so the two compare equal.
+func TestOldServerTrackGetsStablePath(t *testing.T) {
+	saved := "https://music.example.com/rest/stream?c=cliamp&id=s1&s=ab&t=cd&u=alice"
+	want := playlist.Track{Path: "navidrome:track:s1", Title: "Song", Stream: true, ProviderMeta: map[string]string{"navidrome.id": "s1"}}
+	for name, add := range map[string]func(m *Model) *playlist.Playlist{
+		"queue.add of a client": func(m *Model) *playlist.Playlist {
+			runIPC(t, m, "queue.add", ipc.Params{Tracks: []ipc.Track{{Path: saved, Title: "Song"}}})
+			return m.playlist
+		},
+		"queue.add of a plugin": func(m *Model) *playlist.Playlist {
+			next, _ := m.Update(PluginQueueMsg{Op: "add_track", Track: playlist.Track{Path: saved, Title: "Song"}})
+			*m = next.(Model)
+			return m.playlist
+		},
+		"queue.append of a plugin": func(m *Model) *playlist.Playlist {
+			next, _ := m.Update(PluginQueueMsg{Op: "append", Tracks: []playlist.Track{{Path: saved, Title: "Song", Stream: true}}})
+			*m = next.(Model)
+			return m.playlist
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := Model{player: &playbackFakeEngine{}, playlist: playlist.New()}
+			if got := add(&m).Tracks(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+				t.Fatalf("queue = %+v, want %+v", got, want)
+			}
+		})
+	}
+
+	// The heart of the song compares the path too.
+	m, store := favoriteKeyTestModel(t)
+	if _, err := store.Toggle(want); err != nil {
+		t.Fatal(err)
+	}
+	m.refreshFavSet()
+	outcome := runIPC(t, &m, "track.favorite", ipc.Params{Track: &ipc.Track{Path: saved, Title: "Song"}})
+	if result := ipcResult[ipc.FavoriteResult](t, outcome); result.Favorite || store.Count() != 0 {
+		t.Fatalf("favorite = %v with %d entries, want the saved favorite removed", result.Favorite, store.Count())
 	}
 }
 

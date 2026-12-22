@@ -295,6 +295,23 @@ func TestStreamPlayedNeedsAuthAsksForSignIn(t *testing.T) {
 	}
 }
 
+// A saved server track can fail to play, for example when its server is not
+// configured. The user sees the status, as for any other remote track.
+func TestFailedServerTrackShowsStatus(t *testing.T) {
+	for path, want := range map[string]bool{"navidrome:track:s1": true, "/music/a.mp3": false} {
+		m := Model{player: &playbackFakeEngine{}, playlist: playlist.New()}
+		track := playlist.Track{Path: path, Title: "Song"}
+		m.playlist.Add(track)
+		m.playTrack(track)
+		failure := errors.New("resolve source: Navidrome is not configured")
+		updated, _ := m.Update(streamPlayedMsg{path: path, gen: m.requests.stream, err: failure})
+		m = updated.(Model)
+		if got := strings.Contains(m.status.text, "Couldn't play Song"); got != want || m.err != failure {
+			t.Errorf("%s: status = %q, err = %v; want the status %v", path, m.status.text, m.err, want)
+		}
+	}
+}
+
 // TestRefusedSpotifyStartIsNotRetried checks that a Spotify start that fails
 // with a refused audio key shows the error, does not ask for sign-in, and
 // does not start again from the tick loop.

@@ -25,7 +25,7 @@ func (c *Client) SetTrackFavorite(ctx context.Context, track playlist.Track, fav
 	}
 	id := track.Meta(c.d.metaKey())
 	if id == "" {
-		return fmt.Errorf("%s: %q has no song ID", c.prefix(), track.Path)
+		return fmt.Errorf("%s: the track has no song ID", c.prefix())
 	}
 	endpoint := "star"
 	if !favorite {

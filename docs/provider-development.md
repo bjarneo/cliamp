@@ -71,8 +71,9 @@ shows the code for the main items.
 - [ ] `providers_test.go`: add a case to `TestBuildProviders`. The test fails
   for an entry that `providerKeys` does not list.
 - [ ] `registerPlayerHooks`: add a case when the provider resolves its own URI
-  scheme when playback starts, such as `plex:track:`. Set `Buffered` in the
-  `player.ResolvedSource` when the resolved URL is a finite file.
+  scheme when playback starts, such as `plex:track:` or `navidrome:track:`. Set
+  `Buffered` in the `player.ResolvedSource` when the resolved URL is a finite
+  file.
 - [ ] `isBufferedProviderURL`: add a matcher when the stream URLs of the
   provider are finite files that need the buffered pipeline.
 - [ ] `observeAuthURLs`: add a case when the provider has a browser sign-in.
@@ -283,7 +284,10 @@ When you create `playlist.Track` values:
 - **`Path`**: Set the playable URL or file path. For HTTP streams, use a full URL.
   For a custom URI scheme, for example `spotify:track:xxx`, implement `CustomStreamer`.
   For a URI that becomes a signed URL when playback starts, add a source
-  resolver in `registerPlayerHooks`.
+  resolver in `registerPlayerHooks`. Never put a login in `Path` or in
+  `AlbumArtURL`: the track goes to files, plugins, IPC clients and the media
+  controls. The favorites, the history and the playlists compare `Path`, so give
+  the same track the same path in each session.
 - **`Stream: true`**: Set this for HTTP URLs. The player then uses the streaming
   pipeline.
 - **`ProviderMeta`**: Add provider-specific metadata in a string map with
@@ -364,7 +368,8 @@ the provider list:
 - At shutdown, cliamp calls `Close` on each provider that implements `Closer`.
 
 If the provider resolves its own URI scheme when playback starts, such as
-Plex `plex:track:` URIs, add a case to `registerPlayerHooks` in `providers.go`.
+Plex `plex:track:` or Navidrome `navidrome:track:` URIs, add a case to
+`registerPlayerHooks` in `providers.go`.
 When the resolved URL is a finite file, set `Buffered` in the
 `player.ResolvedSource` that the resolver returns. The player then buffers the
 file for seeking, and no URL matcher is necessary:
@@ -374,10 +379,10 @@ return player.ResolvedSource{URL: u, Buffered: true}, err
 ```
 
 If the provider needs the buffered download pipeline for stream URLs, such as
-Navidrome Subsonic endpoints, add its URL matcher to `isBufferedProviderURL` in
+Subsonic endpoints, add its URL matcher to `isBufferedProviderURL` in
 `providers.go`. The matcher covers every provider, configured or not, because
-history, favorites and saved playlists keep these URLs. Append the matcher to
-the existing list. Do not remove the other matchers:
+a user or a playlist file can give such a URL. Append the matcher to the
+existing list. Do not remove the other matchers:
 
 ```go
 func isBufferedProviderURL(u string) bool {

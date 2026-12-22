@@ -173,6 +173,7 @@ func TestLRCFileOnlyForLocalAudioFiles(t *testing.T) {
 		{"/music/cover.jpg", false},
 		{"https://example.com/song.mp3", false},
 		{"spotify:track:abc", false},
+		{"navidrome:track:abc.mp3", false},
 		{"ssh://host/music/song.mp3", false},
 		{"", false},
 	} {

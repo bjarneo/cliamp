@@ -99,10 +99,14 @@ func parsePLS(r io.Reader) ([]plsEntry, error) {
 	return entries, nil
 }
 
-// plsEntriesToTracks converts parsed PLS entries to playlist tracks.
+// plsEntriesToTracks converts parsed local PLS entries to playlist tracks.
 // Radio PLS files can list multiple mirrors with matching "(#N)" titles.
 func plsEntriesToTracks(entries []plsEntry) []playlist.Track {
-	return plsEntriesToTracksWithOptions(entries, true)
+	tracks := plsEntriesToTracksWithOptions(entries, true)
+	for i, track := range tracks {
+		tracks[i] = playlist.StableTrack(track)
+	}
+	return tracks
 }
 
 // remotePLSEntriesToTracks converts filtered remote PLS entries without local file reads.
@@ -143,7 +147,7 @@ func plsEntriesToTracksWithOptions(entries []plsEntry, allowLocalFS bool) []play
 		}
 		var track playlist.Track
 		if e.Title != "" {
-			track = titledTrack(e.File, e.Title, isURL || playlist.IsPluginURI(e.File), allowLocalFS)
+			track = titledTrack(e.File, e.Title, isURL || playlist.IsProviderURI(e.File), allowLocalFS)
 		} else {
 			track = trackFromPath(e.File)
 		}

@@ -53,7 +53,8 @@ func SaveState(state State) {
 }
 
 // Load reads the resume state from disk. Returns a zero State if the file
-// does not exist or cannot be parsed.
+// does not exist or cannot be parsed. A stream URL of a media server that an
+// older version saved gets its playlist.StableTrack form.
 func Load() State {
 	f, err := stateFile()
 	if err != nil {
@@ -66,6 +67,10 @@ func Load() State {
 	var s State
 	if err := json.Unmarshal(data, &s); err != nil {
 		return State{}
+	}
+	s.Path = playlist.StableTrack(playlist.Track{Path: s.Path}).Path
+	for i, track := range s.Context {
+		s.Context[i] = playlist.StableTrack(track)
 	}
 	return s
 }
