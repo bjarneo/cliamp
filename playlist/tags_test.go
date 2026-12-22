@@ -74,6 +74,40 @@ func TestReadTagsDiscNumber(t *testing.T) {
 	}
 }
 
+// Without a title tag, the name of the file or the title of a list gives only the
+// title. The other tags stay.
+func TestReadTagsWithoutTitle(t *testing.T) {
+	data := id3File("TPE1", "Artist", "TALB", "Album", "TCON", "Rock", "TYER", "1999", "TRCK", "5/12")
+	tests := []struct {
+		name  string
+		file  string
+		title string // the title of a list, or "" for the name of the file
+		want  string
+	}{
+		{"name of the file", "Untitled.mp3", "", "Untitled"},
+		{"name with the artist", "Artist - Untitled.mp3", "", "Untitled"},
+		{"name with another text", "Live - Untitled.mp3", "", "Live - Untitled"},
+		{"title of a list", "a.mp3", "Song", "Song"},
+		{"title of a list with the artist", "a.mp3", "Artist - Song", "Song"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tt.file)
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got := readTags(path)
+			if tt.title != "" {
+				got = TrackFromTitledFile(path, tt.title)
+			}
+			want := Track{Path: path, Title: tt.want, Artist: "Artist", Album: "Album", Genre: "Rock", Year: 1999, TrackNumber: 5}
+			if !equalTrack(got, want) {
+				t.Errorf("track = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestCompareTracksKeepsDiscsApart(t *testing.T) {
 	want := []Track{
 		{Path: "/z/1.mp3", Title: "Z", Artist: "A", Album: "Live", TrackNumber: 1},

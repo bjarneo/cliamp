@@ -81,7 +81,7 @@ func TestReadTagsWAVInfo(t *testing.T) {
 		{
 			name: "INFO with no title",
 			data: wavFile(format, infoList("INFO", "IART", "Smoke Artist")),
-			want: Track{Title: "03-charlie"},
+			want: Track{Title: "03-charlie", Artist: "Smoke Artist"},
 		},
 		{
 			name: "cut INFO",

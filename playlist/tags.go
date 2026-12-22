@@ -51,16 +51,20 @@ func RefreshEmbeddedMetadata(track Track) Track {
 }
 
 // readTags reads embedded metadata (ID3v2, Vorbis comments, MP4 atoms, WAV
-// INFO lists) from a local audio file and returns a Track. Falls back to filename parsing if
-// tag reading fails or the tags contain no title.
+// INFO lists) from a local audio file and returns a Track. The name of the file
+// gives the title when tag reading fails or the tags contain no title.
 func readTags(path string) Track {
 	t, _ := readTagsWithOptions(path, false)
 	if t.Title != "" {
 		return t
 	}
 	named := TrackFromFilename(path)
-	named.EmbeddedLyrics = t.EmbeddedLyrics
-	return named
+	if t.Artist == "" {
+		t.Artist, t.Title = named.Artist, named.Title
+	} else {
+		t.Title = strings.TrimPrefix(named.DisplayName(), t.Artist+" - ")
+	}
+	return t
 }
 
 // TrackFromTitledFile creates a Track for a local file that a playlist file
@@ -69,15 +73,15 @@ func readTags(path string) Track {
 func TrackFromTitledFile(path, title string) Track {
 	t, _ := readTagsWithOptions(path, false)
 	if t.Title == "" {
-		t.Title = title
+		t.Title = strings.TrimPrefix(title, t.Artist+" - ")
 	}
 	return t
 }
 
-// readTagsWithOptions reads the tags of the file at path. Without a title tag
-// the result holds only the lyrics and the album art. It returns false when
-// the file does not open. It does not open a pipe or a device, because the
-// read could wait for data without end.
+// readTagsWithOptions reads the tags of the file at path. The title is empty
+// when the file has no title tag. It returns false when the file does not open.
+// It does not open a pipe or a device, because the read could wait for data
+// without end.
 func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
 	t := Track{Path: path}
 	info, err := os.Stat(path)
@@ -101,9 +105,6 @@ func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
 	t.EmbeddedLyrics = sanitizeTag(strings.TrimSpace(m.Lyrics()))
 	if cacheArt {
 		t.AlbumArtURL = cacheAlbumArt(m.Picture())
-	}
-	if strings.TrimSpace(m.Title()) == "" {
-		return t, true
 	}
 
 	t.Title = strings.TrimSpace(m.Title())

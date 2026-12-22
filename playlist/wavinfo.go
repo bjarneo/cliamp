@@ -17,7 +17,7 @@ const maxWAVInfoSize = 1 << 20
 
 // readWAVInfo reads the tags of a WAV file from its LIST INFO chunk.
 // dhowden/tag does not read WAV files. ok is false when r is not a WAV file
-// or its INFO chunk has no title.
+// or has no INFO chunk.
 func readWAVInfo(r io.ReadSeeker, path string) (Track, bool) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return Track{}, false
@@ -53,12 +53,12 @@ func readWAVInfo(r io.ReadSeeker, path string) (Track, bool) {
 			}
 			continue
 		}
-		return wavInfoTrack(data[4:], path)
+		return wavInfoTrack(data[4:], path), true
 	}
 }
 
 // wavInfoTrack builds a Track from the fields of a LIST INFO chunk.
-func wavInfoTrack(data []byte, path string) (Track, bool) {
+func wavInfoTrack(data []byte, path string) Track {
 	fields := map[string]string{}
 	for len(data) >= 8 {
 		id := string(data[0:4])
@@ -70,9 +70,6 @@ func wavInfoTrack(data []byte, path string) (Track, bool) {
 		size := int(rawSize)
 		fields[id] = wavInfoString(data[:size])
 		data = data[min(size+size%2, len(data)):]
-	}
-	if fields["INAM"] == "" {
-		return Track{}, false
 	}
 	t := Track{
 		Path:   path,
@@ -87,7 +84,7 @@ func wavInfoTrack(data []byte, path string) (Track, bool) {
 	if t.TrackNumber == 0 {
 		t.TrackNumber = leadingNumber(fields["IPRT"])
 	}
-	return t, true
+	return t
 }
 
 // wavInfoString returns an INFO value up to its NUL. A value that is not
