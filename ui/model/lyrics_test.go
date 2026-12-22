@@ -1,10 +1,13 @@
 package model
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/playlist"
@@ -129,5 +132,67 @@ func TestLyricsSyncableRuntimeLiveStream(t *testing.T) {
 	m.player.(*playbackFakeEngine).live = true
 	if m.lyricsSyncable() {
 		t.Fatal("runtime-detected live stream must not synchronize lyrics")
+	}
+}
+
+// A line that is cut at the panel edge ends with an ellipsis. Without it the
+// line reads as complete.
+func TestLyricsBodyMarksCutLines(t *testing.T) {
+	local := playlist.Track{Path: "/music/song.mp3", Title: "Song", Artist: "Artist", DurationSecs: 200}
+	radio := playlist.Track{Path: "https://radio.example/live", Title: "Station", Stream: true, Realtime: true}
+	const long = "And in the end the love you take is equal to the love you make"
+	tests := []struct {
+		name  string
+		track playlist.Track
+		lines []lyrics.Line
+		err   error
+		want  []string
+	}{
+		{
+			name:  "synced",
+			track: local,
+			lines: []lyrics.Line{{Text: long}, {Start: time.Second, Text: long}, {Start: 2 * time.Second, Text: "Short"}},
+			want: []string{
+				"  And in the end the love you take is e…",
+				"  And in the end the love you take is e…",
+				"  Short",
+			},
+		},
+		{
+			name:  "scrolled",
+			track: radio,
+			lines: []lyrics.Line{{Text: long}, {Text: "Short"}, {Text: strings.Repeat("愛", 30)}, {}},
+			want: []string{
+				"  And in the end the love you take is e…",
+				"  Short",
+				"  " + strings.Repeat("愛", 18) + "…",
+				"  ♪",
+			},
+		},
+		{
+			name:  "a line of the panel width",
+			track: radio,
+			lines: []lyrics.Line{{Text: strings.Repeat("a", 38)}},
+			want:  []string{"  " + strings.Repeat("a", 38)},
+		},
+		{
+			name:  "an error",
+			track: local,
+			err:   errors.New(`Get "https://lrclib.example/api/search": no such host`),
+			want:  []string{`  Lyrics fetch failed: Get "https://lrc…`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := keybindingTestModel()
+			m.playlist.Replace([]playlist.Track{tt.track})
+			m.playlist.SetIndex(0)
+			m.lyrics.visible, m.lyrics.lines, m.lyrics.err = true, tt.lines, tt.err
+			m.layout.panelWidth = 40
+			m.plVisible = len(tt.want)
+			if got, want := ansi.Strip(m.renderLyricsBody()), strings.Join(tt.want, "\n"); got != want {
+				t.Fatalf("lyrics body = %q, want %q", got, want)
+			}
+		})
 	}
 }

@@ -498,7 +498,8 @@ func (m Model) renderLyricsBody() string {
 		if errors.Is(m.lyrics.err, lyrics.ErrNotFound) {
 			lines = append(lines, dimStyle.Render("  No lyrics found for this track."))
 		} else {
-			lines = append(lines, errorStyle.Render("  Lyrics fetch failed: "+m.lyrics.err.Error()))
+			text := "Lyrics fetch failed: " + terminalText(m.lyrics.err.Error())
+			lines = append(lines, errorStyle.Render("  "+truncate(text, m.layout.panelWidth-2)))
 		}
 	case len(m.lyrics.lines) == 0:
 		artist, title := m.lyricsArtistTitle()
@@ -528,27 +529,28 @@ func (m Model) renderLyricsBody() string {
 			startIdx = max(endIdx-visible, 0)
 		}
 		for i := startIdx; i < endIdx; i++ {
-			text := terminalText(m.lyrics.lines[i].Text)
-			if text == "" {
-				text = "♪"
-			}
+			style := dimStyle
 			if i == activeIdx {
-				lines = append(lines, playlistSelectedStyle.Render("  "+text))
-			} else {
-				lines = append(lines, dimStyle.Render("  "+text))
+				style = playlistSelectedStyle
 			}
+			lines = append(lines, style.Render(m.lyricRow(i)))
 		}
 	default:
 		endIdx := min(m.lyrics.scroll+visible, len(m.lyrics.lines))
 		for i := m.lyrics.scroll; i < endIdx; i++ {
-			text := terminalText(m.lyrics.lines[i].Text)
-			if text == "" {
-				text = "♪"
-			}
-			lines = append(lines, dimStyle.Render("  "+text))
+			lines = append(lines, dimStyle.Render(m.lyricRow(i)))
 		}
 	}
 	return bodyLines(lines, visible)
+}
+
+// lyricRow returns the text of lyric line i, cut to the panel width.
+func (m Model) lyricRow(i int) string {
+	text := terminalText(m.lyrics.lines[i].Text)
+	if text == "" {
+		text = "♪"
+	}
+	return "  " + truncate(text, m.layout.panelWidth-2)
 }
 
 // — online (net) search —
