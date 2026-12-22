@@ -30,12 +30,18 @@ func Clean(value string) string {
 		switch {
 		case r == '\n' || r == '\r' || r == '\t' || r == '\u2028' || r == '\u2029':
 			return ' '
-		case unicode.IsControl(r), r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
+		case isUnsafe(r):
 			return -1
 		default:
 			return r
 		}
 	}, value)
+}
+
+// isUnsafe reports a control character, or a character that changes the
+// direction of the text after it.
+func isUnsafe(r rune) bool {
+	return unicode.IsControl(r) || r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069'
 }
 
 // CleanLines is Clean for a text of more than one line. It keeps the line

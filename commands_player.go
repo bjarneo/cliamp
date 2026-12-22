@@ -223,8 +223,7 @@ func statusCommand() *cli.Command {
 			render := func(state ipc.State) (string, error) {
 				switch {
 				case asJSON:
-					data, err := json.Marshal(state)
-					return string(data), err
+					return termtext.JSON(state, "")
 				case c.IsSet("format"):
 					return expandStatus(format, statusFields(state))
 				}
@@ -1690,11 +1689,11 @@ func remoteCall(ctx context.Context, c *cli.Command) error {
 		if response.Error == nil {
 			return errors.New("the call failed with no error")
 		}
-		data, err := json.Marshal(response.Error)
+		text, err := termtext.JSON(response.Error, "")
 		if err != nil {
 			return response.Error
 		}
-		fmt.Fprintln(os.Stderr, string(data))
+		fmt.Fprintln(os.Stderr, text)
 		return &reportedError{err: response.Error}
 	}
 	return printJSON(response.Result)
@@ -1740,7 +1739,6 @@ func remoteEvents(ctx context.Context, c *cli.Command) error {
 	if _, err := client.Subscribe(ctx, topics...); err != nil {
 		return callError("events.subscribe", callTimeout, err)
 	}
-	encoder := json.NewEncoder(os.Stdout)
 	for {
 		select {
 		case <-ctx.Done():
@@ -1752,7 +1750,11 @@ func remoteEvents(ctx context.Context, c *cli.Command) error {
 				}
 				return callError("events.subscribe", callTimeout, client.Err())
 			}
-			if err := encoder.Encode(event); err != nil {
+			text, err := termtext.JSON(event, "")
+			if err != nil {
+				return err
+			}
+			if _, err := fmt.Println(text); err != nil {
 				return err
 			}
 			if event.Event == ipc.TopicOverflow {

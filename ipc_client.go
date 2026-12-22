@@ -260,9 +260,7 @@ func stateCall(ctx context.Context, method string, params *ipc.Params) (ipc.Stat
 
 // printJSON prints v as indented JSON.
 func printJSON(v any) error {
-	encoder := json.NewEncoder(os.Stdout)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(v)
+	return termtext.PrintJSON(os.Stdout, v)
 }
 
 // onOff names a switch state.

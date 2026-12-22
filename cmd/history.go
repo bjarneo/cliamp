@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -59,9 +58,7 @@ func writeHistory(w io.Writer, entries []history.Entry, jsonOutput bool, now tim
 				Restricted:   e.Track.Restricted,
 			}
 		}
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(out)
+		return termtext.PrintJSON(w, out)
 	}
 
 	if len(entries) == 0 {

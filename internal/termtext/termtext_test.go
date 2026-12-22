@@ -1,7 +1,9 @@
 package termtext
 
 import (
+	"encoding/json"
 	"math/rand"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode"
@@ -51,5 +53,40 @@ func TestCleanLeavesNoControlCharacter(t *testing.T) {
 		if got := Clean(b.String()); strings.ContainsFunc(got, unicode.IsControl) {
 			t.Fatalf("Clean(%q) = %q, which has a control character", b.String(), got)
 		}
+	}
+}
+
+// A terminal acts on some characters that encoding/json does not escape.
+func TestJSON(t *testing.T) {
+	type track struct {
+		Title string            `json:"title"`
+		Meta  map[string]string `json:"meta,omitempty"`
+	}
+	in := track{Title: "a\u009b2Jb \x1b[31m\x7f \u202egnp.exe\u2069 Ærlig 山 ♥ \U0001f3a4 <b>&\n", Meta: map[string]string{"\u009dkey": "\u0085"}}
+	for _, indent := range []string{"", "  "} {
+		got, err := JSON(in, indent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.ContainsFunc(strings.ReplaceAll(got, "\n", ""), isUnsafe) || strings.Contains(got, "\n") != (indent != "") {
+			t.Errorf("JSON(%q) = %q, want no control character", indent, got)
+		}
+		if !strings.Contains(got, `a\u009b2Jb \u001b[31m\u007f \u202egnp.exe\u2069 Ærlig 山 ♥ 🎤`) {
+			t.Errorf("JSON(%q) = %q, want escapes only for the unsafe characters", indent, got)
+		}
+		var back track
+		if err := json.Unmarshal([]byte(got), &back); err != nil || !reflect.DeepEqual(back, in) {
+			t.Errorf("JSON(%q) reads back as %+v, %v, want the same value", indent, back, err)
+		}
+	}
+	plain := track{Title: "A <b> & \u2028 title"}
+	var want, got strings.Builder
+	enc := json.NewEncoder(&want)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrintJSON(&got, plain); err != nil || got.String() != want.String() {
+		t.Errorf("PrintJSON = %q, %v, want the text of encoding/json %q", got.String(), err, want.String())
 	}
 }

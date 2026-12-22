@@ -4,7 +4,6 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -337,9 +336,7 @@ func PlaylistShow(name string, jsonOutput bool) error {
 				Bookmark:     t.Bookmark,
 			}
 		}
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(out)
+		return termtext.PrintJSON(os.Stdout, out)
 	}
 
 	fmt.Printf("Playlist: %s (%s)\n\n", termtext.Clean(name), countTracks(len(tracks)))

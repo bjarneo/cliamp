@@ -18,6 +18,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/internal/pluginservice"
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/sdk"
@@ -122,9 +123,7 @@ func Manage(command, id string) error {
 		fmt.Fprintln(output, displayPermissions(m.Permissions))
 		return nil
 	}
-	enc := json.NewEncoder(output)
-	enc.SetIndent("", "  ")
-	return enc.Encode(struct {
+	return termtext.PrintJSON(output, struct {
 		wasm.Manifest
 		Guide wasm.Setup `json:"setup,omitzero"`
 	}{m, m.Setup})
