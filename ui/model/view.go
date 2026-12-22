@@ -427,9 +427,9 @@ func (m Model) renderSimplifiedTrackInfo() string {
 		duration = formatTrackTime(track.KnownDurationSecs())
 	}
 	if duration == "" {
-		duration = "LIVE"
-		if !track.Stream {
-			duration = "--:--"
+		duration = "--:--"
+		if track.Stream && (track.IsLive() || m.cachedPos > 0) {
+			duration = "LIVE"
 		}
 	}
 
@@ -780,7 +780,9 @@ func (m Model) playbackReadout(track playlist.Track) (string, string) {
 		dur = time.Duration(playlist.KnownSecs(m.listening.lengths[track.Path])) * time.Second
 	}
 
-	timeStr := m.transportClock(pos, dur, track.Stream && !m.playerSeekable() && (track.IsLive() || dur <= 0))
+	// Until its audio starts, a stream with no known length can be a file.
+	live := track.IsLive() || dur <= 0 && pos > 0
+	timeStr := m.transportClock(pos, dur, track.Stream && !m.playerSeekable() && live)
 
 	var status string
 	switch {

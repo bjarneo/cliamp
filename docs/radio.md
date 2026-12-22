@@ -19,6 +19,7 @@ cliamp opens on the cliamp radio view: the channels cliamp runs on radio.cliamp.
 ```
 
 - A channel that shows a track count opens as a playlist of its songs. Each song is a file, so you can seek, skip with `>` and `<`, and let the next song start without a gap.
+- When the server gives no length for a song, the clock shows `--:--` until the song plays.
 - A channel marked `live` has no song library. It plays the live stream.
 - Channels with songs come first, so the cursor starts on a playlist.
 - `Ctrl+R` reloads the channel list and its track counts.

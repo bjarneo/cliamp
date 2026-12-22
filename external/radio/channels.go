@@ -224,6 +224,9 @@ func fetchChannelTracks(ctx context.Context, client *http.Client, u string) ([]p
 		if !isHTTPURL(s.URL) {
 			continue
 		}
+		if s.Album == "-" { // the server sends it for a song with no album
+			s.Album = ""
+		}
 		tracks = append(tracks, playlist.Track{
 			Path:         s.URL,
 			Title:        s.Title,

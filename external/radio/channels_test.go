@@ -29,7 +29,7 @@ func channelServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 		case "/omarchy/tracks":
 			fmt.Fprint(w, `{"station":"omarchy","count":3,"tracks":[
 				{"id":"a1","title":"Write the Missing Plugin","artist":"Ryan","album":"Omarchy","duration":181.6,"url":"https://radio.cliamp.stream/omarchy/tracks/a1"},
-				{"id":"b2","title":"Omarchee","duration":0,"url":"https://radio.cliamp.stream/omarchy/tracks/b2"},
+				{"id":"b2","title":"Omarchee","album":"-","duration":0,"url":"https://radio.cliamp.stream/omarchy/tracks/b2"},
 				{"id":"c3","title":"No URL","url":"file:///etc/passwd"}
 			]}`)
 		default:
@@ -78,6 +78,9 @@ func TestChannelProviderTracks(t *testing.T) {
 		if first.Path != "https://radio.cliamp.stream/omarchy/tracks/a1" || first.Title != "Write the Missing Plugin" ||
 			first.Artist != "Ryan" || first.Album != "Omarchy" || first.DurationSecs != 182 {
 			t.Errorf("first song = %#v", first)
+		}
+		if got := tracks[1].Album; got != "" {
+			t.Errorf("album of a song without one = %q, want none", got)
 		}
 		for _, track := range tracks {
 			if !track.Stream || track.Realtime {

@@ -168,6 +168,42 @@ func TestNonSeekableStreamUsesLiveTime(t *testing.T) {
 	}
 }
 
+// Until its audio starts, a stream with no known length can be a file, so only
+// the live flag of the track selects LIVE.
+func TestClockOfStreamWithNoKnownLength(t *testing.T) {
+	song := playlist.Track{Path: "https://example.com/song", Title: "Song", Stream: true}
+	station := playlist.Track{Path: "https://example.com/live", Title: "Station", Stream: true, Realtime: true}
+	previous := playbackFakeEngine{playing: true, position: 65 * time.Second}
+	for _, tt := range []struct {
+		name          string
+		track         playlist.Track
+		engine        playbackFakeEngine
+		buffering     bool
+		clock, simple string
+	}{
+		{name: "song", track: song, clock: "00:00 / --:--", simple: "--:--"},
+		{name: "song that buffers", track: song, engine: previous, buffering: true, clock: "00:00 / --:--", simple: "--:--"},
+		{name: "song that plays", track: song, engine: playbackFakeEngine{playing: true, seekable: true, position: 2 * time.Second, duration: 151 * time.Second}, clock: "00:02 / 02:31", simple: "2:31"},
+		{name: "station", track: station, clock: "00:00 / LIVE", simple: "LIVE"},
+		{name: "station that buffers", track: station, engine: previous, buffering: true, clock: "00:00 / LIVE", simple: "LIVE"},
+		{name: "station with no live flag that plays", track: song, engine: previous, clock: "01:05 / LIVE", simple: "LIVE"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := playlist.New()
+			p.Add(tt.track)
+			m := Model{layout: frameLayout{panelWidth: 60}, player: &tt.engine, playlist: p, buffering: tt.buffering}
+			m.tickSampleClock()
+
+			if got := ansi.Strip(m.renderTimeStatus()); !strings.HasPrefix(got, tt.clock+" ") {
+				t.Errorf("clock = %q, want %q", got, tt.clock)
+			}
+			if got := ansi.Strip(m.renderSimplifiedTrackInfo()); !strings.HasSuffix(got, " "+tt.simple) {
+				t.Errorf("simplified row = %q, want %q at the end", got, tt.simple)
+			}
+		})
+	}
+}
+
 func TestProviderIndicatorProgressivelyShowsNeighbors(t *testing.T) {
 	m := Model{
 		providers:   []provider.Entry{{Name: "Radio"}, {Name: "Spotify"}, {Name: "Local"}},
