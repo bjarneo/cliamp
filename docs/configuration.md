@@ -525,7 +525,7 @@ Valid values: `cliamp` (default), `radio`, `podcast`, `navidrome`, `plex`, `jell
 
 You can also override this setting on the CLI: `cliamp --provider jellyfin`.
 
-When `provider` names a provider that is not configured, cliamp opens on cliamp radio. The status line then shows the setup step for that provider. If its plugin is installed but disabled or not trusted, the line shows the step that starts the plugin.
+When `provider` names a provider that is not configured, cliamp opens on cliamp radio. The status line then shows the setup step for that provider. If its plugin is installed but disabled or not trusted, the line shows the step that starts the plugin. `cliamp.log` keeps the step.
 
 ## Volume Normalization (ReplayGain)
 

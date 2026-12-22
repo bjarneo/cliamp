@@ -16,7 +16,8 @@ import (
 var errDisabled = errors.New("plugin is disabled")
 
 // StartHint names the step that starts the installed plugin id. It is empty
-// when the plugin runs or is not installed.
+// when the plugin runs or is not installed. A command comes first, because a
+// narrow terminal cuts the end of the text.
 func (m *Manager) StartHint(id string) string {
 	if m == nil || !wasm.ID.MatchString(id) {
 		return ""
@@ -25,13 +26,13 @@ func (m *Manager) StartHint(id string) string {
 	case err == nil:
 		return m.restartHint(id)
 	case errors.Is(err, errDisabled) && m.settings[id]["enabled"] == "false":
-		return fmt.Sprintf("%s is disabled. Run `cliamp plugins enable %[1]s`. Then restart cliamp.", id)
+		return fmt.Sprintf("Run `cliamp plugins enable %s`. Then restart cliamp. %[1]s is disabled.", id)
 	case errors.Is(err, errDisabled):
 		return fmt.Sprintf("%s is disabled. Remove it from `disabled` in [plugins] of config.toml. Then restart cliamp.", id)
 	case errors.Is(err, plugintrust.ErrUntrusted):
-		return fmt.Sprintf("%s is not trusted. Run `cliamp plugins trust %[1]s`. Then restart cliamp.", id)
+		return fmt.Sprintf("Run `cliamp plugins trust %s`. Then restart cliamp. %[1]s is not trusted.", id)
 	case errors.Is(err, plugintrust.ErrHashMismatch):
-		return fmt.Sprintf("%s changed since approval. Run `cliamp plugins trust %[1]s`. Then restart cliamp.", id)
+		return fmt.Sprintf("Run `cliamp plugins trust %s`. Then restart cliamp. %[1]s changed since approval.", id)
 	default:
 		return fmt.Sprintf("%s did not start: %v", id, err)
 	}

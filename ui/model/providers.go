@@ -8,10 +8,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -557,7 +559,7 @@ func (m *Model) switchToProvider(key string) tea.Cmd {
 			return m.switchProvider(i)
 		}
 	}
-	m.status.Warning(m.missingProviderHint(key), statusTTLLong)
+	m.warnMissingProvider(key)
 	return nil
 }
 
@@ -569,6 +571,14 @@ func (m Model) hasProvider(key string) bool {
 		}
 	}
 	return false
+}
+
+// warnMissingProvider shows the next step for a provider that did not register.
+// The status line clears after a few seconds, so cliamp.log keeps the text.
+func (m *Model) warnMissingProvider(key string) {
+	hint := m.missingProviderHint(key)
+	applog.Warn("provider %q: %s", key, hint)
+	m.status.Warning(hint, statusTTLLong)
 }
 
 // missingProviderHint names the next step for a provider that did not
@@ -586,13 +596,16 @@ func (m Model) missingProviderHint(key string) string {
 }
 
 // unconfiguredProviderHint names the setup step for a provider with no plugin
-// or with no account, for example on a fresh config.
+// or with no account, for example on a fresh config. The install command comes
+// first, because a narrow terminal cuts the end of the text.
 func unconfiguredProviderHint(key string) string {
+	if p, ok := plugin.FindProviderPlugin(key); ok {
+		if p.ID == "ytmusic" {
+			return p.InstallHint() + " YouTube not configured. It also needs yt-dlp."
+		}
+		return p.InstallHint() + " " + p.Name + " not configured."
+	}
 	switch key {
-	case "yt", "youtube", "ytmusic":
-		return "YouTube not configured. Install yt-dlp. Run cliamp plugins install cliamp/provider-ytmusic"
-	case "audiobookshelf", "lyrion", "soundcloud", "mixcloud", "netease", "yandex", "bandcamp", "qobuz", "tidal", "ibroadcast", "telegram":
-		return "Provider not configured. Run `cliamp plugins install cliamp/provider-" + key + "`."
 	case "spotify":
 		return "Spotify not configured — run `cliamp setup` to sign in"
 	case "local":

@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/plugin"
@@ -683,7 +684,7 @@ func TestNewHintsUnregisteredDefaultProvider(t *testing.T) {
 				}
 			}
 			if !tt.headless {
-				m.layout.panelWidth = 100
+				m.layout.panelWidth = 110
 				if got := stripAnsi(m.renderTransient()); !strings.Contains(got, "WARN: "+m.status.text) {
 					t.Fatalf("status line = %q, want the warning", got)
 				}
@@ -697,6 +698,45 @@ func TestNewHintsUnregisteredDefaultProvider(t *testing.T) {
 				t.Fatalf("status after the tick = %q, want none", got)
 			}
 		})
+	}
+}
+
+// At 80 columns the status line shows the complete install command of each
+// provider plugin. The text goes away after a few seconds, so cliamp.log keeps
+// it.
+func TestInstallHintFitsInTheStatusLine(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	entries := []provider.Entry{{Key: "cliamp", Name: "cliamp radio", Provider: commandsTestProvider{name: "cliamp radio"}}}
+	for _, p := range plugin.ProviderPlugins {
+		for _, key := range append([]string{p.ID}, p.Views...) {
+			t.Run(key, func(t *testing.T) {
+				logPath := filepath.Join(t.TempDir(), "cliamp.log")
+				closeLog, err := applog.Init(logPath, applog.LevelWarn)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = closeLog() })
+				command := "`cliamp plugins install cliamp/provider-" + p.ID + "`"
+
+				start := New(&playbackFakeEngine{}, playlist.New(), entries, key, nil, nil, nil, nil, nil, nil)
+				shortcut := Model{providers: entries}
+				shortcut.switchToProvider(key)
+				for name, m := range map[string]Model{"start": start, "shortcut": shortcut} {
+					m.layout.panelWidth = 74 // the panel of a terminal with 80 columns
+					if row := stripAnsi(m.renderTransient()); !strings.Contains(row, command) {
+						t.Errorf("%s: status line = %q, want %s", name, row, command)
+					}
+				}
+				log, err := os.ReadFile(logPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n := strings.Count(string(log), command); n != 2 {
+					t.Errorf("cliamp.log names the command %d times, want 2:\n%s", n, log)
+				}
+			})
+		}
 	}
 }
 

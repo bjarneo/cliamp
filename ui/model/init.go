@@ -81,7 +81,7 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 		m.provPillIdx = 0
 		m.provider = providers[0].Provider
 		if defaultProvider != "" && !m.hasProvider(defaultProvider) {
-			m.status.Warning(m.missingProviderHint(defaultProvider), statusTTLLong)
+			m.warnMissingProvider(defaultProvider)
 		}
 	}
 	return m

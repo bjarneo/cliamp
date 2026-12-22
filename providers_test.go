@@ -257,8 +257,8 @@ func TestTrackOfPluginThatDoesNotRun(t *testing.T) {
 		"telegram:channel/42":    missing("Telegram", "telegram"),
 		"plugin://lyrion/42":     missing("Lyrion", "lyrion"),
 		"plugin+hls://qobuz/42":  missing("Qobuz", "qobuz"),
-		"tidal://track/42":       "resolve source: Tidal does not run. tidal is disabled. Run `cliamp plugins enable tidal`.",
-		"plugin://tidal/42":      "resolve source: Tidal does not run. tidal is disabled. Run `cliamp plugins enable tidal`.",
+		"tidal://track/42":       "resolve source: Tidal does not run. Run `cliamp plugins enable tidal`.",
+		"plugin://tidal/42":      "resolve source: Tidal does not run. Run `cliamp plugins enable tidal`.",
 		"plugin://other/42":      `resolve source: plugin "other" is not installed.`,
 		"plugin://soundcloud/42": "resolve source: SoundCloud does not play this track",
 		// The resolver of the plugin refuses this ID, so the plugin still owns

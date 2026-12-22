@@ -65,7 +65,7 @@ The new iBroadcast provider is a plugin too. See [Music providers](providers.md)
 - cliamp ignores the 2.5 section of the provider and leaves it in `config.toml`. The plugin reads `[plugins.<id>]` and its own credential store.
 - cliamp does not give the tokens, cookies or sessions of cliamp 2.5 to a plugin. You sign in again.
 - The API and sign-in requests of a plugin do not use `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`. cliamp 2.5 used them. See [Proxy](configuration.md#proxy).
-- When `provider` in `config.toml` names a provider that is not installed, cliamp opens cliamp radio. The status line shows the install command. Headless mode shows no message.
+- When `provider` in `config.toml` names a provider that is not installed, cliamp opens cliamp radio. The status line shows the install command. Headless mode shows no message. Later versions also write the command to `cliamp.log`.
 - The `Shift` shortcut of a provider that is not installed shows the same install command. For example, `Q` opens Qobuz.
 - With yt-dlp installed, direct links play without a plugin. This includes YouTube, YouTube Music, SoundCloud, Mixcloud, Bandcamp and NetEase links.
 - yt-dlp sends your browser cookies for YouTube, SoundCloud, Mixcloud and NetEase links only when the plugin of the site sets `cookies_from`. Without the plugin, SoundCloud Go+ tracks and other signed-in tracks do not play.
@@ -215,7 +215,7 @@ The commands also changed in these ways:
 
 | Problem | Fix |
 |---|---|
-| The status line shows `Provider not configured` and a `cliamp plugins install` command. | Run the command. Then run `cliamp setup <id>`. |
+| The status line shows a `cliamp plugins install` command. | Run the command. Then run `cliamp setup <id>`. |
 | The status line shows that a plugin is disabled or not trusted. | Do the step in the message. Then restart cliamp. |
 | cliamp opens cliamp radio, not your default provider. | Install the plugin of the default provider. |
 | A plugin cannot connect to your server. The error contains `blocked request to non-public address`. | Allow the IP address and the port. See [Servers on your network](#servers-on-your-network). |
