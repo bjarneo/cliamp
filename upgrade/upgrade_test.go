@@ -103,12 +103,12 @@ func TestLatestVersionSuccess(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	tag, err := latestVersion(false)
+	latest, err := latestRelease(false)
 	if err != nil {
-		t.Fatalf("latestVersion: %v", err)
+		t.Fatalf("latestRelease: %v", err)
 	}
-	if tag != "v1.2.3" {
-		t.Errorf("tag = %q, want v1.2.3", tag)
+	if latest.TagName != "v1.2.3" {
+		t.Errorf("tag = %q, want v1.2.3", latest.TagName)
 	}
 }
 
@@ -197,18 +197,18 @@ func TestLatestPrereleaseVersion(t *testing.T) {
 			defer srv.Close()
 			installTestClient(t, srv.URL)
 
-			tag, err := latestVersion(true)
+			latest, err := latestRelease(true)
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("latestVersion error = %v, want %q", err, tc.wantErr)
+					t.Fatalf("latestRelease error = %v, want %q", err, tc.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("latestVersion: %v", err)
+				t.Fatalf("latestRelease: %v", err)
 			}
-			if tag != tc.want {
-				t.Errorf("tag = %q, want %q", tag, tc.want)
+			if latest.TagName != tc.want {
+				t.Errorf("tag = %q, want %q", latest.TagName, tc.want)
 			}
 		})
 	}
@@ -261,18 +261,18 @@ func TestLatestVersionBodySize(t *testing.T) {
 			defer srv.Close()
 			installTestClient(t, srv.URL)
 
-			tag, err := latestVersion(tc.prerelease)
+			latest, err := latestRelease(tc.prerelease)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
-					t.Fatalf("latestVersion error = %v, want %v", err, tc.wantErr)
+					t.Fatalf("latestRelease error = %v, want %v", err, tc.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("latestVersion: %v", err)
+				t.Fatalf("latestRelease: %v", err)
 			}
-			if tag != tc.want {
-				t.Errorf("tag = %q, want %q", tag, tc.want)
+			if latest.TagName != tc.want {
+				t.Errorf("tag = %q, want %q", latest.TagName, tc.want)
 			}
 		})
 	}
@@ -329,9 +329,9 @@ func TestLatestVersionHTTPError(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	_, err := latestVersion(false)
+	_, err := latestRelease(false)
 	if err == nil {
-		t.Error("latestVersion should error on 500")
+		t.Error("latestRelease should error on 500")
 	}
 	if !strings.Contains(err.Error(), "GitHub API") {
 		t.Errorf("error = %q, want to mention 'GitHub API'", err.Error())
@@ -345,9 +345,9 @@ func TestLatestVersionBadJSON(t *testing.T) {
 	defer srv.Close()
 	installTestClient(t, srv.URL)
 
-	_, err := latestVersion(false)
+	_, err := latestRelease(false)
 	if err == nil {
-		t.Error("latestVersion should error on invalid JSON")
+		t.Error("latestRelease should error on invalid JSON")
 	}
 }
 
@@ -795,6 +795,38 @@ func TestRunAlreadyUpToDate(t *testing.T) {
 	// Same current version → no download attempted.
 	if err := Run("v2.0.0", false); err != nil {
 		t.Errorf("Run(current=latest) = %v, want nil", err)
+	}
+}
+
+// An older release never replaces the installed version, with or without
+// --prerelease.
+func TestRunNeverDowngrades(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/releases/latest"):
+			_, _ = w.Write([]byte(`{"tag_name":"v3.1.0","created_at":"2026-12-20T19:23:31Z"}`))
+		case strings.HasSuffix(r.URL.Path, "/releases"):
+			_, _ = w.Write([]byte(`[{"tag_name":"v3.1.0-rc.1","prerelease":true,"created_at":"2026-12-19T10:00:00Z"},{"tag_name":"v3.1.0","created_at":"2026-12-20T19:23:31Z"}]`))
+		default:
+			t.Errorf("Run requested %q, want no download", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	installTestClient(t, srv.URL)
+	for _, tc := range []struct{ current, want string }{
+		{"v3.1.0", "Already up to date (v3.1.0)\n"},
+		{"3.1.0", "Already up to date (3.1.0)\n"},
+		{"v3.2.0-rc.1", "The installed version v3.2.0-rc.1 is newer than the latest release v3.1.0\n"},
+		{"v3.1.0-14-gabcdef0", "The installed version v3.1.0-14-gabcdef0 is newer than the latest release v3.1.0\n"},
+		{"dev-20261220192331-a10f10f5f082", "Already up to date (dev-20261220192331-a10f10f5f082)\n"},
+		{"dev-20261221080000-0123456789ab", "The installed version dev-20261221080000-0123456789ab is newer than the latest release v3.1.0\n"},
+	} {
+		for _, prerelease := range []bool{false, true} {
+			if out, err := runOutput(t, tc.current, prerelease); err != nil || out != tc.want {
+				t.Errorf("Run(%q, %v) prints %q, %v, want %q", tc.current, prerelease, out, err, tc.want)
+			}
+		}
 	}
 }
 

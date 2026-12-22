@@ -128,7 +128,9 @@ cliamp checks the SHA-256 value of the new binary and starts it with `--version`
 
 At the end, the command lists the provider sections and the Lua plugins of cliamp 2 that no installed plugin replaces. [Upgrade from cliamp 2.5 to 3.0](upgrading-to-v3.md) shows how to replace them.
 
-Select prerelease updates for each upgrade. `--prerelease` installs the release with the highest SemVer version, stable or prerelease. It never installs a version older than the one you run. Normal installs, package-manager updates, and `cliamp upgrade` use stable releases only.
+Select prerelease updates for each upgrade. `--prerelease` installs the release with the highest SemVer version, stable or prerelease. Normal installs, package-manager updates, and `cliamp upgrade` use stable releases only.
+
+`cliamp upgrade` never installs a release that is older than the installed cliamp. When you run a release candidate or a source build of a later commit, the command says so and changes nothing. A build with only `dev` as its version, such as a build from a source archive, has nothing to compare, so the command replaces it. To go back to the latest stable release, run the [install script](../README.md#install) again.
 
 Maintainers publish a prerelease by tagging the release commit with a SemVer prerelease tag such as `v1.5.0-beta.1` or `v1.5.0-rc.1`. The release workflow builds binaries for all platforms and creates a GitHub prerelease. It does not update Homebrew, AUR, or the public changelog.
 

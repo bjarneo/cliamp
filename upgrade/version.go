@@ -2,9 +2,11 @@ package upgrade
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // version is a parsed SemVer release tag such as v1.5.0 or v1.5.0-rc.1.
@@ -83,10 +85,36 @@ func isNumeric(s string) bool {
 	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
-// notNewer reports whether tag is the same version as current or an older
-// one. It is false when either is not a SemVer version.
-func notNewer(tag, current string) bool {
-	t, ok := parseVersion(tag)
-	c, cok := parseVersion(current)
-	return ok && cok && t.compare(c) <= 0
+// describeSuffix matches what git describe adds to a tag for the commits after
+// it. make build sets such a version.
+var describeSuffix = regexp.MustCompile(`-[0-9]+-g[0-9a-f]+$`)
+
+// sourceBuild matches the version of a go build. It holds the commit time.
+var sourceBuild = regexp.MustCompile(`^dev-([0-9]{14})-[0-9a-f]{12}$`)
+
+// compareInstalled compares the installed version with a release. It returns
+// -1, 0 or +1. A build after a tag, such as v3.1.0-14-gabcdef0, is newer than
+// the tag. A go build has no tag, so the commit times decide. ok is false when
+// the order is not known.
+func compareInstalled(installed string, latest release) (order int, ok bool) {
+	base := strings.TrimSuffix(installed, "-dirty")
+	if commit := sourceBuild.FindStringSubmatch(base); commit != nil {
+		built, err := time.Parse("20060102150405", commit[1])
+		if err != nil || latest.CreatedAt.IsZero() {
+			return 0, false
+		}
+		order = built.Compare(latest.CreatedAt)
+	} else {
+		base = describeSuffix.ReplaceAllString(base, "")
+		i, iok := parseVersion(base)
+		l, lok := parseVersion(latest.TagName)
+		if !iok || !lok {
+			return 0, false
+		}
+		order = i.compare(l)
+	}
+	if order == 0 && base != installed {
+		order = 1
+	}
+	return order, true
 }

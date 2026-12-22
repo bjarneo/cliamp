@@ -71,26 +71,34 @@ const (
 	releaseListMaxBytes = 16 << 20
 )
 
+// release is a GitHub release. CreatedAt is the time of its commit.
 type release struct {
-	TagName string `json:"tag_name"`
-	Draft   bool   `json:"draft"`
+	TagName   string    `json:"tag_name"`
+	Draft     bool      `json:"draft"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Run checks for a newer release and replaces the current binary if one is found.
 func Run(currentVersion string, prerelease bool) error {
-	latest, err := latestVersion(prerelease)
+	found, err := latestRelease(prerelease)
 	if err != nil {
 		return fmt.Errorf("checking latest version: %w", err)
 	}
+	latest := found.TagName
 
 	// A build from source, such as dev-20261220192331-a10f10f5f082,
 	// has no release version.
 	_, isRelease := parseVersion(currentVersion)
 	isDev := !isRelease
 
-	// With prerelease, the user can run a build newer than every listed
-	// release. An older release must not replace it.
-	if !isDev && (currentVersion == latest || prerelease && notNewer(latest, currentVersion)) {
+	// The user can run a release candidate or a build after the last release.
+	// An older release must not replace it.
+	order, ok := compareInstalled(currentVersion, found)
+	if ok && order > 0 {
+		fmt.Printf("The installed version %s is newer than the latest release %s\n", currentVersion, latest)
+		return nil
+	}
+	if ok && order == 0 || currentVersion == latest {
 		fmt.Printf("Already up to date (%s)\n", currentVersion)
 		fmt.Print(oldSetupHint())
 		return nil
@@ -146,7 +154,7 @@ func releaseAssetName(goos, goarch string) string {
 	return name
 }
 
-func latestVersion(prerelease bool) (string, error) {
+func latestRelease(prerelease bool) (release, error) {
 	endpoint := "releases/latest"
 	if prerelease {
 		endpoint = "releases?per_page=100"
@@ -154,49 +162,50 @@ func latestVersion(prerelease bool) (string, error) {
 	url := fmt.Sprintf("https://api.github.com/repos/%s/%s", repo, endpoint)
 	resp, err := httpClient.Get(url)
 	if err != nil {
-		return "", err
+		return release{}, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GitHub API returned %s", resp.Status)
+		return release{}, fmt.Errorf("GitHub API returned %s", resp.Status)
 	}
 
 	if !prerelease {
 		var r release
 		if err := httpclient.ReadJSON(resp.Body, releaseMaxBytes, &r); err != nil {
-			return "", fmt.Errorf("parsing response: %w", err)
+			return release{}, fmt.Errorf("parsing response: %w", err)
 		}
-		return validTag(r.TagName)
+		_, err := validTag(r.TagName)
+		return r, err
 	}
 
 	var releases []release
 	if err := httpclient.ReadJSON(resp.Body, releaseListMaxBytes, &releases); err != nil {
-		return "", fmt.Errorf("parsing response: %w", err)
+		return release{}, fmt.Errorf("parsing response: %w", err)
 	}
 	return newestRelease(releases)
 }
 
-// newestRelease returns the tag of the release with the highest SemVer
-// version that is not a draft. Stable releases count too, so a stable release
-// that follows a prerelease wins over it. Tags that are not SemVer versions
-// are skipped.
-func newestRelease(releases []release) (string, error) {
-	var best string
+// newestRelease returns the release with the highest SemVer version that is
+// not a draft. Stable releases count too, so a stable release that follows a
+// prerelease wins over it. Tags that are not SemVer versions are skipped.
+func newestRelease(releases []release) (release, error) {
+	var best release
 	var bestVersion version
 	for _, r := range releases {
 		v, ok := parseVersion(r.TagName)
 		if r.Draft || !ok {
 			continue
 		}
-		if best == "" || v.compare(bestVersion) > 0 {
-			best, bestVersion = r.TagName, v
+		if best.TagName == "" || v.compare(bestVersion) > 0 {
+			best, bestVersion = r, v
 		}
 	}
-	if best == "" {
-		return "", errors.New("no releases found")
+	if best.TagName == "" {
+		return best, errors.New("no releases found")
 	}
-	return validTag(best)
+	_, err := validTag(best.TagName)
+	return best, err
 }
 
 func validTag(tag string) (string, error) {

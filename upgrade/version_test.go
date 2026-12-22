@@ -1,6 +1,9 @@
 package upgrade
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestVersionCompare(t *testing.T) {
 	for _, tc := range []struct {
@@ -46,20 +49,40 @@ func TestParseVersionRejects(t *testing.T) {
 	}
 }
 
-func TestNotNewer(t *testing.T) {
+func TestCompareInstalled(t *testing.T) {
+	created := time.Date(2026, 12, 20, 19, 23, 31, 0, time.UTC)
 	for _, tc := range []struct {
-		tag, current string
-		want         bool
+		installed, tag string
+		want           int
+		ok             bool
 	}{
-		{tag: "v2.3.0", current: "v2.3.0", want: true},
-		{tag: "v2.0.0-rc.2", current: "v2.3.0", want: true},
-		{tag: "v2.3.0", current: "v2.4.0-beta.1", want: true},
-		{tag: "v2.4.0", current: "v2.4.0-rc.2", want: false},
-		{tag: "v2.3.0", current: "dev", want: false},
-		{tag: "nightly", current: "v2.3.0", want: false},
+		{"v2.3.0", "v2.3.0", 0, true},
+		{"2.3.0", "v2.3.0", 0, true},
+		{"v2.3.0", "v2.0.0-rc.2", 1, true},
+		{"v2.4.0-beta.1", "v2.3.0", 1, true},
+		{"v2.4.0-rc.2", "v2.4.0", -1, true},
+		{"v2.3.0-14-gabcdef0", "v2.3.0", 1, true},
+		{"v2.3.0-14-gabcdef0-dirty", "v2.3.0", 1, true},
+		{"v2.3.0-dirty", "v2.3.0", 1, true},
+		{"v2.3.0-14-gabcdef0", "v2.3.1", -1, true},
+		{"v2.4.0-rc.1-5-gabcdef0", "v2.4.0-rc.1", 1, true},
+		{"v2.4.0-rc.1-5-gabcdef0", "v2.4.0-rc.2", -1, true},
+		{"v2.4.0-rc.1-5-gabcdef0", "v2.4.0", -1, true},
+		{"dev-20261220192331-a10f10f5f082", "v2.3.0", 0, true},
+		{"dev-20261220192331-a10f10f5f082-dirty", "v2.3.0", 1, true},
+		{"dev-20261220192332-a10f10f5f082", "v2.3.0", 1, true},
+		{"dev-20261220192330-a10f10f5f082", "v2.3.0", -1, true},
+		{"dev", "v2.3.0", 0, false},
+		{"a10f10f", "v2.3.0", 0, false},
+		{"v2.3.0", "nightly", 0, false},
 	} {
-		if got := notNewer(tc.tag, tc.current); got != tc.want {
-			t.Errorf("notNewer(%q, %q) = %v, want %v", tc.tag, tc.current, got, tc.want)
+		got, ok := compareInstalled(tc.installed, release{TagName: tc.tag, CreatedAt: created})
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("compareInstalled(%q, %q) = %d, %v, want %d, %v", tc.installed, tc.tag, got, ok, tc.want, tc.ok)
 		}
+	}
+	// A release without a time gives no order for a source build.
+	if _, ok := compareInstalled("dev-20261220192331-a10f10f5f082", release{TagName: "v2.3.0"}); ok {
+		t.Error("compareInstalled orders a source build and a release without a time")
 	}
 }
