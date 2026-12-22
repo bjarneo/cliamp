@@ -81,17 +81,42 @@ func (m *Model) toggleFavorite(prov playlist.Provider, id string) bool {
 	if !ok || id == "" {
 		return false
 	}
+	var restore func() error
+	if r, ok := provider.As[provider.FavoriteRestorer](prov); ok {
+		restore = r.RestoreFavorite(id)
+	}
 	added, name, err := ft.ToggleFavorite(id)
 	if err != nil {
 		m.status.Errorf(statusTTLDefault, "Favorite save failed: %s", err)
 		return false
 	}
-	if added {
+	switch {
+	case added:
 		m.status.Showf(statusTTLMedium, "Favorited: %s", name)
-	} else {
+	case restore == nil:
 		m.status.Showf(statusTTLMedium, "Removed: %s", name)
+	default:
+		m.favoriteUndo = &favoriteUndo{prov, id, name, restore, m.favoriteUndo}
+		m.status.Showf(statusTTLMedium, undoKeyHint+" Removed: %s", name)
 	}
 	return true
+}
+
+// undoFavorite brings back the favorite that f removed last from the list of a
+// source.
+func (m *Model) undoFavorite() tea.Cmd {
+	undo := m.favoriteUndo
+	if err := undo.restore(); err != nil {
+		m.status.Errorf(statusTTLDefault, "Undo failed: %s", err)
+		return nil
+	}
+	m.favoriteUndo = undo.previous
+	m.status.Showf(statusTTLMedium, "Restored: %s", undo.name)
+	if m.isActiveProvider(undo.prov.Name()) {
+		m.provPane.returnID = undo.id
+		m.refreshProviderListsAfterMutation()
+	}
+	return nil
 }
 
 // playlistStarAction keeps the key handler and its help scoped to the same

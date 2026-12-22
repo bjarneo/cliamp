@@ -66,7 +66,7 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `Alt+R` | Restore the last list and track for the active source in this session. |
 | `/` | Filter the playlist (navigate results with `↑` `↓` / `Ctrl+N` `Ctrl+P`; `Ctrl+U` clears the query; `Tab` toggles the queue for the selected result) |
 | `Ctrl+X` | Expand/collapse playlist |
-| `Ctrl+Z` | Undo the last removal from the playlist or the last play-next queue edit. It also brings the queue back that `Enter` on a list, or a playlist of the manager, replaced. A saved playlist does not come back, because you can load it again. The undo still works after a track change, or after a change of shuffle or repeat. In the playlist manager, undo the last manager edit. While the EQ has the focus, bring back the Custom curve that a changed preset replaced. |
+| `Ctrl+Z` | Undo the last removal from the playlist or the last play-next queue edit. It also brings the queue back that `Enter` on a list, or a playlist of the manager, replaced. A saved playlist does not come back, because you can load it again. A station or a podcast that `f` removed from the list of its source returns to its old place. The undo still works after a track change, or after a change of shuffle or repeat. In the playlist manager, undo the last manager edit. While the EQ has the focus, bring back the Custom curve that a changed preset replaced. |
 | `o` | Open file browser |
 | `b` `Esc` | Back to provider. From a focused setting, back to the playlist. |
 
@@ -281,7 +281,7 @@ reordered, so `p` leaves them alone and reports them as skipped.
 | `w` | List: save the loaded playlist with the playlist picker. Tracks: copy marked or selected tracks to another playlist. |
 | `Space` | Tracks: mark/unmark highlighted track (advances on mark, stays on unmark) |
 | `Shift+Up` `Shift+Down` / `[` `]` | Tracks: move the highlighted track and save the playlist |
-| `f` | Tracks: toggle the favorite ♥ on the highlighted track. In "Favorites", an unfavorite removes the row. |
+| `f` | Tracks: toggle the favorite ♥ on the highlighted track. In "Favorites", an unfavorite removes the row, and `Ctrl+Z` brings it back. |
 | `s` | Tracks: sort and save, cycling `track`, `title`, `artist`, `album`, `artist+album`, `path` |
 | `o` | Tracks: open file browser to add files to this playlist |
 | `D` | List: open the file browser to add `[[dir]]` sources to the selected playlist. Tracks: open the directory-sources screen. |

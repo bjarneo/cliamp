@@ -135,6 +135,7 @@ to a playback stream. Toggling a favorite keeps the provider highlight on the
 same surviving station, and completed catalog pages remain visible even when
 favorites change during loading. Favoriting does not fetch more catalog stations
 or interrupt an in-progress station load. Press `f` again to remove a favorite.
+After a removal in the Radio source, `Ctrl+Z` brings the station back to its place.
 
 A favorite saved from the directory stores the station's Radio Browser UUID as
 well as its stream URL. If the saved URL stops working, cliamp asks the

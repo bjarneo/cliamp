@@ -361,6 +361,7 @@ type Model struct {
 	layoutKeysOff   bool   // the terminal can't send the typed text with key positions; see handleKeyboardEnhancements
 	distinctKeys    bool   // the terminal sends Ctrl+I and Tab as different keys
 	playlistUndo    *playlistUndo
+	favoriteUndo    *favoriteUndo
 
 	// Provider state
 	provider                playlist.Provider

@@ -631,7 +631,7 @@ and a client must not send their keys there.
   "items": [
     {"keys":["esc","q"],"label":"Esc","action":"Back","section":"current"},
     {"keys":["enter"],"label":"Enter","action":"Open","section":"current"},
-    {"keys":["ctrl+z"],"label":"Ctrl+Z","action":"Undo playlist or queue edit","section":"main"}
+    {"keys":["ctrl+z"],"label":"Ctrl+Z","action":"Undo last edit","section":"main"}
   ]
 }
 ```

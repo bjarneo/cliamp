@@ -366,6 +366,7 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 			realIdx := m.plMgrTrackRealIndex(m.plManager.cursor)
 			if realIdx >= 0 && realIdx < len(m.plManager.tracks) {
 				track := m.plManager.tracks[realIdx]
+				restore := m.favStore.RestoreFunc(track.Path)
 				cmd, err := m.toggleTrackFavorite(track)
 				if err != nil {
 					m.status.Errorf(statusTTLDefault, "Favorite failed: %s", err)
@@ -377,6 +378,17 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 				if m.plManager.selPlaylist == favorites.PlaylistName {
 					if !m.favStore.IsFavorited(track.Path) {
 						m.plMgrDropRows([]int{realIdx})
+						if restore != nil {
+							m.plManager.undo = &plManagerUndo{
+								restore:  func(string) error { return restore() },
+								kind:     plUndoFavorite,
+								name:     favorites.PlaylistName,
+								tracks:   []playlist.Track{track},
+								sortMode: m.plManager.sortMode,
+								previous: m.plManager.undo,
+							}
+							m.status.Showf(statusTTLMedium, undoKeyHint+" Unfavorited: %s", track.DisplayName())
+						}
 					}
 					m.plManager.reload = true
 				}
@@ -596,8 +608,10 @@ func (m *Model) plMgrCommitRename() bool {
 	}
 	m.status.Showf(statusTTLDefault, "Renamed %q to %q", oldName, newName)
 	m.renameLoadedPlaylist(oldName, newName)
-	if m.plManager.undo != nil && m.plManager.undo.name == oldName {
-		m.plManager.undo.name = newName
+	for undo := m.plManager.undo; undo != nil; undo = undo.previous {
+		if undo.name == oldName {
+			undo.name = newName
+		}
 	}
 	m.plMgrRefreshList()
 	return true
@@ -668,10 +682,17 @@ func (m *Model) plMgrUndoLast() tea.Cmd {
 }
 
 // undoRefreshCmd schedules a provider-pane refresh after a deleted playlist
-// comes back, so the pane lists it without a pill switch.
+// comes back, so the pane lists it without a pill switch. A favorite that comes
+// back also gets its marker, and its service gets it too.
 func (m *Model) undoRefreshCmd(undo plManagerUndo) tea.Cmd {
-	if undo.kind == plUndoPlaylist {
+	switch undo.kind {
+	case plUndoPlaylist:
 		return m.refreshPaneAfterLocalWrite()
+	case plUndoFavorite:
+		track := undo.tracks[0]
+		m.refreshFavSet()
+		m.status.Showf(statusTTLDefault, "Restored: %s", track.DisplayName())
+		return tea.Batch(m.syncTrackFavoriteCmd(track, true), m.refreshPaneAfterLocalWrite())
 	}
 	return nil
 }
@@ -680,7 +701,7 @@ func (m *Model) undoRefreshCmd(undo plManagerUndo) tea.Cmd {
 // open tracks screen after a successful restore.
 func (m *Model) plMgrFinishUndo(undo plManagerUndo) {
 	m.detachSavedPlaylist(undo.name)
-	m.plManager.undo = nil
+	m.plManager.undo = undo.previous
 	m.plMgrRefreshList()
 	if m.plManager.screen == plMgrScreenTracks && m.plManager.selPlaylist == undo.name {
 		if undo.restore != nil {

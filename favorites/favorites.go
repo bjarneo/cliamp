@@ -102,6 +102,45 @@ func (s *Store) Toggle(track playlist.Track) (bool, error) {
 	return true, s.saveLocked(entries)
 }
 
+// RestoreFunc returns a function that undoes the removal of the favorite path.
+// Call it before the removal. The function puts the entry back in its place
+// with its old date. It is nil when path is not a favorite.
+// Read helper: load errors report nil rather than failing the caller.
+func (s *Store) RestoreFunc(path string) func() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := s.loadLocked()
+	if err != nil {
+		return nil
+	}
+	same := func(e Entry) bool { return e.Track.Path == path }
+	idx := slices.IndexFunc(entries, same)
+	if idx < 0 {
+		return nil
+	}
+	entry := entries[idx]
+	return func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		unlock, err := s.lockFile()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = unlock() }()
+		entries, err := s.loadForWriteLocked()
+		if err != nil {
+			return fmt.Errorf("load favorites: %w", err)
+		}
+		if slices.ContainsFunc(entries, same) {
+			return nil
+		}
+		return s.saveLocked(slices.Insert(entries, min(idx, len(entries)), entry))
+	}
+}
+
 // Import adds each track that is not yet a favorite and writes the file once.
 // The new entries go after the existing ones, in the order given. Tracks with
 // an empty path and repeated paths are skipped. Returns the number of tracks

@@ -27,6 +27,7 @@ var (
 	_ provider.CatalogSearcher     = (*Provider)(nil)
 	_ provider.Searcher            = (*Provider)(nil)
 	_ provider.FavoriteToggler     = (*Provider)(nil)
+	_ provider.FavoriteRestorer    = (*Provider)(nil)
 	_ provider.SectionedList       = (*Provider)(nil)
 	_ provider.SectionTitler       = (*Provider)(nil)
 	_ provider.ArtistBrowser       = (*Provider)(nil)
@@ -422,18 +423,45 @@ func (p *Provider) ToggleFavorite(id string) (bool, string, error) {
 		return false, "", fmt.Errorf("unknown podcast show %q", id)
 	}
 	added := !p.subscribedLocked(s.FeedURL)
-	subscriptions, err := saveSubscription(p.subscriptionPath, s, added)
-	if err != nil {
-		return false, s.Title, fmt.Errorf("save podcast subscriptions: %w", err)
+	if err := p.setSubscribedLocked(s, added, 0); err != nil {
+		return false, s.Title, err
 	}
-	p.setSubscriptionsLocked(subscriptions)
 	return added, s.Title, nil
 }
 
-// saveSubscription adds s to the subscriptions file or removes it, and returns
-// the new contents. A change that another instance already made is not written
-// again.
-func saveSubscription(path string, s show, subscribed bool) ([]show, error) {
+// RestoreFavorite implements provider.FavoriteRestorer.
+func (p *Provider) RestoreFavorite(id string) func() error {
+	p.ensureLoaded()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	feedURL := showFeedURL(id)
+	at := slices.IndexFunc(p.subscriptions, func(s show) bool { return s.FeedURL == feedURL })
+	if at < 0 {
+		return nil
+	}
+	s := p.subscriptions[at]
+	return func() error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.setSubscribedLocked(s, true, at)
+	}
+}
+
+// setSubscribedLocked saves the subscription of s and publishes the latest file
+// contents. A new subscription goes to index at. The caller holds p.mu.
+func (p *Provider) setSubscribedLocked(s show, subscribed bool, at int) error {
+	subscriptions, err := saveSubscription(p.subscriptionPath, s, subscribed, at)
+	if err != nil {
+		return fmt.Errorf("save podcast subscriptions: %w", err)
+	}
+	p.setSubscriptionsLocked(subscriptions)
+	return nil
+}
+
+// saveSubscription adds s to the subscriptions file at index at or removes it,
+// and returns the new contents. A change that another instance already made is
+// not written again.
+func saveSubscription(path string, s show, subscribed bool, at int) ([]show, error) {
 	unlock, err := lockStore(path)
 	if err != nil {
 		return nil, err
@@ -449,7 +477,7 @@ func saveSubscription(path string, s show, subscribed bool) ([]show, error) {
 		return subscriptions, nil
 	}
 	if subscribed {
-		subscriptions = append([]show{s}, subscriptions...)
+		subscriptions = slices.Insert(subscriptions, min(at, len(subscriptions)), s)
 	} else {
 		subscriptions = slices.DeleteFunc(subscriptions, same)
 	}

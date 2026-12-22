@@ -198,6 +198,7 @@ are in `provider/interfaces.go`.
 | `PlaybackFormatReporter` | Show the source format of the active stream. It must do no I/O | `PlaybackFormat(uri)` |
 | `StationRefresher` | Look up the current stream URL of a station when the saved URL does not open | `CanRefreshStation(track)`, `RefreshStation(track)` |
 | `FavoriteToggler` | Favorite toggling for provider list items, such as stations and shows | `ToggleFavorite(id)` |
+| `FavoriteRestorer` | `Ctrl+Z` after a removal by `ToggleFavorite`. The UI asks for the function before the removal | `RestoreFavorite(id) func() error` |
 | `TrackFavoriter` | Copy the ♥ favorite of a track to the service, such as liked or starred songs. The UI calls it in a `tea.Cmd` and keeps the local favorite when it fails | `CanFavoriteTrack(track)`, `SetTrackFavorite(ctx, track, favorite) error` |
 | `TrackRater` | Set or clear a provider-owned numeric track rating | `CanRateTrack(track)`, `SetTrackRating(ctx, track, rating) error` |
 | `CatalogLoader` | Lazy paging of a large catalog | `LoadCatalogPage(offset, limit)` |

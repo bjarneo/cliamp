@@ -279,7 +279,7 @@ var commandRegistry = []commandSpec{
 	// q quits only from the player and its focused controls. Overlays use it
 	// to close or to queue, so the keymap must not run it as quit there.
 	{Mode: commandModeMain | commandModeProvider | commandModeProviderPill | commandModeEQ | commandModeVolume | commandModeShuffle | commandModeRepeat | commandModeSpeed, Keys: []string{"q"}, KeyLabel: "q", Label: "Quit", Keymap: true, Enabled: func(m *Model) bool { return !m.subs.visible }},
-	{Mode: commandModeAny, Keys: []string{"ctrl+z"}, KeyLabel: "Ctrl+Z", Label: "Undo playlist or queue edit", Keymap: true},
+	{Mode: commandModeAny, Keys: []string{"ctrl+z"}, KeyLabel: "Ctrl+Z", Label: "Undo last edit", Keymap: true},
 	{Mode: commandModeProvider, Keys: []string{"ctrl+r"}, KeyLabel: "Ctrl+R", Label: "Refresh provider", Hint: "Retry", ContextHelp: true, Primary: true, Enabled: func(m *Model) bool {
 		return m.provPane.listErr != nil && !m.provPane.loading && len(m.provPane.lists) == 0
 	}},

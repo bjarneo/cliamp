@@ -419,7 +419,17 @@ func (m *Model) recordPlaylistUndo(undo playlistUndo) {
 	undo.revision = m.playlist.Revision()
 	undo.listRevision = m.playlist.ListRevision()
 	undo.loaded = m.loadedPlaylist
+	undo.favorite = m.favoriteUndo
 	m.playlistUndo = &undo
+}
+
+// undoLast undoes the newer one of the last queue edit and the last removed
+// favorite.
+func (m *Model) undoLast() tea.Cmd {
+	if m.favoriteUndo != nil && (m.playlistUndo == nil || m.playlistUndo.favorite != m.favoriteUndo) {
+		return m.undoFavorite()
+	}
+	return m.undoPlaylistMutation()
 }
 
 func (m *Model) undoPlaylistMutation() tea.Cmd {

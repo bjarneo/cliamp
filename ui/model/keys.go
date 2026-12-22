@@ -354,7 +354,7 @@ func (m *Model) handleGlobalKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 			m.undoEQ()
 			return nil, true
 		}
-		return m.undoPlaylistMutation(), true
+		return m.undoLast(), true
 	case "?", "ctrl+k":
 		if msg.String() == "?" && !m.questionHelpAvailable() {
 			return nil, false

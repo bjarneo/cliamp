@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,44 +113,67 @@ func (f *Favorites) Toggle(s CatalogStation) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	_, wasFavorite := f.byURL[s.URL]
-	favorite := !wasFavorite
+	if err := f.setFavoriteLocked(s, !wasFavorite, math.MaxInt); err != nil {
+		return false, err
+	}
+	return !wasFavorite, nil
+}
+
+// restoreFunc returns a function that undoes the removal of the favorite with
+// url. Call it before the removal. The function puts the station back in its
+// place. It is nil when no favorite has url.
+func (f *Favorites) restoreFunc(url string) func() error {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	at := slices.IndexFunc(f.stations, func(s CatalogStation) bool { return s.URL == url })
+	if at < 0 {
+		return nil
+	}
+	s := f.stations[at]
+	return func() error {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.setFavoriteLocked(s, true, at)
+	}
+}
+
+// setFavoriteLocked adds s to the latest file contents or removes it, and
+// publishes the result. A new station goes to index at, or to the end of a
+// shorter list. The caller holds f.mu.
+func (f *Favorites) setFavoriteLocked(s CatalogStation, favorite bool, at int) error {
 	if f.path == "" {
 		dir, err := appdir.Dir()
 		if err != nil {
-			return false, fmt.Errorf("resolve radio favorites directory: %w", err)
+			return fmt.Errorf("resolve radio favorites directory: %w", err)
 		}
 		f.path = filepath.Join(dir, favoritesFile)
 	}
 	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
-		return false, fmt.Errorf("create radio favorites directory: %w", err)
+		return fmt.Errorf("create radio favorites directory: %w", err)
 	}
 	unlock, err := fileutil.LockFile(f.path + ".lock")
 	if err != nil {
-		return false, fmt.Errorf("lock radio favorites: %w", err)
+		return fmt.Errorf("lock radio favorites: %w", err)
 	}
 	defer func() { _ = unlock() }()
 
 	stations, err := loadFavoriteStations(f.path)
 	if err != nil {
-		return false, fmt.Errorf("load radio favorites: %w", err)
+		return fmt.Errorf("load radio favorites: %w", err)
 	}
-	exists := slices.ContainsFunc(stations, func(station CatalogStation) bool {
-		return station.URL == s.URL
-	})
-	if exists != favorite {
+	same := func(station CatalogStation) bool { return station.URL == s.URL }
+	if slices.ContainsFunc(stations, same) != favorite {
 		if favorite {
-			stations = append(stations, s)
+			stations = slices.Insert(stations, min(at, len(stations)), s)
 		} else {
-			stations = slices.DeleteFunc(stations, func(station CatalogStation) bool {
-				return station.URL == s.URL
-			})
+			stations = slices.DeleteFunc(stations, same)
 		}
 		if err := f.save(stations); err != nil {
-			return false, fmt.Errorf("save radio favorites: %w", err)
+			return fmt.Errorf("save radio favorites: %w", err)
 		}
 	}
 	f.setStations(stations)
-	return favorite, nil
+	return nil
 }
 
 // Update replaces the stored station with s. It matches the old entry by its

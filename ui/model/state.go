@@ -68,6 +68,17 @@ type playlistUndo struct {
 	loaded       string
 	restore      func(string) error
 	replaced     *replacedQueue
+	favorite     *favoriteUndo // Model.favoriteUndo at the edit. A newer one goes first.
+}
+
+// favoriteUndo is the Ctrl+Z undo of a favorite that f removed from the list of
+// its source.
+type favoriteUndo struct {
+	prov     playlist.Provider
+	id       string
+	name     string
+	restore  func() error
+	previous *favoriteUndo // the removal before this one
 }
 
 // replacedQueue holds what belongs to a replaced queue besides its tracks.
@@ -327,6 +338,7 @@ const (
 	plUndoNone plManagerUndoKind = iota
 	plUndoTracks
 	plUndoPlaylist
+	plUndoFavorite // tracks holds the track that f removed from Favorites
 )
 
 type plManagerUndo struct {
@@ -335,9 +347,10 @@ type plManagerUndo struct {
 	name         string
 	tracks       []playlist.Track
 	missingLocal []bool
-	doc          []byte // raw TOML snapshot; when set, undo restores it verbatim
-	sorted       bool   // the undo of one or more sorts in a row
-	sortMode     int    // the sortMode before the edit
+	doc          []byte         // raw TOML snapshot; when set, undo restores it verbatim
+	sorted       bool           // the undo of one or more sorts in a row
+	sortMode     int            // the sortMode before the edit
+	previous     *plManagerUndo // the undo that follows this one
 }
 
 type playlistPickerScreen int

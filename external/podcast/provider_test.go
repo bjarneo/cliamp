@@ -1149,3 +1149,47 @@ func TestParallelInstancesKeepEveryChange(t *testing.T) {
 		t.Errorf("episodes = %d, want %d", got, instances)
 	}
 }
+
+// The undo of removals brings the shows back in their places, also after a
+// refresh that forgets the shows without a subscription.
+func TestRestoreFavorite(t *testing.T) {
+	p := newProviderTest(t, nil)
+	shows := []show{
+		{ID: "1", Title: "One", FeedURL: "https://example.com/1", Author: "Author", EpisodeCount: 12},
+		{ID: "2", Title: "Two", FeedURL: "https://example.com/2", Genre: "Science"},
+		{ID: "3", Title: "Three", FeedURL: "https://example.com/3"},
+	}
+	for _, s := range slices.Backward(shows) {
+		p.shows[s.FeedURL] = s
+		if _, _, err := p.ToggleFavorite("c:" + s.FeedURL); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var undo []func() error
+	for _, id := range []string{"f:" + shows[1].FeedURL, "s:" + shows[0].FeedURL} {
+		undo = append(undo, p.RestoreFavorite(id))
+		if added, _, err := p.ToggleFavorite(id); err != nil || added {
+			t.Fatalf("ToggleFavorite(%q) = %v, %v, want a removal", id, added, err)
+		}
+	}
+	if p.RestoreFavorite("f:"+shows[1].FeedURL) != nil {
+		t.Error("a show without a subscription has a restore function")
+	}
+	p.Refresh()
+	for range 2 { // The second round finds the subscriptions and changes nothing.
+		for _, restore := range slices.Backward(undo) {
+			if err := restore(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(p.subscriptions, shows) {
+			t.Fatalf("subscriptions after the undo = %+v, want %+v", p.subscriptions, shows)
+		}
+		if got := New("us"); !slices.Equal(func() []show { got.ensureLoaded(); return got.subscriptions }(), shows) {
+			t.Fatalf("file after the undo = %+v, want %+v", got.subscriptions, shows)
+		}
+	}
+	if s := p.shows[shows[0].FeedURL]; s != shows[0] {
+		t.Errorf("known show after the undo = %+v, want %+v", s, shows[0])
+	}
+}

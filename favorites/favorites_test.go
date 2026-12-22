@@ -567,3 +567,38 @@ path = "/b.mp3"
 		})
 	}
 }
+
+// The undo of removals brings the entries back in their places with their old
+// dates.
+func TestRestoreFunc(t *testing.T) {
+	s := newTestStore(t)
+	for _, path := range []string{"/c.mp3", "/b.mp3", "/a.mp3"} {
+		if _, err := s.Toggle(playlist.Track{Path: path, Title: path}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := os.ReadFile(s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var undo []func() error
+	for _, path := range []string{"/b.mp3", "/c.mp3"} {
+		undo = append(undo, s.RestoreFunc(path))
+		if added, err := s.Toggle(playlist.Track{Path: path}); err != nil || added {
+			t.Fatalf("Toggle(%q) = %v, %v, want a removal", path, added, err)
+		}
+	}
+	if s.RestoreFunc("/b.mp3") != nil {
+		t.Error("a track that is no favorite has a restore function")
+	}
+	for range 2 { // The second round finds the favorites and changes nothing.
+		for _, restore := range slices.Backward(undo) {
+			if err := restore(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if after, err := os.ReadFile(s.Path()); err != nil || string(after) != string(before) {
+			t.Fatalf("file after the undo = %q, %v, want %q", after, err, before)
+		}
+	}
+}

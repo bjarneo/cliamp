@@ -388,6 +388,15 @@ type FavoriteToggler interface {
 	ToggleFavorite(id string) (added bool, name string, err error)
 }
 
+// FavoriteRestorer is implemented by providers whose favorites have an order,
+// so a second ToggleFavorite does not undo a removal.
+type FavoriteRestorer interface {
+	// RestoreFavorite returns a function that undoes the removal of the
+	// favorite id. Call it before ToggleFavorite. The function puts the item
+	// back in its place. It is nil when id is not a favorite.
+	RestoreFavorite(id string) (restore func() error)
+}
+
 // CatalogLoader is implemented by providers that support lazy-loading
 // catalog pages from an external source (e.g. Radio Browser API).
 type CatalogLoader interface {

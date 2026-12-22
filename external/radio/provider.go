@@ -28,6 +28,7 @@ import (
 // Compile-time interface checks.
 var (
 	_ provider.FavoriteToggler        = (*Provider)(nil)
+	_ provider.FavoriteRestorer       = (*Provider)(nil)
 	_ provider.CatalogLoader          = (*Provider)(nil)
 	_ provider.CatalogSearcher        = (*Provider)(nil)
 	_ provider.SectionedList          = (*Provider)(nil)
@@ -514,6 +515,15 @@ func (p *Provider) ToggleFavorite(id string) (added bool, name string, err error
 	// waits for the write.
 	added, err = p.favorites.Toggle(s)
 	return added, s.Name, err
+}
+
+// RestoreFavorite implements provider.FavoriteRestorer.
+func (p *Provider) RestoreFavorite(id string) func() error {
+	s, err := p.favoriteTarget(id)
+	if err != nil {
+		return nil
+	}
+	return p.favorites.restoreFunc(s.URL)
 }
 
 // favoriteTarget resolves the station behind a catalog, search or favorite ID.

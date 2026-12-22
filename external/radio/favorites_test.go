@@ -427,3 +427,46 @@ func TestFavoritesUpdateMovesAStationToItsNewURL(t *testing.T) {
 		t.Fatalf("missing Update = %v, %v; want false, nil", updated, err)
 	}
 }
+
+// The undo of removals brings the stations back in their places with all their
+// details.
+func TestRestoreFavorite(t *testing.T) {
+	p := newTestProvider(t)
+	stations := []CatalogStation{
+		{Name: "One", URL: "https://radio.example/1", StationUUID: "uuid-1", Country: "Norway", Bitrate: 128},
+		{Name: "Two", URL: "https://radio.example/2", StationUUID: "uuid-2", Tags: "jazz"},
+		{Name: "Three", URL: "https://radio.example/3"},
+	}
+	for _, s := range stations {
+		if _, err := p.favorites.Toggle(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The catalog knows the same station with other details.
+	p.AppendCatalog([]CatalogStation{{Name: "Two again", URL: stations[1].URL}})
+	var undo []func() error
+	for _, id := range []string{"c:" + stations[1].URL, "f:" + stations[0].URL} {
+		undo = append(undo, p.RestoreFavorite(id))
+		if added, _, err := p.ToggleFavorite(id); err != nil || added {
+			t.Fatalf("ToggleFavorite(%q) = %v, %v, want a removal", id, added, err)
+		}
+	}
+	for _, id := range []string{"f:" + stations[0].URL, "c:" + stations[1].URL, "c:unknown", "l:0"} {
+		if p.RestoreFavorite(id) != nil {
+			t.Errorf("%q is no favorite but has a restore function", id)
+		}
+	}
+	for range 2 { // The second round finds the favorites and changes nothing.
+		for _, restore := range slices.Backward(undo) {
+			if err := restore(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := p.favorites.Stations(); !slices.Equal(got, stations) {
+			t.Fatalf("favorites after the undo = %+v, want %+v", got, stations)
+		}
+		if got := LoadFavorites().Stations(); !slices.Equal(got, stations) {
+			t.Fatalf("file after the undo = %+v, want %+v", got, stations)
+		}
+	}
+}
