@@ -79,6 +79,7 @@ type spotifyStreamer struct {
 
 	// Only fill uses these fields.
 	pageMs     int64 // the PositionMs of source after its last read or seek
+	oldMs      int64 // the PositionMs of source before its last seek
 	emptyReads int   // reads in a row without a sample
 	recoveries int
 
@@ -227,6 +228,9 @@ func (s *spotifyStreamer) read(source librespot.AudioSource, space []float32) er
 	n, err := source.Read(space)
 	n /= spotifyChannels // drop a trailing mono sample
 	pageMs := source.PositionMs()
+	if n == 0 && pageMs == s.oldMs {
+		pageMs = s.pageMs // the source decoded no page after the seek
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -273,10 +277,13 @@ func (s *spotifyStreamer) moveSource(source librespot.AudioSource, target int) e
 }
 
 // moved prepares read for a source that moved to the track position target.
-// oldMs is the PositionMs that the source had. A seek behind the last page does
-// not change it, and then target is the better value.
+// oldMs is the PositionMs that the source had. The Vorbis decoder keeps it
+// when it finds no page at the target, and returns no error. That happens
+// behind the last page, and when the server closes the connection. Then target
+// is the better value.
 func (s *spotifyStreamer) moved(source librespot.AudioSource, oldMs int64, target int) {
 	s.emptyReads = 0
+	s.oldMs = oldMs
 	s.pageMs = source.PositionMs()
 	if s.pageMs == oldMs {
 		s.pageMs = framesToMs(target)

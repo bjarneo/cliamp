@@ -3,6 +3,7 @@ package spotify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"slices"
@@ -20,14 +21,16 @@ var _ player.LockFreeStatus = (*spotifyStreamer)(nil)
 // pagedSource stands in for the Vorbis decoder and its download. Each sample
 // holds its track position plus 1, so silence is 0. As in the decoder,
 // PositionMs is the end of the last decoded page, and a seek decodes the page
-// that it lands on.
+// that it lands on. A seek takes io.EOF as the end of the track, also when the
+// server closed the connection.
 type pagedSource struct {
 	length   int                // frames in the track
 	pageSize int                // frames in a page
 	drift    int                // frames from the target of a seek to its page
 	network  func(at int) error // waits for the page at a track position
 	seeks    []int64            // the targets of all seeks
-	at, end  int                // the next frame, and the end of the last page
+	at, end  int                // the next frame, and the end of its page
+	decoded  int                // the end of the last decoded page
 }
 
 func (s *pagedSource) decodePage() error {
@@ -40,6 +43,7 @@ func (s *pagedSource) decodePage() error {
 		}
 	}
 	s.end = min(s.end+s.pageSize, s.length)
+	s.decoded = s.end
 	return nil
 }
 
@@ -62,13 +66,13 @@ func (s *pagedSource) SetPositionMs(ms int64) error {
 	s.seeks = append(s.seeks, ms)
 	s.at = max(msToFrames(ms)+s.drift, 0)
 	s.end = s.at
-	if err := s.decodePage(); err != nil && err != io.EOF {
+	if err := s.decodePage(); err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 	return nil
 }
 
-func (s *pagedSource) PositionMs() int64 { return framesToMs(s.end) }
+func (s *pagedSource) PositionMs() int64 { return framesToMs(s.decoded) }
 
 func streamOf(source *pagedSource) *librespotPlayer.Stream {
 	return &librespotPlayer.Stream{Source: source}
@@ -358,6 +362,44 @@ func TestSpotifyStreamerReconnectsWithoutGap(t *testing.T) {
 		}
 		if !released {
 			t.Error("the lost stream was not cancelled")
+		}
+	})
+}
+
+// A loss that ends in io.EOF does not fail the seek, but the next read. The
+// new stream has to open at the target of the seek.
+func TestSpotifyStreamerReopensAtSeekTarget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const length = 60 * spotifySampleRate
+		const target = 40 * spotifySampleRate
+		lost := func(at int) error {
+			if at < 10*spotifySampleRate {
+				return nil
+			}
+			return fmt.Errorf("failed downloading chunk 7: %w", io.EOF)
+		}
+		s := newSpotifyStreamer(streamOf(&pagedSource{length: length, pageSize: 4410, network: lost}), nil)
+		defer s.Close()
+		var opened []int64
+		s.reopen = func(_ context.Context, positionMs int64) (*librespotPlayer.Stream, context.CancelFunc, error) {
+			opened = append(opened, positionMs)
+			replacement := &pagedSource{length: length, pageSize: 4410}
+			if len(opened) == 1 {
+				replacement.network = lost // the server closes the new connection too
+			}
+			return streamOf(replacement), func() {}, replacement.SetPositionMs(positionMs)
+		}
+		s.start()
+		playBlock(t, s)
+
+		if err := s.Seek(target); err != nil {
+			t.Fatalf("Seek() = %v", err)
+		}
+		if end, more := playAudio(t, s, target); more || end != length {
+			t.Fatalf("the track ended at frame %d, more = %v, want frame %d", end, more, length)
+		}
+		if want := []int64{40_000, 40_000}; !slices.Equal(opened, want) {
+			t.Errorf("the stream reopened at %v ms, want %v", opened, want)
 		}
 	})
 }
