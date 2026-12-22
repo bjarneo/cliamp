@@ -31,6 +31,12 @@ const (
 	// spotifyMaxRecoveries bounds recoveries per track, so a stream that
 	// fails at the same point every time cannot loop forever.
 	spotifyMaxRecoveries = 3
+
+	// spotifyEndReads is the number of reads in a row without a sample that
+	// ends a track. The Vorbis decoder of go-librespot returns io.EOF with the
+	// last chunk of the file and again with the last page. Both reads can be
+	// empty while the decoder still holds the last samples.
+	spotifyEndReads = 3
 )
 
 // spotifyRecoverBackoff returns the wait before reopen attempt n+1. Tests
@@ -111,7 +117,23 @@ func (s *spotifyStreamer) Stream(samples [][2]float64) (n int, ok bool) {
 		s.buf = make([]float32, needed)
 	}
 
-	nRead, err := s.source.Read(s.buf[:needed])
+	// The gapless streamer takes a short block as the end of the track, so read
+	// until the block is full or the source has no more samples.
+	var nRead int
+	var err error
+	for empty := 0; nRead < needed && empty < spotifyEndReads; {
+		var n int
+		n, err = s.source.Read(s.buf[nRead:needed])
+		if err != nil && err != io.EOF {
+			break
+		}
+		nRead += n
+		if n > 0 {
+			empty = 0
+		} else {
+			empty++
+		}
+	}
 	if err != nil && err != io.EOF {
 		if s.closing.Load() {
 			return 0, false

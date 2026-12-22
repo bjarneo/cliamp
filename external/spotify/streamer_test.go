@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"runtime"
@@ -430,5 +431,90 @@ func TestSpotifyStreamerStreamAllocations(t *testing.T) {
 		}
 	}); allocs != 0 {
 		t.Errorf("Stream() allocations = %v, want 0", allocs)
+	}
+}
+
+// endingSource ends as the Vorbis decoder of go-librespot does. It returns
+// io.EOF with the last chunk of the file, and again with the last page, while
+// it still holds samples.
+type endingSource struct {
+	steps []decodeStep // what the decoder finds when it holds no samples
+	held  []float32
+	value float32
+}
+
+// decodeStep adds frames to the decoder. With eof, the read ends there.
+type decodeStep struct {
+	frames int
+	eof    bool
+}
+
+func (s *endingSource) Read(p []float32) (int, error) {
+	n := 0
+	for n < len(p) {
+		if len(s.held) > 0 {
+			c := copy(p[n:], s.held)
+			s.held = s.held[c:]
+			n += c
+			continue
+		}
+		if len(s.steps) == 0 {
+			return n, io.EOF
+		}
+		step := s.steps[0]
+		s.steps = s.steps[1:]
+		for range step.frames {
+			s.value++
+			s.held = append(s.held, s.value, s.value)
+		}
+		if step.eof {
+			return n, io.EOF
+		}
+	}
+	return n, nil
+}
+
+func (*endingSource) SetPositionMs(int64) error { return nil }
+func (*endingSource) PositionMs() int64         { return 0 }
+
+// The gapless streamer ends a track at the first short block, so a short
+// block must hold the last samples of the track.
+func TestSpotifyStreamerPlaysLastSamples(t *testing.T) {
+	tests := []struct {
+		name  string
+		steps []decodeStep
+	}{
+		{"last chunk and last page", []decodeStep{{frames: 100}, {eof: true}, {frames: 30}, {frames: 20, eof: true}}},
+		{"last chunk on a block boundary", []decodeStep{{frames: 128}, {eof: true}, {frames: 50, eof: true}}},
+		{"last page alone", []decodeStep{{frames: 100}, {frames: 20, eof: true}}},
+		{"last page on a block boundary", []decodeStep{{frames: 128}, {frames: 64, eof: true}}},
+		{"last page without samples", []decodeStep{{frames: 100}, {eof: true}, {eof: true}}},
+		{"one short page", []decodeStep{{frames: 5, eof: true}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			want := 0
+			for _, step := range tt.steps {
+				want += step.frames
+			}
+			s := newSpotifyStreamer(&librespotPlayer.Stream{Source: &endingSource{steps: tt.steps}}, nil)
+			block := make([][2]float64, 64)
+			got := 0
+			for {
+				n, ok := s.Stream(block)
+				for _, frame := range block[:n] {
+					got++
+					if want := float64(got); frame != [2]float64{want, want} {
+						t.Fatalf("frame %d = %v, want %v", got, frame, want)
+					}
+				}
+				if !ok || n < len(block) {
+					break
+				}
+			}
+			if got != want {
+				t.Errorf("the track played %d of %d frames", got, want)
+			}
+		})
 	}
 }
