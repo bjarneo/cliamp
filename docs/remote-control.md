@@ -375,8 +375,9 @@ functions:
 changes its station favorite. A provider that keeps favorites gets the change
 too. `track.rate` needs a provider that keeps ratings. Otherwise it fails with
 `unsupported`. A `track.*` call with no track while no track plays fails with
-`conflict`. `lyrics.get` fails with `not_found` when no source has lyrics for
-the track.
+`conflict`. `track.save` works for yt-dlp tracks, such as YouTube or SoundCloud
+tracks. It fails with `failed` for any other track. `lyrics.get` fails with
+`not_found` when no source has lyrics for the track.
 
 ### Settings
 

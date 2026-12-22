@@ -444,7 +444,7 @@ cliamp provider favorite radio ID           # flip the favorite of a playlist or
 cliamp provider catalog radio                # load the next page of the radio directory
 cliamp favorite [on|off|toggle]              # the ♥ favorite of the track that plays
 cliamp rate 4                                # rate the track that plays. 0 removes the rating.
-cliamp save                                  # save the track that plays to the download folder
+cliamp save                                  # save the yt-dlp track that plays to the download folder
 cliamp lyrics                                # print the lyrics of the track that plays
 ```
 
@@ -460,6 +460,9 @@ The other paged commands except search return all items by default, including
 
 `provider playlists` prints partial results and sends the provider warning to
 stderr. With `--json`, the response includes the `warning` field instead.
+
+`cliamp save` downloads a track that plays through [yt-dlp](yt-dlp.md), such as
+a YouTube or SoundCloud track. For any other track, it fails with exit code 1.
 
 ### Exit codes and time limits
 

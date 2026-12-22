@@ -229,7 +229,7 @@ func TestSaveToRejectsUnsafeSourcesAndSameFile(t *testing.T) {
 			setup: func(t *testing.T) (playlist.Track, string) {
 				return playlist.Track{Path: subDir, Title: "Dir"}, saveDir
 			},
-			wantError: "only downloaded tracks can be saved",
+			wantError: "only yt-dlp tracks, such as YouTube, can be saved",
 		},
 		{
 			name: "rejects symlink pointing outside temp dir",
@@ -243,7 +243,7 @@ func TestSaveToRejectsUnsafeSourcesAndSameFile(t *testing.T) {
 				}
 				return playlist.Track{Path: link, Title: "Escape"}, saveDir
 			},
-			wantError: "only downloaded tracks can be saved",
+			wantError: "only yt-dlp tracks, such as YouTube, can be saved",
 		},
 		{
 			name: "rejects same-file copy",

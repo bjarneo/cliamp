@@ -77,13 +77,13 @@ func TestSaveTrackKeyUsesTrackSaveRules(t *testing.T) {
 			name:       "sibling of the temp dir",
 			source:     "tmpx/own.mp3",
 			track:      playlist.Track{Title: "Own"},
-			wantStatus: "Save failed: only downloaded tracks can be saved",
+			wantStatus: "Save failed: only yt-dlp tracks, such as YouTube, can be saved",
 		},
 		{
 			name:       "stream",
 			source:     "tmp/dl/live.mp3",
 			track:      playlist.Track{Title: "Live", Stream: true},
-			wantStatus: "Save failed: only downloaded tracks can be saved",
+			wantStatus: "Save failed: only yt-dlp tracks, such as YouTube, can be saved",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

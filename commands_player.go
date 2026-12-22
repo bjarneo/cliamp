@@ -1051,7 +1051,7 @@ func rateCommand() *cli.Command {
 func saveCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "save",
-		Usage: "save the track that plays to the download folder",
+		Usage: "save the yt-dlp track that plays, such as YouTube, to the download folder",
 		Action: func(ctx context.Context, c *cli.Command) error {
 			var result ipc.SaveResult
 			if err := callIPC(ctx, "track.save", nil, &result); err != nil {

@@ -709,7 +709,7 @@ func catalog() []Method {
 			required(between(param("rating", TypeInteger, "Stars from 1 to 5, or 0 to remove the rating."), 0, 5)),
 			param("track", TypeTrack, "The track. The default is the track that plays."),
 		}}))),
-		long(Method{Name: "track.save", Description: "Download the track that plays to the download directory."}),
+		long(Method{Name: "track.save", Description: "Download the yt-dlp track that plays, such as a YouTube track, to the download directory."}),
 		library(long(Method{Name: "lyrics.get", Description: "Find the lyrics of the track that plays."})),
 
 		control(Method{Name: "eq.get", Description: "Read the equalizer, its band frequencies and its presets."}),

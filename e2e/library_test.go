@@ -366,7 +366,7 @@ func TestSaveAndLyrics(t *testing.T) {
 	}
 
 	t.Log("track.save refuses a track that is not a download")
-	if f := e.reject("track.save", nil); f.Code != "failed" || !strings.Contains(f.Message, "only downloaded tracks") {
+	if f := e.reject("track.save", nil); f.Code != "failed" || !strings.Contains(f.Message, "only yt-dlp tracks") {
 		t.Fatalf("track.save of a local track = %s: %s", f.Code, f.Message)
 	}
 }

@@ -60,7 +60,7 @@ func SaveTo(ctx context.Context, track playlist.Track, directory string) (string
 	}
 	resolvedSource, srcInfo, ok := insideTempDir(track.Path)
 	if track.Stream || !ok {
-		return "", fmt.Errorf("only downloaded tracks can be saved")
+		return "", fmt.Errorf("only yt-dlp tracks, such as YouTube, can be saved")
 	}
 
 	title := cleanNamePart(track.Title, maxTitleBytes)
