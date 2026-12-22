@@ -17,7 +17,13 @@ import (
 	"github.com/bjarneo/cliamp/resolve"
 )
 
-const maxSaveCollisionAttempts = 1000
+const (
+	maxSaveCollisionAttempts = 1000
+
+	// Most file systems hold 255 bytes in a file name.
+	maxArtistBytes = 60
+	maxTitleBytes  = 150
+)
 
 // Directory resolves the configured directory, falling back to ~/Music/cliamp.
 // It expands a leading ~ to the home directory of the user.
@@ -57,12 +63,12 @@ func SaveTo(ctx context.Context, track playlist.Track, directory string) (string
 		return "", fmt.Errorf("only downloaded tracks can be saved")
 	}
 
-	title := cleanNamePart(track.Title)
+	title := cleanNamePart(track.Title, maxTitleBytes)
 	if title == "" {
 		base := filepath.Base(resolvedSource)
-		title = cleanNamePart(strings.TrimSuffix(base, filepath.Ext(base)))
+		title = cleanNamePart(strings.TrimSuffix(base, filepath.Ext(base)), maxTitleBytes)
 	}
-	artist := cleanNamePart(track.Artist)
+	artist := cleanNamePart(track.Artist, maxArtistBytes)
 	name := title
 	if artist != "" {
 		if name != "" {
@@ -140,7 +146,9 @@ func NeedsDownload(track playlist.Track) bool {
 	return playlist.IsYouTubeURL(track.Path) || playlist.IsYTDL(track.Path)
 }
 
-func cleanNamePart(s string) string {
+// cleanNamePart removes the characters that a file name cannot hold and cuts s
+// at limit bytes.
+func cleanNamePart(s string, limit int) string {
 	s = strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f || unicode.IsControl(r) {
 			return -1
@@ -150,7 +158,12 @@ func cleanNamePart(s string) string {
 		}
 		return r
 	}, s)
-	return strings.TrimSpace(s)
+	s = strings.TrimSpace(s)
+	if len(s) > limit {
+		// ToValidUTF8 drops the character that the cut breaks.
+		s = strings.TrimSpace(strings.ToValidUTF8(s[:limit], ""))
+	}
+	return s
 }
 
 func cleanExt(ext string) string {

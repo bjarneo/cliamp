@@ -161,6 +161,37 @@ func TestSaveToSanitizesFilenameAndGuardsSpecialStems(t *testing.T) {
 	}
 }
 
+// A file name holds 255 bytes on most file systems, which is 85 characters in
+// Chinese, Japanese or Korean.
+func TestSaveToLimitsTheName(t *testing.T) {
+	tmpDir := t.TempDir()
+	for _, env := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(env, tmpDir)
+	}
+	src := filepath.Join(tmpDir, "dl.flac")
+	if err := os.WriteFile(src, []byte("audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, artist, title, want string
+	}{
+		{"long title", "Artist", strings.Repeat("音", 90), "Artist - " + strings.Repeat("音", 50) + ".flac"},
+		{"long artist", strings.Repeat("é", 200), "Song", strings.Repeat("é", 30) + " - Song.flac"},
+		{"cut inside a character", "A", "ab" + strings.Repeat("音", 90), "A - ab" + strings.Repeat("音", 49) + ".flac"},
+		{"cut before a space", "A", strings.Repeat("a", 149) + " b", "A - " + strings.Repeat("a", 149) + ".flac"},
+		{"at the limit", strings.Repeat("a", 60), strings.Repeat("b", 150), strings.Repeat("a", 60) + " - " + strings.Repeat("b", 150) + ".flac"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			got, err := SaveTo(context.Background(), playlist.Track{Path: src, Artist: tt.artist, Title: tt.title}, dir)
+			if want := filepath.Join(dir, tt.want); err != nil || got != want {
+				t.Fatalf("SaveTo() = %q, %v, want %q", got, err, want)
+			}
+		})
+	}
+}
+
 func TestSaveToRejectsUnsafeSourcesAndSameFile(t *testing.T) {
 	root := t.TempDir()
 	tmpDir := filepath.Join(root, "tmp")

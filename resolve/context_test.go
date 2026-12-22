@@ -64,6 +64,16 @@ named() { printf '"%s"\n' "$dir/Artist - S\\u00f6ng.$1"; }
 	}
 }
 
+// A file name holds 255 bytes on most file systems. The limits also leave room
+// for the names of fragments, such as .part-Frag1234.part.
+func TestDownloadYTDLContextLimitsTheName(t *testing.T) {
+	fakeYTDL(t, `while [ "$1" != -o ]; do shift; done; echo "$2" >&2; exit 1`)
+	_, err := DownloadYTDLContext(context.Background(), "https://example.com/v1", t.TempDir())
+	if want := "%(artist,uploader).60B - %(title).150B.%(ext)s"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("output template in %v, want %s", err, want)
+	}
+}
+
 // TestContextVariantsStopAtCancel checks that a cancel stops a slow yt-dlp
 // run at once.
 func TestContextVariantsStopAtCancel(t *testing.T) {

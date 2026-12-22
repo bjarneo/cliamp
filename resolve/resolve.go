@@ -1202,7 +1202,10 @@ func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, 
 		return "", ytdlbin.NotFoundError(err)
 	}
 
-	outTemplate := filepath.Join(saveDir, "%(artist,uploader)s - %(title)s.%(ext)s")
+	// The limits in bytes keep the name below 255 bytes, also when yt-dlp adds
+	// .part-Frag1234.part to it. --trim-filenames of the user is off, because
+	// yt-dlp counts the directory in that limit.
+	outTemplate := filepath.Join(saveDir, "%(artist,uploader).60B - %(title).150B.%(ext)s")
 	args := []string{
 		"-f", "bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio",
 		"--no-playlist",
@@ -1210,6 +1213,7 @@ func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, 
 		// The yt-dlp config of the user can convert the file, which changes
 		// its name. The path is final only after the last step.
 		"--print", "after_move:%(filepath)j",
+		"--trim-filenames", "0",
 		"-o", outTemplate,
 	}
 	cookieArgs, cleanup, err := ytdlcookies.Args(pageURL)
