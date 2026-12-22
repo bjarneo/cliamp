@@ -47,8 +47,8 @@ shows the code for the main items.
 ### Configuration
 
 - [ ] `config/config.go`: add a `<Name>Config` struct with an `IsSet` method
-  and a `set(key, val)` method, a field on `Config`, and a case in the section
-  switch of `Load`. The doc comment of the struct names the enable rule. When
+  and a `set(key, val)` method, a field on `Config`, and a case in
+  `setter`. The doc comment of the struct names the enable rule. When
   the section header alone turns the provider on, as `[spotify]` does, also
   add a case to the header switch of `Load`.
 - [ ] `config/<name>_test.go`: table-driven tests for the keys of the section.
@@ -323,22 +323,30 @@ type MyServiceConfig struct {
 func (c MyServiceConfig) IsSet() bool { return c.URL != "" && c.Token != "" }
 
 // set applies one key of the [myservice] section.
-func (c *MyServiceConfig) set(key, val string) {
+func (c *MyServiceConfig) set(key, val string) error {
     switch key {
     case "url":
         c.URL = parseString(val)
     case "token":
         c.Token = parseString(val)
+    default:
+        return errUnknownKey
     }
+    return nil
 }
 ```
 
-Add the `MyService MyServiceConfig` field to `Config`. Then add a case to the
-section switch of `Load`:
+cliamp tells the user about each line whose `set` returns an error. For a value
+that is not a string, use `setBool`, `setInt`, `setFloat` or `setChoice`. They
+return the error for a value that they cannot read. Never put the value in an
+error.
+
+Add the `MyService MyServiceConfig` field to `Config`. Then add a case to
+`setter`:
 
 ```go
 case "myservice":
-    cfg.MyService.set(key, val)
+    return c.MyService.set
 ```
 
 Users write this section:

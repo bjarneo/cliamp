@@ -220,6 +220,68 @@ func scalar(val string) string {
 	return val
 }
 
+// errUnknownKey is the error of a set method for a key that it does not know.
+var errUnknownKey = errors.New("unknown key")
+
+// A set method returns one of these errors when it cannot read the value. No
+// error text holds the value itself, because a value can be a password.
+var (
+	errNeedsBool   = errors.New("needs true or false without quotes")
+	errNeedsInt    = errors.New("needs a whole number without quotes")
+	errNeedsNumber = errors.New("needs a number without quotes")
+)
+
+// setBool stores the bool val in dst. It keeps dst when val is no bool.
+func setBool(dst *bool, val string) error {
+	v, ok := parseBool(val)
+	if !ok {
+		return errNeedsBool
+	}
+	*dst = v
+	return nil
+}
+
+// setInt stores the integer val in dst. It keeps dst when val is no integer.
+func setInt(dst *int, val string) error {
+	v, ok := parseInt(val)
+	if !ok {
+		return errNeedsInt
+	}
+	*dst = v
+	return nil
+}
+
+// setFloat stores the number val in dst. It keeps dst when val is no number.
+func setFloat(dst *float64, val string) error {
+	v, ok := parseFloat(val)
+	if !ok {
+		return errNeedsNumber
+	}
+	*dst = v
+	return nil
+}
+
+// setChoice stores val in dst when it is one of choices, in any letter case. It
+// keeps dst for an empty val.
+func setChoice(dst *string, val string, choices ...string) error {
+	v := strings.ToLower(strings.TrimSpace(parseString(val)))
+	switch {
+	case v == "":
+		return nil
+	case !slices.Contains(choices, v):
+		last := len(choices) - 1
+		return fmt.Errorf("needs %s or %q", `"`+strings.Join(choices[:last], `", "`)+`"`, choices[last])
+	}
+	*dst = v
+	return nil
+}
+
+// isCountryCode reports whether s has the form of an ISO 3166-1 alpha-2 code.
+func isCountryCode(s string) bool {
+	letter := func(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
+	return len(s) == 2 && letter(s[0]) && letter(s[1])
+}
+
 // Native provider sections follow one of two enable rules. Each provider struct
 // names its rule, and its IsSet method applies it.
 //
@@ -255,15 +317,16 @@ func (n NavidromeConfig) IsSet() bool {
 // setHeader applies one key of the [navidrome.headers] section. The key is
 // the header name. NewHostHeaders rejects an empty name with a warning. The
 // value follows the rules of parseString.
-func (n *NavidromeConfig) setHeader(key, val string) {
+func (n *NavidromeConfig) setHeader(key, val string) error {
 	if n.Headers == nil {
 		n.Headers = make(map[string]string)
 	}
 	n.Headers[key] = parseString(val)
+	return nil
 }
 
 // set applies one key of the [navidrome] section.
-func (n *NavidromeConfig) set(key, val string) {
+func (n *NavidromeConfig) set(key, val string) error {
 	switch key {
 	case "url":
 		n.URL = parseString(val)
@@ -275,14 +338,24 @@ func (n *NavidromeConfig) set(key, val string) {
 		n.BrowseSort = parseString(val)
 	case "start_view":
 		n.StartView = parseString(val)
+		switch n.StartView {
+		case "", "playlists", "artist", "album", "artist_album":
+		default:
+			return errors.New(`needs "playlists", "artist", "album" or "artist_album"`)
+		}
 	case "format":
 		n.Format = parseString(val)
 	case "scrobble":
 		// Opt-out: only mark disabled when the value is explicitly false.
-		if v, ok := parseBool(val); ok {
-			n.ScrobbleDisabled = !v
+		v, ok := parseBool(val)
+		if !ok {
+			return errNeedsBool
 		}
+		n.ScrobbleDisabled = !v
+	default:
+		return errUnknownKey
 	}
+	return nil
 }
 
 // SpotifyConfig holds settings for the Spotify provider. Requires a Spotify
@@ -325,23 +398,20 @@ func (s SpotifyConfig) ResolveClientID(fallbackID string) string {
 }
 
 // set applies one key of the [spotify] section.
-func (s *SpotifyConfig) set(key, val string) {
+func (s *SpotifyConfig) set(key, val string) error {
 	switch key {
 	case "enabled":
-		if v, ok := parseBool(val); ok {
-			s.Disabled = !v
+		v, ok := parseBool(val)
+		if !ok {
+			return errNeedsBool
 		}
+		s.Disabled = !v
 	case "client_id":
 		s.ClientID = parseString(val)
 	case "bitrate":
-		if v, ok := parseInt(val); ok {
-			s.Bitrate = v
-		}
+		return setInt(&s.Bitrate, val)
 	case "backend":
-		b := strings.ToLower(strings.TrimSpace(parseString(val)))
-		if b == "librespot" || b == "soloist" {
-			s.Backend = b
-		}
+		return setChoice(&s.Backend, val, "librespot", "soloist")
 	case "soloist_api_key":
 		s.SoloistAPIKey = strings.TrimSpace(parseString(val))
 	case "soloist_path":
@@ -349,16 +419,17 @@ func (s *SpotifyConfig) set(key, val string) {
 	case "soloist_device":
 		s.SoloistDevice = strings.TrimSpace(parseString(val))
 	case "soloist_quality":
-		q := strings.ToLower(strings.TrimSpace(parseString(val)))
-		switch q {
-		case "normal", "high", "very_high", "lossless":
-			s.SoloistQuality = q
-		}
+		return setChoice(&s.SoloistQuality, val, "normal", "high", "very_high", "lossless")
 	case "soloist_capture":
-		if v, ok := parseBool(val); ok {
-			s.SoloistCapture = &v
+		v, ok := parseBool(val)
+		if !ok {
+			return errNeedsBool
 		}
+		s.SoloistCapture = &v
+	default:
+		return errUnknownKey
 	}
+	return nil
 }
 
 // RadioConfig holds settings for the built-in Radio provider. Radio is always
@@ -373,11 +444,15 @@ type RadioConfig struct {
 }
 
 // set applies one key of the [radio] section.
-func (r *RadioConfig) set(key, val string) {
-	switch key {
-	case "country":
-		r.Country = strings.TrimSpace(parseString(val))
+func (r *RadioConfig) set(key, val string) error {
+	if key != "country" {
+		return errUnknownKey
 	}
+	r.Country = strings.TrimSpace(parseString(val))
+	if r.Country != "" && !strings.EqualFold(r.Country, "none") && !isCountryCode(r.Country) {
+		return errors.New(`needs a two-letter country code or "none"`)
+	}
+	return nil
 }
 
 // PodcastConfig tunes the always-available public podcast directory.
@@ -386,10 +461,15 @@ type PodcastConfig struct {
 }
 
 // set applies one key of the [podcast] section.
-func (p *PodcastConfig) set(key, val string) {
-	if key == "country" {
-		p.Country = strings.TrimSpace(parseString(val))
+func (p *PodcastConfig) set(key, val string) error {
+	if key != "country" {
+		return errUnknownKey
 	}
+	p.Country = strings.TrimSpace(parseString(val))
+	if p.Country != "" && !isCountryCode(p.Country) {
+		return errors.New("needs a two-letter country code")
+	}
+	return nil
 }
 
 // PlexConfig holds credentials for a Plex Media Server. ClientID and ServerID
@@ -414,7 +494,7 @@ func (p PlexConfig) IsSet() bool {
 }
 
 // set applies one key of the [plex] section.
-func (p *PlexConfig) set(key, val string) {
+func (p *PlexConfig) set(key, val string) error {
 	switch key {
 	case "url":
 		p.URL = parseString(val)
@@ -428,7 +508,10 @@ func (p *PlexConfig) set(key, val string) {
 		p.Libraries = parseStringSlice(val)
 	case "stations":
 		p.Stations = parseStringSlice(val)
+	default:
+		return errUnknownKey
 	}
+	return nil
 }
 
 // JellyfinConfig holds credentials for a Jellyfin server.
@@ -449,7 +532,7 @@ func (j JellyfinConfig) IsSet() bool {
 }
 
 // set applies one key of the [jellyfin] section.
-func (j *JellyfinConfig) set(key, val string) {
+func (j *JellyfinConfig) set(key, val string) error {
 	switch key {
 	case "url":
 		j.URL = parseString(val)
@@ -461,7 +544,10 @@ func (j *JellyfinConfig) set(key, val string) {
 		j.Password = parseString(val)
 	case "user_id":
 		j.UserID = parseString(val)
+	default:
+		return errUnknownKey
 	}
+	return nil
 }
 
 // EmbyConfig holds credentials for an Emby server.
@@ -482,7 +568,7 @@ func (e EmbyConfig) IsSet() bool {
 }
 
 // set applies one key of the [emby] section.
-func (e *EmbyConfig) set(key, val string) {
+func (e *EmbyConfig) set(key, val string) error {
 	switch key {
 	case "url":
 		e.URL = parseString(val)
@@ -494,7 +580,10 @@ func (e *EmbyConfig) set(key, val string) {
 		e.Password = parseString(val)
 	case "user_id":
 		e.UserID = parseString(val)
+	default:
+		return errUnknownKey
 	}
+	return nil
 }
 
 // DownloadsConfig selects the directory for saved audio. Empty uses ~/Music/cliamp.
@@ -503,10 +592,12 @@ type DownloadsConfig struct {
 }
 
 // set applies one key of the [downloads] section.
-func (d *DownloadsConfig) set(key, val string) {
-	if key == "directory" {
-		d.Directory = parseString(val)
+func (d *DownloadsConfig) set(key, val string) error {
+	if key != "directory" {
+		return errUnknownKey
 	}
+	d.Directory = parseString(val)
+	return nil
 }
 
 // Config holds user preferences loaded from the config file.
@@ -559,6 +650,7 @@ type Config struct {
 	Plugins          map[string]map[string]string // per-plugin config from [plugins.*] sections
 	LogLevel         string                       // log level: debug, info, warn, error (default "info")
 	LowPower         bool                         // reduce CPU by lowering UI cadence and disabling visualization
+	Ignored          []IgnoredLine                // the lines of config.toml that Load does not use
 	lowPowerSavedVis string                       // visualizer saved when clamp() forces "none" in low_power mode
 	lowPowerClamped  bool                         // true when clamp() overwrote Visualizer for low_power mode
 }
@@ -587,8 +679,130 @@ func defaultConfig() Config {
 	}
 }
 
+// IgnoredLine is a line of config.toml that Load does not use. Reason names the
+// key and never holds the value, because a value can be a password.
+type IgnoredLine struct {
+	Line   int
+	Reason string
+}
+
+func (l IgnoredLine) String() string {
+	return fmt.Sprintf("config.toml line %d: %s", l.Line, l.Reason)
+}
+
+// IgnoredNotice returns the first of the ignored lines and their count as 1
+// line for the user, or "" when Load uses every line.
+func (c Config) IgnoredNotice() string {
+	switch n := len(c.Ignored); n {
+	case 0:
+		return ""
+	case 1:
+		return c.Ignored[0].String()
+	default:
+		return fmt.Sprintf("config.toml has %d problems. Line %d: %s", n, c.Ignored[0].Line, c.Ignored[0].Reason)
+	}
+}
+
+// ignore notes that Load does not use the line.
+func (c *Config) ignore(line int, reason string) {
+	c.Ignored = append(c.Ignored, IgnoredLine{Line: line, Reason: reason})
+}
+
+// retiredKeys and retiredSections had a use in older versions of cliamp, which
+// wrote them to config.toml. A plugin replaces each of the sections. Load gives
+// no message for them.
+var (
+	retiredKeys     = []string{"compact", "telemetry"}
+	retiredSections = []string{
+		"audiobookshelf", "bandcamp", "ibroadcast", "lyrion", "mixcloud", "netease",
+		"qobuz", "soundcloud", "telegram", "tidal", "yandex", "ytmusic",
+	}
+)
+
+// setter returns the function that applies a key of section, or nil when cliamp
+// does not read the section.
+func (c *Config) setter(section string) func(key, val string) error {
+	switch section {
+	case "":
+		return c.setTopLevel
+	case "downloads":
+		return c.Downloads.set
+	case "navidrome":
+		return c.Navidrome.set
+	case "navidrome.headers":
+		return c.Navidrome.setHeader
+	case "spotify":
+		return c.Spotify.set
+	case "plex":
+		return c.Plex.set
+	case "radio":
+		return c.Radio.set
+	case "podcast":
+		return c.Podcast.set
+	case "jellyfin":
+		return c.Jellyfin.set
+	case "emby":
+		return c.Emby.set
+	}
+	if name, ok := pluginSection(section); ok {
+		return func(key, val string) error {
+			c.Plugins[name][key] = pluginValue(name, key, val)
+			return nil
+		}
+	}
+	return nil
+}
+
+// isTopLevel reports whether key belongs above the first section header.
+func isTopLevel(key string) bool {
+	return !errors.Is(new(Config).setTopLevel(key, ""), errUnknownKey)
+}
+
+// unknownKey returns the message for a key that section does not have. It says
+// where the key belongs when another place has it.
+func unknownKey(section, key, val string) string {
+	switch {
+	case !plainName(key):
+		return "unknown key"
+	case isTopLevel(key):
+		return "move " + key + " above the first [section]"
+	case section != "":
+		return "unknown key " + key + " in [" + section + "]"
+	}
+	// The key can be a dotted key or hold an inline table.
+	table := key
+	if dot := strings.LastIndexByte(key, '.'); dot > 0 && !strings.HasPrefix(val, "{") {
+		table = key[:dot]
+	}
+	if new(Config).setter(canonicalSection(table)) != nil {
+		return "put the keys of " + table + " below a [" + table + "] line"
+	}
+	return "unknown key " + key
+}
+
+// plainName reports whether name can be the name of a key or a section. A
+// message holds no other text, because on a broken line it can be a part of a
+// password.
+func plainName(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
+		return r != '_' && r != '-' && r != '.' && (r < '0' || r > '9') && (r|0x20 < 'a' || r|0x20 > 'z')
+	})
+}
+
+// openString reports whether val starts a string that does not end on the line.
+func openString(val string) bool {
+	if val == "" || (val[0] != '"' && val[0] != '\'') {
+		return false
+	}
+	if quotes := strings.Repeat(val[:1], 3); strings.HasPrefix(val, quotes) {
+		return !strings.Contains(val[3:], quotes)
+	}
+	return quoteEnd(val) < 0
+}
+
 // Load reads the config file from ~/.config/cliamp/config.toml.
-// Returns defaults if the file does not exist.
+// Returns defaults if the file does not exist. Config.Ignored names each line
+// that cliamp does not use, except the keys of plugins and of older versions.
 func Load() (Config, error) {
 	cfg := defaultConfig()
 
@@ -606,8 +820,11 @@ func Load() (Config, error) {
 	}
 
 	section := "" // current [section] header, empty = top-level
+	set := cfg.setter(section)
+	inString := false // the lines after an unclosed quote can be a part of the value
 	var legacyExpandPlaylist *bool
 	for i := 0; i < len(lines); {
+		n := i + 1
 		var line string
 		line, i = nextLine(lines, i)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -616,7 +833,7 @@ func Load() (Config, error) {
 
 		// Section header: [navidrome], [plex], [plugins.lastfm], etc.
 		if name, ok := sectionHeader(line); ok {
-			section = canonicalSection(name)
+			section, inString = canonicalSection(name), false
 			if section == "spotify" {
 				cfg.Spotify.Enabled = true
 			}
@@ -629,49 +846,59 @@ func Load() (Config, error) {
 					cfg.Plugins[name] = make(map[string]string)
 				}
 			}
+			set = cfg.setter(section)
+			switch {
+			case set != nil || slices.Contains(retiredSections, section):
+			case strings.HasPrefix(section, "["):
+				cfg.ignore(n, "a [section] header has 1 pair of brackets")
+			case plainName(section):
+				cfg.ignore(n, "unknown section ["+section+"]")
+			default:
+				cfg.ignore(n, "unknown section")
+			}
 			continue
 		}
 
 		key, val, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(key) == "" {
+		switch {
+		case line[0] == '[':
+			cfg.ignore(n, "not a [section] header")
+			continue
+		case !ok || strings.TrimSpace(key) == "":
+			if set != nil {
+				cfg.ignore(n, "not a key = value line")
+			}
 			continue
 		}
 		key = keyName(key)
 		val = strings.TrimSpace(val)
 
-		switch section {
-		case "":
-			cfg.setTopLevel(key, val)
-		case "downloads":
-			cfg.Downloads.set(key, val)
-		case "navidrome":
-			cfg.Navidrome.set(key, val)
-		case "navidrome.headers":
-			cfg.Navidrome.setHeader(key, val)
-		case "spotify":
-			cfg.Spotify.set(key, val)
-		case "ytmusic":
-			// Read only the direct URL option from legacy YouTube sections.
-			if key == "expand_playlist" {
+		if set == nil {
+			switch {
+			case section == "ytmusic" && key == "expand_playlist":
+				// Read only the direct URL option from legacy YouTube sections.
 				if v, ok := parseBool(val); ok {
 					legacyExpandPlaylist = &v
 				}
+			case slices.Contains(retiredSections, section) && isTopLevel(key):
+				cfg.ignore(n, unknownKey(section, key, val))
 			}
-		case "plex":
-			cfg.Plex.set(key, val)
-		case "radio":
-			cfg.Radio.set(key, val)
-		case "podcast":
-			cfg.Podcast.set(key, val)
-		case "jellyfin":
-			cfg.Jellyfin.set(key, val)
-		case "emby":
-			cfg.Emby.set(key, val)
-		default:
-			if name, ok := pluginSection(section); ok {
-				cfg.Plugins[name][key] = pluginValue(name, key, val)
-			}
+			continue
 		}
+		if section == "" && slices.Contains(retiredKeys, key) {
+			continue
+		}
+		err := set(key, val)
+		switch {
+		case err == nil:
+		case !errors.Is(err, errUnknownKey):
+			cfg.ignore(n, key+" "+err.Error())
+		case inString:
+			cfg.ignore(n, "unknown key")
+		default:
+			cfg.ignore(n, unknownKey(section, key, val))
+		}
+		inString = openString(val) || inString && err != nil
 	}
 
 	if cfg.ExpandPlaylist == nil {
@@ -913,57 +1140,35 @@ func pluginValue(plugin, key, val string) string {
 }
 
 // setTopLevel applies one key before the first section header.
-func (c *Config) setTopLevel(key, val string) {
+func (c *Config) setTopLevel(key, val string) error {
 	switch key {
 	case "volume":
-		if v, ok := parseFloat(val); ok {
-			c.Volume = v
-		}
+		return setFloat(&c.Volume, val)
 	case "volume_min":
-		if v, ok := parseFloat(val); ok {
-			c.VolumeMin = v
-		}
+		return setFloat(&c.VolumeMin, val)
 	case "vis_volume_linked":
-		if v, ok := parseBool(val); ok {
-			c.VisVolumeLinked = v
-		}
+		return setBool(&c.VisVolumeLinked, val)
 	case "repeat":
-		val = parseString(val)
-		switch strings.ToLower(val) {
-		case "all", "one", "off":
-			c.Repeat = strings.ToLower(val)
-		}
+		return setChoice(&c.Repeat, val, "off", "all", "one")
 	case "shuffle":
-		if v, ok := parseBool(val); ok {
-			c.Shuffle = v
-		}
+		return setBool(&c.Shuffle, val)
 	case "mono":
-		if v, ok := parseBool(val); ok {
-			c.Mono = v
-		}
+		return setBool(&c.Mono, val)
 	case "replaygain":
-		switch v := strings.ToLower(parseString(val)); v {
-		case "off", "track", "album":
-			c.ReplayGain = v
-		}
+		return setChoice(&c.ReplayGain, val, "off", "track", "album")
 	case "replaygain_preamp":
-		if v, ok := parseFloat(val); ok {
-			c.ReplayGainPreamp = v
-		}
+		return setFloat(&c.ReplayGainPreamp, val)
 	case "auto_play":
-		if v, ok := parseBool(val); ok {
-			c.AutoPlay = v
-		}
+		return setBool(&c.AutoPlay, val)
 	case "seek_large_step_sec":
-		if v, ok := parseInt(val); ok {
-			c.SeekStepLarge = v
-		}
+		return setInt(&c.SeekStepLarge, val)
 	case "lyrics_offset_ms":
-		if v, ok := parseInt(val); ok {
-			c.LyricsOffsetMs = v
-		}
+		return setInt(&c.LyricsOffsetMs, val)
 	case "eq":
-		c.EQ = parseEQ(val)
+		var ok bool
+		if c.EQ, ok = parseEQ(val); !ok {
+			return errors.New("needs a list of 10 numbers")
+		}
 	case "eq_preset":
 		c.EQPreset = parseString(val)
 	case "theme":
@@ -973,60 +1178,41 @@ func (c *Config) setTopLevel(key, val string) {
 	case "visualizer":
 		c.Visualizer = parseString(val)
 	case "vis_rows":
-		if v, ok := parseInt(val); ok {
-			c.VisRows = v
-		}
+		return setInt(&c.VisRows, val)
 	case "sample_rate":
-		if v, ok := parseInt(val); ok {
-			c.SampleRate = v
-		}
+		return setInt(&c.SampleRate, val)
 	case "buffer_ms":
-		if v, ok := parseInt(val); ok {
-			c.BufferMs = v
-		}
+		return setInt(&c.BufferMs, val)
 	case "resample_quality":
-		if v, ok := parseInt(val); ok {
-			c.ResampleQuality = v
-		}
+		return setInt(&c.ResampleQuality, val)
 	case "bit_depth":
-		if v, ok := parseInt(val); ok {
-			c.BitDepth = v
-		}
+		return setInt(&c.BitDepth, val)
 	case "speed":
-		if v, ok := parseFloat(val); ok {
-			c.Speed = v
+		if err := setFloat(&c.Speed, val); err != nil {
+			return err
+		}
+		// clamp puts such a speed back to 1.
+		if c.Speed < 0.25 || c.Speed > 2.0 {
+			return errors.New("needs a number from 0.25 to 2.0")
 		}
 	case "simplified":
-		if v, ok := parseBool(val); ok {
-			c.Simplified = v
-		}
+		return setBool(&c.Simplified, val)
 	case "hide_help_bar":
-		if v, ok := parseBool(val); ok {
-			c.HideHelpBar = v
-		}
+		return setBool(&c.HideHelpBar, val)
 	case "hide_settings_pane":
-		if v, ok := parseBool(val); ok {
-			c.HideSettingsPane = v
-		}
+		return setBool(&c.HideSettingsPane, val)
 	case "keep_search_open":
-		if v, ok := parseBool(val); ok {
-			c.KeepSearchOpen = v
-		}
+		return setBool(&c.KeepSearchOpen, val)
 	case "show_metadata":
-		if v, ok := parseBool(val); ok {
-			c.ShowMetadata = v
-		}
+		return setBool(&c.ShowMetadata, val)
 	case "expanded":
-		if v, ok := parseBool(val); ok {
-			c.Expanded = v
-		}
+		return setBool(&c.Expanded, val)
 	case "album_headers":
-		switch v := strings.ToLower(parseString(val)); v {
-		case "always", "never":
-			c.AlbumHeaders = v
-		default:
+		err := setChoice(&c.AlbumHeaders, val, "auto", "always", "never")
+		if err != nil || c.AlbumHeaders == "auto" {
 			c.AlbumHeaders = ""
 		}
+		return err
 	case "audio_device":
 		c.AudioDevice = audioDevice(parseString(val))
 	case "initial_directory":
@@ -1036,28 +1222,23 @@ func (c *Config) setTopLevel(key, val string) {
 	case "ytdlp_path":
 		c.YtdlpPath = parseString(val)
 	case "expand_playlist":
-		if v, ok := parseBool(val); ok {
-			c.ExpandPlaylist = &v
+		v, ok := parseBool(val)
+		if !ok {
+			return errNeedsBool
 		}
+		c.ExpandPlaylist = &v
 	case "padding_horizontal":
-		if v, ok := parseInt(val); ok {
-			c.PaddingH = v
-		}
+		return setInt(&c.PaddingH, val)
 	case "padding_vertical":
-		if v, ok := parseInt(val); ok {
-			c.PaddingV = v
-		}
+		return setInt(&c.PaddingV, val)
 	case "log_level":
-		lvl := strings.ToLower(parseString(val))
-		switch lvl {
-		case "debug", "info", "warn", "warning", "error":
-			c.LogLevel = lvl
-		}
+		return setChoice(&c.LogLevel, val, "debug", "info", "warn", "warning", "error")
 	case "low_power":
-		if v, ok := parseBool(val); ok {
-			c.LowPower = v
-		}
+		return setBool(&c.LowPower, val)
+	default:
+		return errUnknownKey
 	}
+	return nil
 }
 
 // validConfigKey reports whether key is valid as a TOML key name.
@@ -1562,20 +1743,25 @@ func parseStringSlice(val string) []string {
 	return result
 }
 
-// parseEQ parses a TOML-style array like [0, 1.5, -2, ...] into 10 bands.
-func parseEQ(val string) [10]float64 {
-	var bands [10]float64
-	val = listItems(val)
-	parts := strings.Split(val, ",")
-	for i, p := range parts {
-		if i >= 10 {
-			break
-		}
+// parseEQ parses a TOML-style array like [0, 1.5, -2, ...] into 10 bands. A
+// missing band is 0. ok is false when the list holds other text or more than
+// 10 bands. The numbers among the first 10 bands count then too.
+func parseEQ(val string) (bands [10]float64, ok bool) {
+	parts := strings.Split(listItems(val), ",")
+	// An empty list has no band, and the last band can end with a comma.
+	if last := len(parts) - 1; strings.TrimSpace(parts[last]) == "" {
+		parts = parts[:last]
+	}
+	ok = len(parts) <= len(bands)
+	for i, p := range parts[:min(len(parts), len(bands))] {
 		// parseFloat drops a comment after the last band of a list without
 		// brackets, and it skips a NaN or infinite band.
-		if v, ok := parseFloat(strings.TrimSpace(p)); ok {
-			bands[i] = max(min(v, 12), -12)
+		v, isNumber := parseFloat(strings.TrimSpace(p))
+		if !isNumber {
+			ok = false
+			continue
 		}
+		bands[i] = max(min(v, 12), -12)
 	}
-	return bands
+	return bands, ok
 }

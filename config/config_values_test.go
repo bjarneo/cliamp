@@ -329,6 +329,7 @@ func TestIsComment(t *testing.T) {
 // list item does not split the item, and that a # comment may follow a
 // closing quote or bracket with no whitespace before it.
 func TestQuotedItemsAndCommentsAfterClose(t *testing.T) {
+	eq, _ := parseEQ(`[1,2,3]#c`)
 	tests := []struct {
 		name string
 		got  any
@@ -343,7 +344,7 @@ func TestQuotedItemsAndCommentsAfterClose(t *testing.T) {
 		{"escaped quote and comma in an item", parseStringSlice(`["a\",b", c]`), []string{`a",b`, "c"}},
 		{"apostrophe in an unquoted item", parseStringSlice(`Jazz's, Rock`), []string{"Jazz's", "Rock"}},
 		{"list comment after the bracket", parseStringSlice(`["Music"]#x`), []string{"Music"}},
-		{"eq comment after the bracket", parseEQ(`[1,2,3]#c`), [10]float64{1, 2, 3}},
+		{"eq comment after the bracket", eq, [10]float64{1, 2, 3}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

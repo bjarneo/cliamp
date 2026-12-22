@@ -102,6 +102,20 @@ func reportSkipped(skipped []string, headless bool) {
 	applog.Status("%s", notice)
 }
 
+// logIgnored writes each line of config.toml that cliamp does not use to the
+// log. It returns the notice for the user. Headless mode has no status line, so
+// it prints the notice.
+func logIgnored(cfg config.Config, headless bool) (notice string) {
+	for _, line := range cfg.Ignored {
+		applog.Warn("%s", line)
+	}
+	notice = cfg.IgnoredNotice()
+	if headless && notice != "" {
+		fmt.Fprintf(os.Stderr, "cliamp: %s\n", notice)
+	}
+	return notice
+}
+
 func run(overrides config.Overrides, positional []string, headless bool) error {
 	if err := checkTerminalOutput(headless, os.Stdout); err != nil {
 		return err
@@ -125,6 +139,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	} else {
 		applog.Info("cliamp starting (version=%s level=%s)", appmeta.Version(), appliedLevel)
 	}
+	configNotice := logIgnored(cfg, headless)
 	if headless {
 		if err := checkNotRunning(); err != nil {
 			return err
@@ -291,6 +306,11 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 		m.SetOnTrackStart(watchWelcome(configDir, resolved.Tracks))
 	}
 	configureModel(&m, cfg, headless)
+	// The reason why an argument gave no track answers the command that the
+	// user typed, so it keeps the status line.
+	if configNotice != "" && !headless && len(resolved.Skipped) == 0 {
+		m.WarnAtStart(configNotice)
+	}
 
 	if resumeState.Path != "" && resumeState.PositionSec > 0 {
 		// Jellyfin and Emby resume the restored context above. Mixcloud is also commonly
@@ -451,8 +471,8 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 		return
 	}
 	m.SetVisRows(cfg.VisRows)
-	if cfg.Visualizer != "" {
-		m.SetVisualizer(cfg.Visualizer)
+	if cfg.Visualizer != "" && !m.SetVisualizer(cfg.Visualizer) {
+		applog.UserWarn("no visualizer named %q. Run cliamp vis list for the visualizers", cfg.Visualizer)
 	}
 	if cfg.LowPower {
 		m.SetLowPower(true)

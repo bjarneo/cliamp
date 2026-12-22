@@ -719,10 +719,14 @@ func confirmPrompt(in io.Reader, out io.Writer, prompt string) bool {
 }
 
 func runSpotifySoloistInstall(ctx context.Context, assumeYes bool) error {
-	cfg, err := config.Load()
+	cfg, err := cmd.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
+	return installSoloist(ctx, cfg, assumeYes)
+}
+
+func installSoloist(ctx context.Context, cfg config.Config, assumeYes bool) error {
 	if path := cfg.Spotify.SoloistPath; !spotify.SoloistUpdatable(path) {
 		return fmt.Errorf("cliamp runs the Soloist build that soloist_path names: %s\n%s", path, spotify.SoloistUpdateAdvice(path))
 	}
@@ -765,7 +769,7 @@ func runSpotifySoloistInstall(ctx context.Context, assumeYes bool) error {
 }
 
 func runSpotifySoloistPair(ctx context.Context, assumeYes bool) error {
-	cfg, err := config.Load()
+	cfg, err := cmd.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
@@ -782,7 +786,7 @@ func runSpotifySoloistPair(ctx context.Context, assumeYes bool) error {
 	}
 	if _, err := spotify.ResolveSoloistBinary(opts.BinaryPath); errors.Is(err, spotify.ErrSoloistNotInstalled) {
 		if assumeYes || stdinIsTerminal() {
-			if err := runSpotifySoloistInstall(ctx, assumeYes); err != nil {
+			if err := installSoloist(ctx, cfg, assumeYes); err != nil {
 				return err
 			}
 		} else {
@@ -810,7 +814,7 @@ func runSpotifySoloistPair(ctx context.Context, assumeYes bool) error {
 }
 
 func runSpotifySoloistStatus(ctx context.Context) error {
-	cfg, err := config.Load()
+	cfg, err := cmd.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
@@ -878,7 +882,7 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 // stream URLs of the configured servers, as the player does. When the config
 // does not load, these URLs stay as they are.
 func knowServers(ctx context.Context, _ *cli.Command) (context.Context, error) {
-	if cfg, err := config.Load(); err == nil {
+	if cfg, err := cmd.LoadConfig(); err == nil {
 		playlist.SetStreamOwner(streamOwner(cfg, newNavidrome(cfg.Navidrome)))
 	}
 	return ctx, nil

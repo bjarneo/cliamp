@@ -314,6 +314,7 @@ func TestParseEQ(t *testing.T) {
 		name string
 		val  string
 		want [10]float64
+		bad  bool // the list holds something that is no band
 	}{
 		{
 			name: "all zeros",
@@ -365,12 +366,29 @@ func TestParseEQ(t *testing.T) {
 			val:  "[1, 2]#x",
 			want: [10]float64{1, 2, 0, 0, 0, 0, 0, 0, 0, 0},
 		},
+		{
+			name: "comma after the last band",
+			val:  "[1, 2, ]",
+			want: [10]float64{1, 2, 0, 0, 0, 0, 0, 0, 0, 0},
+		},
+		{
+			name: "text between the bands",
+			val:  "[1, bass, 3]",
+			want: [10]float64{1, 0, 3, 0, 0, 0, 0, 0, 0, 0},
+			bad:  true,
+		},
+		{
+			name: "more than 10",
+			val:  "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]",
+			want: [10]float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
+			bad:  true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseEQ(tt.val)
-			if got != tt.want {
-				t.Errorf("parseEQ(%q) = %v, want %v", tt.val, got, tt.want)
+			got, ok := parseEQ(tt.val)
+			if got != tt.want || ok == tt.bad {
+				t.Errorf("parseEQ(%q) = %v, %v, want %v, %v", tt.val, got, ok, tt.want, !tt.bad)
 			}
 		})
 	}

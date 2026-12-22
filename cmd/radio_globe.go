@@ -16,7 +16,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/internal/globe"
 	"github.com/bjarneo/cliamp/internal/worldmap"
@@ -52,7 +51,7 @@ func RadioGlobe(ctx context.Context, themeName string) error {
 // configured one, else the ANSI default.
 func globeTheme(name string) theme.Theme {
 	if name == "" {
-		if cfg, err := config.Load(); err == nil {
+		if cfg, err := LoadConfig(); err == nil {
 			name = cfg.Theme
 		}
 	}

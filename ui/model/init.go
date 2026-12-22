@@ -87,6 +87,11 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 	return m
 }
 
+// WarnAtStart shows text in the status line of the first screen. It replaces
+// the hint about a provider that is not configured, because a line of
+// config.toml that cliamp does not use can be the cause.
+func (m *Model) WarnAtStart(text string) { m.status.Warning(text, statusTTLLong) }
+
 // SetVisVolumeLinked controls whether the visualizer scales samples by the
 // current volume before FFT analysis, making bar height follow volume.
 func (m *Model) SetVisVolumeLinked(linked bool) {
