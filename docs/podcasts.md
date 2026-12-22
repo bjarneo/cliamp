@@ -63,6 +63,12 @@ within its last minute, marks it played, shown as a tick in the track list;
 an episode shorter than two minutes counts as played past its midpoint
 instead. Playing a played episode again clears the mark.
 
+cliamp downloads an episode while it plays. An episode that resumes far into the
+file shows `Buffering...` until the download reaches the stored position. If
+cliamp cannot start there, the episode plays from its beginning and the status
+line shows the cause. The stored position then stays until playback passes it or
+you seek.
+
 Each episode has one record, keyed by its feed and GUID; a feed that gives an
 episode no GUID gets its audio URL in that place, as the feed reader does, and
 the show and title carry its record across a rewrite of that URL, unless the

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -530,58 +531,78 @@ exec sleep 30
 	}
 }
 
-func TestNavFFmpegSeekReplaysHeaderWithTimeOffset(t *testing.T) {
+// A seek during the download starts ffmpeg again from the first byte, so
+// ffmpeg gets the container headers. A seek after the download goes to the
+// position in the file, so ffmpeg does not decode the audio before it.
+func TestNavFFmpegSeekInput(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixtures")
 	}
-	dir := t.TempDir()
-	argsPath := filepath.Join(dir, "ffmpeg-args")
-	inputsPath := filepath.Join(dir, "ffmpeg-inputs")
-	writeExecutable(t, filepath.Join(dir, "ffmpeg"), `#!/bin/sh
+	for _, finished := range []bool{false, true} {
+		t.Run(fmt.Sprintf("finished=%v", finished), func(t *testing.T) {
+			dir := t.TempDir()
+			argsPath := filepath.Join(dir, "ffmpeg-args")
+			inputsPath := filepath.Join(dir, "ffmpeg-inputs")
+			writeExecutable(t, filepath.Join(dir, "ffmpeg"), `#!/bin/sh
 printf '%s\n' "$*" >> "$FFMPEG_ARGS"
 dd bs=1 count=4 2>/dev/null >> "$FFMPEG_INPUTS"
 printf '\000\100\000\300'
 `)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("FFMPEG_ARGS", argsPath)
-	t.Setenv("FFMPEG_INPUTS", inputsPath)
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("FFMPEG_ARGS", argsPath)
+			t.Setenv("FFMPEG_INPUTS", inputsPath)
 
-	nb := newCompletedTestNavBuffer(t, []byte("HEADpayload"))
-	decoder, _, err := decodeNavFFmpeg(nb, beep.SampleRate(100), 16)
-	if err != nil {
-		t.Fatalf("decodeNavFFmpeg() error = %v", err)
-	}
-	defer decoder.Close()
-	samples := make([][2]float64, 1)
-	if n, ok := decoder.Stream(samples); n != 1 || !ok {
-		t.Fatalf("initial Stream() = (%d, %v), want (1, true)", n, ok)
-	}
-	if err := decoder.Seek(100); err != nil {
-		t.Fatalf("Seek() error = %v", err)
-	}
-	if n, ok := decoder.Stream(samples); n != 1 || !ok {
-		t.Fatalf("Stream() after Seek = (%d, %v), want (1, true)", n, ok)
-	}
+			nb := newCompletedTestNavBuffer(t, []byte("HEADpayload"))
+			if !finished {
+				nb.downloadDone = make(chan struct{})
+			}
+			decoder, _, err := decodeNavFFmpeg(nb, beep.SampleRate(100), 16)
+			if err != nil {
+				t.Fatalf("decodeNavFFmpeg() error = %v", err)
+			}
+			t.Cleanup(func() {
+				if !finished {
+					close(nb.downloadDone)
+				}
+				_ = decoder.Close()
+			})
+			samples := make([][2]float64, 1)
+			if n, ok := decoder.Stream(samples); n != 1 || !ok {
+				t.Fatalf("initial Stream() = (%d, %v), want (1, true)", n, ok)
+			}
+			if err := decoder.Seek(100); err != nil {
+				t.Fatalf("Seek() error = %v", err)
+			}
+			if got := decoder.Position(); got != 100 {
+				t.Fatalf("Position() after Seek = %d, want 100", got)
+			}
+			if n, ok := decoder.Stream(samples); n != 1 || !ok {
+				t.Fatalf("Stream() after Seek = (%d, %v), want (1, true)", n, ok)
+			}
 
-	inputs, err := os.ReadFile(inputsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(inputs) != "HEADHEAD" {
-		t.Fatalf("FFmpeg inputs = %q, want both decodes to start with header", inputs)
-	}
-	args, err := os.ReadFile(argsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(args)), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("FFmpeg invocations = %d, want 2: %q", len(lines), args)
-	}
-	inputAt := strings.Index(lines[1], "-i pipe:0")
-	seekAt := strings.Index(lines[1], "-ss 1.000")
-	if inputAt < 0 || seekAt < 0 || seekAt < inputAt {
-		t.Fatalf("seek FFmpeg args = %q, want output-side -ss after pipe input", lines[1])
+			wantInputs, wantArgs := "HEADHEAD", "-i pipe:0 -ss 1.000 "
+			if finished {
+				wantInputs, wantArgs = "HEAD", "-ss 1.000 -protocol_whitelist file -i file:"+nb.path+" "
+			}
+			inputs, err := os.ReadFile(inputsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(inputs) != wantInputs {
+				t.Fatalf("stdin of the FFmpeg processes = %q, want %q", inputs, wantInputs)
+			}
+			args, err := os.ReadFile(argsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(string(args)), "\n")
+			if len(lines) != 2 {
+				t.Fatalf("FFmpeg invocations = %d, want 2: %q", len(lines), args)
+			}
+			if !strings.HasPrefix(lines[1], wantArgs) {
+				t.Fatalf("seek FFmpeg args = %q, want the prefix %q", lines[1], wantArgs)
+			}
+		})
 	}
 }
 

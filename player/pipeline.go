@@ -66,6 +66,12 @@ type trackPipeline struct {
 	// other sources. applyReplayGain reads the stream's tags from it.
 	download *navBuffer
 
+	// missedStart is the start position that the decoder could not seek to,
+	// and missedErr is the error of that seek. The track then plays from its
+	// beginning.
+	missedStart time.Duration
+	missedErr   error
+
 	// livePrefetch is set when stream is wrapped in a livePrefetchStreamer
 	// (non-seekable HTTP sources and yt-dlp pages). close() stops its fill
 	// goroutine.
@@ -284,13 +290,38 @@ func (p *Player) buildSource(path string, knownDuration, offset time.Duration, p
 	p.applyReplayGain(tp, stale)
 	tp.setKnownDuration(knownDuration)
 	if offset > 0 && tp.seekable {
-		if sample := relativeSeekSample(tp, offset); sample > 0 {
-			// Ignored deliberately: a failed seek should start the track from
-			// the beginning, not refuse to play it.
-			_ = tp.decoder.Seek(sample)
+		if err := tp.startAt(offset, stale); err != nil {
+			tp.close()
+			return nil, fmt.Errorf("play at %v: %w", offset, err)
 		}
 	}
 	return tp, nil
+}
+
+// startAt moves a new pipeline to offset. A failed seek starts the track from
+// its beginning and does not refuse to play it. missedStart then keeps offset,
+// so the caller does not take the low position for the place of the listener.
+// startAt returns an error only when stale reports that a newer request
+// replaced this one.
+func (tp *trackPipeline) startAt(offset time.Duration, stale func() bool) error {
+	sample := relativeSeekSample(tp, offset)
+	if sample <= 0 {
+		return nil
+	}
+	var err error
+	if s, ok := tp.decoder.(*navFFmpegStreamer); ok {
+		err = s.seekBeforeStart(sample, stale)
+	} else {
+		err = tp.decoder.Seek(sample)
+	}
+	if err == nil {
+		return nil
+	}
+	if stale != nil && stale() {
+		return errSourceSuperseded
+	}
+	tp.missedStart, tp.missedErr = offset, err
+	return nil
 }
 
 // buildPipeline opens and decodes a track, returning a ready-to-play pipeline.

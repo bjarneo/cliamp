@@ -125,6 +125,7 @@ func (m *Model) queueSeekTarget(target time.Duration, debounceTicks int) tea.Cmd
 // play before it and starts a replay, which can scrobble again.
 func (m *Model) finishSeek() {
 	m.seek.revision++
+	m.missedStart = 0
 	if m.seek.rewind {
 		m.seek.rewind = false
 		m.leaveTrack(m.seek.rewindAt, m.seek.rewindDur)

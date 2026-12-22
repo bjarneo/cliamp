@@ -157,7 +157,8 @@ type Player struct {
 	metaCancel         context.CancelFunc     // cancels the active metadata poller; guarded by mu
 	metaGen            uint64                 // increments when metadata polling stops or starts, guarded by mu
 
-	closeWG sync.WaitGroup // tracks detached pipeline close goroutines
+	closeWG  sync.WaitGroup // tracks detached pipeline close goroutines
+	building atomic.Int32   // starts and preloads in flight; Close waits for them
 }
 
 // StreamMetadataResolver matches a stream URL to a now-playing fetcher for
@@ -330,6 +331,8 @@ func (p *Player) playAt(path string, knownDuration, offset time.Duration, genera
 	if err := speaker.Err(); err != nil {
 		return err
 	}
+	p.building.Add(1)
+	defer p.building.Add(-1)
 	tp, err := p.buildSource(path, knownDuration, offset, true, staleFor(&p.playGen, generation))
 	if err != nil {
 		return err
@@ -532,6 +535,8 @@ func (p *Player) PreloadForGeneration(path string, knownDuration time.Duration, 
 	if p.activeExternal() != nil || p.matchExternalPlayer(path) != nil || p.isNoPreload(path) {
 		return ErrPreloadUnsupported
 	}
+	p.building.Add(1)
+	defer p.building.Add(-1)
 	tp, err := p.buildSource(path, knownDuration, 0, false, staleFor(&p.preloadGen, generation))
 	if err != nil {
 		return err
@@ -584,6 +589,18 @@ func (p *Player) ClearPreload() {
 // GaplessAdvanced returns true (once) when a gapless transition happened.
 func (p *Player) GaplessAdvanced() bool {
 	return p.gaplessAdvance.CompareAndSwap(true, false)
+}
+
+// MissedStart returns the position that the current track was to start at and
+// the error of the seek to it, when that seek failed and the track plays from
+// its beginning. The error is nil when the track started where PlayAt asked.
+func (p *Player) MissedStart() (time.Duration, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.current == nil {
+		return 0, nil
+	}
+	return p.current.missedStart, p.current.missedErr
 }
 
 // TogglePause toggles between paused and playing states.
@@ -1480,10 +1497,19 @@ func (p *Player) resumeSpeaker(drop bool) {
 	p.suspended = false
 }
 
+// closeBuildLimit limits the wait of Close for the starts in flight. A start
+// that connects to a server does not check whether it is stale.
+const closeBuildLimit = 500 * time.Millisecond
+
 // Close stops the speaker, clears all active streams, and waits for detached
-// close goroutines to finish.
+// close goroutines to finish. It also ends the starts and preloads in flight,
+// so each one removes its temporary file before the process exits.
 func (p *Player) Close() {
+	p.playGen.Add(1)
 	p.Stop()
 	speaker.Clear()
+	for end := time.Now().Add(closeBuildLimit); p.building.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
 	p.closeWG.Wait()
 }

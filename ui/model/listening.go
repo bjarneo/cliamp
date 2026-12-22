@@ -403,7 +403,7 @@ func (m *Model) rememberSource(elapsed, duration time.Duration) {
 	}
 	b := sourceBookmark{tracks: m.playbackContext, index: idx}
 	if !m.playingTrack.IsLive() && m.player.Seekable() && (duration <= 0 || elapsed < duration-time.Second) {
-		b.seconds = max(0, int(elapsed.Seconds()))
+		b.seconds = max(0, int(m.savedPosition(elapsed).Seconds()))
 	}
 	m.listening.bookmarks[m.playingProvider] = b
 }

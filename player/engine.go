@@ -8,6 +8,7 @@ type Transport interface {
 	PlayAt(path string, knownDuration, offset time.Duration) error
 	SetPlaybackGeneration(generation uint64)
 	PlayAtForGeneration(path string, knownDuration, offset time.Duration, generation uint64) error
+	MissedStart() (time.Duration, error)
 	BeginPreload() uint64
 	PreloadForGeneration(path string, knownDuration time.Duration, generation uint64) error
 	ClearPreload()

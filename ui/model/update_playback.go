@@ -37,7 +37,7 @@ func (m *Model) scheduleReconnect(now time.Time) bool {
 		m.reconnect.live = m.currentPlaybackIsLive(track)
 		if !m.reconnect.live {
 			m.reconnect.failedAt = pos
-			if m.player.Seekable() && pos > 0 {
+			if pos = m.savedPosition(pos); m.player.Seekable() && pos > 0 {
 				m.reconnect.position = int(pos.Seconds())
 			}
 		}
@@ -209,6 +209,10 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 	if errors.Is(msg.err, player.ErrOutputLost) {
 		m.stopOnLostOutput(msg.err)
 		return nil
+	}
+	if msg.err == nil && m.reconnect.attempts > 0 {
+		// A restart that plays from the beginning is not a reconnect.
+		_, msg.err = m.player.MissedStart()
 	}
 	if msg.err != nil {
 		// The engine plays the track before this one until a start succeeds.

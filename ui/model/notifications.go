@@ -301,7 +301,7 @@ func (m *Model) nowPlaying(track playlist.Track) tea.Cmd {
 		return historyCmd
 	}
 	canSeek := m.player.Seekable()
-	position := m.player.Position()
+	position := m.savedPosition(m.player.Position())
 	m.queueReport("", func() {
 		if err := reporter.ReportNowPlaying(track, position, canSeek); err != nil {
 			applog.Warn("now-playing report failed for %q: %v", track.Title, err)
@@ -448,7 +448,7 @@ func (m *Model) tickProgressReport(now time.Time) {
 	}
 	// A stream can start and give no audio. A report of 0 would replace the
 	// position that the provider stored for the track.
-	position := m.player.Position()
+	position := m.savedPosition(m.player.Position())
 	if position <= 0 {
 		return
 	}

@@ -26,8 +26,13 @@ const pcmFrameSize16 = 4
 // pcmFrameSize32 is the byte size of one stereo f32le sample frame (2 channels × 4 bytes).
 const pcmFrameSize32 = 8
 
-// ffmpegPipeTimeout limits how long URL streams may take to produce initial PCM.
-const ffmpegPipeTimeout = 15 * time.Second
+// ffmpegPipeTimeout limits how long URL streams may take to produce initial
+// PCM. It is a variable so that tests can shorten it.
+var ffmpegPipeTimeout = 15 * time.Second
+
+// noPipeTimeout is the limit of a wait that only its context or the end of the
+// input ends.
+const noPipeTimeout = time.Duration(math.MaxInt64)
 
 // ffmpegExitGrace bounds how long Stream waits for a background monitor
 // goroutine to report an FFmpeg exit status after stdout reaches EOF.
@@ -556,6 +561,11 @@ func (f *ffmpegPipe) waitForAudioBytesContext(ctx context.Context, n int, timeou
 		if waitErr != nil {
 			return waitErr
 		}
+		// ffmpeg exits 0 when its input ends early. The read error of the
+		// input is then the cause.
+		if in, ok := f.input.(interface{ err() error }); ok && in.err() != nil {
+			err = in.err()
+		}
 		return fmt.Errorf("waiting for audio data: %w", err)
 	})
 }
@@ -815,15 +825,15 @@ func requireFFmpeg() error {
 
 // decodeNavFFmpeg starts ffmpeg from a per-process navBuffer reader, returning a
 // navFFmpegStreamer that begins producing PCM immediately as bytes arrive.
-// Seeking kills ffmpeg and restarts decoding from byte zero with an FFmpeg time
-// offset, so no HTTP reconnect is required.
+// Seeking kills ffmpeg and starts it again on the same download, so no HTTP
+// reconnect is required.
 func decodeNavFFmpeg(nb *navBuffer, sr beep.SampleRate, bitDepth int) (*navFFmpegStreamer, beep.Format, error) {
 	if err := requireFFmpeg(); err != nil {
 		return nil, beep.Format{}, err
 	}
 	_, _, precision := ffmpegPCMArgs(bitDepth)
 	s := &navFFmpegStreamer{ffmpegPipe: ffmpegPipe{f32: bitDepth == 32}, nb: nb, sr: sr}
-	fp, err := s.startPipe(0, false)
+	fp, err := s.startPipe(0)
 	if err != nil {
 		return nil, beep.Format{}, err
 	}
@@ -908,7 +918,9 @@ func (s *navFFmpegStreamer) probeDownloadedLength(ctx context.Context) {
 	}
 }
 
-func (s *navFFmpegStreamer) startPipe(seekPos int, validate bool) (*ffmpegPipe, error) {
+// startPipe starts ffmpeg on the download in progress. ffmpeg reads the
+// download from its first byte.
+func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 	args := []string{"-i", "pipe:0"}
 	if seekPos > 0 {
 		secs := float64(seekPos) / float64(s.sr)
@@ -952,17 +964,44 @@ func (s *navFFmpegStreamer) startPipe(seekPos int, validate bool) (*ffmpegPipe, 
 	}
 	fp.setState(newPipeStreamState(seekPos))
 	fp.setTotal(int(s.total.Load()))
-	if validate {
-		if err := fp.waitForAudioBytes(pcmFrameSize(fp.f32), ffmpegPipeTimeout); err != nil {
-			_ = fp.stop()
-			return nil, err
-		}
-	}
 	return fp, nil
 }
 
+// seekPipe starts ffmpeg at seekPos and waits for its first audio. In a
+// finished download ffmpeg goes to seekPos at once. Before that, it has to
+// read the download and decode all audio before seekPos, so the wait can take
+// as long as the download. When the download finishes first, seekPipe starts
+// ffmpeg again on the file. The wait ends after timeout or when ctx ends.
+func (s *navFFmpegStreamer) seekPipe(ctx context.Context, seekPos int, timeout time.Duration) (*ffmpegPipe, error) {
+	path, finished := s.nb.finishedPath()
+	if !finished {
+		waitCtx, endWait := context.WithCancel(ctx)
+		defer endWait()
+		go func() {
+			if _, ok := s.nb.completedPathContext(waitCtx); ok {
+				endWait()
+			}
+		}()
+		fp, err := s.startPipe(seekPos)
+		if err != nil {
+			return nil, err
+		}
+		err = fp.waitForAudioBytesContext(waitCtx, pcmFrameSize(fp.f32), timeout)
+		if err == nil {
+			return fp, nil
+		}
+		_ = fp.stop()
+		if path, finished = s.nb.finishedPath(); !finished || ctx.Err() != nil {
+			return nil, err
+		}
+	}
+	file := &localFFmpegStreamer{ffmpegPipe: ffmpegPipe{f32: s.f32}, path: path, sr: s.sr}
+	file.setTotal(int(s.total.Load()))
+	return file.startPipe(seekPos)
+}
+
 // Seek repositions playback to the given sample frame. Kills the current
-// ffmpeg process and restarts decoding from byte zero with a time offset.
+// ffmpeg process and starts ffmpeg at that frame.
 func (s *navFFmpegStreamer) Seek(targetFrame int) error {
 	prepared, err := s.prepareSeek(targetFrame)
 	if err != nil {
@@ -974,10 +1013,29 @@ func (s *navFFmpegStreamer) Seek(targetFrame int) error {
 	return nil
 }
 
+// seekBeforeStart is Seek for a track that does not play yet. No listener
+// waits on the sound of the old position, so the wait lasts as long as data
+// arrives. The download ends a read that stalls. The wait also ends when stale
+// reports true. A nil stale never does.
+func (s *navFFmpegStreamer) seekBeforeStart(targetFrame int, stale func() bool) error {
+	ctx, stop := staleContext(stale)
+	defer stop()
+	prepared, err := s.prepareSeekContext(ctx, targetFrame, noPipeTimeout)
+	if err != nil {
+		return err
+	}
+	s.applyPreparedSeek(prepared)
+	return nil
+}
+
 func (s *navFFmpegStreamer) prepareSeek(pos int) (*preparedFFmpegSeek, error) {
+	return s.prepareSeekContext(context.Background(), pos, ffmpegPipeTimeout)
+}
+
+func (s *navFFmpegStreamer) prepareSeekContext(ctx context.Context, pos int, timeout time.Duration) (*preparedFFmpegSeek, error) {
 	expected := s.state.Load()
 	pos = clampFFmpegSeekPosition(pos, s.Len(), s.sr)
-	replacement, err := s.startPipe(pos, true)
+	replacement, err := s.seekPipe(ctx, pos, timeout)
 	if err != nil {
 		return nil, err
 	}

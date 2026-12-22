@@ -23,6 +23,8 @@ func (m *Model) quit() tea.Cmd {
 	m.leaveTrack(m.player.PositionAndDuration())
 	m.cancelLyricsRequest()
 	m.cancelNavContext()
+	// Close ends a start in flight. Its report comes too late to act on.
+	nextRequest(&m.requests.stream)
 	m.player.Close()
 	m.clearPlaybackTrack()
 	m.quitting = true
@@ -42,7 +44,7 @@ func (m *Model) keepExitResume() {
 		(!playlist.IsYTDL(track.Path) || playlist.IsMixcloudURL(track.Path)) &&
 		!m.currentPlaybackIsLive(track) &&
 		m.player.IsPlaying() && !m.buffering && !m.player.GaplessAdvanced() {
-		if secs := int(m.player.Position().Seconds()); secs > 0 {
+		if secs := int(m.savedPosition(m.player.Position()).Seconds()); secs > 0 {
 			context, contextIndex := m.playbackContextFor(track)
 			m.exitResume = &exitResumeState{
 				path:         track.Path,

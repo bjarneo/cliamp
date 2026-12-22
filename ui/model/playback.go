@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -112,7 +113,7 @@ func (m *Model) tickResumeSave(now time.Time) {
 		return
 	}
 	// cachedPos can still contain a seek preview rather than decoder progress.
-	m.persistPlaybackContext(track, max(0, int(m.player.Position().Seconds())), now)
+	m.persistPlaybackContext(track, max(0, int(m.savedPosition(m.player.Position()).Seconds())), now)
 }
 
 // nextTrack advances to the next playlist track and starts playing it.
@@ -689,6 +690,7 @@ func (m *Model) beginPlaybackTrack(track playlist.Track) (playlist.Track, tea.Cm
 		positionSec = m.resume.secs
 	}
 	m.persistPlaybackContext(track, positionSec, time.Now())
+	m.missedStart = 0
 	cmd := tea.Batch(m.ytdlArtistCmd(track), metaCmd, m.continueQueueCmd(track))
 	m.reconnect = reconnectState{}
 	m.streamTitle = ""
@@ -823,16 +825,33 @@ func (m *Model) clearResume(track playlist.Track) {
 	}
 }
 
+// savedPosition returns the position to save or report for the playing track
+// when the engine is at pos. A track that could not start at its saved
+// position plays from the beginning. It keeps the saved position until
+// playback passes it or the listener seeks.
+func (m *Model) savedPosition(pos time.Duration) time.Duration {
+	return max(pos, m.missedStart)
+}
+
 // applyResume seeks to the saved resume position if the current track matches
 // and playback did not already start there. A seek that restarts a decoder, as
 // for yt-dlp or a network stream, runs in the returned command so the network
 // never blocks Update.
 func (m *Model) applyResume() tea.Cmd {
+	track, _ := m.currentPlaybackTrack()
+	// The engine could not start at the saved position. The same seek would
+	// fail again, so spend the hint and tell the listener.
+	if start, err := m.player.MissedStart(); err != nil {
+		m.clearResume(track)
+		m.missedStart = start
+		applog.Warn("resume %q at %s: %v", track.Path, formatJumpClock(start), err)
+		m.status.Warningf(statusTTLLong, "Couldn't resume at %s; playing from the start: %s", formatJumpClock(start), err)
+		return nil
+	}
 	// secs == 0 is indistinguishable from "never played"; skip resume.
 	if m.resume.path == "" || m.resume.secs <= 0 {
 		return nil
 	}
-	track, _ := m.currentPlaybackTrack()
 	if track.Path != m.resume.path {
 		return nil
 	}

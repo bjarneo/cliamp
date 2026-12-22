@@ -465,6 +465,17 @@ func (b *navBuffer) completedPath() (string, bool) {
 	return b.completedPathContext(context.Background())
 }
 
+// finishedPath is completedPath without the wait. It returns false while the
+// download runs.
+func (b *navBuffer) finishedPath() (string, bool) {
+	select {
+	case <-b.downloadDone:
+		return b.completedPath()
+	default:
+		return "", false
+	}
+}
+
 // completedPathContext waits for downloadDone or ctx cancellation.
 func (b *navBuffer) completedPathContext(ctx context.Context) (string, bool) {
 	select {

@@ -52,6 +52,7 @@ type playbackFakeEngine struct {
 	playErr             error // PlayAt and PlayAtForGeneration fail with it
 	streamErr           error // StreamErr returns it
 	startsAtOffset      bool  // PlayAt moves position to its offset, as a seekable decoder does
+	missedStartErr      error // MissedStart returns it with the last offset of PlayAt
 }
 
 func (f *playbackFakeEngine) PlayAt(path string, _, offset time.Duration) error {
@@ -75,6 +76,12 @@ func (f *playbackFakeEngine) PlayAtForGeneration(path string, dur, offset time.D
 		return nil
 	}
 	return f.PlayAt(path, dur, offset)
+}
+func (f *playbackFakeEngine) MissedStart() (time.Duration, error) {
+	if f.missedStartErr == nil {
+		return 0, nil
+	}
+	return f.playAtOffsets[len(f.playAtOffsets)-1], f.missedStartErr
 }
 func (f *playbackFakeEngine) BeginPreload() uint64 {
 	f.preloadGeneration++

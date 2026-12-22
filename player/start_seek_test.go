@@ -1,0 +1,222 @@
+package player
+
+import (
+	"bytes"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gopxl/beep/v2"
+)
+
+// startSeekPlayer returns a Player that buffers every URL. Its ffmpeg runs
+// seekScript when it starts at a position, and then writes 1 PCM frame.
+func startSeekPlayer(t *testing.T, seekScript string) *Player {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	fixtures := installPipelineRouteFixtures(t)
+	writeExecutable(t, filepath.Join(fixtures, "ffmpeg"), `#!/bin/sh
+case "$*" in *"-ss "*)
+`+seekScript+`
+;; esac
+printf '\000\100\000\300'
+exec sleep 30
+`)
+	p := &Player{sr: beep.SampleRate(100), bitDepth: 16}
+	p.RegisterBufferedURLMatcher(func(string) bool { return true })
+	return p
+}
+
+// heldServer sends the start of a file and then holds the response open. The
+// channel closes when the client drops the download.
+func heldServer(t *testing.T) (string, <-chan struct{}) {
+	t.Helper()
+	dropped, done := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(bytes.Repeat([]byte("audio"), 1000))
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+			close(dropped)
+		case <-done:
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(done) })
+	return srv.URL, dropped
+}
+
+// A saved position can lie far into a download, and ffmpeg has to read the
+// data before it. The start waits for that data.
+func TestStartSeekWaitsForTheDownload(t *testing.T) {
+	limit := ffmpegPipeTimeout
+	ffmpegPipeTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { ffmpegPipeTimeout = limit })
+	const offset = 90 * time.Second
+
+	tests := []struct {
+		name string
+		// pause is the time between the 2 halves of the download. With 0 the
+		// second half never comes.
+		pause      time.Duration
+		seekScript string
+		wantErr    string // error of the missed start, empty for none
+	}{
+		{name: "the download takes longer than the limit", pause: 3 * ffmpegPipeTimeout, seekScript: "cat > /dev/null"},
+		{name: "the position arrives before the end", seekScript: "head -c 1000 > /dev/null"},
+		{name: "ffmpeg cannot seek", pause: time.Millisecond, seekScript: "echo 'no seek' >&2; exit 1", wantErr: "no seek"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := startSeekPlayer(t, tt.seekScript)
+			half := bytes.Repeat([]byte("audio"), 1000)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write(half)
+				w.(http.Flusher).Flush()
+				if tt.pause == 0 {
+					<-r.Context().Done()
+					return
+				}
+				time.Sleep(tt.pause)
+				_, _ = w.Write(half)
+			}))
+			t.Cleanup(srv.Close)
+
+			tp, err := p.buildSource(srv.URL, time.Hour, offset, false, nil)
+			if err != nil {
+				t.Fatalf("buildSource() error = %v", err)
+			}
+			t.Cleanup(tp.close)
+
+			position, _ := tp.positionAndDuration()
+			if tt.wantErr != "" {
+				if position != 0 {
+					t.Errorf("position = %v after a failed seek, want 0", position)
+				}
+				if tp.missedStart != offset || tp.missedErr == nil || !strings.Contains(tp.missedErr.Error(), tt.wantErr) {
+					t.Errorf("missed start = %v, %v, want %v and an error with %q", tp.missedStart, tp.missedErr, offset, tt.wantErr)
+				}
+			} else {
+				if position != offset {
+					t.Errorf("position = %v, want %v", position, offset)
+				}
+				if tp.missedStart != 0 || tp.missedErr != nil {
+					t.Errorf("missed start = %v, %v, want none", tp.missedStart, tp.missedErr)
+				}
+			}
+			samples := make([][2]float64, 1)
+			if n, ok := tp.stream.Stream(samples); n != 1 || !ok {
+				t.Errorf("Stream() = (%d, %v), want (1, true)", n, ok)
+			}
+		})
+	}
+}
+
+// A download without new data ends the wait of a start.
+func TestStartSeekEndsWhenTheDownloadStalls(t *testing.T) {
+	p := startSeekPlayer(t, "cat > /dev/null; exit 0")
+	nb := newStalledTestNavBuffer(t)
+	nb.downloadDone = make(chan struct{})
+	nb.stallTimeout = 50 * time.Millisecond
+	decoder, _, err := decodeNavFFmpeg(nb, p.sr, p.bitDepth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		close(nb.downloadDone)
+		_ = decoder.Close()
+	})
+	if err := decoder.seekBeforeStart(9000, nil); !errors.Is(err, errNavBufferReadStalled) {
+		t.Fatalf("seekBeforeStart() error = %v, want %v", err, errNavBufferReadStalled)
+	}
+}
+
+// A newer request ends the wait of a start, and the download stops.
+func TestStartSeekEndsWhenSuperseded(t *testing.T) {
+	p := startSeekPlayer(t, "cat > /dev/null")
+	url, dropped := heldServer(t)
+
+	p.playGen.Store(1)
+	time.AfterFunc(100*time.Millisecond, func() { p.playGen.Store(2) })
+	start := time.Now()
+	tp, err := p.buildSource(url, time.Hour, 90*time.Second, false, staleFor(&p.playGen, 1))
+	if err == nil {
+		tp.close()
+		t.Fatal("buildSource() error = nil, want the superseded error")
+	}
+	if !errors.Is(err, errSourceSuperseded) {
+		t.Fatalf("buildSource() error = %v, want %v", err, errSourceSuperseded)
+	}
+	if elapsed := time.Since(start); elapsed > readStallTimeout {
+		t.Errorf("the wait ended after %v, want it to end before the stall timeout", elapsed)
+	}
+	select {
+	case <-dropped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the download went on after the wait ended")
+	}
+}
+
+// Close ends a start that waits for its download, and no temporary file stays.
+func TestCloseEndsAStartInFlight(t *testing.T) {
+	useTestOutput(t)
+	p := startSeekPlayer(t, "cat > /dev/null")
+	p.gapless = &gaplessStreamer{}
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	url, _ := heldServer(t)
+	downloads := func() []string {
+		files, err := filepath.Glob(filepath.Join(temp, "cliamp-nav-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return files
+	}
+
+	p.SetPlaybackGeneration(1)
+	go func() { _ = p.PlayAtForGeneration(url, time.Hour, 90*time.Second, 1) }()
+	for deadline := time.Now().Add(5 * time.Second); len(downloads()) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the download did not start")
+		}
+	}
+	p.Close()
+
+	if files := downloads(); len(files) != 0 {
+		t.Fatalf("temporary files after Close = %v, want none", files)
+	}
+	if p.IsPlaying() {
+		t.Fatal("the start landed after Close")
+	}
+}
+
+// MissedStart keeps the position that the track was to start at.
+func TestMissedStartOfTheCurrentTrack(t *testing.T) {
+	useTestOutput(t)
+	p := startSeekPlayer(t, "exit 1")
+	p.gapless = &gaplessStreamer{}
+	file := filepath.Join(t.TempDir(), "book.m4a")
+	if err := os.WriteFile(file, []byte("container bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, offset := range []time.Duration{90 * time.Second, 0} {
+		if err := p.PlayAt(file, time.Hour, offset); err != nil {
+			t.Fatalf("PlayAt(%v) error = %v", offset, err)
+		}
+		if got, err := p.MissedStart(); got != offset || (err != nil) != (offset > 0) {
+			t.Errorf("MissedStart() after PlayAt(%v) = %v, %v", offset, got, err)
+		}
+	}
+	p.Stop()
+	if got, err := p.MissedStart(); got != 0 || err != nil {
+		t.Errorf("MissedStart() after Stop = %v, %v, want none", got, err)
+	}
+}
