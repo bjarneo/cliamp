@@ -20,6 +20,14 @@ func withRetryHint(err error) error {
 	return fmt.Errorf("Ctrl+R to retry: %w", err)
 }
 
+// loadFailed shows the error of a load in place of its "Loading" message.
+func (m *Model) loadFailed(err error) {
+	if m.status.kind == feedbackActivity {
+		m.status.Clear()
+	}
+	m.err = withRetryHint(err)
+}
+
 // handlePlaylistsLoaded shows the lists of the active provider, or asks for
 // sign-in when the provider needs it.
 func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
@@ -94,7 +102,7 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 			m.status.Warningf(statusTTLDefault, "Playlist changed while loading — reopen current playlist to reload")
 			return nil
 		}
-		m.err = withRetryHint(msg.err)
+		m.loadFailed(msg.err)
 		return nil
 	}
 	if msg.offset > 0 {

@@ -58,7 +58,7 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 		return m.skipFailedTrack(track, err)
 	}
 	if msg.err != nil {
-		m.err = withRetryHint(msg.err)
+		m.loadFailed(msg.err)
 		return nil
 	}
 	if len(msg.tracks) == 0 {
@@ -98,7 +98,7 @@ func (m *Model) handleFeedsLoaded(msg feedsLoadedMsg) tea.Cmd {
 	}
 	m.feedLoading = false
 	if msg.err != nil {
-		m.err = withRetryHint(msg.err)
+		m.loadFailed(msg.err)
 		applog.Warn("load URLs: %v", msg.err)
 		return nil
 	}
@@ -147,7 +147,7 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 		return nil
 	}
 	if msg.err != nil {
-		m.err = withRetryHint(msg.err)
+		m.loadFailed(msg.err)
 		return nil
 	}
 	if len(msg.tracks) == 0 {

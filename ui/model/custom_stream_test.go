@@ -364,15 +364,15 @@ func TestRefusedSpotifyStartIsNotRetried(t *testing.T) {
 	}
 }
 
-// TestStreamPlayedFailureStatus checks that a failed start shows the gated
-// hint only for a source that can gate a track.
+// TestStreamPlayedFailureStatus checks that a failed start gives the cause in
+// the status line for a remote source. For a local file, the error is enough.
 func TestStreamPlayedFailureStatus(t *testing.T) {
 	tests := []struct {
-		name      string
-		path      string
-		wantGated bool
+		name       string
+		path       string
+		wantStatus string
 	}{
-		{name: "yt-dlp page", path: "https://www.youtube.com/watch?v=abc", wantGated: true},
+		{name: "yt-dlp page", path: "https://www.youtube.com/watch?v=abc", wantStatus: "Couldn't play Song — decode: ffmpeg is required."},
 		// A local file fails to start, for example, when ffmpeg is missing.
 		{name: "local ffmpeg format", path: "/music/local.m4a"},
 	}
@@ -388,8 +388,8 @@ func TestStreamPlayedFailureStatus(t *testing.T) {
 			if m.err == nil {
 				t.Fatal("err = nil, want the start error")
 			}
-			if gotGated := strings.Contains(m.status.text, "gated"); gotGated != tt.wantGated {
-				t.Fatalf("status = %q, want gated hint %v", m.status.text, tt.wantGated)
+			if m.status.text != tt.wantStatus {
+				t.Fatalf("status = %q, want %q", m.status.text, tt.wantStatus)
 			}
 		})
 	}

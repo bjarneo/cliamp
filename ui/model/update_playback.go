@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -280,7 +281,7 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 			return m.skipFailedTrack(track, msg.err)
 		}
 		m.err = msg.err
-		// A local file is never gated, so m.err alone reports its failure.
+		// For a local file, m.err alone reports the failure.
 		if idx >= 0 && !plainLocalPath(msg.path) {
 			m.status.Errorf(statusTTLLong, "Couldn't play %s — %s.", track.DisplayName(), streamFailure(msg.err))
 		}
@@ -305,10 +306,19 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 // streamFailure returns the reason that the status line gives for a stream that
 // does not play. m.err holds the complete error.
 func streamFailure(err error) string {
-	if errors.Is(err, playlist.ErrDownloadDenied) {
-		return playlist.ErrDownloadDenied.Error()
+	if e, ok := errors.AsType[net.Error](err); ok && e.Timeout() {
+		return "the server did not answer in time"
 	}
-	return "track is gated, restricted, or unavailable"
+	return rootCause(err)
+}
+
+// rootCause returns the text of the innermost error. The errors around it name
+// the steps that led to it.
+func rootCause(err error) string {
+	for next := err; next != nil; next = errors.Unwrap(next) {
+		err = next
+	}
+	return err.Error()
 }
 
 // refreshStationCmd starts a directory lookup for a radio station whose saved

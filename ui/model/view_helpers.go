@@ -164,6 +164,21 @@ func truncate(s string, maxW int) string {
 	return ansi.Truncate(s, maxW, "…")
 }
 
+// errorLine fits an error into maxW cells. A long error loses its middle part,
+// because the innermost error at the end names the cause.
+func errorLine(err error, maxW int) string {
+	text := terminalText("ERR: " + err.Error())
+	cause := terminalText(": " + rootCause(err))
+	room := maxW - lipgloss.Width(cause)
+	if room < maxW/3 || !strings.HasSuffix(text, cause) {
+		return truncate(text, maxW)
+	}
+	if lipgloss.Width(text) <= maxW {
+		return text
+	}
+	return truncate(strings.TrimSuffix(text, cause), room) + cause
+}
+
 // wrapText breaks s into lines no wider than maxW, splitting on spaces.
 // Widths are measured with lipgloss so wide glyphs and accents count once.
 // A single word longer than maxW is truncated rather than left to overflow

@@ -1,16 +1,24 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/playlist"
 )
 
-// The administrator of the server can give a missing permission, so the status
-// line must name it.
-func TestFailedStreamNamesTheMissingPermission(t *testing.T) {
+// The status line must name the cause, so the user knows what to change. An
+// administrator of the server can give a missing permission, for example.
+func TestFailedStreamNamesTheCause(t *testing.T) {
 	track := playlist.Track{Path: "https://media.example.com/Items/1/Download", Title: "Song", Stream: true}
 	for _, tt := range []struct {
 		name string
@@ -19,8 +27,12 @@ func TestFailedStreamNamesTheMissingPermission(t *testing.T) {
 	}{
 		{"no download permission", fmt.Errorf("buffer source: jellyfin: %w", playlist.ErrDownloadDenied),
 			"Couldn't play Song — no permission to download media."},
-		{"another error", errors.New("http status 404 Not Found"),
-			"Couldn't play Song — track is gated, restricted, or unavailable."},
+		{"answer of the server", fmt.Errorf("play at 0s: open source: %w", errors.New("http status 404 Not Found")),
+			"Couldn't play Song — http status 404 Not Found."},
+		{"refused connection", fmt.Errorf("play at 0s: open source: http get: %w", &url.Error{Op: "Get", URL: track.Path, Err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}}),
+			"Couldn't play Song — connection refused."},
+		{"no answer", fmt.Errorf("play at 0s: open source: %w", &url.Error{Op: "Get", URL: track.Path, Err: context.DeadlineExceeded}),
+			"Couldn't play Song — the server did not answer in time."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := keybindingTestModel()
@@ -33,5 +45,48 @@ func TestFailedStreamNamesTheMissingPermission(t *testing.T) {
 				t.Errorf("err = %v, want %v", m.err, tt.err)
 			}
 		})
+	}
+}
+
+// The error stays on the screen after the status message. In a narrow window
+// it must keep its cause.
+func TestErrorLineKeepsTheCause(t *testing.T) {
+	cause := errors.New("connection refused")
+	long := fmt.Errorf("play at 0s: open source: http get: Get \"https://media.example.com/a/long/path/song.mp3\": %w", cause)
+	for _, tt := range []struct {
+		name  string
+		err   error
+		width int
+		want  string
+	}{
+		{"error that fits", fmt.Errorf("open: %w", cause), 74, "ERR: open: connection refused"},
+		{"long error", long, 60, "ERR: play at 0s: open source: http get:…: connection refused"},
+		{"error without steps", errors.New(strings.Repeat("long ", 10)), 20, "ERR: long long long…"},
+		{"cause that needs the line", fmt.Errorf("open: %w", errors.New(strings.Repeat("cause ", 5))), 30, "ERR: open: cause cause cause …"},
+		{"control characters", fmt.Errorf("open\n: %w", errors.New("\x1b[31mred")), 74, "ERR: open : red"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := errorLine(tt.err, tt.width)
+			if got != tt.want || ansi.StringWidth(got) > tt.width {
+				t.Errorf("errorLine = %q with %d cells, want %q in %d cells", got, ansi.StringWidth(got), tt.want, tt.width)
+			}
+		})
+	}
+}
+
+// "Loading URL..." must not hide the error of the load.
+func TestFailedLoadReplacesItsActivity(t *testing.T) {
+	m := keybindingTestModel()
+	m.feedRequest = 1
+	m.status.Activity("Loading URL...", statusTTLLong)
+	m.handleFeedsLoaded(feedsLoadedMsg{gen: 1, err: errors.New("no such host")})
+	if m.status.text != "" || m.err == nil {
+		t.Fatalf("status %q, error %v, want only the error", m.status.text, m.err)
+	}
+
+	m.status.Success("Saved", statusTTLLong)
+	m.handleFeedsLoaded(feedsLoadedMsg{gen: 1, err: errors.New("no such host")})
+	if m.status.text != "Saved" {
+		t.Fatalf("status = %q, want the message of another action", m.status.text)
 	}
 }
