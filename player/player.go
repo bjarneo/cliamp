@@ -244,7 +244,15 @@ func (p *Player) currentFailed() bool {
 	p.mu.Lock()
 	cur := p.current
 	p.mu.Unlock()
-	return cur != nil && cur.streamErr() != nil && FailedEarly(cur.positionAndDuration())
+	if cur == nil || cur.streamErr() == nil {
+		return false
+	}
+	pos, dur := cur.positionAndDuration()
+	if cur.ytdlSeek && dur <= 0 {
+		// yt-dlp can also exit with an error after it sent all the audio.
+		return false
+	}
+	return FailedEarly(pos, dur)
 }
 
 func (p *Player) closeAsync(ps ...*trackPipeline) {

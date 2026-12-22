@@ -106,11 +106,14 @@ func TestGaplessKeepsATrackThatFailsEarly(t *testing.T) {
 		name     string
 		decoder  *endedDecoder
 		known    time.Duration // length from the metadata
+		ytdl     bool          // a yt-dlp page
 		wantSwap bool
 	}{
 		{name: "error in the middle", decoder: &endedDecoder{pos: 10 * second, n: 60 * second, err: failure}},
 		{name: "error in the middle, length from metadata", decoder: &endedDecoder{pos: 10 * second, err: failure}, known: time.Minute},
 		{name: "error with an unknown length", decoder: &endedDecoder{pos: 10 * second, err: failure}},
+		{name: "yt-dlp error in the middle", decoder: &endedDecoder{pos: 10 * second, err: failure}, known: time.Minute, ytdl: true},
+		{name: "yt-dlp error with an unknown length", decoder: &endedDecoder{pos: 10 * second, err: failure}, ytdl: true, wantSwap: true},
 		{name: "error in the last seconds", decoder: &endedDecoder{pos: 58 * second, n: 60 * second, err: failure}, wantSwap: true},
 		{name: "end without an error", decoder: &endedDecoder{pos: 60 * second, n: 60 * second}, wantSwap: true},
 		{name: "end before the length from metadata", decoder: &endedDecoder{pos: 10 * second}, known: time.Minute, wantSwap: true},
@@ -122,7 +125,7 @@ func TestGaplessKeepsATrackThatFailsEarly(t *testing.T) {
 			p := &Player{sr: second, gapless: &gaplessStreamer{}, tapBufferFrames: 4096, suspended: true}
 			p.gapless.onSwap, p.gapless.failed = p.handleGaplessSwap, p.currentFailed
 			p.speed.Store(math.Float64bits(1.0))
-			track := &trackPipeline{decoder: tt.decoder, stream: tt.decoder, format: beep.Format{SampleRate: second}, knownDuration: tt.known}
+			track := &trackPipeline{decoder: tt.decoder, stream: tt.decoder, format: beep.Format{SampleRate: second}, knownDuration: tt.known, ytdlSeek: tt.ytdl}
 			next := levelTrack(0.5, -1)
 			if err := p.playPipelineForGeneration(track, 0); err != nil {
 				t.Fatal(err)
