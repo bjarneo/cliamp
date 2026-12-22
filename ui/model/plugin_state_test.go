@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/playback"
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/ui"
@@ -316,5 +317,59 @@ func TestAppStartHookReadsTheConfiguredModel(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the app.start hook did not run")
+	}
+}
+
+// A plugin that draws the queue gets an event for each change of the queue,
+// also when the change keeps the number of tracks and the current index.
+func TestQueueChangeEvent(t *testing.T) {
+	tracks := []playlist.Track{{Path: "a.mp3"}, {Path: "b.mp3"}, {Path: "c.mp3"}}
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, m *Model)
+		want   string // the report of the event, or "" for no event
+	}{
+		{"move", func(t *testing.T, m *Model) {
+			runIPC(t, m, "queue.move", ipc.Params{From: ptr(2), To: ptr(1)}).mustOK(t)
+		}, "3|3"},
+		{"another list of the same length", func(_ *testing.T, m *Model) {
+			m.replacePlaylist([]playlist.Track{{Path: "x.mp3"}, {Path: "y.mp3"}, {Path: "z.mp3"}})
+		}, "3|3"},
+		{"new title", func(_ *testing.T, m *Model) {
+			m.playlist.SetTrack(1, playlist.Track{Path: "b.mp3", Title: "B"})
+		}, "3|3"},
+		{"removal", func(t *testing.T, m *Model) {
+			runIPC(t, m, "queue.remove", ipc.Params{Index: ptr(2)}).mustOK(t)
+		}, "2|2"},
+		{"next track", func(_ *testing.T, m *Model) { m.playlist.Next() }, "3|3"},
+		{"cursor", func(_ *testing.T, m *Model) { m.plCursor = 1 }, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr, reports, _ := newReportTestPlugin(t, plugin.EventQueueChange, "count")
+			m := newPluginStateModel(&playbackFakeEngine{}, tracks...)
+			m.pluginMgr = mgr
+			m.ensureRuntime().pluginEmit = &pluginEmitState{}
+			load := m.PluginStateLoader()
+			mgr.SetStateProvider(plugin.StateProvider{PlaylistCount: func() int { return load().Count }})
+			m.emitPluginEvents() // the first call snapshots
+			tc.change(t, &m)
+			m.emitPluginEvents()
+			m.emitPluginEvents()
+			if tc.want != "" {
+				select {
+				case got := <-reports:
+					if got != tc.want {
+						t.Fatalf("report = %q, want %q", got, tc.want)
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatalf("no event, want %q", tc.want)
+				}
+			}
+			select {
+			case got := <-reports:
+				t.Fatalf("extra event %q", got)
+			case <-time.After(300 * time.Millisecond):
+			}
+		})
 	}
 }

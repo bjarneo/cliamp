@@ -204,7 +204,7 @@ The host sends these event methods only to subscribers:
 | `playback.state` | Status, track, position and stream title on change and once per second during playback |
 | `playback.stop` | Empty object on an explicit stop |
 | `queue.end` | Last track that started when playback runs out of tracks. Playback can start again after this event, for example when the next tracks of a radio station arrive |
-| `queue.change` | `count`, `index`, `queued` |
+| `queue.change` | `count`, `index`, `queued` after each change of the queue: its tracks, their order or details, the current track, the play-next tracks, shuffle or repeat |
 | `player.volume` | `db` |
 | `player.seek` | `position`, `duration` in seconds |
 | `player.eq` | `bands`, `preset` |

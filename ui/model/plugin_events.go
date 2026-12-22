@@ -14,9 +14,7 @@ type pluginEmitState struct {
 	repeat   string
 	volume   float64
 	eqBands  [10]float64
-	plCount  int
-	plIndex  int
-	queueLen int
+	revision uint64 // the playlist revision
 	theme    theme.Theme
 }
 
@@ -52,9 +50,7 @@ func (m *Model) emitPluginEvents() {
 		pe.repeat = m.playlist.Repeat().String()
 		pe.volume = m.player.Volume()
 		pe.eqBands = m.player.EQBands()
-		pe.plCount = m.playlist.Len()
-		pe.plIndex = m.playlist.Index()
-		pe.queueLen = m.playlist.QueueLen()
+		pe.revision = m.playlist.Revision()
 		pe.theme = m.activeTheme()
 		pe.ready = true
 		return
@@ -90,13 +86,14 @@ func (m *Model) emitPluginEvents() {
 	}
 
 	if m.pluginMgr.HasHook(plugin.EventQueueChange) {
-		count, index, qlen := m.playlist.Len(), m.playlist.Index(), m.playlist.QueueLen()
-		if count != pe.plCount || index != pe.plIndex || qlen != pe.queueLen {
-			pe.plCount, pe.plIndex, pe.queueLen = count, index, qlen
+		// A move or a list of the same length keeps the numbers, so only the
+		// revision shows every change of the queue.
+		if meta := m.playlist.Meta(); meta.Revision != pe.revision {
+			pe.revision = meta.Revision
 			m.emitPlugin(plugin.EventQueueChange, map[string]any{
-				"count":  count,
-				"index":  index,
-				"queued": qlen,
+				"count":  meta.Len,
+				"index":  meta.Index,
+				"queued": meta.QueueLen,
 			})
 		}
 	}
