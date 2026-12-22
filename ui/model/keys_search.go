@@ -313,13 +313,9 @@ func (m *Model) handleNetSearchInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if !m.netSearch.loading {
-			prefix := "ytsearch10:"
-			if m.netSearch.soundcloud {
-				prefix = "scsearch10:"
-			}
 			m.netSearch.loading = true
 			m.netSearch.err = ""
-			query := prefix + strings.TrimSpace(m.netSearch.query)
+			query := "ytsearch10:" + strings.TrimSpace(m.netSearch.query)
 			m.netSearch.request = query
 			return fetchNetSearchCmd(query, nextRequest(&m.requests.netSearch))
 		}

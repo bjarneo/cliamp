@@ -73,17 +73,16 @@ const (
 
 // netSearchState holds state for the internet search overlay.
 type netSearchState struct {
-	active     bool
-	screen     netSearchScreenType
-	query      string
-	soundcloud bool   // true = SoundCloud (scsearch), false = YouTube (ytsearch)
-	from       string // provider without a Ctrl+F search that fell back here
-	loading    bool
-	results    []playlist.Track
-	cursor     int
-	scroll     int
-	err        string
-	request    string
+	active  bool
+	screen  netSearchScreenType
+	query   string
+	from    string // provider without a Ctrl+F search that fell back here
+	loading bool
+	results []playlist.Track
+	cursor  int
+	scroll  int
+	err     string
+	request string
 }
 
 // provSearchState holds state for filtering the provider playlist list.

@@ -561,18 +561,11 @@ func providerName(prov playlist.Provider) string {
 	return prov.Name()
 }
 
-func (m Model) netSearchSource() string {
-	if m.netSearch.soundcloud {
-		return "SoundCloud"
-	}
-	return "YouTube"
-}
-
 func (m Model) netSearchHeaderLine() string {
 	if m.netSearch.screen == netSearchResults {
-		return sepHeaderN(m.netSearchSource()+" Results", m.netSearch.cursor+1, len(m.netSearch.results), m.layout.panelWidth)
+		return sepHeaderN("YouTube Results", m.netSearch.cursor+1, len(m.netSearch.results), m.layout.panelWidth)
 	}
-	return m.filterHeader("Search: "+m.netSearchSource(), "net-search", m.netSearch.query, "")
+	return m.filterHeader("Search: YouTube", "net-search", m.netSearch.query, "")
 }
 
 func (m Model) renderNetSearchBody() string {
@@ -582,11 +575,11 @@ func (m Model) renderNetSearchBody() string {
 		if m.netSearch.err != "" {
 			lines = append(lines, errorStyle.Render("  "+terminalText(m.netSearch.err)))
 		} else if m.netSearch.from != "" {
-			hint := fmt.Sprintf("%s has no Ctrl+F search. This searches %s.", m.netSearch.from, m.netSearchSource())
+			hint := fmt.Sprintf("%s has no Ctrl+F search. This searches YouTube.", m.netSearch.from)
 			lines = append(lines, dimWrapped(hint, m.helpWidth())...)
 		}
 		if m.netSearch.loading {
-			lines = append(lines, loadingLine("Searching "+m.netSearchSource()+"..."))
+			lines = append(lines, loadingLine("Searching YouTube..."))
 		} else {
 			lines = append(lines, dimStyle.Render("  Press Enter to search."))
 		}
