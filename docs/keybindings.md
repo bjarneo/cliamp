@@ -444,7 +444,7 @@ results list is open:
 | `PageUp` `PageDown` / `Ctrl+U` `Ctrl+D` | Scroll results by page |
 | `Enter` | Play the selected track now |
 | `a` | Append the selected track to the playlist (the results close unless `keep_search_open = true`) |
-| `q` | Queue the selected track to play next (the results close unless `keep_search_open = true`) |
+| `q` | Queue the selected track to play next (the results close unless `keep_search_open = true`). For 10 seconds after they close, the first `q` in the player does not quit cliamp. It asks you to press `q` again. |
 | `R` | (Provider search only) Replace the playlist with the selected track or album and play it |
 | `f` | Toggle the favorite ♥ on the selected track. On a podcast show, subscribe or unsubscribe. |
 | `p` | (Provider search only) Save the selected track to a playlist of the provider. Local, Navidrome and Spotify can do this, and an installed provider can if it accepts new tracks. |

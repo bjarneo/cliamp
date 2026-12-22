@@ -13,6 +13,21 @@ import (
 	"github.com/bjarneo/cliamp/tracksave"
 )
 
+// quitGuardTime is how long q asks before it quits, after q in the search
+// results queued a track and closed them.
+const quitGuardTime = 10 * time.Second
+
+// quitKey runs q in the player. In the search results the same key means Play
+// next, so a second q can reach the player by mistake. It then only asks.
+func (m *Model) quitKey() tea.Cmd {
+	if rt := m.ensureRuntime(); time.Now().Before(rt.quitGuard) {
+		rt.quitGuard = time.Time{}
+		m.status.Warning("The search results are closed. Press q again to quit.", statusTTLMedium)
+		return nil
+	}
+	return m.quit()
+}
+
 // quit shuts down the player and signals the TUI to exit.
 func (m *Model) quit() tea.Cmd {
 	m.resetLengthProbe()
@@ -67,7 +82,7 @@ func (m *Model) handleSpeedKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "\\", "Z", "alt+t", "alt+l":
 		return m.listeningControl(msg.String())
 	case "q":
-		return m.quit()
+		return m.quitKey()
 	case "]", "right", "l", "up", "k":
 		m.changeSpeed(0.25)
 	case "[", "left", "h", "down", "j":
@@ -401,7 +416,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "u":
 		m.urlInput = urlInputState{active: true}
 	case "q":
-		return m.quit()
+		return m.quitKey()
 	case "F":
 		m.openSubsOverlay()
 	case "l":
@@ -506,7 +521,7 @@ func (m *Model) handleProvPillKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "\\", "Z", "alt+t", "alt+l":
 		return m.listeningControl(msg.String())
 	case "q":
-		return m.quit()
+		return m.quitKey()
 	case "left", "h":
 		if m.provPillIdx > 0 {
 			m.provPillIdx--
@@ -610,7 +625,7 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "alt+r":
 		return m.requestSourceResume()
 	case "q":
-		return m.quit()
+		return m.quitKey()
 	case "ctrl+r":
 		if failed := m.retryableLoad(); failed != nil {
 			return failed.retry(m)

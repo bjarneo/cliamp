@@ -348,6 +348,7 @@ func (m *Model) appendAlbum(album playlist.Track, tracks []playlist.Track) tea.C
 // queueAlbumNext queues a whole album to play after the current track, keeping
 // its running order.
 func (m *Model) queueAlbumNext(album playlist.Track, tracks []playlist.Track) tea.Cmd {
+	m.guardQuit()
 	idx := m.appendTracks(tracks...)
 	for i := range tracks {
 		m.playlist.Queue(idx + i)
@@ -398,8 +399,17 @@ func (m *Model) cancelSearchOverlayRequest() {
 	}
 }
 
+// guardQuit makes the next q in the player ask before it quits, when q in the
+// search results closed them.
+func (m *Model) guardQuit() {
+	if !m.keepSearchOpen {
+		m.ensureRuntime().quitGuard = time.Now().Add(quitGuardTime)
+	}
+}
+
 // queueTrackNext adds a track to the playlist and queues it to play next.
 func (m *Model) queueTrackNext(track playlist.Track) tea.Cmd {
+	m.guardQuit()
 	idx := m.appendTracks(track)
 	m.playlist.Queue(idx)
 	m.normalizeQueueOverlay()

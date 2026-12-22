@@ -214,9 +214,9 @@ var commandRegistry = []commandSpec{
 
 	{Mode: commandModeSubs, Keys: []string{"up", "down", "j", "k"}, KeyLabel: "Up Down", Label: "Navigate", Keymap: true},
 	{Mode: commandModeSubs, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", Keymap: true, ContextHelp: true},
-	{Mode: commandModeSubs, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Append episodes and play first", Keymap: true, ContextHelp: true, Primary: true},
-	{Mode: commandModeSubs, Keys: []string{"a"}, KeyLabel: "a", Label: "Append episodes", Keymap: true, ContextHelp: true},
-	{Mode: commandModeSubs, Keys: []string{"q"}, KeyLabel: "q", Label: "Append and queue episodes", Keymap: true},
+	{Mode: commandModeSubs, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Append episodes and play first", Hint: "Play", Keymap: true, ContextHelp: true, Primary: true},
+	{Mode: commandModeSubs, Keys: []string{"a"}, KeyLabel: "a", Label: "Append episodes", Hint: "Append", Keymap: true, ContextHelp: true},
+	{Mode: commandModeSubs, Keys: []string{"q"}, KeyLabel: "q", Label: "Append and queue episodes", Hint: "Queue", Keymap: true, ContextHelp: true},
 	{Mode: commandModeSubs, Keys: []string{"l"}, KeyLabel: "l", Label: "Latest episode, added to the queue", Keymap: true, ContextHelp: true},
 	{Mode: commandModeSubs, Keys: []string{"L"}, KeyLabel: "L", Label: "Latest from every show", Keymap: true, ContextHelp: true},
 	{Mode: commandModeSubs, Keys: []string{"esc", "F"}, KeyLabel: "Esc", RunKey: "esc", Label: "Close", ContextHelp: true, Cancel: true},

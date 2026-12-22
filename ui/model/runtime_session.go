@@ -2,6 +2,7 @@ package model
 
 import (
 	"sync/atomic"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -26,6 +27,7 @@ type runtimeServices struct {
 	lyricsCancel *cancelSlot
 	navCancel    *cancelSlot
 	tracksCancel *cancelSlot
+	quitGuard    time.Time // q in the player asks before it quits until this time
 }
 
 func newRuntimeServices() *runtimeServices {
