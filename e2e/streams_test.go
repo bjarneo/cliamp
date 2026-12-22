@@ -246,6 +246,22 @@ func TestSlowStart(t *testing.T) {
 	}
 }
 
+// TestSkippedArguments gives a file that cliamp cannot play and a song.
+func TestSkippedArguments(t *testing.T) {
+	e := newEnv(t)
+	ape := filepath.Join(e.music, "song.ape")
+	if err := os.WriteFile(ape, []byte("APE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := e.startDaemon(ape, fx.library[0].path)
+	if want := "cliamp: no playable audio in " + ape + "\n"; !strings.Contains(p.out.String(), want) {
+		t.Errorf("output = %q, want %q", p.out.String(), want)
+	}
+	if got := e.queueTitles(); !sameList(got, []string{fx.library[0].title}) {
+		t.Errorf("queue = %q, want the song", got)
+	}
+}
+
 // TestICYRadio plays a live MP3 stream with ICY metadata.
 func TestICYRadio(t *testing.T) {
 	requireFFmpeg(t)

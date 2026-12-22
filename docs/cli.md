@@ -18,6 +18,8 @@ Override a config option for one session without editing `~/.config/cliamp/confi
 
 The queue keeps the order of the arguments. The tracks of a feed, a web page or a remote playlist come last, because they load after the start.
 
+A file in a format that cliamp cannot play and a folder without audio give no track. cliamp then shows a message and writes each path to `cliamp.log`. It does the same for a subfolder that it cannot read.
+
 cliamp turns a relative path into an absolute path. Favorites, history and saved playlists then find the file from every directory.
 
 cliamp loads local files and folders before it opens the player. It also asks a URL without a known extension for its type. When this takes longer than 1 second, a line such as `cliamp: loading /mnt/nas/music` shows what cliamp loads.

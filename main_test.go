@@ -99,6 +99,38 @@ func TestNoticeWhenSlow(t *testing.T) {
 	}
 }
 
+// The listener sees 1 short line about the arguments that gave no track.
+func TestReportSkipped(t *testing.T) {
+	const ape, empty = "no playable audio in /music/song.ape\x1b[2J", "no playable audio in /music/empty"
+	for _, tt := range []struct {
+		name    string
+		skipped []string
+		want    string
+	}{
+		{"none", nil, ""},
+		{"one", []string{ape}, "no playable audio in /music/song.ape"},
+		{"more", []string{ape, empty, empty}, "no playable audio in /music/song.ape. cliamp.log names 2 more"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			applog.Drain()
+			printed := captureStderr(t, func() { reportSkipped(tt.skipped, true) })
+			if want := strings.TrimPrefix("cliamp: "+tt.want+"\n", "cliamp: \n"); printed != want {
+				t.Errorf("headless mode prints %q, want %q", printed, want)
+			}
+			if printed := captureStderr(t, func() { reportSkipped(tt.skipped, false) }); printed != "" {
+				t.Errorf("the TUI prints %q, want nothing", printed)
+			}
+			status := ""
+			for _, entry := range applog.Drain() {
+				status += entry.Text
+			}
+			if status != tt.want {
+				t.Errorf("status = %q, want %q", status, tt.want)
+			}
+		})
+	}
+}
+
 // At exit, a Jellyfin or Emby stream saves the list it played from when such
 // a server is the default provider. Any other track saves only its position,
 // and a track with no position or the welcome track saves nothing.

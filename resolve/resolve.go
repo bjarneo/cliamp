@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/internal/sshurl"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
@@ -65,6 +66,7 @@ var sniffClient = httpclient.NewAPI(5 * time.Second)
 type Result struct {
 	Tracks  []playlist.Track // local files, dirs, plain stream URLs
 	Pending []string         // feed/M3U URLs to resolve asynchronously
+	Skipped []string         // why an argument or a folder in it gave no track
 }
 
 // remoteKind names the resolver that Remote uses for a URL.
@@ -121,6 +123,10 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 		r.Tracks = append(r.Tracks, scanTracks(files)...)
 		files = nil
 	}
+	skip := func(err error) {
+		applog.Warn("resolve: %v", err)
+		r.Skipped = append(r.Skipped, err.Error())
+	}
 
 	sniffed := sniffFeedURLs(ctx, args)
 
@@ -166,6 +172,9 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 				if err != nil {
 					return r, fmt.Errorf("loading m3u %s: %w", path, err)
 				}
+				if len(tracks) == 0 {
+					skip(fmt.Errorf("no playable audio in %s", path))
+				}
 				addFiles()
 				r.Tracks = append(r.Tracks, tracks...)
 				continue
@@ -179,9 +188,12 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 				r.Tracks = append(r.Tracks, tracks...)
 				continue
 			}
-			resolved, err := CollectAudioFiles(path)
+			resolved, err := audioFiles(path, true, skip)
 			if err != nil {
 				return r, fmt.Errorf("scanning %s: %w", path, err)
+			}
+			if len(resolved) == 0 {
+				skip(fmt.Errorf("no playable audio in %s", path))
 			}
 			files = append(files, resolved...)
 		}
@@ -501,6 +513,11 @@ func CollectAudioFiles(path string) ([]string, error) {
 // are not playable, out of the playlist. dir itself is always scanned even
 // when its own name is hidden.
 func AudioFiles(dir string, recursive bool) ([]string, error) {
+	return audioFiles(dir, recursive, func(error) {})
+}
+
+// audioFiles is AudioFiles that calls skip for each subfolder it cannot read.
+func audioFiles(dir string, recursive bool, skip func(error)) ([]string, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		return nil, fmt.Errorf("stat audio path %q: %w", dir, err)
@@ -514,7 +531,7 @@ func AudioFiles(dir string, recursive bool) ([]string, error) {
 
 	if recursive {
 		var files []string
-		if err := walkAudioDir(dir, &files); err != nil {
+		if err := walkAudioDir(dir, &files, skip); err != nil {
 			return nil, fmt.Errorf("walk audio directory %q: %w", dir, err)
 		}
 
@@ -548,8 +565,9 @@ func AudioFiles(dir string, recursive bool) ([]string, error) {
 
 // walkAudioDir recursively collects audio files under root, following symlinked
 // directories while tracking canonical targets to prevent cycles and duplicate
-// scans. Unreadable subdirectories and broken symlinks are skipped.
-func walkAudioDir(root string, files *[]string) error {
+// scans. Unreadable subdirectories and broken symlinks are skipped. skip gets
+// the error of each unreadable subdirectory.
+func walkAudioDir(root string, files *[]string, skip func(error)) error {
 	visited := make(map[string]struct{})
 	var walk func(cur string, isRoot bool) error
 	walk = func(cur string, isRoot bool) error {
@@ -564,6 +582,7 @@ func walkAudioDir(root string, files *[]string) error {
 			if isRoot {
 				return err
 			}
+			skip(err)
 			return nil
 		}
 		for _, e := range entries {

@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -290,6 +292,51 @@ func trackPaths(tracks []playlist.Track) []string {
 		paths[i] = tr.Path
 	}
 	return paths
+}
+
+// Args says and logs why an argument or a folder in it gave no track.
+func TestArgsReportsSkipped(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name string) string { return filepath.Join(dir, name) }
+	closeLog, err := applog.Init(file("cliamp.log"), applog.LevelWarn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLog()
+	writeFiles(t, file("song.ape"), file("empty/cover.jpg"), file("empty.m3u"), file("album/1.mp3"), file("album/cover.jpg"), file("album/locked/2.mp3"))
+	want := []string{
+		"no playable audio in " + file("song.ape"),
+		"no playable audio in " + file("empty"),
+		"no playable audio in " + file("empty.m3u"),
+	}
+	// A folder without the read permission is readable for root and on Windows.
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		if err := os.Chmod(file("album/locked"), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(file("album/locked"), 0o755) })
+		want = append(want, "open "+file("album/locked")+": permission denied")
+	}
+
+	got, err := Args([]string{file("song.ape"), file("empty"), file("empty.m3u"), file("album")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Skipped, want) {
+		t.Errorf("skipped = %q, want %q", got.Skipped, want)
+	}
+	log, err := os.ReadFile(file("cliamp.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, reason := range want {
+		if !strings.Contains(string(log), strconv.Quote("resolve: "+reason)) {
+			t.Errorf("log = %q, want %q", log, reason)
+		}
+	}
+	if paths := trackPaths(got.Tracks); len(paths) == 0 || paths[0] != file("album/1.mp3") {
+		t.Errorf("tracks = %q, want the song of the album", paths)
+	}
 }
 
 // A playlist file between 2 songs does not move to the front.

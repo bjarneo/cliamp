@@ -85,6 +85,23 @@ func noticeWhenSlow(what string) (stop func()) {
 	}
 }
 
+// reportSkipped says why an argument or a folder in it gave no track. The TUI
+// shows the first reason, and headless mode prints it. The log names them all.
+func reportSkipped(skipped []string, headless bool) {
+	if len(skipped) == 0 {
+		return
+	}
+	notice := termtext.Clean(skipped[0])
+	if more := len(skipped) - 1; more > 0 {
+		notice += fmt.Sprintf(". cliamp.log names %d more", more)
+	}
+	if headless {
+		fmt.Fprintf(os.Stderr, "cliamp: %s\n", notice)
+		return
+	}
+	applog.Status("%s", notice)
+}
+
 func run(overrides config.Overrides, positional []string, headless bool) error {
 	if err := checkTerminalOutput(headless, os.Stdout); err != nil {
 		return err
@@ -169,6 +186,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if err != nil {
 		return err
 	}
+	reportSkipped(resolved.Skipped, headless)
 	welcomePath := ""
 	if welcome {
 		welcomePath = resolved.Tracks[0].Path
