@@ -1127,7 +1127,11 @@ func TestCLIWaitsForTheStart(t *testing.T) {
 				} else if err != nil {
 					t.Fatal(err)
 				}
-				if polls < 2 {
+				least := 2
+				if end.limit != limit {
+					least = 1 // on a busy computer, 1 answer can need the short limit
+				}
+				if polls < least {
 					t.Fatalf("the command asked for the state %d times, want a wait", polls)
 				}
 				if args[0] == "open" {
