@@ -89,6 +89,8 @@ NTS is live DJ radio with no tag for each track. cliamp shows the show or host n
 
 Press `u` during playback to load a stream or playlist URL without restarting. It supports the same URL types as CLI arguments: direct audio URLs, M3U/PLS playlists, RSS podcast feeds, and yt-dlp compatible links.
 
+cliamp adds the tracks to the end of the queue. When nothing plays, the first of these tracks starts.
+
 ## Run Your Own Radio Station
 
 Run an internet radio station with [cliamp-server](https://github.com/cliamp/cliamp-server). Point it to a directory of audio files to start broadcasting. It supports multiple stations, live metadata, and on-the-fly transcoding.

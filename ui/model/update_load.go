@@ -87,6 +87,7 @@ func (m *Model) handleFeedsLoaded(msg feedsLoadedMsg) tea.Cmd {
 		applog.Warn("load URLs: %v", msg.err)
 		return nil
 	}
+	first := m.playlist.Len()
 	if len(msg.tracks) > 0 {
 		m.appendTracks(msg.tracks...)
 		m.status.Showf(statusTTLDefault, "Loaded %d track(s)", len(msg.tracks))
@@ -98,7 +99,14 @@ func (m *Model) handleFeedsLoaded(msg feedsLoadedMsg) tea.Cmd {
 		// The source URLs are carried in the message so we don't
 		// need to re-scan pendingURLs (which misses interactive loads).
 		batchCmd := m.initYTDLBatch(msg.urls)
-		if msg.autoPlay && m.playlist.Len() > 0 && !m.player.IsPlaying() {
+		if msg.autoPlay && m.idleForNewTrack() {
+			// The start arguments have generation 0 and play from the first
+			// row. A URL that the user enters plays its own first track.
+			if msg.gen > 0 {
+				m.playlist.SetIndex(first)
+				m.plCursor = first
+				m.adjustScroll()
+			}
 			playCmd := m.playCurrentTrack()
 			if batchCmd != nil {
 				return tea.Batch(playCmd, batchCmd)
@@ -149,21 +157,18 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 	}
 	if msg.replace {
 		m.replaceQueue(msg.tracks)
-	} else {
-		m.appendTracks(msg.tracks...)
-		m.focus = focusPlaylist
-		m.applyHeightMode()
-		m.adjustScroll()
-	}
-	if msg.replace {
 		m.status.Successf(statusTTLDefault, "Replaced queue with %d track(s)", len(msg.tracks))
-	} else {
-		m.status.Successf(statusTTLDefault, "Added %d track(s)", len(msg.tracks))
+		return m.playCurrentTrack()
 	}
-	if !m.player.IsPlaying() && m.playlist.Len() > 0 {
-		if msg.replace {
-			m.playlist.SetIndex(0)
-		}
+	first := m.appendTracks(msg.tracks...)
+	m.focus = focusPlaylist
+	m.applyHeightMode()
+	m.adjustScroll()
+	m.status.Successf(statusTTLDefault, "Added %d track(s)", len(msg.tracks))
+	if m.idleForNewTrack() {
+		m.playlist.SetIndex(first)
+		m.plCursor = first
+		m.adjustScroll()
 		return m.playCurrentTrack()
 	}
 	return nil

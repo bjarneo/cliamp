@@ -322,6 +322,9 @@ Shift-letter keys do not switch providers then.
 | `Alt+C` to `Alt+Z` | On Windows, change to that drive |
 | `Esc` `q` `o` | Close file browser |
 
+`Enter` adds the file or the selected files to the end of the queue. When nothing
+plays, the first added track starts.
+
 When the browser adds to a playlist, selected folders become `[[dir]]` sources.
 Selected audio files become explicit tracks. This mode starts when you open the
 browser with `D` from the manager list, with `o` from the tracks screen, or
