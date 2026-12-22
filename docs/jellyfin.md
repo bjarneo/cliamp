@@ -28,7 +28,7 @@ password = "your_password_here"
 | Key | Description |
 |-----|-------------|
 | `url` | Base URL of your Jellyfin server |
-| `user` | Jellyfin username for password-based login |
+| `user` | Jellyfin username. Use it for password login and to select the account for an API token. |
 | `password` | Jellyfin password for password login |
 | `token` | Optional Jellyfin API token. Use it instead of a username and password. |
 | `user_id` | Optional Jellyfin user id to skip discovery |
@@ -79,7 +79,7 @@ Older versions saved the full download URL, which holds the token. cliamp reads 
 
 The path does not name the server, and a saved song plays only while a server is configured. If you change to a different server, remove the saved songs of the old server.
 
-Jellyfin API tokens apply to the server and have no current user. Without `user`, cliamp selects the first user that the server lists. On a server with more than one user, set `user` or `user_id` in `[jellyfin]`. Otherwise favorites and play reports can go to the account of another person.
+Jellyfin API tokens apply to the server and have no current user. Without `user`, cliamp selects the first user that the server lists. On a server with more than one user, type your username in `cliamp setup`, or set `user` or `user_id` in `[jellyfin]`. Otherwise favorites and play reports can go to the account of another person.
 
 ## Troubleshooting
 

@@ -50,7 +50,8 @@ func TestMenuNavigation(t *testing.T) {
 }
 
 // TestPickerSelectionFiltersFields verifies that picking the Jellyfin
-// "API token" option hides the user/password fields and vice versa.
+// "API token" option hides the password field and that the password option
+// hides the token. Both show the user name, which selects the account of a token.
 func TestPickerSelectionFiltersFields(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	m := newSetupModel()
@@ -78,7 +79,7 @@ func TestPickerSelectionFiltersFields(t *testing.T) {
 		t.Fatalf("stage = %v, want stageForm", m.stage)
 	}
 
-	// Visible fields should be url + token, not user + password.
+	// Visible fields should be url + token + user, not password.
 	visibleKeys := map[string]bool{}
 	for _, idx := range m.visible {
 		visibleKeys[m.provs[jfIdx].fields[idx].key] = true
@@ -86,8 +87,8 @@ func TestPickerSelectionFiltersFields(t *testing.T) {
 	if !visibleKeys["url"] || !visibleKeys["token"] {
 		t.Fatalf("token mode missing url/token; got %v", visibleKeys)
 	}
-	if visibleKeys["user"] || visibleKeys["password"] {
-		t.Fatalf("token mode should hide user/password; got %v", visibleKeys)
+	if !visibleKeys["user"] || visibleKeys["password"] {
+		t.Fatalf("token mode should show user and hide password; got %v", visibleKeys)
 	}
 
 	// Switch back, pick password mode, verify the inverse.

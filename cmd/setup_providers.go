@@ -11,6 +11,7 @@ import (
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/external/navidrome"
 	"github.com/bjarneo/cliamp/external/plex"
+	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/pluginmgr"
 )
 
@@ -284,19 +285,24 @@ func providers() []providerSpec {
 				{key: "url", label: "Server URL", help: "e.g. https://jellyfin.example.com", required: true},
 				{key: "token", label: "API token", required: true, secret: true,
 					onlyIf: func(v map[string]string) bool { return v[keyJellyfinAuth] == "token" }},
+				{key: "user", label: "Username (optional)", help: "multi-user servers: picks your account from /Users",
+					onlyIf: func(v map[string]string) bool { return v[keyJellyfinAuth] == "token" }},
 				{key: "user", label: "Username", required: true,
 					onlyIf: func(v map[string]string) bool { return v[keyJellyfinAuth] == "password" }},
 				{key: "password", label: "Password", required: true, secret: true,
 					onlyIf: func(v map[string]string) bool { return v[keyJellyfinAuth] == "password" }},
 			},
 			validate: func(v map[string]string) error {
-				return jellyfin.NewClient(v["url"], v["token"], "", v["user"], v["password"]).Ping()
+				return checkLogin(jellyfin.NewClient, v, v[keyJellyfinAuth] == "token")
 			},
 			owned: []string{"url", "token", "user", "password", "user_id"},
 			body: func(v map[string]string) []config.KeyValue {
 				kv := []config.KeyValue{quotedKV("url", v["url"])}
 				if v[keyJellyfinAuth] == "token" {
 					kv = append(kv, quotedKV("token", v["token"]))
+					if v["user"] != "" {
+						kv = append(kv, quotedKV("user", v["user"]))
+					}
 				} else {
 					kv = append(kv,
 						quotedKV("user", v["user"]),
@@ -319,6 +325,8 @@ func providers() []providerSpec {
 				auth := "API token"
 				if cfg.Jellyfin.Token == "" && cfg.Jellyfin.User != "" {
 					auth = "Password (" + firstSet(raw["user"], cfg.Jellyfin.User) + ")"
+				} else if u := firstSet(raw["user"], cfg.Jellyfin.User); u != "" {
+					auth = "API token (" + u + ")"
 				}
 				return nonEmptyLines(
 					kvLine("Server", firstSet(raw["url"], cfg.Jellyfin.URL)),
@@ -364,7 +372,7 @@ func providers() []providerSpec {
 					onlyIf: func(v map[string]string) bool { return v[keyEmbyAuth] == "password" }},
 			},
 			validate: func(v map[string]string) error {
-				if err := emby.NewClient(v["url"], v["token"], "", v["user"], v["password"]).Ping(); err != nil {
+				if err := checkLogin(emby.NewClient, v, v[keyEmbyAuth] == "token"); err != nil {
 					return fmt.Errorf("emby: validation: %w", err)
 				}
 				return nil
@@ -578,6 +586,21 @@ func rawSection(section string) map[string]string {
 		return map[string]string{}
 	}
 	return m
+}
+
+// checkLogin checks the sign-in type that the form shows. v can also hold the
+// saved values of the other type, which the client would use as well.
+func checkLogin(newClient func(baseURL, token, userID, user, password string) *embyapi.Client, v map[string]string, withToken bool) error {
+	if !withToken {
+		return newClient(v["url"], "", "", v["user"], v["password"]).Ping()
+	}
+	c := newClient(v["url"], v["token"], "", v["user"], "")
+	if err := c.Ping(); err != nil || v["user"] == "" {
+		return err
+	}
+	// Ping accepts a token with any user name.
+	_, err := c.UserID()
+	return err
 }
 
 // keptUserID returns the saved user_id of [section] while the form names the

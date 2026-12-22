@@ -1,10 +1,15 @@
 package cmd
 
 import (
+	"encoding/json"
+	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bjarneo/cliamp/config"
@@ -141,6 +146,105 @@ func TestSetupUserIDFollowsTheAccount(t *testing.T) {
 				}
 				if got := rawSection(section)["user_id"]; got != tt.want {
 					t.Errorf("user_id = %q, want %q", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
+// TestSetupChecksTheShownLogin runs the wizard over a config that can hold the
+// other sign-in type. The form hides those values, so the check must not use
+// them. The server has the API key "key" and the accounts anna and bob.
+func TestSetupChecksTheShownLogin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := r.Header.Get("X-Emby-Token")
+		switch {
+		case r.URL.Path == "/Users/AuthenticateByName":
+			var login struct{ Username, Pw string }
+			if err := json.NewDecoder(r.Body).Decode(&login); err != nil || login.Username != "bob" || login.Pw != "pw" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			io.WriteString(w, `{"User":{"Id":"u-bob"},"AccessToken":"session"}`)
+		case token != "key" && token != "session":
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Path == "/Users/Me" && token == "key":
+			w.WriteHeader(http.StatusBadRequest) // an API key has no user
+		case r.URL.Path == "/Users/Me":
+			io.WriteString(w, `{"Id":"u-bob","Name":"bob"}`)
+		case r.URL.Path == "/Users":
+			io.WriteString(w, `[{"Id":"u-anna","Name":"anna"},{"Id":"u-bob","Name":"bob"}]`)
+		default:
+			io.WriteString(w, `{}`)
+		}
+	}))
+	defer srv.Close()
+
+	const (
+		savedToken    = "token = \"key\"\n"
+		savedPassword = "user = \"bob\"\npassword = \"pw\"\n"
+	)
+	for _, tt := range []struct {
+		name    string
+		config  string
+		auth    string
+		edit    map[string]string
+		wantErr string
+		want    map[string]string
+	}{
+		{name: "token", auth: "token",
+			edit: map[string]string{"token": "key"},
+			want: map[string]string{"token": "key"}},
+		{name: "token and user name", auth: "token",
+			edit: map[string]string{"token": "key", "user": "bob"},
+			want: map[string]string{"token": "key", "user": "bob"}},
+		{name: "token and unknown user name", auth: "token",
+			edit:    map[string]string{"token": "key", "user": "bbo"},
+			wantErr: `user "bbo" not found`},
+		{name: "token over a password", config: savedPassword, auth: "token",
+			edit: map[string]string{"token": "key"},
+			want: map[string]string{"token": "key", "user": "bob"}},
+		{name: "wrong token over a password", config: savedPassword, auth: "token",
+			edit:    map[string]string{"token": "no"},
+			wantErr: "http status 401"},
+		{name: "password over a token", config: savedToken, auth: "password",
+			edit: map[string]string{"user": "bob", "password": "pw"},
+			want: map[string]string{"user": "bob", "password": "pw"}},
+		{name: "wrong password over a token", config: savedToken, auth: "password",
+			edit:    map[string]string{"user": "bob", "password": "no"},
+			wantErr: "http status 401"},
+	} {
+		for section, authKey := range map[string]string{"jellyfin": keyJellyfinAuth, "emby": keyEmbyAuth} {
+			t.Run(section+"/"+tt.name, func(t *testing.T) {
+				dir := t.TempDir()
+				t.Setenv("CLIAMP_CONFIG_DIR", dir)
+				saved := "[" + section + "]\nurl = \"" + srv.URL + "\"\n" + tt.config
+				if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(saved), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				m := newSetupModel()
+				if err := m.openTarget(section); err != nil {
+					t.Fatal(err)
+				}
+				m.values[authKey] = tt.auth
+				m.refreshVisibleFields()
+				maps.Copy(m.values, tt.edit)
+
+				err := m.provs[m.pidx].validate(m.values)
+				if tt.wantErr != "" {
+					if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+						t.Fatalf("check error = %v, want %q", err, tt.wantErr)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("check error = %v", err)
+				}
+				m.persistAndDone(false)
+				got := rawSection(section)
+				delete(got, "url")
+				if !maps.Equal(got, tt.want) {
+					t.Errorf("saved %v, want %v", got, tt.want)
 				}
 			})
 		}
