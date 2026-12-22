@@ -162,6 +162,7 @@ func equalTrackFields(a, b Track) bool {
 		a.Genre != b.Genre ||
 		a.Year != b.Year ||
 		a.TrackNumber != b.TrackNumber ||
+		a.DiscNumber != b.DiscNumber ||
 		a.Stream != b.Stream ||
 		a.Realtime != b.Realtime ||
 		a.Feed != b.Feed ||

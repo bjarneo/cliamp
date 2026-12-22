@@ -926,27 +926,24 @@ func collectLocalAudio(paths []string) ([]string, error) {
 	return all, nil
 }
 
+// albumAwareSort sorts tracks by artist, album, disc and track number. It keeps
+// the order of the paths when the tags do not give a place to each track.
 func albumAwareSort(tracks []playlist.Track) {
-	if len(tracks) < 2 {
-		return
+	type place struct {
+		artist, album string
+		disc, number  int
 	}
+	used := make(map[place]bool, len(tracks))
 	for _, t := range tracks {
-		if t.Album == "" || t.TrackNumber == 0 {
+		p := place{strings.ToLower(t.Artist), strings.ToLower(t.Album), t.DiscNumber, t.TrackNumber}
+		// Without a disc tag, each disc uses the same track numbers.
+		if t.Album == "" || t.TrackNumber == 0 || used[p] {
 			return
 		}
+		used[p] = true
 	}
 	sort.SliceStable(tracks, func(i, j int) bool {
-		a, b := tracks[i], tracks[j]
-		if c := strings.Compare(strings.ToLower(a.Artist), strings.ToLower(b.Artist)); c != 0 {
-			return c < 0
-		}
-		if c := strings.Compare(strings.ToLower(a.Album), strings.ToLower(b.Album)); c != 0 {
-			return c < 0
-		}
-		if a.TrackNumber != b.TrackNumber {
-			return a.TrackNumber < b.TrackNumber
-		}
-		return strings.ToLower(a.Path) < strings.ToLower(b.Path)
+		return playlist.CompareTracks(tracks[i], tracks[j], "artist+album") < 0
 	})
 }
 

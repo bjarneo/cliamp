@@ -629,6 +629,9 @@ func (m *Model) handleEmbeddedMetaRefreshed(msg embeddedMetaRefreshedMsg) tea.Cm
 	if m.playingTrack.TrackNumber == 0 && msg.track.TrackNumber != 0 {
 		m.playingTrack.TrackNumber = msg.track.TrackNumber
 	}
+	if m.playingTrack.DiscNumber == 0 {
+		m.playingTrack.DiscNumber = msg.track.DiscNumber
+	}
 
 	lyricsUpdated := m.playingTrack.EmbeddedLyrics != prevEmbeddedLyrics ||
 		(m.lyrics.query == "" && (m.playingTrack.Artist != prevArtist || m.playingTrack.Title != prevTitle))

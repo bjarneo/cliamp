@@ -22,7 +22,7 @@ func validateDocument(data []byte) error {
 			return tomlutil.ValidString(value)
 		case "stream", "feed", "realtime", "restricted", "bookmark", "favorite":
 			return value == "true" || value == "false"
-		case "track_number", "duration_secs", "year", "user_rating":
+		case "track_number", "disc_number", "duration_secs", "year", "user_rating":
 			_, err := strconv.Atoi(value)
 			return err == nil
 		default:

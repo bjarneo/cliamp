@@ -384,6 +384,110 @@ func TestPlaylistDedupeAndSort(t *testing.T) {
 	}
 }
 
+// writeTaggedFile writes a file with an ID3v2.3 tag that holds the text frames
+// in id, value pairs.
+func writeTaggedFile(t *testing.T, path string, fields ...string) {
+	t.Helper()
+	var frames []byte
+	for i := 0; i+1 < len(fields); i += 2 {
+		frames = append(frames, fields[i]...)
+		frames = append(frames, 0, 0, 0, byte(len(fields[i+1])+1), 0, 0, 0)
+		frames = append(frames, fields[i+1]...)
+	}
+	n := len(frames)
+	data := append([]byte{'I', 'D', '3', 3, 0, 0, 0, 0, byte(n>>7) & 0x7f, byte(n) & 0x7f}, frames...)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The tracks of 2 discs must not mix. The disc tag gives their order. Files
+// without this tag keep the order of their paths.
+func TestPlaylistKeepsDiscsApart(t *testing.T) {
+	tests := []struct {
+		name  string
+		discs map[string]string // disc tag of each folder
+		want  []string
+	}{
+		{"disc tags", map[string]string{"bonus": "2/2", "main": "1/2"}, []string{"main1", "main2", "bonus1", "bonus2"}},
+		{"disc tag on the second disc only", map[string]string{"bonus": "2", "main": ""}, []string{"main1", "main2", "bonus1", "bonus2"}},
+		{"no disc tags", map[string]string{"cd1": "", "cd2": ""}, []string{"cd11", "cd12", "cd21", "cd22"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := setupTestEnv(t)
+			album := filepath.Join(home, "Live")
+			for folder, disc := range tt.discs {
+				for _, number := range []string{"1", "2"} {
+					fields := []string{"TIT2", folder + number, "TPE1", "Artist", "TALB", "Live", "TRCK", number}
+					if disc != "" {
+						fields = append(fields, "TPOS", disc)
+					}
+					writeTaggedFile(t, filepath.Join(album, folder, number+".mp3"), fields...)
+				}
+			}
+			if err := PlaylistCreate("created", []string{album}, "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := PlaylistCreate("added", nil, "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := PlaylistAdd("added", []string{album}, nil); err != nil {
+				t.Fatal(err)
+			}
+			p, err := newProvider()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"created", "added"} {
+				tracks, err := p.Tracks(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var titles []string
+				for _, track := range tracks {
+					titles = append(titles, track.Title)
+				}
+				if !slices.Equal(titles, tt.want) {
+					t.Errorf("%s = %v, want %v", name, titles, tt.want)
+				}
+			}
+		})
+	}
+}
+
+// A sort of a saved playlist reads the disc numbers from the file.
+func TestPlaylistSortKeepsDiscsApart(t *testing.T) {
+	setupTestEnv(t)
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SavePlaylist("live", []playlist.Track{
+		{Path: "/a/2.mp3", Title: "a2", Album: "Live", TrackNumber: 2, DiscNumber: 2},
+		{Path: "/z/2.mp3", Title: "z2", Album: "Live", TrackNumber: 2},
+		{Path: "/a/1.mp3", Title: "a1", Album: "Live", TrackNumber: 1, DiscNumber: 2},
+		{Path: "/z/1.mp3", Title: "z1", Album: "Live", TrackNumber: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, by := range []string{"album", "track", "artist+album"} {
+		if err := PlaylistSort("live", by); err != nil {
+			t.Fatal(err)
+		}
+		tracks, err := p.Tracks("live")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(tracks) != 4 || tracks[0].Title != "z1" || tracks[1].Title != "z2" || tracks[2].Title != "a1" || tracks[3].Title != "a2" {
+			t.Errorf("order by %s = %+v, want z1, z2, a1, a2", by, tracks)
+		}
+	}
+}
+
 // The write commands change a playlist in one locked update. A command
 // that finds nothing to change, or that fails, leaves the file as it is.
 func TestPlaylistWriteCommandsLeaveTheFileAlone(t *testing.T) {

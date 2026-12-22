@@ -19,6 +19,7 @@ func fullTOMLTrack() Track {
 		Genre:          "Rock",
 		Year:           1979,
 		TrackNumber:    3,
+		DiscNumber:     2,
 		Stream:         true,
 		Realtime:       true,
 		Feed:           true,
@@ -83,6 +84,7 @@ func TestTrackTOMLRoundTrip(t *testing.T) {
 				Genre:        full.Genre,
 				Year:         full.Year,
 				TrackNumber:  full.TrackNumber,
+				DiscNumber:   full.DiscNumber,
 				Stream:       true,
 				Realtime:     true,
 				Feed:         true,
@@ -157,6 +159,7 @@ album = "Album"
 genre = "Rock"
 year = 1979
 track_number = 3
+disc_number = 2
 duration_secs = 208
 user_rating = 4
 feed = true
@@ -174,6 +177,29 @@ provider_meta.radio.name = "Station"
 		if got := b.String(); got != want {
 			t.Fatalf("WriteTrackTOML:\n got:\n%s\nwant:\n%s", got, want)
 		}
+	}
+}
+
+// A section that an older version wrote has no disc_number. It must load and
+// give the same bytes again, so an older version can still edit the file.
+func TestTrackTOMLKeepsSectionWithoutDisc(t *testing.T) {
+	const section = `path = "/music/Album/03 Song.flac"
+title = "Song"
+artist = "Artist"
+album = "Album"
+year = 1979
+track_number = 3
+duration_secs = 208
+`
+	var track Track
+	tomlutil.ParseSections([]byte("[[track]]\n"+section), "track", func(f map[string]string) { track = TrackFromTOML(f) })
+	if track.TrackNumber != 3 || track.DiscNumber != 0 {
+		t.Fatalf("track = %d, disc = %d, want 3, 0", track.TrackNumber, track.DiscNumber)
+	}
+	var b strings.Builder
+	WriteTrackTOML(&b, track)
+	if got := b.String(); got != section {
+		t.Fatalf("WriteTrackTOML:\n got:\n%s\nwant:\n%s", got, section)
 	}
 }
 

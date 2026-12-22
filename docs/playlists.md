@@ -167,6 +167,7 @@ Each `[[track]]` section supports these keys:
 | `genre` | No | Genre name |
 | `year` | No | Release year |
 | `track_number` | No | Track number |
+| `disc_number` | No | Disc number of an album with 2 or more discs. A track without this key is on disc 1. |
 | `duration_secs` | No | Duration in seconds |
 | `user_rating` | No | Numeric rating from the provider |
 | `stream` | No | Treat a provider URI, such as `qobuz://track/42`, as a network stream. cliamp writes it for provider tracks. HTTP and HTTPS paths are always streams. |
@@ -180,6 +181,9 @@ Each `[[track]]` section supports these keys:
 
 cliamp treats HTTP/HTTPS paths as streams. Set `realtime = true` for live radio.
 cliamp keeps this flag when it saves the playlist.
+
+cliamp saves `disc_number` when you add a file with a disc tag. Versions 3.0 and
+3.1 can play a playlist with this key, but they cannot change it.
 
 `favorites.toml` and `history.toml` use the same track keys, except
 `embedded_lyrics` and `bookmark`. Older versions saved a
@@ -421,7 +425,7 @@ cliamp playlist enrich "Name"                    # backfill duration/album metad
 cliamp playlist delete "Name"
 ```
 
-Use `track`, `title`, `artist`, `album`, `artist+album`, or `path` as sort keys.
+Use `track`, `title`, `artist`, `album`, `artist+album`, or `path` as sort keys. The keys `track`, `artist`, `album` and `artist+album` keep the discs of an album apart when the playlist holds their `disc_number`. An older playlist does not hold it. Create the playlist again to add it.
 
 `cliamp playlist copy "Music" "Live"` copies the playlist file, including comments and directory sources. To save only the current tracks, run `cliamp playlist copy "Music" "Static" --snapshot`. You can move or remove each track in the snapshot. The command copies no audio files. Both commands require a new destination name. Use `--snapshot` for Favorites or Recently Played.
 

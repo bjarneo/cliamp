@@ -63,6 +63,7 @@ type Track struct {
 	Genre        string
 	Year         int
 	TrackNumber  int
+	DiscNumber   int  // set from the second disc of an album on, else 0
 	Stream       bool // true for HTTP/HTTPS URLs and for the URIs of a media server
 	Realtime     bool // true for real-time/live streams (e.g. radio)
 	Feed         bool // true for RSS/podcast feed URLs (resolved before playback)
@@ -116,7 +117,7 @@ func TotalDurationSecs(tracks []Track) int {
 // CompareTracks defines the saved playlist sort order for the CLI and the manager.
 func CompareTracks(a, b Track, key string) int {
 	compare := func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) }
-	number := cmp.Compare(a.TrackNumber, b.TrackNumber)
+	number := cmp.Or(cmp.Compare(a.DiscNumber, b.DiscNumber), cmp.Compare(a.TrackNumber, b.TrackNumber))
 	switch key {
 	case "track":
 		return cmp.Or(number, compare(a.Title, b.Title), compare(a.Path, b.Path))

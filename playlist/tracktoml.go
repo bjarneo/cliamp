@@ -43,6 +43,9 @@ func WriteTrackTOML(w io.Writer, t Track) {
 	if t.TrackNumber != 0 {
 		fmt.Fprintf(w, "track_number = %d\n", t.TrackNumber)
 	}
+	if t.DiscNumber > 1 {
+		fmt.Fprintf(w, "disc_number = %d\n", t.DiscNumber)
+	}
 	if t.DurationSecs != 0 {
 		fmt.Fprintf(w, "duration_secs = %d\n", t.DurationSecs)
 	}
@@ -118,6 +121,9 @@ func TrackFromTOML(f map[string]string) Track {
 	}
 	if n, err := strconv.Atoi(f["track_number"]); err == nil {
 		t.TrackNumber = n
+	}
+	if n, err := strconv.Atoi(f["disc_number"]); err == nil && n > 1 {
+		t.DiscNumber = n
 	}
 	if n, err := strconv.Atoi(f["duration_secs"]); err == nil {
 		if n < 0 || n > MaxDurationSecs {

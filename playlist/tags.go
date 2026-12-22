@@ -113,6 +113,9 @@ func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
 	t.Year = m.Year()
 	trackNum, _ := m.Track()
 	t.TrackNumber = trackNum
+	if disc, _ := m.Disc(); disc > 1 {
+		t.DiscNumber = disc
+	}
 	return t, true
 }
 
