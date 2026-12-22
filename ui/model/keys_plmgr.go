@@ -414,12 +414,7 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.plManager.screen = plMgrScreenList
 		m.plMgrResetFilter()
 		// Try to position cursor on the playlist we just left.
-		for i, pl := range m.plManager.playlists {
-			if pl.Name == m.plManager.selPlaylist {
-				m.plManager.cursor = i
-				break
-			}
-		}
+		m.plMgrCursorTo(m.plManager.selPlaylist)
 		m.plManager.confirmDel = false
 	}
 	return nil
@@ -607,14 +602,32 @@ func (m *Model) plMgrCommitRename() bool {
 		return false
 	}
 	m.status.Showf(statusTTLDefault, "Renamed %q to %q", oldName, newName)
+	m.followPlaylistRename(oldName, newName)
+	return true
+}
+
+// followPlaylistRename lets the queue, the undo records and an open playlist
+// manager follow a rename of the local playlist oldName.
+func (m *Model) followPlaylistRename(oldName, newName string) {
 	m.renameLoadedPlaylist(oldName, newName)
-	for undo := m.plManager.undo; undo != nil; undo = undo.previous {
+	pm := &m.plManager
+	for undo := pm.undo; undo != nil; undo = undo.previous {
 		if undo.name == oldName {
 			undo.name = newName
 		}
 	}
+	if !pm.visible {
+		return
+	}
+	if pm.selPlaylist == oldName {
+		pm.selPlaylist = newName
+	}
+	for i := range pm.playlists {
+		if pm.playlists[i].Name == oldName {
+			pm.playlists[i].Name = newName
+		}
+	}
 	m.plMgrRefreshList()
-	return true
 }
 
 func (m *Model) localSaver() provider.PlaylistSaver {
@@ -703,6 +716,9 @@ func (m *Model) plMgrFinishUndo(undo plManagerUndo) {
 	m.detachSavedPlaylist(undo.name)
 	m.plManager.undo = undo.previous
 	m.plMgrRefreshList()
+	if undo.kind == plUndoPlaylist && m.plManager.screen == plMgrScreenList {
+		m.plMgrCursorTo(undo.name)
+	}
 	if m.plManager.screen == plMgrScreenTracks && m.plManager.selPlaylist == undo.name {
 		if undo.restore != nil {
 			m.plManager.reload, m.plManager.undone = true, true

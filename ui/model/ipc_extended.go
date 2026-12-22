@@ -367,13 +367,10 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 			j.fail(unsupported(entry, "new playlists"))
 			return nil
 		}
-		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+		return ipcApply(j, func(ctx context.Context) (any, error) {
 			id, err := creator.CreatePlaylist(ctx, p.Name)
-			if err != nil {
-				return nil, failed(err)
-			}
-			return ipc.Playlist{ID: id, Name: p.Name, Provider: entry.Key}, nil
-		})
+			return ipc.Playlist{ID: id, Name: p.Name, Provider: entry.Key}, err
+		}, written)
 	case "playlist.rename":
 		renamer, ok := provider.As[provider.PlaylistRenamer](entry.Provider)
 		if !ok {
@@ -388,9 +385,8 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 				j.fail(failed(err))
 				return nil
 			}
-			// The loaded playlist follows the rename, as the rename key does.
 			if m.localProvider != nil && name == m.localProvider.Name() {
-				m.renameLoadedPlaylist(p.Playlist, p.Name)
+				m.followPlaylistRename(p.Playlist, p.Name)
 			}
 			j.finish(struct{}{}, nil)
 			return nil
@@ -573,7 +569,7 @@ func (m *Model) afterPlaylistWrite(name string, deleted bool) {
 	if !m.plManager.visible {
 		return
 	}
-	if deleted && m.plManager.selPlaylist == name {
+	if deleted && m.plManager.screen != plMgrScreenList && m.plManager.selPlaylist == name {
 		m.openPlaylistManager()
 		return
 	}

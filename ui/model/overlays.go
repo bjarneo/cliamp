@@ -286,12 +286,7 @@ func (m *Model) openPlaylistManager() {
 	m.plMgrRefreshList()
 	m.plManager.screen = plMgrScreenList
 	m.plManager.cursor = 0
-	for i, p := range m.plManager.playlists {
-		if p.Name == name {
-			m.plManager.cursor = i
-			break
-		}
-	}
+	m.plMgrCursorTo(name)
 	m.plManager.scroll = 0
 	m.plManager.confirmDel = false
 	m.plManager.renameOldName = ""
@@ -608,10 +603,29 @@ func (m Model) plMgrTrackRealIndex(view int) int {
 	return m.plMgrRealIndex(view, len(m.plManager.tracks))
 }
 
-// plMgrRefreshList reloads playlist names and counts from disk and clamps the cursor.
+// plMgrCursorTo moves the cursor of the list screen to the playlist name. It
+// reports false when the list does not show the playlist.
+func (m *Model) plMgrCursorTo(name string) bool {
+	for view := range m.plMgrListViewCount() {
+		if i := m.plMgrPlaylistRealIndex(view); i >= 0 && m.plManager.playlists[i].Name == name {
+			m.plManager.cursor = view
+			return true
+		}
+	}
+	return false
+}
+
+// plMgrRefreshList reloads playlist names and counts from disk. The cursor of
+// the list screen stays on its playlist, or on its row when that is gone.
 func (m *Model) plMgrRefreshList() {
 	if m.localProvider == nil {
 		return
+	}
+	name := ""
+	if m.plManager.screen == plMgrScreenList {
+		if i := m.plMgrPlaylistRealIndex(m.plManager.cursor); i >= 0 {
+			name = m.plManager.playlists[i].Name
+		}
 	}
 	playlists, err := localSummaries(m.localProvider)
 	nextRequest(&m.plManager.countGen)
@@ -627,6 +641,9 @@ func (m *Model) plMgrRefreshList() {
 	// directory-sources screens own their own cursor and re-adjust after
 	// refreshing. Only the list screen re-clamps here.
 	if m.plManager.screen == plMgrScreenList {
+		if name != "" && !m.plMgrCursorTo(name) {
+			m.plManager.confirmDel = false // It asks about the playlist that is gone.
+		}
 		total := m.plMgrListViewCount()
 		if m.plManager.cursor >= total {
 			m.plManager.cursor = total - 1
