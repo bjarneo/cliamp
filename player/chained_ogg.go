@@ -173,7 +173,7 @@ func newRawVorbisStreamer(reader *oggvorbis.Reader) (*rawVorbisStreamer, beep.Fo
 	ch := reader.Channels()
 	left, right := vorbisChannelIndices(ch)
 	raw := &rawVorbisStreamer{
-		reader:   reader,
+		reader:   vorbisReader{reader},
 		channels: ch,
 		tmp:      make([]float32, vorbisBatchFrames*ch),
 		left:     left,

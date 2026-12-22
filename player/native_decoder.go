@@ -10,9 +10,9 @@ import (
 )
 
 // nativeDecoder guards a decoder that runs in this process. Such a decoder can
-// panic on damaged audio data, and a panic on the audio goroutine ends the
-// process and leaves the terminal in raw mode. nativeDecoder ends the track
-// with an error instead.
+// panic on damaged audio data. A panic on the audio goroutine ends the process
+// and leaves the terminal in raw mode. nativeDecoder ends the track with an
+// error instead.
 //
 // It also ends the track after a short read. The WAV decoder of beep returns
 // no samples and no end when the data stops before the size in the header.

@@ -2,6 +2,7 @@ package player
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"net/http"
@@ -163,8 +164,36 @@ func TestVorbisSeekToDamageKeepsPosition(t *testing.T) {
 	}
 }
 
+// ffmpeg can trim the start of an Ogg file without a new encode. The last page
+// then holds a position below the number of samples, and oggvorbis panicked at
+// that page.
+func TestTrimmedVorbisEndsWithoutAnError(t *testing.T) {
+	const position = toneOggFrames - 2000
+	data := readToneOgg(t)
+	page := data[bytes.LastIndex(data, []byte("OggS")):]
+	binary.LittleEndian.PutUint64(page[6:], position)
+	clear(page[22:26])
+	binary.LittleEndian.PutUint32(page[22:], oggCRC(page))
+	path := filepath.Join(t.TempDir(), "trimmed.ogg")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := decodeWithExt(f, ".ogg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if frames := streamToEnd(t, d); frames < position || d.Err() != nil {
+		t.Errorf("%d samples with error %v, want at least %d and no error", frames, d.Err(), position)
+	}
+}
+
 // One read of 1024 frames went past the last packet of a stream with short
-// packets and used up the first page of the next song.
+// packets. It then used up the first page of the next song.
 func TestChainedOggLowRatePlaysNextSong(t *testing.T) {
 	song := readToneOgg(t)
 	rc := io.NopCloser(bytes.NewReader(append(bytes.Clone(song), song...)))

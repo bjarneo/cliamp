@@ -43,3 +43,21 @@ func (d *vorbisDecoder) Seek(p int) error {
 }
 
 func (d *vorbisDecoder) Close() error { return d.rc.Close() }
+
+// vorbisReader ends a trimmed file without a panic. When ffmpeg trims the start
+// of an Ogg file without a new encode, the position in the last page is below
+// the number of samples. oggvorbis then computes a negative length for the last
+// packet and panics.
+type vorbisReader struct{ *oggvorbis.Reader }
+
+func (r vorbisReader) Read(p []float32) (n int, err error) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			// A read after the last packet returns io.EOF.
+			if n, err = r.Reader.Read(p); err != io.EOF {
+				panic(cause)
+			}
+		}
+	}()
+	return r.Reader.Read(p)
+}

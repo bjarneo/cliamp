@@ -123,9 +123,9 @@ func skipID3v2(r io.Reader) io.Reader {
 	return r
 }
 
-// parseMP3Probe skips an ID3v2 tag, finds the first MPEG Layer III frame, and
-// returns its gapless metadata, whether it is a low-rate MPEG-2 or MPEG-2.5
-// stream, and whether go-mp3 misreads it.
+// parseMP3Probe skips an ID3v2 tag and finds the first MPEG Layer III frame. It
+// returns the gapless metadata, whether the stream is low-rate MPEG-2 or
+// MPEG-2.5, and whether go-mp3 misreads it.
 func parseMP3Probe(r io.Reader) mp3Probe {
 	br := bufio.NewReaderSize(skipID3v2(r), 4096)
 	var fallback mp3Probe
