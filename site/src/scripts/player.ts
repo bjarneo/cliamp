@@ -139,8 +139,7 @@ function start(withSpectrum = true, retry = true) {
     timer = window.setTimeout(() => (stream.currentTime < from + 1 ? fail() : watch()), 15000);
   }
   stream.onplay = watch;
-  // Chrome pauses the stream when the visitor leaves the page, and does not resume it after Back.
-  // A phone pauses it for a call and can resume it.
+  // A phone pauses the stream for a call and can resume it.
   stream.onpause = () => {
     if (stream !== audio || stream.ended) return;
     clearTimeout(timer);
@@ -198,6 +197,10 @@ function revealSelection() {
   if (row.top < viewport.top) list.scrollTop += row.top - viewport.top;
   if (row.bottom > viewport.bottom) list.scrollTop += row.bottom - viewport.bottom;
 }
+// Browsers stop the stream of a page that they keep for Back, and do not resume it.
+addEventListener('pageshow', (event) => {
+  if (event.persisted && audio) stop();
+});
 get('play').onclick = () => tune(selected);
 get('prev').onclick = () => tune(selected - 1);
 get('next').onclick = () => tune(selected + 1);
