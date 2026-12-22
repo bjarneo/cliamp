@@ -3,6 +3,7 @@ package wasm_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,10 +38,22 @@ func TestReactor(t *testing.T) {
 	if _, err = i.Invoke(ctx, "spin", nil); err == nil || ctx.Err() == nil {
 		t.Fatalf("loop survived: %v", err)
 	}
-	if err = i.Start(t.Context(), nil); err != nil {
-		t.Fatal(err)
+	restart := func() {
+		t.Helper()
+		if !i.Closed() {
+			t.Error("the instance is still open")
+		}
+		if err := i.Start(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := i.Invoke(t.Context(), "command.ping", nil); err != nil || string(out) != `"pong"` {
+			t.Fatalf("restart: %s, %v", out, err)
+		}
 	}
-	if out, err = i.Invoke(t.Context(), "command.ping", nil); err != nil || string(out) != `"pong"` {
-		t.Fatalf("restart: %s, %v", out, err)
+	restart()
+	// A trap leaves the memory of the guest in an unknown state.
+	if _, err = i.Invoke(t.Context(), "trap", nil); err == nil || !strings.Contains(err.Error(), "out of bounds memory access") {
+		t.Fatalf("trap = %v", err)
 	}
+	restart()
 }

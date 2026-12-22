@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,35 @@ func TestHostAndIsolation(t *testing.T) {
 	m.Close()
 	if _, err = m.EmitCommand(t.Context(), "two", "ping", nil); err == nil {
 		t.Fatal("closed plugin ran")
+	}
+}
+
+// A frame that traps or hangs ends the instance. A later frame starts it again.
+func TestDrawAfterFailedFrame(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	t.Setenv("HOME", dir)
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{ID: "vis", Name: "vis", Visualizer: true})
+	m, err := New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for i, tc := range []struct {
+		name string
+		band float64
+	}{{"trap", 8}, {"loop", 9}} {
+		for m.plugins[0].rendering.Load() {
+			time.Sleep(time.Millisecond)
+		}
+		m.RenderVis("vis", [10]float64{tc.band}, 5, 80, 1)
+		level := float64(i + 1)
+		want := fmt.Sprintf("80x5:%.1f", level)
+		for start := time.Now(); m.RenderVis("vis", [10]float64{level}, 5, 80, 2) != want; time.Sleep(10 * time.Millisecond) {
+			if time.Since(start) > 10*time.Second {
+				t.Fatalf("no frame after a %s", tc.name)
+			}
+		}
 	}
 }
 

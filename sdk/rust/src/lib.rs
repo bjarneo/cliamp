@@ -76,19 +76,18 @@ pub struct Frame {
 pub const DEFAULT_FG: u32 = 1 << 24;
 pub const DEFAULT_BG: u32 = 1 << 25;
 
+// A panic in WebAssembly drops no borrow, so the callback runs without one.
 pub fn draw(callback: fn(&Frame) -> Vec<u8>) -> u64 {
-    INPUT.with_borrow(|b| {
-        let frame = Frame {
-            rows: u32::from_le_bytes(b[..4].try_into().unwrap()) as usize,
-            cols: u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize,
-            number: u64::from_le_bytes(b[8..16].try_into().unwrap()),
-            bands: b[16..]
-                .chunks_exact(4)
-                .map(|v| f32::from_le_bytes(v.try_into().unwrap()))
-                .collect(),
-        };
-        send(callback(&frame))
-    })
+    let frame = INPUT.with_borrow(|b| Frame {
+        rows: u32::from_le_bytes(b[..4].try_into().unwrap()) as usize,
+        cols: u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize,
+        number: u64::from_le_bytes(b[8..16].try_into().unwrap()),
+        bands: b[16..]
+            .chunks_exact(4)
+            .map(|v| f32::from_le_bytes(v.try_into().unwrap()))
+            .collect(),
+    });
+    send(callback(&frame))
 }
 
 #[macro_export]

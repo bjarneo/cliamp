@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unsafe"
 
 	cliamp "github.com/bjarneo/cliamp/sdk/go"
 )
@@ -13,10 +14,14 @@ func main() {}
 func init() {
 	cliamp.Handle = handle
 	cliamp.Render = func(f cliamp.Frame) []byte {
-		// Band 0 at 9 holds the render until the host deadline ends it.
+		// Band 0 at 9 holds the render until the host deadline ends it. Band 0
+		// at 8 traps.
 		if len(f.Bands) > 0 && f.Bands[0] == 9 {
 			for {
 			}
+		}
+		if len(f.Bands) > 0 && f.Bands[0] == 8 {
+			trap()
 		}
 		return fmt.Appendf(nil, "%dx%d:%.1f", f.Cols, f.Rows, f.Bands[0])
 	}
@@ -30,6 +35,10 @@ var (
 	lines    int // the numbers from seq that came in order
 	exits    int
 )
+
+// trap writes behind the end of the memory. The Go runtime does not see this
+// trap, so it does not exit. A panic of a Rust plugin traps in the same way.
+func trap() { *(*byte)(unsafe.Pointer(uintptr(1 << 31))) = 1 }
 
 func handle(method string, params json.RawMessage) (any, error) {
 	switch method {
@@ -197,7 +206,8 @@ func handle(method string, params json.RawMessage) (any, error) {
 		}
 		return "said " + args[0], nil
 	case "trap":
-		panic("test trap")
+		trap()
+		return nil, nil
 	case "key":
 		return nil, cliamp.Call("ui.message", map[string]string{"text": "pressed"}, nil)
 	case "track.change", "queue.end", "track.scrobble", "playback.state", "playback.stop", "queue.change", "app.start", "app.quit", "theme.change":

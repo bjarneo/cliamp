@@ -2,6 +2,7 @@ package pluginmgr
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -25,6 +26,10 @@ func TestFreshSDKProject(t *testing.T) {
 			}
 			if lang == "rust" {
 				t.Setenv("XDG_CACHE_HOME", t.TempDir()) // for the target directory
+				cmd := exec.CommandContext(t.Context(), "cargo", "test", "--locked", "--manifest-path", "../sdk/rust/Cargo.toml", "--target-dir", t.TempDir())
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Errorf("tests of the SDK: %v\n%s", err, out)
+				}
 			}
 			t.Chdir(t.TempDir())
 			out := silenceOutput(t)

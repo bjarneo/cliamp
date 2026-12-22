@@ -246,6 +246,15 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 	if p.rendering.CompareAndSwap(false, true) {
 		err := p.enqueue(func() {
 			defer p.rendering.Store(false)
+			// A frame that hangs or panics ends the instance. Start it again
+			// at most once per second, because each frame can fail.
+			if p.instance.Closed() {
+				if time.Since(p.restarted) < time.Second {
+					return
+				}
+				p.restarted = time.Now()
+				_, _ = p.hook(m.ctx, "vis.init", map[string]int{"rows": rows, "cols": cols})
+			}
 			ctx, cancel := context.WithTimeout(m.ctx, 50*time.Millisecond)
 			defer cancel()
 			le := binary.LittleEndian

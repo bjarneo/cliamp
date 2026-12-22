@@ -104,6 +104,7 @@ type guest struct {
 	images    map[int]bool
 	frame     atomic.Pointer[frame]
 	rendering atomic.Bool
+	restarted time.Time // when a frame started the instance again
 	enriched  atomic.Pointer[Track]
 	signIn    atomic.Pointer[context.CancelFunc] // ends the browser sign-in that runs
 }

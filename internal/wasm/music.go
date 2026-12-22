@@ -50,14 +50,14 @@ type MusicInput struct {
 }
 
 func (i *Instance) startMusic(ctx context.Context) error {
-	version, err := i.module.ExportedFunction("music_vis_abi").Call(ctx)
+	version, err := i.run(ctx, "music_vis_abi")
 	if err != nil {
 		return err
 	}
 	if version[0] != 1 {
 		return fmt.Errorf("unsupported Music ABI %d", version[0])
 	}
-	ptr, err := i.module.ExportedFunction("music_vis_input").Call(ctx)
+	ptr, err := i.run(ctx, "music_vis_input")
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (i *Instance) RenderMusic(ctx context.Context, frame []byte, state MusicInp
 	}
 	s := &i.music
 	if s.rows != rows || s.cols != cols {
-		p, err := i.module.ExportedFunction("music_vis_resize").Call(ctx, uint64(cols), uint64(rows))
+		p, err := i.run(ctx, "music_vis_resize", uint64(cols), uint64(rows))
 		if err != nil {
 			return nil, err
 		}
@@ -143,7 +143,7 @@ func (i *Instance) RenderMusic(ctx context.Context, frame []byte, state MusicInp
 	if !i.module.Memory().Write(s.input, buf[:]) {
 		return nil, errors.New("invalid Music input range")
 	}
-	if _, err := i.module.ExportedFunction("music_vis_frame").Call(ctx); err != nil {
+	if _, err := i.run(ctx, "music_vis_frame"); err != nil {
 		return nil, err
 	}
 	inks, ok := i.module.Memory().Read(s.cells, rows*cols)

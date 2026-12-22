@@ -417,7 +417,7 @@ A provider request can run for 20 minutes, but it ends after 90 seconds without 
 The first call of a provider after a start of cliamp compiles the module. The limits start after the compile.
 An HTTP request takes at most 5 seconds, and its response body has at most 1 MiB. With the `provider` permission, the limits are 30 seconds and 6 MB. A longer body returns an error. Load a long list in pages.
 A skip, an edit of a search or a client can cancel a provider request. The host keeps the instance when the guest returns within 10 seconds. A canceled command has 250 ms. The host ends a running `GET`, `catalog` call, `sleep` or `browser.oauth` with an error, and it refuses new HTTP requests. A running `POST` still finishes, so the guest can store a new token.
-The WASI runtime supplies no directories, terminal or environment. A timeout or a late return after a cancel closes the instance and its IPC, WebSocket and Telegram connections. The next event or command starts a fresh instance.
+The WASI runtime supplies no directories, terminal or environment. A timeout, a panic or a late return after a cancel closes the instance and its IPC, WebSocket and Telegram connections. The next event or command starts a fresh instance. A frame starts one at most once per second and sends `vis.init` first.
 A plugin with a WebSocket then gets `websocket.close`, so connect again there.
 A hook that computes until its limit 3 times in sequence stops until a reload. The host shows a message and writes a log line. The other hooks, the requests and the commands of the plugin go on. A hook that waits for a host call does not stop.
 Read `plugins.log` in the config directory for errors and timeouts.

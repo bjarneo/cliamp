@@ -227,6 +227,17 @@ func (i *Instance) Render(ctx context.Context, data []byte) ([]byte, error) {
 	return i.exchange(ctx, "cliamp_render", data)
 }
 
+// run calls an export of the guest. A trap, such as a panic of a Rust plugin,
+// can leave locks and half of a change in the memory of the guest. Close the
+// instance then, so the next Start gives it a new memory.
+func (i *Instance) run(ctx context.Context, name string, params ...uint64) ([]uint64, error) {
+	out, err := i.module.ExportedFunction(name).Call(ctx, params...)
+	if err != nil {
+		_ = i.module.Close(context.Background())
+	}
+	return out, err
+}
+
 func (i *Instance) exchange(ctx context.Context, name string, data []byte) ([]byte, error) {
 	defer func() { i.reply = nil }()
 	i.waited = 0
@@ -239,19 +250,18 @@ func (i *Instance) exchange(ctx context.Context, name string, data []byte) ([]by
 	if len(data) > MaxMessage {
 		return nil, errors.New("request too large")
 	}
+	if i.module.ExportedFunction(name) == nil {
+		return nil, fmt.Errorf("missing %s", name)
+	}
 	size := uint64(len(data))
-	ptr, err := i.module.ExportedFunction("cliamp_alloc").Call(ctx, size)
+	ptr, err := i.run(ctx, "cliamp_alloc", size)
 	if err != nil {
 		return nil, fmt.Errorf("allocate input: %w", err)
 	}
 	if !i.module.Memory().Write(uint32(ptr[0]), data) {
 		return nil, errors.New("invalid plugin input pointer")
 	}
-	fn := i.module.ExportedFunction(name)
-	if fn == nil {
-		return nil, fmt.Errorf("missing %s", name)
-	}
-	res, err := fn.Call(ctx, size)
+	res, err := i.run(ctx, name, size)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
