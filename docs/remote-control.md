@@ -342,8 +342,9 @@ The queue edits follow the same rules as the keys and the Wasm `queue`
 functions:
 
 - `queue.move` moves the track at `from` to `to`. The tracks between them
-  move by one place. While shuffle is on, the move fails with `conflict`,
-  because the rows show the play order.
+  move by one place. A move to the same index succeeds and changes nothing.
+  While shuffle is on, the move fails with `conflict`, because the rows show
+  the play order.
 - When the queue mirrors a saved local playlist, `queue.move`,
   `queue.reverse` and `queue.remove` save the change to that playlist. When
   the save fails, the edit fails with `failed` and changes nothing. The

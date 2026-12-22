@@ -812,3 +812,19 @@ func TestUndoOfAReplaceKeepsTheModes(t *testing.T) {
 		t.Errorf("shuffle = %v, repeat = %v, want both on", m.playlist.Shuffled(), m.playlist.Repeat())
 	}
 }
+
+// A move to the same index is no error and changes nothing.
+func TestMoveToTheSameIndex(t *testing.T) {
+	for _, method := range []string{"queue.move", "playnext.move"} {
+		t.Run(method, func(t *testing.T) {
+			m, lp, engine := queueOpModel(t, false, "Mix", 1)
+			m.playlist.Queue(1)
+			m.playlist.Queue(2)
+			before, revision := queueOpStateOf(t, m, lp, engine), m.playlist.Revision()
+			runIPC(t, &m, method, ipc.Params{From: ptr(1), To: ptr(1)}).mustOK(t)
+			if got := queueOpStateOf(t, m, lp, engine); got != before || m.playlist.Revision() != revision {
+				t.Errorf("state = %+v at revision %d, want %+v at %d", got, m.playlist.Revision(), before, revision)
+			}
+		})
+	}
+}

@@ -46,8 +46,11 @@ func (m *Model) moveTrack(from, to int) (tea.Cmd, error) {
 		return nil, errQueueShuffled
 	}
 	tracks := m.playlist.Tracks()
-	if from < 0 || from >= len(tracks) || to < 0 || to >= len(tracks) || from == to {
+	if from < 0 || from >= len(tracks) || to < 0 || to >= len(tracks) {
 		return nil, errQueueIndex
+	}
+	if from == to {
+		return nil, nil
 	}
 	if m.writableLoadedPlaylist() != "" && slices.ContainsFunc(tracks[min(from, to):max(from, to)+1], func(t playlist.Track) bool { return t.DirSourced }) {
 		m.status.Warning("Directory tracks keep their scan order", statusTTLDefault)
