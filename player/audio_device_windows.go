@@ -18,7 +18,7 @@ const (
 )
 
 // ListAudioDevices lists audio output devices via PowerShell on Windows.
-func ListAudioDevices() ([]AudioDevice, error) {
+func ListAudioDevices(string) ([]AudioDevice, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", listAudioDevicesScript).Output()

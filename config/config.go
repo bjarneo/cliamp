@@ -43,6 +43,15 @@ func parseString(s string) string {
 	return s
 }
 
+// audioDevice returns the output device in name. The name default, which the
+// lists of devices use, is the system default output, as an empty name is.
+func audioDevice(name string) string {
+	if strings.EqualFold(name, "default") {
+		return ""
+	}
+	return name
+}
+
 // EnvRef reports whether the unquoted value s is exactly $NAME or ${NAME}.
 // Load reads such a value from the environment variable name, so the text
 // itself cannot be stored in config.toml.
@@ -1012,7 +1021,7 @@ func (c *Config) setTopLevel(key, val string) {
 			c.AlbumHeaders = ""
 		}
 	case "audio_device":
-		c.AudioDevice = parseString(val)
+		c.AudioDevice = audioDevice(parseString(val))
 	case "initial_directory":
 		c.InitialDirectory = parseString(val)
 	case "welcome_track":

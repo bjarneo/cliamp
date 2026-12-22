@@ -312,8 +312,9 @@ type Model struct {
 	lastPrunedPaneGen  uint64
 	panePruned         bool
 	downloadsDirectory string
-	// audioDevice names the output device that the last device switch or
-	// list reported. The runtime snapshot shows it.
+	// audioDevice names the output device that the config or the last switch
+	// selected. It is empty for the system default output. The runtime snapshot
+	// shows it.
 	audioDevice    string
 	deviceSwitches []deviceSwitch
 	// Core playback

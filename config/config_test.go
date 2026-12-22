@@ -736,6 +736,21 @@ func TestOverridesApply(t *testing.T) {
 	}
 }
 
+// The lists of devices name the system default output "default". The config and
+// the flag take this name too.
+func TestAudioDeviceDefault(t *testing.T) {
+	for device, want := range map[string]string{"": "", "default": "", "Default": "", "default-dac": "default-dac"} {
+		if got := loadConfigText(t, "audio_device = \""+device+"\"\n").AudioDevice; got != want {
+			t.Errorf("audio_device = %q gives %q, want %q", device, got, want)
+		}
+		cfg := Config{AudioDevice: "saved"}
+		Overrides{AudioDevice: &device}.Apply(&cfg)
+		if cfg.AudioDevice != want {
+			t.Errorf("--audio-device %q gives %q, want %q", device, cfg.AudioDevice, want)
+		}
+	}
+}
+
 func TestOverridesApplyNil(t *testing.T) {
 	cfg := defaultConfig()
 	original := cfg

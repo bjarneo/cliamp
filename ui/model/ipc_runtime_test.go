@@ -363,17 +363,20 @@ var errTestDevice = errors.New("no such device")
 func TestIPCDeviceSwitchRecordsDevice(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
+		device     string
 		err        error
 		wantDevice string
 		wantSaved  map[string]string
 	}{
-		{name: "switch", wantDevice: "usb", wantSaved: map[string]string{"audio_device": `"usb"`}},
-		{name: "failed switch", err: errTestDevice, wantDevice: "speakers"},
+		{name: "switch", device: "usb", wantDevice: "usb", wantSaved: map[string]string{"audio_device": `"usb"`}},
+		{name: "failed switch", device: "usb", err: errTestDevice, wantDevice: "speakers"},
+		{name: "system default", device: "default", wantDevice: "", wantSaved: map[string]string{"audio_device": `""`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			saver := &recordingSaver{}
-			m := Model{player: &playbackFakeEngine{}, playlist: playlist.New(), configSaver: saver, audioDevice: "speakers"}
-			_ = m.deviceSwitched("usb", tc.err)
+			m := Model{player: &playbackFakeEngine{}, playlist: playlist.New(), configSaver: saver}
+			m.SetAudioDevice("speakers")
+			_ = m.deviceSwitched(tc.device, tc.err)
 			if got := m.ipcState().Settings.Device; got != tc.wantDevice {
 				t.Fatalf("state device = %q, want %q", got, tc.wantDevice)
 			}

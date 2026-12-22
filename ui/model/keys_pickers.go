@@ -1,6 +1,12 @@
 package model
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"slices"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/player"
+)
 
 func (m *Model) handleThemeFilterKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.filterKey(&m.themePicker.filterList, "theme-picker-filter", msg, m.themeCount(), m.themePickerRecomputeFilter) {
@@ -90,6 +96,13 @@ func (m *Model) handleVisPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.visPickerCancel()
 	}
 	return nil
+}
+
+// showDevices lists devices in the picker with the cursor on the active one.
+func (m *Model) showDevices(devices []player.AudioDevice) {
+	m.devicePicker.devices = devices
+	m.devicePicker.cursor = max(slices.IndexFunc(devices, func(d player.AudioDevice) bool { return d.Active }), 0)
+	m.deviceMaybeAdjustScroll(m.effectivePlaylistVisible())
 }
 
 func (m *Model) deviceMaybeAdjustScroll(visible int) {

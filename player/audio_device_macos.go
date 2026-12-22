@@ -147,8 +147,9 @@ import (
 	"unsafe"
 )
 
-// ListAudioDevices enumerates Core Audio output devices.
-func ListAudioDevices() ([]AudioDevice, error) {
+// ListAudioDevices enumerates Core Audio output devices. cliamp always plays on
+// the system default output here, so the selected device is not needed.
+func ListAudioDevices(string) ([]AudioDevice, error) {
 	var cdevs *C.CADev
 	var count C.int
 	if C.caListOutputs(&cdevs, &count) != 0 {
@@ -177,7 +178,7 @@ func ListAudioDevices() ([]AudioDevice, error) {
 // device so that the audio engine (oto/Core Audio) picks it up during init.
 // Returns a cleanup function that restores the original default.
 func PrepareAudioDevice(device string) func() {
-	devices, err := ListAudioDevices()
+	devices, err := ListAudioDevices(device)
 	if err != nil {
 		return func() {}
 	}
@@ -206,7 +207,7 @@ func PrepareAudioDevice(device string) func() {
 // Note: the running audio stream keeps its original device; the change
 // takes full effect on the next app restart.
 func SwitchAudioDevice(deviceName string) error {
-	devices, err := ListAudioDevices()
+	devices, err := ListAudioDevices(deviceName)
 	if err != nil {
 		return err
 	}

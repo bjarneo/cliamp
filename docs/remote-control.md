@@ -206,7 +206,8 @@ of its result.
 | `settings.volume` | The volume in dB. |
 | `settings.eq` | The preset and the gain of the 10 bands in dB. |
 | `screen` | The screen or overlay that owns the keyboard: `id` is stable and `label` is the text that the interface shows. Headless mode has no screen and leaves this field out. See [Screens](#screens). |
-| `settings.device`, `settings.visualizer`, `settings.theme` | The output device, the visualizer, and the theme with its colors. |
+| `settings.device` | The selected output device. It is empty when cliamp uses the system default output. |
+| `settings.visualizer`, `settings.theme` | The visualizer, and the theme with its colors. |
 | `settings.sleep_until` | The RFC 3339 time at which the sleep timer stops playback. |
 
 The `player`, `queue` and `settings` objects include zero numbers and `false`
@@ -378,7 +379,7 @@ the track.
 | `eq.get` | none | `{"preset","bands","frequencies","presets"}` |
 | `eq.set` | one of `preset` or `bands` with 10 gains from -12 to 12 | State |
 | `eq.band` | `band` from 0 to 9, `gain` from -12 to 12 | State |
-| `device.list` | none | `{"items":[{"name","active"}]}` |
+| `device.list` | none | `{"items":[{"name","active"}]}`. On Linux, the first item is `default`, the system default output. |
 | `device.set` | `name` from `device.list` | State |
 | `theme.list` | none | `{"items":[{"name","active"}]}` |
 | `theme.set` | `name` from `theme.list` | State |

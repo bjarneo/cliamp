@@ -366,8 +366,9 @@ func (m *Model) ipcEQ(j ipcJob, method string, p ipc.Params) tea.Cmd {
 func (m *Model) ipcSettings(j ipcJob, method string, p ipc.Params) tea.Cmd {
 	switch method {
 	case "device.list":
+		selected := m.audioDevice
 		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
-			devices, err := player.ListAudioDevices()
+			devices, err := player.ListAudioDevices(selected)
 			if err != nil {
 				return nil, ipc.Errorf(ipc.CodeFailed, "list the audio devices: %v", err)
 			}

@@ -186,7 +186,7 @@ func configureHelp(c *cli.Command) {
 }
 
 func listAudioDevices() error {
-	devices, err := player.ListAudioDevices()
+	devices, err := player.ListAudioDevices("")
 	if err != nil {
 		return err
 	}

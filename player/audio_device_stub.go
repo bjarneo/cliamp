@@ -7,7 +7,7 @@ package player
 import "fmt"
 
 // ListAudioDevices is not available on this platform.
-func ListAudioDevices() ([]AudioDevice, error) {
+func ListAudioDevices(string) ([]AudioDevice, error) {
 	return nil, fmt.Errorf("audio device selection is not available on this platform")
 }
 

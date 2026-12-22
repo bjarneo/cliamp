@@ -42,13 +42,16 @@ type deviceSwitchedMsg struct {
 // deviceSwitched records the end of an audio device switch: the status, the
 // device and its config entry. It returns the error of the config write.
 func (m *Model) deviceSwitched(name string, err error) error {
-	// Invalidate the cached list so the next open refreshes the Active markers.
-	m.devicePicker.devices = nil
 	if err != nil {
 		m.status.Errorf(statusTTLDefault, "Switch failed: %s", err)
 		return nil
 	}
-	m.status.Showf(statusTTLDefault, "Audio output: %s", name)
+	if player.IsDefaultAudioDevice(name) {
+		m.status.Show("Audio output: System default", statusTTLDefault)
+		name = ""
+	} else {
+		m.status.Showf(statusTTLDefault, "Audio output: %s", name)
+	}
 	m.audioDevice = name
 	return m.saveConfigString("audio_device", name)
 }
@@ -233,9 +236,9 @@ func AttachNotifier(notifier playback.Notifier) tea.Msg {
 	return attachNotifierMsg{notifier: notifier}
 }
 
-func listDevicesCmd(gen uint64) tea.Cmd {
+func listDevicesCmd(selected string, gen uint64) tea.Cmd {
 	return func() tea.Msg {
-		devices, err := player.ListAudioDevices()
+		devices, err := player.ListAudioDevices(selected)
 		return devicesListedMsg{devices: devices, gen: gen, err: err}
 	}
 }

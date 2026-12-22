@@ -351,7 +351,8 @@ cliamp --audio-device list
 ```
 
 The command prints the description and the name of each device, then exits.
-A `*` marks the active device. Put the name in `audio_device`:
+A `*` marks the active device. On Linux, the first device is `default`, the
+system default output. Put the name in `audio_device`:
 
 ```toml
 audio_device = "alsa_output.usb-FiiO_K5_Pro-00.analog-stereo"
@@ -367,8 +368,18 @@ audio_device = "alsa_output.usb-FiiO_K5_Pro-00.analog-stereo"
   the system default output instead.
 
 When you select a device with `d` or `cliamp device <name>`, the TUI saves it to
-`audio_device`. To use a different device for one session, run
-`cliamp --audio-device <name>`.
+`audio_device`. cliamp then opens this device at each start, also when another
+device is the system default output. To use a different device for one session,
+run `cliamp --audio-device <name>`.
+
+To follow the system default output again on Linux, select `System default` with
+`d` or run `cliamp device default`. An empty `audio_device` alone is not enough
+after a switch, because PipeWire and PulseAudio store the last device of each
+program. On macOS, set `audio_device = ""`.
+
+`cliamp device` prints the selected device. The mark in the device picker and in
+`cliamp device list` shows the device that plays. The two differ when the
+selected device is disconnected.
 
 ## Value syntax
 

@@ -296,7 +296,7 @@ func (m *Model) handleUIMsg(msg tea.Msg) tea.Cmd {
 			m.status.Errorf(statusTTLDefault, "Device list failed: %s", msg.err)
 			m.devicePicker.visible = false
 		} else {
-			m.devicePicker.devices = msg.devices
+			m.showDevices(msg.devices)
 		}
 		return nil
 	}

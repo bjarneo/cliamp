@@ -425,6 +425,33 @@ func TestSettingsPersist(t *testing.T) {
 	}
 }
 
+// TestSavedDevice checks that cliamp names the output device that it opened.
+// It said "default" for a saved device, so nobody saw why the music did not
+// play on the default output.
+func TestSavedDevice(t *testing.T) {
+	for _, tt := range []struct{ config, flag, want string }{
+		{want: "default"},
+		{config: "laptop", want: "laptop"},
+		{config: "laptop", flag: "headphones", want: "headphones"},
+		{config: "laptop", flag: "default", want: "default"},
+	} {
+		t.Run(tt.want+" of "+tt.config+tt.flag, func(t *testing.T) {
+			e := newEnv(t)
+			var args []string
+			if tt.config != "" {
+				e.writeConfig(fmt.Sprintf("audio_device = %q\n", tt.config))
+			}
+			if tt.flag != "" {
+				args = []string{"--audio-device", tt.flag}
+			}
+			e.startDaemon(args...)
+			if got, want := e.ok("device"), "Audio device: "+tt.want+"\n"; got != want {
+				t.Errorf("cliamp device printed %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // capabilitiesResult is the result of `cliamp remote capabilities`.
 type capabilitiesResult struct {
 	Protocol int    `json:"protocol"`

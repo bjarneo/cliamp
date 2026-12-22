@@ -401,3 +401,7 @@ func (m *Model) SetRadioFavorites(favorites provider.StationFavoriteStore) {
 
 // SetDownloadsDirectory selects the destination for saved tracks.
 func (m *Model) SetDownloadsDirectory(dir string) { m.downloadsDirectory = dir }
+
+// SetAudioDevice names the output device that the player opened. An empty name
+// is the system default output.
+func (m *Model) SetAudioDevice(name string) { m.audioDevice = name }

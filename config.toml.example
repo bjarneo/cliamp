@@ -67,6 +67,8 @@ seek_large_step_sec = 30
 # Run "cliamp --audio-device list" and copy a name from the second column.
 # Linux sends the stream to it through PipeWire. macOS makes it the default
 # output while cliamp runs. Windows does not use it at startup.
+# After a switch in cliamp, "cliamp device default" follows the system default
+# output again on Linux.
 # audio_device = "alsa_output.usb-FiiO_K5_Pro-00.analog-stereo"
 
 # EQ preset: "Flat", "Rock", "Pop", "Jazz", "Classical",

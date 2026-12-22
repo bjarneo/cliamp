@@ -397,6 +397,7 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 	m.SetLyricsOffset(cfg.LyricsOffsetMs)
 	m.SetInitialDirectory(cfg.InitialDirectory)
 	m.SetDownloadsDirectory(cfg.Downloads.Directory)
+	m.SetAudioDevice(cfg.AudioDevice)
 	if cfg.EQPreset != "" && cfg.EQPreset != "Custom" {
 		m.SetEQPreset(cfg.EQPreset, nil)
 	}

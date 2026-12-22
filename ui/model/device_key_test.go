@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -126,5 +127,31 @@ func TestDeviceKeyIgnoredInTextInput(t *testing.T) {
 				t.Fatalf("text = %q, want d", got)
 			}
 		})
+	}
+}
+
+// The picker lists the devices each time that it opens, because a speaker can
+// connect at any time. The cursor starts on the device that plays.
+func TestDevicePickerListsDevicesAtEachOpen(t *testing.T) {
+	m := Model{player: &playbackFakeEngine{}, playlist: playlist.New()}
+	speakers := player.AudioDevice{Name: "speakers", Description: "Speakers"}
+	box := player.AudioDevice{Name: "box", Description: "Bluetooth box"}
+	for _, tc := range []struct {
+		devices []player.AudioDevice
+		playing int
+	}{
+		{[]player.AudioDevice{{Name: player.DefaultAudioDevice, Active: true}, speakers}, 0},
+		{[]player.AudioDevice{{Name: player.DefaultAudioDevice}, speakers, box}, 2},
+	} {
+		if m.openDevicePicker() == nil || !m.devicePicker.loading || len(m.devicePicker.devices) != 0 {
+			t.Fatalf("the picker opened with %+v, want a new list", m.devicePicker)
+		}
+		tc.devices[tc.playing].Active = true
+		updated, _ := m.Update(devicesListedMsg{devices: tc.devices, gen: m.requests.devices})
+		m = updated.(Model)
+		if m.devicePicker.loading || len(m.devicePicker.devices) != len(tc.devices) || m.devicePicker.cursor != tc.playing {
+			t.Fatalf("picker = %+v, want %d devices and the cursor on row %d", m.devicePicker, len(tc.devices), tc.playing)
+		}
+		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 	}
 }

@@ -402,6 +402,7 @@ cliamp eq --band 0 6                   # set band 0 to +6 dB
 cliamp eq --bands 4,3,2,0,0,0,0,1,2,3  # set all 10 bands
 cliamp device list                     # list the output devices
 cliamp device "My DAC"                 # switch the output device
+cliamp device default                  # follow the system default output again. Linux only.
 cliamp theme Nord                      # also: theme list
 cliamp vis Wave                        # also: vis next, vis list
 cliamp sleep 30                        # stop playback in 30 minutes. "off" ends the timer.

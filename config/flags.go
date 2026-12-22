@@ -83,7 +83,7 @@ func (o Overrides) Apply(cfg *Config) {
 		cfg.AutoPlay = *o.Play
 	}
 	if o.AudioDevice != nil {
-		cfg.AudioDevice = *o.AudioDevice
+		cfg.AudioDevice = audioDevice(*o.AudioDevice)
 	}
 	if o.Playlist != nil {
 		cfg.Playlist = *o.Playlist

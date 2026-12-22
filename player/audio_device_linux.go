@@ -21,9 +21,21 @@ func pactlCommand(ctx context.Context, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// ListAudioDevices returns available output sinks via pactl.
-// Works on PulseAudio and PipeWire.
-func ListAudioDevices() ([]AudioDevice, error) {
+// listSinkInputs returns the streams of all programs from pactl.
+func listSinkInputs() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
+	defer cancel()
+	out, err := pactlCommand(ctx, "list", "sink-inputs").Output()
+	return string(out), err
+}
+
+// ListAudioDevices returns the system default output and the output sinks via
+// pactl. Works on PulseAudio and PipeWire. selected is the device that the
+// user chose.
+//
+// The active device is the one that plays. It can differ from selected, because
+// a device can be disconnected and a mixer can move the stream.
+func ListAudioDevices(selected string) ([]AudioDevice, error) {
 	ctxDefault, cancelDefault := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
 	defer cancelDefault()
 	defaultSink := ""
@@ -52,17 +64,38 @@ func ListAudioDevices() ([]AudioDevice, error) {
 				switch key {
 				case "Name":
 					cur.Name = val
-					cur.Active = val == defaultSink
 				case "Description":
 					cur.Description = val
 				}
 			}
 		}
 	}
+	if len(devices) == 0 {
+		return nil, nil
+	}
 
-	return slices.DeleteFunc(devices, func(d AudioDevice) bool {
+	systemDefault := AudioDevice{Index: -1, Name: DefaultAudioDevice, Description: "System default"}
+	def := slices.IndexFunc(devices, func(d AudioDevice) bool { return d.Name == defaultSink })
+	if def >= 0 {
+		systemDefault.Description += " (" + devices[def].Description + ")"
+	}
+	active := def // a new stream plays there
+	if inputs, err := listSinkInputs(); err == nil {
+		_, sink := findCliampSinkInput(inputs, strconv.Itoa(os.Getpid()))
+		if i := slices.IndexFunc(devices, func(d AudioDevice) bool { return d.Index == sink }); i >= 0 {
+			active = i
+		}
+	}
+	if active == def && IsDefaultAudioDevice(selected) {
+		systemDefault.Active = true
+	} else if active >= 0 {
+		devices[active].Active = true
+	}
+
+	devices = slices.DeleteFunc(devices, func(d AudioDevice) bool {
 		return strings.HasPrefix(d.Name, CaptureSinkPrefix)
-	}), nil
+	})
+	return append([]AudioDevice{systemDefault}, devices...), nil
 }
 
 // PrepareAudioDevice sets PIPEWIRE_NODE so the PipeWire ALSA plugin
@@ -82,18 +115,23 @@ func PrepareAudioDevice(device string) func() {
 
 // SwitchAudioDevice moves cliamp's audio stream to a different sink.
 // It falls back to changing the system default sink when no stream matches.
+// With DefaultAudioDevice, the stream follows the system default sink again.
 func SwitchAudioDevice(deviceName string) error {
 	if strings.HasPrefix(deviceName, CaptureSinkPrefix) {
 		return fmt.Errorf("%s is a cliamp capture sink: playing into it makes an audio loop", deviceName)
 	}
-	ctxList, cancelList := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
-	defer cancelList()
-	out, err := pactlCommand(ctxList, "list", "sink-inputs").Output()
+	toDefault := IsDefaultAudioDevice(deviceName)
+	if toDefault {
+		// A move to the default sink also clears the device that the sound
+		// server stored for the stream.
+		deviceName = "@DEFAULT_SINK@"
+	}
+	inputs, err := listSinkInputs()
 	if err != nil {
 		return fmt.Errorf("pactl: %w", err)
 	}
 
-	sinkInputIdx := findCliampSinkInput(string(out), strconv.Itoa(os.Getpid()))
+	sinkInputIdx, _ := findCliampSinkInput(inputs, strconv.Itoa(os.Getpid()))
 	if sinkInputIdx >= 0 {
 		ctxMove, cancelMove := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
 		defer cancelMove()
@@ -102,6 +140,9 @@ func SwitchAudioDevice(deviceName string) error {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("move-sink-input: %s (%w)", strings.TrimSpace(string(out)), err)
 		}
+		return nil
+	}
+	if toDefault {
 		return nil
 	}
 
@@ -116,45 +157,53 @@ func SwitchAudioDevice(deviceName string) error {
 }
 
 // findCliampSinkInput scans pactl sink-input output and prioritizes an exact
-// PID match over a binary or application name fallback match.
-func findCliampSinkInput(output, pidStr string) int {
-	fallbackIdx := -1
-	currentIdx := 0
+// PID match over a binary or application name fallback match. It returns the
+// index of the stream and the index of its sink, or -1 and -1.
+func findCliampSinkInput(output, pidStr string) (input, sink int) {
+	fallbackIdx, fallbackSink := -1, -1
+	currentIdx, currentSink := 0, -1
 	hasEntry := false
 	props := map[string]string{}
 
-	checkEntry := func() int {
+	checkEntry := func() bool {
 		if !hasEntry {
-			return -1
+			return false
 		}
 		if props["application.process.id"] == pidStr {
-			return currentIdx
+			return true
 		}
 		if fallbackIdx < 0 && matchCliampFallback(props) {
-			fallbackIdx = currentIdx
+			fallbackIdx, fallbackSink = currentIdx, currentSink
 		}
-		return -1
+		return false
 	}
 
 	for _, line := range strings.Split(output, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "Sink Input #") {
-			if idx := checkEntry(); idx >= 0 {
-				return idx
+			if checkEntry() {
+				return currentIdx, currentSink
 			}
 			currentIdx, _ = strconv.Atoi(strings.TrimPrefix(line, "Sink Input #"))
+			currentSink = -1
 			props = map[string]string{}
 			hasEntry = true
+			continue
+		}
+		if val, ok := strings.CutPrefix(line, "Sink: "); ok {
+			if idx, err := strconv.Atoi(val); err == nil {
+				currentSink = idx
+			}
 			continue
 		}
 		if key, val, ok := strings.Cut(line, "="); ok {
 			props[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(val), `"`)
 		}
 	}
-	if idx := checkEntry(); idx >= 0 {
-		return idx
+	if checkEntry() {
+		return currentIdx, currentSink
 	}
-	return fallbackIdx
+	return fallbackIdx, fallbackSink
 }
 
 func matchCliampFallback(props map[string]string) bool {

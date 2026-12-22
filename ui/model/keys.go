@@ -1145,15 +1145,10 @@ func (m *Model) handleURLInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// openDevicePicker shows the audio device picker and lists the devices when
-// the list is empty. The picker renders above any open overlay.
+// openDevicePicker shows the audio device picker and lists the devices, because
+// a device can connect or disconnect at any time. The picker renders above any
+// open overlay.
 func (m *Model) openDevicePicker() tea.Cmd {
-	m.devicePicker.visible = true
-	m.devicePicker.cursor = 0
-	m.devicePicker.scroll = 0
-	if len(m.devicePicker.devices) == 0 {
-		m.devicePicker.loading = true
-		return listDevicesCmd(nextRequest(&m.requests.devices))
-	}
-	return nil
+	m.devicePicker = devicePickerState{visible: true, loading: true}
+	return listDevicesCmd(m.audioDevice, nextRequest(&m.requests.devices))
 }
