@@ -91,13 +91,14 @@ Sink Input #20
 	}
 }
 
-func TestSwitchAudioDeviceLinuxPassesDoubleDashBeforeDevice(t *testing.T) {
+func TestSwitchAudioDeviceLinux(t *testing.T) {
 	myPID := strconv.Itoa(os.Getpid())
 	tests := []struct {
 		name       string
 		sinkInputs string
 		deviceName string
 		wantArgs   string
+		wantErr    string
 	}{
 		{
 			name: "move-sink-input passes double dash before leading-dash device",
@@ -107,10 +108,10 @@ func TestSwitchAudioDeviceLinuxPassesDoubleDashBeforeDevice(t *testing.T) {
 			wantArgs:   "-- move-sink-input 9 -weird-sink",
 		},
 		{
-			name:       "set-default-sink passes double dash before leading-dash device",
+			name:       "a device without a stream changes nothing",
 			sinkInputs: "Sink Input #1\n\tapplication.name = \"other\"\n\tapplication.process.id = \"999999\"\n",
-			deviceName: "-default-sink",
-			wantArgs:   "-- set-default-sink -default-sink",
+			deviceName: "speakers",
+			wantErr:    "no stream",
 		},
 		{
 			name:       "the system default clears the stored device",
@@ -144,8 +145,9 @@ printf '%s\n' "$*" > "$TEST_PACTL_LOG"
 			t.Setenv("TEST_SINK_INPUTS", inputsPath)
 			t.Setenv("TEST_PACTL_LOG", logPath)
 
-			if err := SwitchAudioDevice(tt.deviceName); err != nil {
-				t.Fatalf("SwitchAudioDevice() error = %v", err)
+			err := SwitchAudioDevice(tt.deviceName)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("SwitchAudioDevice() error = %v, want %q", err, tt.wantErr)
 			}
 			raw, err := os.ReadFile(logPath)
 			if err != nil && (tt.wantArgs != "" || !os.IsNotExist(err)) {

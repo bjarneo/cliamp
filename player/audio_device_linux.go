@@ -4,6 +4,7 @@ package player
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -113,9 +114,10 @@ func PrepareAudioDevice(device string) func() {
 	}
 }
 
-// SwitchAudioDevice moves cliamp's audio stream to a different sink.
-// It falls back to changing the system default sink when no stream matches.
-// With DefaultAudioDevice, the stream follows the system default sink again.
+// SwitchAudioDevice moves cliamp's audio stream to a different sink. It leaves
+// the system default sink alone, so it fails when the sound server has no
+// stream of cliamp. With DefaultAudioDevice, the stream follows the system
+// default sink again.
 func SwitchAudioDevice(deviceName string) error {
 	if strings.HasPrefix(deviceName, CaptureSinkPrefix) {
 		return fmt.Errorf("%s is a cliamp capture sink: playing into it makes an audio loop", deviceName)
@@ -132,26 +134,18 @@ func SwitchAudioDevice(deviceName string) error {
 	}
 
 	sinkInputIdx, _ := findCliampSinkInput(inputs, strconv.Itoa(os.Getpid()))
-	if sinkInputIdx >= 0 {
-		ctxMove, cancelMove := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
-		defer cancelMove()
-		cmd := pactlCommand(ctxMove, "--", "move-sink-input",
-			strconv.Itoa(sinkInputIdx), deviceName)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("move-sink-input: %s (%w)", strings.TrimSpace(string(out)), err)
+	if sinkInputIdx < 0 {
+		if toDefault {
+			return nil
 		}
-		return nil
+		return errors.New("cliamp has no stream in PipeWire or PulseAudio")
 	}
-	if toDefault {
-		return nil
-	}
-
-	// Change the system default sink when no cliamp stream is active.
-	ctxDefault, cancelDefault := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
-	defer cancelDefault()
-	cmd := pactlCommand(ctxDefault, "--", "set-default-sink", deviceName)
+	ctxMove, cancelMove := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
+	defer cancelMove()
+	cmd := pactlCommand(ctxMove, "--", "move-sink-input",
+		strconv.Itoa(sinkInputIdx), deviceName)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("set-default-sink: %s (%w)", strings.TrimSpace(string(out)), err)
+		return fmt.Errorf("move-sink-input: %s (%w)", strings.TrimSpace(string(out)), err)
 	}
 	return nil
 }
