@@ -153,6 +153,8 @@ Spotify Soloist has no raw PCM stdout mode. It outputs audio to the operating sy
 - **macOS 14.2 or later**: After you allow the [System Audio Recording permission](#macos-system-audio-recording-permission), cliamp reads the audio of the Soloist process through a Core Audio process tap. While cliamp reads the tap, macOS mutes the direct output of Soloist, so you hear the audio only through cliamp. The PCM enters the Beep audio pipeline at the sample rate of the output device. The 10-band EQ, all visualizers, mono output, volume, and output device switching work as they do for local files. Set `soloist_capture = false` to send Soloist audio straight to Core Audio.
 - **Windows, earlier macOS versions, and direct mode**: Soloist plays straight to WASAPI, Core Audio, PipeWire, or PulseAudio without routing PCM through cliamp. The visualizers show a random animation that does not follow the audio, and cliamp EQ, mono, and playback speed do not process the audio. Use `backend = "librespot"` if you need visualizers and EQ on Windows and your account does not receive audio key refusals. On Linux in direct mode, cliamp forwards `audio_device` to Soloist with `--pipewire-device`.
 
+When cliamp captures the audio, it stops Soloist and the capture after 5 minutes without a Spotify track. The next Spotify track starts them again.
+
 #### macOS System Audio Recording permission
 
 **What cliamp asks.** The first time you start cliamp with `backend = "soloist"` on macOS 14.2 or later, macOS shows a prompt for `cliamp` before the player opens. The prompt comes from macOS and is for the **System Audio Recording** permission.

@@ -36,7 +36,15 @@ type soloistController struct {
 	// activeStreamer identifies the currently active capture streamer
 	// so closing an older streamer after a track switch never pauses the new one.
 	activeStreamer atomic.Uint64
+
+	idleMu sync.Mutex
+	tracks int         // tracks that load or play in capture mode, guarded by idleMu
+	idle   *time.Timer // runs closeIdle while tracks is 0, guarded by idleMu
 }
+
+// soloistIdleTimeout is the time without a track after which the capture and
+// its Soloist stop. Both use CPU time also while nothing plays.
+var soloistIdleTimeout = 5 * time.Minute
 
 func newSoloistController(opts SoloistOptions) *soloistController {
 	c := &soloistController{opts: opts}
@@ -104,9 +112,52 @@ func (c *soloistController) ensureDaemon(ctx context.Context, withCapture bool) 
 	return d, c.capture, nil
 }
 
+// trackStarted stops the idle timer. A call of trackEnded must follow it.
+func (c *soloistController) trackStarted() {
+	c.idleMu.Lock()
+	defer c.idleMu.Unlock()
+	c.tracks++
+	if c.idle != nil {
+		c.idle.Stop()
+		c.idle = nil
+	}
+}
+
+func (c *soloistController) trackEnded() {
+	c.idleMu.Lock()
+	defer c.idleMu.Unlock()
+	c.tracks--
+	if c.tracks == 0 {
+		c.idle = time.AfterFunc(soloistIdleTimeout, c.closeIdle)
+	}
+}
+
+// closeIdle stops the capture and its Soloist. ensureDaemon starts them again
+// for the next track.
+func (c *soloistController) closeIdle() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.idleMu.Lock()
+	inUse := c.tracks > 0
+	c.idleMu.Unlock()
+	if inUse || c.closed {
+		return
+	}
+	applog.Info("spotify: stopping the idle Soloist and its capture")
+	c.daemon.Close()
+	c.capture.Close()
+	c.daemon, c.capture = nil, nil
+}
+
 // NewCaptureStreamer starts uri on Soloist routed through the PCM capture and
 // returns a beep.StreamSeekCloser feeding cliamp's Beep pipeline.
-func (c *soloistController) NewCaptureStreamer(uri string) (beep.StreamSeekCloser, beep.Format, time.Duration, error) {
+func (c *soloistController) NewCaptureStreamer(uri string) (_ beep.StreamSeekCloser, _ beep.Format, _ time.Duration, err error) {
+	c.trackStarted()
+	defer func() {
+		if err != nil {
+			c.trackEnded()
+		}
+	}()
 	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 	defer cancel()
 
@@ -523,6 +574,7 @@ func (s *soloistCaptureStreamer) Close() error {
 	s.closed = true
 	close(s.cmdCh)
 	s.mu.Unlock()
+	defer s.ctrl.trackEnded()
 
 	<-s.cmdDone
 

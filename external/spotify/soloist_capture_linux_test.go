@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -293,4 +294,81 @@ func TestSoloistCloseEndsSlowStart(t *testing.T) {
 	if got := tools.pactl(t); len(got) != 2 || got[1] != "unload-module 100" {
 		t.Errorf("pactl commands = %q, want the sink to be removed", got)
 	}
+}
+
+// Soloist and the capture use CPU time also while nothing plays, so they stop
+// some time after the last track. The next track starts them again.
+func TestSoloistCaptureStopsWhenIdle(t *testing.T) {
+	tools := newFakeAudioTools(t)
+	srv := newFakeSoloistWSServer(t)
+	c := newSoloistController(tools.options(t, srv))
+	defer c.Close()
+	defer func(d time.Duration) { soloistIdleTimeout = d }(soloistIdleTimeout)
+	soloistIdleTimeout = 100 * time.Millisecond
+
+	play := func(uri string) (io.Closer, *soloistDaemon) {
+		t.Helper()
+		type result struct {
+			s   io.Closer
+			err error
+		}
+		started := make(chan result, 1)
+		go func() {
+			s, _, _, err := c.NewCaptureStreamer(uri)
+			started <- result{s, err}
+		}()
+		srv.waitCommand(t, "play")
+		srv.playing(t, uri)
+		r := <-started
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return r.s, c.daemon
+	}
+	stops := func(d *soloistDaemon) {
+		t.Helper()
+		select {
+		case <-d.done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Soloist runs on without a track")
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.daemon != nil || c.capture != nil {
+			t.Errorf("daemon = %p, capture = %p, want none", c.daemon, c.capture)
+		}
+	}
+
+	a, daemon := play("spotify:track:a")
+	b, same := play("spotify:track:b")
+	if same != daemon {
+		t.Error("the second track started a new Soloist")
+	}
+	_ = a.Close()
+	time.Sleep(3 * soloistIdleTimeout)
+	if !daemon.alive() {
+		t.Fatal("Soloist stopped during a track")
+	}
+	_ = b.Close()
+	stops(daemon)
+
+	// A failed start also leaves a Soloist that nothing uses.
+	failed := make(chan error, 1)
+	go func() {
+		_, _, _, err := c.NewCaptureStreamer("spotify:track:c")
+		failed <- err
+	}()
+	srv.waitCommand(t, "play")
+	c.mu.Lock()
+	daemon = c.daemon
+	c.mu.Unlock()
+	if err := srv.sendJSON(map[string]any{"type": "error", "message": "no such track"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-failed; err == nil {
+		t.Fatal("NewCaptureStreamer() gave no error for a failed track")
+	}
+	stops(daemon)
 }
