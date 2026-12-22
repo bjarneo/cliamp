@@ -1,6 +1,7 @@
 package player
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"testing"
@@ -165,3 +166,29 @@ func (c *countingFailStreamer) Stream([][2]float64) (int, bool) {
 }
 
 func (*countingFailStreamer) Err() error { return nil }
+
+// The Ogg format permits a page without segments. oggvorbis v1.0.5 read
+// element 255 of an empty slice there, and the panic ended the player.
+func TestOggPageWithoutSegments(t *testing.T) {
+	header := append([]byte("OggS"), make([]byte, 23)...)
+	tests := []struct {
+		name string
+		open func(io.ReadCloser) error
+	}{
+		{"file", func(rc io.ReadCloser) error {
+			_, _, err := decodeWithExt(rc, ".ogg")
+			return err
+		}},
+		{"stream", func(rc io.ReadCloser) error {
+			_, _, err := newChainedOggStreamer(rc, 44100, 1, nil)
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.open(io.NopCloser(bytes.NewReader(header))); err == nil {
+				t.Fatal("open succeeded without any audio, want an error")
+			}
+		})
+	}
+}
