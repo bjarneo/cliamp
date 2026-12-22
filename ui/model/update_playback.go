@@ -16,7 +16,6 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
-	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/tracksave"
 )
@@ -322,7 +321,8 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		m.err = msg.err
 		// For a file of the user, also one on an SSH host, m.err alone reports
 		// the failure.
-		if idx >= 0 && !plainLocalPath(msg.path) && !strings.HasPrefix(msg.path, "ssh://") {
+		ownFile := plainLocalPath(msg.path) && !m.isCustomStreamURI(msg.path) || strings.HasPrefix(msg.path, "ssh://")
+		if idx >= 0 && !ownFile {
 			m.status.Error(m.failureText("Couldn't play %s — %s.", track, streamFailure(msg.err)), statusTTLLong)
 		}
 		return nil
@@ -366,7 +366,7 @@ func streamFailure(err error) string {
 	if e, ok := errors.AsType[*player.BufferError](err); ok {
 		return e.Error() // It names the full disk.
 	}
-	if e, ok := errors.AsType[*plugin.MissingError](err); ok {
+	if e, ok := errors.AsType[*playlist.StepError](err); ok {
 		return e.Reason // Only the error line has room for the command.
 	}
 	return strings.TrimSuffix(ytdlErrorPrefix.ReplaceAllString(rootCause(err), ""), ".")

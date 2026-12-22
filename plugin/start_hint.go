@@ -10,6 +10,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/plugintrust"
 	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 // errDisabled marks an installed plugin that config.toml turns off.
@@ -38,12 +39,6 @@ func (m *Manager) StartHint(id string) string {
 	}
 }
 
-// MissingError reports a track whose plugin does not run. Reason fits in a
-// status line. Step is what the user does next.
-type MissingError struct{ Reason, Step string }
-
-func (e *MissingError) Error() string { return e.Reason + ". " + e.Step }
-
 // TrackError returns the error of a track of the plugin id that has no
 // resolver.
 func (m *Manager) TrackError(id string) error {
@@ -55,13 +50,13 @@ func (m *Manager) TrackError(id string) error {
 	hint := m.StartHint(id)
 	switch {
 	case hint != "":
-		return &MissingError{Reason: name + " does not run", Step: hint}
+		return &playlist.StepError{Reason: name + " does not run", Step: hint}
 	case m != nil && m.runs(id):
 		return fmt.Errorf("%s does not play this track", name)
 	case ok:
-		return &MissingError{Reason: name + " is not installed", Step: known.InstallHint()}
+		return &playlist.StepError{Reason: name + " is not installed", Step: known.InstallHint()}
 	default:
-		return &MissingError{Reason: name + " is not installed", Step: "Install the " + name + " to play this track."}
+		return &playlist.StepError{Reason: name + " is not installed", Step: "Install the " + name + " to play this track."}
 	}
 }
 

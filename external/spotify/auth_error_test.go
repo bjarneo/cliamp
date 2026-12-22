@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/devgianlu/go-librespot/ap"
 	"github.com/devgianlu/go-librespot/audio"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -37,6 +40,11 @@ func TestStreamErrorClassification(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			logFile := filepath.Join(t.TempDir(), "cliamp.log")
+			closeLog, err := applog.Init(logFile, applog.LevelInfo)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got := isSessionLost(tt.err); got != tt.wantLost {
 				t.Fatalf("isSessionLost(%v) = %v, want %v", tt.err, got, tt.wantLost)
 			}
@@ -47,8 +55,22 @@ func TestStreamErrorClassification(t *testing.T) {
 			if errors.Is(got, playlist.ErrNeedsAuth) {
 				t.Fatalf("streamError(%v) = %v, want no sign-in request", tt.err, got)
 			}
-			if refused := strings.Contains(got.Error(), "Spotify refused the audio key for this track"); refused != tt.wantRefused {
-				t.Fatalf("streamError(%v) = %q, want refusal message %v", tt.err, got, tt.wantRefused)
+			step, refused := errors.AsType[*playlist.StepError](got)
+			if refused != tt.wantRefused {
+				t.Fatalf("streamError(%v) = %q, want a refusal: %v", tt.err, got, tt.wantRefused)
+			}
+			if refused && (step.Reason != "Spotify refused the audio key for this track" || !strings.Contains(step.Step, "Soloist")) {
+				t.Fatalf("streamError(%v) = %q, want the reason and the step", tt.err, got)
+			}
+			if err := closeLog(); err != nil {
+				t.Fatal(err)
+			}
+			log, err := os.ReadFile(logFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if logged := strings.Contains(string(log), "aes key with code 1"); logged != refused {
+				t.Fatalf("log = %q, want the cause: %v", log, refused)
 			}
 		})
 	}

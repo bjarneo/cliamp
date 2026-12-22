@@ -436,7 +436,7 @@ func providers() []providerSpec {
 			canDisable: true,
 			intro: []string{
 				"Spotify Premium is required. Use your own client ID for a private quota, or choose the shared ID to start without a developer app.",
-				"For lossless audio, choose Soloist. You need a Soloist API key.",
+				"Choose Soloist for lossless audio, or when Spotify refuses the audio keys of your account. You need a Soloist API key.",
 			},
 			picker: &pickerSpec{
 				key:   keySpotifyMode,

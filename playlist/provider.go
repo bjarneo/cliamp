@@ -9,6 +9,18 @@ import (
 // before they can be used.
 var ErrNeedsAuth = errors.New("sign-in required")
 
+// StepError reports a track that plays only after the user does a step. Reason
+// fits in a status line, and Step is what the user does. Err is the cause, or
+// nil. The text leaves it out.
+type StepError struct {
+	Reason, Step string
+	Err          error
+}
+
+func (e *StepError) Error() string { return e.Reason + ". " + e.Step }
+
+func (e *StepError) Unwrap() error { return e.Err }
+
 // ErrDownloadDenied is returned when a server accepts the sign-in but refuses
 // the download route, which a provider needs to play a track.
 var ErrDownloadDenied = errors.New("no permission to download media")

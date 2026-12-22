@@ -400,14 +400,18 @@ func TestFailedServerTrackShowsStatus(t *testing.T) {
 }
 
 // TestRefusedSpotifyStartIsNotRetried checks that a Spotify start that fails
-// with a refused audio key shows the error, does not ask for sign-in, and
-// does not start again from the tick loop.
+// with a refused audio key shows the reason and then the step that helps. It
+// does not ask for sign-in and does not start again from the tick loop.
 func TestRefusedSpotifyStartIsNotRetried(t *testing.T) {
 	prev := teaTick
 	t.Cleanup(func() { teaTick = prev })
 	teaTick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
 
-	refused := errors.New("custom streamer: spotify: Spotify refused the audio key for this track: failed retrieving audio key: failed retrieving aes key with code 1")
+	refused := fmt.Errorf("play at 0s: custom streamer: %w", &playlist.StepError{
+		Reason: "Spotify refused the audio key for this track",
+		Step:   "Run `cliamp setup spotify` and choose Soloist.",
+		Err:    errors.New("failed retrieving audio key: failed retrieving aes key with code 1"),
+	})
 	m := newCustomStreamModel(&playbackFakeEngine{playErr: refused, preloadErr: refused})
 	track, _ := m.playlist.Current()
 
@@ -448,6 +452,13 @@ func TestRefusedSpotifyStartIsNotRetried(t *testing.T) {
 	}
 	if !errors.Is(m.err, refused) {
 		t.Fatalf("err = %v, want the refusal", m.err)
+	}
+	m.layout.panelWidth = 80
+	for _, want := range []string{"Spotify refused the audio key for this track", "ERR: Run `cliamp setup spotify` and choose Soloist."} {
+		if row := stripAnsi(m.renderTransient()); !strings.Contains(row, want) {
+			t.Errorf("row = %q, want %q", row, want)
+		}
+		m.status.Clear()
 	}
 }
 

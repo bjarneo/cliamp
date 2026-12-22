@@ -502,11 +502,17 @@ func (s *spotifyStreamer) Duration() time.Duration {
 // streamError wraps the error of a stream that did not open. Spotify sends a
 // KeyProviderError when it refuses the audio key of the track. The session is
 // signed in at that time, so a reconnect or a new sign-in gets the same
-// refusal. The error therefore does not wrap playlist.ErrNeedsAuth.
+// refusal. The error therefore does not wrap playlist.ErrNeedsAuth. Soloist
+// plays the tracks of such an account.
 func streamError(err error) error {
 	var keyErr *audio.KeyProviderError
 	if errors.As(err, &keyErr) {
-		return fmt.Errorf("spotify: Spotify refused the audio key for this track: %w", err)
+		applog.Warn("spotify: %v", err)
+		step := "Run `cliamp setup spotify` and choose Soloist."
+		if !SoloistSupportedPlatform() {
+			step = "Soloist can play it, but Spotify has no Soloist for this computer."
+		}
+		return &playlist.StepError{Reason: "Spotify refused the audio key for this track", Step: step, Err: err}
 	}
 	return fmt.Errorf("spotify: new stream: %w", err)
 }
