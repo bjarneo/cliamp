@@ -112,7 +112,12 @@ buildGoModule {
   meta = {
     description = "Retro terminal music player inspired by Winamp";
     homepage = "https://github.com/bjarneo/cliamp";
-    license = lib.licenses.mit;
+    # The source code is under MIT. The binary contains go-librespot, so the
+    # GPL-3.0 applies to it as a whole.
+    license = with lib.licenses; [
+      mit
+      gpl3Only
+    ];
     mainProgram = "cliamp";
     platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };

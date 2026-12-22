@@ -385,6 +385,7 @@ jobs:
           class Cliamp < Formula
             desc "A retro terminal music player inspired by Winamp 2.x"
             homepage "https://github.com/bjarneo/cliamp"
+            license all_of: ["MIT", "GPL-3.0-only"]
 
             head do
               url "https://github.com/bjarneo/cliamp.git", branch: "main"

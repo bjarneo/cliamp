@@ -370,6 +370,18 @@ Restart cliamp. It keeps the playback position, as it does when you quit.
 
 [x.com/iamdothash](https://x.com/iamdothash)
 
+## License
+
+The source code of cliamp has the [MIT license](LICENSE).
+
+Each binary contains [go-librespot](https://github.com/devgianlu/go-librespot),
+which has the GPL-3.0 license. The GPL-3.0 therefore applies to each binary as
+a whole. The packages name both licenses, as `MIT` and `GPL-3.0-only`.
+
+The source code of each release is in the Git tag of that release. The
+[releases page](https://github.com/bjarneo/cliamp/releases) also has it as an
+archive.
+
 ## Disclaimer
 
 Use this software at your own risk. The authors are not responsible for damage or issues that result from its use.

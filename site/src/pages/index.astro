@@ -30,9 +30,14 @@ const schema = {
       '@type': 'SoftwareApplication', '@id': url + '#app', name: 'cliamp', url, description,
       downloadUrl: github + '/releases/latest', applicationCategory: 'MultimediaApplication',
       operatingSystem: 'Linux, macOS, Windows', isAccessibleForFree: true,
-      license: 'https://opensource.org/license/mit', screenshot: image,
+      license: 'https://spdx.org/licenses/GPL-3.0-only.html', screenshot: image,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       publisher: org, author: org, sameAs: [github, docs],
+    },
+    {
+      '@type': 'SoftwareSourceCode', '@id': url + '#source', name: 'cliamp', codeRepository: github,
+      programmingLanguage: 'Go', license: 'https://spdx.org/licenses/MIT.html',
+      targetProduct: { '@id': url + '#app' }, publisher: org, author: org,
     },
   ],
 };

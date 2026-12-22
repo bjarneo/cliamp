@@ -39,7 +39,7 @@ BEGIN
             VALUE "FileDescription",  "cliamp - Retro terminal music player"
             VALUE "FileVersion",      CLIAMP_STR(CLIAMP_VER_TEXT)
             VALUE "InternalName",     "cliamp"
-            VALUE "LegalCopyright",   "Copyright (c) Bjarne Øverli (MIT License)"
+            VALUE "LegalCopyright",   "Copyright (c) Bjarne Øverli (source code: MIT, binary: GPL-3.0-only)"
             VALUE "OriginalFilename", "cliamp.exe"
             VALUE "ProductName",      "cliamp"
             VALUE "ProductVersion",   CLIAMP_STR(CLIAMP_VER_TEXT)

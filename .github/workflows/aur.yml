@@ -49,7 +49,7 @@ jobs:
           pkgdesc='A retro terminal music player inspired by Winamp 2.x'
           arch=('x86_64' 'aarch64')
           url='https://github.com/bjarneo/cliamp'
-          license=('MIT')
+          license=('MIT AND GPL-3.0-only')
           depends=('alsa-lib' 'flac' 'libvorbis' 'libogg' 'mpg123' 'ffmpeg' 'yt-dlp')
           optdepends=('pipewire-alsa: audio output on PipeWire systems'
                       'pulseaudio-alsa: audio output on PulseAudio systems'
