@@ -159,7 +159,9 @@ func (m *Model) artworkURL(track playlist.Track) string {
 			}
 		}
 	}
-	resolved := track.AlbumArtURL
+	// Plugins and the media controls get the cover, so it must not hold the
+	// login of a media server. The server refuses it without the login.
+	resolved := track.WithoutLogin().AlbumArtURL
 	if artwork, ok := provider.As[provider.ArtworkProvider](prov); ok {
 		if url, found := artwork.ArtworkFor(track); found {
 			resolved = url
@@ -171,6 +173,9 @@ func (m *Model) artworkURL(track playlist.Track) string {
 				resolved = url
 			}
 		}
+	}
+	if playlist.WithoutLogin(resolved) != resolved {
+		resolved = ""
 	}
 	if resolved != "" {
 		c := m.ensureCaches()
@@ -260,9 +265,10 @@ func trackEventData(track playlist.Track, dur time.Duration) map[string]any {
 	return data
 }
 
-// pluginTrack returns track as Wasm plugins see it. It leaves Live unset,
-// because that depends on the engine.
+// pluginTrack returns track as Wasm plugins see it, without the login of a
+// media server. It leaves Live unset, because that depends on the engine.
 func pluginTrack(track playlist.Track) plugin.Track {
+	track = track.WithoutLogin()
 	return plugin.Track{
 		Title:    track.Title,
 		Artist:   track.Artist,
@@ -355,7 +361,7 @@ func (m *Model) recordListenedTrack(track playlist.Track) tea.Cmd {
 		return nil
 	}
 	if err := m.historyStore.Record(track, time.Now()); err != nil {
-		applog.Warn("history record failed for %q: %v", track.Path, err)
+		applog.Warn("history record failed for %q: %v", playlist.WithoutLogin(track.Path), err)
 		return nil
 	}
 	return m.refreshHistoryViews()

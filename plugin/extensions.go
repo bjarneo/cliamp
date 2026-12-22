@@ -31,7 +31,7 @@ func (m *Manager) TrackLyrics(ctx context.Context, t playlist.Track) ([]lyrics.L
 		if !p.supports("lyrics") {
 			continue
 		}
-		data, err := p.request(ctx, providerLimit, "lyrics", t)
+		data, err := p.request(ctx, providerLimit, "lyrics", t.WithoutLogin())
 		var text string
 		if err == nil {
 			err = json.Unmarshal(data, &text)
@@ -65,7 +65,7 @@ func (m *Manager) Enrich(t playlist.Track) {
 					continue
 				}
 				ctx, cancel := context.WithTimeout(m.ctx, hookTimeout)
-				data, err := p.invoke(ctx, op, t)
+				data, err := p.invoke(ctx, op, t.WithoutLogin())
 				cancel()
 				if err == nil {
 					if op == "artwork" {

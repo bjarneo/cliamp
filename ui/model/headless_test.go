@@ -258,12 +258,15 @@ func TestHeadlessTrackStartSkipsProviderPaneRefresh(t *testing.T) {
 
 // A failed start goes to the log, because a headless Model shows no error.
 func TestPlayFailureIsLogged(t *testing.T) {
+	const login = "&s=salt&t=token&u=user"
 	for _, tc := range []struct {
 		name  string
 		track playlist.Track
 	}{
 		{name: "local file", track: playlist.Track{Path: "/music/broken.flac", Title: "Broken"}},
 		{name: "stream", track: playlist.Track{Path: "https://radio.example.com/offline", Title: "Offline", Stream: true}},
+		{name: "stream with a login", track: playlist.Track{Path: "https://old.example.com/rest/stream?id=s1" + login, Title: "Old", Stream: true}},
+		{name: "direct start with a login", track: playlist.Track{Path: "https://old.example.com/rest/stream?id=s1" + login, Title: "Old"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logPath := filepath.Join(t.TempDir(), "cliamp.log")
@@ -283,8 +286,11 @@ func TestPlayFailureIsLogged(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if log := string(data); !strings.Contains(log, "level=WARN") || !strings.Contains(log, tc.track.Path) || !strings.Contains(log, "device busy") {
+			path := strings.TrimSuffix(tc.track.Path, login)
+			if log := string(data); !strings.Contains(log, "level=WARN") || !strings.Contains(log, path) || !strings.Contains(log, "device busy") {
 				t.Fatalf("log = %q, want a warning with the path and the error", log)
+			} else if strings.Contains(log, "token") {
+				t.Fatalf("log = %q holds the login", log)
 			}
 		})
 	}

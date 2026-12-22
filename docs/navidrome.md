@@ -170,7 +170,7 @@ navidrome:track:<songID>
 
 When playback starts, cliamp builds the stream URL in memory from the current address, user and password. A saved song therefore still plays after you change the password or the address of the server.
 
-Older versions saved the full stream URL, which holds a token of your password. cliamp reads such an entry as the same song with the new path when the URL has the current address, or the current user and password. The URL of another server stays as it is. The old URL leaves `favorites.toml` and `history.toml` when cliamp next writes the file, and a playlist file when you next edit the playlist. An old export or log file keeps it. To make each old token invalid, change your password.
+Older versions saved the full stream URL, which holds a token of your password. cliamp reads such an entry as the same song with the new path when the URL has the current address, or the current user and password. The URL of another server stays as it is, but logs and plugins get it without the login. The old URL leaves `favorites.toml` and `history.toml` when cliamp next writes the file, and a playlist file when you next edit the playlist. An old export or log file keeps it. To make each old token invalid, change your password.
 
 A cover URL holds the same token. cliamp therefore downloads the cover of the song that plays to `~/.local/share/cliamp/album-art/`, and the media controls and plugins get the path of that file.
 

@@ -337,3 +337,40 @@ func TestHostOf(t *testing.T) {
 		})
 	}
 }
+
+// A log line, a plugin and a media control client get a URL without the login
+// of a media server. The other parameters stay, so two songs of a server keep
+// different URLs.
+func TestWithoutLogin(t *testing.T) {
+	tests := []struct {
+		name, url, want string
+	}{
+		{"Subsonic stream", "https://music.example/rest/stream?c=cliamp&id=s1&s=salt&t=token&u=user&v=1.0.0", "https://music.example/rest/stream?c=cliamp&id=s1&v=1.0.0"},
+		{"Subsonic password", "https://music.example/sub/rest/download.view?id=s1&p=enc:7365&u=user", "https://music.example/sub/rest/download.view?id=s1"},
+		{"Subsonic cover", "https://music.example/rest/getCoverArt?id=s1&s=salt&t=token&u=user", "https://music.example/rest/getCoverArt?id=s1"},
+		{"Jellyfin", "https://jelly.example/Items/i1/Download?ApiKey=key&api_key=key", "https://jelly.example/Items/i1/Download"},
+		{"Emby", "https://emby.example/emby/Items/7/Download?api_key=key", "https://emby.example/emby/Items/7/Download"},
+		{"Plex", "http://plex.example:32400/library/parts/1/a.flac?download=1&X-Plex-Token=key", "http://plex.example:32400/library/parts/1/a.flac?download=1"},
+		{"address with a password", "https://me:secret@jelly.example/Items/i1/Download?api_key=key", "https://jelly.example/Items/i1/Download"},
+		{"malformed address", "https://music.example:port/rest/stream?id=s1&s=salt&t=token&u=user", "https://music.example:port/rest/stream"},
+		{"radio", "https://radio.example/live?t=30&s=128&b=2&a=1", "https://radio.example/live?t=30&s=128&b=2&a=1"},
+		{"search", "ytsearch1:who are you?", "ytsearch1:who are you?"},
+		{"server URI", "navidrome:track:s1%3Fu=me", "navidrome:track:s1%3Fu=me"},
+		{"file", "/music/who?api_key=1.mp3", "/music/who?api_key=1.mp3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := WithoutLogin(tt.url); got != tt.want {
+				t.Errorf("WithoutLogin(%q) = %q, want %q", tt.url, got, tt.want)
+			}
+			track := Track{Path: tt.url, AlbumArtURL: tt.url}.WithoutLogin()
+			wantArt := tt.url
+			if tt.want != tt.url {
+				wantArt = "" // the server refuses a cover request without the login
+			}
+			if track.Path != tt.want || track.AlbumArtURL != wantArt {
+				t.Errorf("track = %q with the cover %q, want %q and %q", track.Path, track.AlbumArtURL, tt.want, wantArt)
+			}
+		})
+	}
+}

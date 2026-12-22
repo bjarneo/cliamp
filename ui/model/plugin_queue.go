@@ -37,8 +37,8 @@ type PluginStreamFormatMsg struct {
 	SampleRate int // Hz
 	BitDepth   int
 	Bitrate    int // kbps
-	// Path is the track that played when the plugin reported. A report that
-	// arrives after another track started is dropped.
+	// Path is the track that played when the plugin reported, as plugins see
+	// it. A report that arrives after another track started is dropped.
 	Path string
 }
 
@@ -162,7 +162,7 @@ func resolvePluginAddCmd(path string) tea.Cmd {
 // track. Without a playing track there is nothing to describe. Track start
 // and stop clear the report.
 func (m *Model) handlePluginStreamFormat(msg PluginStreamFormatMsg) {
-	if !m.playingTrackActive || msg.Path != m.playingTrack.Path {
+	if !m.playingTrackActive || msg.Path != playlist.WithoutLogin(m.playingTrack.Path) {
 		return
 	}
 	msg.Path = ""

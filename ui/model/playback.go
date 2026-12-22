@@ -853,7 +853,7 @@ func (m *Model) applyResume() tea.Cmd {
 	if start, err := m.player.MissedStart(); err != nil {
 		m.clearResume(track)
 		m.missedStart = start
-		applog.Warn("resume %q at %s: %v", track.Path, formatJumpClock(start), err)
+		applog.Warn("resume %q at %s: %v", playlist.WithoutLogin(track.Path), formatJumpClock(start), err)
 		m.status.Warningf(statusTTLLong, "Couldn't resume at %s; playing from the start: %s", formatJumpClock(start), err)
 		return nil
 	}

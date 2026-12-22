@@ -66,7 +66,7 @@ func (m *Model) streamLost(track playlist.Track, cause error) tea.Cmd {
 	if cause != nil {
 		err = fmt.Errorf("stream lost: %w", cause)
 	}
-	applog.Warn("play %q: %v", track.Path, err)
+	applog.Warn("play %q: %v", playlist.WithoutLogin(track.Path), err)
 	// A restart that fails to start leaves the engine stopped.
 	startFailed := !m.player.IsPlaying()
 	stay := m.reconnect.live || startFailed && failsEachVideo(track.Path, cause)
@@ -269,7 +269,7 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 			m.buffering = true
 			return cmd
 		}
-		applog.Warn("play %q: %v", msg.path, msg.err)
+		applog.Warn("play %q: %v", playlist.WithoutLogin(msg.path), msg.err)
 		// An unavailable YouTube video must not stall the queue. A live
 		// station stays put so its reconnect can run.
 		gone := playlist.IsYTDL(msg.path) && !m.currentPlaybackIsLive(track) && ytdlUnavailable(msg.err)
@@ -328,7 +328,7 @@ func (m *Model) handleStationRefreshed(msg stationRefreshedMsg) tea.Cmd {
 		return m.startTrack(msg.track)
 	}
 	m.buffering = false
-	applog.Warn("play %q: %v", msg.path, msg.err)
+	applog.Warn("play %q: %v", playlist.WithoutLogin(msg.path), msg.err)
 	if m.failedRun.auto {
 		return m.skipFailedTrack(track, msg.err)
 	}

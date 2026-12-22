@@ -212,7 +212,8 @@ The host sends these event methods only to subscribers:
 | `theme.change` | The new theme with the keys of `theme.get` |
 
 The `theme.change` event goes out once when the active theme changes, for example when the user picks a theme in the theme picker or an IPC client calls `theme.set`. The theme picker preview and a cancel send no event. Start and a pick of the active theme send none. The event data has the same keys as `theme.get`.
-Track events carry `title`, `artist`, `album`, `genre`, `year`, `path`, `duration`, `stream` and `album_art_url`.
+Track events carry `title`, `artist`, `album`, `genre`, `year`, `path`, `duration`, `stream` and `album_art_url`. The `path` is a file path, a URL or a provider URI such as `navidrome:track:4f1c`.
+Track events, `track.get`, `queue.list` and [extensions](#standalone-extensions) never get the login of a Navidrome, Jellyfin, Emby or Plex server. An old playlist can hold a stream URL with a login. cliamp removes the login from its `path`, so the URL does not play when a plugin adds it to the queue again. cliamp leaves out a cover URL that needs a login. The results of `ipc.<method>` and `library.<method>` keep the complete `path`, because a plugin can write these tracks back.
 `command.ping` receives the argument array from `cliamp plugins call hello ping`. The CLI prints the result.
 `key` receives `{"key":"alt+h"}`. Use lowercase Bubbletea names. cliamp reserves core keys. Descriptions appear in `Ctrl+K`.
 For example: `"alt+h"`, `"ctrl+n"` and `"shift+f1"`.

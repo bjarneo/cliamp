@@ -3,6 +3,7 @@ package playlist
 import (
 	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -69,10 +70,50 @@ func StableTrack(t Track) Track {
 			}
 			t.ProviderMeta[key] = id
 		}
-		if isSubsonicCoverURL(t.AlbumArtURL) {
+		if WithoutLogin(t.AlbumArtURL) != t.AlbumArtURL {
 			t.AlbumArtURL = ""
 		}
 		break
+	}
+	return t
+}
+
+// WithoutLogin returns rawURL without the login parameters of a Subsonic,
+// Jellyfin, Emby or Plex URL. Log lines, plugins and media controls get this
+// form. The stream URL of a server that is not configured stays in the files
+// of the user with its login. Any other path comes back unchanged.
+func WithoutLogin(rawURL string) string {
+	base, _, ok := strings.Cut(rawURL, "?")
+	if !ok || !IsURL(rawURL) {
+		return rawURL
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return base
+	}
+	login := []string{"api_key", "apikey", "x-emby-token", "x-plex-token"}
+	if isSubsonicStreamPath(u.Path) || isSubsonicCoverPath(u.Path) {
+		login = append(login, "u", "p", "s", "t")
+	}
+	query := u.Query()
+	params := len(query)
+	maps.DeleteFunc(query, func(name string, _ []string) bool {
+		return slices.Contains(login, strings.ToLower(name))
+	})
+	if len(query) == params {
+		return rawURL
+	}
+	u.User, u.RawQuery = nil, query.Encode()
+	return u.String()
+}
+
+// WithoutLogin returns t with the WithoutLogin form of its path. A cover URL
+// that holds a login goes away, because the server refuses it without the
+// login.
+func (t Track) WithoutLogin() Track {
+	t.Path = WithoutLogin(t.Path)
+	if WithoutLogin(t.AlbumArtURL) != t.AlbumArtURL {
+		t.AlbumArtURL = ""
 	}
 	return t
 }

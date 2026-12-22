@@ -90,12 +90,18 @@ func handle(method string, params json.RawMessage) (any, error) {
 		}
 	case "command.ping":
 		return "pong", nil
-	case "metadata":
-		return map[string]string{"title": "Enriched", "path": "ignored"}, nil
+	case "metadata", "lyrics":
+		// Both answers show the paths that the host sent.
+		var track struct{ Path, AlbumArtURL string }
+		if err := json.Unmarshal(params, &track); err != nil {
+			return nil, err
+		}
+		if method == "lyrics" {
+			return "[00:01.00]" + track.Path + track.AlbumArtURL, nil
+		}
+		return map[string]string{"title": "Enriched", "album": track.Path, "genre": track.AlbumArtURL, "path": "ignored"}, nil
 	case "artwork":
 		return "https://example.org/art.png", nil
-	case "lyrics":
-		return "[00:01.00]Line one", nil
 	case "playlist.import":
 		return []map[string]string{{"title": "Imported", "path": "a.flac"}}, nil
 	case "playlist.export":

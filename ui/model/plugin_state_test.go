@@ -115,6 +115,40 @@ func TestPluginStateReportsThePlayingTrack(t *testing.T) {
 	}
 }
 
+// No permission guards the track events, track.get and queue.list. An old
+// stream URL of a server that is not configured still holds a login, so a
+// plugin gets it without the login.
+func TestPluginsGetNoServerLogin(t *testing.T) {
+	const login = "&s=salt&t=token&u=user"
+	const want = "https://old.example/rest/stream?c=cliamp&id=s1"
+	track := playlist.Track{Title: "Song", Path: want + login, Stream: true,
+		AlbumArtURL: "https://old.example/rest/getCoverArt?c=cliamp&id=s1" + login}
+	m := newPluginStateModel(&playbackFakeEngine{playing: true}, track)
+	m.setPlaybackTrack(track)
+	m.publishPluginState()
+	state := m.PluginStateLoader()()
+
+	for name, got := range map[string]plugin.Track{"playing track": state.Track, "queue row": state.Queue()[0].Track} {
+		if got.Path != want || got.ArtURL != "" {
+			t.Errorf("%s = %q with the cover %q, want %q and no cover", name, got.Path, got.ArtURL, want)
+		}
+	}
+	if event := trackToMap(track); event["path"] != want || event["album_art_url"] != "" {
+		t.Errorf("event = %v, want the path %q and no cover", event, want)
+	}
+	// The track.change and playback.state events and the panes read this cover.
+	if got := m.artworkURL(track); got != "" {
+		t.Errorf("cover = %q, want none", got)
+	}
+	m.handlePluginStreamFormat(PluginStreamFormatMsg{SampleRate: 48000, Path: state.Track.Path})
+	if m.pluginFormat.SampleRate != 48000 {
+		t.Error("the format report of a plugin did not reach the track")
+	}
+	if m.playingTrack.Path != track.Path {
+		t.Errorf("playing path = %q, want the URL with its login", m.playingTrack.Path)
+	}
+}
+
 // With no plugin loaded, the Model publishes nothing, and a read returns a
 // stopped state at normal speed.
 func TestPluginStateLoaderWithoutPlugins(t *testing.T) {

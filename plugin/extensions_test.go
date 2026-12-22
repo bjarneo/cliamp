@@ -107,6 +107,18 @@ func TestStandaloneExtensions(t *testing.T) {
 	if m.Enriched(playlist.Track{Path: "b.mp3"}).Title != "" {
 		t.Fatal("wrong track enriched")
 	}
+	// No permission guards the metadata and lyrics calls, so they get an old
+	// stream URL without its login. The result still finds the track.
+	const login = "&s=salt&t=token&u=user"
+	old := playlist.Track{Path: "https://old.example/rest/stream?id=s1" + login, AlbumArtURL: "https://old.example/rest/getCoverArt?id=s1" + login}
+	m.Enrich(old)
+	lines, err = m.TrackLyrics(t.Context(), old)
+	if err != nil || len(lines) != 1 || lines[0].Text != "https://old.example/rest/stream?id=s1" {
+		t.Fatalf("lyrics request: %+v %v", lines, err)
+	}
+	if got := m.Enriched(old); got.Path != old.Path || got.Title != "Enriched" || got.Album != "https://old.example/rest/stream?id=s1" || got.Genre != "" {
+		t.Fatalf("metadata request: %+v", got)
+	}
 	if n, err := m.EmitCommand(t.Context(), "extra", "import", nil); err != nil || n != "1" || len(imported) != 1 || imported[0].Title != "Imported" {
 		t.Fatalf("import: %s %v", n, err)
 	}
