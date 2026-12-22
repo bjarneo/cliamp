@@ -18,17 +18,21 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
-// webAPI calls the Spotify Web API via the session with retry on 429.
+// webAPI calls the Spotify Web API via the session with retry on 429 and on
+// server errors.
 func (p *SpotifyProvider) webAPI(ctx context.Context, method, path string, query url.Values) (*http.Response, error) {
 	return p.webAPIWithRetry(ctx, method, path, query, nil, "", http.StatusOK)
 }
 
 // webAPIWithRetry is like webAPI but accepts an optional request body, content type,
-// and a set of acceptable HTTP status codes (e.g. 200, 201). Retries 429 with
-// exponential backoff (honoring Retry-After when present). Each attempt goes
-// through Session.webAPIOnce.
+// and a set of acceptable HTTP status codes (e.g. 200, 201). Retries 429, and a
+// server error of a GET request, with exponential backoff (honoring Retry-After
+// when present). Each attempt goes through Session.webAPIOnce.
 func (p *SpotifyProvider) webAPIWithRetry(ctx context.Context, method, path string, query url.Values, body io.Reader, contentType string, acceptStatus ...int) (*http.Response, error) {
-	const maxRetries = 8
+	const (
+		maxRetries       = 8
+		maxServerRetries = 3
+	)
 
 	// Capture the session once: Close can clear p.session while a request
 	// still runs.
@@ -49,6 +53,7 @@ func (p *SpotifyProvider) webAPIWithRetry(ctx context.Context, method, path stri
 		}
 	}
 
+	serverRetries := 0
 	for attempt := range maxRetries {
 		var reqBody io.Reader
 		if bodyBytes != nil {
@@ -66,25 +71,29 @@ func (p *SpotifyProvider) webAPIWithRetry(ctx context.Context, method, path stri
 			if attempt == maxRetries-1 {
 				break
 			}
-			wait := time.Duration(1<<uint(attempt)) * time.Second
-			if ra := resp.Header.Get("Retry-After"); ra != "" {
-				if secs, err := strconv.ParseInt(ra, 10, 64); (err == nil || errors.Is(err, strconv.ErrRange)) && secs > 0 {
-					if secs > maxRetryAfterSecs {
-						secs = maxRetryAfterSecs
-					}
-					wait = time.Duration(secs) * time.Second
-				}
-			}
+			wait := retryWait(resp, attempt)
 			// A long Retry-After means the app has no quota left for hours.
 			// Waiting would only end in a timeout, so report it now.
 			if wait > maxRateLimitWait || waitExceedsDeadline(ctx, wait) {
 				return nil, p.rateLimitError(path, fmt.Sprintf("Spotify asks to wait %v", wait))
 			}
 			applog.UserWarn("spotify: web api rate-limited on %s, retrying in %v (attempt %d/%d)", path, wait, attempt+1, maxRetries)
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(wait):
+			if err := waitForRetry(ctx, wait); err != nil {
+				return nil, err
+			}
+			continue
+		}
+
+		// A server error is often gone at the next try. Only a GET can repeat
+		// without a second effect.
+		if method == http.MethodGet && isServerError(resp.StatusCode) && serverRetries < maxServerRetries && attempt < maxRetries-1 {
+			if wait := retryWait(resp, serverRetries); wait <= maxRateLimitWait && !waitExceedsDeadline(ctx, wait) {
+				resp.Body.Close()
+				serverRetries++
+				applog.UserWarn("spotify: web api answered %s on %s, retrying in %v (attempt %d/%d)", resp.Status, path, wait, serverRetries, maxServerRetries)
+				if err := waitForRetry(ctx, wait); err != nil {
+					return nil, err
+				}
 				continue
 			}
 		}
@@ -172,6 +181,37 @@ const maxRateLimitWait = time.Minute
 // maxRetryAfterSecs bounds parsed Retry-After values before multiplying by
 // time.Second so huge header values cannot overflow time.Duration.
 const maxRetryAfterSecs = 86400
+
+// isServerError reports whether status stands for a problem of Spotify that a
+// later request may not have.
+func isServerError(status int) bool {
+	switch status {
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// retryWait returns the wait before the next try: the Retry-After of resp, or
+// else an exponential backoff.
+func retryWait(resp *http.Response, attempt int) time.Duration {
+	if ra := resp.Header.Get("Retry-After"); ra != "" {
+		if secs, err := strconv.ParseInt(ra, 10, 64); (err == nil || errors.Is(err, strconv.ErrRange)) && secs > 0 {
+			return time.Duration(min(secs, maxRetryAfterSecs)) * time.Second
+		}
+	}
+	return time.Duration(1<<uint(attempt)) * time.Second
+}
+
+// waitForRetry waits until wait has passed or ctx ends.
+func waitForRetry(ctx context.Context, wait time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(wait):
+		return nil
+	}
+}
 
 // waitExceedsDeadline reports whether ctx expires before wait ends.
 func waitExceedsDeadline(ctx context.Context, wait time.Duration) bool {
