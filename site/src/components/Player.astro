@@ -132,7 +132,7 @@ import Icon from './Icon.astro';
   #index { color: var(--muted); font-weight: 500; }
   #station-list { position: relative; height: calc(4 * var(--row)); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
   #browse[aria-expanded=true] + #station-list { height: calc(8 * var(--row)); }
-  #player.expanded #station-list { height: calc(7 * var(--row)); }
+  #player.expanded #station-list { height: calc(7 * var(--row)); overscroll-behavior: auto; }
   #player.expanded #browse[aria-expanded=true] + #station-list { height: calc(15 * var(--row)); }
   #station-list button { width: 100%; height: var(--row); padding: 0 1ch 0 .5ch; gap: 1ch; text-align: left; }
   #station-list button:focus-visible { outline-offset: -2px; }
