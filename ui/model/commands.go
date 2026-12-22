@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -546,7 +547,12 @@ func resolveWrapperURLs(tracks []playlist.Track) ([]playlist.Track, bool) {
 	return out, expanded
 }
 
-const navAlbumPageSize = 100
+const (
+	navAlbumPageSize = 100
+	// navAlbumMaxPages stops the load of all albums when a provider never
+	// sends a short page.
+	navAlbumMaxPages = 1000
+)
 
 func fetchNavArtistsCmd(b provider.ArtistBrowser, gen uint64) tea.Cmd {
 	return func() tea.Msg {
@@ -576,28 +582,42 @@ func fetchNavAlbumListCmd(b provider.AlbumBrowser, sortType string, offset int, 
 	}
 }
 
-func fetchNavRemainingAlbumsCmd(ctx context.Context, cancel context.CancelFunc, b provider.AlbumBrowser, sortType string, offset int, gen uint64) tea.Cmd {
+// fetchNavRemainingAlbumsCmd loads the albums after the loaded ones, page by
+// page.
+func fetchNavRemainingAlbumsCmd(ctx context.Context, cancel context.CancelFunc, b provider.AlbumBrowser, sortType string, loaded []provider.AlbumInfo, gen uint64) tea.Cmd {
 	ctx = requestContext(ctx)
 	return func() tea.Msg {
 		if cancel != nil {
 			defer cancel()
 		}
-		start := offset
-		var albums []provider.AlbumInfo
-		for {
+		start := len(loaded)
+		albums := slices.Clip(loaded) // The Model owns the space after it.
+		for range navAlbumMaxPages {
 			if err := ctx.Err(); err != nil {
 				return navAlbumsLoadedMsg{offset: start, gen: gen, err: err}
 			}
-			page, err := b.AlbumList(sortType, offset+len(albums), navAlbumPageSize)
+			page, err := b.AlbumList(sortType, len(albums), navAlbumPageSize)
 			if err != nil {
 				return navAlbumsLoadedMsg{offset: start, gen: gen, err: err}
 			}
+			if repeatsAlbums(albums, page) {
+				// The provider ignored the offset, so each further page
+				// is the same.
+				return navAlbumsLoadedMsg{albums: albums[start:], offset: start, isLast: true, gen: gen}
+			}
 			albums = append(albums, page...)
 			if len(page) < navAlbumPageSize {
-				return navAlbumsLoadedMsg{albums: albums, offset: start, isLast: true, gen: gen}
+				return navAlbumsLoadedMsg{albums: albums[start:], offset: start, isLast: true, gen: gen}
 			}
 		}
+		return navAlbumsLoadedMsg{albums: albums[start:], offset: start, gen: gen}
 	}
+}
+
+// repeatsAlbums reports whether page holds the albums that albums ends with.
+func repeatsAlbums(albums, page []provider.AlbumInfo) bool {
+	n := len(page)
+	return n > 0 && n <= len(albums) && slices.Equal(page, albums[len(albums)-n:])
 }
 
 func fetchNavAlbumTracksCmd(l provider.AlbumTrackLoader, albumID string, gen uint64) tea.Cmd {

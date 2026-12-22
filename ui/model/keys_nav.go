@@ -71,7 +71,7 @@ func (m *Model) handleNavBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 					m.navBrowser.albumLoading = true
 					gen := m.nextNavRequest()
 					ctx, cancel := m.newNavContext()
-					return fetchNavRemainingAlbumsCmd(ctx, cancel, ab, m.navBrowser.sortType, len(m.navBrowser.albums), gen)
+					return fetchNavRemainingAlbumsCmd(ctx, cancel, ab, m.navBrowser.sortType, m.navBrowser.albums, gen)
 				}
 			}
 			return nil
