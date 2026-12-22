@@ -18,6 +18,8 @@ You can play playlists and albums. Press `Ctrl+S` to download the current track 
 
 You can also play live streams, such as 24/7 YouTube lofi radios. They have no audio-only formats. cliamp uses the best muxed stream and plays only its audio track. This also applies to live-stream URLs used as stations in `radios.toml`.
 
+A YouTube video with an age limit needs your sign-in. Set `cookies_from` in the [YouTube Music provider](youtube-music.md). yt-dlp then sends your browser cookies for each YouTube link.
+
 ## Search
 
 Search from the command line. cliamp loads the first match. Add `--auto-play` to play it at once:

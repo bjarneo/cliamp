@@ -827,7 +827,8 @@ const YTDLRadioInitialItems = 20
 
 // resolveYouTube uses the kkdai/youtube library to resolve YouTube URLs.
 // For playlist URLs it enumerates all entries natively; for single video URLs
-// it returns a single track with metadata from the YouTube API.
+// it returns a single track with metadata from the YouTube API. When the
+// library fails, yt-dlp resolves the URL.
 func resolveYouTube(ctx context.Context, pageURL string) ([]playlist.Track, error) {
 	// The library sets its own User-Agent on each request.
 	client := youtube.Client{HTTPClient: httpClient}
@@ -885,9 +886,23 @@ func resolveYouTube(ctx context.Context, pageURL string) ([]playlist.Track, erro
 		}
 	}
 
-	// Single video.
+	// Single video. The library finds the wrong id in a /live/ link.
+	id, isVideo := youTubeVideoID(pageURL)
+	if isVideo {
+		pageURL = "https://www.youtube.com/watch?v=" + id
+	}
 	video, err := client.GetVideoContext(ctx, pageURL)
 	if err != nil {
+		// The library cannot sign in, and a change at YouTube can break it.
+		// yt-dlp sends the cookies of the user, as playback does.
+		if isVideo && ctx.Err() == nil {
+			if tracks, err := resolveYTDL(ctx, pageURL, 0); err == nil && len(tracks) > 0 {
+				return tracks, nil
+			}
+		}
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("youtube resolve: %w", ctx.Err())
+		}
 		return nil, fmt.Errorf("youtube resolve: %w", err)
 	}
 

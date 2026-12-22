@@ -40,6 +40,7 @@ func TestClientsUseEnvironmentProxy(t *testing.T) {
 		{
 			name: "youtube page",
 			call: func(t *testing.T) {
+				t.Setenv("PATH", t.TempDir()) // no fallback to yt-dlp
 				if _, err := resolveYouTube(context.Background(), "https://www.youtube.com/watch?v=dQw4w9WgXcQ"); err == nil {
 					t.Fatal("resolveYouTube succeeded through a proxy that opens no tunnels")
 				}
