@@ -275,4 +275,4 @@ For live radio, cliamp shows the current track from inline ICY metadata (`Stream
 
 ## Run your own station
 
-Run an internet radio station with [cliamp-server](https://github.com/bjarneo/cliamp-server). Point it at a directory of audio files to start broadcasting. It supports multiple stations, live metadata, and on-the-fly transcoding.
+Run an internet radio station with [cliamp-server](https://github.com/cliamp/cliamp-server). Point it at a directory of audio files to start broadcasting. It supports multiple stations, live metadata, and on-the-fly transcoding.

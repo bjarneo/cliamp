@@ -179,7 +179,7 @@ as Library Radio and Random Album Radio. The server decides which stations a
 library has. With more than one library, each station shows its library name.
 The `stations` setting picks which stations appear and in which order.
 
-Select a station to play it. cliamp asks the server for a new play queue, as
+Press `Enter` on a station to load it, then press `Space` to play it. cliamp asks the server for a new play queue, as
 Plexamp does, and loads its first tracks, up to 30. When the last loaded
 track starts, cliamp appends the next tracks of the same play queue, so the
 station plays on. Select the station again for a new selection of tracks.

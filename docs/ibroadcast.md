@@ -10,7 +10,7 @@ cliamp --provider ibroadcast
 
 ## Usage
 
-Create a device-code application in your iBroadcast developer settings. Supply `client_id` and, if needed, `client_secret`. Use `128`, `192`, `256`, `320` or `original` for `bitrate`. Select the provider and press Enter to sign in.
+Create a device-code application in your iBroadcast developer settings. Supply `client_id` and, if needed, `client_secret`. Use `96`, `128`, `192`, `256`, `320` or `original` for `bitrate`. The default is `128`. A higher bitrate needs iBroadcast Premium. Select the provider and press Enter to sign in.
 
 You can also select this provider under **Provider Plugins** in `cliamp setup`. Press `Ctrl+S` to save. Press `p` to open the provider.
 

@@ -134,7 +134,7 @@ func providers() []providerSpec {
 				"Live connection check runs before saving",
 			},
 			docs:     "docs/navidrome.md",
-			nextStep: "Start cliamp and press N, or run `cliamp --provider navidrome`.",
+			nextStep: "Run `cliamp --provider navidrome`.",
 			intro: []string{
 				"Connect to Navidrome, Gonic, Airsonic, or another Subsonic server.",
 				"Values support $ENV_VAR references so secrets stay out of config.toml.",

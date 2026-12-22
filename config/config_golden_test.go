@@ -122,7 +122,7 @@ seek_large_step_sec = 45
 lyrics_offset_ms = -250
 eq = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 eq_preset = "Custom"
-theme = "Tokyo Night"
+theme = "tokyo-night"
 provider = "Jellyfin"
 visualizer = "Wave"
 sample_rate = 48000
@@ -237,7 +237,7 @@ func TestLoadGolden(t *testing.T) {
 	topWant.LyricsOffsetMs = -250
 	topWant.EQ = [10]float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 	topWant.EQPreset = "Custom"
-	topWant.Theme = "Tokyo Night"
+	topWant.Theme = "tokyo-night"
 	topWant.Provider = "jellyfin"
 	topWant.Visualizer = "Wave"
 	topWant.SampleRate = 48000
@@ -262,6 +262,8 @@ func TestLoadGolden(t *testing.T) {
 
 	// Every setting of the example turned on.
 	allWant := exampleWant
+	allWant.AutoPlay = true
+	allWant.Speed = 1.25
 	allWant.VisRows = 7
 	allWant.InitialDirectory = "~/Music"
 	allWant.WelcomeTrack = "~/Music/welcome.mp3"
@@ -275,7 +277,7 @@ func TestLoadGolden(t *testing.T) {
 	allWant.KeepSearchOpen = true
 	allWant.Expanded = true
 	allWant.AlbumHeaders = "never"
-	allWant.Theme = "Tokyo Night"
+	allWant.Theme = "tokyo-night"
 	allWant.Visualizer = "Bars"
 	allWant.Podcast = PodcastConfig{Country: "no"}
 	allWant.Spotify = SpotifyConfig{

@@ -172,8 +172,12 @@ XF86AudioNext
 ### Sleep / wake timers via cron
 
 ```cron
+# cron sets no XDG_RUNTIME_DIR. Without it, cliamp cannot reach PipeWire or
+# PulseAudio. Replace 1000 with the output of `id -u`.
+XDG_RUNTIME_DIR=/run/user/1000
+
 # Start lofi playback at 8am on weekdays
-0 8 * * 1-5  /home/me/.local/bin/cliamp --daemon --auto-play --playlist Lofi >/dev/null 2>&1 &
+0 8 * * 1-5  /home/me/.local/bin/cliamp --daemon --auto-play --playlist Lofi >/home/me/cliamp-cron.log 2>&1 &
 
 # Stop at 6pm
 0 18 * * *   pkill -TERM -f 'cliamp --daemon'
@@ -181,12 +185,13 @@ XF86AudioNext
 
 ### Scripted playlists
 
-Build a queue from a script, then start it with `cliamp play`. `--auto-play`
-starts only a queue that holds tracks at startup, so it does not help here.
+Build a queue from a script, then start it with `cliamp play`. A daemon without
+arguments loads the live cliamp radio channels, so clear the queue first.
 
 ```sh
 cliamp --daemon &
 sleep 1                                  # let the socket bind
+cliamp queue clear                       # remove the radio channels
 find ~/Music/Albums/Daft\ Punk -name '*.flac' -print0 | sort -z | xargs -0 cliamp queue add
 cliamp play                              # start the first track
 ```
@@ -213,5 +218,5 @@ cliamp --daemon --auto-play http://radio.cliamp.stream/lofi/stream
 
 ## Notes
 
-- The daemon and TUI share one Unix socket. Only one cliamp instance can run for a user. A second daemon exits with the error `cliamp is already running`. It exits before it opens the audio device or loads the plugins, so it does not change the running instance. A second TUI runs without the socket.
+- The daemon and TUI share one Unix socket. Only one cliamp instance can own the socket. A second daemon exits with the error `cliamp is already running`. It exits before it opens the audio device or loads the plugins, so it does not change the running instance. A second TUI runs without the socket.
 - cliamp resolves feed, M3U, PLS, and yt-dlp arguments in the background after start. If one of these URLs fails, cliamp adds none of them. The daemon keeps running with the local files and the direct stream URLs. Check `cliamp status`, and look in `~/.config/cliamp/cliamp.log` for the error.

@@ -8,7 +8,7 @@ cliamp setup ytmusic
 cliamp --provider ytmusic
 ```
 
-Install `yt-dlp` on the player host. Use `cookies_from` for the configured browser or enter a Google Desktop OAuth client ID and secret with the YouTube Data API enabled. The same module supplies `yt`, `youtube` and `ytmusic`. Press `Y` to cycle views. Public search does not require sign-in.
+Install `yt-dlp` and `ffmpeg` on the player host. Use `cookies_from` for the configured browser or enter a Google Desktop OAuth client ID and secret with the YouTube Data API enabled. The same module supplies `yt`, `youtube` and `ytmusic`. Press `Y` to cycle views. Public search does not require sign-in.
 
 The `yt`, `youtube` and `ytmusic` flags select the combined, video and music views. `--no-expand-playlist` still applies to direct URLs.
 

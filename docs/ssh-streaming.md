@@ -18,7 +18,7 @@ Use `--ssh HOST` with `playlist create` to scan a remote directory. HOST can be 
 
 ```sh
 cliamp playlist create "Blade Runner" --ssh nas "/Volumes/Music/Blade Runner/"
-# Created playlist "Blade Runner" (31 tracks, ssh://nas)
+# Created playlist "Blade Runner" with 31 tracks.
 cliamp playlist create "Live" --ssh music@nas:2222 /srv/music/live/
 ```
 
@@ -29,8 +29,6 @@ This runs `ssh nas find /path -type f -name '*.mp3' ...` to find audio files. It
 SSH playlists use regular playlist format with `ssh://` paths:
 
 ```toml
-name = "Blade Runner"
-
 [[track]]
 path = "ssh://nas/Volumes/Music/Blade Runner/01 - Prologue.mp3"
 title = "Prologue And Main Titles"
@@ -80,8 +78,6 @@ Formats that require ffmpeg (`.m4a`, `.wma`) might not work over SSH because the
 A playlist can contain local and SSH paths:
 
 ```toml
-name = "Mixed"
-
 [[track]]
 path = "/local/path/track1.mp3"
 title = "Local Track"

@@ -315,18 +315,17 @@ do not need `feed = true` for these URLs.
 
 Run `cliamp` without arguments to open the provider browser of your default provider. The default provider, `cliamp`, lists the cliamp radio channels. See [radio.md](radio.md#cliamp-radio).
 
-To browse local playlists, press `Esc` or `b` during playback to open the
-provider browser. Use `Up`/`Down` or `j`/`k` to navigate. Press `Enter` to load
-a playlist. Its tracks replace the current playlist and start playback. Press
-`Esc` or `b` to return to the now-playing playlist without loading it again.
+To browse local playlists, press `L`. Use `Up`/`Down` or `j`/`k` to navigate.
+Press `Enter` to open a playlist. Press `Esc` or `b` to return to the
+now-playing playlist without loading it again.
 
-If you also configure Navidrome, both sources appear in one list with provider
-labels, such as `[Navidrome] Jazz` and `[Local Playlists] favorites`.
+The provider pane shows one source at a time. To browse another source, press
+its key, such as `J` for Jellyfin, or select it with `SRC` in Settings.
 
 You can start with CLI files and browse playlists later:
 
 ```sh
-cliamp song.mp3                    # starts playing, Esc opens browser
+cliamp --auto-play song.mp3        # starts playing, L opens the local playlists
 ```
 
 ### Managing Playlists
@@ -454,7 +453,7 @@ title = "My Radio"
 | `Enter` / `→` | List screen: open a playlist. Tracks screen: play the **selected** track. |
 | `p` | Play all tracks from the top (tracks screen) |
 | `a` | List: create a playlist. After naming it, the file browser opens at `~`. Use `Space` to select folders or files and `Esc` to finish. Tracks: mark or unmark all visible tracks. |
-| `r` | Rename the highlighted playlist (list screen; `Recently Played` cannot be renamed) |
+| `r` | Rename the highlighted playlist (list screen; `Favorites` and `Recently Played` cannot be renamed) |
 | `Space` | Mark/unmark track and advance (tracks screen) |
 | `s` | Cycle supported sort keys (tracks screen) |
 | `w` | Write marked or selected tracks to another playlist. On the list screen, write the current queue. |
@@ -462,7 +461,7 @@ title = "My Radio"
 | `D` | List: open the file browser to add `[[dir]]` sources to the selected playlist. Tracks: open the directory-sources screen for the open playlist. |
 | `[` `]` | Move track up/down and save (tracks screen) |
 | `d` | Open the audio device picker. |
-| `x` | Delete a playlist after confirmation. `Recently Played` cannot be deleted. In tracks, remove marked tracks or the selected track if none are marked. |
+| `x` | Delete a playlist after confirmation. `Favorites` and `Recently Played` cannot be deleted. In tracks, remove marked tracks or the selected track if none are marked. |
 | `u` | Undo the last playlist edit |
 | `←` / `Backspace` | Go back from tracks screen to list |
 

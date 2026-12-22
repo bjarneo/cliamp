@@ -89,11 +89,11 @@ Run cliamp without a UI. It runs the same player as the TUI and listens on the U
 
 ## Search
 
-Search for and play a track from the command line. This requires [yt-dlp](https://github.com/yt-dlp/yt-dlp):
+Search for a track from the command line. cliamp loads the first match. Add `--auto-play` to play it at once. This requires [yt-dlp](https://github.com/yt-dlp/yt-dlp):
 
 ```sh
 cliamp search "never gonna give you up"       # search YouTube
-cliamp search-sc "lofi beats"                  # search SoundCloud
+cliamp --auto-play search-sc "lofi beats"      # search SoundCloud and play the match
 ```
 
 To play only one video of a YouTube URL with a `list=` parameter, add `--no-expand-playlist`. `--expand-playlist` loads the whole playlist, which is the default. See [YouTube Music](youtube-music.md).
@@ -301,7 +301,9 @@ URI format and what links cannot do.
 ## Remote Control (IPC)
 
 These commands control a running cliamp, the TUI or `cliamp --daemon`, from
-another terminal or a script. Each command prints the result in plain text.
+another terminal or a script. A command that reads or changes a value prints it
+in plain text. `play`, `pause`, `toggle`, `stop`, `next`, `prev` and the edits of
+the queue print nothing when they succeed.
 Positions on the command line count from 1.
 
 ### Playback

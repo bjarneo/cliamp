@@ -25,6 +25,12 @@ shuffle = false
 # Start with mono output (L+R downmix)
 mono = false
 
+# Start playback of the first track at launch (default: false)
+# auto_play = true
+
+# Playback speed (0.25-2.0, default: 1.0)
+# speed = 1.25
+
 # Loudness normalisation from ReplayGain tags: "off", "track" or "album".
 # Album mode uses the track gain when a file has no album gain, and the reverse.
 replaygain = "off"
@@ -120,8 +126,8 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # padding_horizontal = 3
 # padding_vertical = 1
 
-# UI theme name (check ~/.config/cliamp/themes/ for available themes)
-# theme = "Tokyo Night"
+# UI theme name. `cliamp theme list` prints the names.
+# theme = "tokyo-night"
 
 # Visualizer mode: Bars, BarsDot, Rain, BarsOutline, Bricks, Columns, ClassicPeak, Wave, Scatter, Flame, Retro, Pulse, Matrix, Binary, Sakura, Firework, Bubbles, Logo, Terrain, Scope, Heartbeat, Butterfly, Ascii, Firefly, Mosaic, Sand, Geyser, ClassicLED, Stereo, Mirror, Omarchy, RedSector, YinYang, Ethereal, DreamWarp, EmberScope, FractalBloom, LightSynth, PetalStream, ScopeForms, SmokeChasers, Transmute, WaveSheet, IonCloud, or None
 # Mirror draws tapered Braille bars around a persistent horizontal center axis.
@@ -195,8 +201,8 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 # ---
 # Navidrome / Subsonic server (optional)
-# When configured, cliamp opens the playlist browser on startup and streams
-# tracks directly from your server.
+# cliamp streams tracks directly from your server. To open its playlists at
+# start, set provider = "navidrome" at the top of this file.
 # These values take precedence over the NAVIDROME_URL / NAVIDROME_USER /
 # NAVIDROME_PASS environment variables when both are present.
 # [navidrome]

@@ -8,7 +8,9 @@ cliamp setup netease
 cliamp --provider netease
 ```
 
-Install `yt-dlp` on the player host. Enter a numeric `user_id` for public playlists or leave it empty for charts. Search uses NetEase Cloud Music. This build does not import private library data from a browser.
+Install `yt-dlp` and `ffmpeg` on the player host. Enter a numeric `user_id` for public playlists or leave it empty for charts. Search uses NetEase Cloud Music. This build does not import private library data from a browser.
+
+To play songs that need your account, set `cookies_from` to the browser where you are signed in, for example `firefox`.
 
 You can also select this provider under **Provider Plugins** in `cliamp setup`. Press `Ctrl+S` to save. Press `p` to open the provider.
 

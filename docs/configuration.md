@@ -63,8 +63,11 @@ replaygain_preamp = 0
 # Initial directory for the file browser ('o' key)
 initial_directory = "~/Music"
 
-# Shift+Left/Right seek jump in seconds
+# Shift+Left/Right seek jump in seconds (6-600)
 seek_large_step_sec = 30
+
+# Playback speed (0.25-2.0)
+speed = 1.0
 
 # EQ preset: "Flat", "Rock", "Pop", "Jazz", "Classical",
 #             "Bass Boost", "Treble Boost", "Vocal", "Electronic", "Acoustic",
@@ -149,8 +152,8 @@ show_metadata = false
 padding_horizontal = 3
 padding_vertical = 1
 
-# UI theme name (see available themes in ~/.config/cliamp/themes/)
-theme = "Tokyo Night"
+# UI theme name. `cliamp theme list` prints the names.
+theme = "tokyo-night"
 
 # Start playing the first track automatically on launch (default: false)
 auto_play = false
@@ -275,7 +278,7 @@ setting.
 `keep_search_open = true` keeps the `Ctrl+F` search results open after `q`
 (queue next) or `a` (append), with the same query and cursor, so you can queue
 several results without searching again. This covers provider search and the
-YouTube or SoundCloud search. The status line confirms each added track.
+YouTube search. The status line confirms each added track.
 `Enter` still plays the selected result and closes the search.
 
 `expanded = true` starts with the playlist at the expanded height, so the list
@@ -448,7 +451,7 @@ Install a [Wasm provider](providers.md) to enable its service. Use `cliamp plugi
 
 ## Welcome track
 
-`welcome_track` names one audio file, or a direct link to one, that cliamp plays the first time it opens with nothing else to play or open: no files or URLs on the command line, no `playlist` in the config or `--playlist`, no `--provider`, not a [`cliamp://` link](url-scheme.md), and not `--daemon`. A directory, a playlist, or a feed or page URL is not played. It starts at once, as with `auto_play`, on the normal start view rather than the queue, and plays once: it stops at the end even when `repeat` is on. It takes the place of a restored [Jellyfin](jellyfin.md#usage) or [Emby](emby.md) list on that launch only: quitting during it keeps the saved list for the next launch. A leading `~` and environment variables are expanded, and a relative path is taken from the config directory, so the file can sit beside `config.toml`.
+`welcome_track` names one audio file, or a direct link to one, that cliamp plays the first time it opens with nothing else to play or open: no files or URLs on the command line, no `--playlist`, no `--provider`, not a [`cliamp://` link](url-scheme.md), and not `--daemon`. A directory, a playlist, or a feed or page URL is not played. It starts at once, as with `auto_play`, on the normal start view rather than the queue, and plays once: it stops at the end even when `repeat` is on. It takes the place of a restored [Jellyfin](jellyfin.md#usage) or [Emby](emby.md) list on that launch only: quitting during it keeps the saved list for the next launch. A leading `~` and environment variables are expanded, and a relative path is taken from the config directory, so the file can sit beside `config.toml`.
 
 ```toml
 welcome_track = "https://example.com/welcome.mp3"

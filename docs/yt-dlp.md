@@ -1,6 +1,6 @@
 # YouTube, SoundCloud, Mixcloud, NetEase, Bandcamp and Bilibili
 
-Install [yt-dlp](https://github.com/yt-dlp/yt-dlp), then play YouTube, SoundCloud, Mixcloud, NetEase, Bandcamp, and Bilibili URLs:
+Install [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/), then play YouTube, SoundCloud, Mixcloud, NetEase, Bandcamp, and Bilibili URLs:
 
 ```sh
 cliamp https://www.youtube.com/watch?v=dQw4w9WgXcQ
@@ -20,11 +20,11 @@ You can also play live streams, such as 24/7 YouTube lofi radios. They have no a
 
 ## Search
 
-Search and play from the command line:
+Search from the command line. cliamp loads the first match. Add `--auto-play` to play it at once:
 
 ```sh
 cliamp search "never gonna give you up"       # search YouTube
-cliamp search-sc "lofi beats"                  # search SoundCloud
+cliamp --auto-play search-sc "lofi beats"      # search SoundCloud and play the match
 ```
 
 In the TUI, press `Ctrl+F` to search the active provider. This searches YouTube for YouTube/YT-Music, SoundCloud for SoundCloud, Mixcloud for Mixcloud, and NetEase for NetEase. These providers have signed-in playback guides: [SoundCloud](soundcloud.md), [Mixcloud](mixcloud.md), and [NetEase](netease.md).

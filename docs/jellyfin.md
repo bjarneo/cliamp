@@ -8,7 +8,8 @@ Use cliamp to stream music from a Jellyfin server through Jellyfin's authenticat
 
 - A reachable Jellyfin server
 - At least one library with `CollectionType = music`
-- A Jellyfin API token
+- A Jellyfin API token, or a username and password
+- The permission to download media for that user. cliamp plays each track through the download route of the server. Jellyfin turns this permission on by default.
 
 ## Configuration
 
@@ -54,13 +55,15 @@ When Jellyfin is the default provider, cliamp remembers the most recently played
 
 On the next launch with no explicit files, URLs, or playlist, cliamp restores that context with the last track selected. Press `Enter` to continue from the saved position. An explicitly configured `auto_play` setting is ignored for restored context so reopening cliamp stays silent. Saved stream URLs use current authentication when playback or preloading starts, including username-and-password sessions, without waiting for authentication during restoration.
 
-The provider pane has a `Favorites` row at the top. It plays the songs that you marked as favorites on the server. Jellyfin opens the artist browser first, so press `Esc` to close the browser and see the pane. Select `Favorites` to load every favorite song of the user, in pages of 500. cliamp asks the server each time that you open the row, so a new favorite shows when you open it again. The heart in cliamp does not change the favorites on the server.
+The provider pane has a `Favorites` row at the top. It plays the songs that you marked as favorites on the server. Jellyfin opens the artist browser first, so press `Esc` 2 times to close the browser and see the pane. Select `Favorites` to load every favorite song of the user, in pages of 500. cliamp asks the server each time that you open the row, so a new favorite shows when you open it again. The heart in cliamp does not change the favorites on the server.
 
 Press `N` while browsing Jellyfin to temporarily switch to **By Album** or **By Artist**. These alternate modes apply only to the current session; the next launch without a remembered track returns to **By Artist / Album**.
 
 ## How it works
 
-cliamp authenticates with a configured token or the supplied username and password. It resolves the active Jellyfin user, lists music library views, derives an alphabetical artist index from the album catalog, then gets tracks for the selected album. Playback uses Jellyfin's authenticated audio endpoint and streams through the cliamp HTTP pipeline.
+cliamp authenticates with a configured token or the supplied username and password. It resolves the active Jellyfin user, lists music library views, derives an alphabetical artist index from the album catalog, then gets tracks for the selected album. Playback uses Jellyfin's authenticated download endpoint and streams through the cliamp HTTP pipeline.
+
+Jellyfin API tokens apply to the server and have no current user. Without `user`, cliamp selects the first user that the server lists. On a server with more than one user, set `user` or `user_id` in `[jellyfin]`. Otherwise favorites and play reports can go to the account of another person.
 
 ## Troubleshooting
 

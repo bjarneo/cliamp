@@ -135,14 +135,14 @@ export const community: CommunityPlugin[] = [
     url: 'https://github.com/konstantindenerz/cliamp-plugin-wormhole',
     desc: 'Wireframe tunnel visualizer in Braille dots that reacts to kick, snare and hi-hat',
     author: 'konstantindenerz',
-    format: 'lua',
+    format: 'wasm',
   },
   {
     name: 'cliamp-plugin-hack-the-gibson',
     url: 'https://github.com/konstantindenerz/cliamp-plugin-hack-the-gibson',
     desc: 'Flight through a city of glass towers in Braille dots that pulses on the beat',
     author: 'konstantindenerz',
-    format: 'lua',
+    format: 'wasm',
   },
   {
     name: 'cliamp-plugin-wiim',

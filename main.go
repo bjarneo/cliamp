@@ -328,7 +328,7 @@ func checkNotRunning() error {
 }
 
 // searchArgs turns cliamp search and cliamp search-sc into one argument that
-// plays the first match on YouTube or SoundCloud. It returns other arguments
+// loads the first match on YouTube or SoundCloud. It returns other arguments
 // as they are.
 func searchArgs(positional []string) ([]string, error) {
 	if len(positional) == 0 || (positional[0] != "search" && positional[0] != "search-sc") {

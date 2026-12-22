@@ -14,11 +14,13 @@ export NAVIDROME_USER="your-username"
 export NAVIDROME_PASS="your-password"
 ```
 
-Then start Cliamp without file arguments:
+Then start cliamp with Navidrome as the provider:
 
 ```sh
-cliamp
+cliamp --provider navidrome
 ```
+
+To open Navidrome at each start, set `provider = "navidrome"` in `~/.config/cliamp/config.toml`.
 
 You can combine local files with a Navidrome session:
 
@@ -28,9 +30,9 @@ NAVIDROME_URL=http://localhost:4533 NAVIDROME_USER=admin NAVIDROME_PASS=secret c
 
 ## How It Works
 
-When these environment variables are set, Cliamp authenticates with the Navidrome server through the Subsonic API. At startup, it gets playlists and shows them in the TUI.
+cliamp authenticates with the Navidrome server through the Subsonic API. When Navidrome is the active provider, cliamp gets the playlists and shows them in the TUI.
 
-Use the arrow keys to browse playlists. Press Enter to load one. Cliamp adds its tracks to the local playlist and starts playback. Navidrome streams the original file or a transcode, depending on its [transcoding settings](#transcoding).
+Use the arrow keys to browse playlists. Press `Enter` to load one. Its tracks replace the current playlist. Press `Space` to start playback. Navidrome streams the original file or a transcode, depending on its [transcoding settings](#transcoding).
 
 From the native search overlay (`Ctrl+F`) you can also add tracks to your server playlists or create new ones with the `p` key — changes are written back to Navidrome via the Subsonic `createPlaylist`/`updatePlaylist` endpoints.
 
@@ -49,7 +51,7 @@ After you load a playlist, Cliamp returns to the standard playlist view. Use the
 
 ## Navidrome Browser
 
-Press `N` at any time, or from the provider panel, to open the full-screen Navidrome browser. Browse the library in three modes:
+When Navidrome is the active provider, press `N` to open the full-screen Navidrome browser. Browse the library in three modes:
 
 - **By Album**: Browse a paginated list of albums. Open an album to view its tracks.
 - **By Artist**: Browse artists. Select an artist to load tracks from all albums, grouped by album with separator headers.
@@ -79,9 +81,10 @@ Press `N` at any time, or from the provider panel, to open the full-screen Navid
 | Key | Action |
 |---|---|
 | `↑` `↓` / `j` `k` | Navigate |
-| `Enter` | Append selected track to playlist |
-| `a` | Append all tracks to playlist |
-| `R` | Replace playlist with all tracks and start playing |
+| `Enter` | Play the selected track and queue the rest of the list |
+| `q` | Queue the selected track to play next |
+| `a` | Append all tracks to the playlist |
+| `R` | Replace the playlist with all tracks and start from the top |
 | `f` | Toggle the favorite ♥ on the selected track |
 | `Esc` / `←` | Back |
 
@@ -124,7 +127,7 @@ Cliamp saves the selected sort as `browse_sort` in the `[navidrome]` section of 
 
 ## Start view
 
-By default Cliamp opens on the Navidrome playlists. To open the browser instead, set `start_view` in the `[navidrome]` section of `~/.config/cliamp/config.toml`:
+With `provider = "navidrome"`, cliamp opens on the Navidrome playlists. To open the browser instead, set `start_view` in the `[navidrome]` section of `~/.config/cliamp/config.toml`:
 
 ```toml
 [navidrome]
@@ -156,11 +159,11 @@ type Provider interface {
 }
 ```
 
-The Navidrome client (`external/navidrome/client.go`) implements this interface. It creates authenticated Subsonic API requests with MD5 token authentication (password + random salt). It parses JSON responses into playlist and track structs.
+The Subsonic client in `internal/subsonicapi/client.go` implements this interface. `external/navidrome/client.go` gives it the settings of the `[navidrome]` section. The client creates authenticated Subsonic API requests with MD5 token authentication (password + random salt). It parses JSON responses into playlist and track structs.
 
 Bubbletea commands get playlists and tracks asynchronously. The UI remains responsive while the server responds.
 
-To support another Subsonic-compatible server, such as Airsonic or Gonic, implement the same `Provider` interface for that server API.
+For another Subsonic-compatible server, such as Airsonic or Gonic, use the same `[navidrome]` section with the URL and the account of that server.
 
 ## Transcoding
 

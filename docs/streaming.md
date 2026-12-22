@@ -64,7 +64,7 @@ cliamp https://www.xiaoyuzhoufm.com/episode/xxxx
 
 ## Radio Catalog
 
-Press `R` in the player to browse about 58,000 online radio stations in the [Radio Browser](https://www.radio-browser.info/) directory. Use `/` to search by name, `Enter` to play, and `a` to add a station to the playlist.
+Press `R` in the player to browse about 58,000 online radio stations in the [Radio Browser](https://www.radio-browser.info/) directory. Use `/` to search by name. Press `Enter` to load a station and `Space` to play it.
 
 To cut the list down, browse by country (`N`), pin the countries you listen to
 (`f`), or open **Browse genres & tags** in the radio pane and filter the full
@@ -91,7 +91,7 @@ Press `u` during playback to load a stream or playlist URL without restarting. I
 
 ## Run Your Own Radio Station
 
-Run an internet radio station with [cliamp-server](https://github.com/bjarneo/cliamp-server). Point it to a directory of audio files to start broadcasting. It supports multiple stations, live metadata, and on-the-fly transcoding.
+Run an internet radio station with [cliamp-server](https://github.com/cliamp/cliamp-server). Point it to a directory of audio files to start broadcasting. It supports multiple stations, live metadata, and on-the-fly transcoding.
 
 See [radio.md](radio.md) for the radio provider in full.
 

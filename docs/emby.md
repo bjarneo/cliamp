@@ -9,6 +9,7 @@ Use cliamp to stream music from an Emby server through Emby's authenticated HTTP
 - A reachable Emby server
 - At least one library with `CollectionType = music`
 - An Emby API key or user credentials
+- The permission to download media for that user. cliamp plays each track through the download route of the server.
 
 ## Configuration
 
