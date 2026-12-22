@@ -365,8 +365,9 @@ audio_device = "alsa_output.usb-FiiO_K5_Pro-00.analog-stereo"
   stream. It fails when cliamp has no stream in PipeWire or PulseAudio. To get
   one, install `pipewire-alsa` or `pulseaudio-alsa`.
 - On macOS, cliamp makes the device the system default output while it runs.
-  It restores the previous default output when it exits. The value can be the
-  name or the description.
+  It restores the previous default output when it exits. When you select another
+  default output in macOS meanwhile, cliamp keeps your choice. The value can be
+  the name or the description.
 - On Windows, the key has no effect at startup. The `d` device picker changes
   the system default output instead.
 

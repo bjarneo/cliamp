@@ -144,8 +144,22 @@ import "C"
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"unsafe"
 )
+
+// defaultOutputSet is the ID of the device that cliamp made the system default
+// output last. It is 0 before the first change.
+var defaultOutputSet atomic.Uint32
+
+// setDefaultOutput makes a device the system default output.
+func setDefaultOutput(id C.AudioDeviceID) bool {
+	if C.caSetDefaultOutput(id) != 0 {
+		return false
+	}
+	defaultOutputSet.Store(uint32(id))
+	return true
+}
 
 // ListAudioDevices enumerates Core Audio output devices. cliamp always plays on
 // the system default output here, so the selected device is not needed.
@@ -176,7 +190,8 @@ func ListAudioDevices(string) ([]AudioDevice, error) {
 
 // PrepareAudioDevice temporarily changes the macOS system default output
 // device so that the audio engine (oto/Core Audio) picks it up during init.
-// Returns a cleanup function that restores the original default.
+// Returns a cleanup function that restores the original default. The cleanup
+// keeps a default output that another program or the user selected meanwhile.
 func PrepareAudioDevice(device string) func() {
 	devices, err := ListAudioDevices(device)
 	if err != nil {
@@ -197,10 +212,14 @@ func PrepareAudioDevice(device string) func() {
 	}
 
 	savedID := C.caDefaultOutput()
-	if C.caSetDefaultOutput(targetID) != 0 {
+	if !setDefaultOutput(targetID) {
 		return func() {}
 	}
-	return func() { C.caSetDefaultOutput(savedID) }
+	return func() {
+		if uint32(C.caDefaultOutput()) == defaultOutputSet.Load() {
+			setDefaultOutput(savedID)
+		}
+	}
 }
 
 // SwitchAudioDevice changes the macOS system default output.
@@ -213,7 +232,7 @@ func SwitchAudioDevice(deviceName string) error {
 	}
 	for _, d := range devices {
 		if strings.EqualFold(d.Name, deviceName) || strings.EqualFold(d.Description, deviceName) {
-			if C.caSetDefaultOutput(C.AudioDeviceID(d.Index)) != 0 {
+			if !setDefaultOutput(C.AudioDeviceID(d.Index)) {
 				return fmt.Errorf("Core Audio: failed to set output to %q", deviceName)
 			}
 			return nil
