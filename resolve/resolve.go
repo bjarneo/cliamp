@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -192,9 +193,10 @@ func absolutePath(path string) string {
 // cleanLocalPath returns clean, the form of the absolute path raw that has no
 // "..", when both name the same file. They name 2 files when raw goes through
 // a symbolic link, because the system follows ".." from the real folder. The
-// result is then the path of the file without links.
+// result is then the path of the file without links. Windows removes ".." by
+// name, so clean is always right there.
 func cleanLocalPath(raw, clean string) string {
-	if !strings.Contains(raw, "..") {
+	if runtime.GOOS == "windows" || !strings.Contains(raw, "..") {
 		return clean
 	}
 	info, err := os.Stat(raw)

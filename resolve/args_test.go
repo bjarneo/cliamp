@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -348,6 +349,9 @@ func TestArgsRelativePathsBecomeAbsolute(t *testing.T) {
 // symbolic link. The absolute path must name the file that the user typed,
 // also when a file with the same name sits next to the link.
 func TestArgsRelativePathThroughSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows removes .. by name")
+	}
 	root := t.TempDir()
 	disk, home := filepath.Join(root, "disk"), filepath.Join(root, "home")
 	song, music := filepath.Join(disk, "a.mp3"), filepath.Join(disk, "music")
