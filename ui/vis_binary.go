@@ -10,6 +10,15 @@ func (v *Visualizer) renderBinary(bands []float64) string {
 	bandCount := len(bands)
 	width := v.columns()
 
+	if len(v.binaryScroll) != bandCount {
+		v.binaryScroll = make([]float64, bandCount)
+	}
+	steps := float64(v.binaryClock.since(v.frame))
+	for b, energy := range bands {
+		// Scroll speed per band: higher energy = faster data flow.
+		v.binaryScroll[b] += steps / float64(max(1, 4-int(energy*3)))
+	}
+
 	var sb strings.Builder
 	sb.Grow(height * (width*5 + 16))
 	w := styleRunWriter{sb: &sb}
@@ -26,9 +35,7 @@ func (v *Visualizer) renderBinary(bands []float64) string {
 			for range bw {
 				energy := bands[b]
 
-				// Scroll speed per column: higher energy = faster data flow.
-				speed := max(1, 4-int(energy*3))
-				scroll := int(v.frame) / speed
+				scroll := int(v.binaryScroll[b])
 
 				// Bit value from position hash (time-independent; scroll creates motion).
 				h := scatterHash(b, row+scroll, col, 0)

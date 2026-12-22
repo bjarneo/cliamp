@@ -48,11 +48,27 @@ type Visualizer struct {
 	pluginHost        PluginVisHost
 	pluginDriverCache map[int]visModeDriver
 	pulseCoordCache   *pulseCoords
+	pulseClock        frameClock
+	pulseTurn         float64 // rotation of Pulse in radians, below 1 turn
+	binaryClock       frameClock
+	binaryScroll      []float64 // rows that each band of Binary scrolled
 	omarchyCache      *omarchyRenderCache
 	bandColsBuf       []int
 	interpColsBuf     []float64
 	dotMask           []bool      // per-frame Braille dots, see dotMaskFor
 	dotGrid           brailleGrid // per-frame tier grid of the render-only Braille modes
+}
+
+// frameClock counts the frames between 2 renders of a mode. A mode whose speed
+// follows the sound adds the movement of these frames to a stored position. A
+// position of frame times speed jumps when the speed changes.
+type frameClock uint64
+
+// since returns the number of frames since the frame of the last call.
+func (c *frameClock) since(frame uint64) uint64 {
+	last := uint64(*c)
+	*c = frameClock(frame)
+	return frame - min(last, frame)
 }
 
 // NewVisualizer creates a Visualizer for the given sample rate.

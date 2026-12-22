@@ -101,13 +101,10 @@ func (v *Visualizer) renderPulse(bands []float64) string {
 	// Gentle breathing keeps the shape alive during silence.
 	breath := math.Sin(float64(v.frame)*0.05) * 0.02
 
-	// Wrap the rotation offset once per frame below one full turn.
+	// Louder music turns the shape faster. Keep the angle below one full turn.
 	twoPi := 2 * math.Pi
-	rotOffset := float64(v.frame) * (0.015 + avgEnergy*0.04)
-	rotOffset -= math.Floor(rotOffset/twoPi) * twoPi
-	if rotOffset >= twoPi {
-		rotOffset -= twoPi
-	}
+	v.pulseTurn = math.Mod(v.pulseTurn+float64(v.pulseClock.since(v.frame))*(0.015+avgEnergy*0.04), twoPi)
+	rotOffset := v.pulseTurn
 	bandScale := float64(bandCount) / twoPi
 
 	// Compute the largest pulse radius this frame can reach at any angle.
