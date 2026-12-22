@@ -17,7 +17,7 @@ import skyline from '../assets/skyline.webp';
 
 const wrapAt = install.lastIndexOf('/') + 1;
 const title = 'cliamp | Terminal music player';
-const description = 'Play local files, Spotify, YouTube, Plex, Jellyfin, podcasts and 58,000 radio stations in your terminal. Try cliamp radio or install the open-source player.';
+const description = 'Play local files, Spotify, YouTube, Plex, Jellyfin, podcasts and 60,000+ radio stations in your terminal. Try cliamp radio or install the open-source player.';
 const url = Astro.site!.href;
 const org = { '@id': url + '#org' };
 const image = url + 'og-image.png';
@@ -49,7 +49,7 @@ const schema = {
     <div class="hero wrap">
       <div class="intro">
         <h1>Your music.<br/><span>Your terminal.</span></h1>
-        <p>A keyboard-first, open-source music player for local files, streaming services, podcasts, and 58,000 radio stations.</p>
+        <p>A keyboard-first, open-source music player for local files, streaming services, podcasts, and 60,000+ radio stations.</p>
         <div class="command">
           <Copy text={install} label="Copy install command for Linux and macOS">
             <span class="prompt" aria-hidden="true">$</span><code>{install.slice(0, wrapAt)}<wbr />{install.slice(wrapAt)}</code>

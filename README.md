@@ -210,7 +210,7 @@ to Recently Played when the track starts. See
 
 ## Radio
 
-Press `R` in the player to browse about 58,000 online radio stations in the [Radio Browser](https://www.radio-browser.info/) directory.
+Press `R` in the player to browse more than 60,000 online radio stations in the [Radio Browser](https://www.radio-browser.info/) directory.
 
 Cut that down by location or genre: `N` browses by country, **Browse genres &
 tags** opens the directory's complete tag index, and `/` filters either list.

@@ -11,6 +11,8 @@ Publish the contents of `site/dist/`. The Pages workflow builds this directory f
 
 The home page starts at `site/src/pages/index.astro`. Edit the sections in `site/src/components/` and the station list in `site/src/data/stations.ts`. The browser requests live counts and audio from `radio.cliamp.stream`. It keeps the favorite stations of the visitor in `localStorage`.
 
+The preview image `site/public/og-image.png` shows the top of the home page at 1440 x 756 px, scaled to 1200 x 630 px. When the text of the hero changes, make this image again.
+
 `site/src/pages/community-plugins.astro` serves `/community-plugins/` from the list in `site/src/data/community.ts`. Keep that list in step with `docs/community-plugins.md`. `TestSiteCommunityPlugins` compares the two. All pages use the head, the header and the footer of `site/src/layouts/Layout.astro`. Add each new page to `site/public/sitemap.xml`.
 
 GitHub Pages serves `site/src/pages/404.astro` for each wrong address. This page has no structured data, so the layout asks search engines not to list it. Keep it out of the sitemap.
