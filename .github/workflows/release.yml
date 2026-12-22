@@ -422,16 +422,15 @@ jobs:
                 url "https://github.com/bjarneo/cliamp/releases/download/${TAG}/cliamp-linux-amd64"
                 sha256 "${SHA_LINUX_AMD64}"
               end
+              resource "desktop" do
+                url "https://raw.githubusercontent.com/bjarneo/cliamp/${TAG}/cliamp.desktop"
+                sha256 "${SHA_DESKTOP}"
+              end
             end
 
             resource "icon" do
               url "https://raw.githubusercontent.com/bjarneo/cliamp/${TAG}/Cliamp.png"
               sha256 "${SHA_ICON}"
-            end
-
-            resource "desktop" do
-              url "https://raw.githubusercontent.com/bjarneo/cliamp/${TAG}/cliamp.desktop"
-              sha256 "${SHA_DESKTOP}"
             end
 
             def install
