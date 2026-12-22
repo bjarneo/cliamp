@@ -296,6 +296,44 @@ func TestPlayFailureIsLogged(t *testing.T) {
 	}
 }
 
+// A client changes a setting of a headless Model, and the config save fails.
+// The change applies, so the call succeeds. The log names the failed save.
+func TestConfigSaveFailureIsLogged(t *testing.T) {
+	on, ratio := true, 1.5
+	for _, tc := range []struct {
+		method string
+		params ipc.Params
+	}{
+		{"queue.shuffle", ipc.Params{Enabled: &on}},
+		{"queue.repeat", ipc.Params{Mode: "one"}},
+		{"player.mono", ipc.Params{Enabled: &on}},
+		{"player.speed", ipc.Params{Ratio: &ratio}},
+		{"eq.set", ipc.Params{Preset: "Rock"}},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			m := newHeadlessModel(t, &headlessEngine{}, nil)
+			m.configSaver = &recordingSaver{err: errors.New("read-only file system")}
+			logPath := filepath.Join(t.TempDir(), "cliamp.log")
+			closeLog, err := applog.Init(logPath, applog.LevelWarn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = closeLog() })
+
+			runIPC(t, &m, tc.method, tc.params).mustOK(t)
+			m.flushPendingSpeedSave()
+			m.flushPendingEQSave()
+			data, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if log := string(data); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "config save failed: read-only file system") {
+				t.Fatalf("log = %q, want a warning with the error", log)
+			}
+		})
+	}
+}
+
 // The feeds and pages on the command line resolve after the start. A failure
 // goes to the log, because a headless Model shows no error.
 func TestURLResolveFailureIsLogged(t *testing.T) {

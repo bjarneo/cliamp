@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/playback"
@@ -64,6 +65,7 @@ func (m *Model) saveConfigFloats(key string, values []float64) error {
 func (m *Model) reportConfigSave(err error) error {
 	if err != nil {
 		m.status.Errorf(statusTTLDefault, "Config save failed: %s", err)
+		applog.Warn("config save failed: %v", err) // headless mode has no status line
 	}
 	return err
 }
