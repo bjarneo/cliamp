@@ -68,7 +68,7 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `Ctrl+X` | Expand/collapse playlist |
 | `Ctrl+Z` | Undo the last removal from the playlist or the last play-next queue edit. In the playlist manager, undo the last manager edit. While the EQ has the focus, bring back the Custom curve that a changed preset replaced. |
 | `o` | Open file browser |
-| `b` `Esc` | Back to provider |
+| `b` `Esc` | Back to provider. From a focused setting, back to the playlist. |
 
 In full and compact playback layouts, the first `Tab` from the playlist focuses
 Source (`SRC`); `Shift+Tab` starts at Speed when it is visible. Source is skipped
@@ -102,6 +102,8 @@ shown.
 | Shuffle | `Enter`, any arrow key, or `h` `j` `k` `l` toggles shuffle |
 | Repeat | `Enter`, `Right` `Up` / `l` `k` cycle forward (Off / All / One); `Left` `Down` / `h` `j` cycle backward |
 | Speed | `Right` `Up` / `l` `k` / `]` increase by 0.25x; `Left` `Down` / `h` `j` / `[` decrease by 0.25x |
+
+Press `Esc`, `Backspace` or `b` to go from a setting back to the playlist.
 
 ## Text Input
 
@@ -274,7 +276,7 @@ reordered, so `p` leaves them alone and reports them as skipped.
 |---|---|
 | `↑` `↓` / `j` `k` | Move cursor |
 | `/` | Filter (incremental); `Esc` clears |
-| `Enter` / `→` | List screen: open the selected playlist. Tracks screen: play the **selected** track. |
+| `Enter` / `→` | List screen: open the selected playlist. Tracks screen: replace the loaded playlist with this one and play the **selected** track. |
 | `p` | Tracks screen: play all from the top |
 | `w` | List: save the current queue with the playlist picker. Tracks: copy marked or selected tracks to another playlist. |
 | `Space` | Tracks: mark/unmark highlighted track (advances on mark, stays on unmark) |

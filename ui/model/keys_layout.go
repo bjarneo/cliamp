@@ -1,6 +1,7 @@
 package model
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -32,9 +33,16 @@ func (m Model) keyboardEnhancements() tea.KeyboardEnhancements {
 // code (Shift+A on AZERTY would type q, and Shift+/ would type /), so keys are
 // better left as the terminal sent them before.
 func (m *Model) handleKeyboardEnhancements(msg tea.KeyboardEnhancementsMsg) {
+	m.distinctKeys = msg.SupportsKeyDisambiguation()
 	if (msg.SupportsAlternateKeys() || msg.SupportsAllKeysAsEscapeCodes()) && !msg.SupportsAssociatedText() {
 		m.layoutKeysOff = true
 	}
+}
+
+// ctrlIWorks reports whether the terminal sends Ctrl+I and Tab as different
+// keys. The Windows console names each key without a report.
+func (m *Model) ctrlIWorks() bool {
+	return m.distinctKeys || runtime.GOOS == "windows"
 }
 
 // usShifted holds what the US layout types with Shift on its non-letter keys.

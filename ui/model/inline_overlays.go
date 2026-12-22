@@ -314,7 +314,11 @@ func (m Model) renderQueueBody() string {
 	total := m.playlist.QueueLen()
 	if total == 0 {
 		if m.helpWidth() < 48 {
-			return bodyLines([]string{dimStyle.Render("  The queue is empty."), "  " + helpKey("Esc", "Playlist") + " " + helpKey("a", "Queue track")}, budget)
+			return bodyLines([]string{
+				dimStyle.Render("  The queue is empty."),
+				m.pressKeyHint(commandModeMain, "a", "on a playlist track"),
+				dimStyle.Render("  to play it next."),
+			}, budget)
 		}
 		return bodyLines([]string{
 			dimStyle.Render("  The queue is empty."),
@@ -575,7 +579,7 @@ func (m Model) renderNetSearchBody() string {
 		if m.netSearch.err != "" {
 			lines = append(lines, errorStyle.Render("  "+terminalText(m.netSearch.err)))
 		} else if m.netSearch.from != "" {
-			hint := fmt.Sprintf("%s has no Ctrl+F search. This searches YouTube.", m.netSearch.from)
+			hint := fmt.Sprintf("%s has no Ctrl+F search. This searches YouTube. To filter a list, press /.", m.netSearch.from)
 			lines = append(lines, dimWrapped(hint, m.helpWidth())...)
 		}
 		if m.netSearch.loading {
@@ -610,6 +614,15 @@ func (m Model) searchOverlayHeaderLine() string {
 	}
 }
 
+// localSearchScope explains that the search of the Local provider covers only
+// the saved playlists, and not the loaded list.
+func (m Model) localSearchScope() []string {
+	if m.localProvider == nil || m.searchOverlay.prov == nil || m.searchOverlay.prov.Name() != m.localProvider.Name() {
+		return nil
+	}
+	return dimWrapped("Local searches your saved playlists. To filter the loaded list, press Esc and then /.", m.helpWidth())
+}
+
 func (m Model) renderSearchOverlayBody() string {
 	budget := m.effectivePlaylistVisible()
 	showError := m.searchOverlay.err != ""
@@ -626,7 +639,7 @@ func (m Model) renderSearchOverlayBody() string {
 		case m.searchOverlay.albumLoading:
 			body = bodyLines([]string{loadingLine("Loading album…")}, bodyBudget)
 		case len(m.searchOverlay.results) == 0:
-			body = bodyMessage("No results", bodyBudget)
+			body = bodyLines(append([]string{dimStyle.Render("  No results")}, m.localSearchScope()...), bodyBudget)
 		default:
 			body = m.renderSearchOverlayResults(bodyBudget)
 		}
@@ -663,6 +676,7 @@ func (m Model) renderSearchOverlayBody() string {
 			lines = append(lines, loadingLine("Searching "+providerName(m.searchOverlay.prov)+"..."))
 		} else {
 			lines = append(lines, dimStyle.Render("  Type a query and press Enter to search."))
+			lines = append(lines, m.localSearchScope()...)
 		}
 		body = bodyLines(lines, bodyBudget)
 	}

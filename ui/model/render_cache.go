@@ -33,6 +33,7 @@ type helpCacheKey struct {
 	fullVis        bool
 	pureVis        bool
 	showMetadata   bool
+	distinctKeys   bool
 	playing        bool
 	paused         bool
 	layoutTier     layoutTier
@@ -95,7 +96,7 @@ type settingsCacheKey struct {
 	providerCount                       int
 	providerName                        string
 	networkText                         string
-	showMetadata                        bool
+	showMetadata, distinctKeys          bool
 	plPtr                               *playlist.Playlist
 	playlistRev                         uint64
 	metadata                            string
@@ -293,6 +294,7 @@ func (m Model) helpCacheKey(mode commandMode, width int) helpCacheKey {
 		fullVis:        m.fullVis,
 		pureVis:        m.pureVis,
 		showMetadata:   m.showMetadata,
+		distinctKeys:   m.distinctKeys,
 		playing:        m.isPlaying() || m.startPending(),
 		paused:         m.isPaused(),
 		layoutTier:     m.layout.tier,

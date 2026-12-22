@@ -74,8 +74,10 @@ func (m *Model) handleSpeedKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.changeSpeed(-0.25)
 	case "tab":
 		m.focus = m.nextMainFocus(focusSpeed)
-	case "shift+tab", "esc", "backspace":
+	case "shift+tab":
 		m.focus = m.previousMainFocus(focusSpeed)
+	case "esc", "backspace", "b":
+		m.focus = focusPlaylist
 	case "space":
 		return m.togglePlayPause()
 	}
@@ -518,8 +520,10 @@ func (m *Model) handleProvPillKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.switchProvider(m.provPillIdx)
 	case "tab":
 		m.focus = m.nextMainFocus(focusProvPill)
-	case "shift+tab", "esc", "backspace":
+	case "shift+tab":
 		m.focus = m.previousMainFocus(focusProvPill)
+	case "esc", "backspace", "b":
+		m.focus = focusPlaylist
 	case "space":
 		return m.togglePlayPause()
 	}
@@ -620,7 +624,7 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 				m.ensureLocalManager()
 			}
 		} else {
-			m.focus = m.previousMainFocus(m.focus)
+			m.focus = focusPlaylist
 		}
 
 	case "space":

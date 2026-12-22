@@ -182,6 +182,7 @@ func (m Model) renderSettingsBuiltin(rows int) string {
 			providerName:  provName,
 			networkText:   m.networkStatsText(),
 			showMetadata:  m.showMetadata,
+			distinctKeys:  m.distinctKeys,
 			themeIdx:      m.themeIdx,
 			styleGen:      styleGen.Load(),
 		}

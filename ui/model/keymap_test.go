@@ -226,13 +226,13 @@ func TestKeymapContextFollowsPlaylistManagerScreen(t *testing.T) {
 		wantRuns    []string
 		wantMissing []string
 	}{
-		{name: "list", screen: plMgrScreenList, wantMode: commandModePlaylistManager, wantLabel: "Playlist", wantRuns: []string{"Select"}},
-		{name: "tracks", screen: plMgrScreenTracks, wantMode: commandModePlaylistManager, wantLabel: "Playlist", wantRuns: []string{"Select"}},
+		{name: "list", screen: plMgrScreenList, wantMode: commandModePlaylistManager, wantLabel: "Playlist", wantRuns: []string{"New"}},
+		{name: "tracks", screen: plMgrScreenTracks, wantMode: commandModePlaylistManager, wantLabel: "Playlist", wantRuns: []string{"Play"}},
 		{
 			name: "dirs", screen: plMgrScreenDirs,
 			wantMode: commandModePlaylistManagerDirs, wantLabel: "Directory Sources",
 			wantRuns:    []string{"Add dir", "Remove", "Toggle recursive"},
-			wantMissing: []string{"Select", "Add to the current playlist"},
+			wantMissing: []string{"Open", "New", "Add to the current playlist"},
 		},
 		{name: "new name", screen: plMgrScreenNewName, wantMode: commandModePlaylistManagerInput, wantLabel: "Playlist Name"},
 		{name: "rename", screen: plMgrScreenRename, wantMode: commandModePlaylistManagerInput, wantLabel: "Playlist Name"},

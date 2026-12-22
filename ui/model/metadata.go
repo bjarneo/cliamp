@@ -112,7 +112,11 @@ func (m Model) renderMetadataPane(rows int) []string {
 		return nil
 	}
 	w := m.layout.settingsWidth
-	lines := []string{fillSeparator(sepHeader("Metadata [Ctrl+I]", w), w)}
+	title := "Metadata"
+	if m.ctrlIWorks() {
+		title += " [Ctrl+I]"
+	}
+	lines := []string{fillSeparator(sepHeader(title, w), w)}
 	fields := m.metadataFields()
 	if len(fields) == 0 {
 		return append(lines, dimStyle.Render(truncate("No metadata available", w)))

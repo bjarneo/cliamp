@@ -203,7 +203,7 @@ func TestMetadataToggleDefaultsAndPersistence(t *testing.T) {
 	saver := &recordingSaver{}
 	m.configSaver = saver
 	before := m.layout
-	if m.showMetadata || m.metadataPaneRows(20) != 0 || strings.Contains(ansi.Strip(m.View().Content), "Metadata [Ctrl+I]") {
+	if m.showMetadata || m.metadataPaneRows(20) != 0 || strings.Contains(ansi.Strip(m.View().Content), "── Metadata") {
 		t.Fatal("metadata is not collapsed by default")
 	}
 	for _, want := range []bool{true, false} {
@@ -215,7 +215,7 @@ func TestMetadataToggleDefaultsAndPersistence(t *testing.T) {
 		if len(saver.saved) != 1 || saver.saved["show_metadata"] != strconv.FormatBool(want) {
 			t.Fatalf("saved config = %v, want only show_metadata=%v", saver.saved, want)
 		}
-		if got := strings.Contains(ansi.Strip(m.View().Content), "Metadata [Ctrl+I]"); got != want {
+		if got := strings.Contains(ansi.Strip(m.View().Content), "── Metadata"); got != want {
 			t.Fatalf("metadata header visible = %v, want %v", got, want)
 		}
 	}
@@ -279,7 +279,7 @@ func TestMetadataLayoutAndFocusBudget(t *testing.T) {
 			}
 			rows := m.effectivePlaylistVisible()
 			pane := m.renderSettingsPane(rows)
-			if !strings.Contains(ansi.Strip(pane), "Metadata [Ctrl+I]") {
+			if !strings.Contains(ansi.Strip(pane), "── Metadata") {
 				t.Fatalf("metadata absent from sidebar:\n%s", ansi.Strip(pane))
 			}
 			assertViewFits(t, pane, m.layout.settingsWidth, rows)
@@ -334,7 +334,7 @@ func TestMetadataTinyRowBudgets(t *testing.T) {
 				}
 				return
 			}
-			if len(strings.Split(pane, "\n")) != tt.rows || strings.Contains(pane, "Metadata [Ctrl+I]") != (tt.metadata > 0) {
+			if len(strings.Split(pane, "\n")) != tt.rows || strings.Contains(pane, "── Metadata") != (tt.metadata > 0) {
 				t.Fatalf("sidebar does not respect %d rows:\n%s", tt.rows, pane)
 			}
 			for _, setting := range []struct {
@@ -380,14 +380,14 @@ func TestMetadataFallbackAndPreference(t *testing.T) {
 			if m.info.visible || !m.showMetadata || saver.saved["show_metadata"] != "true" || m.layout != before || m.visRows != 12 {
 				t.Fatal("Esc did not retain preference and restore the non-sidebar layout")
 			}
-			if strings.Contains(ansi.Strip(m.View().Content), "Metadata [Ctrl+I]") {
+			if strings.Contains(ansi.Strip(m.View().Content), "── Metadata") {
 				t.Fatal("metadata sidebar appeared outside the full two-column layout")
 			}
 			updated, _ = m.Update(tea.WindowSizeMsg{Width: 160, Height: 48})
 			m = updated.(Model)
 			m.SetSimplified(false)
 			m.SetHideSettingsPane(false)
-			if m.info.visible || !m.showMetadata || !strings.Contains(ansi.Strip(m.View().Content), "Metadata [Ctrl+I]") {
+			if m.info.visible || !m.showMetadata || !strings.Contains(ansi.Strip(m.View().Content), "── Metadata") {
 				t.Fatal("saved preference did not restore metadata in the wide sidebar")
 			}
 		})
