@@ -217,7 +217,7 @@ func (y *ytdlPipeStreamer) interrupt() {
 	case <-y.ytdlDone:
 		// yt-dlp has ended, so another process group can have its id.
 	default:
-		killProcessGroup(y.ytdlCmd)
+		_ = ytdlbin.Kill(y.ytdlCmd)
 	}
 	if y.ffmpegCmd.Process != nil {
 		_ = y.ffmpegCmd.Process.Kill()
@@ -361,7 +361,6 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 	}
 	ytdlArgs = append(ytdlArgs, "--", pageURL)
 	ytdlCmd := ytdlbin.Command(ytdlArgs...)
-	startProcessGroup(ytdlCmd)
 	ytdlCmd.WaitDelay = ytdlWaitDelay
 	ytdlCmd.Stdout = pw
 	var ytdlStderr limitedBuffer
@@ -393,7 +392,7 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 	if err != nil {
 		pw.Close()
 		pr.Close()
-		killProcessGroup(ytdlCmd)
+		_ = ytdlbin.Kill(ytdlCmd)
 		ytdlCmd.Wait()
 		return nil, beep.Format{}, fmt.Errorf("os.Pipe: %w", err)
 	}
@@ -403,7 +402,7 @@ func decodeYTDLPipe(pageURL string, sr beep.SampleRate, bitDepth, startSec int) 
 		pr.Close()
 		pcmR.Close()
 		pcmW.Close()
-		killProcessGroup(ytdlCmd)
+		_ = ytdlbin.Kill(ytdlCmd)
 		ytdlCmd.Wait()
 		return nil, beep.Format{}, fmt.Errorf("ffmpeg start: %w", err)
 	}

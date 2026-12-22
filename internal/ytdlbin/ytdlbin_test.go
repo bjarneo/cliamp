@@ -1,13 +1,16 @@
 package ytdlbin
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestName(t *testing.T) {
@@ -93,6 +96,76 @@ func TestCommandUsesResolvedName(t *testing.T) {
 	}
 	if got := CommandContext(t.Context(), "--version").Path; got != "/opt/yt-dlp" {
 		t.Fatalf("CommandContext().Path = %q, want /opt/yt-dlp", got)
+	}
+}
+
+// A wrapper script without exec runs yt-dlp as its child process. The end of
+// the command must also end this child, which holds the pipes open.
+func TestEndOfACommandEndsItsChild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX process fixtures")
+	}
+	for _, tt := range []struct {
+		name  string
+		build func(ctx context.Context) *exec.Cmd
+		end   func(cmd *exec.Cmd, cancel context.CancelFunc)
+	}{
+		{
+			"CommandContext and cancel",
+			func(ctx context.Context) *exec.Cmd { return CommandContext(ctx, "url") },
+			func(_ *exec.Cmd, cancel context.CancelFunc) { cancel() },
+		},
+		{
+			"Command and Kill",
+			func(context.Context) *exec.Cmd { return Command("url") },
+			func(cmd *exec.Cmd, _ context.CancelFunc) { _ = Kill(cmd) },
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			wrapper, pidFile := filepath.Join(dir, "yt-dlp"), filepath.Join(dir, "pid")
+			script := "#!/bin/sh\n" + `sh -c 'echo $$ > "$CHILD_PID.new"; mv "$CHILD_PID.new" "$CHILD_PID"; exec sleep 30'` + "\n"
+			if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(EnvVar, wrapper)
+			t.Setenv("CHILD_PID", pidFile)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			cmd := tt.build(ctx)
+			var out strings.Builder // makes Wait wait for the child, which holds the pipe
+			cmd.Stdout = &out
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			var pid int
+			for deadline := time.Now().Add(10 * time.Second); pid == 0; time.Sleep(5 * time.Millisecond) {
+				data, _ := os.ReadFile(pidFile)
+				pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+				if time.Now().After(deadline) {
+					_ = Kill(cmd)
+					t.Fatal("the child did not start")
+				}
+			}
+			t.Cleanup(func() {
+				if child, err := os.FindProcess(pid); err == nil {
+					_ = child.Kill()
+				}
+			})
+
+			tt.end(cmd, cancel)
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Error("Wait() = nil, want the reason of the end")
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the child still runs")
+			}
+		})
 	}
 }
 

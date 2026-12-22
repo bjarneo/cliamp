@@ -115,15 +115,20 @@ func NotFoundErrorWithAdvice(cause error, advice string) error {
 	return &notFoundError{msg: fmt.Sprintf("%s — %s", err, advice), cause: cause}
 }
 
-// Command builds an *exec.Cmd for the resolved yt-dlp binary.
+// Command builds an *exec.Cmd for the resolved yt-dlp binary. Kill ends it.
 func Command(args ...string) *exec.Cmd {
-	return exec.Command(Name(), args...)
+	cmd := exec.Command(Name(), args...)
+	startGroup(cmd)
+	return cmd
 }
 
-// CommandContext builds a context-bound *exec.Cmd for the resolved yt-dlp
-// binary.
+// CommandContext builds an *exec.Cmd for the resolved yt-dlp binary. The end of
+// ctx ends the command and its child processes.
 func CommandContext(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, Name(), args...)
+	cmd := exec.CommandContext(ctx, Name(), args...)
+	startGroup(cmd)
+	cmd.Cancel = func() error { return Kill(cmd) }
+	return cmd
 }
 
 // expand trims a configured path and resolves a leading ~ so config files can
