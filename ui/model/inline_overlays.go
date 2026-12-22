@@ -473,7 +473,7 @@ func (m Model) renderJumpBody() string {
 		inputLine = playlistSelectedStyle.Render("  " + m.textWithCursor("jump", m.jump.input, m.layout.panelWidth-2))
 	}
 	lines := []string{
-		dimStyle.Render(fmt.Sprintf("  %s / %s", formatJumpClock(pos), formatJumpClock(dur))),
+		dimStyle.Render(fmt.Sprintf("  %s / %s", formatClock(pos), formatClock(dur))),
 		inputLine,
 	}
 	if m.jump.err != "" {

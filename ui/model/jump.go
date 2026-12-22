@@ -130,21 +130,21 @@ func parseNonNegativeInt(s, label string) (int, error) {
 			return 0, fmt.Errorf("%s must be a number", label)
 		}
 	}
+	// A larger number of hours does not fit in a time.Duration.
 	v, err := strconv.Atoi(s)
-	if err != nil {
-		return 0, fmt.Errorf("%s must be a number", label)
+	if err != nil || v > 999999 {
+		return 0, fmt.Errorf("%s must be 0-999999", label)
 	}
 	return v, nil
 }
 
-func formatJumpClock(d time.Duration) string {
-	if d < 0 {
-		d = 0
+// formatClock formats a time as mm:ss, or as h:mm:ss from 1 hour.
+func formatClock(d time.Duration) string {
+	seconds := max(0, int(d.Seconds()))
+	if seconds >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
 	}
-	total := int(d.Seconds())
-	mm := total / 60
-	ss := total % 60
-	return fmt.Sprintf("%02d:%02d", mm, ss)
+	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
 func formatJumpPlaceholder(d time.Duration) string {

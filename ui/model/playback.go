@@ -487,6 +487,8 @@ func (m *Model) startTrack(track playlist.Track) tea.Cmd {
 
 	m.buffering = true
 	m.bufferingAt = time.Now()
+	// The next tick is up to 1.5 seconds away while the player is paused.
+	m.cachedPos, m.cachedDur = m.playbackClock()
 	m.err = nil
 	return tea.Batch(playStreamCmd(m.player, track.Path, track.Duration(), m.startPosition(track), m.requests.stream), fetchCmd)
 }
@@ -864,8 +866,8 @@ func (m *Model) applyResume() tea.Cmd {
 	if start, err := m.player.MissedStart(); err != nil {
 		m.clearResume(track)
 		m.missedStart = start
-		applog.Warn("resume %q at %s: %v", playlist.WithoutLogin(track.Path), formatJumpClock(start), err)
-		m.status.Warningf(statusTTLLong, "Couldn't resume at %s; playing from the start: %s", formatJumpClock(start), err)
+		applog.Warn("resume %q at %s: %v", playlist.WithoutLogin(track.Path), formatClock(start), err)
+		m.status.Warningf(statusTTLLong, "Couldn't resume at %s; playing from the start: %s", formatClock(start), err)
 		return nil
 	}
 	// secs == 0 is indistinguishable from "never played"; skip resume.
@@ -904,7 +906,7 @@ func (m *Model) applyResume() tea.Cmd {
 		if m.player.IsYTDLSeek() {
 			m.player.CancelSeekYTDL()
 		}
-		m.status.Activityf(statusTTLLong, "Resuming at %s…", formatJumpClock(target))
+		m.status.Activityf(statusTTLLong, "Resuming at %s…", formatClock(target))
 		return m.seekCmd(target, true)
 	}
 	if err := m.player.Seek(target - m.player.Position()); err == nil {

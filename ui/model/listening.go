@@ -69,7 +69,7 @@ func (m *Model) listeningLine() string {
 	var parts []string
 	if !m.listening.sleepUntil.IsZero() {
 		left := max(0, time.Until(m.listening.sleepUntil))
-		parts = append(parts, "Sleep "+formatJumpClock(left))
+		parts = append(parts, "Sleep "+formatClock(left))
 	}
 	if m.listening.showDetails && m.playlist != nil && m.player != nil {
 		_, seconds := m.preview()
@@ -85,7 +85,7 @@ func (m *Model) listeningLine() string {
 		if m.playlist.Repeat() != playlist.RepeatOff {
 			left = "Repeat " + m.playlist.Repeat().String()
 		} else if seconds >= 0 && dur > 0 && !track.IsLive() && !m.tracksPaging {
-			left = "Playlist " + formatJumpClock(time.Duration(seconds)*time.Second+max(0, dur-m.cachedPos)) + " left"
+			left = "Playlist " + formatClock(time.Duration(seconds)*time.Second+max(0, dur-m.cachedPos)) + " left"
 		} else if m.listening.probeCancel != nil {
 			left = "Checking lengths…"
 		}
@@ -250,26 +250,19 @@ func (m *Model) cycleClock() {
 }
 
 func (m *Model) transportClock(pos, dur time.Duration, live bool) string {
-	stamp := func(d time.Duration) string {
-		seconds := max(0, int(d.Seconds()))
-		if seconds >= 3600 {
-			return fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
-		}
-		return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
-	}
 	if live {
-		return stamp(pos) + " / LIVE"
+		return formatClock(pos) + " / LIVE"
 	}
 	if dur <= 0 {
-		return stamp(pos) + " / --:--"
+		return formatClock(pos) + " / --:--"
 	}
 	switch m.listening.clock {
 	case 1:
-		return stamp(pos) + " / -" + stamp(dur-pos)
+		return formatClock(pos) + " / -" + formatClock(dur-pos)
 	case 2:
-		return "-" + stamp(dur-pos) + " / " + stamp(dur)
+		return "-" + formatClock(dur-pos) + " / " + formatClock(dur)
 	default:
-		return stamp(pos) + " / " + stamp(dur)
+		return formatClock(pos) + " / " + formatClock(dur)
 	}
 }
 

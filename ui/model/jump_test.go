@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 func TestParseJumpTarget(t *testing.T) {
@@ -40,6 +41,9 @@ func TestParseJumpTarget(t *testing.T) {
 		{name: "high minute high second", in: "99:99", wantErr: true},
 		{name: "too many colons", in: "1:2:3:4", wantErr: true},
 		{name: "too many second digits", in: "10:123", wantErr: true},
+		{name: "seconds past the longest time", in: "9999999999", wantErr: true},
+		{name: "hours past the longest time", in: "9999999:00:00", wantErr: true},
+		{name: "number that no int holds", in: "99999999999999999999", wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -94,7 +98,7 @@ func TestJumpSeekFailureKeepsInputOpen(t *testing.T) {
 	}
 }
 
-func TestFormatJumpClock(t *testing.T) {
+func TestFormatClock(t *testing.T) {
 	tests := []struct {
 		in   time.Duration
 		want string
@@ -102,13 +106,15 @@ func TestFormatJumpClock(t *testing.T) {
 		{in: 0, want: "00:00"},
 		{in: 10 * time.Second, want: "00:10"},
 		{in: 58*time.Minute + 5*time.Second, want: "58:05"},
-		{in: 1 * time.Hour, want: "60:00"},
-		{in: 75*time.Minute + 48*time.Second, want: "75:48"},
+		{in: 59*time.Minute + 59*time.Second, want: "59:59"},
+		{in: 1 * time.Hour, want: "1:00:00"},
+		{in: 125*time.Minute + 30*time.Second, want: "2:05:30"},
+		{in: -time.Second, want: "00:00"},
 	}
 
 	for _, tt := range tests {
-		if got := formatJumpClock(tt.in); got != tt.want {
-			t.Fatalf("formatJumpClock(%v) = %q want %q", tt.in, got, tt.want)
+		if got := formatClock(tt.in); got != tt.want {
+			t.Fatalf("formatClock(%v) = %q want %q", tt.in, got, tt.want)
 		}
 	}
 }
@@ -182,5 +188,21 @@ func TestOpeningAnInputClearsItsLastState(t *testing.T) {
 			m.handleKey(tt.key)
 			tt.check(t, m)
 		})
+	}
+}
+
+// While the player is paused, the frame tick comes only each 1.5 seconds. A
+// new track must not show the time of the old one until then.
+func TestStartDuringAPauseShowsTheNewClock(t *testing.T) {
+	m := keybindingTestModel()
+	m.player = &playbackFakeEngine{playing: true, paused: true, position: 95 * time.Second, duration: 3 * time.Minute}
+	next := playlist.Track{Path: "https://example.com/next.mp3", Stream: true, DurationSecs: 3700}
+	m.playlist.Add(playlist.Track{Path: "/music/old.mp3", DurationSecs: 180}, next)
+	m.tickSampleClock()
+
+	m.playIndex(1)
+
+	if clock, _ := m.playbackReadout(next); clock != "00:00 / 1:01:40" {
+		t.Fatalf("clock = %q, want the start of the new track", clock)
 	}
 }

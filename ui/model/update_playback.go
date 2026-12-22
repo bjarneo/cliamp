@@ -194,7 +194,7 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 		return m.preloadNext()
 	}
 	if msg.resume {
-		m.status.Showf(statusTTLDefault, "Resumed at %s", formatJumpClock(msg.target))
+		m.status.Showf(statusTTLDefault, "Resumed at %s", formatClock(msg.target))
 	}
 	m.finishSeek()
 	m.finishIPCSeek(nil)

@@ -1061,7 +1061,7 @@ func (m *Model) handleJumpKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if dur := m.player.Duration(); dur > 0 && target > dur {
-			m.jump.err = fmt.Sprintf("Jump exceeds track duration (%s).", formatJumpClock(dur))
+			m.jump.err = fmt.Sprintf("Jump exceeds track duration (%s).", formatClock(dur))
 			m.status.Warning(m.jump.err, statusTTLDefault)
 			return nil
 		}
