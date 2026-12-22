@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -172,5 +174,49 @@ func TestChainedOggLowRatePlaysNextSong(t *testing.T) {
 	}
 	if frames := streamToEnd(t, cs); frames != 2*toneOggFrames {
 		t.Errorf("streamed %d samples, want 2 songs of %d", frames, toneOggFrames)
+	}
+}
+
+// The end of a file was an error, so cliamp reconnected and played the file
+// from the start again. The end of a radio stream is a lost connection.
+func TestOggURLWithoutLengthEnds(t *testing.T) {
+	file := readToneOgg(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := file
+		switch r.URL.Path {
+		case "/radio.ogg":
+			w.Header().Set("Icy-Name", "Test Radio")
+		case "/dropped.ogg":
+			body = file[:4900]
+		}
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+
+	tests := []struct {
+		name, path string
+		duration   time.Duration
+		wantErr    bool
+	}{
+		{name: "file", path: "/file.ogg"},
+		{name: "file with ICY headers", path: "/radio.ogg", duration: time.Second},
+		{name: "radio", path: "/radio.ogg", wantErr: true},
+		{name: "dropped connection", path: "/dropped.ogg", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &Player{sr: 16000, bitDepth: 16, resampleQuality: 1}
+			tp, err := p.buildPipeline(srv.URL+tt.path, tt.duration, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tp.close()
+			streamToEnd(t, tp.stream)
+			if err := tp.streamErr(); (err != nil) != tt.wantErr {
+				t.Errorf("stream error = %v, want an error: %v", err, tt.wantErr)
+			}
+		})
 	}
 }

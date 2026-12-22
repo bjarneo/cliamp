@@ -38,6 +38,7 @@ type chainedOggStreamer struct {
 	resampleQuality int
 	stream          beep.Streamer // raw or resampled (fed to gapless)
 	onMeta          func(string)  // called with "Artist - Title" on chain
+	live            bool          // a radio stream, whose end is a lost connection
 	err             error
 }
 
@@ -112,7 +113,11 @@ func (cs *chainedOggStreamer) Stream(samples [][2]float64) (int, bool) {
 		}
 		// Chain to the next logical bitstream after clean EOS.
 		if err := cs.chain(); err != nil {
-			cs.err = err
+			// A file ends here. An error starts a reconnect, which plays the
+			// file from the start again.
+			if cs.live {
+				cs.err = err
+			}
 			break
 		}
 	}

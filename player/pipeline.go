@@ -474,8 +474,9 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// continues across song boundaries instead of stopping at EOS.
 	// If Vorbis init fails (e.g. OggFLAC or OggOpus), fall back to ffmpeg.
 	if remote && ext == ".ogg" {
-		// Vorbis comments are not inline ICY metadata.
-		tp, err := p.buildChainedOggPipeline(rc, onTitle)
+		// Vorbis comments are not inline ICY metadata. A known duration
+		// identifies a file, as for the ffmpeg pipe below.
+		tp, err := p.buildChainedOggPipeline(rc, src.live && knownDuration <= 0, onTitle)
 		if err != nil {
 			// buildChainedOggPipeline has closed rc.
 			tp, err := p.ffmpegURLPipeline(path, src.live, src.prefetch)
@@ -616,13 +617,15 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 
 // buildChainedOggPipeline creates a pipeline with a chainedOggStreamer for
 // Icecast OGG/Vorbis radio streams that re-initializes the decoder at each
-// logical bitstream boundary.
-func (p *Player) buildChainedOggPipeline(rc io.ReadCloser, onMeta func(string)) (*trackPipeline, error) {
+// logical bitstream boundary. live is false for a file, which ends with its
+// last bitstream.
+func (p *Player) buildChainedOggPipeline(rc io.ReadCloser, live bool, onMeta func(string)) (*trackPipeline, error) {
 	cs, format, err := newChainedOggStreamer(rc, p.sr, p.resampleQuality, onMeta)
 	if err != nil {
 		rc.Close()
 		return nil, fmt.Errorf("decode chained ogg: %w", err)
 	}
+	cs.live = live
 
 	decoder := &nativeDecoder{StreamSeekCloser: cs}
 	return &trackPipeline{
