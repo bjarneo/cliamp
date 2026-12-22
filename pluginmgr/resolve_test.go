@@ -56,7 +56,7 @@ func TestResolveSourceCodeberg(t *testing.T) {
 	if name != "eq" {
 		t.Fatalf("name = %q, want %q", name, "eq")
 	}
-	want := "https://codeberg.org/user/cliamp-plugin-eq/raw/branch/main/eq.wasm"
+	want := "https://codeberg.org/user/cliamp-plugin-eq/raw/branch/HEAD/eq.wasm"
 	if urls[0] != want {
 		t.Fatalf("url = %q, want %q", urls[0], want)
 	}

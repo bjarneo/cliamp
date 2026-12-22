@@ -478,7 +478,7 @@ cliamp plugins install codeberg:user/cliamp-plugin-hello
 cliamp plugins install https://example.org/hello.wasm
 ```
 
-Without a tag, the installer reads the default branch on GitHub and GitLab, and `main` on Codeberg.
+Without a tag, the installer reads the default branch.
 `cliamp plugins update hello` downloads the file from the same source again. Each new file needs a new approval.
 
 Publish a provider or a visualizer from your own repository. It needs no change in cliamp.

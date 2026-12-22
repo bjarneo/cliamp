@@ -16,7 +16,7 @@ import (
 //	user/repo@v1.0        -> GitHub (tag)
 //	gitlab:user/repo      -> GitLab (HEAD)
 //	gitlab:user/repo@v1.0 -> GitLab (tag)
-//	codeberg:user/repo    -> Codeberg (main)
+//	codeberg:user/repo    -> Codeberg (HEAD)
 //	codeberg:user/repo@v1 -> Codeberg (tag)
 //	https://example.com/plugin.wasm -> raw URL
 //	https://github.com/user/repo    -> the source of the web page
@@ -161,7 +161,7 @@ func buildForgeURL(forge, owner, repo, ref, entrypoint string) (string, error) {
 		base = fmt.Sprintf("https://gitlab.com/%s/%s/-/raw/%s", escapedOwner, escapedRepo, url.PathEscape(ref))
 	case "codeberg":
 		if ref == "" {
-			base = fmt.Sprintf("https://codeberg.org/%s/%s/raw/branch/main", escapedOwner, escapedRepo)
+			base = fmt.Sprintf("https://codeberg.org/%s/%s/raw/branch/HEAD", escapedOwner, escapedRepo)
 		} else {
 			base = fmt.Sprintf("https://codeberg.org/%s/%s/raw/tag/%s", escapedOwner, escapedRepo, url.PathEscape(ref))
 		}
