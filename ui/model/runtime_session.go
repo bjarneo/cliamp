@@ -30,6 +30,13 @@ type runtimeServices struct {
 	navCancel    *cancelSlot
 	tracksCancel *cancelSlot
 	quitGuard    time.Time // q in the player asks before it quits until this time
+	resumeSaved  resumePoint
+}
+
+// resumePoint is the track and the position that the resume saver got last.
+type resumePoint struct {
+	path string
+	secs int
 }
 
 func newRuntimeServices() *runtimeServices {

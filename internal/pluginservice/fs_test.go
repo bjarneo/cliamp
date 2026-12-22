@@ -153,6 +153,7 @@ func TestIsWriteAllowed(t *testing.T) {
 				{name: "favorites.toml", path: filepath.Join(cfg, "favorites.toml")},
 				{name: "history.toml", path: filepath.Join(cfg, "history.toml")},
 				{name: "resume.json", path: filepath.Join(cfg, "resume.json")},
+				{name: "resume_position.json", path: filepath.Join(cfg, "resume_position.json")},
 				{name: "spotify credentials", path: filepath.Join(cfg, "spotify_credentials.json")},
 				{name: "new qobuz credentials", path: filepath.Join(cfg, "qobuz_credentials.json")},
 				{name: "new ytmusic credentials", path: filepath.Join(cfg, "ytmusic_credentials.json")},

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -333,6 +335,41 @@ func TestServerResumeSaver(t *testing.T) {
 				t.Fatalf("saved state = %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+// The list of a long queue goes to resume.json once for each track. The saves
+// of the next seconds change only the position.
+func TestServerResumeSaverWritesTheListOnce(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	server := emby.NewFromConfig(config.EmbyConfig{
+		URL: "https://emby.example.com", Token: "token", UserID: "user-1",
+	})
+	context := make([]playlist.Track, 1000)
+	for i := range context {
+		id := fmt.Sprintf("song-%d", i)
+		context[i] = playlist.Track{
+			Path: "emby:track:" + id, Title: "Song", Stream: true,
+			ProviderMeta: map[string]string{"emby.id": id},
+		}
+	}
+	save := serverResumeSaver(server.Provider, "")
+	save(context[7], 0, context, 7)
+	list, err := os.ReadFile(filepath.Join(dir, "resume.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for secs := 2; secs <= 60; secs += 2 {
+		save(context[7], secs, context, 7)
+		if now, err := os.ReadFile(filepath.Join(dir, "resume.json")); err != nil || !bytes.Equal(now, list) {
+			t.Fatalf("the save at %d s wrote the list of %d tracks again (%d bytes, %v)", secs, len(context), len(now), err)
+		}
+	}
+	want := resume.State{Path: context[7].Path, PositionSec: 60, Context: context, ContextIndex: 7}
+	if got := resume.Load(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Load() = %q at %d s with %d tracks, want %q at 60 s with %d tracks", got.Path, got.PositionSec, len(got.Context), want.Path, len(context))
 	}
 }
 

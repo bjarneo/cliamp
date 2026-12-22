@@ -96,6 +96,7 @@ func (m *Model) persistPlaybackContext(track playlist.Track, positionSec int, no
 	}
 	m.resumeSaver(track, positionSec, cloneTracks(context), index)
 	m.lastResumeSave = now
+	m.ensureRuntime().resumeSaved = resumePoint{track.Path, positionSec}
 }
 
 func (m *Model) tickResumeSave(now time.Time) {
@@ -113,7 +114,12 @@ func (m *Model) tickResumeSave(now time.Time) {
 		return
 	}
 	// cachedPos can still contain a seek preview rather than decoder progress.
-	m.persistPlaybackContext(track, max(0, int(m.savedPosition(m.player.Position()).Seconds())), now)
+	positionSec := max(0, int(m.savedPosition(m.player.Position()).Seconds()))
+	// A paused track keeps its position, so there is nothing new to save.
+	if m.ensureRuntime().resumeSaved == (resumePoint{track.Path, positionSec}) {
+		return
+	}
+	m.persistPlaybackContext(track, positionSec, now)
 }
 
 // nextTrack advances to the next playlist track and starts playing it.

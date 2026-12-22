@@ -386,6 +386,7 @@ func (s *providerSet) observeAuthURLs(send func(tea.Msg)) (restore func()) {
 // so the next start can restore it. The welcome track at welcomePath is not
 // saved, so it never replaces the context saved before it.
 func serverResumeSaver(server *embyapi.Provider, welcomePath string) model.ResumeSaver {
+	var saver resume.Saver
 	return func(track playlist.Track, positionSec int, context []playlist.Track, contextIndex int) {
 		if track.Path == welcomePath {
 			return
@@ -393,7 +394,7 @@ func serverResumeSaver(server *embyapi.Provider, welcomePath string) model.Resum
 		if _, ok := server.RestoreTrack(track); !ok {
 			return
 		}
-		resume.SaveState(resume.State{
+		saver.Save(resume.State{
 			Path: track.Path, PositionSec: positionSec,
 			Context: context, ContextIndex: contextIndex,
 		})

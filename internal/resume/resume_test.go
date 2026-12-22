@@ -84,6 +84,108 @@ func TestLoadReadsAnOlderFile(t *testing.T) {
 	}
 }
 
+// A list can hold thousands of tracks, so a Saver writes it only when the
+// track or the list changes. The other saves write only the position.
+func TestSaverWritesTheListOnce(t *testing.T) {
+	withTempHome(t)
+	readState := func() string {
+		t.Helper()
+		f, err := file(stateFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(f)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	list := func(title string) []playlist.Track {
+		return []playlist.Track{
+			{Path: "a", Title: title, ProviderMeta: map[string]string{"jellyfin.id": "a"}},
+			{Path: "b", Title: "B"},
+			{Path: "a", Title: title},
+		}
+	}
+
+	var s Saver
+	for _, step := range []struct {
+		name  string
+		state State
+		full  bool // resume.json gets the complete state
+	}{
+		{name: "start", state: State{Path: "a", Context: list("A")}, full: true},
+		{name: "position", state: State{Path: "a", PositionSec: 2, Context: list("A")}},
+		{name: "later position", state: State{Path: "a", PositionSec: 4, Context: list("A")}},
+		{name: "rewind", state: State{Path: "a", Context: list("A")}},
+		{name: "next track", state: State{Path: "b", Context: list("A"), ContextIndex: 1}, full: true},
+		{name: "position of the next track", state: State{Path: "b", PositionSec: 2, Context: list("A"), ContextIndex: 1}},
+		{name: "same track at another entry", state: State{Path: "a", Context: list("A"), ContextIndex: 2}, full: true},
+		{name: "position at the other entry", state: State{Path: "a", PositionSec: 2, Context: list("A"), ContextIndex: 2}},
+		{name: "changed list", state: State{Path: "a", PositionSec: 4, Context: list("New"), ContextIndex: 2}, full: true},
+	} {
+		before := readState()
+		s.Save(step.state)
+		if got := Load(); !reflect.DeepEqual(got, step.state) {
+			t.Fatalf("%s: Load() = %+v, want %+v", step.name, got, step.state)
+		}
+		if full := readState() != before; full != step.full {
+			t.Fatalf("%s: wrote the complete state = %v, want %v", step.name, full, step.full)
+		}
+	}
+
+	// The save at exit is complete, and no older position hides it.
+	s.Save(State{Path: "a", PositionSec: 6, Context: list("New"), ContextIndex: 2})
+	exit := State{Path: "a", PositionSec: 7, Context: list("New"), ContextIndex: 2}
+	SaveState(exit)
+	if got := Load(); !reflect.DeepEqual(got, exit) {
+		t.Fatalf("after the exit: Load() = %+v, want %+v", got, exit)
+	}
+	if f, err := file(positionFile); err != nil {
+		t.Fatal(err)
+	} else if _, err := os.Stat(f); !os.IsNotExist(err) {
+		t.Fatalf("the position file still exists after a complete save: %v", err)
+	}
+}
+
+// A position counts only for the track in resume.json.
+func TestLoadIgnoresThePositionOfAnotherTrack(t *testing.T) {
+	withTempHome(t)
+	state := State{Path: "a", PositionSec: 10, Context: []playlist.Track{{Path: "a"}, {Path: "a"}, {Path: "b"}}}
+	for _, other := range []State{
+		{Path: "b", PositionSec: 95, ContextIndex: 2},
+		{Path: "a", PositionSec: 95, ContextIndex: 1},
+	} {
+		SaveState(state)
+		if err := write(positionFile, other); err != nil {
+			t.Fatal(err)
+		}
+		if got := Load(); !reflect.DeepEqual(got, state) {
+			t.Errorf("Load() = %+v with the position %+v, want %+v", got, other, state)
+		}
+	}
+}
+
+// After a failed write, the next save writes the complete state again.
+func TestSaverRepeatsAFailedWrite(t *testing.T) {
+	home := withTempHome(t)
+	blocked := filepath.Join(home, ".config")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var s Saver
+	state := State{Path: "a", PositionSec: 2, Context: []playlist.Track{{Path: "a"}}}
+	s.Save(state)
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	state.PositionSec = 4
+	s.Save(state)
+	if got := Load(); !reflect.DeepEqual(got, state) {
+		t.Fatalf("Load() = %+v, want %+v", got, state)
+	}
+}
+
 func TestSaveStatePersistsZeroPositionWithContext(t *testing.T) {
 	withTempHome(t)
 	state := State{

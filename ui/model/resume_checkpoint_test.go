@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -44,6 +45,39 @@ func TestResumeCheckpointWaitsForConfirmedPlayback(t *testing.T) {
 				t.Fatalf("confirmed positions = %v, want [90] rather than stale display position", positions)
 			}
 		})
+	}
+}
+
+// A paused track has nothing new to save, also after an hour.
+func TestResumeCheckpointSkipsAnUnchangedPosition(t *testing.T) {
+	track := playlist.Track{Path: "https://jf.example/Items/one/Download", Stream: true}
+	engine := &playbackFakeEngine{playing: true, position: 90 * time.Second}
+	pl := playlist.New()
+	pl.Add(track)
+	m := Model{player: engine, playlist: pl, playingTrack: track, playingTrackActive: true}
+	var positions []int
+	m.SetResumeSaver(func(_ playlist.Track, seconds int, _ []playlist.Track, _ int) {
+		positions = append(positions, seconds)
+	})
+	now := time.Now()
+	ticks := func(n int) {
+		for range n {
+			now = now.Add(resumeSaveInterval)
+			m.tickResumeSave(now)
+		}
+	}
+
+	ticks(1)
+	engine.paused = true
+	ticks(1800)
+	engine.position = 30 * time.Second // a seek in the pause
+	ticks(1800)
+	engine.paused = false
+	engine.position = 32 * time.Second
+	ticks(1)
+
+	if want := []int{90, 30, 32}; !slices.Equal(positions, want) {
+		t.Fatalf("saved positions = %v, want %v", positions, want)
 	}
 }
 
