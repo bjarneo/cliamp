@@ -149,6 +149,7 @@ Spotify Soloist has no raw PCM stdout mode. It outputs audio to the operating sy
 | Visualizers | Yes, they follow the audio | A random animation that does not follow the audio |
 | 10-band EQ and mono output | Yes | No |
 | Playback speed | No, always 1.0x | No, always 1.0x |
+| Gapless playback | No | No |
 | Cliamp output device switching | Yes | Linux direct forwards `audio_device` at start |
 
 - **Linux with PipeWire**: When `pactl` and `parec` or `pw-record` are installed and PipeWire responds, cliamp creates a private virtual sink and captures raw 44.1 kHz float32 stereo PCM into its Beep audio pipeline. The 10-band EQ, all visualizers, mono output, volume, and output device switching work as they do for local files. Set `soloist_capture = false` to bypass PipeWire capture and send Soloist audio straight to the OS output device.

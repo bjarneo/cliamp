@@ -53,6 +53,6 @@
 <details name="feature">
   <summary>Spotify Soloist</summary>
   <p>Run <code>cliamp setup spotify</code> to install and pair the official Soloist backend as an alternative to <code>go-librespot</code>. Use <code>cliamp spotify soloist</code> to manage builds.</p>
-  <p>By default, cliamp requests lossless FLAC and asks Soloist to disable automatic quality downgrades. Spotify delivers up to 24-bit 44.1 kHz audio when your Premium plan and the track support it. The player shows <b>Lossless</b> below the title only when Soloist confirms FLAC for that track.</p>
+  <p>By default, cliamp requests lossless FLAC and asks Soloist to disable automatic quality downgrades. Spotify delivers up to 24-bit 44.1 kHz audio when your Premium plan and the track support it. The player shows <b>Lossless</b> below the title only when Soloist confirms FLAC for that track. Soloist plays each track at 1.0x, and playback is not gapless.</p>
   <p>On Linux, PipeWire capture keeps the visualizers and EQ active. On macOS 14.2 or later, a Core Audio tap does the same after you allow System Audio Recording for cliamp. cliamp reads only the Soloist audio and keeps it on your computer. On Windows, or if you do not allow it, Soloist sends audio directly to the device. The EQ is then bypassed and the visualizers show a random animation. Read the <a href="https://github.com/bjarneo/cliamp/blob/main/docs/spotify.md#spotify-soloist-backend">Soloist guide</a>.</p>
 </details>
