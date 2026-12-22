@@ -928,6 +928,59 @@ func TestInstallShowsResolvedURLOnRedirect(t *testing.T) {
 	}
 }
 
+// Plain HTTP does not protect the download, also when only 1 redirect uses it.
+// The user sees this before the approval question.
+func TestInstallWarnsAboutPlainHTTP(t *testing.T) {
+	withTempHome(t)
+	module := wasmtest.Module(t, wasm.Manifest{ID: "p", Version: "1"})
+	var plain, secure *httptest.Server
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/to-plain/p.wasm":
+			http.Redirect(w, r, plain.URL+"/p.wasm", http.StatusFound)
+		case "/to-secure/p.wasm":
+			http.Redirect(w, r, secure.URL+"/p.wasm", http.StatusFound)
+		default:
+			_, _ = w.Write(module)
+		}
+	})
+	plain = httptest.NewServer(handler)
+	defer plain.Close()
+	secure = httptest.NewTLSServer(handler)
+	defer secure.Close()
+	old := httpClient
+	httpClient = secure.Client()
+	t.Cleanup(func() { httpClient = old })
+	local := writeModules(t, t.TempDir(), "1", "p")[0]
+
+	for _, tt := range []struct {
+		name, source string
+		want         bool
+	}{
+		{"HTTP", plain.URL + "/p.wasm", true},
+		{"HTTPS", secure.URL + "/p.wasm", false},
+		{"redirect to HTTP", secure.URL + "/to-plain/p.wasm", true},
+		{"redirect from HTTP", plain.URL + "/to-secure/p.wasm", true},
+		{"redirect over HTTPS", secure.URL + "/to-secure/p.wasm", false},
+		{"file", local, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out := silenceOutput(t)
+			setInput(t, "y\n")
+			if err := Install(tt.source); err != nil {
+				t.Fatal(err)
+			}
+			prompt, _, asked := strings.Cut(out.String(), "[y/N]")
+			if got := strings.Contains(prompt, "\nWarning: the download used http://"); !asked || got != tt.want {
+				t.Errorf("warning before the question = %v, want %v:\n%s", got, tt.want, out)
+			}
+			if err := Remove("p"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func download(rawURL string) ([]byte, error) {
 	body, _, err := downloadWithURL(rawURL)
 	return body, err

@@ -246,7 +246,7 @@ func install(source, updateID string, yes bool) error {
 
 	// Try each candidate URL.
 	var body []byte
-	var requestedURL, finalURL string
+	var addresses []string
 	if local {
 		body, err = pluginservice.ReadRegular(source, maxPluginSize)
 		if err != nil {
@@ -255,9 +255,8 @@ func install(source, updateID string, yes bool) error {
 	}
 	for _, u := range urls {
 		fmt.Fprintf(output, "Trying %s...\n", printable(u))
-		body, finalURL, err = downloadWithURL(u)
+		body, addresses, err = downloadWithURL(u)
 		if err == nil {
-			requestedURL = u
 			break
 		}
 	}
@@ -294,11 +293,14 @@ func install(source, updateID string, yes bool) error {
 		}
 	}
 	fmt.Fprintf(output, "Source: %s\n", printable(source))
-	if finalURL != "" && finalURL != requestedURL {
-		fmt.Fprintf(output, "Resolved URL: %s\n", printable(finalURL))
+	if last := len(addresses) - 1; last > 0 {
+		fmt.Fprintf(output, "Resolved URL: %s\n", printable(addresses[last]))
 	}
 	fmt.Fprintf(output, "Version: %s\n", version)
 	showApproval(hash, md.Permissions, trust.Permissions[name])
+	if slices.ContainsFunc(addresses, func(a string) bool { return strings.HasPrefix(a, "http://") }) {
+		fmt.Fprintln(output, "Warning: the download used http://, so another person on the network can change the file. If you do not trust the network, do not approve the plugin.")
+	}
 
 	if !yes {
 		fmt.Fprint(output, "Trust and install this plugin? [y/N] ")
@@ -479,9 +481,9 @@ func showSavedData(id string) {
 	}
 }
 
-// downloadWithURL fetches rawURL and returns the body along with the final
-// resolved URL after redirects.
-func downloadWithURL(rawURL string) ([]byte, string, error) {
+// downloadWithURL fetches rawURL and returns the body along with the address of
+// each request: rawURL, then the target of each redirect.
+func downloadWithURL(rawURL string) ([]byte, []string, error) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 	idle := time.AfterFunc(downloadIdleTimeout, func() {
@@ -490,30 +492,32 @@ func downloadWithURL(rawURL string) ([]byte, string, error) {
 	defer idle.Stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, "", context.Cause(ctx)
+			return nil, nil, context.Cause(ctx)
 		}
 		if e, ok := errors.AsType[*url.Error](err); ok {
 			// The query of a redirect target is long and would hide the cause.
 			e.URL, _, _ = strings.Cut(e.URL, "?")
 		}
-		return nil, "", err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	// The headers arrived, so the first body bytes get a full idle window.
 	idle.Reset(downloadIdleTimeout)
 
-	finalURL := rawURL
-	if resp.Request != nil && resp.Request.URL != nil {
-		finalURL = resp.Request.URL.String()
+	var addresses []string
+	// The request of a redirect holds the response that caused it.
+	for r := resp; r != nil && r.Request != nil; r = r.Request.Response {
+		addresses = append(addresses, r.Request.URL.String())
 	}
+	slices.Reverse(addresses)
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, finalURL, fmt.Errorf("HTTP %s", printable(resp.Status))
+		return nil, addresses, fmt.Errorf("HTTP %s", printable(resp.Status))
 	}
 
 	body, err := io.ReadAll(io.LimitReader(idleReader{resp.Body, idle}, maxPluginSize+1))
@@ -521,15 +525,15 @@ func downloadWithURL(rawURL string) ([]byte, string, error) {
 		if ctx.Err() != nil {
 			err = context.Cause(ctx)
 		}
-		return nil, finalURL, err
+		return nil, addresses, err
 	}
 	if len(body) > maxPluginSize {
-		return nil, finalURL, fmt.Errorf("plugin too large (max %d bytes)", maxPluginSize)
+		return nil, addresses, fmt.Errorf("plugin too large (max %d bytes)", maxPluginSize)
 	}
 	if len(body) == 0 {
-		return nil, finalURL, fmt.Errorf("empty response body")
+		return nil, addresses, fmt.Errorf("empty response body")
 	}
-	return body, finalURL, nil
+	return body, addresses, nil
 }
 
 // idleReader restarts the idle timer of a download each time a read returns
