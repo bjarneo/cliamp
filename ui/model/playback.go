@@ -2,13 +2,11 @@ package model
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -445,9 +443,9 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 	return m.rearmStalePreload()
 }
 
-// playTrack plays a track. A stream, a provider URI, and a local file start
-// in a command, so a slow open does not freeze the UI. The player picks the
-// pipeline, such as the yt-dlp | ffmpeg chain for a yt-dlp page URL.
+// playTrack plays a track. The start runs in a command, so a slow open, such
+// as a stream or a file on a network share, does not freeze the UI. The player
+// picks the pipeline, such as the yt-dlp | ffmpeg chain for a yt-dlp page URL.
 func (m *Model) playTrack(track playlist.Track) tea.Cmd {
 	m.pausedAt = time.Time{}
 	if track.Feed || playlist.IsFeed(track.Path) {
@@ -465,45 +463,13 @@ func (m *Model) playTrack(track playlist.Track) tea.Cmd {
 	m.leaveTrack(m.player.PositionAndDuration())
 	track, fetchCmd := m.beginPlaybackTrack(track)
 
-	dur := track.Duration()
-	// A stream, a yt-dlp page, a provider URI, or a local file can block
-	// the Update goroutine. A file on a network share can block for minutes.
-	// Start those opens in a command.
-	if track.Stream || playlist.IsYTDL(track.Path) || m.isCustomStreamURI(track.Path) || plainLocalPath(track.Path) || strings.HasPrefix(track.Path, "ssh://") {
-		m.buffering = true
-		m.bufferingAt = time.Now()
-		m.err = nil
-		return tea.Batch(playStreamCmd(m.player, track.Path, dur, m.startPosition(track), m.requests.stream), fetchCmd)
-	}
-	if err := m.player.PlayAt(track.Path, dur, m.startPosition(track)()); err != nil {
-		// Provider session went stale (e.g. Spotify auth expired and
-		// silent reconnect failed). Surface the standard sign-in
-		// overlay rather than the raw stream error.
-		if errors.Is(err, playlist.ErrNeedsAuth) {
-			m.provPane.signIn = true
-			m.err = nil
-		} else {
-			m.err = err
-			applog.Warn("play %q: %v", track.Path, err)
-		}
-	} else {
-		m.err = nil
-		// Async starts resume after streamPlayedMsg. A native local file
-		// started at the hint, so applyResume seeks here only when that
-		// start seek failed.
-		resumeCmd := m.applyResume()
-		m.nowPlaying(track)
-		return tea.Batch(resumeCmd, m.preloadNext(), fetchCmd, m.backfillLoadedPlaylistDuration(track))
-	}
-
-	if fetchCmd != nil {
-		return tea.Batch(m.preloadNext(), fetchCmd)
-	}
-	return m.preloadNext()
+	m.buffering = true
+	m.bufferingAt = time.Now()
+	m.err = nil
+	return tea.Batch(playStreamCmd(m.player, track.Path, track.Duration(), m.startPosition(track), m.requests.stream), fetchCmd)
 }
 
-// plainLocalPath reports a filesystem path. Opening one can block on a
-// network share, so the start runs off the Update goroutine.
+// plainLocalPath reports a filesystem path.
 func plainLocalPath(path string) bool {
 	return path != "" && !playlist.IsURL(path) && !playlist.IsYTDL(path) && !strings.HasPrefix(path, "ssh://")
 }
@@ -716,7 +682,7 @@ func (m *Model) beginPlaybackTrack(track playlist.Track) (playlist.Track, tea.Cm
 		positionSec = m.resume.secs
 	}
 	m.persistPlaybackContext(track, positionSec, time.Now())
-	cmd := tea.Batch(m.recordListenedTrack(track), m.ytdlArtistCmd(track), metaCmd, m.continueQueueCmd(track))
+	cmd := tea.Batch(m.ytdlArtistCmd(track), metaCmd, m.continueQueueCmd(track))
 	m.reconnect = reconnectState{}
 	m.streamTitle = ""
 	m.pluginStreamTitle = ""
@@ -827,7 +793,7 @@ func shouldReconnectOnUnpause(track playlist.Track, idx int, pausedFor time.Dura
 // provider HTTP call, so callers run it on their own goroutine.
 func (m *Model) startPosition(track playlist.Track) func() time.Duration {
 	// Only remote tracks have a server-side position, so a local file never
-	// reaches the provider and the synchronous caller cannot block on HTTP.
+	// reaches the provider.
 	var positioner provider.TrackPosition
 	if track.Stream || playlist.IsURL(track.Path) {
 		positioner = m.findTrackPosition(track)

@@ -276,8 +276,10 @@ func (m *Model) stopByUser() {
 	m.emitPlugin(plugin.EventPlaybackStop, nil)
 }
 
-// nowPlaying fires a now-playing notification for the given track if configured.
-func (m *Model) nowPlaying(track playlist.Track) {
+// nowPlaying adds a track that the engine started to the local history. It
+// also fires a now-playing notification for the track if configured. The
+// command refreshes the views that list the history.
+func (m *Model) nowPlaying(track playlist.Track) tea.Cmd {
 	if m.pluginMgr != nil {
 		m.pluginMgr.Enrich(track)
 	}
@@ -293,9 +295,10 @@ func (m *Model) nowPlaying(track playlist.Track) {
 		m.emitPlugin(plugin.EventTrackChange, data)
 	}
 
+	historyCmd := m.recordListenedTrack(track)
 	reporter := m.findPlaybackReporter(track)
 	if reporter == nil {
-		return
+		return historyCmd
 	}
 	canSeek := m.player.Seekable()
 	position := m.player.Position()
@@ -304,6 +307,7 @@ func (m *Model) nowPlaying(track playlist.Track) {
 			applog.Warn("now-playing report failed for %q: %v", track.Title, err)
 		}
 	})
+	return historyCmd
 }
 
 // queueReport runs report on the report queue, after the reports that

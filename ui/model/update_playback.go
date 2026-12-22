@@ -133,7 +133,7 @@ func (m *Model) handleYTDLUnpauseReconnect(msg ytdlUnpauseReconnectMsg) {
 // handleStreamPlayed finishes the start of a stream. It retries a drained
 // live stream, reports a failure or applies the resume position.
 func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
-	track, _ := m.currentPlaybackTrack()
+	track, idx := m.currentPlaybackTrack()
 	if msg.gen != m.requests.stream || msg.path != track.Path {
 		return nil
 	}
@@ -144,11 +144,15 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 	}
 	ytdlLiveDrain := m.reconnect.ytdlLiveDrain
 	m.reconnect.ytdlLiveDrain = false
+	if msg.err != nil {
+		// The engine plays the track before this one until a start succeeds.
+		// That audio must not play on under the name of the failed track.
+		m.player.Stop()
+	}
 	if msg.err != nil && ytdlLiveDrain {
 		// The drained live stream did not restart. The cause may be a
 		// network outage or the end of the broadcast, so retry with
 		// backoff before giving up on it and advancing.
-		m.player.Stop()
 		if m.reconnect.attempts < ytdlLiveDrainRestarts {
 			m.scheduleReconnect(time.Now())
 			m.reconnect.ytdlLiveDrain = true
@@ -158,7 +162,6 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		return m.nextTrack()
 	}
 	if msg.err != nil && m.reconnect.attempts > 0 && !errors.Is(msg.err, playlist.ErrNeedsAuth) {
-		m.player.Stop()
 		if m.reconnect.attempts < streamRestarts {
 			m.scheduleReconnect(time.Now())
 			return nil
@@ -166,15 +169,18 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		m.err = fmt.Errorf("stream lost. Press Space to retry: %w", msg.err)
 		return nil
 	}
-	var resumeCmd, backfillCmd tea.Cmd
 	if errors.Is(msg.err, playlist.ErrNeedsAuth) {
 		// The provider session went stale, for example after Spotify
 		// revoked the refresh token. Ask for sign-in, not a raw error.
 		m.provPane.signIn = true
 		m.err = nil
 		m.status.Warningf(statusTTLLong, "Sign-in required to play %s.", track.DisplayName())
-	} else if msg.err != nil {
+		return nil
+	}
+	if msg.err != nil {
 		if cmd, ok := m.refreshStationCmd(track, msg.err); ok {
+			// The start goes on with the URL that the directory returns.
+			m.buffering = true
 			return cmd
 		}
 		applog.Warn("play %q: %v", msg.path, msg.err)
@@ -189,20 +195,19 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		}
 		m.err = msg.err
 		// A local file is never gated, so m.err alone reports its failure.
-		if track, idx := m.currentPlaybackTrack(); idx >= 0 && !plainLocalPath(msg.path) {
+		if idx >= 0 && !plainLocalPath(msg.path) {
 			m.status.Errorf(statusTTLLong, "Couldn't play %s — track is gated, restricted, or unavailable.", track.DisplayName())
 		}
-	} else {
-		m.err = nil
-		m.reconnect = reconnectState{}
-		resumeCmd = m.applyResume()
-		m.nowPlaying(track)
-		// A local ffmpeg format starts here too, and its decoded
-		// duration can fill the loaded playlist.
-		backfillCmd = m.backfillLoadedPlaylistDuration(track)
+		return nil
 	}
-	preloadCmd := m.preloadNext()
-	return tea.Batch(resumeCmd, preloadCmd, backfillCmd)
+	m.err = nil
+	m.reconnect = reconnectState{}
+	resumeCmd := m.applyResume()
+	historyCmd := m.nowPlaying(track)
+	// A local ffmpeg format starts here too, and its decoded duration can
+	// fill the loaded playlist.
+	backfillCmd := m.backfillLoadedPlaylistDuration(track)
+	return tea.Batch(resumeCmd, historyCmd, m.preloadNext(), backfillCmd)
 }
 
 // refreshStationCmd starts a directory lookup for a radio station whose saved
@@ -237,10 +242,11 @@ func (m *Model) handleStationRefreshed(msg stationRefreshedMsg) tea.Cmd {
 		m.status.Activity("Station moved; reconnecting...", statusTTLLong)
 		return m.playTrack(msg.track)
 	}
+	m.buffering = false
 	m.err = msg.err
 	applog.Warn("play %q: %v", msg.path, msg.err)
 	m.status.Errorf(statusTTLLong, "Couldn't play %s — the station's stream is unavailable.", track.DisplayName())
-	return m.preloadNext()
+	return nil
 }
 
 // replacePlaylistTrack swaps a failed favorite row for the refreshed station so

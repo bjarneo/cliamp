@@ -865,20 +865,20 @@ func TestFileBrowserEscDoneCommitsSelection(t *testing.T) {
 	}
 }
 
-func TestBeginPlaybackTrackRecordsHistoryImmediately(t *testing.T) {
+func TestNowPlayingRecordsHistoryImmediately(t *testing.T) {
 	prov := &dirSourceTestProvider{commandsTestProvider: commandsTestProvider{
 		name:  "Local",
 		lists: []playlist.PlaylistInfo{{ID: "music", Name: "music"}},
 	}}
 	m := newDirsScreenTestModel(t, prov)
+	m.player = &playbackFakeEngine{}
 	m.historyStore = history.NewAt(filepath.Join(t.TempDir(), "history.toml"))
 	m.plManager.screen = plMgrScreenList
 	m.plManager.playlists = nil
 
-	// Starting a track records it right away: after pressing next, the
+	// A track is recorded as soon as it starts: after pressing next, the
 	// current song — not the previous one — tops Recently Played.
-	_, cmd := m.beginPlaybackTrack(playlist.Track{Path: "/now.mp3", Title: "Now"})
-	if cmd == nil {
+	if cmd := m.nowPlaying(playlist.Track{Path: "/now.mp3", Title: "Now"}); cmd == nil {
 		t.Fatal("expected a provider-playlist refresh command when history records")
 	}
 	if len(m.plManager.playlists) == 0 {
@@ -916,6 +916,7 @@ func TestMaybeScrobbleLeavesHistoryToTrackStart(t *testing.T) {
 func TestMaybeScrobbleReloadsOpenHistoryTracks(t *testing.T) {
 	prov := &dirSourceTestProvider{commandsTestProvider: commandsTestProvider{name: "Local"}}
 	m := newDirsScreenTestModel(t, prov)
+	m.player = &playbackFakeEngine{}
 	m.historyStore = history.NewAt(filepath.Join(t.TempDir(), "history.toml"))
 	m.plManager.screen = plMgrScreenTracks
 	m.plManager.selPlaylist = history.PlaylistName
@@ -927,7 +928,7 @@ func TestMaybeScrobbleReloadsOpenHistoryTracks(t *testing.T) {
 		{Path: "/new2.mp3", Title: "New2"},
 	}
 
-	if _, cmd := m.beginPlaybackTrack(playlist.Track{Path: "/song.mp3", Title: "Song"}); cmd == nil {
+	if cmd := m.nowPlaying(playlist.Track{Path: "/song.mp3", Title: "Song"}); cmd == nil {
 		t.Fatal("expected a provider-playlist refresh command when a track starts")
 	}
 	if len(m.plManager.tracks) != 2 || m.plManager.tracks[0].Path != "/new1.mp3" {

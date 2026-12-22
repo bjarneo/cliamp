@@ -248,7 +248,7 @@ func TestHeadlessTrackStartSkipsProviderPaneRefresh(t *testing.T) {
 				playlist.Track{Path: "/music/one.flac", Title: "One"})
 			m.headless = tc.headless
 
-			runCmd(m.playCurrentTrack())
+			runCmd(settlePlay(t, &m, m.playCurrentTrack()))
 			if got := calls.Load(); got != tc.want {
 				t.Fatalf("provider playlist loads = %d, want %d", got, tc.want)
 			}

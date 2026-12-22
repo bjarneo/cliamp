@@ -1300,7 +1300,9 @@ func TestDrainedTrackDoesNotReRecordHistory(t *testing.T) {
 		vis:          ui.NewVisualizer(float64(player.SampleRate())),
 	}
 	m.SetVisualizer("none")
-	m.Update(tickMsg(time.Now()))
+	updated, cmd := m.Update(tickMsg(time.Now()))
+	m = updated.(Model)
+	settlePlay(t, &m, cmd)
 
 	entries, err := store.Recent(10)
 	if err != nil {

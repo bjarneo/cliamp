@@ -188,8 +188,7 @@ func TestNewTrackStartClearsSupersededBuffering(t *testing.T) {
 			m.playlist.SetIndex(0)
 			m.buffering = true
 
-			// A plain http(s) file starts right away, not in a command.
-			m.playTrack(playlist.Track{Title: "Next", Path: "https://example.com/next.mp3"})
+			settlePlay(t, &m, m.playTrack(playlist.Track{Title: "Next", Path: "https://example.com/next.mp3"}))
 
 			if m.buffering {
 				t.Fatal("buffering is still set after a new track replaced the pending stream")

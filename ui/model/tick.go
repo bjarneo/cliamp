@@ -699,8 +699,8 @@ func (m *Model) tickGapless() (cmds []tea.Cmd, playing bool) {
 	// message doesn't flash at every track transition.
 	m.err = nil
 	// Gapless advances without calling playTrack(), so emit now-playing here.
-	m.nowPlaying(newTrack)
-	return []tea.Cmd{startCmd, m.preloadNext()}, true
+	historyCmd := m.nowPlaying(newTrack)
+	return []tea.Cmd{startCmd, historyCmd, m.preloadNext()}, true
 }
 
 // tickDrain handles a track that played to its end with no preloaded next
