@@ -11,6 +11,8 @@ let selected = 0;
 let audio: HTMLAudioElement | null = null;
 let context: AudioContext | undefined;
 let armed = false;
+// True while a station loads or plays. `audio` can also hold a stream that the browser paused.
+let on = false;
 let lastVolume = volume.value;
 let filters: BiquadFilterNode[] = [];
 let preset = 0;
@@ -26,11 +28,16 @@ const presets = [
 ];
 
 function playbackState(state: 'idle' | 'loading' | 'playing') {
+  on = state !== 'idle';
   player.dataset.state = state;
   get('state').textContent = { idle: 'Stopped', loading: 'Buffering…', playing: 'Streaming' }[state];
-  const action = state === 'idle' ? 'Play' : 'Stop';
-  get('play').querySelector('span')!.textContent = action;
-  get('play').setAttribute('aria-pressed', String(state !== 'idle'));
+  get('play').querySelector('span')!.textContent = on ? 'Stop' : 'Play';
+  get('play').setAttribute('aria-pressed', String(on));
+  for (const button of tuneButtons) {
+    const active = on && Number(button.dataset.tune) === selected;
+    button.querySelector('[data-action]')!.textContent = active ? 'Stop' : 'Play';
+    button.classList.toggle('active', active);
+  }
 }
 
 function updateControls() {
@@ -46,12 +53,7 @@ function updateControls() {
   get('favorite').setAttribute('aria-pressed', String(favorites.has(selected)));
   get('player-command').textContent = `cliamp ${station.url}.pls`;
   for (const button of tuneButtons) {
-    const i = Number(button.dataset.tune);
-    const current = selected === i;
-    const active = current && !!audio;
-    button.setAttribute('aria-current', String(current));
-    button.querySelector('[data-action]')!.textContent = active ? 'Stop' : 'Play';
-    button.classList.toggle('active', active);
+    button.setAttribute('aria-current', String(Number(button.dataset.tune) === selected));
   }
 }
 
@@ -117,11 +119,22 @@ function start(withSpectrum = true) {
   }
   function fail() {
     if (stream !== audio) return;
+    // Only the visitor starts a stream again that the browser paused.
+    if (!on) return stop();
     // A stream without CORS can play directly, but cannot feed Web Audio.
     if (analyzer) start(false);
     else stop('This stream is unavailable. Try another station.');
   }
   stream.onerror = stream.onended = fail;
+  // Chrome pauses the stream when the visitor leaves the page, and does not resume it after Back.
+  // A phone pauses it for a call and can resume it.
+  stream.onpause = () => {
+    if (stream !== audio || stream.ended) return;
+    playbackState('idle');
+    get('elapsed').textContent = '00:00';
+    spectrum(null);
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused';
+  };
   stream.onwaiting = () => {
     if (stream === audio) playbackState('loading');
   };
@@ -153,12 +166,13 @@ function start(withSpectrum = true) {
   stream.play().catch((error) => {
     if (stream !== audio) return;
     if (error.name === 'NotAllowedError') stop('Playback blocked. Press play to retry.');
-    else fail();
+    // The AbortError of a pause is not a failure.
+    else if (error.name !== 'AbortError') fail();
   });
 }
 
 function tune(i: number) {
-  if (i === selected && audio) return stop();
+  if (i === selected && on) return stop();
   selected = (i + stations.length) % stations.length;
   revealSelection();
   start();
@@ -278,7 +292,7 @@ document.querySelector('#demo video')?.addEventListener('play', () => {
 });
 if (navigator.mediaSession) {
   navigator.mediaSession.setActionHandler('play', () => {
-    if (!audio) start();
+    if (!on) start();
   });
   navigator.mediaSession.setActionHandler('pause', () => stop());
   navigator.mediaSession.setActionHandler('stop', () => stop());
