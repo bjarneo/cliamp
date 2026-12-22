@@ -269,7 +269,10 @@ document.addEventListener('click', (event) => {
   const target = event.target as Node;
   if (dialog.open && !player.contains(target)) expand(false);
 });
+const demo = document.querySelector<HTMLDialogElement>('#demo');
 document.addEventListener('keydown', (event) => {
+  // The open demo covers the page and handles its own keys.
+  if (demo?.open) return;
   if (event.key === 'Escape' && get('browse').getAttribute('aria-expanded') === 'true') {
     event.preventDefault();
     get('browse').click();
@@ -277,7 +280,6 @@ document.addEventListener('keydown', (event) => {
   }
   if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
   const target = event.target as HTMLElement;
-  if (target.closest('#demo')) return;
   if (target.closest('input, textarea, select, [contenteditable]')) return;
   // The expanded player covers the page. On the page, the keys work only while a station plays.
   if (dialog.open || player.contains(target)) {
@@ -311,7 +313,6 @@ function takeMediaKeys(take: boolean) {
   handle('nexttrack', () => tune(selected + 1));
   handle('previoustrack', () => tune(selected - 1));
 }
-const demo = document.querySelector('#demo');
 demo?.querySelector('video')?.addEventListener('play', () => {
   if (audio) stop();
   takeMediaKeys(false);
