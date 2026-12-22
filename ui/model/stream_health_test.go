@@ -89,7 +89,7 @@ func TestLostOutputStopsPlayback(t *testing.T) {
 			}
 
 			m.quit()
-			path, secs, _ := m.ResumeState()
+			path, secs := m.ResumeState()
 			if secs != tt.wantSecs || (secs > 0 && path != tt.track.Path) {
 				t.Fatalf("exit resume = (%q, %d), want %d seconds of the track", path, secs, tt.wantSecs)
 			}

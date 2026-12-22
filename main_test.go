@@ -96,23 +96,23 @@ func TestSaveExitResume(t *testing.T) {
 	}{
 		{
 			name: "server stream", path: stream, secs: 95, server: server.Provider, useContext: true,
-			want: resume.State{Path: stream, PositionSec: 95, Playlist: "Mix", Context: tracks, ContextIndex: 1},
+			want: resume.State{Path: stream, PositionSec: 95, Context: tracks, ContextIndex: 1},
 		},
 		{
 			name: "stream URL that the user gave", path: typed, secs: 95, server: server.Provider, useContext: true,
-			want: resume.State{Path: typed, PositionSec: 95, Playlist: "Mix", Context: tracks, ContextIndex: 1},
+			want: resume.State{Path: typed, PositionSec: 95, Context: tracks, ContextIndex: 1},
 		},
 		{
 			name: "stream of another server", path: "jellyfin:track:two", secs: 95, server: server.Provider,
-			want: resume.State{Path: "jellyfin:track:two", PositionSec: 95, Playlist: "Mix"},
+			want: resume.State{Path: "jellyfin:track:two", PositionSec: 95},
 		},
 		{
 			name: "stream without server", path: stream, secs: 95,
-			want: resume.State{Path: stream, PositionSec: 95, Playlist: "Mix"},
+			want: resume.State{Path: stream, PositionSec: 95},
 		},
 		{
 			name: "local file with server", path: "/music/two.mp3", secs: 95, server: server.Provider,
-			want: resume.State{Path: "/music/two.mp3", PositionSec: 95, Playlist: "Mix"},
+			want: resume.State{Path: "/music/two.mp3", PositionSec: 95},
 		},
 		{name: "no position", path: stream, secs: 0, server: server.Provider},
 		{
@@ -123,14 +123,14 @@ func TestSaveExitResume(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
 			if tt.welcome != "" {
-				resume.Save("/music/saved.mp3", 30, "")
+				resume.Save("/music/saved.mp3", 30)
 			}
 			usedContext := false
 			resumeContext := func() ([]playlist.Track, int) {
 				usedContext = true
 				return tracks, 1
 			}
-			saveExitResume(tt.path, tt.secs, "Mix", resumeContext, tt.server, tt.welcome)
+			saveExitResume(tt.path, tt.secs, resumeContext, tt.server, tt.welcome)
 			if got := resume.Load(); !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("saved state = %+v, want %+v", got, tt.want)
 			}
@@ -202,7 +202,7 @@ func TestQueuedPathOfSavedResume(t *testing.T) {
 		{"stream URL of an older version", streamURL, "navidrome:track:s1"},
 		{"local file", "/music/a.mp3", "/music/a.mp3"},
 	} {
-		resume.Save(tt.saved, 95, "")
+		resume.Save(tt.saved, 95)
 		tracks := []playlist.Track{{Path: "/music/b.mp3"}, {Path: tt.queued}}
 		if got := queuedPath(tracks, resume.Load().Path); got != tt.queued {
 			t.Errorf("%s: resume path = %q, want %q", tt.name, got, tt.queued)

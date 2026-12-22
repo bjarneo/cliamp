@@ -730,7 +730,6 @@ type terminalTitleState struct {
 type exitResumeState struct {
 	path         string
 	secs         int
-	playlist     string
 	context      []playlist.Track
 	contextIndex int
 }

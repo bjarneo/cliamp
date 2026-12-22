@@ -337,7 +337,7 @@ func TestQuitCapturesMixcloudResumePosition(t *testing.T) {
 	m := Model{player: player, playingTrack: track, playingTrackActive: true, playbackContext: context}
 
 	m.quit()
-	gotPath, gotSecs, _ := m.ResumeState()
+	gotPath, gotSecs := m.ResumeState()
 	if gotPath != track.Path || gotSecs != 754 {
 		t.Fatalf("exit resume = (%q, %d), want (%q, 754)", gotPath, gotSecs, track.Path)
 	}
@@ -370,7 +370,7 @@ func TestQuitResumeSkipsLiveStreams(t *testing.T) {
 			m := Model{player: &engine, playingTrack: tt.track, playingTrackActive: true}
 
 			m.quit()
-			gotPath, gotSecs, _ := m.ResumeState()
+			gotPath, gotSecs := m.ResumeState()
 			if saved := gotPath == tt.track.Path && gotSecs == 42; saved != tt.want {
 				t.Fatalf("exit resume = (%q, %d), want saved %v", gotPath, gotSecs, tt.want)
 			}
@@ -389,7 +389,7 @@ func TestQuitMsgCapturesResumePosition(t *testing.T) {
 
 	updated, cmd := m.Update(playback.QuitMsg{})
 	m = updated.(Model)
-	if path, secs, _ := m.ResumeState(); path != track.Path || secs != 42 {
+	if path, secs := m.ResumeState(); path != track.Path || secs != 42 {
 		t.Fatalf("resume state = (%q, %d), want (%q, 42)", path, secs, track.Path)
 	}
 	if cmd == nil {
@@ -428,7 +428,7 @@ func TestQuitSavesThePositionFirst(t *testing.T) {
 				if engine.closed {
 					t.Error("the player closed before the save")
 				}
-				if path, secs, _ := m.ResumeState(); path == tt.track.Path {
+				if path, secs := m.ResumeState(); path == tt.track.Path {
 					saved = append(saved, secs)
 				}
 			})

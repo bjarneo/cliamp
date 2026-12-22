@@ -212,7 +212,7 @@ func TestMissedStartKeepsSavedPosition(t *testing.T) {
 			t.Errorf("%s: reconnect at %d, want %d", step.name, got, want)
 		}
 		m.keepExitResume()
-		if _, got, _ := m.ResumeState(); got != want {
+		if _, got := m.ResumeState(); got != want {
 			t.Errorf("%s: exit save at %d, want %d", step.name, got, want)
 		}
 	}

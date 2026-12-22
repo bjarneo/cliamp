@@ -98,7 +98,7 @@ func TestQuitSkipsUnconfirmedTrackPosition(t *testing.T) {
 			playingTrack: track, playingTrackActive: true, buffering: buffering,
 		}
 		m.quit()
-		if path, seconds, _ := m.ResumeState(); path != "" || seconds != 0 {
+		if path, seconds := m.ResumeState(); path != "" || seconds != 0 {
 			t.Fatalf("buffering=%t: captured mismatched pipeline position (%q, %d)", buffering, path, seconds)
 		}
 	}

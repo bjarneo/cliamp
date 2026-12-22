@@ -326,7 +326,7 @@ func TestServerResumeSaver(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
 			if tt.welcome != "" {
-				resume.Save("/music/saved.mp3", 30, "")
+				resume.Save("/music/saved.mp3", 30)
 			}
 			serverResumeSaver(server.Provider, tt.welcome)(playlist.Track{Path: tt.path, Title: "Two"}, 42, context, 1)
 			if got := resume.Load(); !reflect.DeepEqual(got, tt.want) {

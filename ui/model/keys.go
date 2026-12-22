@@ -49,7 +49,6 @@ func (m *Model) keepExitResume() {
 			m.exitResume = &exitResumeState{
 				path:         track.Path,
 				secs:         secs,
-				playlist:     m.loadedPlaylist,
 				context:      cloneTracks(context),
 				contextIndex: contextIndex,
 			}

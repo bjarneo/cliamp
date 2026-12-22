@@ -21,7 +21,7 @@ func withTempHome(t *testing.T) string {
 func TestSaveLoadRoundTrip(t *testing.T) {
 	withTempHome(t)
 
-	Save("/music/song.mp3", 42, "main")
+	Save("/music/song.mp3", 42)
 
 	got := Load()
 	if got.Path != "/music/song.mp3" {
@@ -29,9 +29,6 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	if got.PositionSec != 42 {
 		t.Errorf("PositionSec = %d, want 42", got.PositionSec)
-	}
-	if got.Playlist != "main" {
-		t.Errorf("Playlist = %q, want main", got.Playlist)
 	}
 }
 
@@ -72,6 +69,21 @@ func TestLoadConvertsSavedStreamURL(t *testing.T) {
 	}
 }
 
+// An older version also saved the name of the loaded playlist.
+func TestLoadReadsAnOlderFile(t *testing.T) {
+	home := withTempHome(t)
+	dir := filepath.Join(home, ".config", "cliamp")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "resume.json"), []byte(`{"path":"/a.mp3","position_sec":10,"playlist":"Mix"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := Load(), (State{Path: "/a.mp3", PositionSec: 10}); !reflect.DeepEqual(got, want) {
+		t.Errorf("Load() = %+v, want %+v", got, want)
+	}
+}
+
 func TestSaveStatePersistsZeroPositionWithContext(t *testing.T) {
 	withTempHome(t)
 	state := State{
@@ -88,7 +100,7 @@ func TestSaveStatePersistsZeroPositionWithContext(t *testing.T) {
 
 func TestSaveIgnoresEmptyPath(t *testing.T) {
 	home := withTempHome(t)
-	Save("", 10, "p")
+	Save("", 10)
 
 	f := filepath.Join(home, ".config", "cliamp", "resume.json")
 	if _, err := os.Stat(f); !os.IsNotExist(err) {
@@ -98,8 +110,8 @@ func TestSaveIgnoresEmptyPath(t *testing.T) {
 
 func TestSaveIgnoresNonPositivePosition(t *testing.T) {
 	home := withTempHome(t)
-	Save("/music/song.mp3", 0, "p")
-	Save("/music/song.mp3", -5, "p")
+	Save("/music/song.mp3", 0)
+	Save("/music/song.mp3", -5)
 
 	f := filepath.Join(home, ".config", "cliamp", "resume.json")
 	if _, err := os.Stat(f); !os.IsNotExist(err) {
@@ -140,7 +152,7 @@ func TestSaveCreatesParentDirectory(t *testing.T) {
 		t.Fatalf("precondition: parent should not exist, got err=%v", err)
 	}
 
-	Save("/music/song.mp3", 1, "")
+	Save("/music/song.mp3", 1)
 
 	if info, err := os.Stat(parent); err != nil || !info.IsDir() {
 		t.Errorf("Save should create parent directory, err=%v", err)
@@ -149,7 +161,7 @@ func TestSaveCreatesParentDirectory(t *testing.T) {
 
 func TestSaveWriteFileIsReadable(t *testing.T) {
 	home := withTempHome(t)
-	Save("/music/a.mp3", 77, "pl")
+	Save("/music/a.mp3", 77)
 
 	f := filepath.Join(home, ".config", "cliamp", "resume.json")
 	data, err := os.ReadFile(f)
@@ -164,11 +176,11 @@ func TestSaveWriteFileIsReadable(t *testing.T) {
 func TestSaveOverwritesPrevious(t *testing.T) {
 	withTempHome(t)
 
-	Save("/a.mp3", 10, "one")
-	Save("/b.mp3", 20, "two")
+	Save("/a.mp3", 10)
+	Save("/b.mp3", 20)
 
 	got := Load()
-	if got.Path != "/b.mp3" || got.PositionSec != 20 || got.Playlist != "two" {
-		t.Errorf("Load() = %+v, want Path=/b.mp3 PositionSec=20 Playlist=two", got)
+	if got.Path != "/b.mp3" || got.PositionSec != 20 {
+		t.Errorf("Load() = %+v, want Path=/b.mp3 PositionSec=20", got)
 	}
 }

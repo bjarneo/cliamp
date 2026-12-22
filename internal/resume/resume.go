@@ -16,7 +16,6 @@ import (
 type State struct {
 	Path         string           `json:"path"`
 	PositionSec  int              `json:"position_sec"`
-	Playlist     string           `json:"playlist,omitempty"`
 	Context      []playlist.Track `json:"context,omitempty"`
 	ContextIndex int              `json:"context_index,omitempty"`
 }
@@ -31,8 +30,8 @@ func stateFile() (string, error) {
 
 // Save writes the resume state to disk. No-ops for empty path or zero/negative
 // position to avoid overwriting a valid resume file with useless data.
-func Save(path string, positionSec int, playlist string) {
-	SaveState(State{Path: path, PositionSec: positionSec, Playlist: playlist})
+func Save(path string, positionSec int) {
+	SaveState(State{Path: path, PositionSec: positionSec})
 }
 
 // SaveState writes a complete resume state, including its playback context.

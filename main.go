@@ -478,8 +478,8 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, m
 // track played from. The theme needs no save here, because the Model saves
 // each theme that the user picks.
 func saveOnExit(m model.Model, resumeServer *embyapi.Provider, welcomePath string) {
-	path, secs, playlistName := m.ResumeState()
-	saveExitResume(path, secs, playlistName, m.ResumeContext, resumeServer, welcomePath)
+	path, secs := m.ResumeState()
+	saveExitResume(path, secs, m.ResumeContext, resumeServer, welcomePath)
 }
 
 // queuedPath returns the path that the track at the saved resume path has in
@@ -497,7 +497,7 @@ func queuedPath(tracks []playlist.Track, saved string) string {
 // saveExitResume saves the track and the position of the exit. When
 // resumeServer is set and owns the track at path, it also saves the list that
 // resumeContext returns. A track with no position saves nothing.
-func saveExitResume(path string, secs int, playlistName string, resumeContext func() ([]playlist.Track, int), resumeServer *embyapi.Provider, welcomePath string) {
+func saveExitResume(path string, secs int, resumeContext func() ([]playlist.Track, int), resumeServer *embyapi.Provider, welcomePath string) {
 	// Quitting during the welcome track keeps the session saved before it.
 	if path == "" || secs <= 0 || path == welcomePath {
 		return
@@ -509,12 +509,12 @@ func saveExitResume(path string, secs int, playlistName string, resumeContext fu
 	if fromServer {
 		tracks, index := resumeContext()
 		resume.SaveState(resume.State{
-			Path: path, PositionSec: secs, Playlist: playlistName,
+			Path: path, PositionSec: secs,
 			Context: tracks, ContextIndex: index,
 		})
 		return
 	}
-	resume.Save(path, secs, playlistName)
+	resume.Save(path, secs)
 }
 
 // programOptions returns the Bubbletea options of the TUI, or of headless

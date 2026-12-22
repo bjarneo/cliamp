@@ -316,13 +316,13 @@ func (m *Model) ResumePlaylist(name string, tracks []playlist.Track) {
 	m.SetLoadedPlaylist(name)
 }
 
-// ResumeState returns the track path, playback position, and playlist name captured at exit.
-// The exit saver reads it while the Model quits.
-func (m Model) ResumeState() (path string, secs int, playlist string) {
+// ResumeState returns the track path and the playback position captured at
+// exit. The exit saver reads it while the Model quits.
+func (m Model) ResumeState() (path string, secs int) {
 	if m.exitResume == nil {
-		return "", 0, ""
+		return "", 0
 	}
-	return m.exitResume.path, m.exitResume.secs, m.exitResume.playlist
+	return m.exitResume.path, m.exitResume.secs
 }
 
 // ResumeContext returns the complete list the active track was selected from.
