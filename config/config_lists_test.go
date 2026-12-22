@@ -100,7 +100,7 @@ func TestLoadListOverManyLines(t *testing.T) {
 // A plugin gets the text of its own list. The last line of a list in a list
 // looks like a section header, and it must not end the section.
 func TestLoadPluginListInAList(t *testing.T) {
-	cfg := loadConfigText(t, "[plugins.grid]\nrows = [\n  [1, 2],\n  [3, 4]\n]\nenabled = false\n")
+	cfg := loadConfigText(t, "[plugins.grid]\nrows = [\n  [1, 2], # one\n  [3, 4]# two = 2\n]\nenabled = false\n")
 	want := map[string]string{"rows": "[ [1, 2], [3, 4] ]", "enabled": "false"}
 	if got := cfg.Plugins["grid"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("plugin config = %q, want %q", got, want)

@@ -6,7 +6,7 @@ Use the setup wizard for Navidrome, Plex, Jellyfin, Emby and Spotify:
 cliamp setup
 ```
 
-The wizard writes provider keys into their section and prefills saved values on later runs while preserving `$ENV_VAR` references. It keeps your other keys and comments, and it leaves the rest of your config unchanged. The wizard drops the comment at the end of a provider key line that it rewrites.
+The wizard writes provider keys into their section and prefills saved values on later runs while preserving `$ENV_VAR` references. It keeps your other keys and comments, and it leaves the rest of your config unchanged. When the wizard rewrites a key line in a section, it drops the comment at the end of that line.
 
 The wizard checks connections for Navidrome, Plex, Jellyfin and Emby. Spotify signs in inside the player. Installed providers and other plugins appear in the same wizard. See [plugin setup](plugins.md#configure-an-installed-plugin).
 

@@ -1062,6 +1062,7 @@ func scanList(line string, open int) (left, end int, ok bool) {
 			if open--; open == 0 {
 				return 0, len(line), true
 			}
+			item = false
 		default:
 			item = true
 		}
