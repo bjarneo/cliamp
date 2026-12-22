@@ -246,7 +246,7 @@ cliamp setup plugins.demo # open an installed plugin by its exact ID
 Use the arrow keys to move through lists. Press `/` to filter the menu by setting or provider name.
 Press `Enter` to open a match. When you return, the full menu keeps that selection.
 Press `Ctrl+S` to save a form from any field. Press `Ctrl+T` to reveal the active secret. The secret hides again when you leave the field.
-Press `Esc` to go back. In the menu, press `x` to disable an opt-in provider or `q` to quit.
+Press `Esc` to go back. When a form has changes, setup asks first whether to save them. In the menu, press `x` to disable an opt-in provider or `q` to quit.
 
 Setup prefills saved settings without expanding `$ENV_VAR` references. It keeps other keys and comments in the section, such as `browse_sort`, drops end-of-line comments on rewritten keys, and removes managed keys that the new choice does not use, such as `token` after switching to password login. In `[jellyfin]` and `[emby]` it keeps `user_id` while the server URL, the username and the sign-in type stay the same. For another account it removes `user_id`.
 
