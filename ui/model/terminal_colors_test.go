@@ -90,6 +90,35 @@ func TestTerminalColorsSetTheDefaultMutedColor(t *testing.T) {
 	}
 }
 
+// A light background changes the accent of the default theme, also when the
+// terminal reports no foreground color. A named theme keeps its colors.
+func TestLightTerminalChangesTheDefaultAccent(t *testing.T) {
+	white := tea.BackgroundColorMsg{Color: lipgloss.Color("#ffffff")}
+	for _, tt := range []struct {
+		name  string
+		theme string
+		msg   tea.BackgroundColorMsg
+		want  bool
+	}{
+		{"light background", "default", white, true},
+		{"dark background", "default", tokyoNightBG, false},
+		{"named theme on a light background", "named", white, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTerminalColorsModel(t)
+			m.SetTheme(tt.theme)
+			row, warning := playlistSelectedStyle.GetForeground(), feedbackWarningStyle.GetForeground()
+			updateAll(t, m, tt.msg)
+			if got := playlistSelectedStyle.GetForeground(); (got != row) != tt.want {
+				t.Errorf("selected row color = %v, was %v, want a change = %v", got, row, tt.want)
+			}
+			if got := feedbackWarningStyle.GetForeground(); (got != warning) != tt.want {
+				t.Errorf("warning color = %v, was %v, want a change = %v", got, warning, tt.want)
+			}
+		})
+	}
+}
+
 func msgTypes(cmd tea.Cmd) []string {
 	var types []string
 	for _, msg := range runCmd(cmd) {

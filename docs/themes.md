@@ -76,14 +76,22 @@ terminals.
 With no theme, cliamp draws with the 16 ANSI colors of your terminal. The
 player then follows the color scheme of the terminal.
 
-Muted text is the exception. Most terminal palettes give ANSI color 8 a low
-contrast on the background. cliamp asks the terminal for its default
-foreground and background colors, and blends the muted color from them. The
-blend keeps a contrast of 4.5:1 on the background when the terminal
-foreground has that contrast. cliamp reads the colors at start, and again
-when the terminal window gets the focus.
+Muted text and the accent color are the exceptions. cliamp asks the terminal
+for its default foreground and background colors. It reads them at start, and
+again when the terminal window gets the focus.
 
-When the terminal does not report its colors, muted text uses ANSI color 8.
+Most terminal palettes give ANSI color 8 a low contrast on the background, so
+cliamp blends the muted color from the 2 terminal colors. The blend keeps a
+contrast of 4.5:1 on the background when the terminal foreground has that
+contrast.
+
+The accent color marks the selected row, the list titles, warnings and the
+seek bar. It is ANSI color 11, a bright yellow that is almost invisible on a
+light background. When the terminal reports a light background, cliamp uses a
+dark yellow with a contrast of 4.5:1 or more.
+
+When the terminal does not report its colors, muted text uses ANSI color 8 and
+the accent stays ANSI color 11.
 
 ## Overriding a built-in theme
 

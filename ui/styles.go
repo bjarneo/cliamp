@@ -38,7 +38,7 @@ func init() { ApplyThemeColors(theme.Default()) }
 
 // terminalFG and terminalBG hold the default colors that the terminal
 // reports. They are nil until the terminal answers. The default theme derives
-// its muted color from them.
+// its muted color from them, and its accent on a light background.
 var terminalFG, terminalBG color.Color
 
 // TerminalColorsResetDelay is the wait before a program reads the terminal
@@ -49,9 +49,9 @@ var terminalFG, terminalBG color.Color
 const TerminalColorsResetDelay = 500 * time.Millisecond
 
 // SetTerminalForeground records the default foreground color of the terminal.
-// Nil clears it. It reports whether the muted color of the default theme
-// changed. After a change, call ApplyThemeColors and rebuild each Palette
-// that the caller keeps.
+// Nil clears it. It reports whether the muted color or the accent of the
+// default theme changed. After a change, call ApplyThemeColors and rebuild
+// each Palette that the caller keeps.
 func SetTerminalForeground(c color.Color) bool { return setTerminalColor(&terminalFG, c) }
 
 // SetTerminalBackground records the default background color of the terminal.
@@ -59,9 +59,9 @@ func SetTerminalForeground(c color.Color) bool { return setTerminalColor(&termin
 func SetTerminalBackground(c color.Color) bool { return setTerminalColor(&terminalBG, c) }
 
 func setTerminalColor(dst *color.Color, c color.Color) bool {
-	before := defaultDim()
+	dim, accent := defaultDim(), defaultAccent()
 	*dst = c
-	return defaultDim() != before
+	return defaultDim() != dim || defaultAccent() != accent
 }
 
 // defaultDim returns the muted color of the default theme: a blend of the
@@ -73,6 +73,27 @@ func defaultDim() color.Color {
 		return lipgloss.ANSIColor(8)
 	}
 	return mutedBetween(terminalFG, terminalBG)
+}
+
+// defaultAccent returns the accent and warning color of the default theme:
+// ANSI color 11, or a dark yellow when the terminal reports a light
+// background. Most terminal palettes give color 11 a contrast below 2:1 there.
+func defaultAccent() color.Color {
+	if terminalBG == nil {
+		return lipgloss.ANSIColor(11)
+	}
+	bg := relativeLuminance(rgb8(terminalBG))
+	if bg <= lightLuminance {
+		return lipgloss.ANSIColor(11)
+	}
+	// Black has the contrast of text on each light background, so the loop
+	// always ends.
+	for share := 100; ; share-- {
+		c := color.RGBA{R: uint8(0x9a * share / 100), G: uint8(0x67 * share / 100), A: 0xff}
+		if contrastRatio(relativeLuminance(rgb8(c)), bg) >= mutedMinContrast {
+			return c
+		}
+	}
 }
 
 // Palette holds the colors that a theme gives the UI. A nil Background keeps
@@ -97,23 +118,25 @@ type Palette struct {
 
 // PaletteFor returns the colors of t and changes no UI state. The default
 // theme, with empty hex values, maps to the standard ANSI terminal colors.
-// Its muted color is the exception. See defaultDim.
+// Its muted color and its accent are the exceptions. See defaultDim and
+// defaultAccent.
 func PaletteFor(t theme.Theme) Palette {
 	if t.IsDefault() {
+		accent := defaultAccent()
 		return Palette{
 			Title:        lipgloss.ANSIColor(2),
 			Text:         lipgloss.NoColor{},
 			Dim:          defaultDim(),
-			Accent:       lipgloss.ANSIColor(11),
+			Accent:       accent,
 			Playing:      lipgloss.ANSIColor(2),
-			SeekBar:      lipgloss.ANSIColor(11),
+			SeekBar:      accent,
 			Volume:       lipgloss.ANSIColor(2),
 			Error:        lipgloss.ANSIColor(9),
-			Warning:      lipgloss.ANSIColor(11),
+			Warning:      accent,
 			KeyBG:        lipgloss.ANSIColor(8),
 			KeyFG:        lipgloss.ANSIColor(15),
 			SpectrumLow:  lipgloss.ANSIColor(2),
-			SpectrumMid:  lipgloss.ANSIColor(11),
+			SpectrumMid:  accent,
 			SpectrumHigh: lipgloss.ANSIColor(9),
 		}
 	}
@@ -173,6 +196,9 @@ const (
 	// mutedMaxBlend is the largest share of the background in the muted
 	// color, in percent.
 	mutedMaxBlend = 45
+	// lightLuminance is the relative luminance above which black has more
+	// contrast than white.
+	lightLuminance = 0.179
 )
 
 // mutedBetween returns a color for secondary text on bg. It blends fg toward
@@ -225,8 +251,7 @@ func contrastingTextColor(hex string) string {
 		return "#ffffff"
 	}
 	luminance := relativeLuminance(uint8(value>>16), uint8(value>>8), uint8(value))
-	// This is the crossover where black provides more contrast than white.
-	if luminance > 0.179 {
+	if luminance > lightLuminance {
 		return "#000000"
 	}
 	return "#ffffff"

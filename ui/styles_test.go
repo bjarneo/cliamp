@@ -218,6 +218,48 @@ func TestMutedBetween(t *testing.T) {
 	}
 }
 
+// ANSI color 11 is almost invisible on a light background. The default palette
+// then takes a dark yellow with the contrast of text. A dark background and
+// each named theme keep their colors.
+func TestDefaultPaletteOnALightBackground(t *testing.T) {
+	t.Cleanup(func() { SetTerminalBackground(nil) })
+	ansi11 := color.Color(lipgloss.ANSIColor(11))
+	named := PaletteFor(testTheme)
+	for _, tt := range []struct {
+		name, bg string
+		light    bool
+	}{
+		{"white", "#ffffff", true},
+		{"Catppuccin Latte", "#eff1f5", true},
+		{"Solarized Light", "#fdf6e3", true},
+		{"Gruvbox Light", "#fbf1c7", true},
+		{"gray", "#808080", true},
+		{"Solarized Dark", "#002b36", false},
+		{"black", "#000000", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			SetTerminalBackground(nil)
+			bg := lipgloss.Color(tt.bg)
+			if got := SetTerminalBackground(bg); got != tt.light {
+				t.Errorf("SetTerminalBackground reports a change = %v, want %v", got, tt.light)
+			}
+			p := PaletteFor(theme.Default())
+			for role, c := range map[string]color.Color{"accent": p.Accent, "seek bar": p.SeekBar, "warning": p.Warning, "middle band": p.SpectrumMid} {
+				ratio := contrastRatio(relativeLuminance(rgb8(c)), relativeLuminance(rgb8(bg)))
+				if tt.light && ratio < mutedMinContrast {
+					t.Errorf("contrast of the %s color %v = %.2f, want %.1f or more", role, c, ratio, mutedMinContrast)
+				}
+				if !tt.light && c != ansi11 {
+					t.Errorf("%s color = %v, want ANSI color 11", role, c)
+				}
+			}
+			if got := PaletteFor(testTheme); got != named {
+				t.Errorf("a named theme changed to %+v", got)
+			}
+		})
+	}
+}
+
 func TestDefaultPaletteDerivesDimFromTerminalColors(t *testing.T) {
 	t.Cleanup(func() {
 		SetTerminalForeground(nil)
