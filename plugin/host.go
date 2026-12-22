@@ -126,7 +126,7 @@ func (p *guest) serve(run context.Context, method string, params json.RawMessage
 			return nil, err
 		}
 		if c := m.control.Load(); c != nil && c.Operation != nil {
-			return c.Operation(ctx, group, op, params)
+			return c.Operation(context.WithValue(ctx, workerKey{}, p), group, op, params)
 		}
 		return nil, errUnavailable
 	}

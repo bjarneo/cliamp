@@ -28,7 +28,7 @@ func installLimitPlugin(t *testing.T) string {
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
 	t.Setenv("HOME", dir)
 	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{
-		ID: "library", Commands: []string{"host", "ping", "run"}, Extensions: []string{"metadata"}, Permissions: []string{"provider", "http", "websocket", "credentials"}, Provider: &wasm.Provider{},
+		ID: "library", Commands: []string{"host", "ping", "run"}, Extensions: []string{"metadata"}, Permissions: []string{"provider", "http", "library", "websocket", "credentials"}, Provider: &wasm.Provider{},
 	})
 	return dir
 }
@@ -86,6 +86,23 @@ func TestRequestLimit(t *testing.T) {
 				t.Fatalf("log = %q, %v, want %q", log, err, tc.want)
 			}
 		})
+	}
+}
+
+// A guest that calls its own provider holds the only worker, so the request
+// can never start. An error at once is better than the end of the limit.
+func TestOwnProviderCall(t *testing.T) {
+	m, _, _ := limitManager(t, http.NotFound)
+	m.SetControlProvider(ControlProvider{Operation: func(ctx context.Context, _, _ string, _ json.RawMessage) (any, error) {
+		job, cancel := context.WithCancel(ctx)
+		defer cancel()
+		return m.plugins[0].request(job, providerLimit, "provider.tracks", nil)
+	}})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := m.EmitCommand(ctx, "library", "host", []string{"library.provider.tracks", "{}"})
+	if err == nil || !strings.Contains(err.Error(), "own provider") {
+		t.Fatalf("error = %v, want the reason", err)
 	}
 }
 

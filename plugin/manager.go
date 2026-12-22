@@ -35,9 +35,9 @@ const hookTimeout = 5 * time.Second
 type limit struct{ idle, total, grace time.Duration }
 
 var (
-	// A guest has shorter limits of its own, such as 30 seconds for an HTTP
-	// request, 1 minute for a flood wait of Telegram and 15 minutes for a
-	// large library. It can then return its own error.
+	// The limits of the guests are shorter, such as 1 minute for a flood wait
+	// of Telegram and 15 minutes for a large library. A guest can then return
+	// its own error.
 	providerLimit = limit{idle: 90 * time.Second, total: 20 * time.Minute, grace: 10 * time.Second}
 	// commandLimit bounds commands and sign-ins. A cancel is there to stop
 	// them, so the guest only gets the time to return from its last wait.
@@ -46,8 +46,13 @@ var (
 
 var (
 	errClosed    = errors.New("plugin is closed")
+	errOwnCall   = errors.New("a plugin cannot call its own provider")
 	errAbandoned = errors.New("no return after the cancel. The next call starts a new instance")
 )
+
+// workerKey marks the context of a library or ipc call with the guest whose
+// worker waits for it.
+type workerKey struct{}
 
 type Manager struct {
 	plugins      []*guest
@@ -534,6 +539,10 @@ func (p *guest) emit(method string, data any) {
 // time to return. The end of run closes the instance, so the plugin loses its
 // memory, its connections and a token that it did not store yet.
 func (p *guest) request(parent context.Context, l limit, method string, data any) (json.RawMessage, error) {
+	// The worker of p waits for its own call, so it could never run this one.
+	if parent.Value(workerKey{}) == p {
+		return nil, errOwnCall
+	}
 	run, end := context.WithCancelCause(p.manager.requests)
 	caller, leave := context.WithCancel(run)
 	defer leave()
