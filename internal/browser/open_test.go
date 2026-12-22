@@ -47,7 +47,12 @@ func TestOpenLaunchesHTTPURL(t *testing.T) {
 	}
 	dir := t.TempDir()
 	out := filepath.Join(dir, "opened.txt")
-	script := "#!/bin/sh\nprintf '%s' \"$1\" > \"" + out + "\"\n"
+	// The browser needs its own session, or it closes with the terminal of
+	// cliamp. The sixth field of the stat file is the session of a process.
+	script := "#!/bin/sh\n" +
+		"read -r _ _ _ _ _ session _ < /proc/$$/stat\n" +
+		"[ \"$session\" = $$ ] || set -- \"$1 in the session of the caller\"\n" +
+		"printf '%s' \"$1\" > \"" + out + "\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "xdg-open"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

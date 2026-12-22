@@ -31,6 +31,7 @@ func Open(rawURL string) error {
 	default:
 		return fmt.Errorf("unsupported platform")
 	}
+	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
