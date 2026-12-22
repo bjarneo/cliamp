@@ -109,13 +109,20 @@ func parseProviderKey(v string) (string, error) {
 	return "", usageErrorf("--provider must be %s (got %q)", providerFlagValues(), v)
 }
 
-func (s *providerSet) addPlugins(m *plugin.Manager) {
-	s.plugins = m
+// reservedProviders holds the IDs and the lower-case names that the provider of
+// a plugin cannot use.
+func reservedProviders() map[string]bool {
 	reserved := map[string]bool{"local": true, "abs": true}
 	for _, pk := range providerKeys {
 		reserved[pk.key] = true
 		reserved[strings.ToLower(pk.name)] = true
 	}
+	return reserved
+}
+
+func (s *providerSet) addPlugins(m *plugin.Manager) {
+	s.plugins = m
+	reserved := reservedProviders()
 	for _, e := range m.Providers() {
 		name := strings.ToLower(e.Name)
 		if reserved[e.Key] || reserved[name] {

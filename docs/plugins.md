@@ -358,7 +358,7 @@ cliamp --provider subsonic
 ```
 
 Declare `"permissions":["provider"]` and `"provider":{"features":["search","resolve"]}`. Add `http` for API requests.
-The ID and display name must be distinct from built-in providers. The same provider works in the TUI and through IPC in headless mode.
+The ID and display name must be distinct from built-in providers. `cliamp plugins check`, `install` and `trust` refuse a provider with a reserved ID or name. The same provider works in the TUI and through IPC in headless mode.
 
 Implement `provider.playlists` to return an array of `{id,name,trackCount,section}`. Implement `provider.tracks` to receive `id` and return an array of tracks.
 Return `path` for direct HTTP audio or `id` for a resolved track. A resolved track persists as `plugin://<id>/<escaped-track-id>`.

@@ -129,6 +129,11 @@ func Manage(command, id string) error {
 		fmt.Fprintln(output, displayPermissions(m.Permissions))
 		return nil
 	}
+	if command == "check" {
+		if err := checkProvider(m); err != nil {
+			return err
+		}
+	}
 	return termtext.PrintJSON(output, struct {
 		wasm.Manifest
 		Guide wasm.Setup `json:"setup,omitzero"`

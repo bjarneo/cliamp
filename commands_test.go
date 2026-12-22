@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -293,6 +294,54 @@ func TestPluginsUpdateCheck(t *testing.T) {
 	}
 	if err := run("update"); err == nil {
 		t.Error("update without an ID and without --all does nothing and gives no error")
+	}
+}
+
+// The player skips a provider with the ID or the name of a native one, so the
+// commands refuse it. Another kind of plugin can use the ID.
+func TestPluginCommandsRefuseReservedProviders(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	plugins := filepath.Join(dir, "plugins")
+	for _, tt := range []struct {
+		name     string
+		manifest wasm.Manifest
+		reserved string
+	}{
+		{"alias", wasm.Manifest{ID: "abs", Permissions: []string{"provider"}, Provider: &wasm.Provider{}}, `"abs"`},
+		{"native ID", wasm.Manifest{ID: "plex", Name: "Other", Permissions: []string{"provider"}, Provider: &wasm.Provider{}}, `"plex"`},
+		{"native name", wasm.Manifest{ID: "stations", Name: "Radio", Permissions: []string{"provider"}, Provider: &wasm.Provider{}}, `"Radio"`},
+		{"free ID and name", wasm.Manifest{ID: "stations", Name: "Stations", Permissions: []string{"provider"}, Provider: &wasm.Provider{}}, ""},
+		{"no provider", wasm.Manifest{ID: "local", Name: "Local"}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			id := tt.manifest.ID
+			file, installed := filepath.Join(dir, id+".wasm"), filepath.Join(plugins, id+".wasm")
+			for _, path := range []string{file, installed} {
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, wasmtest.Module(t, tt.manifest), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run := func(args ...string) {
+				t.Helper()
+				_, _, err := runCLI(t, append([]string{"plugins"}, args...)...)
+				if tt.reserved == "" && err != nil || tt.reserved != "" && (err == nil || !strings.Contains(err.Error(), "reserves the provider ID or name "+tt.reserved)) {
+					t.Errorf("plugins %v = %v, want a refusal of %s", args, err, cmp.Or(tt.reserved, "nothing"))
+				}
+			}
+			run("check", file)
+			run("trust", "--yes", id)
+			if err := os.Remove(installed); err != nil {
+				t.Fatal(err)
+			}
+			run("install", "--yes", file)
+			if _, err := os.Stat(installed); (err == nil) != (tt.reserved == "") {
+				t.Errorf("the installed file after install: %v", err)
+			}
+		})
 	}
 }
 

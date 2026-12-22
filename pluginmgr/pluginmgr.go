@@ -269,6 +269,9 @@ func install(source, updateID string, yes, check bool) error {
 	if md.ID != name {
 		return fmt.Errorf("manifest ID %q does not match %q", md.ID, name)
 	}
+	if err := checkProvider(md); err != nil {
+		return err
+	}
 	hash := plugintrust.Hash(body)
 	version := versionText(md.Version)
 	var old []byte
@@ -377,6 +380,9 @@ func Trust(name string, assumeYes bool) error {
 	if md.ID != name {
 		return fmt.Errorf("manifest ID %q does not match %q", md.ID, name)
 	}
+	if err := checkProvider(md); err != nil {
+		return err
+	}
 	hash := plugintrust.Hash(data)
 	fmt.Fprintf(output, "Plugin: %s\nVersion: %s\n", printable(name), versionText(md.Version))
 	showApproval(hash, md.Permissions, trust.Permissions[name])
@@ -396,6 +402,23 @@ func Trust(name string, assumeYes bool) error {
 			return fmt.Errorf("plugin %q changed after cliamp showed it; run `cliamp plugins trust %s` again", name, name)
 		}
 		return err
+	}
+	return nil
+}
+
+// ReservedProviders holds the IDs and the lower-case names that the provider of
+// a plugin cannot use.
+var ReservedProviders map[string]bool
+
+// checkProvider refuses a provider that the player skips.
+func checkProvider(m wasm.Manifest) error {
+	if m.Provider == nil {
+		return nil
+	}
+	for _, name := range []string{m.ID, m.Name} {
+		if ReservedProviders[strings.ToLower(name)] {
+			return fmt.Errorf("cliamp reserves the provider ID or name %q for its own use and does not load this provider", printable(name))
+		}
 	}
 	return nil
 }

@@ -462,6 +462,7 @@ func eachPlugin(args []string, run func(string) error) error {
 }
 
 func pluginsCommand() *cli.Command {
+	pluginmgr.ReservedProviders = reservedProviders()
 	return &cli.Command{
 		Name:  "plugins",
 		Usage: "manage Wasm plugins",
