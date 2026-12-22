@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,6 +88,62 @@ func TestSetupRewriteKeepsUserLines(t *testing.T) {
 				t.Errorf("config =\n%s\nwant\n%s", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestSetupUserIDFollowsTheAccount runs the wizard over a config with user_id.
+// The key selects the account of an API key, so a save must keep it for the
+// same account and remove it for another one. The forms do not show it.
+func TestSetupUserIDFollowsTheAccount(t *testing.T) {
+	const (
+		token    = "url = \"https://nas/\"\ntoken = \"key\"\nuser_id = \"u1\"\n"
+		named    = "url = \"https://nas\"\ntoken = \"key\"\nuser = \"alice\"\nuser_id = \"u1\"\n"
+		password = "url = \"https://nas\"\nuser = \"alice\"\npassword = \"pw\"\nuser_id = \"u1\"\n"
+	)
+	for _, tt := range []struct {
+		name   string
+		config string
+		auth   string
+		edit   map[string]string
+		want   string
+	}{
+		{"token without a change", token, "token", nil, "u1"},
+		{"another token", token, "token", map[string]string{"token": "key2"}, "u1"},
+		{"token and user name without a change", named, "token", nil, "u1"},
+		{"password without a change", password, "password", nil, "u1"},
+		{"another password", password, "password", map[string]string{"password": "pw2"}, "u1"},
+		{"another server", token, "token", map[string]string{"url": "https://other"}, ""},
+		{"another user name", password, "password", map[string]string{"user": "bob"}, ""},
+		{"from token to password", named, "password", map[string]string{"password": "pw"}, ""},
+		{"from password to token", password, "token", map[string]string{"token": "key"}, ""},
+	} {
+		for section, authKey := range map[string]string{"jellyfin": keyJellyfinAuth, "emby": keyEmbyAuth} {
+			t.Run(section+"/"+tt.name, func(t *testing.T) {
+				dir := t.TempDir()
+				t.Setenv("CLIAMP_CONFIG_DIR", dir)
+				if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("["+section+"]\n"+tt.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				m := newSetupModel()
+				if err := m.openTarget(section); err != nil {
+					t.Fatal(err)
+				}
+				m.values[authKey] = tt.auth
+				m.refreshVisibleFields()
+				maps.Copy(m.values, tt.edit)
+				m.submitForm()
+				if m.stage != stageValidating {
+					t.Fatalf("stage = %v, form error %v, want stageValidating", m.stage, m.formErr)
+				}
+				m.onValidateDone(nil)
+				if m.saveFailed != nil {
+					t.Fatal(m.saveFailed)
+				}
+				if got := rawSection(section)["user_id"]; got != tt.want {
+					t.Errorf("user_id = %q, want %q", got, tt.want)
+				}
+			})
+		}
 	}
 }
 

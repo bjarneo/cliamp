@@ -303,7 +303,7 @@ func providers() []providerSpec {
 						quotedKV("password", v["password"]),
 					)
 				}
-				return kv
+				return append(kv, keptUserID("jellyfin", v, v[keyJellyfinAuth] == "token")...)
 			},
 			prefill: func() map[string]string {
 				vals := copyKeys(rawSection("jellyfin"), "url", "token", "user", "password")
@@ -383,7 +383,7 @@ func providers() []providerSpec {
 						quotedKV("password", v["password"]),
 					)
 				}
-				return kv
+				return append(kv, keptUserID("emby", v, v[keyEmbyAuth] == "token")...)
 			},
 			prefill: func() map[string]string {
 				vals := copyKeys(rawSection("emby"), "url", "token", "user", "password")
@@ -578,6 +578,18 @@ func rawSection(section string) map[string]string {
 		return map[string]string{}
 	}
 	return m
+}
+
+// keptUserID returns the saved user_id of [section] while the form names the
+// account that it belongs to: the same server, user name and sign-in type. No
+// form shows the key, and a save removes it for another account.
+func keptUserID(section string, v map[string]string, token bool) []config.KeyValue {
+	saved := rawSection(section)
+	if saved["user_id"] == "" || saved["user"] != v["user"] || (saved["token"] != "") != token ||
+		strings.TrimRight(saved["url"], "/") != strings.TrimRight(v["url"], "/") {
+		return nil
+	}
+	return []config.KeyValue{quotedKV("user_id", saved["user_id"])}
 }
 
 func copyKeys(src map[string]string, keys ...string) map[string]string {
