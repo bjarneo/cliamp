@@ -338,6 +338,7 @@ func TestFeedErrors(t *testing.T) {
 		{"trailing text", emptyRSS + "not XML", "parsing feed", 200},
 		{"truncated", `<rss><channel><item>`, "parsing feed", 200},
 		{"truncated after episode", `<rss><channel><item><enclosure url="https://example.com/audio.mp3"/></item>`, "parsing feed", 200},
+		{"truncated in CDATA after episode", `<rss><channel><item><enclosure url="https://example.com/audio.mp3"/></item><item><description><![CDATA[Two`, "parsing feed", 200},
 		{"invalid UTF-8", "<rss><channel><title>\xff</title></channel></rss>", "parsing feed", 200},
 		{"unknown charset", `<?xml version="1.0" encoding="not-an-encoding"?>` + emptyRSS, "parsing feed", 200},
 		{"not found", emptyRSS, "http status 404", 404},

@@ -86,7 +86,7 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 		if !seenChannel || errors.Is(ctx.Err(), context.Canceled) {
 			return false
 		}
-		if syntax, ok := errors.AsType[*xml.SyntaxError](err); ok && len(episodes) > 0 && syntax.Msg != "unexpected EOF" {
+		if syntax, ok := errors.AsType[*xml.SyntaxError](err); ok && len(episodes) > 0 && !strings.HasPrefix(syntax.Msg, "unexpected EOF") {
 			return true
 		}
 		return body.N == 0 || len(episodes) >= maxFeedEpisodes
