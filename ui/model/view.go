@@ -1287,7 +1287,7 @@ func (m Model) renderProviderList() string {
 				lines = append(lines, dimStyle.Render("  Press Enter to search"))
 			}
 		} else {
-			if m.provSearch.query == "" {
+			if len(m.provSearch.results) == 0 && m.provSearch.query == "" {
 				lines = append(lines, dimStyle.Render("  Type to filter…"))
 			} else if len(m.provSearch.results) == 0 {
 				lines = append(lines, dimStyle.Render("  No matches"))

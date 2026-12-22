@@ -472,9 +472,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		m.provSearch.active = true
 		m.provSearch.query = ""
-		m.provSearch.results = nil
-		m.provSearch.cursor = 0
-		m.provSearch.scroll = 0
+		m.updateProvSearch()
 	case "ctrl+r":
 		return m.refreshActiveProvider(false)
 	case "f":
@@ -801,15 +799,13 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		m.search.active = true
 		m.search.query = ""
-		m.search.results = nil
-		m.search.cursor = 0
-		m.search.scroll = 0
 		m.prevFocus = m.focus
 		m.focus = focusSearch
 		// Search now renders in the playlist region; recompute chrome so the
 		// search header/help are reflected in the visible-row budget.
 		m.refreshChrome()
 		m.applyHeightMode()
+		m.updateSearch()
 
 	case "ctrl+f":
 		m.openProviderSearch()

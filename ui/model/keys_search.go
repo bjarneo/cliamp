@@ -178,17 +178,19 @@ func (m *Model) restoreCatalog(cs provider.CatalogSearcher) tea.Cmd {
 	return m.fetchProviderPlaylists()
 }
 
+// updateProvSearch filters the lists of the provider pane by the current query.
+// With no query it keeps every row, with the cursor on the row of the pane.
 func (m *Model) updateProvSearch() {
-	m.provSearch.results = nil
 	m.provSearch.cursor = 0
 	m.provSearch.scroll = 0
-	if m.provSearch.query == "" {
-		return
-	}
 	lists := m.provPane.lists
 	m.provSearch.results = fuzzyRank(m.provSearch.query, len(lists), func(i int) string {
 		return lists[i].Name
 	})
+	if m.provSearch.query == "" {
+		m.provSearch.cursor, m.provSearch.scroll = m.provPane.cursor, m.provPane.scroll
+		m.provSearchMaybeAdjustScroll()
+	}
 }
 
 func (m *Model) searchMaybeAdjustScroll(visible int) {

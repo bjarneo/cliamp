@@ -2,9 +2,12 @@ package model
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/playlist"
 )
@@ -91,6 +94,104 @@ func TestFilterPageKeysMoveThroughTheMatches(t *testing.T) {
 				if cursor < scroll || cursor >= scroll+rows {
 					t.Fatalf("after %s the list shows %d rows from %d, without the cursor on %d", step.keys, rows, scroll, cursor)
 				}
+			}
+		})
+	}
+}
+
+// A filter keeps the rows of its list until the user types. The cursor stays on
+// the selected row, and Enter acts on that row as it does in the list.
+func TestFilterKeepsEveryRowWithoutAQuery(t *testing.T) {
+	tracks, lists := make([]playlist.Track, 4), make([]playlist.PlaylistInfo, 4)
+	for i := range 4 {
+		name := fmt.Sprintf("Song %d", i)
+		tracks[i], lists[i] = playlist.Track{Path: name, Title: name}, playlist.PlaylistInfo{ID: name, Name: name}
+	}
+	name := regexp.MustCompile(`Song \d`)
+	onTrack := func(m *Model) int { return m.search.results[m.search.cursor] }
+	played := func(m *Model) bool { return m.playlist.Index() == 2 && !m.search.active }
+	for _, tt := range []struct {
+		name     string
+		setup    func(m *Model)
+		selected func(m *Model) int
+		entered  func(m *Model) bool
+	}{
+		{"playlist", func(m *Model) {}, onTrack, played},
+		{"shuffled playlist", func(m *Model) { m.playlist.ToggleShuffle() }, onTrack, played},
+		{"source list", func(m *Model) { m.focus = focusProvider },
+			func(m *Model) int { return m.provSearch.results[m.provSearch.cursor] },
+			func(m *Model) bool { return m.provPane.opening == "Song 2" && !m.provSearch.active }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newLayoutTestModel(80, 24)
+			m.replacePlayerPlaylist(tracks)
+			m.provider = commandsTestProvider{name: "Music", lists: lists}
+			m.provPane.lists = lists
+			tt.setup(&m)
+			m.plCursor, m.provPane.cursor = 2, 2
+			m.recomputeLayout()
+			rows := func() []string { return name.FindAllString(ansi.Strip(m.renderMainBody()), -1) }
+			all := rows()
+			if len(all) != 4 {
+				t.Fatalf("rows = %q, want 4", all)
+			}
+			for _, step := range []struct {
+				key      string
+				want     []string
+				selected int
+			}{{"/", all, 2}, {"3", []string{"Song 3"}, 3}, {"backspace", all, 2}} {
+				pressKey(t, &m, step.key)
+				if got := rows(); !slices.Equal(got, step.want) {
+					t.Fatalf("rows after %s = %q, want %q", step.key, got, step.want)
+				}
+				if got := tt.selected(&m); got != step.selected {
+					t.Fatalf("selected row after %s = %d, want %d", step.key, got, step.selected)
+				}
+			}
+			pressKey(t, &m, "enter")
+			if !tt.entered(&m) {
+				t.Error("Enter does not act on the selected row")
+			}
+		})
+	}
+}
+
+// Each filter that Enter applies has the same words for Esc and Enter. The
+// playlist manager and the playlist picker use the field for names too.
+func TestFiltersNameTheirKeysTheSame(t *testing.T) {
+	typing := filterList{filtering: true}
+	for _, tt := range []struct {
+		name  string
+		setup func(m *Model)
+		field func(m *Model) // the name field that takes the place of the filter
+	}{
+		{"keymap", func(m *Model) { m.keymap = keymapOverlay{visible: true, filterList: typing} }, nil},
+		{"file browser", func(m *Model) { m.fileBrowser = fileBrowserState{visible: true, filterList: typing} }, nil},
+		{"provider browser", func(m *Model) {
+			m.navBrowser = navBrowserState{visible: true, prov: commandsTestProvider{name: "Music"}, mode: navBrowseModeByAlbum, searching: true}
+		}, nil},
+		{"theme picker", func(m *Model) { m.themePicker = themePickerState{visible: true, filterList: typing} }, nil},
+		{"visualizer picker", func(m *Model) { m.visPicker = visPickerState{visible: true, filterList: typing} }, nil},
+		{"subscriptions", func(m *Model) { m.subs.visible, m.subs.filtering = true, true }, nil},
+		{"playlist manager", func(m *Model) { m.plManager.visible, m.plManager.filtering = true, true },
+			func(m *Model) { m.plManager.filtering, m.plManager.screen = false, plMgrScreenNewName }},
+		{"playlist picker", func(m *Model) { m.plPicker = playlistPickerState{visible: true, filterList: typing} },
+			func(m *Model) { m.plPicker.filtering, m.plPicker.screen = false, plPickerNewName }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newLayoutTestModel(100, 30)
+			m.ensureCaches()
+			tt.setup(&m)
+			m.recomputeLayout()
+			if help := ansi.Strip(m.renderHelp()); !strings.HasPrefix(help, "Esc Cancel  Enter Apply filter") {
+				t.Errorf("hint bar = %q, want Esc Cancel and Enter Apply filter", help)
+			}
+			if tt.field == nil {
+				return
+			}
+			tt.field(&m)
+			if help := ansi.Strip(m.renderHelp()); !strings.HasPrefix(help, "Esc Cancel  Enter Confirm") {
+				t.Errorf("hint bar of the name field = %q, want Esc Cancel and Enter Confirm", help)
 			}
 		})
 	}

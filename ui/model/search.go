@@ -7,12 +7,16 @@ import (
 )
 
 // updateSearch filters the playlist by the current search query, ranking
-// matches by fuzzy relevance (best match first).
+// matches by fuzzy relevance (best match first). With no query it keeps every
+// row of the playlist, in the order and at the place that the playlist shows.
 func (m *Model) updateSearch() {
 	m.search.results = nil
 	m.search.cursor = 0
 	m.search.scroll = 0
 	if m.search.query == "" {
+		m.search.results, _ = m.playlist.OrderWindowShallow(0, m.playlist.Len())
+		m.search.cursor, m.search.scroll = m.plCursorRow(), m.plScroll
+		m.searchMaybeAdjustScroll(m.effectivePlaylistVisible())
 		return
 	}
 	names := m.playlist.DisplayNames()

@@ -127,13 +127,14 @@ The Metadata shortcut is inactive while a text input is active.
 
 ### Search and filter modes
 
-`/` filters the list on the screen. `Ctrl+F` searches the active provider. In
-Radio and Podcasts, `/` sends the query to the provider when you press
-`Enter`.
+`/` filters the list on the screen. The list keeps all its rows until you
+type. `Ctrl+F` searches the active provider. In Radio and Podcasts, `/` sends
+the query to the provider when you press `Enter`.
 
 In the keymap, file browser, provider browser, playlist manager and pickers, `Enter` applies the filter.
 Press `/` to edit it again. Press `Esc` to clear it before you leave the list.
-In the playback playlist, `Enter` plays the selected match. If no track matches, the field stays open.
+In the playback playlist, `Enter` plays the selected track. If no track matches, the field stays open.
+In a provider list, `Enter` opens the selected playlist.
 
 While a search or filter input is open, its line starts with a badge that
 names the mode and the source, such as `[Filter: Playlist]`, `[Filter: Files]`,
@@ -166,8 +167,8 @@ With EQ in focus, the selected band shows its exact frequency and gain, even if 
 
 Theme and visualizer pickers support `/` filtering. While you browse, arrow
 keys preview the selected option. `Enter` keeps it. `Esc` or `q` restores the option
-active when the picker opened. While you type a filter, `Enter` completes it
-and `Esc` clears it.
+active when the picker opened. While you type a filter, `Enter` applies it
+and `Esc` cancels it.
 
 ## Features
 

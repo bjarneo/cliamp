@@ -37,6 +37,7 @@ type helpCacheKey struct {
 	playing        bool
 	paused         bool
 	loadFailed     bool
+	listFilter     bool
 	layoutTier     layoutTier
 }
 
@@ -299,6 +300,7 @@ func (m Model) helpCacheKey(mode commandMode, width int) helpCacheKey {
 		playing:        m.isPlaying() || m.startPending(),
 		paused:         m.isPaused(),
 		loadFailed:     m.retryableLoad() != nil,
+		listFilter:     m.filtersPlaylists(),
 		layoutTier:     m.layout.tier,
 	}
 }

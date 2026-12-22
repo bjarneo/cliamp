@@ -220,8 +220,6 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeSubs, Keys: []string{"l"}, KeyLabel: "l", Label: "Latest episode, added to the queue", Keymap: true, ContextHelp: true},
 	{Mode: commandModeSubs, Keys: []string{"L"}, KeyLabel: "L", Label: "Latest from every show", Keymap: true, ContextHelp: true},
 	{Mode: commandModeSubs, Keys: []string{"esc", "F"}, KeyLabel: "Esc", RunKey: "esc", Label: "Close", ContextHelp: true, Cancel: true},
-	{Mode: commandModeSubsFilter, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Apply filter", ContextHelp: true, Primary: true},
-	{Mode: commandModeSubsFilter, Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Clear filter", ContextHelp: true, Cancel: true},
 	{Mode: commandModeMain, Keys: []string{"x"}, KeyLabel: "x", Label: "Remove selected track from playlist", Destructive: true, Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"w"}, KeyLabel: "w", Label: "Save track to playlist", Keymap: true},
 	{Mode: commandModeMain | commandModeProvider, Keys: []string{"N"}, KeyLabel: "N", Label: "Browse provider", LabelFor: func(m *Model) string {
@@ -374,9 +372,15 @@ var commandRegistry = []commandSpec{
 		}
 		return "Back"
 	}, ContextHelp: true, Cancel: true},
-	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch | commandModePlaylistManagerInput | commandModePlaylistPickerInput | commandModeSearch | commandModeNetSearch | commandModeSearchOverlay | commandModeJump | commandModeURL | commandModeAuthCode | commandModeProviderSearch, Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Cancel", ContextHelp: true, Cancel: true},
-	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Apply filter", ContextHelp: true, Primary: true},
-	{Mode: commandModePlaylistManagerInput | commandModePlaylistPickerInput | commandModeAuthCode, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Confirm", ContextHelp: true, Primary: true},
+	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch | commandModeThemePickerFilter | commandModeVisPickerFilter | commandModeSubsFilter | commandModePlaylistManagerInput | commandModePlaylistPickerInput | commandModeSearch | commandModeNetSearch | commandModeSearchOverlay | commandModeJump | commandModeURL | commandModeAuthCode | commandModeProviderSearch, Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Cancel", ContextHelp: true, Cancel: true},
+	{Mode: commandModeKeymapSearch | commandModeFileBrowserSearch | commandModeNavSearch | commandModeThemePickerFilter | commandModeVisPickerFilter | commandModeSubsFilter, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Apply filter", ContextHelp: true, Primary: true},
+	{Mode: commandModeAuthCode, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Confirm", ContextHelp: true, Primary: true},
+	{Mode: commandModePlaylistManagerInput | commandModePlaylistPickerInput, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Confirm", LabelFor: func(m *Model) string {
+		if m.filtersPlaylists() {
+			return "Apply filter"
+		}
+		return "Confirm"
+	}, ContextHelp: true, Primary: true},
 	{Mode: commandModeSearch, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Play", ContextHelp: true, Primary: true},
 	{Mode: commandModeURL, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Load", ContextHelp: true, Primary: true},
 	{Mode: commandModeJump, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Jump", ContextHelp: true, Primary: true},
@@ -467,8 +471,6 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeVisPicker, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Save", ContextHelp: true, Primary: true},
 	{Mode: commandModeVisPicker, Keys: []string{"up", "down", "k", "j"}, KeyLabel: "Up Down", Label: "Preview", ContextHelp: true},
 	{Mode: commandModeVisPicker, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Prominent: true},
-	{Mode: commandModeThemePickerFilter | commandModeVisPickerFilter, Keys: []string{"esc"}, KeyLabel: "Esc", Label: "Cancel filter", ContextHelp: true, Cancel: true},
-	{Mode: commandModeThemePickerFilter | commandModeVisPickerFilter, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Finish filter", ContextHelp: true, Primary: true},
 	{Mode: commandModeQueue, Keys: []string{"d"}, KeyLabel: "d", Label: "Audio device picker", Keymap: true, ContextHelp: true},
 	{Mode: commandModeQueue, Keys: []string{"x"}, KeyLabel: "x", Label: "Remove", Destructive: true, ContextHelp: true, Primary: true, Enabled: func(m *Model) bool { return m.playlist != nil && m.playlist.QueueLen() > 0 }},
 	{Mode: commandModeQueue, Keys: []string{"c"}, KeyLabel: "c", Label: "Clear", Destructive: true, ContextHelp: true, Enabled: func(m *Model) bool { return m.playlist != nil && m.playlist.QueueLen() > 0 }},
@@ -590,6 +592,15 @@ func (m Model) promptCommands() []commandSpec {
 
 func hasTracks(m *Model) bool {
 	return m.playlist != nil && m.playlist.Len() > 0
+}
+
+// filtersPlaylists reports whether the text field of the playlist picker or
+// the playlist manager holds a filter. The same field takes a playlist name.
+func (m *Model) filtersPlaylists() bool {
+	if m.plPicker.visible {
+		return m.plPicker.filtering
+	}
+	return m.plManager.filtering
 }
 
 func filesMarked(m *Model) bool {

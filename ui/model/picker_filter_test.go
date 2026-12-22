@@ -132,7 +132,7 @@ func TestVisualizerPickerFilterPreservesModeIndex(t *testing.T) {
 func TestPickerFilterHelpDescribesFilterInput(t *testing.T) {
 	m := Model{themePicker: themePickerState{visible: true, filterList: filterList{filtering: true}}}
 	plain := ansi.Strip(m.renderHelp())
-	if !strings.Contains(plain, "Cancel filter") || !strings.Contains(plain, "Finish filter") {
+	if !strings.Contains(plain, "Esc Cancel") || !strings.Contains(plain, "Enter Apply filter") {
 		t.Fatalf("theme filter help = %q, want filter actions", plain)
 	}
 }
