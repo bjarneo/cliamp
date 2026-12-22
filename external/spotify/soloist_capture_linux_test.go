@@ -230,3 +230,36 @@ func TestSoloistExpiredNamesTheUsedBuild(t *testing.T) {
 		t.Errorf("pair: error = %v, want ErrSoloistExpired that names soloist_path", err)
 	}
 }
+
+// Soloist can end right after it wrote why it does not start.
+func TestSoloistFailedStartKeepsReason(t *testing.T) {
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Skip(err)
+	}
+	tools := newFakeAudioTools(t)
+	opts := SoloistOptions{APIKey: "key", BinaryPath: filepath.Join(tools.dir, "soloist"), DataDir: t.TempDir(), CacheDir: t.TempDir()}
+	for _, tt := range []struct {
+		name, reason, child string
+		starts              int
+		want                error
+	}{
+		{name: "not paired", reason: "waiting for login", starts: 20, want: ErrSoloistNotPaired},
+		{name: "data directory in use", reason: "another session is running", starts: 20, want: ErrSoloistBusy},
+		{name: "a child keeps the output open", reason: "waiting for login", child: "SLEEP 10 &", starts: 1, want: ErrSoloistNotPaired},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tools.write(t, "output", strings.Repeat("a line that cliamp ignores\n", 2000)+tt.reason+"\n")
+			tools.script(t, "soloist", "[ \"$1\" = --version ] && exit 0\n"+cat+" DIR/output >&2\n"+tt.child+"\nexit 1")
+			for range tt.starts {
+				start := time.Now()
+				if _, err := startSoloistDaemon(t.Context(), opts, ""); !errors.Is(err, tt.want) {
+					t.Fatalf("start error = %v, want %v", err, tt.want)
+				}
+				if took := time.Since(start); took > 5*time.Second {
+					t.Fatalf("the failed start took %v", took)
+				}
+			}
+		})
+	}
+}

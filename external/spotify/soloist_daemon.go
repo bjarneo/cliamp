@@ -25,6 +25,10 @@ const (
 	soloistWSReadyTimeout   = 15 * time.Second
 	soloistLoginWaitTimeout = 10 * time.Second
 	soloistTrackStartWait   = 15 * time.Second
+
+	// soloistOutputWait limits the read of the last output after Soloist
+	// ended, because a child of Soloist can keep the pipe open.
+	soloistOutputWait = 500 * time.Millisecond
 )
 
 // soloistTrackTracker maintains the synchronized playback state of one active
@@ -564,11 +568,9 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 		cmd.Env = soloistEnv(os.Environ(), strings.TrimSpace(opts.AudioDevice))
 	}
 
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, fmt.Errorf("spotify: pipe Soloist stderr: %w", err)
-	}
-	cmd.Stdout = cmd.Stderr
+	output, outputW := io.Pipe()
+	cmd.Stdout, cmd.Stderr = outputW, outputW
+	cmd.WaitDelay = soloistOutputWait
 	endWithParent(cmd)
 
 	d := &soloistDaemon{
@@ -587,13 +589,12 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 		err := cmd.Start()
 		started <- err
 		if err == nil {
-			d.waitProcess()
+			d.waitProcess(output, outputW)
 		}
 	}()
 	if err := <-started; err != nil {
 		return nil, fmt.Errorf("spotify: start Soloist: %w", err)
 	}
-	go d.scanDiagnostics(stderrPipe)
 
 	wsURL, err := d.waitWSEndpoint(ctx)
 	if err != nil {
@@ -678,8 +679,17 @@ func (d *soloistDaemon) scanDiagnostics(r io.Reader) {
 	}
 }
 
-func (d *soloistDaemon) waitProcess() {
+// waitProcess waits for the end of Soloist and for the scan of its output. The
+// last lines can hold the reason of a failed start.
+func (d *soloistDaemon) waitProcess(output *io.PipeReader, outputW *io.PipeWriter) {
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		d.scanDiagnostics(output)
+	}()
 	err := d.cmd.Wait()
+	_ = outputW.Close()
+	<-scanned
 	d.exitErr = err
 	if err != nil {
 		var exitErr *exec.ExitError
