@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/iotest"
 )
@@ -72,5 +76,70 @@ func TestWAVReadEndsInsideFrame(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A WAV stream can end before the size in its header. The decoder then returned
+// no samples and no end, and the prefetch read it in an endless loop.
+func TestWAVStreamEndsBeforeItsSize(t *testing.T) {
+	file := wavFile(2, 16, 30*44100*4, quietTone(5000, 16))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(file)
+		w.(http.Flusher).Flush()
+		if r.URL.Path == "/dropped.wav" {
+			panic(http.ErrAbortHandler)
+		}
+	}))
+	defer srv.Close()
+
+	tests := []struct {
+		name, path string
+		wantErr    bool
+	}{
+		{name: "complete response", path: "/complete.wav"},
+		{name: "dropped connection", path: "/dropped.wav", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &Player{sr: 44100, bitDepth: 16, resampleQuality: 1}
+			tp, err := p.buildPipeline(srv.URL+tt.path, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tp.close()
+			streamToEnd(t, tp.stream)
+			if err := tp.streamErr(); (err != nil) != tt.wantErr {
+				t.Errorf("stream error = %v, want an error: %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestShortWAVFileSeeksBackAfterItsEnd(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "short.wav")
+	if err := os.WriteFile(path, wavFile(2, 16, 30*44100*4, quietTone(5000, 16)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := decodeWithExt(f, ".wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	buf := make([][2]float64, 4096)
+	for _, start := range []int{0, 4000} {
+		if err := d.Seek(start); err != nil {
+			t.Fatal(err)
+		}
+		if frames := streamToEnd(t, d); frames != 5000-start {
+			t.Errorf("from %d: streamed %d samples, want %d", start, frames, 5000-start)
+		}
+		if n, ok := d.Stream(buf); n != 0 || ok {
+			t.Errorf("Stream = (%d, %v) after the end, want (0, false)", n, ok)
+		}
 	}
 }

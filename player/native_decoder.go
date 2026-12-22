@@ -13,27 +13,35 @@ import (
 // panic on damaged audio data, and a panic on the audio goroutine ends the
 // process and leaves the terminal in raw mode. nativeDecoder ends the track
 // with an error instead.
+//
+// It also ends the track after a short read. The WAV decoder of beep returns
+// no samples and no end when the data stops before the size in the header.
 type nativeDecoder struct {
 	beep.StreamSeekCloser
-	err error
+	ended bool
+	err   error
 }
 
 func (d *nativeDecoder) Stream(samples [][2]float64) (n int, ok bool) {
-	if d.err != nil {
+	if d.ended || d.err != nil {
 		return 0, false
 	}
 	defer recoverDecoder(&d.err)
-	return d.StreamSeekCloser.Stream(samples)
+	n, ok = d.StreamSeekCloser.Stream(samples)
+	if n < len(samples) {
+		d.ended, ok = true, n > 0
+	}
+	return n, ok
 }
 
-// Seek clears the error, so a decoder that failed can play from another
+// Seek clears the end and the error, so the decoder can play from another
 // position.
 func (d *nativeDecoder) Seek(p int) (err error) {
 	defer recoverDecoder(&err)
 	if err := d.StreamSeekCloser.Seek(p); err != nil {
 		return err
 	}
-	d.err = nil
+	d.ended, d.err = false, nil
 	return nil
 }
 
