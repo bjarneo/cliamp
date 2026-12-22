@@ -766,8 +766,9 @@ func (p *Playlist) PeekNext() (Track, bool) {
 	return cloneTrack(p.tracks[idx]), true
 }
 
-// Prev moves to the previous track, skipping unavailable tracks.
-// Wraps around with RepeatAll.
+// Prev moves to the previous track, skipping unavailable tracks. From a
+// queued track, that is the track in play order that played before it. Wraps
+// around with RepeatAll.
 func (p *Playlist) Prev() (Track, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -776,9 +777,13 @@ func (p *Playlist) Prev() (Track, bool) {
 	}
 	origPos := p.pos
 	origQueuedIdx := p.queuedIdx
+	prevSlot := p.pos - 1
+	if p.queuedIdx >= 0 {
+		prevSlot = p.nextSlot() - 1
+	}
 	p.queuedIdx = -1
 
-	if orderPos, idx, ok := p.lastPlayableOrderSlot(p.pos - 1); ok {
+	if orderPos, idx, ok := p.lastPlayableOrderSlot(prevSlot); ok {
 		p.pos = orderPos
 		if p.pos != origPos || p.queuedIdx != origQueuedIdx {
 			p.revision++

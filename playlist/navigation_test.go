@@ -171,6 +171,59 @@ func TestPrevRepeatAll(t *testing.T) {
 	}
 }
 
+// A play-next track plays outside the play order, so Prev goes back to the
+// track that played before it.
+func TestPrevFromPlayNextTrack(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		repeat RepeatMode
+		start  int    // the track that plays before the play-next tracks
+		queue  []int  // the play-next tracks
+		remove int    // the row to remove, -1 for none
+		want   string // the titles that Prev returns, "-" when it returns false
+	}{
+		{name: "first track", queue: []int{3}, remove: -1, want: "A-"},
+		{name: "middle track", start: 1, queue: []int{3}, remove: -1, want: "BA-"},
+		{name: "two play-next tracks", start: 1, queue: []int{3, 0}, remove: -1, want: "BA-"},
+		{name: "the same track again", start: 1, queue: []int{1}, remove: -1, want: "BA-"},
+		{name: "repeat all", repeat: RepeatAll, queue: []int{2}, remove: -1, want: "ADCB"},
+		{name: "a play-next track that was next in order", start: 1, queue: []int{2}, remove: -1, want: "BA-"},
+		{name: "after a removal of the track before it", start: 1, queue: []int{3}, remove: 1, want: "A-"},
+		{name: "after a removal of the first track", queue: []int{3}, remove: 0, want: "-"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := makePlaylist(4, false) // A B C D
+			p.SetIndex(tt.start)
+			p.SetRepeat(tt.repeat)
+			for _, idx := range tt.queue {
+				p.Queue(idx)
+			}
+			for range tt.queue {
+				p.Next()
+			}
+			if tt.remove >= 0 {
+				p.Remove(tt.remove)
+			}
+			playing, _ := p.Current()
+			var got strings.Builder
+			for range len(tt.want) {
+				track, ok := p.Prev()
+				if !ok {
+					if got.Len() == 0 && track.Title != playing.Title {
+						t.Fatalf("Prev() without a previous track = %q, want %q", track.Title, playing.Title)
+					}
+					got.WriteString("-")
+					break
+				}
+				got.WriteString(track.Title)
+			}
+			if got.String() != tt.want {
+				t.Fatalf("Prev() plays %q, want %q", got.String(), tt.want)
+			}
+		})
+	}
+}
+
 func TestPeekNextBasic(t *testing.T) {
 	p := makePlaylist(3, false)
 
