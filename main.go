@@ -553,9 +553,10 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, m
 		if headless {
 			return nil, err
 		}
-		// The TUI hides stderr until it quits, so the log names the reason too.
+		// The TUI hides stderr until it quits, so the footer and the log name
+		// the reason too.
 		fmt.Fprintln(os.Stderr, err)
-		applog.Warn("remote control (IPC) unavailable: %v", err)
+		applog.UserWarn("remote control (IPC) unavailable: %v", err)
 		return func() {}, nil
 	}
 	go publishJobEvents(srv.Done(), srv.JobStore(), broker)

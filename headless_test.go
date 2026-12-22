@@ -365,8 +365,8 @@ func captureStderr(t *testing.T, fn func()) string {
 }
 
 // When another instance holds the socket, headless mode cannot start, so
-// startIPC returns an error. The TUI prints and logs the error and runs
-// without the socket. The message has one ipc: prefix.
+// startIPC returns an error. The TUI prints the error, shows it in the footer,
+// logs it and runs without the socket. The message has one ipc: prefix.
 func TestStartIPCWithTheSocketInUse(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
@@ -383,6 +383,7 @@ func TestStartIPCWithTheSocketInUse(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer closeLog()
+			applog.Drain()
 			var stop func()
 			printed := captureStderr(t, func() {
 				stop, err = startIPC(func(tea.Msg) {}, ipc.NewBroker(), nil, ipcMethods(tt.headless, false), tt.headless)
@@ -411,6 +412,13 @@ func TestStartIPCWithTheSocketInUse(t *testing.T) {
 			}
 			if !tt.headless && !strings.Contains(string(logged), strings.TrimSpace(message)) {
 				t.Fatalf("cliamp.log = %q, want %q", logged, message)
+			}
+			footer := ""
+			for _, entry := range applog.Drain() {
+				footer += entry.Text
+			}
+			if shown := strings.Contains(footer, strings.TrimSpace(message)); shown == tt.headless {
+				t.Fatalf("footer = %q, want the reason only in the TUI", footer)
 			}
 		})
 	}
