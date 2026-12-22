@@ -1,8 +1,6 @@
 package model
 
 import (
-	"fmt"
-
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/resolve"
@@ -100,7 +98,7 @@ func (m *Model) handleNavTracksLoaded(msg navTracksLoadedMsg) {
 			m.isActiveProvider(m.navBrowser.prov.Name()) && pr.CanRefreshPlaylist(m.navBrowser.selAlbum.ID) {
 			m.activeProviderPlaylistID = m.navBrowser.selAlbum.ID
 		}
-		loaded := fmt.Sprintf("%d tracks", len(msg.tracks))
+		loaded := countOf(len(msg.tracks), "track")
 		if resolve.AtFeedLimit(msg.tracks) {
 			loaded = episodeCount(msg.tracks, m.navBrowser.selAlbum.TrackCount)
 		}

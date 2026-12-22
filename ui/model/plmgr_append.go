@@ -16,7 +16,7 @@ func (m *Model) addTracksToCurrentPlaylist(tracks []playlist.Track, what string)
 	}
 	wasEmpty = m.playlist.Len() == 0
 	m.appendTracks(tracks...)
-	m.status.Showf(statusTTLDefault, "Added %d track(s) from %s", len(tracks), what)
+	m.status.Showf(statusTTLDefault, "Added %s from %s", countOf(len(tracks), "track"), what)
 	return wasEmpty, true
 }
 

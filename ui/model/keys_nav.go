@@ -509,7 +509,7 @@ func (m *Model) handleNavTrackListKey(msg tea.KeyPressMsg) tea.Cmd {
 		tracks := m.navPlaybackTracks()
 		if len(tracks) > 0 {
 			start := m.appendTracks(tracks...)
-			m.status.Showf(statusTTLMedium, "Added %d tracks", len(tracks))
+			m.status.Showf(statusTTLMedium, "Added %s", countOf(len(tracks), "track"))
 			if m.idleForNewTrack() {
 				m.playlist.SelectAdded(start)
 				m.plCursor = start
@@ -595,7 +595,7 @@ func (m *Model) replacePlaylistFromNav() tea.Cmd {
 	m.cancelNavRequests()
 	m.navBrowser.visible = false
 	m.replaceQueue(tracks)
-	m.status.Successf(statusTTLDefault, "Replaced queue with %d tracks", len(tracks))
+	m.status.Successf(statusTTLDefault, "Replaced queue with %s", countOf(len(tracks), "track"))
 	return m.playCurrentTrack()
 }
 

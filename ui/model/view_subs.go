@@ -1,14 +1,12 @@
 package model
 
-import (
-	"fmt"
-)
+import ()
 
 // subsHeaderLine renders the overlay header: the filter prompt while filtering,
 // otherwise the show count.
 func (m *Model) subsHeaderLine() string {
 	if m.subs.filtering {
-		return m.filterHeader("Filter: Shows", "subs-filter", m.subs.filter, fmt.Sprintf("%d shows", len(m.subsVisibleShows())))
+		return m.filterHeader("Filter: Shows", "subs-filter", m.subs.filter, countOf(len(m.subsVisibleShows()), "show"))
 	}
 	return sepHeaderN("Subscriptions", m.subs.cursor+1, len(m.subsVisibleShows()), m.layout.panelWidth)
 }

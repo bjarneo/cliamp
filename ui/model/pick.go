@@ -165,13 +165,10 @@ func (m *Model) applyChatPicker() tea.Cmd {
 	m.provPane.picked = nil
 	m.provPane.pickPrev = nil
 	m.replaceProviderLists(rows)
-	switch {
-	case everything:
+	if everything {
 		m.status.Show("Showing every chat.", statusTTLShort)
-	case len(ids) == 1:
-		m.status.Show("Showing 1 chat.", statusTTLShort)
-	default:
-		m.status.Showf(statusTTLShort, "Showing %d chats.", len(ids))
+	} else {
+		m.status.Showf(statusTTLShort, "Showing %s.", countOf(len(ids), "chat"))
 	}
 	return nil
 }

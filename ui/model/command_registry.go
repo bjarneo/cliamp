@@ -448,7 +448,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeKeymap, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true},
 	{Mode: commandModeInfo, Keys: []string{"up", "down", "j", "k"}, KeyLabel: "Up Down", Label: "Scroll", ContextHelp: true, Prominent: true},
 	{Mode: commandModeThemePicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Cancel preview", ContextHelp: true, Cancel: true},
-	{Mode: commandModeThemePicker, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Apply theme", ContextHelp: true, Primary: true},
+	{Mode: commandModeThemePicker, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Save", ContextHelp: true, Primary: true},
 	{Mode: commandModeThemePicker, Keys: []string{"up", "down", "k", "j"}, KeyLabel: "Up Down", Label: "Preview", ContextHelp: true},
 	{Mode: commandModeThemePicker, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Prominent: true},
 	{Mode: commandModeVisPicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Cancel preview", ContextHelp: true, Cancel: true},

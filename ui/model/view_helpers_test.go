@@ -102,6 +102,14 @@ func TestPodcastNowPlayingKeepsShowName(t *testing.T) {
 	}
 }
 
+func TestCountOf(t *testing.T) {
+	for n, want := range map[int]string{0: "0 tracks", 1: "1 track", 2: "2 tracks"} {
+		if got := countOf(n, "track"); got != want {
+			t.Errorf("countOf(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
 func TestFormatTrackTime(t *testing.T) {
 	tests := []struct {
 		secs int

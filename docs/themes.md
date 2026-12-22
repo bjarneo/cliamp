@@ -2,7 +2,7 @@
 
 cliamp includes 22 color themes that pass contrast checks. You can add custom themes with TOML files.
 
-Press `t` during playback to open the theme picker. Use `↑`/`↓` to navigate and preview each theme. Press `Enter` to select it or `Esc` to cancel.
+Press `t` during playback to open the theme picker. Use `↑`/`↓` to navigate and preview each theme. Press `Enter` to save it or `Esc` to cancel.
 
 cliamp saves your selection and restores it at the next start. A theme from
 `--start-theme` applies to one session, and cliamp does not save it.

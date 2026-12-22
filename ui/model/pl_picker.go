@@ -261,11 +261,11 @@ func (m *Model) writePickerTracks(name string) bool {
 	}
 	switch {
 	case added > 0 && skipped > 0:
-		m.status.Warningf(statusTTLBatch, "Added %d to %q, skipped %d duplicates", added, name, skipped)
+		m.status.Warningf(statusTTLBatch, "Added %d to %q, skipped %s", added, name, countOf(skipped, "duplicate"))
 	case added > 0:
 		m.status.Showf(statusTTLDefault, "Added %d to %q", added, name)
 	case skipped > 0:
-		m.status.Warningf(statusTTLDefault, "Skipped %d duplicates in %q", skipped, name)
+		m.status.Warningf(statusTTLDefault, "Skipped %s in %q", countOf(skipped, "duplicate"), name)
 	default:
 		m.status.Warningf(statusTTLDefault, "Nothing added to %q", name)
 	}

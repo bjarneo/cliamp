@@ -211,11 +211,7 @@ func playlistLabel(prefix string, p playlist.PlaylistInfo) string {
 	out := prefix + terminalText(p.Name)
 	var parts []string
 	if p.TrackCount > 0 || p.ID == favorites.PlaylistName {
-		count := fmt.Sprintf("%d tracks", p.TrackCount)
-		if p.TrackCount == 1 {
-			count = "1 track"
-		}
-		parts = append(parts, count)
+		parts = append(parts, countOf(p.TrackCount, "track"))
 	}
 	if p.DirSourceCount == 0 {
 		if d := formatPlaylistDuration(playlist.KnownSecs(p.DurationSecs)); d != "" {

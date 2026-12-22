@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"iter"
+	"strconv"
 	"strings"
 	"time"
 
@@ -103,6 +104,14 @@ func albumViewName(album provider.AlbumInfo) string {
 		name = strings.TrimSpace(name) + restrictedViewSuffix
 	}
 	return terminalText(name)
+}
+
+// countOf returns n with its noun, such as "1 track" or "2 tracks".
+func countOf(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return strconv.Itoa(n) + " " + noun
 }
 
 // formatListMatchCount returns a human-readable "matches of total" summary

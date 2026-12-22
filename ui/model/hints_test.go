@@ -42,7 +42,7 @@ func TestHintsAt80Columns(t *testing.T) {
 		{name: "theme picker", open: func(m *Model) {
 			m.themePicker.visible = true
 			m.themes = make([]theme.Theme, 40)
-		}, want: []string{"Enter Apply theme", "/ Filter"}},
+		}, want: []string{"Enter Save", "/ Filter"}},
 		{name: "visualizer picker", open: func(m *Model) { m.visPicker.visible = true }, want: []string{"/ Filter"}},
 		{name: "EQ", open: func(m *Model) { m.focus = focusEQ }, want: []string{"Esc Playlist", "Up Down Gain"}},
 		{name: "repeat", open: func(m *Model) { m.focus = focusRepeat }, want: []string{"Esc Playlist", "Enter Cycle repeat", "Arrows Choose"}},

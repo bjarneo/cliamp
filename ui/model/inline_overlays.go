@@ -326,7 +326,7 @@ func (m Model) renderQueueBody() string {
 		}, budget)
 	}
 	if m.queue.confirmClear {
-		lines := []string{dimStyle.Render(fmt.Sprintf("  Remove all %d tracks?", total))}
+		lines := []string{dimStyle.Render(fmt.Sprintf("  Remove all tracks (%d)?", total))}
 		if m.hideHelpBar {
 			lines = append(lines, "  "+m.renderHelp())
 		}

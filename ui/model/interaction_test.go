@@ -646,7 +646,7 @@ func TestBrowsePlayableLeavesOpenInMainPlaylist(t *testing.T) {
 			if got.navBrowser.visible || got.focus != focusPlaylist || got.playlist.Len() != 1 {
 				t.Fatalf("browse entry %q result = nav:%t focus:%v tracks:%d", id, got.navBrowser.visible, got.focus, got.playlist.Len())
 			}
-			if !strings.Contains(got.status.text, "Replaced queue with 1 tracks") {
+			if !strings.Contains(got.status.text, "Replaced queue with 1 track") {
 				t.Fatalf("browse entry %q status = %+v", id, got.status)
 			}
 		})

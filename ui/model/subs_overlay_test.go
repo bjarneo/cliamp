@@ -628,13 +628,13 @@ func TestLoadStatusNamesTheFeedLimit(t *testing.T) {
 		{"open a long show of a category", browse, episodes(300, feed), "Replaced queue with the newest 300 of 2000 episodes"},
 		{"open a short show of a category", browse, episodes(10, feed), "Replaced queue with 10 tracks"},
 		{"add a long show", add(subsLoadAppend), episodes(300, feed), "Added the newest 300 episodes from Show"},
-		{"add a short show", add(subsLoadAppend), episodes(10, feed), "Added 10 episode(s) from Show"},
+		{"add a short show", add(subsLoadAppend), episodes(10, feed), "Added 10 episodes from Show"},
 		{"queue a long show", add(subsLoadQueue), episodes(300, feed), "Queued the newest 300 episodes from Show"},
 		{"play a long feed", playFeed, episodes(300, feed), "Loaded the newest 300 episodes"},
-		{"play a short feed", playFeed, episodes(10, feed), "Loaded 10 episode(s)"},
+		{"play a short feed", playFeed, episodes(10, feed), "Loaded 10 episodes"},
 		{"load the URL of a long feed", loadURL, episodes(300, feed), "Loaded the newest 300 episodes"},
-		{"load the URLs of 2 feeds", loadURL, append(episodes(200, feed), episodes(100, feed+"?2")...), "Loaded 300 track(s)"},
-		{"load the URL of a playlist", loadURL, episodes(300, ""), "Loaded 300 track(s)"},
+		{"load the URLs of 2 feeds", loadURL, append(episodes(200, feed), episodes(100, feed+"?2")...), "Loaded 300 tracks"},
+		{"load the URL of a playlist", loadURL, episodes(300, ""), "Loaded 300 tracks"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := stubSubsModel()

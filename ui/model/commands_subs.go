@@ -139,7 +139,7 @@ func (m *Model) loadLatestFromAllSubscriptions() tea.Cmd {
 	shows := append([]provider.SubscriptionInfo(nil), m.subs.shows...)
 	m.subs.loading = true
 	m.subs.err = ""
-	m.subs.status = fmt.Sprintf("Loading the newest episode of %d shows...", len(shows))
+	m.subs.status = "Loading the newest episode of " + countOf(len(shows), "show") + "..."
 
 	return func() tea.Msg {
 		latest := make([]*playlist.Track, len(shows))
@@ -214,9 +214,9 @@ func (m *Model) addLatestSweep(msg subsLatestAllMsg) bool {
 	}
 	m.appendTracks(msg.tracks...)
 	if len(msg.failed) > 0 {
-		m.subs.err = fmt.Sprintf("%d show(s) failed to load: %s", len(msg.failed), msg.failed[0])
+		m.subs.err = fmt.Sprintf("%s failed to load: %s", countOf(len(msg.failed), "show"), msg.failed[0])
 	}
-	m.status.Showf(statusTTLDefault, "Added the newest episode of %d show(s)", len(msg.tracks))
+	m.status.Showf(statusTTLDefault, "Added the newest episode of %s", countOf(len(msg.tracks), "show"))
 	return true
 }
 

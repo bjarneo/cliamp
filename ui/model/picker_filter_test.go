@@ -1,6 +1,8 @@
 package model
 
 import (
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,6 +57,9 @@ func TestThemePickerSelectPersistsSelectedTheme(t *testing.T) {
 	if got := saver.saved["theme"]; got != `"Ayu"` {
 		t.Fatalf("saved theme = %q, want %q", got, `"Ayu"`)
 	}
+	if m.status.text != "Theme: Ayu" {
+		t.Errorf("status = %q, want the name of the saved theme", m.status.text)
+	}
 	if m.themePicker.visible {
 		t.Fatal("theme picker remains visible after selection")
 	}
@@ -72,6 +77,36 @@ func TestThemePickerSelectPersistsDefaultAsEmptyValue(t *testing.T) {
 
 	if got := saver.saved["theme"]; got != `""` {
 		t.Fatalf("saved default theme = %q, want %q", got, `""`)
+	}
+}
+
+// The picker names the visualizer that it saved. A save that fails shows its
+// error and no confirmation.
+func TestVisualizerPickerSelectConfirms(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "saved", want: "Visualizer: Wave"},
+		{name: "not saved", err: errors.New("read-only file system")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newColumnTestModel(80, 24)
+			m.configSaver = &recordingSaver{err: tt.err}
+			m.openVisPicker()
+			m.visPicker.cursor = slices.Index(m.visPicker.modes, "Wave")
+			m.visPickerSelect()
+			if m.vis.ModeName() != "Wave" || m.visPicker.visible {
+				t.Fatalf("mode = %q, picker visible = %v", m.vis.ModeName(), m.visPicker.visible)
+			}
+			if tt.want != "" && m.status.text != tt.want {
+				t.Errorf("status = %q, want %q", m.status.text, tt.want)
+			}
+			if tt.want == "" && strings.HasPrefix(m.status.text, "Visualizer") {
+				t.Errorf("status = %q after a failed save", m.status.text)
+			}
+		})
 	}
 }
 

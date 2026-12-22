@@ -54,11 +54,14 @@ func (m *Model) themePickerSelect() {
 	if !m.themePickerApply() {
 		return
 	}
-	themeName := m.ThemeName()
-	if theme.IsDefaultName(themeName) {
-		themeName = ""
+	name := m.ThemeName()
+	saved := name
+	if theme.IsDefaultName(name) {
+		saved = ""
 	}
-	_ = m.saveConfigString("theme", themeName)
+	if m.saveConfigString("theme", saved) == nil {
+		m.status.Show("Theme: "+name, statusTTLShort)
+	}
 	m.themePicker.visible = false
 	m.themePicker.clearFilter()
 }
@@ -152,7 +155,9 @@ func (m *Model) visPickerSelect() {
 	if !m.visPickerApply() {
 		return
 	}
-	_ = m.saveConfigString("visualizer", m.vis.ModeName())
+	if m.saveConfigString("visualizer", m.vis.ModeName()) == nil {
+		m.status.Show("Visualizer: "+m.vis.ModeName(), statusTTLShort)
+	}
 	m.visPickerClose()
 }
 
@@ -508,13 +513,13 @@ func (m *Model) plMgrAddDirSources(target string, dirs []string) (added, skipped
 	}
 	switch {
 	case firstErr != nil && added > 0:
-		m.status.Showf(statusTTLDefault, "Added %d dir source(s) to %q; then failed: %s", added, target, firstErr)
+		m.status.Showf(statusTTLDefault, "Added %s to %q; then failed: %s", countOf(added, "directory source"), target, firstErr)
 	case firstErr != nil:
-		m.status.Errorf(statusTTLDefault, "Add dir source failed: %s", firstErr)
+		m.status.Errorf(statusTTLDefault, "Add directory source failed: %s", firstErr)
 	case added > 0 && skipped > 0:
-		m.status.Showf(statusTTLDefault, "Added %d dir source(s) to %q (%d already referenced)", added, target, skipped)
+		m.status.Showf(statusTTLDefault, "Added %s to %q (%d already referenced)", countOf(added, "directory source"), target, skipped)
 	case added > 0:
-		m.status.Showf(statusTTLDefault, "Added %d dir source(s) to %q", added, target)
+		m.status.Showf(statusTTLDefault, "Added %s to %q", countOf(added, "directory source"), target)
 	default:
 		m.status.Showf(statusTTLDefault, "%q already references that directory", target)
 	}

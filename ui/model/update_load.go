@@ -83,7 +83,7 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 func episodeCount(tracks []playlist.Track, total int) string {
 	switch {
 	case !resolve.AtFeedLimit(tracks):
-		return fmt.Sprintf("%d episode(s)", len(tracks))
+		return countOf(len(tracks), "episode")
 	case total > len(tracks):
 		return fmt.Sprintf("the newest %d of %d episodes", len(tracks), total)
 	}
@@ -108,7 +108,7 @@ func (m *Model) handleFeedsLoaded(msg feedsLoadedMsg) tea.Cmd {
 		if resolve.AtFeedLimit(msg.tracks) {
 			m.status.Showf(statusTTLDefault, "Loaded %s", episodeCount(msg.tracks, 0))
 		} else {
-			m.status.Showf(statusTTLDefault, "Loaded %d track(s)", len(msg.tracks))
+			m.status.Showf(statusTTLDefault, "Loaded %s", countOf(len(msg.tracks), "track"))
 		}
 	} else {
 		m.status.Warning("No tracks found at URL.", statusTTLDefault)
@@ -159,7 +159,7 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 		if err != nil {
 			m.status.Errorf(statusTTLDefault, "Add failed: %s", err)
 		} else if skipped > 0 {
-			m.status.Warningf(statusTTLBatch, "Added %d to %q, skipped %d duplicates", added, msg.targetPlaylist, skipped)
+			m.status.Warningf(statusTTLBatch, "Added %d to %q, skipped %s", added, msg.targetPlaylist, countOf(skipped, "duplicate"))
 		} else if added > 0 {
 			m.status.Showf(statusTTLDefault, "Added %d to %q", added, msg.targetPlaylist)
 		} else {
@@ -171,19 +171,19 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 		return m.refreshPaneAfterLocalWrite()
 	}
 	if msg.toPlaylist {
-		m.openPlaylistPicker(msg.tracks, fmt.Sprintf("%d tracks selected", len(msg.tracks)))
+		m.openPlaylistPicker(msg.tracks, countOf(len(msg.tracks), "track")+" selected")
 		return nil
 	}
 	if msg.replace {
 		m.replaceQueue(msg.tracks)
-		m.status.Successf(statusTTLDefault, "Replaced queue with %d track(s)", len(msg.tracks))
+		m.status.Successf(statusTTLDefault, "Replaced queue with %s", countOf(len(msg.tracks), "track"))
 		return m.playCurrentTrack()
 	}
 	first := m.appendTracks(msg.tracks...)
 	m.focus = focusPlaylist
 	m.applyHeightMode()
 	m.adjustScroll()
-	m.status.Successf(statusTTLDefault, "Added %d track(s)", len(msg.tracks))
+	m.status.Successf(statusTTLDefault, "Added %s", countOf(len(msg.tracks), "track"))
 	if m.idleForNewTrack() {
 		m.playlist.SelectAdded(first)
 		m.plCursor = first

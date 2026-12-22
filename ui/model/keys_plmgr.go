@@ -173,7 +173,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.status.Warning("The playlist is empty.", statusTTLShort)
 			return nil
 		}
-		m.openPlaylistPicker(tracks, fmt.Sprintf("Save %d loaded tracks", len(tracks)))
+		m.openPlaylistPicker(tracks, "Save "+countOf(len(tracks), "loaded track"))
 	case "r":
 		realIdx := m.plMgrPlaylistRealIndex(m.plManager.cursor)
 		if realIdx < 0 {
@@ -828,7 +828,7 @@ func (m *Model) plMgrRemoveSelectedTracks() {
 		}
 	}
 	undo := m.plMgrTrackUndo()
-	status := fmt.Sprintf("Removed %d track(s) from %q", len(indices), undo.name)
+	status := fmt.Sprintf("Removed %s from %q", countOf(len(indices), "track"), undo.name)
 	if !m.plMgrUpdateRows(undo, status, removeRows(m.plManager.tracks, indices)) {
 		return
 	}
