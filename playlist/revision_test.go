@@ -1,6 +1,11 @@
 package playlist
 
-import "testing"
+import (
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+)
 
 func TestRevisionIncrementsForStateChanges(t *testing.T) {
 	tests := []struct {
@@ -426,5 +431,44 @@ func TestEqualTrack(t *testing.T) {
 				t.Errorf("equalTrack() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// Two lists are equal only when each context in them is equal, also when a
+// list holds the contexts of more than one source.
+func TestEqualTracksComparesEachContext(t *testing.T) {
+	x := []Track{{Path: "/x1.mp3"}, {Path: "/x2.mp3"}}
+	y := []Track{{Path: "/y1.mp3"}, {Path: "/y2.mp3"}}
+	longer := append(slices.Clone(y), Track{Path: "/y3.mp3"})
+	list := func(second []Track) []Track {
+		return append(WithPlaybackContext(x), WithPlaybackContext(second)[:2]...)
+	}
+	if !equalTracks(list(y), list(y)) {
+		t.Error("two lists with equal contexts are not equal")
+	}
+	if equalTracks(list(y), list(longer)) {
+		t.Error("two lists are equal, but the context of the second source differs")
+	}
+}
+
+// Each track of a list from Jellyfin or Emby holds the complete list as its
+// context. A second load of the list and an undo must not compare all contexts.
+// The limit is far above the time of a linear comparison, and far below the
+// time of 400 million track comparisons.
+func TestReplaceWithTheSameLongContext(t *testing.T) {
+	tracks := make([]Track, 20000)
+	for i := range tracks {
+		tracks[i] = Track{Path: fmt.Sprintf("/music/%d.mp3", i), Title: "T", ProviderMeta: map[string]string{"id": "1"}}
+	}
+	p := New()
+	p.Replace(WithPlaybackContext(tracks))
+	before, snapshot, start := p.Revision(), p.Snapshot(), time.Now()
+	p.Replace(WithPlaybackContext(tracks))
+	p.Restore(snapshot)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("a second load and a restore took %v", took)
+	}
+	if got := p.Revision(); got != before {
+		t.Errorf("Revision() = %d, want %d, because the list did not change", got, before)
 	}
 }

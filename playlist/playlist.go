@@ -150,6 +150,11 @@ func cloneTracks(tracks []Track) []Track {
 }
 
 func equalTrack(a, b Track) bool {
+	return equalTrackFields(a, b) && equalTracks(a.playbackContext, b.playbackContext)
+}
+
+// equalTrackFields is equalTrack without the tracks of the playback context.
+func equalTrackFields(a, b Track) bool {
 	if a.Path != b.Path ||
 		a.Title != b.Title ||
 		a.Artist != b.Artist ||
@@ -171,22 +176,35 @@ func equalTrack(a, b Track) bool {
 		a.playbackContextIndex != b.playbackContextIndex {
 		return false
 	}
-	if (a.ProviderMeta == nil) != (b.ProviderMeta == nil) || !maps.Equal(a.ProviderMeta, b.ProviderMeta) {
-		return false
-	}
-	return equalTracks(a.playbackContext, b.playbackContext)
+	return (a.ProviderMeta == nil) == (b.ProviderMeta == nil) && maps.Equal(a.ProviderMeta, b.ProviderMeta)
 }
 
 func equalTracks(a, b []Track) bool {
 	if (a == nil) != (b == nil) || len(a) != len(b) {
 		return false
 	}
+	if sameTracks(a, b) {
+		return true
+	}
 	for i := range a {
-		if !equalTrack(a[i], b[i]) {
+		if !equalTrackFields(a[i], b[i]) {
+			return false
+		}
+		// The tracks of a list share their context, which is as long as the
+		// list. One comparison of it is enough for all of them.
+		if i > 0 && sameTracks(a[i].playbackContext, a[i-1].playbackContext) && sameTracks(b[i].playbackContext, b[i-1].playbackContext) {
+			continue
+		}
+		if !equalTracks(a[i].playbackContext, b[i].playbackContext) {
 			return false
 		}
 	}
 	return true
+}
+
+// sameTracks reports whether a and b share their elements in memory.
+func sameTracks(a, b []Track) bool {
+	return len(a) > 0 && len(a) == len(b) && &a[0] == &b[0]
 }
 
 func equalIndices(a, b []int) bool {
