@@ -62,7 +62,8 @@ replaygain = "off"
 # lowered where needed so a track's peak never clips.
 replaygain_preamp = 0
 
-# Initial directory for the file browser ('o' key)
+# Initial directory for the file browser ('o' key). An empty value opens your
+# home directory.
 initial_directory = "~/Music"
 
 # Shift+Left/Right seek jump in seconds (6-600)

@@ -875,6 +875,25 @@ func TestSetupPanelsShowWholeSentences(t *testing.T) {
 	}
 }
 
+// The file browser opens in the home directory without initial_directory.
+func TestStartupNamesTheDefaultMusicFolder(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	m := newSetupModel()
+	if err := m.openTarget("startup"); err != nil {
+		t.Fatal(err)
+	}
+	m.w, m.h = 80, 24
+	for _, tt := range []struct{ screen, view, want string }{
+		{"panel", m.renderMenuDetail(34, 15), "Music dir: ~ Downloads:"},
+		{"form", m.View().Content, "Music folder (file browser) ~ Downloads folder"},
+	} {
+		text := strings.ReplaceAll(ansi.Strip(tt.view), "│", " ")
+		if !strings.Contains(strings.Join(strings.Fields(text), " "), tt.want) {
+			t.Errorf("the %s lacks %q:\n%s", tt.screen, tt.want, text)
+		}
+	}
+}
+
 func TestSetupViewsFitViewport(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
 	sizes := []struct {

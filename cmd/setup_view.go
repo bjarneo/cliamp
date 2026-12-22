@@ -654,7 +654,7 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 		}
 		initDir := m.cfg.InitialDirectory
 		if initDir == "" {
-			initDir = "(current directory)"
+			initDir = "~"
 		}
 		dlDir := m.cfg.Downloads.Directory
 		if dlDir == "" {
@@ -1101,7 +1101,7 @@ func (m *setupModel) viewStartup() string {
 
 	// Fields 1..3: Text inputs.
 	vals := []string{"", st.initialDir, st.downloadsDir, st.podcastCtry}
-	placeholders := []string{"", "(current directory)", "~/Music/cliamp", "us"}
+	placeholders := []string{"", "~", "~/Music/cliamp", "us"}
 	for i := 1; i < len(startupFieldSpecs); i++ {
 		f := startupFieldSpecs[i]
 		focused := st.cursor == i
