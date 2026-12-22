@@ -450,6 +450,7 @@ func Remove(name string) error {
 	}
 	_ = os.Remove(filepath.Join(dir, "."+name+".source"))
 	fmt.Fprintf(output, "Removed %s\n", printable(filePath))
+	fmt.Fprintln(output, "If cliamp runs, restart it to stop the plugin.")
 	showSavedData(name)
 	// A stale approval would trust a later file with the same content.
 	if err := plugintrust.Revoke(dir, name); err != nil {

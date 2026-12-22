@@ -291,7 +291,7 @@ func TestRemoveNamesSavedData(t *testing.T) {
 		}
 		return out.String()
 	}
-	if got := remove(); strings.Count(got, "\n") != 1 || !strings.HasPrefix(got, "Removed ") {
+	if got := remove(); !strings.HasPrefix(got, "Removed ") || !strings.HasSuffix(got, "p.wasm\nIf cliamp runs, restart it to stop the plugin.\n") {
 		t.Errorf("remove without saved data printed %q", got)
 	}
 
