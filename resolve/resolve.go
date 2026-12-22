@@ -733,12 +733,16 @@ func responseBaseURL(resp *http.Response, requested string) string {
 	return requested
 }
 
-// resolveAgainstURL resolves a relative entry of a remote playlist against the
-// playlist URL, as players do for a playlist served next to its files, so
-// "song.mp3" becomes a stream instead of a local path. Entries with a scheme
-// and absolute local paths are returned as they are.
+// resolveAgainstURL resolves an entry of a remote playlist against the playlist
+// URL, as players do for a playlist served next to its files, so "song.mp3"
+// and "/music/song.mp3" become streams instead of local paths. An entry with a
+// scheme gets the scheme in lower case. An absolute Windows path names nothing
+// on a web server. It stays as it is, and the remote filters drop it.
 func resolveAgainstURL(playlistURL, entry string) string {
-	if entry == "" || URIScheme(entry) != "" || isAbsLocalPath(entry) {
+	if scheme := URIScheme(entry); scheme != "" {
+		return scheme + entry[len(scheme):]
+	}
+	if entry == "" || isWindowsAbsolutePath(entry) {
 		return entry
 	}
 	base, err := url.Parse(playlistURL)
@@ -747,18 +751,10 @@ func resolveAgainstURL(playlistURL, entry string) string {
 	}
 	ref, err := url.Parse(entry)
 	if err != nil {
-		return entry
+		// A file name such as "100% Pure.mp3" is not a valid URL reference.
+		ref = &url.URL{Path: entry}
 	}
 	return base.ResolveReference(ref).String()
-}
-
-// isAbsLocalPath reports whether entry is an absolute path on any OS:
-// "/music/a.mp3", `\\server\a.mp3` or `C:\music\a.mp3`.
-func isAbsLocalPath(entry string) bool {
-	if strings.HasPrefix(entry, "/") || strings.HasPrefix(entry, `\`) {
-		return true
-	}
-	return len(entry) >= 2 && entry[1] == ':'
 }
 
 // hasHLSEndList reports whether an HLS body holds #EXT-X-ENDLIST. head is the

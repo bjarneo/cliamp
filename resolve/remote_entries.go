@@ -6,9 +6,9 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
-// isAllowedRemoteEntry reports whether a remote playlist entry path uses no
-// scheme or an http or https scheme. The remote filters use it to drop the
-// entries of a network-fetched playlist that name another transport.
+// isAllowedRemoteEntry reports whether the path of a remote playlist entry is
+// an http or https URL. The remote filters use it to drop the entries of a
+// network-fetched playlist that name another transport or a local path.
 //
 // The entry strings in a remote M3U or PLS are chosen by whoever serves it,
 // not by the user, and they become track paths that playback dispatches on.
@@ -17,21 +17,16 @@ import (
 // the same principle. Fetching a playlist should never let its author pick
 // which program cliamp runs.
 //
-// Entries with no scheme are left exactly as they were. They are relative or
-// local paths whose handling predates this check, they cannot name a
-// transport, and quietly dropping them would change what users see in their
-// playlists. A single-letter prefix is treated as a Windows drive rather than
-// a scheme, so "C:\music\a.mp3" survives.
+// The player opens every path that has no scheme on the local disk. Such an
+// entry could play a local file, read a device without end, or make Windows
+// sign in to a network share. resolveAgainstURL turns the entries that name a
+// file of the web server into URLs first. The check is case-sensitive, as the
+// check of the player is.
 func isAllowedRemoteEntry(path string) bool {
-	switch URIScheme(path) {
-	case "", "http", "https":
-		return true
-	default:
-		return false
-	}
+	return strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://")
 }
 
-// filterRemoteM3UEntries removes disallowed URI schemes before track conversion.
+// filterRemoteM3UEntries removes the disallowed entries before track conversion.
 func filterRemoteM3UEntries(entries []m3uEntry) []m3uEntry {
 	filtered := make([]m3uEntry, 0, len(entries))
 	for _, e := range entries {
@@ -42,7 +37,7 @@ func filterRemoteM3UEntries(entries []m3uEntry) []m3uEntry {
 	return filtered
 }
 
-// filterRemotePLSEntries removes disallowed URI schemes before track conversion.
+// filterRemotePLSEntries removes the disallowed entries before track conversion.
 func filterRemotePLSEntries(entries []plsEntry) []plsEntry {
 	filtered := make([]plsEntry, 0, len(entries))
 	for _, e := range entries {

@@ -66,11 +66,10 @@ func TestFilterRemoteEntries(t *testing.T) {
 			want:  []string{"https://a.com/1.mp3"},
 		},
 		{
-			name: "scheme-less entries are preserved unchanged",
-			// These predate the filter and cannot name a transport, so
-			// dropping them would change what users see.
-			paths: []string{"relative/a.mp3", "/abs/b.mp3", `C:\music\c.mp3`},
-			want:  []string{"relative/a.mp3", "/abs/b.mp3", `C:\music\c.mp3`},
+			// The player opens a path without a scheme on the local disk.
+			name:  "entries without a web address are dropped",
+			paths: []string{"relative/a.mp3", "/abs/b.mp3", `C:\music\c.mp3`, `\\server\share\d.mp3`, "http:e.mp3", "HTTP://a.com/f.mp3", "ytsearch:g", ""},
+			want:  []string{},
 		},
 		{
 			name:  "every entry dropped yields an empty list",
@@ -145,7 +144,6 @@ func TestRemotePlaylistsNeverReadLocalTags(t *testing.T) {
 		ext     string
 		body    string
 		resolve func(string) ([]playlist.Track, error)
-		want    []string
 	}{
 		{
 			name: "remote m3u filters schemes before conversion and skips local tag read",
@@ -156,7 +154,6 @@ func TestRemotePlaylistsNeverReadLocalTags(t *testing.T) {
 				wavPath + "\n" +
 				"https://example.com/ok.mp3\n",
 			resolve: func(u string) ([]playlist.Track, error) { return resolveM3U(t.Context(), u) },
-			want:    []string{wavPath, "https://example.com/ok.mp3"},
 		},
 		{
 			name: "remote pls filters schemes before conversion and skips local tag read",
@@ -168,7 +165,6 @@ func TestRemotePlaylistsNeverReadLocalTags(t *testing.T) {
 				"File4=https://example.com/ok.mp3\n" +
 				"NumberOfEntries=4\n",
 			resolve: func(u string) ([]playlist.Track, error) { return resolvePLS(t.Context(), u) },
-			want:    []string{wavPath, "https://example.com/ok.mp3"},
 		},
 	}
 
@@ -183,15 +179,77 @@ func TestRemotePlaylistsNeverReadLocalTags(t *testing.T) {
 			if err != nil {
 				t.Fatalf("resolve error: %v", err)
 			}
-			if len(tracks) != len(tt.want) {
-				t.Fatalf("got %d tracks, want %d: %+v", len(tracks), len(tt.want), tracks)
+			// The path without a scheme names a file of the web server. A
+			// Windows path names nothing there.
+			want := []string{srv.URL + wavPath, "https://example.com/ok.mp3"}
+			if isWindowsAbsolutePath(wavPath) {
+				want = want[1:]
 			}
-			for i, w := range tt.want {
+			if len(tracks) != len(want) {
+				t.Fatalf("got %d tracks, want %d: %+v", len(tracks), len(want), tracks)
+			}
+			for i, w := range want {
 				if tracks[i].Path != w {
 					t.Errorf("tracks[%d].Path = %q, want %q", i, tracks[i].Path, w)
 				}
 				if tracks[i].Title == "Secret Local Title" {
 					t.Errorf("tracks[%d] read local file tags from %q", i, tracks[i].Path)
+				}
+			}
+		})
+	}
+}
+
+// Whoever serves a playlist chooses its entries. No entry may name a file, a
+// device or a network share of the computer that runs cliamp.
+func TestRemotePlaylistEntriesAreNeverLocal(t *testing.T) {
+	const base = "{server}"
+	tests := []struct {
+		name  string
+		entry string
+		want  string // "" when the entry is dropped
+	}{
+		{"path from the root", "/songs/root.mp3", base + "/songs/root.mp3"},
+		{"device", "/dev/zero", base + "/dev/zero"},
+		{"path above the root", "../../../etc/passwd", base + "/etc/passwd"},
+		{"another host", "//media.example.com/a.mp3", "http://media.example.com/a.mp3"},
+		{"scheme in capitals", "HTTPS://media.example.com/A.mp3", "https://media.example.com/A.mp3"},
+		{"percent sign", "100% Pure.mp3", base + "/radio/100%25%20Pure.mp3"},
+		{"colon after a digit", "4:33.mp3", base + "/radio/4:33.mp3"},
+		{"path from the root of a drive", `\Music\a.mp3`, base + "/radio/%5CMusic%5Ca.mp3"},
+		{"network share", `\\server\share\a.mp3`, ""},
+		{"drive", `C:\Music\a.mp3`, ""},
+		{"drive with slashes", "c:/Music/a.mp3", ""},
+		{"file URI", "file:///etc/passwd", ""},
+		{"web scheme without a host", "http:a.mp3", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bodies := map[string]string{
+				"/radio/bare.m3u":   tt.entry + "\n",
+				"/radio/titled.m3u": "#EXTM3U\n#EXTINF:5,Title\n" + tt.entry + "\n",
+				"/radio/bare.pls":   "[playlist]\nFile1=" + tt.entry + "\n",
+				"/radio/titled.pls": "[playlist]\nFile1=" + tt.entry + "\nTitle1=Title\nLength1=5\n",
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(bodies[r.URL.Path]))
+			}))
+			defer srv.Close()
+
+			for list := range bodies {
+				tracks, err := Remote([]string{srv.URL + list})
+				if err != nil {
+					t.Fatalf("%s: Remote: %v", list, err)
+				}
+				if tt.want == "" {
+					if len(tracks) != 0 {
+						t.Errorf("%s: tracks = %+v, want none", list, tracks)
+					}
+					continue
+				}
+				want := strings.Replace(tt.want, base, srv.URL, 1)
+				if len(tracks) != 1 || tracks[0].Path != want || !tracks[0].Stream {
+					t.Errorf("%s: tracks = %+v, want 1 stream of %s", list, tracks, want)
 				}
 			}
 		})

@@ -86,6 +86,8 @@ If `radio.m3u` is in `~/playlists/`, cliamp resolves `../Music/song.mp3` to `~/M
 
 A local PLS file works the same way: cliamp resolves relative `File1=` entries from the PLS file directory.
 
+In a remote M3U or PLS file, an entry without a scheme names a file on the web server of the playlist. cliamp resolves `song.mp3` and `/music/song.mp3` against the playlist URL. A remote playlist cannot name a local file. cliamp drops Windows drive and network paths and schemes other than `http` and `https`.
+
 Local imports keep SSH and plugin URIs. A negative PLS length marks a live stream, unless the URL ends in an audio extension. Only entries with matching numbered mirror titles share one station.
 
 ### Edge Cases Handled

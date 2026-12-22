@@ -121,7 +121,10 @@ chooses its contents. The handler is built around that.
   before it can reach an external program as an option.
 - **Entries from remote playlists are filtered.** When a link points at an
   `.m3u` or `.pls`, entries naming a scheme other than `http` or `https` are
-  dropped, so the playlist's author cannot pick which program cliamp runs.
+  dropped, so the playlist's author cannot pick which program cliamp runs. An
+  entry without a scheme, such as `/music/song.mp3`, names a file on the same
+  web server and never a local file. Windows drive and network paths are
+  dropped.
 - **Third-party directory entries are filtered.** The radio catalog comes from
   Radio Browser, a public directory that accepts submissions from anyone.
   Station URLs that are not `http` or `https` are dropped when they are
