@@ -1239,3 +1239,74 @@ func TestFavoritesTrackCount(t *testing.T) {
 		t.Fatalf("TrackCount = %d, want 2", lists[0].TrackCount)
 	}
 }
+
+// Each page of a long playlist needs the complete list. Only a changed file
+// makes the provider parse it again.
+func TestPlaylistDocumentIsParsedOncePerVersion(t *testing.T) {
+	saved := []playlist.Track{{Path: "/a.mp3"}, {Path: "/b.mp3"}}
+	tests := []struct {
+		name    string
+		between func(t *testing.T, p *Provider)
+		parse   bool
+		want    []string
+	}{
+		{"no change", func(*testing.T, *Provider) {}, false, []string{"/a.mp3", "/b.mp3"}},
+		{"an edit", func(t *testing.T, p *Provider) {
+			if err := p.AddTrack("Mix", playlist.Track{Path: "/c.mp3"}); err != nil {
+				t.Fatal(err)
+			}
+		}, true, []string{"/a.mp3", "/b.mp3", "/c.mp3"}},
+		{"an edit of another writer", func(t *testing.T, p *Provider) {
+			if err := (&Provider{dir: p.dir}).SavePlaylist("Mix", saved[1:]); err != nil {
+				t.Fatal(err)
+			}
+		}, true, []string{"/b.mp3"}},
+		{"another playlist", func(t *testing.T, p *Provider) {
+			if err := p.SavePlaylist("Other", saved[:1]); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := p.Tracks("Other"); err != nil || !slices.Equal(paths(got), []string{"/a.mp3"}) {
+				t.Fatalf("other playlist = %v, %v", paths(got), err)
+			}
+		}, true, []string{"/a.mp3", "/b.mp3"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newTestProvider(t)
+			if err := p.SavePlaylist("Mix", saved); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.Tracks("Mix"); err != nil {
+				t.Fatal(err)
+			}
+			first := p.doc
+			tt.between(t, p)
+			got, err := p.Tracks("Mix")
+			if err != nil || !slices.Equal(paths(got), tt.want) {
+				t.Fatalf("tracks = %v, %v, want %v", paths(got), err, tt.want)
+			}
+			if parsed := p.doc != first; parsed != tt.parse {
+				t.Errorf("parsed again = %v, want %v", parsed, tt.parse)
+			}
+		})
+	}
+}
+
+// A caller can change the tracks that it gets. The next caller gets the
+// tracks of the file.
+func TestTracksDoNotShareTheirMeta(t *testing.T) {
+	p := newTestProvider(t)
+	if err := p.RestorePlaylistDocument("Mix", []byte("[[track]]\npath = 'https://e.com/a.mp3'\nfeed = true\npodcast_feed = 'https://e.com/feed'\n")); err != nil {
+		t.Fatal(err)
+	}
+	first, err := p.Tracks("Mix")
+	if err != nil || first[0].Meta(provider.MetaPodcastFeed) == "" {
+		t.Fatalf("tracks = %+v, %v, want a podcast feed", first, err)
+	}
+	first[0].Path = "changed"
+	first[0].ProviderMeta[provider.MetaPodcastFeed] = "changed"
+	second, err := p.Tracks("Mix")
+	if err != nil || second[0].Path != "https://e.com/a.mp3" || second[0].Meta(provider.MetaPodcastFeed) != "https://e.com/feed" {
+		t.Fatalf("tracks after a change = %+v, %v", second, err)
+	}
+}

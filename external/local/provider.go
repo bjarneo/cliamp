@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -51,6 +52,9 @@ type Provider struct {
 	tags      tagCache
 	summaryMu sync.Mutex
 	summaries map[string]playlistSummary
+	docMu     sync.Mutex
+	docFile   os.FileInfo  // the file of doc
+	doc       *playlistDoc // see loadDocByName
 }
 
 func (p *Provider) readTagsCached(files []string) []playlist.Track {
@@ -193,7 +197,12 @@ type playlistSummary struct {
 }
 
 func (s playlistSummary) matches(file os.FileInfo) bool {
-	return os.SameFile(file, s.file) && file.Size() == s.file.Size() && file.ModTime().Equal(s.file.ModTime())
+	return unchanged(s.file, file)
+}
+
+// unchanged reports whether a file is the same as at an earlier os.Stat.
+func unchanged(before, now os.FileInfo) bool {
+	return os.SameFile(now, before) && now.Size() == before.Size() && now.ModTime().Equal(before.ModTime())
 }
 
 func (p *Provider) playlists(scan bool) ([]playlist.PlaylistInfo, error) {
@@ -370,7 +379,12 @@ func (p *Provider) Tracks(playlistID string) ([]playlist.Track, error) {
 	if err != nil {
 		return nil, err
 	}
-	return doc.expandScans(dirScans{}, true, p.readTagsCached), nil
+	tracks := doc.expandScans(dirScans{}, true, p.readTagsCached)
+	// Other calls use the same document, so the caller gets its own maps.
+	for i := range tracks {
+		tracks[i].ProviderMeta = maps.Clone(tracks[i].ProviderMeta)
+	}
+	return tracks, nil
 }
 
 // AddTrack appends a track to the named playlist, creating the directory and
@@ -1019,14 +1033,34 @@ func writable(name string) error {
 	return nil
 }
 
-// loadDocByName loads a named playlist's parsed document.
+// loadDocByName returns the parsed document of the named playlist. It keeps
+// the last document until its file changes, because a client reads a long
+// playlist in pages. The caller must not change the document.
 func (p *Provider) loadDocByName(name string) (*playlistDoc, error) {
 	path, err := p.safePath(name)
 	if err != nil {
 		return nil, lookupError(name, err)
 	}
-	doc, err := p.loadDoc(path)
-	return doc, lookupError(name, err)
+	// Get the file identity before the content. A write in between then shows
+	// at the next call.
+	file, err := os.Stat(path)
+	if err != nil {
+		return nil, lookupError(name, err)
+	}
+	p.docMu.Lock()
+	doc, docFile := p.doc, p.docFile
+	p.docMu.Unlock()
+	if doc != nil && unchanged(docFile, file) {
+		return doc, nil
+	}
+	doc, err = p.loadDoc(path)
+	if err != nil {
+		return nil, lookupError(name, err)
+	}
+	p.docMu.Lock()
+	p.doc, p.docFile = doc, file
+	p.docMu.Unlock()
+	return doc, nil
 }
 
 // SavePlaylist overwrites a playlist with the given tracks.
