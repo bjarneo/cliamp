@@ -58,7 +58,7 @@ const (
 // Sentinel errors for Spotify Soloist setup and runtime diagnostics.
 var (
 	ErrSoloistNotInstalled        = errors.New("spotify: Soloist binary not found; run 'cliamp spotify soloist install' or 'cliamp setup spotify'")
-	ErrSoloistExpired             = errors.New("spotify: Soloist build expired (90-day limit); run 'cliamp spotify soloist update' to download a newer build")
+	ErrSoloistExpired             = errors.New("spotify: Soloist build expired (90-day limit)")
 	ErrSoloistNoAPIKey            = errors.New("spotify: Soloist API key is missing; set soloist_api_key in [spotify] or SOLOIST_API_KEY in the environment")
 	ErrSoloistNotPaired           = errors.New("spotify: Soloist is not paired; run 'cliamp spotify soloist pair' or 'cliamp setup spotify'")
 	ErrSoloistUnsupportedPlatform = errors.New("spotify: Spotify does not publish a Soloist build for this OS and CPU architecture")
@@ -252,6 +252,43 @@ func ResolveSoloistBinary(configuredPath string) (string, error) {
 		return found, nil
 	}
 	return "", soloistMissingError(runtime.GOOS, runtime.GOARCH)
+}
+
+// SoloistUpdatable reports whether 'cliamp spotify soloist update' replaces the
+// binary that cliamp runs. It does not when configuredPath, the soloist_path
+// setting, names another file than the managed binary.
+func SoloistUpdatable(configuredPath string) bool {
+	path := expandSoloistPath(configuredPath)
+	if path == "" {
+		return true
+	}
+	if found, err := exec.LookPath(path); err == nil {
+		path = found
+	}
+	managed, err := SoloistManagedBinaryPath()
+	return err == nil && realPath(path) == realPath(managed)
+}
+
+// realPath follows the symbolic links of path when the file exists.
+func realPath(path string) string {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		return target
+	}
+	return filepath.Clean(path)
+}
+
+// SoloistUpdateAdvice tells how to replace the binary that cliamp runs with
+// the soloist_path setting configuredPath.
+func SoloistUpdateAdvice(configuredPath string) string {
+	if SoloistUpdatable(configuredPath) {
+		return "Run 'cliamp spotify soloist update' to download a newer build"
+	}
+	return "Put a newer build at the path in soloist_path, or remove soloist_path and run 'cliamp spotify soloist update'"
+}
+
+// soloistExpiredError is ErrSoloistExpired with the advice for configuredPath.
+func soloistExpiredError(configuredPath string) error {
+	return fmt.Errorf("%w. %s", ErrSoloistExpired, SoloistUpdateAdvice(configuredPath))
 }
 
 // soloistMissingError explains a missing Soloist binary. On a platform with
@@ -678,7 +715,7 @@ func PairSoloist(ctx context.Context, opts SoloistOptions) error {
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == SoloistExitExpired {
-		return ErrSoloistExpired
+		return soloistExpiredError(opts.BinaryPath)
 	}
 	detail := strings.TrimSpace(stderrBuf.String())
 	if strings.Contains(strings.ToLower(detail), "another session is running") {

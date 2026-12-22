@@ -286,7 +286,7 @@ cliamp spotify soloist pair [--yes]           # pair Soloist through Spotify Con
 cliamp spotify soloist status                 # inspect Soloist binary, pairing, and audio mode
 ```
 
-Use `spotify reset` for stale authentication errors, such as `401 Unauthorized` or a repeated sign-in prompt. Then restart cliamp and select Spotify to sign in again. It does not fix `rate-limited on /v1/me` warnings: those are `429` responses to an accepted token, so the app is out of quota rather than unauthorized. Use `cliamp spotify soloist` to install, update, pair, or inspect the official [Spotify Soloist](spotify.md#spotify-soloist-backend) backend. Pass `--yes` to `install`, `update`, or `pair` to download the official binary without prompting. See [spotify.md](spotify.md) for the setup guide.
+Use `spotify reset` for stale authentication errors, such as `401 Unauthorized` or a repeated sign-in prompt. Then restart cliamp and select Spotify to sign in again. It does not fix `rate-limited on /v1/me` warnings: those are `429` responses to an accepted token, so the app is out of quota rather than unauthorized. Use `cliamp spotify soloist` to install, update, pair, or inspect the official [Spotify Soloist](spotify.md#spotify-soloist-backend) backend. Pass `--yes` to `install`, `update`, or `pair` to download the official binary without prompting. `install` and `update` stop with an error when `soloist_path` names your own copy. See [spotify.md](spotify.md) for the setup guide.
 
 Use `cliamp setup <id>` to configure a Wasm provider. See [standalone providers](providers.md).
 

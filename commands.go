@@ -678,6 +678,13 @@ func confirmPrompt(in io.Reader, out io.Writer, prompt string) bool {
 }
 
 func runSpotifySoloistInstall(ctx context.Context, assumeYes bool) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if path := cfg.Spotify.SoloistPath; !spotify.SoloistUpdatable(path) {
+		return fmt.Errorf("cliamp runs the Soloist build that soloist_path names: %s\n%s", path, spotify.SoloistUpdateAdvice(path))
+	}
 	rawURL, err := spotify.SoloistDownloadURL()
 	if err != nil {
 		return err
@@ -789,7 +796,7 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 			fmt.Printf("Version:  %s\n", st.BuildInfo.Raw)
 		}
 		if st.BuildInfo.Expired {
-			fmt.Println("Lifetime: EXPIRED (run 'cliamp spotify soloist update')")
+			fmt.Printf("Lifetime: EXPIRED. %s\n", spotify.SoloistUpdateAdvice(opts.BinaryPath))
 		} else if !st.BuildInfo.ExpiresAt.IsZero() {
 			fmt.Printf("Lifetime: expires %s (%d days remaining)\n", st.BuildInfo.ExpiresAt.Format("2006-01-02"), st.BuildInfo.DaysLeft)
 		}

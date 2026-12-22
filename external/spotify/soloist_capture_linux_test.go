@@ -3,6 +3,7 @@
 package spotify
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -209,4 +210,23 @@ exec SLEEP 60`)
 	}
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 	t.Fatal("Soloist runs on after cliamp was killed")
+}
+
+// An expired build ends each start and the pairing. The error must fit the
+// build that cliamp runs.
+func TestSoloistExpiredNamesTheUsedBuild(t *testing.T) {
+	tools := newFakeAudioTools(t)
+	t.Setenv("HOME", t.TempDir())
+	opts := SoloistOptions{APIKey: "key", DataDir: t.TempDir(), CacheDir: t.TempDir()}
+	opts.BinaryPath = filepath.Join(tools.dir, "soloist")
+	for name, version := range map[string]string{"at the version check": "exit 10", "after the start": "exit 0"} {
+		tools.script(t, "soloist", `[ "$1" = --version ] && `+version+"\nexit 10")
+		_, err := startSoloistDaemon(t.Context(), opts, "")
+		if !errors.Is(err, ErrSoloistExpired) || !strings.Contains(err.Error(), "path in soloist_path") {
+			t.Errorf("%s: error = %v, want ErrSoloistExpired that names soloist_path", name, err)
+		}
+	}
+	if err := PairSoloist(t.Context(), opts); !errors.Is(err, ErrSoloistExpired) || !strings.Contains(err.Error(), "path in soloist_path") {
+		t.Errorf("pair: error = %v, want ErrSoloistExpired that names soloist_path", err)
+	}
 }

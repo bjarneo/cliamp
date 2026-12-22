@@ -1,6 +1,11 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/bjarneo/cliamp/config"
@@ -49,5 +54,37 @@ func TestSpotifySoloistStatusCommand(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
 	if err := buildApp().Run(t.Context(), []string{"cliamp", "spotify", "soloist", "status"}); err != nil {
 		t.Fatalf("cliamp spotify soloist status error = %v", err)
+	}
+}
+
+// The update command writes only the managed binary, so it must not download a
+// build that cliamp does not run.
+func TestSpotifySoloistUpdateWithOwnPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake Soloist is a shell script")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_CONFIG_DIR", home)
+	own := filepath.Join(home, "own-soloist")
+	for path, text := range map[string]string{
+		own:                                "#!/bin/sh\necho 'soloist 2.1.0 build 2025-01-01'\n",
+		filepath.Join(home, "config.toml"): fmt.Sprintf("[spotify]\nbackend = \"soloist\"\nsoloist_path = %q\n", own),
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const advice = "Put a newer build at the path in soloist_path"
+	var err error
+	out, _ := captureOutput(t, func() {
+		err = buildApp().Run(t.Context(), []string{"cliamp", "spotify", "soloist", "status"})
+	})
+	if err != nil || !strings.Contains(out, "Lifetime: EXPIRED. "+advice) {
+		t.Errorf("status = %v, output misses the advice for soloist_path:\n%s", err, out)
+	}
+	err = buildApp().Run(t.Context(), []string{"cliamp", "spotify", "soloist", "update"})
+	if err == nil || !strings.Contains(err.Error(), own) || !strings.Contains(err.Error(), advice) {
+		t.Errorf("update error = %v, want the path and the advice", err)
 	}
 }

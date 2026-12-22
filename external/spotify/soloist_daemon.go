@@ -461,6 +461,8 @@ type soloistDaemon struct {
 	exitErr  error
 	exitCode int
 
+	binaryPath string // the soloist_path setting
+
 	// playMu keeps the pause of an old track before the play command of the
 	// next one.
 	playMu sync.Mutex
@@ -500,10 +502,10 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 	// Best-effort version check warns about upcoming 90-day expiry early.
 	if info, vErr := CheckSoloistVersion(ctx, binPath); vErr != nil {
 		if errors.Is(vErr, ErrSoloistExpired) {
-			return nil, ErrSoloistExpired
+			return nil, soloistExpiredError(opts.BinaryPath)
 		}
 	} else if info.ExpiringSoon {
-		applog.UserWarn("spotify: Soloist build expires in %d day(s); run 'cliamp spotify soloist update'", info.DaysLeft)
+		applog.UserWarn("spotify: Soloist build expires in %d day(s). %s", info.DaysLeft, SoloistUpdateAdvice(opts.BinaryPath))
 	}
 
 	dataDir := opts.DataDir
@@ -570,10 +572,11 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 	endWithParent(cmd)
 
 	d := &soloistDaemon{
-		cmd:     cmd,
-		tracker: newSoloistTrackTracker(),
-		dataDir: dataDir,
-		done:    make(chan struct{}),
+		cmd:        cmd,
+		tracker:    newSoloistTrackTracker(),
+		dataDir:    dataDir,
+		binaryPath: opts.BinaryPath,
+		done:       make(chan struct{}),
 	}
 	started := make(chan error)
 	go func() {
@@ -686,7 +689,7 @@ func (d *soloistDaemon) waitProcess() {
 	}
 	close(d.done)
 	if d.exitCode == SoloistExitExpired {
-		d.tracker.fail(ErrSoloistExpired)
+		d.tracker.fail(soloistExpiredError(d.binaryPath))
 	} else if err != nil {
 		d.tracker.fail(fmt.Errorf("spotify: Soloist exited (%v)", err))
 	}
@@ -761,7 +764,7 @@ func (d *soloistDaemon) waitLoggedIn(ctx context.Context) error {
 
 func (d *soloistDaemon) startupFailureError() error {
 	if d.exitCode == SoloistExitExpired {
-		return ErrSoloistExpired
+		return soloistExpiredError(d.binaryPath)
 	}
 	d.stderrMu.Lock()
 	busy := d.busyDir

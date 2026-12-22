@@ -188,6 +188,8 @@ cliamp spotify soloist status          # inspect binary, expiry, pairing, and au
 
 Cliamp stores the managed binary, paired Connect session data, and a 512 MB bounded playback cache under `~/.local/share/cliamp/soloist/`. Updating the binary keeps your API key and Connect pairing.
 
+When `soloist_path` names your own copy of Soloist, `install` and `update` stop with an error, because they write only the managed binary. Put a newer build at that path, or remove `soloist_path` and run the command again.
+
 To switch back to `go-librespot`, set `backend = "librespot"` or remove `backend` from `[spotify]`, or re-run `cliamp setup spotify`. Your Soloist binary and Connect pairing stay on disk for later use.
 
 ## Usage
@@ -256,7 +258,7 @@ Podcast episodes work as tracks. Press `Ctrl+F` to search Spotify. Matching epis
 - **Expired or revoked authorization**: When Spotify rejects the access token with `401 Unauthorized` or revokes the refresh token, cliamp asks for a new sign-in. The provider list and playback both show the prompt. Press `Enter` on the prompt to sign in again. You do not need to restart cliamp.
 - **`Spotify refused the audio key for this track`**: Spotify accepted the sign-in but refused the audio key of the track. `cliamp.log` shows `failed retrieving aes key with code 1`. On some accounts, Spotify refuses the key for every track under `go-librespot`. Switch to the official [Spotify Soloist backend](#spotify-soloist-backend) with `cliamp setup spotify` to play these accounts.
 - **`Soloist binary not found`**: Run `cliamp spotify soloist install` or `cliamp setup spotify` to download the official binary, or set `soloist_path` to an existing executable.
-- **`Soloist build expired`**: Spotify Soloist builds expire 90 days after release and exit with code `10`. Run `cliamp spotify soloist update` to download a newer build. Your API key and Connect pairing stay intact.
+- **`Soloist build expired`**: Spotify Soloist builds expire 90 days after release and exit with code `10`. Run `cliamp spotify soloist update` to download a newer build. If you set `soloist_path`, put a newer build at that path. Your API key and Connect pairing stay intact.
 - **`Soloist is not paired`**: Run `cliamp spotify soloist pair` and select the device name in the Spotify app on the same local network. If the device does not appear, confirm both devices share the same LAN, check that your router or VPN does not block mDNS on UDP port 5353, and allow `soloist.exe` through Windows Firewall.
 - **`another Soloist process is already using cliamp's Soloist data directory`**: Close the other cliamp or Soloist process that uses `~/.local/share/cliamp/soloist/data`. After a crash of cliamp on macOS or Windows, Soloist can still run. Stop the `soloist` process in that case.
 - **`Soloist API key is missing`**: Generate a key at [developer.spotify.com/dashboard/soloist](https://developer.spotify.com/dashboard/soloist) and set `soloist_api_key` in `[spotify]` or `SOLOIST_API_KEY` in the environment.

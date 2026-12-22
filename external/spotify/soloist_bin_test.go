@@ -187,6 +187,41 @@ func TestSoloistMissingError(t *testing.T) {
 	}
 }
 
+// The update command replaces only the managed binary, so the advice for an
+// expired build depends on soloist_path.
+func TestSoloistUpdateAdvice(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	managed, err := SoloistManagedBinaryPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(home, managed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const update = "Run 'cliamp spotify soloist update' to download a newer build"
+	const replace = "Put a newer build at the path in soloist_path, or remove soloist_path and run 'cliamp spotify soloist update'"
+	for _, tt := range []struct {
+		name, path, want string
+	}{
+		{"unset", " ", update},
+		{"managed binary", managed, update},
+		{"managed binary with a tilde", "~/" + filepath.ToSlash(rel), update},
+		{"other file", filepath.Join(home, "soloist"), replace},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SoloistUpdateAdvice(tt.path); got != tt.want {
+				t.Errorf("advice = %q, want %q", got, tt.want)
+			}
+			err := soloistExpiredError(tt.path)
+			if !errors.Is(err, ErrSoloistExpired) || !strings.HasSuffix(err.Error(), tt.want) {
+				t.Errorf("error = %q, want ErrSoloistExpired with the advice", err)
+			}
+		})
+	}
+}
+
 func TestParseSoloistVersionOutput(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 

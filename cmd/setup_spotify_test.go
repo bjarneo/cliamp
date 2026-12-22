@@ -192,6 +192,19 @@ func TestSpotifySoloistSetupSkipInstallAndExpiredPrompt(t *testing.T) {
 		}
 	})
 
+	t.Run("expired build in soloist_path names that setting", func(t *testing.T) {
+		m := newSetupModel()
+		m.startProvider(spotifySetupIndex(t, m))
+		m.pickerCursor = 2
+		m.handleKey(keyPress(tea.KeyEnter, ""))
+		m.values["soloist_api_key"] = "my-key"
+		m.values["soloist_path"] = "/opt/soloist"
+		m.submitForm()
+		if m.stage != stageResult || !m.resultWarning || !strings.Contains(m.resultNote, "path in soloist_path") {
+			t.Fatalf("stage=%v warning=%v note=%q, want a note about soloist_path", m.stage, m.resultWarning, m.resultNote)
+		}
+	})
+
 	t.Run("rejects invalid quality", func(t *testing.T) {
 		m := newSetupModel()
 		m.startProvider(spotifySetupIndex(t, m))

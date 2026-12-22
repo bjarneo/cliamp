@@ -139,12 +139,12 @@ func (m *setupModel) submitSoloist() (tea.Model, tea.Cmd, bool) {
 	}
 
 	if _, vErr := soloistCheckVersion(context.Background(), binPath); errors.Is(vErr, spotify.ErrSoloistExpired) {
-		if opts.BinaryPath == "" && soloistSupported() {
+		if spotify.SoloistUpdatable(opts.BinaryPath) && soloistSupported() {
 			return m.openSoloistInstallPrompt(soloistPromptUpdate), nil, true
 		}
 		m.resultWarning = true
 		m.warnText = "Saved [spotify] section, but the Soloist build expired"
-		m.resultNote = "Run 'cliamp spotify soloist update' to download a newer build."
+		m.resultNote = spotify.SoloistUpdateAdvice(opts.BinaryPath) + "."
 		m.stage = stageResult
 		return m, nil, true
 	}
