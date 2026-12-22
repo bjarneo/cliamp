@@ -79,6 +79,7 @@ var catalogClient = httpclient.NewAPI(10 * time.Second)
 // code, by contrast, is present on ~99% of entries.
 type StationQuery struct {
 	Name        string // free-text station name
+	NameExact   bool   // match the whole Name, ignoring case
 	Tag         string // exact directory tag
 	CountryCode string // ISO 3166-1 alpha-2
 	State       string // region within CountryCode
@@ -126,6 +127,11 @@ func (q StationQuery) values() url.Values {
 		v.Set("reverse", "true")
 	}
 	if name := strings.TrimSpace(q.Name); name != "" {
+		if q.NameExact {
+			// The directory does not ignore a space at the start of a name.
+			name = q.Name
+			v.Set("nameExact", "true")
+		}
 		v.Set("name", name)
 	}
 	if tag := strings.TrimSpace(q.Tag); tag != "" {
@@ -180,17 +186,18 @@ func StationByUUID(ctx context.Context, uuid string) (CatalogStation, bool, erro
 // homepage, or by exact name and country when want has no homepage. Broken
 // entries are included so an old favorite saved before UUIDs were stored can
 // attach its directory identity. It returns false unless the match is unique.
+// Entries that share the homepage of want are one station, so one of them that
+// works also counts as unique.
 func FindStation(ctx context.Context, want CatalogStation) (CatalogStation, bool, error) {
 	name := strings.TrimSpace(want.Name)
 	if name == "" {
 		return CatalogStation{}, false, nil
 	}
-	stations, err := stationsContext(ctx, StationQuery{
-		Name:          name,
-		CountryCode:   want.CountryCode,
-		Limit:         50,
-		IncludeBroken: true,
-	})
+	query := StationQuery{Name: want.Name, NameExact: true, Limit: 50, IncludeBroken: true}
+	if want.Homepage == "" {
+		query.CountryCode = want.CountryCode
+	}
+	stations, err := stationsContext(ctx, query)
 	if err != nil {
 		return CatalogStation{}, false, err
 	}
@@ -203,23 +210,37 @@ func FindStation(ctx context.Context, want CatalogStation) (CatalogStation, bool
 			if !sameHomepage(s.Homepage, want.Homepage) {
 				continue
 			}
-		} else if want.CountryCode != "" && !strings.EqualFold(strings.TrimSpace(s.CountryCode), want.CountryCode) {
+		} else if !sameCountry(s, want) {
 			continue
 		}
 		matches = append(matches, s)
 	}
 	// A station that was re-submitted instead of edited leaves two entries
 	// with the same name and homepage. Prefer the one the directory checked
-	// working, so an old broken duplicate cannot win.
-	for _, s := range matches {
-		if s.LastCheckOK == 1 && s.URL != want.URL {
-			return s, true, nil
+	// working, so an old broken duplicate cannot win. Without a homepage, the
+	// other entry can be another station with the same name.
+	if want.Homepage != "" {
+		for _, s := range matches {
+			if s.LastCheckOK == 1 && s.URL != want.URL {
+				return s, true, nil
+			}
 		}
 	}
 	if len(matches) == 1 {
 		return matches[0], true, nil
 	}
 	return CatalogStation{}, false, nil
+}
+
+// sameCountry compares the countries of two stations by code. When a code is
+// missing, it compares the names, because favorites from before version 3.0
+// have only the name.
+func sameCountry(a, b CatalogStation) bool {
+	codeA, codeB := normalizeCountryCode(a.CountryCode), normalizeCountryCode(b.CountryCode)
+	if codeA != "" && codeB != "" {
+		return codeA == codeB
+	}
+	return strings.EqualFold(displayCountryName(a.Country), displayCountryName(b.Country))
 }
 
 // sameHomepage compares two station homepages without a trailing slash. The

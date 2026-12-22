@@ -317,6 +317,9 @@ func stationTrack(s CatalogStation) playlist.Track {
 	if s.Country != "" {
 		meta["radio.country"] = s.Country
 	}
+	if s.CountryCode != "" {
+		meta["radio.countrycode"] = s.CountryCode
+	}
 	if s.Codec != "" {
 		meta["radio.codec"] = s.Codec
 	}
@@ -349,7 +352,7 @@ func StationFromTrack(track playlist.Track) (CatalogStation, bool) {
 	return CatalogStation{
 		StationUUID: track.Meta("radio.stationuuid"),
 		Name:        name, URL: path, Tags: track.Genre,
-		Country: track.Meta("radio.country"), Codec: track.Meta("radio.codec"),
+		Country: track.Meta("radio.country"), CountryCode: track.Meta("radio.countrycode"), Codec: track.Meta("radio.codec"),
 		Bitrate: bitrate, State: track.Meta("radio.state"), Homepage: track.Meta("radio.homepage"),
 	}, true
 }
@@ -377,8 +380,8 @@ func (p *Provider) RefreshStation(track playlist.Track) (playlist.Track, bool) {
 }
 
 // refreshFavorite looks up station in the directory. It prefers the stable
-// UUID and falls back to an exact name and homepage match for favorites saved
-// before cliamp stored UUIDs.
+// UUID and falls back to the match of FindStation for favorites saved before
+// cliamp stored UUIDs.
 func (p *Provider) refreshFavorite(station CatalogStation) (CatalogStation, bool) {
 	p.refreshMu.Lock()
 	defer p.refreshMu.Unlock()

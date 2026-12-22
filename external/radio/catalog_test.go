@@ -229,3 +229,53 @@ func TestFindStationPrefersAWorkingDuplicate(t *testing.T) {
 		t.Fatalf("URL = %q, want the working duplicate", got.URL)
 	}
 }
+
+func TestFindStationWithoutAHomepageStaysInTheCountry(t *testing.T) {
+	const (
+		uk    = `{"stationuuid":"uk","name":"Classic FM","url_resolved":"https://uk.example/new","country":"The United Kingdom","countrycode":"GB","lastcheckok":1}`
+		ukOld = `{"stationuuid":"uk-old","name":"Classic FM","url_resolved":"https://uk.example/old","country":"The United Kingdom","countrycode":"GB"}`
+		za    = `{"stationuuid":"za","name":"Classic FM","url_resolved":"https://za.example/live","country":"South Africa","countrycode":"ZA","lastcheckok":1}`
+	)
+	byCode := CatalogStation{Name: "Classic FM", URL: "https://uk.example/old", Country: "The United Kingdom", CountryCode: "GB"}
+	// Favorites from before version 3.0 hold the country name and no code.
+	byName := byCode
+	byName.CountryCode = ""
+	unknown := byName
+	unknown.Country = ""
+
+	for _, tc := range []struct {
+		name      string
+		want      CatalogStation
+		directory string
+		uuid      string // empty when no station may match
+	}{
+		{name: "code picks the country", want: byCode, directory: za + "," + uk, uuid: "uk"},
+		{name: "name picks the country", want: byName, directory: za + "," + uk, uuid: "uk"},
+		{name: "code rejects another country", want: byCode, directory: za},
+		{name: "name rejects another country", want: byName, directory: za},
+		{name: "unknown country rejects a known one", want: unknown, directory: za},
+		{name: "a working duplicate is not the same station", want: byCode, directory: ukOld + "," + uk},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var query url.Values
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query = r.URL.Query()
+				_, _ = w.Write([]byte("[" + tc.directory + "]"))
+			}))
+			defer srv.Close()
+			installCatalogClient(t, srv.URL)
+
+			got, ok, err := FindStation(context.Background(), tc.want)
+			if err != nil {
+				t.Fatalf("FindStation: %v", err)
+			}
+			if ok != (tc.uuid != "") || got.StationUUID != tc.uuid {
+				t.Errorf("FindStation = %q, %v; want %q", got.StationUUID, ok, tc.uuid)
+			}
+			// A partial name search can hide a second match behind its limit.
+			if query.Get("nameExact") != "true" || query.Get("countrycode") != tc.want.CountryCode {
+				t.Errorf("query = %v, want the exact name and country code %q", query, tc.want.CountryCode)
+			}
+		})
+	}
+}

@@ -104,7 +104,7 @@ func TestProviderTracksMetadata(t *testing.T) {
 				Codec: "MP3", Bitrate: 192, State: "New York",
 			},
 			meta: map[string]string{
-				"radio.country": "The United States Of America", "radio.codec": "MP3",
+				"radio.country": "The United States Of America", "radio.countrycode": "US", "radio.codec": "MP3",
 				"radio.bitrate": "192", "radio.state": "New York",
 			},
 		},

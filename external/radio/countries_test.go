@@ -168,6 +168,17 @@ func TestStationQueryValues(t *testing.T) {
 			want:  map[string]string{"tag": "smooth jazz", "tagExact": "true"},
 		},
 		{
+			name:   "a name matches a part of the station name",
+			query:  StationQuery{Name: " jazz "},
+			want:   map[string]string{"name": "jazz"},
+			absent: []string{"nameExact"},
+		},
+		{
+			name:  "an exact name keeps the spaces that the directory compares",
+			query: StationQuery{Name: " Radio One", NameExact: true},
+			want:  map[string]string{"name": " Radio One", "nameExact": "true"},
+		},
+		{
 			name:   "names sort ascending",
 			query:  StationQuery{Order: SortName},
 			want:   map[string]string{"order": SortName},

@@ -9,7 +9,7 @@ import (
 func TestStationFromTrack(t *testing.T) {
 	station := CatalogStation{
 		Name: "Jazz [live]", URL: "https://radio.example/live",
-		Country: "Norway", State: "Oslo", Codec: "MP3", Bitrate: 192,
+		Country: "Norway", CountryCode: "NO", State: "Oslo", Codec: "MP3", Bitrate: 192,
 		Tags: "jazz,smooth jazz", Homepage: "https://radio.example",
 	}
 	for _, title := range []string{station.Name, formatCatalogName(station), "Artist - Current Song"} {

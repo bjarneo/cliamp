@@ -110,6 +110,40 @@ func TestRefreshStationKeepsAnUnchangedURL(t *testing.T) {
 	}
 }
 
+// The directory can drop a station and still list one with the same name in
+// another country. That one must not replace the saved favorite.
+func TestRefreshStationKeepsAFavoriteFromAnotherCountry(t *testing.T) {
+	old := CatalogStation{
+		StationUUID: "dropped",
+		Name:        "Classic FM",
+		URL:         "https://uk.example/classicfm",
+		Country:     "The United Kingdom",
+		CountryCode: "GB",
+	}
+	p, favorites := newRefreshProvider(t, old)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/json/stations/byuuid/dropped" {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		if got := r.URL.Query().Get("countrycode"); got != "GB" {
+			t.Errorf("countrycode = %q, want the country of the favorite", got)
+		}
+		_, _ = w.Write([]byte(`[{"stationuuid":"za","name":"Classic FM","url_resolved":"https://za.example/live","country":"South Africa","countrycode":"ZA","lastcheckok":1}]`))
+	}))
+	defer srv.Close()
+	installCatalogClient(t, srv.URL)
+
+	if next, ok := p.RefreshStation(stationTrack(old)); ok {
+		t.Errorf("RefreshStation = %q, true; want no change", next.Path)
+	}
+	if got := favorites.Stations(); len(got) != 1 || got[0] != old {
+		t.Errorf("favorite = %+v, want %+v", got, old)
+	}
+}
+
 func TestRefreshStationIgnoresNonStationTracks(t *testing.T) {
 	p, _ := newRefreshProvider(t)
 	track := playlist.Track{Path: "/music/song.flac", Title: "Song"}

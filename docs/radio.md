@@ -136,9 +136,10 @@ A favorite saved from the directory stores the station's Radio Browser UUID as
 well as its stream URL. If the saved URL stops working, cliamp asks the
 directory for the station's current URL and retries once, then updates the
 saved favorite. Older favorites without a UUID are matched by exact station
-name and homepage. This only helps after the directory entry itself is
-corrected: a station that moved but was not updated in Radio Browser still
-fails.
+name and homepage. A favorite without a homepage needs exactly 1 station with
+its name in its country, so another station with the same name does not replace
+it. This only helps after the directory entry itself is corrected: a station
+that moved but was not updated in Radio Browser still fails.
 
 On Linux and macOS, favorite mutations use the latest file contents under a
 shared file lock, preserving changes made by other cliamp instances. The action
