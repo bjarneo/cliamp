@@ -3,6 +3,8 @@ package podcast
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -593,6 +595,52 @@ func TestRestoredEpisodeKeepsRecording(t *testing.T) {
 	// The original identity must see the same advance, not a stale 5m.
 	if got, ok := p.PlaybackState(fromFeed); !ok || got.Position != 30*time.Minute {
 		t.Errorf("PlaybackState(fromFeed) = %+v, %v; want 30m", got, ok)
+	}
+}
+
+// A feed can give one GUID to two episodes. Each keeps its own position and
+// played mark, and an episode keeps the position that it had while it was the
+// only one with the GUID.
+func TestEpisodesWithOneGUIDKeepTheirOwnPositions(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	items := []string{`<item><title>One</title><guid>same</guid><pubDate>2026-09-01T06:00:00Z</pubDate><enclosure url="https://cdn.example.com/1.mp3"/></item>`}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `<rss><channel><title>Show</title>%s</channel></rss>`, strings.Join(items, ""))
+	}))
+	t.Cleanup(srv.Close)
+	p := New("us")
+	episodes := func() map[string]playlist.Track {
+		t.Helper()
+		tracks, err := p.Tracks(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byTitle := map[string]playlist.Track{}
+		for _, track := range tracks {
+			byTitle[track.Title] = track
+		}
+		return byTitle
+	}
+
+	if err := p.ReportProgress(episodes()["One"], 20*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	items = append(items, `<item><title>Two</title><guid>same</guid><pubDate>2026-09-02T06:00:00Z</pubDate><enclosure url="https://cdn.example.com/2.mp3"/></item>`)
+	loaded := episodes()
+	if got, want := p.TrackPosition(loaded["One"]), 20*time.Minute-resumeRewind; got != want {
+		t.Errorf("the first episode resumes at %v after the second one came, want %v", got, want)
+	}
+	if got := p.TrackPosition(loaded["Two"]); got != 0 {
+		t.Errorf("the second episode resumes at %v, want its start", got)
+	}
+	if err := p.ReportScrobble(loaded["Two"], time.Hour, time.Hour, true); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := p.PlaybackState(loaded["One"]); state.Played || state.Position != 20*time.Minute {
+		t.Errorf("state of the first episode = %+v after the end of the second one, want 20m0s", state)
+	}
+	if state, _ := p.PlaybackState(loaded["Two"]); !state.Played {
+		t.Errorf("state of the second episode = %+v, want played", state)
 	}
 }
 

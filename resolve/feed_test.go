@@ -554,6 +554,35 @@ func TestFeedLimitAndOrder(t *testing.T) {
 	}
 }
 
+// Two episodes with one GUID would share their stored position, also when only
+// one of them is in the list.
+func TestFeedRepeatedGUID(t *testing.T) {
+	var body strings.Builder
+	body.WriteString(`<rss><channel>
+  <item><title>First</title><guid>same</guid><enclosure url="https://example.com/first.mp3"/></item>
+  <item><title>Second</title><guid> same </guid><enclosure url="https://example.com/second.mp3"/></item>
+  <item><title>Own</title><guid>own</guid><enclosure url="https://example.com/own.mp3"/></item>
+  <item><title>Not playable</title><guid>own</guid></item>
+  <item><title>No GUID</title><enclosure url="https://example.com/none.mp3"/></item>
+  <item><title>Past the limit too</title><guid>old</guid><enclosure url="https://example.com/new.mp3"/></item>`)
+	for i := range maxFeedEpisodes {
+		fmt.Fprintf(&body, `<item><guid>%d</guid><enclosure url="https://example.com/%d.mp3"/></item>`, i, i)
+	}
+	body.WriteString(`<item><guid>old</guid><enclosure url="https://example.com/old.mp3"/></item></channel></rss>`)
+	tracks, err := Feed(t.Context(), serveFeed(t, body.String()))
+	if err != nil || len(tracks) != maxFeedEpisodes {
+		t.Fatalf("got %d tracks, err = %v; want %d", len(tracks), err, maxFeedEpisodes)
+	}
+	for i, want := range []string{
+		"https://example.com/first.mp3", "https://example.com/second.mp3", "own",
+		"https://example.com/none.mp3", "https://example.com/new.mp3", "0",
+	} {
+		if got := tracks[i].Meta(provider.MetaPodcastGUID); got != want {
+			t.Errorf("%s: GUID = %q, want %q", tracks[i].Title, got, want)
+		}
+	}
+}
+
 func TestAtFeedLimit(t *testing.T) {
 	feed := func(n int) []playlist.Track {
 		var body strings.Builder

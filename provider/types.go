@@ -80,8 +80,8 @@ const (
 	// track as a podcast episode.
 	MetaPodcastFeed = "podcast.feed"
 	// MetaPodcastGUID is the episode's RSS GUID, falling back to its audio
-	// URL when the feed omits one. It identifies an episode across feed
-	// reloads, so listening state is keyed on it.
+	// URL when the feed omits one or repeats it. It identifies an episode
+	// across feed reloads, so listening state is keyed on it.
 	MetaPodcastGUID = "podcast.guid"
 	// MetaPodcastPublished is the episode publication date as YYYY-MM-DD.
 	MetaPodcastPublished = "podcast.published"

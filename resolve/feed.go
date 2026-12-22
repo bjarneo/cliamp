@@ -39,7 +39,8 @@ const (
 // applies. Episodes sharing a publication time keep their feed order, and
 // undated episodes follow the dated ones in feed order. Tracks retain the
 // original feed URL and episode GUID in podcast.feed and podcast.guid
-// metadata; a missing GUID falls back to the audio URL.
+// metadata; a GUID that is missing, or that the feed gives to more than one
+// episode, falls back to the audio URL.
 // Valid publication dates are retained as YYYY-MM-DD in podcast.published.
 func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 	u := feedHTTPURL(feedURL)
@@ -74,6 +75,8 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 	dec.Strict = false
 	dec.Entity = xml.HTMLEntity
 	var episodes []feedEpisode
+	// guids counts each GUID in the whole feed, also past the episode limit.
+	guids := map[string]int{}
 	var channelTitle, channelArt string
 	var seenRSS, seenChannel bool
 	// keepParsed reports whether err only cut the feed short, so the episodes
@@ -203,6 +206,7 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 						if guid == "" {
 							guid = audio.String()
 						}
+						guids[guid]++
 						number, err := strconv.Atoi(strings.TrimSpace(item.Episode))
 						if err != nil || number < 0 {
 							number = 0
@@ -264,6 +268,10 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 	tracks := make([]playlist.Track, len(episodes))
 	for i, episode := range episodes {
 		tracks[i] = episode.track
+		// A GUID that the feed repeats does not tell its episodes apart.
+		if meta := tracks[i].ProviderMeta; guids[meta[provider.MetaPodcastGUID]] > 1 {
+			meta[provider.MetaPodcastGUID] = tracks[i].Path
+		}
 	}
 	// Channel metadata may follow items; apply it after the whole feed is read.
 	for i := range tracks {

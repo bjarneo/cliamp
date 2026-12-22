@@ -86,7 +86,8 @@ the store already holds an episode under that title. An enclosure URL alone
 cannot stand in for the metadata: podcast CDNs rewrite those per request, so
 the same episode arrives under a different address every time. A title that two
 episodes of one show share identifies neither, and a radio stream or a library
-track is never mistaken for an episode.
+track is never mistaken for an episode. When a feed gives one GUID to 2 or more
+episodes, the audio URL identifies each of them instead.
 
 Two cliamp instances can share the file. Each write changes only the episodes
 that played in this instance, and the newer position of an episode wins. An open
