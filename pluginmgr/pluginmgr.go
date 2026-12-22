@@ -191,10 +191,10 @@ func manifestError(dir string, err error) error {
 
 // Install downloads a plugin from the given source and saves it to the plugins directory.
 func Install(source string, assumeYes ...bool) error {
-	return install(source, "", len(assumeYes) > 0 && assumeYes[0])
+	return install(source, "", len(assumeYes) > 0 && assumeYes[0], false)
 }
 
-func install(source, updateID string, yes bool) error {
+func install(source, updateID string, yes, check bool) error {
 	var urls []string
 	var name string
 	var err error
@@ -285,6 +285,10 @@ func install(source, updateID string, yes bool) error {
 			if m, ok := wasm.ApprovedManifest(old); ok {
 				version = versionText(m.Version) + " → " + version
 			}
+		}
+		if check {
+			fmt.Fprintf(output, "%s has an update. Version: %s. To install it, run: cliamp plugins update %s\n", name, version, name)
+			return nil
 		}
 	}
 	fmt.Fprintf(output, "Source: %s\n", printable(source))

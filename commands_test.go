@@ -261,6 +261,41 @@ func TestPluginCommandsHandleEachArgument(t *testing.T) {
 	}
 }
 
+// update --check compares each plugin without an ID and installs nothing.
+func TestPluginsUpdateCheck(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	source := filepath.Join(dir, "one.wasm")
+	module := func(version string) []byte {
+		return wasmtest.Module(t, wasm.Manifest{ID: "one", Version: version})
+	}
+	run := func(args ...string) error {
+		t.Helper()
+		_, _, err := runCLI(t, append([]string{"plugins"}, args...)...)
+		return err
+	}
+	if err := os.WriteFile(source, module("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("install", "--yes", source); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, module("2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--check"}, {"--check", "--all"}, {"--check", "one"}} {
+		if err := run(append([]string{"update"}, args...)...); err != nil {
+			t.Errorf("update %v = %v", args, err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "plugins", "one.wasm")); err != nil || !slices.Equal(data, module("1")) {
+		t.Errorf("update --check changed the plugin (%v)", err)
+	}
+	if err := run("update"); err == nil {
+		t.Error("update without an ID and without --all does nothing and gives no error")
+	}
+}
+
 // No user can answer a question on these inputs. The null device is a character
 // device, but not a terminal.
 func TestStdinIsTerminal(t *testing.T) {

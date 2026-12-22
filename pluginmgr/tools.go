@@ -24,7 +24,13 @@ import (
 	"github.com/bjarneo/cliamp/sdk"
 )
 
-func Update(id string, all, yes bool) error {
+func Update(id string, all, yes bool) error { return update(id, all, yes, false) }
+
+// CheckUpdates compares a plugin with its install source, or each plugin with
+// all. It names a new version and installs nothing.
+func CheckUpdates(id string, all bool) error { return update(id, all, false, true) }
+
+func update(id string, all, yes, check bool) error {
 	dir, err := appdir.PluginDir()
 	if err != nil {
 		return err
@@ -39,7 +45,7 @@ func Update(id string, all, yes bool) error {
 		}
 		var errs []error
 		for _, f := range files {
-			err := Update(f.Name, false, yes)
+			err := update(f.Name, false, yes, check)
 			if errors.Is(err, errNoSource) {
 				fmt.Fprintf(output, "Skipped: %v\n", err)
 			} else if err != nil {
@@ -61,7 +67,7 @@ func Update(id string, all, yes bool) error {
 	if err != nil {
 		return fmt.Errorf("read install source: %w", err)
 	}
-	return install(string(b), id, yes)
+	return install(string(b), id, yes, check)
 }
 
 // errNoSource marks a plugin that the user copied to the plugin directory.

@@ -85,7 +85,7 @@ func TestRunNamesOldSetup(t *testing.T) {
 	}))
 	defer srv.Close()
 	installTestClient(t, srv.URL)
-	writeSetup(t, "[qobuz]\n")
+	writeSetup(t, "[qobuz]\n", "tidal.wasm", ".tidal.source")
 
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -101,7 +101,28 @@ func TestRunNamesOldSetup(t *testing.T) {
 	if err != nil || readErr != nil {
 		t.Fatal(err, readErr)
 	}
-	if want := "Already up to date (v3.2.0)\n" + oldSetupHint(); string(out) != want || !strings.Contains(want, "[qobuz]") {
+	want := "Already up to date (v3.2.0)\n" + oldSetupHint() + "To update your plugins, run: cliamp plugins update --all\n"
+	if string(out) != want || !strings.Contains(want, "[qobuz]") {
 		t.Errorf("output = %q, want %q", out, want)
+	}
+}
+
+// The hint needs a plugin that cliamp plugins update can update.
+func TestPluginUpdateHint(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		files []string
+		want  bool
+	}{
+		{"no plugins", nil, false},
+		{"installed plugin", []string{"tidal.wasm", ".tidal.source"}, true},
+		{"copied plugin", []string{"tidal.wasm", ".qobuz.source"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			writeSetup(t, "", tt.files...)
+			if got := pluginUpdateHint(); (got != "") != tt.want {
+				t.Errorf("hint = %q, want one = %v", got, tt.want)
+			}
+		})
 	}
 }

@@ -476,6 +476,42 @@ func TestUpdateShowsWhatChanged(t *testing.T) {
 	}
 }
 
+// A check names a new version, asks nothing and keeps the installed file.
+func TestCheckUpdates(t *testing.T) {
+	home := withTempHome(t)
+	out := silenceOutput(t)
+	for _, path := range writeModules(t, home, "1", "a", "b") {
+		if err := Install(path, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	installed := filepath.Join(home, ".config", "cliamp", "plugins", "b.wasm")
+	before, err := os.ReadFile(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeModules(t, home, "2", "b")
+	setInput(t, "")
+
+	const update = "b has an update. Version: 1 → 2. To install it, run: cliamp plugins update b\n"
+	for _, tt := range []struct {
+		id   string
+		all  bool
+		want string
+	}{
+		{"", true, "a is up to date. Version: 1\n" + update},
+		{"b", false, update},
+	} {
+		out.Reset()
+		if err := CheckUpdates(tt.id, tt.all); err != nil || out.String() != tt.want {
+			t.Errorf("CheckUpdates(%q, %v) = %v, output %q, want %q", tt.id, tt.all, err, out, tt.want)
+		}
+	}
+	if after, err := os.ReadFile(installed); err != nil || !slices.Equal(after, before) {
+		t.Errorf("the check changed the installed plugin (%v)", err)
+	}
+}
+
 // Each prompt of update --all takes 1 line of the piped input and leaves the
 // rest for the next plugin.
 func TestUpdateAllReadsOneAnswerForEachPlugin(t *testing.T) {

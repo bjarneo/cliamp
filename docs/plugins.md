@@ -65,6 +65,7 @@ cliamp plugins setup hello
 cliamp plugins test hello/hello.wasm
 cliamp plugins dev hello
 cliamp plugins reload hello
+cliamp plugins update --check
 cliamp plugins update hello
 cliamp plugins update --all
 cliamp plugins info hello
@@ -83,6 +84,7 @@ cliamp plugins remove hello
 Install one source per ID. A repository supplies `<id>.wasm` in its root. The repository name can start with `cliamp-plugin-`. The web address of a repository on GitHub, GitLab or Codeberg also works. A GitLab source can name a subgroup, for example `gitlab:group/subgroup/cliamp-plugin-hello`.
 `cliamp plugins list` shows the switch of each plugin in the column `ENABLED`. `disable` and `enable` take effect at the next start of cliamp. The switch stays after a removal, so a new install of a disabled plugin is also disabled. The install then prints the step that enables it.
 The installer records the source for updates. An update with the same file reports that the plugin is up to date and asks nothing. A manual copy needs `trust` and manual updates, and `cliamp plugins update --all` skips it.
+cliamp does not look for plugin updates on its own. `cliamp plugins update --check` compares each plugin with its source and names the new versions. It installs nothing. Add an ID to check one plugin.
 
 In a terminal, `cliamp plugins setup subsonic` opens the same wizard. With piped input it reads one line per field in manifest order. Blank lines keep saved values. When a line is missing, it saves nothing.
 A secret field requires `credentials` and uses the credential store. The wizard never loads a stored secret into the editor. `Ctrl+T` reveals only new input.

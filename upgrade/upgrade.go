@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/httpclient"
 )
 
@@ -107,12 +109,12 @@ func Run(currentVersion string, prerelease bool) error {
 	order, ok := compareInstalled(currentVersion, found)
 	if ok && order > 0 {
 		fmt.Printf("The installed version %s is newer than the latest release %s\n", currentVersion, latest)
-		fmt.Print(oldSetupHint())
+		fmt.Print(oldSetupHint() + pluginUpdateHint())
 		return nil
 	}
 	if ok && order == 0 || currentVersion == latest {
 		fmt.Printf("Already up to date (%s)\n", currentVersion)
-		fmt.Print(oldSetupHint())
+		fmt.Print(oldSetupHint() + pluginUpdateHint())
 		return nil
 	}
 
@@ -158,8 +160,25 @@ func Run(currentVersion string, prerelease bool) error {
 	}
 
 	fmt.Printf("Upgraded to %s\n", latest)
-	fmt.Print(oldSetupHint())
+	fmt.Print(oldSetupHint() + pluginUpdateHint())
 	return nil
+}
+
+// pluginUpdateHint names the command that updates the plugins. An upgrade
+// replaces only the player. Without a plugin that has an install source, the
+// hint is empty.
+func pluginUpdateHint() string {
+	dir, err := appdir.PluginDir()
+	if err != nil {
+		return ""
+	}
+	files, _ := fs.Glob(os.DirFS(dir), "*.wasm")
+	for _, file := range files {
+		if _, err := os.Stat(filepath.Join(dir, "."+strings.TrimSuffix(file, ".wasm")+".source")); err == nil {
+			return "To update your plugins, run: cliamp plugins update --all\n"
+		}
+	}
+	return ""
 }
 
 // releaseAssetName returns the name of the bare binary that a release holds

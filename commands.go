@@ -499,11 +499,16 @@ func pluginsCommand() *cli.Command {
 				}
 				return pluginmgr.Setup(ctx, c.Args().First())
 			}},
-			{Name: "update", Usage: "update a plugin from its install source", ArgsUsage: "<id> | --all", Flags: []cli.Flag{&cli.BoolFlag{Name: "all", Usage: "update each installed plugin"}, &cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "approve plugin trust without prompting"}}, Action: func(ctx context.Context, c *cli.Command) error {
-				if c.Bool("all") && c.Args().Len() != 0 || !c.Bool("all") && c.Args().Len() != 1 {
+			{Name: "update", Usage: "update a plugin from its install source", ArgsUsage: "<id> | --all", Flags: []cli.Flag{&cli.BoolFlag{Name: "all", Usage: "update each installed plugin"}, &cli.BoolFlag{Name: "check", Usage: "name the new versions and install nothing"}, &cli.BoolFlag{Name: "yes", Aliases: []string{"y"}, Usage: "approve plugin trust without prompting"}}, Action: func(ctx context.Context, c *cli.Command) error {
+				check := c.Bool("check")
+				all := c.Bool("all") || check && c.Args().Len() == 0
+				if all && c.Args().Len() != 0 || !all && c.Args().Len() != 1 {
 					return usageErrorf("specify an ID or --all")
 				}
-				return pluginmgr.Update(c.Args().First(), c.Bool("all"), c.Bool("yes"))
+				if check {
+					return pluginmgr.CheckUpdates(c.Args().First(), all)
+				}
+				return pluginmgr.Update(c.Args().First(), all, c.Bool("yes"))
 			}},
 			{Name: "new", Usage: "create a Rust or Go plugin project", ArgsUsage: "<id>", Flags: []cli.Flag{&cli.StringFlag{Name: "lang", Value: "rust", Usage: "language of the project: rust or go"}}, Action: func(ctx context.Context, c *cli.Command) error {
 				if err := checkArgs(c, 1, 1); err != nil {

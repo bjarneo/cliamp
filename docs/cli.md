@@ -128,6 +128,8 @@ cliamp checks the SHA-256 value of the new binary and starts it with `--version`
 
 At the end, the command lists the provider sections and the Lua plugins of cliamp 2 that no installed plugin replaces. [Upgrade from cliamp 2.5 to 3.0](upgrading-to-v3.md) shows how to replace them.
 
+`cliamp upgrade` does not update your plugins. When you have plugins, it names the command that does: `cliamp plugins update --all`. To see which plugins have a new version, run `cliamp plugins update --check`. See [plugin commands](plugins.md#plugin-commands).
+
 Select prerelease updates for each upgrade. `--prerelease` installs the release with the highest SemVer version, stable or prerelease. Normal installs, package-manager updates, and `cliamp upgrade` use stable releases only.
 
 `cliamp upgrade` never installs a release that is older than the installed cliamp. When you run a release candidate or a source build of a later commit, the command says so and changes nothing. A build with only `dev` as its version, such as a build from a source archive, has nothing to compare, so the command replaces it. To go back to the latest stable release, run the [install script](../README.md#install) again.
