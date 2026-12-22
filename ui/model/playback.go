@@ -765,7 +765,7 @@ func (m *Model) beginPlaybackTrack(track playlist.Track) (playlist.Track, tea.Cm
 
 func (m *Model) fetchLyricsForTrack(track playlist.Track, artist, title string) tea.Cmd {
 	ctx, cancel := m.newLyricsContext()
-	cmd := fetchTrackLyricsCmd(ctx, track, artist, title, m.lyrics.query, nextRequest(&m.requests.lyrics), m.trackLyricsSources())
+	cmd := fetchTrackLyricsCmd(ctx, track, m.lyricsQuery(track, artist, title), m.lyrics.query, nextRequest(&m.requests.lyrics), m.trackLyricsSources())
 	return func() tea.Msg {
 		defer cancel()
 		return cmd()

@@ -80,10 +80,36 @@ func trackLyricsArtistTitle(track playlist.Track) (artist, title string) {
 }
 
 // lyricsQuery returns the LRCLIB and NetEase query for track, with the artist
-// and title from lyricsArtistTitle. yt-dlp gives the uploader of a page as
-// the artist.
-func lyricsQuery(track playlist.Track, artist, title string) lyrics.Query {
-	return lyrics.Query{Artist: artist, Title: title, Uploader: playlist.IsYTDL(track.Path)}
+// and title from lyricsArtistTitle.
+func (m *Model) lyricsQuery(track playlist.Track, artist, title string) lyrics.Query {
+	// yt-dlp gives the uploader of a page as the artist.
+	q := lyrics.Query{Artist: artist, Title: title, Uploader: playlist.IsYTDL(track.Path)}
+	// A stream title names a song that is not as long as the stream.
+	if a, t := trackLyricsArtistTitle(track); a == artist && t == title {
+		q.Length = m.lyricsLength(track)
+	}
+	return q
+}
+
+// lyricsLength returns the length of track for a lyrics lookup, or 0 when it
+// is unknown. A scanned local file has no length until the engine plays it.
+func (m *Model) lyricsLength(track playlist.Track) time.Duration {
+	length := track.Duration()
+	if length == 0 && m.playingTrackStarted && !m.currentPlaybackIsLive(track) {
+		_, length = m.playbackClock()
+	}
+	return playlist.KnownDuration(length)
+}
+
+// lyricsForLength restarts a running lookup when the engine knows the length
+// of track and the tags do not. Without the length, the lookup can find another
+// version of the song.
+func (m *Model) lyricsForLength(track playlist.Track) tea.Cmd {
+	if !m.lyrics.visible || !m.lyrics.loading || track.Duration() > 0 || m.lyricsLength(track) == 0 {
+		return nil
+	}
+	artist, title := m.lyricsArtistTitle()
+	return m.fetchLyricsForTrack(track, artist, title)
 }
 
 // localAudioFile reports whether path names a local audio file, which may

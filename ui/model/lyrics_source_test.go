@@ -50,7 +50,7 @@ func TestFetchTrackLyricsCmdSources(t *testing.T) {
 				&fakeLyricsSource{prefix: "spotify:track:", lines: spotifyLines},
 				&fakeLyricsSource{prefix: "other:track:", lines: otherLines},
 			}
-			msg := fetchTrackLyricsCmd(context.Background(), tt.track, "Artist", "Title", "Artist\nTitle", 1, sources)().(lyricsLoadedMsg)
+			msg := fetchTrackLyricsCmd(context.Background(), tt.track, lyrics.Query{Artist: "Artist", Title: "Title"}, "Artist\nTitle", 1, sources)().(lyricsLoadedMsg)
 			if msg.err != nil {
 				t.Fatalf("err = %v, want nil", msg.err)
 			}
@@ -148,7 +148,7 @@ func TestLRCFileNextToLocalTrack(t *testing.T) {
 			if query == "" {
 				t.Fatal("lyricsLookupKey() is empty, so the lyrics are never looked up")
 			}
-			msg := fetchTrackLyricsCmd(context.Background(), tt.track, tt.track.Artist, tt.track.Title, query, 1, []trackLyricsSource{other})().(lyricsLoadedMsg)
+			msg := fetchTrackLyricsCmd(context.Background(), tt.track, lyrics.Query{Artist: tt.track.Artist, Title: tt.track.Title}, query, 1, []trackLyricsSource{other})().(lyricsLoadedMsg)
 			if tt.wantText == "" {
 				if !errors.Is(msg.err, lyrics.ErrNotFound) {
 					t.Fatalf("lines = %+v, %v, want ErrNotFound", msg.lines, msg.err)
@@ -253,53 +253,109 @@ func TestLyricsArtistTitleSplitsARemoteSongTitle(t *testing.T) {
 	}
 }
 
-// Only the artist of a yt-dlp page can be the uploader of the page.
+// The search gets the length of the song, but not the length of a stream that
+// plays many songs. Only a yt-dlp page can have its uploader as the artist.
 func TestLyricsQuery(t *testing.T) {
+	const page = "https://www.youtube.com/watch?v=fJ9rUzIMcZQ"
 	tests := []struct {
 		name        string
 		track       playlist.Track
 		streamTitle string
+		starting    bool // the engine still has the clock of the previous track
+		live        bool
 		want        lyrics.Query
 	}{
 		{
-			name:  "a provider track",
-			track: playlist.Track{Path: "spotify:track:abc", Artist: "Johnny Cash", Title: "Hurt - Live"},
-			want:  lyrics.Query{Artist: "Johnny Cash", Title: "Hurt - Live"},
+			name:  "the length in the tags",
+			track: playlist.Track{Path: "spotify:track:abc", Artist: "Queen", Title: "Bohemian Rhapsody", DurationSecs: 354},
+			want:  lyrics.Query{Artist: "Queen", Title: "Bohemian Rhapsody", Length: 354 * time.Second},
 		},
 		{
-			name:  "a local file",
-			track: playlist.Track{Path: "/music/song.flac", Artist: "Johnny Cash", Title: "Hurt - Live"},
-			want:  lyrics.Query{Artist: "Johnny Cash", Title: "Hurt - Live"},
+			name:  "the length that the engine reads from a local file",
+			track: playlist.Track{Path: "/music/song.flac", Artist: "Queen", Title: "Bohemian Rhapsody"},
+			want:  lyrics.Query{Artist: "Queen", Title: "Bohemian Rhapsody", Length: 200 * time.Second},
+		},
+		{
+			name:     "a local file that did not start yet",
+			track:    playlist.Track{Path: "/music/song.flac", Artist: "Queen", Title: "Bohemian Rhapsody"},
+			starting: true,
+			want:     lyrics.Query{Artist: "Queen", Title: "Bohemian Rhapsody"},
 		},
 		{
 			name:  "a yt-dlp page",
-			track: playlist.Track{Path: "https://www.youtube.com/watch?v=fJ9rUzIMcZQ", Artist: "Queen Official", Title: "Queen - Bohemian Rhapsody", Stream: true},
-			want:  lyrics.Query{Artist: "Queen Official", Title: "Queen - Bohemian Rhapsody", Uploader: true},
+			track: playlist.Track{Path: page, Artist: "Queen Official", Title: "Queen – Bohemian Rhapsody (Official Video)", Stream: true, DurationSecs: 360},
+			want:  lyrics.Query{Artist: "Queen Official", Title: "Queen – Bohemian Rhapsody (Official Video)", Length: 360 * time.Second, Uploader: true},
 		},
 		{
 			name:  "an M3U entry that names the artist in its title",
-			track: playlist.Track{Path: "https://example.com/1.mp3", Title: "Queen - Bohemian Rhapsody", Stream: true},
-			want:  lyrics.Query{Artist: "Queen", Title: "Bohemian Rhapsody"},
+			track: playlist.Track{Path: "https://example.com/1.mp3", Title: "Queen - Bohemian Rhapsody", Stream: true, DurationSecs: 354},
+			want:  lyrics.Query{Artist: "Queen", Title: "Bohemian Rhapsody", Length: 354 * time.Second},
 		},
 		{
-			name:        "a song in a stream",
-			track:       playlist.Track{Path: "https://example.com/live", Artist: "Station", Title: "Show", Stream: true, Realtime: true},
+			name:        "a song in a long stream",
+			track:       playlist.Track{Path: "https://example.com/mix.mp3", Artist: "DJ", Title: "Mix", Stream: true, DurationSecs: 3600},
 			streamTitle: "Queen - Bohemian Rhapsody",
 			want:        lyrics.Query{Artist: "Queen", Title: "Bohemian Rhapsody"},
+		},
+		{
+			name:  "a live stream",
+			track: playlist.Track{Path: "https://example.com/live", Artist: "Station", Title: "Show", Stream: true, Realtime: true},
+			live:  true,
+			want:  lyrics.Query{Artist: "Station", Title: "Show"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := Model{
-				player:             &playbackFakeEngine{playing: true},
-				playlist:           playlist.New(),
-				playingTrack:       tt.track,
-				playingTrackActive: true,
-				streamTitle:        tt.streamTitle,
+				player:              &playbackFakeEngine{playing: true, live: tt.live, duration: 200 * time.Second},
+				playlist:            playlist.New(),
+				playingTrack:        tt.track,
+				playingTrackActive:  true,
+				playingTrackStarted: !tt.starting,
+				streamTitle:         tt.streamTitle,
 			}
 			artist, title := m.lyricsArtistTitle()
-			if got := lyricsQuery(tt.track, artist, title); got != tt.want {
+			if got := m.lyricsQuery(tt.track, artist, title); got != tt.want {
 				t.Fatalf("lyricsQuery() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// A scanned file has no length until the engine plays it. A lookup that runs at
+// that time starts again, because its result can be another version.
+func TestLyricsLookupRestartsWithTheLength(t *testing.T) {
+	scanned := playlist.Track{Path: "/music/song.flac", Artist: "Queen", Title: "Bohemian Rhapsody"}
+	known := scanned
+	known.DurationSecs = 354
+	tests := []struct {
+		name  string
+		track playlist.Track
+		open  bool // the lyrics panel
+		done  bool // the lookup ends before the engine starts the track
+		want  bool
+	}{
+		{name: "a scanned file", track: scanned, open: true, want: true},
+		{name: "a file with a known length", track: known, open: true},
+		{name: "the lookup is done", track: scanned, open: true, done: true},
+		{name: "the panel is closed", track: scanned},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pl := playlist.New()
+			pl.Add(tt.track)
+			pl.SetIndex(0)
+			m := Model{player: &playbackFakeEngine{playing: true, duration: 354 * time.Second}, playlist: pl}
+			m.lyrics.visible = tt.open
+			m.beginPlaybackTrack(tt.track)
+			if m.lyrics.loading != tt.open {
+				t.Fatalf("loading = %t at the start, want %t", m.lyrics.loading, tt.open)
+			}
+			m.lyrics.loading = m.lyrics.loading && !tt.done
+			lookup := m.requests.lyrics
+			m.handleStreamPlayed(streamPlayedMsg{path: tt.track.Path, gen: m.requests.stream})
+			if got := m.requests.lyrics != lookup; got != tt.want {
+				t.Fatalf("the lookup restarts = %t, want %t", got, tt.want)
 			}
 		})
 	}

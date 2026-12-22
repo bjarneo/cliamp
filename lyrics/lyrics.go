@@ -48,16 +48,43 @@ const sourceTimeout = 10 * time.Second
 const maxResponseBody = 2 << 20
 
 type lrcResponse struct {
-	SyncedLyrics string `json:"syncedLyrics"`
-	PlainLyrics  string `json:"plainLyrics"`
+	ArtistName   string  `json:"artistName"`
+	TrackName    string  `json:"trackName"`
+	Duration     float64 `json:"duration"` // seconds
+	Instrumental bool    `json:"instrumental"`
+	SyncedLyrics string  `json:"syncedLyrics"`
+	PlainLyrics  string  `json:"plainLyrics"`
+}
+
+func (r lrcResponse) length() time.Duration {
+	return time.Duration(r.Duration * float64(time.Second))
 }
 
 type ncmSearchResponse struct {
 	Result struct {
-		Songs []struct {
-			Id int `json:"id"`
-		} `json:"songs"`
+		Songs []ncmSong `json:"songs"`
 	} `json:"result"`
+}
+
+type ncmSong struct {
+	Id      int    `json:"id"`
+	Name    string `json:"name"`
+	Artists []struct {
+		Name string `json:"name"`
+	} `json:"artists"`
+	Duration float64 `json:"duration"` // milliseconds
+}
+
+func (s ncmSong) artist() string {
+	names := make([]string, len(s.Artists))
+	for i, a := range s.Artists {
+		names[i] = a.Name
+	}
+	return strings.Join(names, ", ")
+}
+
+func (s ncmSong) length() time.Duration {
+	return time.Duration(s.Duration * float64(time.Millisecond))
 }
 
 type ncmLyricResponse struct {
@@ -128,6 +155,9 @@ func Lookup(ctx context.Context, embedded string, q Query, sources ...Source) ([
 	return fetch(ctx, q)
 }
 
+// errInstrumental is returned when LRCLIB lists the track as one without words.
+var errInstrumental = errors.New("instrumental track")
+
 // fetch runs the searches for q on LRCLIB first, then on NetEase Cloud Music.
 // After an error it does not ask the same service again. Without both names
 // there is no search, because a title alone could find another song.
@@ -136,11 +166,14 @@ func fetch(ctx context.Context, q Query) ([]Line, error) {
 		return nil, ErrNotFound
 	}
 	lastErr := ErrNotFound
-	for _, source := range []func(context.Context, string) ([]Line, error){fetchLRCLIB, fetchNetEase} {
-		for _, query := range q.searches() {
-			lines, err := source(ctx, query)
+	for _, source := range []func(context.Context, search) ([]Line, error){fetchLRCLIB, fetchNetEase} {
+		for _, s := range q.searches() {
+			lines, err := source(ctx, s)
 			if err == nil && len(lines) > 0 {
 				return lines, nil
+			}
+			if errors.Is(err, errInstrumental) {
+				return nil, ErrNotFound
 			}
 			if err != nil && !errors.Is(err, ErrNotFound) {
 				lastErr = err
@@ -240,8 +273,8 @@ func ParseEmbedded(data string) []Line {
 	return lines
 }
 
-func fetchLRCLIB(ctx context.Context, query string) ([]Line, error) {
-	searchURL := lrclibBaseURL + "/api/search?q=" + url.QueryEscape(query)
+func fetchLRCLIB(ctx context.Context, s search) ([]Line, error) {
+	searchURL := lrclibBaseURL + "/api/search?q=" + url.QueryEscape(s.text)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
 	if err != nil {
@@ -263,16 +296,29 @@ func fetchLRCLIB(ctx context.Context, query string) ([]Line, error) {
 		return nil, err
 	}
 
-	if len(results) == 0 {
-		return nil, ErrNotFound
+	results = slices.DeleteFunc(results, func(r lrcResponse) bool {
+		return !s.accepts(r.ArtistName, r.TrackName, r.length())
+	})
+	slices.SortStableFunc(results, func(a, b lrcResponse) int {
+		return cmp.Compare(s.distance(a.length()), s.distance(b.length()))
+	})
+
+	// The results of the same length tell whether the track has words. When
+	// it has none, the lyrics of another version are not its lyrics.
+	var instrumental, words bool
+	for _, r := range results {
+		if s.near(r.length()) {
+			instrumental = instrumental || r.Instrumental
+			words = words || hasText(parseLRC(r.SyncedLyrics)) || strings.TrimSpace(r.PlainLyrics) != ""
+		}
+	}
+	if instrumental && !words {
+		return nil, errInstrumental
 	}
 
 	// Prefer synced lyrics that contain at least one timestamped line.
 	for _, r := range results {
-		if r.SyncedLyrics == "" {
-			continue
-		}
-		if lines := parseLRC(r.SyncedLyrics); len(lines) > 0 {
+		if lines := parseLRC(r.SyncedLyrics); hasText(lines) {
 			return lines, nil
 		}
 	}
@@ -292,11 +338,16 @@ func fetchLRCLIB(ctx context.Context, query string) ([]Line, error) {
 	return nil, ErrNotFound
 }
 
-func fetchNetEase(ctx context.Context, query string) ([]Line, error) {
+// hasText reports whether 1 of the lines has text.
+func hasText(lines []Line) bool {
+	return slices.ContainsFunc(lines, func(l Line) bool { return l.Text != "" })
+}
+
+func fetchNetEase(ctx context.Context, s search) ([]Line, error) {
 	data := url.Values{}
-	data.Set("s", query)
+	data.Set("s", s.text)
 	data.Set("type", "1")
-	data.Set("limit", "1")
+	data.Set("limit", "10")
 
 	// /api/search/get/web answers with an opaque encrypted result string;
 	// /api/search/get returns result.songs, which ReadJSON can decode.
@@ -328,11 +379,23 @@ func fetchNetEase(ctx context.Context, query string) ([]Line, error) {
 		return nil, err
 	}
 
-	if len(searchRes.Result.Songs) == 0 {
+	songs := slices.DeleteFunc(searchRes.Result.Songs, func(r ncmSong) bool {
+		return !s.accepts(r.artist(), r.Name, r.length())
+	})
+	if len(songs) == 0 {
 		return nil, ErrNotFound
 	}
+	// A song of the same length comes first. It can be a copy without lyrics,
+	// so the best known song, which is the first one, is next.
+	if i := slices.IndexFunc(songs, func(r ncmSong) bool { return s.near(r.length()) }); i > 0 {
+		if lines, err := fetchNetEaseLyrics(ctx, songs[i].Id); !errors.Is(err, ErrNotFound) {
+			return lines, err
+		}
+	}
+	return fetchNetEaseLyrics(ctx, songs[0].Id)
+}
 
-	songID := searchRes.Result.Songs[0].Id
+func fetchNetEaseLyrics(ctx context.Context, songID int) ([]Line, error) {
 	lyricURL := fmt.Sprintf("%s/api/song/lyric?id=%d&lv=1&kv=1&tv=-1", neteaseBaseURL, songID)
 
 	lreq, err := http.NewRequestWithContext(ctx, http.MethodGet, lyricURL, nil)

@@ -95,7 +95,7 @@ func source(lines []Line, err error) Source {
 
 func TestLookup(t *testing.T) {
 	sourceLine := []Line{{Start: time.Second, Text: "from the source"}}
-	neteaseSongs := reply(`{"result":{"songs":[{"id":42}]}}`)
+	neteaseSongs := reply(`{"result":{"songs":[{"id":42,"name":"Song","artists":[{"name":"Artist"}]}]}}`)
 	tests := []struct {
 		name          string
 		embedded      string
@@ -138,22 +138,22 @@ func TestLookup(t *testing.T) {
 			name:   "a failed source is skipped",
 			artist: "Artist", title: "Song",
 			sources:   []Source{source(nil, errors.New("signed out"))},
-			api:       lyricsAPI{lrclib: reply(`[{"syncedLyrics":"[00:05.00]Hello","plainLyrics":"Plain text"}]`)},
+			api:       lyricsAPI{lrclib: reply(`[{"artistName":"Artist","trackName":"Song","syncedLyrics":"[00:05.00]Hello","plainLyrics":"Plain text"}]`)},
 			want:      []Line{{Start: 5 * time.Second, Text: "Hello"}},
 			wantPaths: []string{"/api/search"},
 		},
 		{
 			name:   "LRCLIB plain lyrics when no synced lyrics",
 			artist: "Artist", title: "Song",
-			api:  lyricsAPI{lrclib: reply(`[{"syncedLyrics":"","plainLyrics":"Line one\nLine two"}]`)},
+			api:  lyricsAPI{lrclib: reply(`[{"artistName":"Artist","trackName":"Song","syncedLyrics":"","plainLyrics":"Line one\nLine two"}]`)},
 			want: []Line{{Text: "Line one"}, {Text: "Line two"}},
 		},
 		{
 			name:   "LRCLIB skips unparseable synced lyrics to use later synced result",
 			artist: "Artist", title: "Song",
 			api: lyricsAPI{lrclib: reply(`[
-				{"syncedLyrics":"[ti:Only metadata]\nno timestamps","plainLyrics":"Ignored plain"},
-				{"syncedLyrics":"[00:08.00]Second synced","plainLyrics":""}
+				{"artistName":"Artist","trackName":"Song","syncedLyrics":"[ti:Only metadata]\nno timestamps","plainLyrics":"Ignored plain"},
+				{"artistName":"Artist","trackName":"Song","syncedLyrics":"[00:08.00]Second synced","plainLyrics":""}
 			]`)},
 			want: []Line{{Start: 8 * time.Second, Text: "Second synced"}},
 		},
@@ -161,8 +161,8 @@ func TestLookup(t *testing.T) {
 			name:   "LRCLIB scans all results for plain lyrics fallback",
 			artist: "Artist", title: "Song",
 			api: lyricsAPI{lrclib: reply(`[
-				{"syncedLyrics":"not lrc","plainLyrics":"   "},
-				{"syncedLyrics":"","plainLyrics":"Later line one\nLater line two"}
+				{"artistName":"Artist","trackName":"Song","syncedLyrics":"not lrc","plainLyrics":"   "},
+				{"artistName":"Artist","trackName":"Song","syncedLyrics":"","plainLyrics":"Later line one\nLater line two"}
 			]`)},
 			want: []Line{{Text: "Later line one"}, {Text: "Later line two"}},
 		},
@@ -170,7 +170,7 @@ func TestLookup(t *testing.T) {
 			name:   "NetEase runs when LRCLIB synced lyrics have no timestamps and no plain fallback",
 			artist: "Artist", title: "Song",
 			api: lyricsAPI{
-				lrclib: reply(`[{"syncedLyrics":"[ar:Artist]","plainLyrics":""}]`),
+				lrclib: reply(`[{"artistName":"Artist","trackName":"Song","syncedLyrics":"[ar:Artist]","plainLyrics":""}]`),
 				search: neteaseSongs,
 				lyric:  reply(`{"lrc":{"lyric":"[00:12.00]NetEase fallback"}}`),
 			},
@@ -250,7 +250,7 @@ func TestLookup(t *testing.T) {
 			name:   "an oversized LRCLIB answer is an error",
 			artist: "Artist", title: "Song",
 			api: lyricsAPI{
-				lrclib: reply(`[{"plainLyrics":"` + strings.Repeat("x", maxResponseBody) + `"}]`),
+				lrclib: reply(`[{"artistName":"Artist","trackName":"Song","plainLyrics":"` + strings.Repeat("x", maxResponseBody) + `"}]`),
 				search: reply(`{"result":{"songs":[]}}`),
 			},
 			wantErr:   true,
@@ -270,7 +270,7 @@ func TestLookup(t *testing.T) {
 		{
 			name:   "a title with a dash gives the query artist",
 			artist: "Uploader Channel", title: "Real Artist - Real Song (Official Video)", uploader: true,
-			api:       lyricsAPI{lrclib: reply(`[{"syncedLyrics":"[00:01.00]ok"}]`)},
+			api:       lyricsAPI{lrclib: reply(`[{"artistName":"Real Artist","trackName":"Real Song","syncedLyrics":"[00:01.00]ok"}]`)},
 			want:      []Line{{Start: time.Second, Text: "ok"}},
 			wantQuery: "Real Artist Real Song",
 		},
@@ -323,7 +323,7 @@ func TestLookup(t *testing.T) {
 // Each source gets its own time limit, so a source that hangs does not
 // stop the lookup.
 func TestLookupLimitsEachSource(t *testing.T) {
-	serveLyrics(t, lyricsAPI{lrclib: reply(`[{"syncedLyrics":"[00:01.00]ok"}]`)}, false)
+	serveLyrics(t, lyricsAPI{lrclib: reply(`[{"artistName":"Artist","trackName":"Song","syncedLyrics":"[00:01.00]ok"}]`)}, false)
 	var deadline time.Time
 	hang := func(ctx context.Context) ([]Line, error) {
 		deadline, _ = ctx.Deadline()
@@ -384,7 +384,7 @@ func TestLookupStopsWhenCanceled(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			log := serveLyrics(t, lyricsAPI{lrclib: reply(`[{"syncedLyrics":"[00:01.00]ok"}]`)}, false)
+			log := serveLyrics(t, lyricsAPI{lrclib: reply(`[{"artistName":"Artist","trackName":"Song","syncedLyrics":"[00:01.00]ok"}]`)}, false)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if tt.cancelBefore {
@@ -429,7 +429,7 @@ func TestNetEaseUsesHTTPSDefaultAndReferer(t *testing.T) {
 		lrclib: reply(`[]`),
 		search: func(w http.ResponseWriter, r *http.Request) {
 			gotReferer = r.Header.Get("Referer")
-			reply(`{"result":{"songs":[{"id":1}]}}`)(w, r)
+			reply(`{"result":{"songs":[{"id":1,"name":"Song","artists":[{"name":"Artist"}]}]}}`)(w, r)
 		},
 		lyric: reply(`{"lrc":{"lyric":"[00:01.00]ok"}}`),
 	}, false)

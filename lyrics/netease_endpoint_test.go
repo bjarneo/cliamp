@@ -17,8 +17,8 @@ import (
 	"github.com/bjarneo/cliamp/internal/httpclient"
 )
 
-// These bodies were produced from music.163.com on 2026-11-22 with the exact
-// POST that fetchNetEase sends:
+// These bodies were produced from music.163.com on 2026-11-22 with the POST
+// that fetchNetEase sends, but with a limit of 1 song:
 //
 //	curl -X POST 'https://music.163.com/api/search/get' \
 //	  -H 'Content-Type: application/x-www-form-urlencoded' \
@@ -31,9 +31,11 @@ import (
 // /api/search/get returns result.songs.
 const (
 	netEaseOpaqueReply = `{"result":"35b1748964af8a7c1d883e3a6f3c773bc15667bf74e3dde5ba8c890d6f668c64b4ab3bc02486e0d4f0951af242c9d1c9c7809220c400b434441c200ab387b440ca21851885ed3a229deb65ec51c2629156bcf1df2fb4c981891c55c2da5649dee68a2f10d6b7208650a5d9d75bcb9813c1d6be00529dda04ddc4252dafdee67c8c95f2f5bba4570f604004783192b2a6d"}`
-	netEaseSongReply   = `{"result":{"songs":[{"id":3954676}]}}`
+	netEaseSongReply   = `{"result":{"songs":[{"id":3954676,"name":"A Song for Mama","artists":[{"name":"Boyz II Men"}],"duration":304000}]}}`
 	netEaseLyricReply  = `{"lrc":{"lyric":"[00:25.100]You taught me everything\n[00:27.100]And everything you've given me"}}`
 )
+
+var aSongForMama = Query{Artist: "Boyz II Men", Title: "A Song for Mama"}
 
 type netEaseRequest struct {
 	method, path, rawQuery, body, referer, userAgent string
@@ -74,7 +76,6 @@ func TestNetEaseSearchEndpoint(t *testing.T) {
 		},
 	}
 
-	const query = "Boyz II Men A Song for Mama"
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var mu sync.Mutex
@@ -114,7 +115,7 @@ func TestNetEaseSearchEndpoint(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			lines, err := fetchNetEase(ctx, query)
+			lines, err := fetchNetEase(ctx, aSongForMama.searches()[0])
 
 			mu.Lock()
 			got := append([]netEaseRequest(nil), requests...)
@@ -129,7 +130,7 @@ func TestNetEaseSearchEndpoint(t *testing.T) {
 			if search.path != "/api/search/get" {
 				t.Errorf("search path = %q, want /api/search/get", search.path)
 			}
-			if want := "limit=1&s=Boyz+II+Men+A+Song+for+Mama&type=1"; search.body != want {
+			if want := "limit=10&s=Boyz+II+Men+A+Song+for+Mama&type=1"; search.body != want {
 				t.Errorf("search body = %q, want %q", search.body, want)
 			}
 			if search.referer != srv.URL {
@@ -219,7 +220,7 @@ func TestFetchNetEasePlainAndEmptyLyrics(t *testing.T) {
 			t.Cleanup(func() { neteaseBaseURL = old })
 			neteaseBaseURL = srv.URL
 
-			lines, err := fetchNetEase(context.Background(), "Artist Song")
+			lines, err := fetchNetEase(context.Background(), aSongForMama.searches()[0])
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
 					t.Fatalf("err = %v, want %v", err, tt.wantErr)
@@ -247,16 +248,16 @@ func TestNetEaseLiveLookup(t *testing.T) {
 	if os.Getenv("CLIAMP_LIVE_NCM_TEST") == "" {
 		t.Skip("set CLIAMP_LIVE_NCM_TEST=1 to run the live NetEase check")
 	}
-	for _, query := range []string{"Boyz II Men A Song for Mama", "Taylor Swift Blank Space"} {
-		t.Run(query, func(t *testing.T) {
+	for _, query := range []Query{aSongForMama, {Artist: "Taylor Swift", Title: "Blank Space"}} {
+		t.Run(query.Title, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			lines, err := fetchNetEase(ctx, query)
+			lines, err := fetchNetEase(ctx, query.searches()[0])
 			if err != nil {
-				t.Fatalf("fetchNetEase(%q): %v", query, err)
+				t.Fatalf("fetchNetEase(%+v): %v", query, err)
 			}
 			if len(lines) == 0 {
-				t.Fatalf("fetchNetEase(%q): no lines", query)
+				t.Fatalf("fetchNetEase(%+v): no lines", query)
 			}
 			synced := false
 			for _, line := range lines {

@@ -315,7 +315,8 @@ func (m *Model) stopByUser() {
 
 // nowPlaying adds a track that the engine started to the local history. It
 // also fires a now-playing notification for the track if configured. The
-// command refreshes the views that list the history.
+// command refreshes the views that list the history. It can also restart a
+// lyrics lookup, now with the length of the track.
 func (m *Model) nowPlaying(track playlist.Track) tea.Cmd {
 	if m.pluginMgr != nil {
 		m.pluginMgr.Enrich(track)
@@ -332,10 +333,10 @@ func (m *Model) nowPlaying(track playlist.Track) tea.Cmd {
 		m.emitPlugin(plugin.EventTrackChange, data)
 	}
 
-	historyCmd := m.recordListenedTrack(track)
+	cmd := tea.Batch(m.recordListenedTrack(track), m.lyricsForLength(track))
 	reporter := m.findPlaybackReporter(track)
 	if reporter == nil {
-		return historyCmd
+		return cmd
 	}
 	canSeek := m.player.Seekable()
 	position := m.savedPosition(m.player.Position())
@@ -344,7 +345,7 @@ func (m *Model) nowPlaying(track playlist.Track) tea.Cmd {
 			applog.Warn("now-playing report failed for %q: %v", track.Title, err)
 		}
 	})
-	return historyCmd
+	return cmd
 }
 
 // queueReport runs report on the report queue, after the reports that

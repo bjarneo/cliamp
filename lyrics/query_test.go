@@ -2,10 +2,23 @@ package lyrics
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
+
+func jsonReply(t *testing.T, v any) http.HandlerFunc {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reply(string(data))
+}
 
 // The part of a title before a dash is the artist on the page of an uploader.
 // In the tags of a track it is the song.
@@ -23,10 +36,13 @@ func TestLookupSearches(t *testing.T) {
 		{"an edit", Query{Artist: "Lady Gaga", Title: "Shallow - Radio Edit"}, []string{"Lady Gaga Shallow"}},
 		{"a dash in brackets", Query{Artist: "Bobby Byrd", Title: "Try Me (Live - 1972)"}, []string{"Bobby Byrd Try Me"}},
 		{"another addition, or a file saved from a page", Query{Artist: "7clouds", Title: "Toto - Africa (Lyrics)"}, []string{"7clouds Toto - Africa", "Toto Africa"}},
+		// Body Count also has a song that is called "Body Count".
 		{"the artist in the title", Query{Artist: "Body Count", Title: "Body Count - Cop Killer"}, []string{"Body Count Cop Killer"}},
 		{"a page", Query{Artist: "Queen Official", Title: "Queen – Bohemian Rhapsody (Official Video)", Uploader: true}, []string{"Queen Bohemian Rhapsody"}},
 		{"a page of the artist", Query{Artist: "Coldplay", Title: "Yellow - Live", Uploader: true}, []string{"Coldplay Yellow", "Yellow Live"}},
 		{"a page without a dash", Query{Artist: "Lars Demian - Topic", Title: "Pank", Uploader: true}, []string{"Lars Demian Pank"}},
+		{"a page title with 2 parts after the song", Query{Artist: "BBC Music", Title: "U2 - With Or Without You | U2 At The BBC", Uploader: true}, []string{"U2 With Or Without You"}},
+		{"a label before the title", Query{Artist: "Eagles", Title: "[HD] Hotel California"}, []string{"Eagles Hotel California"}},
 		{"no artist", Query{Title: "Hurt"}, nil},
 		{"no title", Query{Artist: "Johnny Cash"}, nil},
 	}
@@ -52,5 +68,268 @@ func TestLookupAsksAFailedServiceOnce(t *testing.T) {
 	}
 	if want := []string{"/api/search", "/api/search/get", "/api/search/get"}; !slices.Equal(log.paths, want) {
 		t.Fatalf("requests = %q, want %q", log.paths, want)
+	}
+}
+
+// LRCLIB and NetEase also return other songs that have the words of a search.
+func TestLookupChecksResults(t *testing.T) {
+	result := func(artist, title string, secs float64) lrcResponse {
+		return lrcResponse{ArtistName: artist, TrackName: title, Duration: secs, SyncedLyrics: "[00:01.00]" + artist + " / " + title}
+	}
+	plain := func(artist, title string, secs float64) lrcResponse {
+		return lrcResponse{ArtistName: artist, TrackName: title, Duration: secs, PlainLyrics: "plain"}
+	}
+	tests := []struct {
+		name    string
+		query   Query
+		results []lrcResponse
+		want    string // the first line, empty for no lyrics
+	}{
+		{
+			name:    "another song of the album",
+			query:   Query{Artist: "Bonobo", Title: "Black Sands", Length: 409 * time.Second},
+			results: []lrcResponse{result("Bonobo", "Stay The Same Featuring Andreya Triana", 285)},
+		},
+		{
+			name:    "a longer title",
+			query:   Query{Artist: "Interpol", Title: "Interpol"},
+			results: []lrcResponse{result("Interpol", "Interpol - NYC", 260)},
+		},
+		{
+			name:    "the song of another artist",
+			query:   Query{Artist: "Telander", Title: "Stay", Length: 240 * time.Second},
+			results: []lrcResponse{result("Rihanna", "Stay", 240)},
+		},
+		{
+			name:    "a later result is the song",
+			query:   Query{Artist: "Lars Demian", Title: "Pank"},
+			results: []lrcResponse{result("Lars Demian", "06 - Stjärnan & Karriären - Lars Demian", 253), result("Lars Demian", "Pank", 259)},
+			want:    "Lars Demian / Pank",
+		},
+		{
+			name:    "the nearest length",
+			query:   Query{Artist: "MGMT", Title: "Kids", Length: 303 * time.Second},
+			results: []lrcResponse{result("MGMT", "MGMT - Kids (Official Video)", 367), result("MGMT", "Kids", 303), result("MGMT", "Kids (Edit)", 299)},
+			want:    "MGMT / Kids",
+		},
+		{
+			name:    "the first result when the length is unknown",
+			query:   Query{Artist: "MGMT", Title: "Kids"},
+			results: []lrcResponse{result("MGMT", "MGMT - Kids", 367), result("MGMT", "Kids", 303)},
+			want:    "MGMT / MGMT - Kids",
+		},
+		{
+			name:    "synced lyrics before plain lyrics",
+			query:   Query{Artist: "MGMT", Title: "Kids", Length: 303 * time.Second},
+			results: []lrcResponse{plain("MGMT", "Kids", 303), result("MGMT", "Kids", 290)},
+			want:    "MGMT / Kids",
+		},
+		{
+			name:    "plain lyrics",
+			query:   Query{Artist: "MGMT", Title: "Kids", Length: 303 * time.Second},
+			results: []lrcResponse{plain("MGMT", "Kids", 367)},
+			want:    "plain",
+		},
+		{
+			name:    "accents, case, signs and additions",
+			query:   Query{Artist: "Sigur Rós", Title: "Hoppípolla & Með - Live"},
+			results: []lrcResponse{result("SIGUR ROS", "Hoppipolla and Með (Remastered) HQ", 270)},
+			want:    "SIGUR ROS / Hoppipolla and Með (Remastered) HQ",
+		},
+		{
+			name:    "a title that starts with a bracket",
+			query:   Query{Artist: "Blue Öyster Cult", Title: "(Don't Fear) The Reaper"},
+			results: []lrcResponse{result("Blue Oyster Cult", "Don’t Fear the Reaper", 308)},
+			want:    "Blue Oyster Cult / Don’t Fear the Reaper",
+		},
+		{
+			name:    "spaces in a name",
+			query:   Query{Artist: "AC/DC", Title: "Thunderstruck"},
+			results: []lrcResponse{result("ACDC", "Thunder Struck", 292)},
+			want:    "ACDC / Thunder Struck",
+		},
+		{
+			name:    "names of only signs",
+			query:   Query{Artist: "!!!", Title: "???"},
+			results: []lrcResponse{result("Artist", "???", 200), result("!!!", "Song", 200), result("!!!", "???", 200)},
+			want:    "!!! / ???",
+		},
+		{
+			name:    "guests in another place",
+			query:   Query{Artist: "Eminem, Rihanna", Title: "Love The Way You Lie"},
+			results: []lrcResponse{result("Eminem", "Love The Way You Lie feat. Rihanna", 263)},
+			want:    "Eminem / Love The Way You Lie feat. Rihanna",
+		},
+		{
+			name:    "2 artists in another order",
+			query:   Query{Artist: "Queen & David Bowie", Title: "Under Pressure"},
+			results: []lrcResponse{result("David Bowie; Queen", "Under Pressure", 248)},
+			want:    "David Bowie; Queen / Under Pressure",
+		},
+		{
+			name:    "the last name first",
+			query:   Query{Artist: "Cash, Johnny", Title: "Hurt"},
+			results: []lrcResponse{result("Johnny Cash", "Hurt", 218)},
+			want:    "Johnny Cash / Hurt",
+		},
+		{
+			name:    "a station that sends the song first",
+			query:   Query{Artist: "Hurt", Title: "Johnny Cash"},
+			results: []lrcResponse{result("Hurt", "Rapture", 283), result("Johnny Cash", "Hurt", 218)},
+			want:    "Johnny Cash / Hurt",
+		},
+		{
+			name:    "the artist only in the title of the result",
+			query:   Query{Artist: "The Killers", Title: "Mr. Brightside"},
+			results: []lrcResponse{result("Lost Panda", "The Killers - Mr Brightside (Lyrics)", 224)},
+			want:    "Lost Panda / The Killers - Mr Brightside (Lyrics)",
+		},
+		{
+			name:    "a tagged title that names another artist",
+			query:   Query{Artist: "Telander", Title: "Rihanna Stay"},
+			results: []lrcResponse{result("Rihanna", "Stay", 240)},
+		},
+		{
+			name:    "an addition that the result does not have",
+			query:   Query{Artist: "Lady Gaga", Title: `Shallow - From "A Star Is Born"`},
+			results: []lrcResponse{result("Lady Gaga, Bradley Cooper", "Shallow", 216)},
+			want:    "Lady Gaga, Bradley Cooper / Shallow",
+		},
+		{
+			name:    "another script with the same length",
+			query:   Query{Artist: "Kino", Title: "Группа крови", Length: 285 * time.Second},
+			results: []lrcResponse{result("Кино", "Группа крови", 284.4)},
+			want:    "Кино / Группа крови",
+		},
+		{
+			name:    "both names of the artist",
+			query:   Query{Artist: "Kenshi Yonezu", Title: "Lemon"},
+			results: []lrcResponse{result("米津玄師 (Kenshi Yonezu)", "Lemon", 256)},
+			want:    "米津玄師 (Kenshi Yonezu) / Lemon",
+		},
+		{
+			name:    "2 artists in Latin letters",
+			query:   Query{Artist: "Kino", Title: "Группа крови", Length: 285 * time.Second},
+			results: []lrcResponse{result("Cover Band", "Группа крови", 285)},
+		},
+		{
+			name:    "a common title of an artist in another script",
+			query:   Query{Artist: "Telander", Title: "Stay", Length: 240 * time.Second},
+			results: []lrcResponse{result("李昌燮", "STAY", 240)},
+		},
+		{
+			name:    "another script with another length",
+			query:   Query{Artist: "Kino", Title: "Группа крови", Length: 285 * time.Second},
+			results: []lrcResponse{result("Цой", "Группа крови", 201)},
+		},
+		{
+			name:    "a page with the song first",
+			query:   Query{Artist: "J -KARAOKE", Title: "Lemon - 米津玄師｜歌詞あり", Uploader: true},
+			results: []lrcResponse{result("米津玄師", "Lemon", 256)},
+			want:    "米津玄師 / Lemon",
+		},
+		{
+			name:    "a page title that names the artist without a dash",
+			query:   Query{Artist: "Venix946", Title: "Kaizers Orchestra: Kontroll på kontinentet (Live)", Uploader: true},
+			results: []lrcResponse{result("Kaizers Orchestra", "Kontroll på kontinentet", 241)},
+			want:    "Kaizers Orchestra / Kontroll på kontinentet",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			serveLyrics(t, lyricsAPI{lrclib: jsonReply(t, tt.results), search: reply(`{"result":{}}`)}, false)
+			lines, err := Lookup(context.Background(), "", tt.query)
+			if tt.want == "" {
+				if !errors.Is(err, ErrNotFound) {
+					t.Fatalf("Lookup = %+v, %v, want ErrNotFound", lines, err)
+				}
+				return
+			}
+			if err != nil || len(lines) == 0 || lines[0].Text != tt.want {
+				t.Fatalf("Lookup = %+v, %v, want %q", lines, err, tt.want)
+			}
+		})
+	}
+}
+
+// When LRCLIB knows the track as one without words, the lyrics of another
+// version are not its lyrics.
+func TestLookupOfAnInstrumental(t *testing.T) {
+	takeFive := Query{Artist: "Dave Brubeck", Title: "Take Five", Length: 324 * time.Second}
+	instrumental := lrcResponse{ArtistName: "Dave Brubeck", TrackName: "Take Five", Duration: 324, Instrumental: true}
+	sung := lrcResponse{ArtistName: "Carmen McRae, Dave Brubeck", TrackName: "Take Five", Duration: 137, SyncedLyrics: "[00:08.00]Won't you stop"}
+	sameLength := sung
+	sameLength.Duration = 325
+	tests := []struct {
+		name    string
+		query   Query
+		results []lrcResponse
+		want    int // the number of lines
+		netease bool
+	}{
+		{name: "only another version has words", query: takeFive, results: []lrcResponse{sung, instrumental}},
+		{name: "a version of the same length has words", query: takeFive, results: []lrcResponse{instrumental, sameLength}, want: 1},
+		{name: "the length is unknown", query: Query{Artist: "Dave Brubeck", Title: "Take Five"}, results: []lrcResponse{instrumental, sung}, want: 1},
+		{
+			name:    "lyrics without a word",
+			query:   Query{Artist: "Van Halen", Title: "Eruption"},
+			results: []lrcResponse{{ArtistName: "Van Halen", TrackName: "Eruption", SyncedLyrics: "[00:00.00]\r\n", PlainLyrics: " \r\n"}},
+			netease: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			log := serveLyrics(t, lyricsAPI{lrclib: jsonReply(t, tt.results), search: reply(`{"result":{}}`)}, false)
+			lines, err := Lookup(context.Background(), "", tt.query)
+			if len(lines) != tt.want || (tt.want == 0) != errors.Is(err, ErrNotFound) {
+				t.Fatalf("Lookup = %+v, %v, want %d lines", lines, err, tt.want)
+			}
+			if asked := slices.Contains(log.paths, "/api/search/get"); asked != tt.netease {
+				t.Fatalf("requests = %v, want NetEase = %t", log.paths, tt.netease)
+			}
+		})
+	}
+}
+
+// NetEase answers a search with songs that only look like it.
+func TestLookupChecksNetEaseSongs(t *testing.T) {
+	const steely = `{"id":1,"name":"Reelin' In The Years","artists":[{"name":"Steely Dan"}],"duration":277000}`
+	const cover = `{"id":2,"name":"Take On Me (Cover)","artists":[{"name":"Weezer"}],"duration":232000}`
+	const live = `{"id":3,"name":"Take On Me (Live)","artists":[{"name":"a-ha"}],"duration":300000}`
+	const album = `{"id":4,"name":"Take on Me","artists":[{"name":"a-ha"},{"name":"Guest"}],"duration":225400}`
+	const noLyrics = `{"id":5,"name":"Take On Me","artists":[{"name":"a-ha"}],"duration":225000}`
+	tests := []struct {
+		name   string
+		songs  []string
+		length time.Duration
+		want   []string // the songs whose lyrics cliamp asks for
+	}{
+		{name: "other songs", songs: []string{steely, cover}},
+		{name: "a later song", songs: []string{steely, cover, live}, want: []string{"3"}},
+		{name: "the same length", songs: []string{live, album}, length: 225 * time.Second, want: []string{"4"}},
+		{name: "no song of the same length", songs: []string{live, album}, length: 260 * time.Second, want: []string{"3"}},
+		{name: "the song of the same length has no lyrics", songs: []string{live, noLyrics, album}, length: 225 * time.Second, want: []string{"5", "3"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var asked []string
+			serveLyrics(t, lyricsAPI{
+				lrclib: reply(`[]`),
+				search: reply(`{"result":{"songs":[` + strings.Join(tt.songs, ",") + `]}}`),
+				lyric: func(w http.ResponseWriter, r *http.Request) {
+					id := r.URL.Query().Get("id")
+					asked = append(asked, id)
+					if id == "5" {
+						reply(`{"nolyric":true}`)(w, r)
+						return
+					}
+					reply(`{"lrc":{"lyric":"[00:12.00]We're talking away"}}`)(w, r)
+				},
+			}, false)
+			lines, err := Lookup(context.Background(), "", Query{Artist: "A-ha", Title: "Take On Me", Length: tt.length})
+			if !slices.Equal(asked, tt.want) || len(lines) == 0 != (tt.want == nil) {
+				t.Fatalf("Lookup = %+v, %v with songs %q, want songs %q", lines, err, asked, tt.want)
+			}
+		})
 	}
 }

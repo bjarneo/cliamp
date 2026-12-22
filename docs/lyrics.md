@@ -8,6 +8,14 @@ For Spotify tracks, cliamp asks Spotify directly for synced lyrics first (requir
 
 When LRCLIB or NetEase fails and no step finds lyrics, cliamp shows the error, for example a network error, instead of "No lyrics found".
 
+## Search on LRCLIB and NetEase
+
+cliamp shows a result only when it has the title and the artist of the track. Case, accents and punctuation do not count. Additions such as `(Official Video)`, `feat. Rihanna` or ` - Remastered 2011` do not count either. The artist `Cash, Johnny` is equal to `Johnny Cash`.
+
+An artist can have a name in 2 scripts, such as `Кино` and `Kino`. For a title that is not in Latin letters, cliamp then also accepts a result whose length is within 3 seconds of the track.
+
+Synced lyrics come before plain lyrics. After that, the result with the nearest length comes first. When LRCLIB lists the track as instrumental, cliamp does not show the lyrics of another version.
+
 ## Modes
 
 - **Synced lyrics**: For any track whose playback position maps to song time, lyrics scroll automatically and highlight the active line during playback. That covers local files and provider tracks such as Navidrome, Spotify, and Qobuz, plus YouTube/yt-dlp tracks with a known duration. If the highlight is consistently early or late (some Spotify and Musixmatch tracks are offset from the audio master), nudge the timing with `[`/`]` while the lyrics overlay shows timestamped lines; the offset is saved to `lyrics_offset_ms` in your config and applies to all synced sources.
