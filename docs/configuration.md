@@ -369,7 +369,9 @@ audio_device = "alsa_output.usb-FiiO_K5_Pro-00.analog-stereo"
   default output in macOS meanwhile, cliamp keeps your choice. The value can be
   the name or the description.
 - On Windows, the key has no effect at startup. The `d` device picker changes
-  the system default output instead.
+  the system default output instead. It needs a PowerShell module. To install
+  the module, run `Install-Module AudioDeviceCmdlets -Scope CurrentUser` in
+  PowerShell.
 
 When you select a device with `d` or `cliamp device <name>`, the TUI saves it to
 `audio_device`. cliamp then opens this device at each start, also when another

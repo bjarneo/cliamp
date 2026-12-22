@@ -4,6 +4,7 @@ package player
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,33 +12,76 @@ import (
 	"time"
 )
 
+const audioDeviceCmdTimeout = 5 * time.Second
+
+// Windows has no command for its audio outputs, so the scripts use the
+// PowerShell module AudioDeviceCmdlets. They end with one of these exit codes
+// when the module or the device is missing.
 const (
-	audioDeviceCmdTimeout   = 5 * time.Second
-	listAudioDevicesScript  = `Get-CimInstance Win32_SoundDevice | ForEach-Object { $_.Name + '|' + $_.DeviceID }`
-	switchAudioDeviceScript = `Get-AudioDevice -PlaybackCommunication | Out-Null; Set-AudioDevice -ID $env:CLIAMP_DEVICE -ErrorAction Stop`
+	exitNoDeviceModule = 3
+	exitNoDevice       = 4
+
+	needDeviceModule = `if (-not (Get-Command Get-AudioDevice -ErrorAction SilentlyContinue)) { exit 3 }; `
+
+	// The script writes UTF-8 bytes, because PowerShell writes text in the code
+	// page of the console.
+	listAudioDevicesScript = needDeviceModule +
+		`$l = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Playback' } | ` +
+		`ForEach-Object { [string]$_.Default + '|' + $_.ID + '|' + $_.Name }; ` +
+		`$b = [Text.Encoding]::UTF8.GetBytes(($l -join [char]10)); ` +
+		`[Console]::OpenStandardOutput().Write($b, 0, $b.Length)`
+
+	switchAudioDeviceScript = needDeviceModule +
+		`$d = Get-AudioDevice -List | Where-Object { $_.Type -eq 'Playback' -and ` +
+		`($_.ID -eq $env:CLIAMP_DEVICE -or $_.Name -eq $env:CLIAMP_DEVICE) } | Select-Object -First 1; ` +
+		`if (-not $d) { exit 4 }; ` +
+		`Set-AudioDevice -ID $d.ID -ErrorAction Stop | Out-Null`
 )
 
-// ListAudioDevices lists audio output devices via PowerShell on Windows.
-func ListAudioDevices(string) ([]AudioDevice, error) {
+var errNoDeviceModule = errors.New("PowerShell needs the module AudioDeviceCmdlets: run Install-Module AudioDeviceCmdlets -Scope CurrentUser")
+
+// runDeviceScript runs a script for the device with the given name or ID and
+// returns its output. The device can be empty.
+func runDeviceScript(script, device string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", listAudioDevicesScript).Output()
-	if err != nil {
-		return nil, fmt.Errorf("powershell: %w", err)
+	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", script)
+	cmd.Env = append(os.Environ(), "CLIAMP_DEVICE="+device)
+	out, err := cmd.Output()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		switch exit.ExitCode() {
+		case exitNoDeviceModule:
+			return "", errNoDeviceModule
+		case exitNoDevice:
+			return "", fmt.Errorf("device %q not found", device)
+		}
+		return "", fmt.Errorf("powershell: %w: %s", err, strings.TrimSpace(string(exit.Stderr)))
 	}
+	if err != nil {
+		return "", fmt.Errorf("powershell: %w", err)
+	}
+	return string(out), nil
+}
 
+// ListAudioDevices lists the audio outputs. cliamp always plays on the system
+// default output here, so the selected device is not needed.
+func ListAudioDevices(string) ([]AudioDevice, error) {
+	out, err := runDeviceScript(listAudioDevicesScript, "")
+	if err != nil {
+		return nil, err
+	}
 	var devices []AudioDevice
-	for i, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
+	for line := range strings.Lines(out) {
+		isDefault, device, _ := strings.Cut(strings.TrimSpace(line), "|")
+		id, name, ok := strings.Cut(device, "|")
+		if !ok {
 			continue
 		}
-		name, id, _ := strings.Cut(line, "|")
 		devices = append(devices, AudioDevice{
-			Index:       i,
-			Name:        strings.TrimSpace(id),
-			Description: strings.TrimSpace(name),
-			Active:      false,
+			Index:       len(devices),
+			Name:        id,
+			Description: name,
+			Active:      isDefault == "True",
 		})
 	}
 	return devices, nil
@@ -48,22 +92,17 @@ func PrepareAudioDevice(device string) func() {
 	return func() {}
 }
 
-// SwitchAudioDevice changes the Windows system default output device.
-// The running audio stream keeps its original device until restart.
+// SwitchAudioDevice changes the Windows system default output device. oto moves
+// the running stream there. deviceName is the ID or the name of a device.
 func SwitchAudioDevice(deviceName string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", switchAudioDeviceScript)
-	cmd.Env = append(os.Environ(), "CLIAMP_DEVICE="+deviceName)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		// Fall back to nircmd when AudioDeviceCmdlets is not installed.
-		ctx2, cancel2 := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
-		defer cancel2()
-		fallback := exec.CommandContext(ctx2, "nircmd", "setdefaultsounddevice", deviceName)
-		if out2, err2 := fallback.CombinedOutput(); err2 != nil {
-			return fmt.Errorf("failed to set output device (install AudioDeviceCmdlets or nircmd): %s / %s",
-				strings.TrimSpace(string(out)), strings.TrimSpace(string(out2)))
+	_, err := runDeviceScript(switchAudioDeviceScript, deviceName)
+	if errors.Is(err, errNoDeviceModule) {
+		// nircmd takes the name of a device in the Windows sound settings.
+		ctx, cancel := context.WithTimeout(context.Background(), audioDeviceCmdTimeout)
+		defer cancel()
+		if exec.CommandContext(ctx, "nircmd", "setdefaultsounddevice", deviceName).Run() == nil {
+			return nil
 		}
 	}
-	return nil
+	return err
 }
