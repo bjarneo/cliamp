@@ -246,6 +246,12 @@ type CatalogResult struct {
 	Total int `json:"total"`
 }
 
+// RefreshResult is the result of provider.refresh. Total counts the playlists
+// that the provider has now. List them with provider.playlists.
+type RefreshResult struct {
+	Total int `json:"total"`
+}
+
 // PlaylistAddResult is the result of playlist.add. Skipped counts the
 // tracks that the playlist already had.
 type PlaylistAddResult struct {

@@ -106,6 +106,8 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			}
 			return result, nil
 		})
+	case "provider.refresh":
+		return m.ipcRefreshProvider(j, entry)
 	case "provider.catalog":
 		loader, ok := provider.As[provider.CatalogLoader](entry.Provider)
 		if !ok {

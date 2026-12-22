@@ -10,6 +10,7 @@ import (
 
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -268,6 +269,18 @@ func (m *Model) refreshActiveProvider(tracksOnly bool) tea.Cmd {
 	if r, ok := provider.As[playlist.Refresher](m.provider); ok {
 		r.Refresh()
 	}
+	m.resetPaneCaches()
+	m.status.Activityf(statusTTLShort, "Refreshing %s…", m.provider.Name())
+	if inPlace {
+		return m.fetchProviderTracks(m.activeProviderPlaylistID)
+	}
+	m.activeProviderPlaylistID = ""
+	return m.fetchProviderPlaylists()
+}
+
+// resetPaneCaches forgets what the pane loaded from the active provider,
+// before the pane loads again.
+func (m *Model) resetPaneCaches() {
 	m.clearArtworkCache()
 	nextRequest(&m.requests.catalog)
 	m.catalogBatch = catalogBatchState{}
@@ -275,12 +288,42 @@ func (m *Model) refreshActiveProvider(tracksOnly bool) tea.Cmd {
 	// A manual refresh also refreshes the listener counts: the next lists
 	// arrival finds a stale cache and refetches.
 	m.radioListenersAt = time.Time{}
-	m.status.Activityf(statusTTLShort, "Refreshing %s…", m.provider.Name())
-	if inPlace {
-		return m.fetchProviderTracks(m.activeProviderPlaylistID)
+}
+
+// ipcRefreshProvider drops the cached data of a provider, as Ctrl+R does, and
+// reads its playlists again. The call fails with the error of the server, so
+// the caller learns that the server still refuses the password. The queue
+// stays as it is.
+func (m *Model) ipcRefreshProvider(j ipcJob, entry provider.Entry) tea.Cmd {
+	refresher, ok := provider.As[playlist.Refresher](entry.Provider)
+	if !ok {
+		j.fail(unsupported(entry, "a refresh"))
+		return nil
 	}
-	m.activeProviderPlaylistID = ""
-	return m.fetchProviderPlaylists()
+	return ipcApply(j, func(context.Context) (int, error) {
+		refresher.Refresh()
+		lists, err := entry.Provider.Playlists()
+		if len(lists) > 0 {
+			// The provider listed a part of its playlists. The warning of
+			// provider.playlists has the reason.
+			err = nil
+		}
+		return len(lists), err
+	}, func(m *Model, total int, err error) tea.Cmd {
+		var cmd tea.Cmd
+		// The pane shows the new rows. As with Ctrl+R, a pane that loads or
+		// waits for a sign-in goes on.
+		if !m.headless && !m.provPane.loading && m.isActiveProvider(entry.Provider.Name()) {
+			m.resetPaneCaches()
+			cmd = m.fetchProviderPlaylists()
+		}
+		if err != nil {
+			j.fail(failed(err))
+			return cmd
+		}
+		j.finish(ipc.RefreshResult{Total: total}, nil)
+		return cmd
+	})
 }
 
 // applyTracksResume positions the cursor on the in-progress track and arms the

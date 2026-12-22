@@ -1213,6 +1213,23 @@ func providerCommand() *cli.Command {
 					return w.print()
 				},
 			},
+			{
+				Name:      "refresh",
+				Usage:     "read the library of a provider again after a change on the server",
+				ArgsUsage: "<provider>",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if err := needArgs(c, 1); err != nil {
+						return err
+					}
+					params := providerArg(c)
+					var result ipc.RefreshResult
+					if err := callIPC(ctx, "provider.refresh", &params, &result); err != nil {
+						return err
+					}
+					fmt.Printf("Refreshed. The provider lists %d %s.\n", result.Total, plural(result.Total, "entry", "entries"))
+					return nil
+				},
+			},
 			providerTracksCommand("tracks", "list the tracks of a playlist", "<provider> <playlist>", "provider.tracks", "playlist"),
 			providerTracksCommand("album", "list the tracks of an album", "<provider> <album>", "provider.album_tracks", "album"),
 			providerSearchCommand(),

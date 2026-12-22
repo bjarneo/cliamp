@@ -127,6 +127,8 @@ func (f *fakeModel) defaultResult(call ipc.Call) any {
 		return ipc.Page[ipc.Artist]{Items: []ipc.Artist{{ID: "a1", Name: "Artist"}}, Total: new(1)}
 	case "provider.albums", "provider.artist_albums":
 		return ipc.AlbumPage{Page: ipc.Page[ipc.Album]{Items: []ipc.Album{{ID: "al1", Name: "Album", Artist: "Artist"}}, Total: new(1)}}
+	case "provider.refresh":
+		return ipc.RefreshResult{Total: 1}
 	case "provider.catalog":
 		return ipc.CatalogResult{Added: 1, Total: 1}
 	case "plugin.list":
@@ -261,6 +263,7 @@ func TestCLICommandsSendTheirMethod(t *testing.T) {
 		{[]string{"lyrics"}, []string{"lyrics.get {}"}},
 		{[]string{"provider", "list"}, []string{"provider.list {}"}},
 		{[]string{"provider", "playlists", "local"}, []string{`provider.playlists {"limit":500,"provider":"local"}`}},
+		{[]string{"provider", "refresh", "navidrome"}, []string{`provider.refresh {"provider":"navidrome"}`}},
 		{[]string{"provider", "tracks", "local", "Mix"}, []string{`provider.tracks {"limit":500,"provider":"local","playlist":"Mix"}`}},
 		{[]string{"provider", "album", "navidrome", "7"}, []string{`provider.album_tracks {"limit":500,"provider":"navidrome","album":"7"}`}},
 		{[]string{"provider", "artists", "navidrome"}, []string{`provider.artists {"limit":500,"provider":"navidrome"}`}},

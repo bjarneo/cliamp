@@ -468,6 +468,7 @@ stderr. `vis list` prints the built-in modes.
 ```sh
 cliamp provider list                         # the providers and what they support
 cliamp provider playlists navidrome
+cliamp provider refresh navidrome            # read the library again after a change on the server
 cliamp provider tracks navidrome 42
 cliamp provider search spotify aphex twin    # --play, --next or --add use the first match
 cliamp provider artists navidrome
@@ -481,6 +482,10 @@ cliamp rate 4                                # rate the track that plays. 0 remo
 cliamp save                                  # save the yt-dlp track that plays to the download folder
 cliamp lyrics                                # print the lyrics of the track that plays
 ```
+
+cliamp keeps the lists and the tracks of a provider in memory.
+`provider refresh` drops them and reads the playlists again, as `Ctrl+R` does in
+the player. It also sends a password again that the server refused.
 
 `provider list` accepts `--json` and always lists all providers.
 The `playlists`, `tracks`, `artists`, `albums`, `album` and `search` subcommands

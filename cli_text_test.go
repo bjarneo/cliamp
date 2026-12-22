@@ -103,6 +103,7 @@ func TestCLIPrintsNoControlCharacters(t *testing.T) {
 		{[]string{"keymap"}, "a plugin action end"},
 		{[]string{"provider", "list"}, "Local end"},
 		{[]string{"provider", "playlists", "local"}, "a warning end\n"},
+		{[]string{"provider", "refresh", "navidrome"}, "Refreshed. The provider lists 1 entry.\n"},
 		{[]string{"provider", "tracks", "local", "Mix"}, "Next end"},
 		{[]string{"provider", "album", "navidrome", "7"}, "Next end"},
 		{[]string{"provider", "artists", "navidrome"}, "Artist end"},

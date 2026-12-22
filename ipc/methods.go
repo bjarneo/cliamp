@@ -742,6 +742,7 @@ func catalog() []Method {
 
 		library(Method{Name: "provider.list", Description: "List the providers and what each one can do."}),
 		library(long(Method{Name: "provider.playlists", Description: "List the playlists of a provider.", Params: pageParams(pProvider)})),
+		library(long(Method{Name: "provider.refresh", Description: "Drop the lists, the tracks and the refused password that cliamp keeps for a provider, then read its playlists again.", Params: []Param{pProvider}})),
 		library(long(Method{Name: "provider.tracks", Description: "List the tracks of a playlist.", Params: pageParams(pProvider,
 			required(param("playlist", TypeString, "ID of the playlist.")))})),
 		library(long(Method{Name: "provider.search", Description: "Search the tracks of a provider.", Params: []Param{pProvider,

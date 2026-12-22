@@ -421,6 +421,7 @@ mode, so read `active` to find the mode in use.
 | --- | --- | --- |
 | `provider.list` | none | `{"items":[{"key","name","search","artists","albums","catalog","favorites","writable"}]}` |
 | `provider.playlists` | `provider`, `offset`, `limit` | A page of playlists. `warning` is set when the provider returned part of its list. |
+| `provider.refresh` | `provider` | `{"total"}`. List the result with `provider.playlists`. |
 | `provider.tracks` | `provider`, `playlist`, `offset`, `limit` | A page of tracks |
 | `provider.search` | `provider`, `query`, `offset`, `limit` from 1 to 100 with default 25 | A page of tracks |
 | `provider.related` | `provider`, `track`, `limit` from 1 to 100 with default 25 | A page of tracks. The queue does not change. |
@@ -437,6 +438,13 @@ each error only as text, so an unknown ID also fails with `failed`. Use the IDs 
 `provider.playlists` returns in the other calls. The IDs of radio favorites,
 catalog stations and search results end in the station URL, such as
 `f:<station URL>`. So an ID still names the same station when the list changes.
+
+cliamp keeps the lists and the tracks of a provider in memory.
+`provider.refresh` drops them and reads the playlists again, as `Ctrl+R` does in
+the TUI. It also sends a password again that the server refused. The call fails
+with the error of the server when the playlists do not load. The queue does not
+change. A provider that keeps nothing in memory, such as `local`, fails with
+`unsupported`.
 
 `provider.related` returns the tracks that the provider relates to `track`,
 such as the song radio of Spotify. The provider is the one that owns the

@@ -30,9 +30,22 @@ events. See [Remote Control](remote-control.md) for the methods and
 - Playback: `play`, `pause`, `toggle`, `stop`, `next`, `prev`, `seek`, `quit`
 - Queue: `queue add`, `queue list`, `queue move`, `playnext add`, `load "Name"`
 - Settings: `volume`, `mute`, `speed`, `shuffle`, `repeat`, `mono`, `eq`, `device`, `sleep`
-- Library: `provider search`, `favorite`, `rate`, `save`, `lyrics`
+- Library: `provider search`, `provider refresh`, `favorite`, `rate`, `save`, `lyrics`
 - Status: `status`, `status --json`, `status --watch`
 - Plugins: `plugins call`, and the hooks of the plugins in `~/.config/cliamp/plugins/`
+
+### Read the library again
+
+cliamp keeps the lists and the tracks of a provider in memory. Headless mode has
+no `Ctrl+R` key, so run this command after a change on the server:
+
+```sh
+cliamp provider refresh navidrome
+```
+
+The command also sends a password again that the server refused. The other
+commands never do this, because Jellyfin can disable an account after 3 wrong
+passwords.
 
 ## What doesn't
 

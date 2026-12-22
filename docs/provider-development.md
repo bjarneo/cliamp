@@ -145,7 +145,7 @@ The `playlist` package also has three optional interfaces:
 | Interface | What it enables | Methods |
 |---|---|---|
 | `Authenticator` | Interactive sign-in on first use | `Authenticate() error` |
-| `Refresher` | `Ctrl+R` drops the cached lists and loads them again | `Refresh()` |
+| `Refresher` | `Ctrl+R` and `cliamp provider refresh` drop the cached lists and load them again | `Refresh()` |
 | `RefreshablePlaylist` | `Ctrl+R` reloads one open playlist in place. Do not implement it for positional IDs | `CanRefreshPlaylist(id)` |
 
 ## Capability Interfaces (optional)
