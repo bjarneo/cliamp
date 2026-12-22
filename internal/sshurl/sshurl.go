@@ -27,10 +27,14 @@ func (p Parsed) SSHArgs() []string {
 	return args
 }
 
+// An ssh:// URL has no query and no fragment, so a bare ? or # is part of the
+// file name.
+var nameMarks = strings.NewReplacer("?", "%3F", "#", "%23")
+
 // Parse parses an ssh:// URL into host, port, and path components.
 // Accepts formats like ssh://host/path, ssh://user@host/path, ssh://host:2222/path.
 func Parse(raw string) (Parsed, error) {
-	u, err := url.Parse(raw)
+	u, err := url.Parse(nameMarks.Replace(raw))
 	if err != nil {
 		return Parsed{}, fmt.Errorf("invalid ssh URL %q: %w", raw, err)
 	}

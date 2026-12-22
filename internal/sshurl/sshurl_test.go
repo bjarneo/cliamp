@@ -47,6 +47,18 @@ func TestParse(t *testing.T) {
 			wantPath: "/path/to/music",
 		},
 		{
+			name:     "encoded path",
+			input:    "ssh://myhost/my%20music/50%25%20%231.mp3",
+			wantHost: "myhost",
+			wantPath: "/my music/50% #1.mp3",
+		},
+		{
+			name:     "path that is not encoded",
+			input:    "ssh://myhost/my music/Who? #1.mp3",
+			wantHost: "myhost",
+			wantPath: "/my music/Who? #1.mp3",
+		},
+		{
 			name:    "empty host",
 			input:   "ssh:///path/to/music",
 			wantErr: true,

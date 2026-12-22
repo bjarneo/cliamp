@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/internal/sshurl"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/internal/ytdlcookies"
 	"github.com/bjarneo/cliamp/playlist"
@@ -130,6 +131,16 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 			}
 			continue
 		}
+		if strings.HasPrefix(arg, sshScheme) {
+			if err := checkSSHFile(arg); err != nil {
+				return r, err
+			}
+			files = append(files, arg)
+			continue
+		}
+		if path, ok := fileURIPath(arg); ok {
+			arg = path
+		}
 		// A path that exists is taken as is. Its brackets or other glob
 		// metacharacters could otherwise match a sibling instead of itself.
 		matches := []string{arg}
@@ -170,6 +181,22 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 
 	r.Tracks = append(r.Tracks, scanTracks(files)...)
 	return r, nil
+}
+
+// sshScheme starts the path of a remote file that the player reads over SSH.
+const sshScheme = "ssh://"
+
+// checkSSHFile refuses an ssh:// argument that names no song. Only a scan of
+// the remote host lists a folder, and Args runs before the TUI starts.
+func checkSSHFile(arg string) error {
+	remote, err := sshurl.Parse(arg)
+	if err != nil {
+		return err
+	}
+	if !playlist.IsAudioFile(remote.Path) {
+		return fmt.Errorf("%s is not an audio file: for a remote folder, run \"cliamp playlist create NAME --ssh HOST DIR\"", arg)
+	}
+	return nil
 }
 
 // absolutePath returns the absolute form of a path that exists. Favorites,
@@ -604,8 +631,24 @@ func LocalPlaylist(path string) ([]playlist.Track, error) {
 // scanTracks converts file paths to Tracks concurrently, preserving order.
 func scanTracks(files []string) []playlist.Track {
 	return buildTracks(len(files), func(i int) playlist.Track {
+		if strings.HasPrefix(files[i], sshScheme) {
+			return sshTrack(files[i])
+		}
 		return playlist.TrackFromPath(files[i])
 	})
+}
+
+// sshTrack returns the track that "playlist create --ssh" saves for a remote
+// file. Its title comes from the name of the file, because a read of the tags
+// needs a connection.
+func sshTrack(path string) playlist.Track {
+	name := path
+	if remote, err := sshurl.Parse(path); err == nil {
+		name = remote.Path
+	}
+	track := playlist.TrackFromFilename(name)
+	track.Path = path
+	return track
 }
 
 // buildTracks calls build concurrently for each index below n and returns the

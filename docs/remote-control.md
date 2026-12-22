@@ -301,10 +301,10 @@ volume from the configured floor to +6 dB.
 | `playnext.clear` | `if_revision` | State |
 
 `queue.add` resolves `paths` as the command line does: files, folders, globs,
-M3U and PLS files, podcast feeds, URLs, `ytsearch:` searches and plugin URIs.
-Give absolute paths, because cliamp has its own working directory. `tracks`
-takes tracks as a provider list returns them. `items` holds the first 200
-new tracks, and `index` is the queue index of the first one.
+M3U and PLS files, podcast feeds, URLs, `ssh://` paths, `ytsearch:` searches and
+plugin URIs. Give absolute paths, because cliamp has its own working directory.
+`tracks` takes tracks as a provider list returns them. `items` holds the first
+200 new tracks, and `index` is the queue index of the first one.
 
 By default, `queue.add` appends tracks without starting playback.
 `"play_if_stopped": true` starts the first new track only if the player is

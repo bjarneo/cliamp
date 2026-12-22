@@ -18,6 +18,8 @@ Override a config option for one session without editing `~/.config/cliamp/confi
 
 cliamp turns a relative path into an absolute path. Favorites, history and saved playlists then find the file from every directory.
 
+An argument can also be a `file://` URL or the `ssh://` path of a remote file, such as `ssh://nas/music/song.mp3`. See [ssh-streaming.md](ssh-streaming.md).
+
 ## Playback
 
 ```sh
@@ -373,10 +375,10 @@ cliamp load --provider navidrome --album 7 --track 3
 ```
 
 `cliamp queue add` and `cliamp play` take files, folders, globs, M3U and PLS
-files, feeds, URLs and plugin URIs. A relative path becomes an absolute path,
-because the running cliamp has its own working directory. A URL or another
-URI, such as `spotify:track:...`, goes unchanged. A missing file gives an
-error and sends nothing.
+files, feeds, URLs, `ssh://` paths and plugin URIs. A relative path becomes an
+absolute path, because the running cliamp has its own working directory. A URL
+or another URI, such as `spotify:track:...`, goes unchanged. A missing file
+gives an error and sends nothing.
 
 These commands send a list with more than 1000 paths in more than one call, in
 order. If a call fails, the tracks of the calls before it stay in the queue. The

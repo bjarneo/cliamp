@@ -12,6 +12,17 @@ ssh://hostname/absolute/path/to/file.mp3
 
 The player runs `ssh hostname cat /path/to/file.mp3` and sends the output to the audio decoder. It uses no temporary files or filesystem mounts.
 
+## Playing One File
+
+Give the `ssh://` path of a remote file as an argument, as you do for a local file:
+
+```sh
+cliamp --auto-play ssh://nas/srv/music/live/01.flac
+cliamp queue add ssh://music@nas:2222/srv/music/live/02.flac
+```
+
+A folder needs a playlist, because cliamp does not list a remote folder at start. See the next section.
+
 ## Creating SSH Playlists
 
 Use `--ssh HOST` with `playlist create` to scan a remote directory. HOST can be `host`, `user@host`, or `host:port`:

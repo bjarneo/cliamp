@@ -405,6 +405,64 @@ func TestArgsRelativePathThroughSymlink(t *testing.T) {
 	}
 }
 
+// An ssh:// argument gives the track that "playlist create --ssh" saves: the
+// title comes from the decoded name of the remote file, and the path stays. A
+// file:// argument names a local file.
+func TestArgsURIArguments(t *testing.T) {
+	song := filepath.Join(t.TempDir(), "My #1 song.mp3")
+	writeFiles(t, song)
+	uriPath := filepath.ToSlash(song)
+	if filepath.VolumeName(song) != "" {
+		uriPath = "/" + uriPath
+	}
+
+	tests := []struct {
+		name, arg, wantPath, wantTitle string
+	}{
+		{"ssh file", "ssh://nas/music/One%20Two.mp3", "ssh://nas/music/One%20Two.mp3", "One Two"},
+		{"ssh file with a user and a port", "ssh://me@nas:2222/srv/Artist - Title.FLAC", "ssh://me@nas:2222/srv/Artist - Title.FLAC", "Title"},
+		{"ssh file with a bare number sign", "ssh://nas/music/Song #1.mp3", "ssh://nas/music/Song #1.mp3", "Song #1"},
+		{"file URL", (&url.URL{Scheme: "file", Path: uriPath}).String(), song, "My #1 song"},
+		{"file URL that is not encoded", "file://" + uriPath, song, "My #1 song"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Args([]string{tt.arg})
+			if err != nil {
+				t.Fatalf("Args(%q): %v", tt.arg, err)
+			}
+			if len(got.Tracks) != 1 || len(got.Pending) != 0 {
+				t.Fatalf("Args(%q) = %+v, want 1 track", tt.arg, got)
+			}
+			track := got.Tracks[0]
+			if track.Path != tt.wantPath || track.Title != tt.wantTitle || track.Stream {
+				t.Errorf("track = path %q, title %q, stream %v, want path %q, title %q, stream false",
+					track.Path, track.Title, track.Stream, tt.wantPath, tt.wantTitle)
+			}
+		})
+	}
+}
+
+// A remote folder needs a scan over SSH, so the error names the command that
+// does it. A URL that ssh cannot use fails before it gets to the queue.
+func TestArgsRefusesSSHWithoutSong(t *testing.T) {
+	tests := []struct{ arg, want string }{
+		{"ssh://nas/music/album/", "cliamp playlist create NAME --ssh HOST DIR"},
+		{"ssh://nas/music/list.m3u", "is not an audio file"},
+		{"ssh://nas", "missing path"},
+		{"ssh:///music/song.mp3", "missing host"},
+		{"ssh://-oProxyCommand=x/song.mp3", "disallowed characters"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.arg, func(t *testing.T) {
+			got, err := Args([]string{tt.arg})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Args(%q) = %+v, %v, want an error with %q", tt.arg, got.Tracks, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestScanTracksEmpty(t *testing.T) {
 	got := scanTracks(nil)
 	if got != nil {
