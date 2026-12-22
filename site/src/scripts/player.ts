@@ -10,7 +10,6 @@ const favorites = new Set<number>();
 let selected = 0;
 let audio: HTMLAudioElement | null = null;
 let context: AudioContext | undefined;
-let armed = false;
 // True while a station loads or plays. `audio` can also hold a stream that the browser paused.
 let on = false;
 let lastVolume = volume.value;
@@ -83,7 +82,6 @@ function stop(message = '') {
 }
 
 function start(withSpectrum = true) {
-  armed = true;
   disconnect();
   playbackState('loading');
   get('playback-status').textContent = '';
@@ -269,7 +267,8 @@ document.addEventListener('keydown', (event) => {
   const target = event.target as HTMLElement;
   if (target.closest('#demo')) return;
   if (target.closest('input, textarea, select, [contenteditable]')) return;
-  if (player.contains(target)) {
+  // The expanded player covers the page. On the page, the keys work only while a station plays.
+  if (dialog.open || player.contains(target)) {
     if (event.key === 'e') get('eq').click();
     if (event.key === 'f') get('favorite').click();
     if (event.key === 'v') toggleVisualizer();
@@ -279,10 +278,10 @@ document.addEventListener('keydown', (event) => {
       const i = target.dataset.tune === undefined ? selected : Number(target.dataset.tune) + delta;
       (list.children[(i + stations.length) % stations.length] as HTMLButtonElement).focus();
     }
-  } else if (!armed) return;
+  } else if (!on) return;
   if (['.', '>'].includes(event.key)) tune(selected + 1);
   if ([',', '<'].includes(event.key)) tune(selected - 1);
-  if (event.code === 'Space' && target === document.body) {
+  if (event.code === 'Space' && (target === document.body || target === dialog)) {
     event.preventDefault();
     tune(selected);
   }
