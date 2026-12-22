@@ -328,7 +328,8 @@ export function createGlobe(onFocus) {
     } else if (now - lastDraw >= 33) {
       lastDraw = now;
       t += 0.033;
-      if (!dragging && !hover && !pressing && !reduce && now > holdUntil) rot[0] += 0.32;
+      /* A selected country stays in view, so the globe turns only without a selection. */
+      if (!sel && !dragging && !hover && !pressing && !reduce && now > holdUntil) rot[0] += 0.32;
       draw();
     }
     raf = requestAnimationFrame(frame);
