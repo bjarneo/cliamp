@@ -62,12 +62,26 @@ const (
 	lowPowerUIFPS = 5
 )
 
-// checkTerminalOutput rejects a TUI that would render escape sequences to a
-// non-terminal stdout. Headless mode intentionally has no terminal output.
-func checkTerminalOutput(headless bool, stdout *os.File) error {
-	if !headless && !term.IsTerminal(stdout.Fd()) {
+// checkTerminal rejects a full-screen program that would render escape
+// sequences to a non-terminal stdout, or that has no terminal for its keys.
+// Bubbletea reads the keys from the terminal of the process when stdin is not a
+// terminal. Headless mode intentionally has no terminal.
+func checkTerminal(headless bool, stdout *os.File) error {
+	if headless {
+		return nil
+	}
+	if !term.IsTerminal(stdout.Fd()) {
 		return errors.New("cliamp: stdout is not a terminal")
 	}
+	if stdinIsTerminal() {
+		return nil
+	}
+	in, out, err := tea.OpenTTY()
+	if err != nil {
+		return errors.New("cliamp: stdin is not a terminal")
+	}
+	in.Close()
+	out.Close()
 	return nil
 }
 
@@ -135,7 +149,7 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 			applog.Error("cliamp ended with an error: %v", err)
 		}
 	}()
-	if err := checkTerminalOutput(headless, os.Stdout); err != nil {
+	if err := checkTerminal(headless, os.Stdout); err != nil {
 		return err
 	}
 	if loadErr != nil {

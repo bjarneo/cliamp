@@ -56,7 +56,7 @@ func TestSearchArgs(t *testing.T) {
 	}
 }
 
-func TestCheckTerminalOutput(t *testing.T) {
+func TestCheckTerminal(t *testing.T) {
 	readEnd, writeEnd, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -66,11 +66,17 @@ func TestCheckTerminalOutput(t *testing.T) {
 		writeEnd.Close()
 	})
 
-	if err := checkTerminalOutput(false, writeEnd); err == nil || !strings.Contains(err.Error(), "stdout is not a terminal") {
+	if err := checkTerminal(false, writeEnd); err == nil || !strings.Contains(err.Error(), "stdout is not a terminal") {
 		t.Fatalf("TUI with pipe output error = %v, want stdout is not a terminal", err)
 	}
-	if err := checkTerminalOutput(true, writeEnd); err != nil {
+	if err := checkTerminal(true, writeEnd); err != nil {
 		t.Fatalf("headless with pipe output error = %v, want nil", err)
+	}
+	// The other full-screen programs make the same check.
+	for _, args := range [][]string{{"setup"}, {"radio", "--globe"}} {
+		if _, _, err := runCLI(t, args...); err == nil || err.Error() != "cliamp: stdout is not a terminal" {
+			t.Errorf("cliamp %s with pipe output error = %v, want stdout is not a terminal", strings.Join(args, " "), err)
+		}
 	}
 }
 

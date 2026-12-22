@@ -585,6 +585,9 @@ func radioCommand() *cli.Command {
 			case c.Bool("globe") && c.Bool("json"):
 				return fmt.Errorf("--globe and --json cannot be combined")
 			case c.Bool("globe"):
+				if err := checkTerminal(false, os.Stdout); err != nil {
+					return err
+				}
 				return cmd.RadioGlobe(ctx, c.Root().String("start-theme"))
 			case c.Bool("stats") || c.Bool("json"):
 				return cmd.RadioStats(ctx, os.Stdout, c.Bool("json"))
@@ -612,6 +615,9 @@ func setupCommand() *cli.Command {
 }
 
 func launchSetup(c *cli.Command, target string) error {
+	if err := checkTerminal(false, os.Stdout); err != nil {
+		return err
+	}
 	return cmd.SetupWithPlayer(target, c.Root().String("start-theme"), func(source string) error {
 		var overrides config.Overrides
 		if source != "" {

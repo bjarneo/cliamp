@@ -3,7 +3,9 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -235,6 +237,39 @@ func TestTUIKeyWithText(t *testing.T) {
 	tu.press("q")
 	if code := tu.wait(15 * time.Second); code != 0 {
 		t.Fatalf("exit status after q = %d", code)
+	}
+}
+
+// TestNeedsTerminal starts the full-screen programs without a terminal for the
+// screen, and then without a terminal for the keys. A cron job and a service
+// start them like this.
+func TestNeedsTerminal(t *testing.T) {
+	master, terminal, err := openPTY(36, 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer terminal.Close()
+	e := newEnv(t)
+	for _, args := range [][]string{nil, {"setup"}, {"radio", "--globe"}} {
+		for _, tc := range []struct {
+			stdout io.Writer // nil is the null device
+			want   string
+		}{
+			{nil, "cliamp: stdout is not a terminal\n"},
+			{terminal, "cliamp: stdin is not a terminal\n"},
+		} {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			var stderr strings.Builder
+			cmd := exec.CommandContext(ctx, cliampBin, args...)
+			cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = e.root, e.vars, tc.stdout, &stderr
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // a new session has no terminal
+			cmd.Run()
+			cancel()
+			if stderr.String() != tc.want || cmd.ProcessState.ExitCode() != 1 {
+				t.Errorf("cliamp %s: %v, stderr = %q, want exit status 1 and %q", strings.Join(args, " "), cmd.ProcessState, stderr.String(), tc.want)
+			}
+		}
 	}
 }
 
