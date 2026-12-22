@@ -6,10 +6,12 @@ import (
 	"bufio"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -196,6 +198,30 @@ func TestServiceFirstUpdatePublishesState(t *testing.T) {
 				t.Errorf("CanSeek = %v, want %v", got, tt.wantCanSeek)
 			}
 		})
+	}
+}
+
+// TestNewStartsNoSessionBus checks that cliamp does not run dbus-launch when
+// there is no session bus.
+func TestNewStartsNoSessionBus(t *testing.T) {
+	for _, name := range []string{"bus", "dbus-session"} {
+		if _, err := os.Stat(fmt.Sprintf("/run/user/%d/%s", os.Getuid(), name)); err == nil {
+			t.Skip("this user has a session bus")
+		}
+	}
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	if err := os.WriteFile(filepath.Join(dir, "dbus-launch"), []byte("#!/bin/sh\n: > '"+started+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	if svc, err := New(func(tea.Msg) {}); err == nil {
+		svc.Close()
+		t.Error("New() succeeded without a session bus")
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Error("New() ran dbus-launch")
 	}
 }
 

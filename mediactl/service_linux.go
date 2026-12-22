@@ -210,8 +210,27 @@ func requestName(conn nameClaimer) (string, error) {
 	return "", fmt.Errorf("mpris: name already taken")
 }
 
+// connectSessionBus connects to the session bus of the user and starts none.
+// dbus.ConnectSessionBus runs dbus-launch when there is no bus, and the
+// dbus-daemon of that bus stays after cliamp ends.
+func connectSessionBus() (*dbus.Conn, error) {
+	conn, err := dbus.SessionBusPrivateNoAutoStartup()
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.Auth(nil); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if err := conn.Hello(); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
 func New(send func(tea.Msg)) (*Service, error) {
-	conn, err := dbus.ConnectSessionBus()
+	conn, err := connectSessionBus()
 	if err != nil {
 		return nil, fmt.Errorf("mpris: session bus: %w", err)
 	}
