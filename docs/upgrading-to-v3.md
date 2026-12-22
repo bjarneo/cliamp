@@ -216,6 +216,7 @@ The commands also changed in these ways:
 | Problem | Fix |
 |---|---|
 | The status line shows `Provider not configured` and a `cliamp plugins install` command. | Run the command. Then run `cliamp setup <id>`. |
+| The status line shows that a plugin is disabled or not trusted. | Do the step in the message. Then restart cliamp. |
 | cliamp opens cliamp radio, not your default provider. | Install the plugin of the default provider. |
 | A plugin cannot connect to your server. The error contains `blocked request to non-public address`. | Allow the IP address and the port. See [Servers on your network](#servers-on-your-network). |
 | Qobuz asks for an application ID. | The plugin needs your own Qobuz application. See [Sign in to Qobuz](qobuz.md#sign-in). |

@@ -514,7 +514,7 @@ func (m *Model) switchToProvider(key string) tea.Cmd {
 			return m.switchProvider(i)
 		}
 	}
-	m.status.Warning(unconfiguredProviderHint(key), statusTTLLong)
+	m.status.Warning(m.missingProviderHint(key), statusTTLLong)
 	return nil
 }
 
@@ -528,9 +528,22 @@ func (m Model) hasProvider(key string) bool {
 	return false
 }
 
-// unconfiguredProviderHint names the setup step for a provider that did not
-// register, for example on a fresh config or with no credentials. A provider
-// shortcut and a default provider that name it show the hint.
+// missingProviderHint names the next step for a provider that did not
+// register. A provider shortcut and a default provider that name it show the
+// hint. An installed plugin that does not run needs no install.
+func (m Model) missingProviderHint(key string) string {
+	hint := m.pluginMgr.StartHint(key)
+	if hint == "" && slices.Contains(youTubeProviderKeys, key) {
+		hint = m.pluginMgr.StartHint("ytmusic") // the module of the 3 views
+	}
+	if hint != "" {
+		return hint
+	}
+	return unconfiguredProviderHint(key)
+}
+
+// unconfiguredProviderHint names the setup step for a provider with no plugin
+// or with no account, for example on a fresh config.
 func unconfiguredProviderHint(key string) string {
 	switch key {
 	case "yt", "youtube", "ytmusic":

@@ -1,6 +1,8 @@
 package model
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/bjarneo/cliamp/external/radio"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -69,6 +72,57 @@ func TestProviderShortcutsSwitchFromEveryFocus(t *testing.T) {
 
 			if got := m.provider.Name(); got != "Other" {
 				t.Fatalf("N switched the provider to %q", got)
+			}
+		})
+	}
+}
+
+// An installed plugin that does not run needs no install, and the install
+// command refuses it. The hint names the step that starts the plugin.
+func TestHintsForInstalledPluginThatDoesNotRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	plugins := filepath.Join(dir, "plugins")
+	if err := os.Mkdir(plugins, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	install := func(id string) {
+		if err := os.WriteFile(filepath.Join(plugins, id+".wasm"), []byte("module"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"lyrion", "qobuz", "tidal", "ytmusic"} {
+		install(id)
+	}
+	mgr, err := plugin.New(map[string]map[string]string{"": {"disabled": "tidal"}, "lyrion": {"enabled": "false"}}, nil, nil)
+	t.Cleanup(mgr.Close)
+	if err == nil {
+		t.Fatal("the unapproved plugins started")
+	}
+	install("bandcamp")
+
+	entries := []provider.Entry{{Key: "cliamp", Name: "cliamp radio", Provider: commandsTestProvider{name: "cliamp radio"}}}
+	for _, tt := range []struct{ key, want string }{
+		{"lyrion", "Run `cliamp plugins enable lyrion`"},
+		{"tidal", "Remove it from `disabled` in [plugins]"},
+		{"qobuz", "Run `cliamp plugins trust qobuz`"},
+		{"yt", "Run `cliamp plugins trust ytmusic`"},
+		{"youtube", "Run `cliamp plugins trust ytmusic`"},
+		{"ytmusic", "Run `cliamp plugins trust ytmusic`"},
+		{"bandcamp", "Restart cliamp"},
+		{"mixcloud", "Run `cliamp plugins install cliamp/provider-mixcloud`"},
+	} {
+		t.Run(tt.key, func(t *testing.T) {
+			start := New(&playbackFakeEngine{}, playlist.New(), entries, tt.key, nil, nil, nil, nil, mgr, nil)
+			shortcut := Model{providers: entries, pluginMgr: mgr}
+			shortcut.switchToProvider(tt.key)
+			for name, m := range map[string]Model{"start": start, "shortcut": shortcut} {
+				if m.status.kind != feedbackWarning || !strings.Contains(m.status.text, tt.want) {
+					t.Errorf("%s hint = %q, want %q", name, m.status.text, tt.want)
+				}
+				if tt.key != "mixcloud" && strings.Contains(m.status.text, "plugins install") {
+					t.Errorf("%s hint = %q, names the install of an installed plugin", name, m.status.text)
+				}
 			}
 		})
 	}

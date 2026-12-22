@@ -51,6 +51,7 @@ var (
 
 type Manager struct {
 	plugins      []*guest
+	unloaded     map[string]error // the installed plugins that New did not start
 	reserved     map[string]bool
 	publisher    EventPublisher
 	logger       *pluginLogger
@@ -118,7 +119,7 @@ var cache = wazero.NewCompilationCache()
 func New(cfg map[string]map[string]string, publisher EventPublisher, reserved map[string]bool) (*Manager, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	requests, stop := context.WithCancel(ctx)
-	m := &Manager{ctx: ctx, cancel: cancel, requests: requests, stopRequests: stop, publisher: publisher, reserved: reserved, settings: cfg}
+	m := &Manager{ctx: ctx, cancel: cancel, requests: requests, stopRequests: stop, publisher: publisher, reserved: reserved, settings: cfg, unloaded: map[string]error{}}
 	dir, err := appdir.PluginDir()
 	if err != nil {
 		return m, err
@@ -134,22 +135,32 @@ func New(cfg map[string]map[string]string, publisher EventPublisher, reserved ma
 	trust, err := plugintrust.Load(dir)
 	if err != nil {
 		m.logger.log("cliamp", "error", "%v", err)
-		return m, fmt.Errorf("all plugins are untrusted: %w", err)
+		err = fmt.Errorf("all plugins are untrusted: %w", err)
+		for _, f := range files {
+			m.unloaded[f.Name] = err
+		}
+		return m, err
 	}
 	disabled := map[string]bool{}
 	for id := range strings.SplitSeq(cfg[""]["disabled"], ",") {
 		disabled[strings.TrimSpace(id)] = true
 	}
 	var errs []error
-	for _, f := range files {
+	for i, f := range files {
 		if disabled[f.Name] || cfg[f.Name]["enabled"] == "false" {
+			m.unloaded[f.Name] = errDisabled
 			continue
 		}
 		if len(m.plugins) >= 64 {
-			errs = append(errs, errors.New("at most 64 plugins can run"))
+			err := errors.New("at most 64 plugins can run")
+			for _, f := range files[i:] {
+				m.unloaded[f.Name] = err
+			}
+			errs = append(errs, err)
 			break
 		}
 		if err := m.load(f, trust, cfg); err != nil {
+			m.unloaded[f.Name] = err
 			m.logger.log(f.Name, "error", "%v", err)
 			errs = append(errs, fmt.Errorf("%s: %w", f.Name, err))
 		}
