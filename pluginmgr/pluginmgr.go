@@ -143,6 +143,17 @@ func List() error {
 		plugins[i].Description = printable(plugins[i].Description)
 	}
 
+	cfg, cfgErr := config.Load()
+	enabled := func(id string) string {
+		switch {
+		case cfgErr != nil:
+			return "unknown"
+		case disabledHint(cfg, id) != "":
+			return "no"
+		}
+		return "yes"
+	}
+
 	// Calculate column widths.
 	nameW, typeW, verW := 9, 4, 7
 	for _, p := range plugins {
@@ -157,14 +168,14 @@ func List() error {
 		}
 	}
 
-	fmt.Fprintf(output, "%-*s  %-*s  %-*s  %-9s  %s\n", nameW, "ID / NAME", typeW, "TYPE", verW, "VERSION", "TRUST", "DESCRIPTION")
+	fmt.Fprintf(output, "%-*s  %-*s  %-*s  %-9s  %-7s  %s\n", nameW, "ID / NAME", typeW, "TYPE", verW, "VERSION", "TRUST", "ENABLED", "DESCRIPTION")
 	for _, p := range plugins {
-		fmt.Fprintf(output, "%-*s  %-*s  %-*s  %-9s  %s\n", nameW, p.Name, typeW, p.Type, verW, p.Version, p.trust, p.Description)
+		fmt.Fprintf(output, "%-*s  %-*s  %-*s  %-9s  %-7s  %s\n", nameW, p.Name, typeW, p.Type, verW, p.Version, p.trust, enabled(p.id), p.Description)
 	}
 	if trustErr != nil {
-		return manifestError(dir, trustErr)
+		trustErr = manifestError(dir, trustErr)
 	}
-	return nil
+	return errors.Join(trustErr, cfgErr)
 }
 
 // printable returns s without control characters, such as ESC or a newline.
@@ -318,6 +329,12 @@ func install(source, updateID string, yes bool) error {
 	}
 	fmt.Fprintf(output, "Installed %s → %s\n", printable(name), printable(dest))
 	fmt.Fprintf(output, "Open setup: cliamp setup plugins.%s\n", name)
+	// The switch in config.toml stays after a removal.
+	if cfg, err := config.Load(); err == nil {
+		if hint := disabledHint(cfg, name); hint != "" {
+			fmt.Fprintln(output, hint)
+		}
+	}
 	return nil
 }
 

@@ -264,6 +264,70 @@ func TestMessagesForPluginStates(t *testing.T) {
 	}
 }
 
+// The switch of a plugin stays in config.toml after a removal, so the list, the
+// install and the enable command show the state.
+func TestStateOfDisabledPlugin(t *testing.T) {
+	home := withTempHome(t)
+	out := silenceOutput(t)
+	paths := writeModules(t, home, "1", "global", "off", "on")
+	for _, path := range paths {
+		if err := Install(path, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Contains(out.String(), "disabled") {
+		t.Errorf("install of enabled plugins: %s", out)
+	}
+	configPath := filepath.Join(home, ".config", "cliamp", "config.toml")
+	if err := os.WriteFile(configPath, []byte("[plugins]\ndisabled = [\"global\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantOutput := func(want string, err error) {
+		t.Helper()
+		if err != nil || !strings.HasSuffix(out.String(), want+"\n") {
+			t.Errorf("output = %q (%v), want %q at the end", out, err, want)
+		}
+		out.Reset()
+	}
+	wantList := func(want string) {
+		t.Helper()
+		var got []string
+		for line := range strings.Lines(out.String()) {
+			if f := strings.Fields(line); len(f) > 4 && f[3] == "trusted" {
+				got = append(got, f[0]+"="+f[4])
+			}
+		}
+		if s := strings.Join(got, " "); s != want {
+			t.Errorf("list shows %q, want %q:\n%s", s, want, out)
+		}
+		out.Reset()
+	}
+
+	wantOutput("off is disabled at the next start of cliamp.", Manage("disable", "off"))
+	if err := List(); err != nil {
+		t.Error(err)
+	}
+	wantList("global=no off=no on=yes")
+	if err := Remove("off"); err != nil {
+		t.Fatal(err)
+	}
+	wantOutput("off is disabled. To enable it, run cliamp plugins enable off.", Install(paths[1], true))
+	wantOutput("off is enabled at the next start of cliamp.", Manage("enable", "off"))
+	wantOutput("global is disabled. To enable it, remove it from disabled in [plugins] of config.toml.", Manage("enable", "global"))
+
+	// The list also helps when config.toml does not load.
+	if err := os.Remove(configPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(configPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := List(); err == nil {
+		t.Error("list returned no error for a config.toml that does not load")
+	}
+	wantList("global=unknown off=unknown on=unknown")
+}
+
 // check takes a file or the ID of an installed plugin. A project directory with
 // the name of the plugin is no file.
 func TestCheckTakesFileOrID(t *testing.T) {

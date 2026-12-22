@@ -100,7 +100,19 @@ func Manage(command, id string) error {
 		return err
 	}
 	if command == "disable" || command == "enable" {
-		return config.SaveSection("plugins."+id, []config.KeyValue{{Key: "enabled", Value: strconv.FormatBool(command == "enable")}}, nil)
+		if err := config.SaveSection("plugins."+id, []config.KeyValue{{Key: "enabled", Value: strconv.FormatBool(command == "enable")}}, nil); err != nil {
+			return err
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		if command == "enable" && globallyDisabled(cfg, id) {
+			fmt.Fprintln(output, disabledHint(cfg, id))
+			return nil
+		}
+		fmt.Fprintf(output, "%s is %sd at the next start of cliamp.\n", id, command)
+		return nil
 	}
 	m, err := wasm.Inspect(data, stem(path))
 	if err != nil {

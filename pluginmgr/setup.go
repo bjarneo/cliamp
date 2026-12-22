@@ -105,13 +105,29 @@ func (p *SetupPlugin) refreshSaved() error {
 	return nil
 }
 
-func (p *SetupPlugin) GloballyDisabled(cfg config.Config) bool {
+func (p *SetupPlugin) GloballyDisabled(cfg config.Config) bool { return globallyDisabled(cfg, p.ID) }
+
+// globallyDisabled reports whether the disabled list in [plugins] names the
+// plugin. This list takes precedence over the switch of the plugin.
+func globallyDisabled(cfg config.Config, plugin string) bool {
 	for id := range strings.SplitSeq(cfg.Plugins[""]["disabled"], ",") {
-		if strings.TrimSpace(id) == p.ID {
+		if strings.TrimSpace(id) == plugin {
 			return true
 		}
 	}
 	return false
+}
+
+// disabledHint names the step that enables a plugin. It is empty when the
+// plugin is enabled.
+func disabledHint(cfg config.Config, id string) string {
+	switch {
+	case globallyDisabled(cfg, id):
+		return fmt.Sprintf("%s is disabled. To enable it, remove it from disabled in [plugins] of config.toml.", id)
+	case cfg.Plugins[id]["enabled"] == "false":
+		return fmt.Sprintf("%s is disabled. To enable it, run cliamp plugins enable %[1]s.", id)
+	}
+	return ""
 }
 
 func (p *SetupPlugin) Enabled(cfg config.Config) bool {
