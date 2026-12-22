@@ -25,6 +25,7 @@ func init() {
 var (
 	signedIn bool
 	searches int
+	covers   int
 )
 
 func handle(method string, params json.RawMessage) (any, error) {
@@ -62,6 +63,16 @@ func handle(method string, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return json.RawMessage(in.ID), nil
+	case "provider.artwork":
+		// The first lookup fails and the second finds no cover.
+		covers++
+		switch covers {
+		case 1:
+			return nil, errors.New("offline")
+		case 2:
+			return "", nil
+		}
+		return "https://example.org/cover.png", nil
 	case "provider.set_chats":
 		if !strings.Contains(string(params), `"full"`) {
 			return true, nil

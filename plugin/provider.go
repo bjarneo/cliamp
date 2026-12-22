@@ -64,6 +64,8 @@ type Source struct {
 	caps            map[reflect.Type]any
 	artMu           sync.Mutex
 	artPath, artURL string
+	artRetry        time.Time     // start of the next lookup, zero while a lookup runs and after a cover
+	artWait         time.Duration // the wait before that lookup
 }
 
 type features struct{ *Source }
@@ -575,22 +577,39 @@ func (s *Source) TrackLyrics(ctx context.Context, t playlist.Track) ([]lyrics.Li
 	return lyrics.ParseEmbedded(text), nil
 }
 
+// artworkRetry is the wait after the first lookup without a cover. Each wait is
+// twice as long as the one before it, because the worker of the plugin may also
+// read the audio.
+const artworkRetry = 10 * time.Second
+
 // The Model requests artwork on its UI goroutine. Return a cached result and
-// schedule one lookup per track. A later state tick picks up the result.
+// schedule one lookup at a time. A later state tick picks up the result. A
+// plugin can fail or load its library first, so a lookup without a cover
+// repeats while the track plays.
 func (f features) ArtworkFor(t playlist.Track) (string, bool) {
 	if !f.owns(t) {
 		return "", false
 	}
 	f.artMu.Lock()
 	defer f.artMu.Unlock()
+	lookup := !f.artRetry.IsZero() && !time.Now().Before(f.artRetry)
 	if f.artPath != t.Path {
-		f.artPath, f.artURL = t.Path, ""
+		f.artPath, f.artURL, f.artWait = t.Path, "", artworkRetry
+		lookup = true
+	}
+	if lookup {
+		f.artRetry = time.Time{}
 		go func() {
-			art, err := fetch[string](f.Source, "artwork", args{"track": t})
+			art, _ := fetch[string](f.Source, "artwork", args{"track": t})
 			f.artMu.Lock()
 			defer f.artMu.Unlock()
-			if err == nil && f.artPath == t.Path {
-				f.artURL = art
+			if f.artPath != t.Path {
+				return
+			}
+			f.artURL = art
+			if art == "" {
+				f.artRetry = time.Now().Add(f.artWait)
+				f.artWait *= 2
 			}
 		}()
 	}

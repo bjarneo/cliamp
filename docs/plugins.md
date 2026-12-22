@@ -379,7 +379,7 @@ Each optional feature enables the following methods with the `provider.` prefix:
 | `genres` | `genres`, `genre_tracks` with `id,sort` |
 | `page` | `page` with `id,offset` returns `tracks,next`. Zero ends the list |
 | `auth`, `refresh` | `authenticate`, `refresh`. Return the error `auth_required` to request sign-in |
-| `artwork`, `lyrics` | `artwork` returns a cover URL. `lyrics` returns plain text or LRC. Both receive `track` |
+| `artwork`, `lyrics` | `artwork` returns a cover URL. After an error or an empty answer, cliamp asks again in 10 seconds, then in 20, 40 and so on. `lyrics` returns plain text or LRC. Both receive `track` |
 | `favorite`, `rating` | `favorite` with `track,favorite` or `rating` with `track,rating` |
 | `report`, `progress` | `now_playing` with `track,position,seekable`, `scrobble` with `track,elapsed,duration,seekable`. `progress` adds `progress` with `track,position` |
 | `position`, `resume` | `position` with `track` returns seconds. `resume` with `id,tracks` returns `index,position` |

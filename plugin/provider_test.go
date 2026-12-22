@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/bjarneo/cliamp/internal/plugintrust"
 	"github.com/bjarneo/cliamp/internal/wasm"
@@ -317,4 +319,38 @@ func TestSetChatsReturnsTheError(t *testing.T) {
 	if err := chats.SetChats([]string{"full"}); err == nil || !strings.Contains(err.Error(), "disk is full") {
 		t.Errorf("SetChats = %v, want the error of the plugin", err)
 	}
+}
+
+// The server of a plugin can fail, and a plugin can load its library after the
+// track started. The lookup of the cover then repeats while the track plays.
+func TestArtworkLookupRepeats(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{
+		ID: "covers", Permissions: []string{"provider"}, Provider: &wasm.Provider{Features: []string{"artwork"}},
+	})
+	synctest.Test(t, func(t *testing.T) {
+		m, err := New(nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer m.Close()
+		covers, ok := provider.As[provider.ArtworkProvider](m.Providers()[0].Provider)
+		if !ok {
+			t.Fatal("the plugin has no covers")
+		}
+		// The Model asks on each tick, here each second. The guest answers the
+		// third lookup.
+		track, start := playlist.Track{Path: "plugin://covers/1"}, time.Now()
+		var art string
+		for time.Since(start) < time.Minute && art == "" {
+			time.Sleep(time.Second)
+			covers.ArtworkFor(track)
+			synctest.Wait()
+			art, _ = covers.ArtworkFor(track)
+		}
+		if wait := time.Since(start); art != "https://example.org/cover.png" || wait != 31*time.Second {
+			t.Errorf("cover %q after %v, want the third lookup after 31s", art, wait)
+		}
+	})
 }
