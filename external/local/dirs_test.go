@@ -288,8 +288,9 @@ func TestRemoveDirSource(t *testing.T) {
 	}
 
 	// Removing audio1 drops only its file; audio2's two remain.
-	if err := p.RemoveDirSource("music", audio1); err != nil {
-		t.Fatalf("RemoveDirSource: %v", err)
+	undo, err := p.RemoveDirSource("music", audio1)
+	if err != nil || undo == nil {
+		t.Fatalf("RemoveDirSource: undo %v, err %v", undo != nil, err)
 	}
 	dirs, err := p.DirSources("music")
 	if err != nil || len(dirs) != 1 || dirs[0].Path != audio2 {
@@ -301,16 +302,67 @@ func TestRemoveDirSource(t *testing.T) {
 	}
 
 	// Removing a dir that is not referenced is a no-op (not an error).
-	if err := p.RemoveDirSource("music", audio1); err != nil {
-		t.Fatalf("remove missing source should be no-op, got %v", err)
+	if undo, err := p.RemoveDirSource("music", audio1); err != nil || undo != nil {
+		t.Fatalf("remove missing source should be no-op, got undo %v, err %v", undo != nil, err)
 	}
 	// Removing from a playlist that does not exist is a no-op.
-	if err := p.RemoveDirSource("nope", audio1); err != nil {
-		t.Fatalf("remove from missing playlist should be no-op, got %v", err)
+	if undo, err := p.RemoveDirSource("nope", audio1); err != nil || undo != nil {
+		t.Fatalf("remove from missing playlist should be no-op, got undo %v, err %v", undo != nil, err)
 	}
 	// The history playlist is reserved.
-	if err := p.RemoveDirSource("Recently Played", audio1); err == nil {
+	if _, err := p.RemoveDirSource("Recently Played", audio1); err == nil {
 		t.Fatal("RemoveDirSource on history should error")
+	}
+
+	// The undo puts the source back before the source that follows it.
+	if err := undo("music"); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	if dirs, err := p.DirSources("music"); err != nil || len(dirs) != 2 || dirs[0].Path != audio1 {
+		t.Fatalf("after undo dirs = %+v err %v, want audio1 and audio2", dirs, err)
+	}
+	// It refuses a playlist that changed since the removal.
+	if undo, err = p.RemoveDirSource("music", audio1); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetDirRecursive("music", audio2, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := undo("music"); err == nil {
+		t.Fatal("undo replaced a playlist that changed since the removal")
+	}
+}
+
+// The undo of a removed source keeps the lengths that a later write adds to the
+// explicit tracks.
+func TestUndoOfARemovedDirSourceKeepsLengths(t *testing.T) {
+	p := newTestProvider(t)
+	dir := t.TempDir()
+	if err := p.SavePlaylist("Mix", []playlist.Track{{Path: "/a.mp3"}, {Path: "/b.mp3"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.AddDirSource("Mix", dir); err != nil {
+		t.Fatal(err)
+	}
+	undo, err := p.RemoveDirSource("Mix", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.UpdatePlaylist("Mix", func(tracks []playlist.Track) ([]playlist.Track, error) {
+		tracks[1].DurationSecs = 60
+		return tracks, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := undo("Mix"); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	tracks, err := p.Tracks("Mix")
+	if err != nil || len(tracks) != 2 || tracks[0].DurationSecs != 0 || tracks[1].DurationSecs != 60 {
+		t.Errorf("tracks = %+v, err %v, want 2 tracks and 60 seconds for the second", tracks, err)
+	}
+	if dirs, err := p.DirSources("Mix"); err != nil || len(dirs) != 1 {
+		t.Errorf("sources = %+v, err %v, want the removed source", dirs, err)
 	}
 }
 

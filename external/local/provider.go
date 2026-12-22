@@ -742,32 +742,37 @@ func dirIndexByPath(doc *playlistDoc, dir string) int {
 }
 
 // RemoveDirSource removes the [[dir]] section whose path matches dir from the
-// named playlist. Explicit [[track]] sections keep their slots and order. A
-// missing source (or a missing playlist) is a no-op rather than an error, so
+// named playlist. Explicit [[track]] sections keep their slots and order. The
+// undo checks the file before it restores the old sections. A missing source
+// (or a missing playlist) is a no-op with no undo rather than an error, so
 // callers can remove without first checking existence.
-func (p *Provider) RemoveDirSource(name, dir string) error {
+func (p *Provider) RemoveDirSource(name, dir string) (func(string) error, error) {
 	if err := writable(name); err != nil {
-		return err
+		return nil, err
 	}
 	unlock, err := p.lock()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer unlock()
 	path, err := p.safePath(name)
 	if err != nil {
-		return fmt.Errorf("resolving playlist path: %w", err)
+		return nil, fmt.Errorf("resolving playlist path: %w", err)
 	}
 	doc, err := editableDoc(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+			return nil, nil
 		}
-		return fmt.Errorf("loading playlist %q: %w", name, err)
+		return nil, fmt.Errorf("loading playlist %q: %w", name, err)
 	}
 	di := dirIndexByPath(doc, dir)
 	if di < 0 {
-		return nil
+		return nil, nil
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("loading playlist %q: %w", name, err)
 	}
 	// Drop the dir and its corresponding itemDir slot from doc.order so the
 	// ti/di counters used by saveDoc stay aligned with the remaining sections.
@@ -783,7 +788,15 @@ func (p *Provider) RemoveDirSource(name, dir string) error {
 		}
 		seen++
 	}
-	return p.saveDoc(name, doc)
+	if err := p.saveDoc(name, doc); err != nil {
+		return nil, err
+	}
+	// Each explicit track keeps its row.
+	rows := make([]int, len(doc.tracks))
+	for i := range rows {
+		rows[i] = i
+	}
+	return p.undoDocument(before, doc.bytes(), rows, false), nil
 }
 
 // SetDirRecursive sets the recursive flag on the [[dir]] section whose path

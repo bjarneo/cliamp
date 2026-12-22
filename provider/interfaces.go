@@ -328,7 +328,9 @@ type PlaylistDocumenter interface {
 type PlaylistDirSourceManager interface {
 	DirSources(name string) ([]playlist.DirSource, error)
 	AddDirSource(name, dir string) (bool, error)
-	RemoveDirSource(name, dir string) error
+	// RemoveDirSource returns the undo of the removal, which takes the current
+	// name of the playlist. It is nil when the playlist had no such source.
+	RemoveDirSource(name, dir string) (undo func(string) error, err error)
 	SetDirRecursive(name, dir string, recursive bool) error
 }
 

@@ -515,6 +515,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModePlaylistManagerDirs, Keys: []string{"d"}, KeyLabel: "d", Label: "Audio device picker", Keymap: true, ContextHelp: true},
 	{Mode: commandModePlaylistManagerDirs, Keys: []string{"x"}, KeyLabel: "x", Label: "Remove", Destructive: true, ContextHelp: true},
 	{Mode: commandModePlaylistManagerDirs, Keys: []string{"r"}, KeyLabel: "r", Label: "Toggle recursive", ContextHelp: true},
+	{Mode: commandModePlaylistManagerDirs, Keys: []string{"u"}, KeyLabel: "u", Label: "Undo", Keymap: true},
 	{Mode: commandModePlaylistManagerDirs, Keys: []string{"up", "down", "k", "j"}, KeyLabel: "Up Down", Label: "Navigate", ContextHelp: true},
 	{Mode: commandModeFileBrowser, Keys: []string{"D"}, KeyLabel: "D", Label: "Add as dir source", ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.fileBrowser.visible && m.fileBrowser.targetPlaylist != ""

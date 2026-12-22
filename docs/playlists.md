@@ -506,6 +506,7 @@ The playlist list shows the number of `[[dir]]` sources. It displays the last kn
 | `d` | Open the audio device picker. |
 | `x` then `y` | Remove the selected source. Confirm with `y`; any other key cancels. |
 | `r` | Toggle `recursive` on the selected source. cliamp scans it again immediately. |
+| `u` / `Ctrl+Z` | Undo the last playlist edit |
 | `←` / `Backspace` / `Esc` | Back to the tracks screen |
 
 In the file browser, press `D` to add selected directories as live `[[dir]]`

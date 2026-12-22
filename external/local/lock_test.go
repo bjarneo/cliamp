@@ -99,7 +99,8 @@ func TestSeparateProvidersKeepConcurrentChanges(t *testing.T) {
 			name:  "RemoveDirSource",
 			setup: addDirs,
 			op: func(p *Provider, dirs []string, i int) error {
-				return p.RemoveDirSource(name, dirs[i])
+				_, err := p.RemoveDirSource(name, dirs[i])
+				return err
 			},
 			wantTracks: n,
 		},

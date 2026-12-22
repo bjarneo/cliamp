@@ -251,3 +251,58 @@ func TestManagerSaysThatTheFirstTracksLoad(t *testing.T) {
 		t.Fatalf("rows = %q, want the track of the folder", got)
 	}
 }
+
+// Ctrl+Z and u bring a removed directory source back, on the screen of the
+// sources and after it. Another key at the prompt keeps the source and says so.
+func TestManagerUndoesTheRemovalOfADirSource(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		keys []string
+		want []string // the sources on the open screen
+		text string
+	}{
+		{"y", []string{"x", "y"}, []string{"b"}, "Ctrl+Z to undo. Removed"},
+		{"another key", []string{"x", "n"}, []string{"a", "b"}, "Removal cancelled."},
+		{"ctrl+z", []string{"x", "y", "ctrl+z"}, []string{"a", "b"}, `Restored "Mix"`},
+		{"u", []string{"x", "y", "u"}, []string{"a", "b"}, `Restored "Mix"`},
+		{"ctrl+z on the tracks screen", []string{"x", "y", "esc", "ctrl+z", "D"}, []string{"a", "b"}, `Restored "Mix"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, prov := managerTracksModel(t, "Mix")
+			root := t.TempDir()
+			for _, name := range []string{"a", "b"} {
+				writeFiles(t, filepath.Join(root, name, name+".mp3"))
+				if _, err := prov.AddDirSource("Mix", filepath.Join(root, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := m.removeTrack(0, true); err != nil {
+				t.Fatal(err)
+			}
+			press(t, m, "D")
+			for _, key := range tt.keys {
+				run(m, press(t, m, key))
+			}
+
+			saved, err := prov.DirSources("Mix")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for source, dirs := range map[string][]playlist.DirSource{"screen": m.plManager.dirs, "file": saved} {
+				var got []string
+				for _, dir := range dirs {
+					got = append(got, filepath.Base(dir.Path))
+				}
+				if !slices.Equal(got, tt.want) {
+					t.Errorf("sources of the %s = %q, want %q", source, got, tt.want)
+				}
+			}
+			if !strings.Contains(m.status.text, tt.text) {
+				t.Errorf("status = %q, want %q", m.status.text, tt.text)
+			}
+			if m.playlist.Len() != 2 {
+				t.Errorf("the queue holds %d tracks, want the 2 from before the manager opened", m.playlist.Len())
+			}
+		})
+	}
+}

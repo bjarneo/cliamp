@@ -315,6 +315,7 @@ Shift-letter keys do not switch providers then.
 | `d` | Open the audio device picker |
 | `x` then `y` | Remove the selected source. `y` confirms; any other key cancels. |
 | `r` | Toggle `recursive` on the highlighted source |
+| `Ctrl+Z` / `u` | Undo the last manager edit |
 | `←` `Backspace` `h` `Esc` | Back to the tracks screen |
 
 ## File browser

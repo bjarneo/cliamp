@@ -972,7 +972,10 @@ func TestWritesRejectedForVirtualNames(t *testing.T) {
 			_, err := p.DirSources(name)
 			return err
 		}},
-		{"RemoveDirSource", func(p *Provider, name string) error { return p.RemoveDirSource(name, "/some/dir") }},
+		{"RemoveDirSource", func(p *Provider, name string) error {
+			_, err := p.RemoveDirSource(name, "/some/dir")
+			return err
+		}},
 		{"SetDirRecursive", func(p *Provider, name string) error { return p.SetDirRecursive(name, "/some/dir", true) }},
 		{"RestorePlaylistDocument", func(p *Provider, name string) error {
 			return p.RestorePlaylistDocument(name, []byte("[[track]]\npath = \"/a.mp3\"\n"))

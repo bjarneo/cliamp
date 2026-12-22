@@ -66,7 +66,7 @@ func (p *dirSourceTestProvider) AddDirSource(_, dir string) (bool, error) {
 	p.added = append(p.added, dir)
 	return true, nil
 }
-func (p *dirSourceTestProvider) RemoveDirSource(_, dir string) error {
+func (p *dirSourceTestProvider) RemoveDirSource(_, dir string) (func(string) error, error) {
 	p.removed = append(p.removed, dir)
 	out := p.dirs[:0]
 	for _, d := range p.dirs {
@@ -75,7 +75,7 @@ func (p *dirSourceTestProvider) RemoveDirSource(_, dir string) error {
 		}
 	}
 	p.dirs = out
-	return nil
+	return nil, nil
 }
 func (p *dirSourceTestProvider) SetDirRecursive(_, dir string, recursive bool) error {
 	p.setRec = append(p.setRec, dirSetRecCall{dir, recursive})

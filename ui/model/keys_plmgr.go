@@ -461,13 +461,19 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 			if i >= 0 && i < count {
 				src := m.plManager.dirs[i]
 				if dm, ok := provider.As[provider.PlaylistDirSourceManager](m.localProvider); ok {
-					if err := dm.RemoveDirSource(m.plManager.selPlaylist, src.Path); err != nil {
+					restore, err := dm.RemoveDirSource(m.plManager.selPlaylist, src.Path)
+					if err != nil {
 						m.status.Errorf(statusTTLDefault, "Remove failed: %s", err)
 					} else {
+						undoHint := ""
+						if restore != nil {
+							m.plManager.undo = &plManagerUndo{kind: plUndoTracks, name: m.plManager.selPlaylist, restore: restore}
+							undoHint = undoKeyHint + " "
+						}
 						m.detachSavedPlaylist(m.plManager.selPlaylist)
 						m.plMgrReloadDirs()
 						m.plMgrRefreshList()
-						m.status.Showf(statusTTLDefault, "Removed %q from %q", src.Path, m.plManager.selPlaylist)
+						m.status.Showf(statusTTLDefault, "%sRemoved %q from %q", undoHint, src.Path, m.plManager.selPlaylist)
 					}
 				}
 			}
@@ -475,6 +481,7 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		default:
 			m.plManager.confirmDel = false
+			m.status.Show("Removal cancelled.", statusTTLShort)
 			return nil
 		}
 	}
@@ -515,6 +522,8 @@ func (m *Model) handlePlMgrDirsKey(msg tea.KeyPressMsg) tea.Cmd {
 				m.status.Showf(statusTTLDefault, "Set %q %s", src.Path, mode)
 			}
 		}
+	case "u":
+		return m.plMgrUndoLast()
 	case "esc", "backspace", "h", "left", "q":
 		// Back to the tracks screen; reload tracks so dir changes are shown.
 		return m.requestLocalTracks(m.plManager.selPlaylist, false)
@@ -710,8 +719,8 @@ func (m *Model) undoRefreshCmd(undo plManagerUndo) tea.Cmd {
 	return nil
 }
 
-// plMgrFinishUndo clears the undo slot and refreshes the manager list plus an
-// open tracks screen after a successful restore.
+// plMgrFinishUndo clears the undo slot and refreshes the manager list plus the
+// open screen of the playlist after a successful restore.
 func (m *Model) plMgrFinishUndo(undo plManagerUndo) {
 	m.detachSavedPlaylist(undo.name)
 	m.plManager.undo = undo.previous
@@ -729,6 +738,9 @@ func (m *Model) plMgrFinishUndo(undo plManagerUndo) {
 		m.plManager.marked = make(map[int]bool)
 		m.plMgrRecomputeFilter()
 		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
+	}
+	if m.plManager.screen == plMgrScreenDirs && m.plManager.selPlaylist == undo.name {
+		m.plMgrReloadDirs()
 	}
 	m.status.Showf(statusTTLDefault, "Restored %q", undo.name)
 }
