@@ -112,7 +112,7 @@ Use small rounded corners for keycaps and square directory artwork. The player h
 
 ## Components
 
-- **Navigation:** Keep Install visible when links move into the menu at `840px`. On hover, links take the accent and Install mixes in 20% foreground.
+- **Navigation:** Keep Install visible when links move into the menu at `840px`. Move the focus to the first link when the menu opens, and close the menu when the focus leaves it. On hover, links take the accent and Install mixes in 20% foreground.
 - **Command:** Make the full row a copy button. Let long commands wrap. Show a check and `Copied` for `1600ms` after success.
 - **Demo:** Put Watch demo beside the install options. Use the same video dialog for the cover under Get cliamp. Stop live radio when the video starts.
 - **Terminal:** Show station, state, genre and elapsed time above the spectrum. Below it, show the stream indicator, EQ, ten-block volume meter, decibels, source and Favorite.

@@ -83,20 +83,30 @@ const image = new URL('/og-image.png', Astro.site).href;
       <div>cliamp · <a href={github + '/blob/main/LICENSE'}>MIT license</a> · Go 1.26.12 <span id="omarchy-note"></span></div>
     </footer>
     <script>
-      const menu = document.querySelector('#menu')!;
+      const menu = document.querySelector<HTMLButtonElement>('#menu')!;
       const nav = document.querySelector('#navigation')!;
       function showMenu(open: boolean) {
         menu.setAttribute('aria-expanded', String(open));
         nav.classList.toggle('open', open);
       }
-      menu.addEventListener('click', () => showMenu(!nav.classList.contains('open')));
+      menu.addEventListener('click', e => {
+        const open = !nav.classList.contains('open');
+        showMenu(open);
+        // The links come before the button in the document, so Tab does not reach them from it.
+        // Only a key press has the click count 0. A pointer gets no focus ring.
+        if (open) nav.querySelector('a')!.focus({ focusVisible: e.detail === 0 });
+      });
       document.addEventListener('click', e => {
         if (!menu.contains(e.target as Node)) showMenu(false);
+      });
+      // The open menu covers the page, so close it when the focus goes to another control.
+      document.addEventListener('focusin', e => {
+        if (e.target !== menu && !nav.contains(e.target as Node)) showMenu(false);
       });
       document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && nav.classList.contains('open')) {
           showMenu(false);
-          (menu as HTMLButtonElement).focus();
+          menu.focus();
         }
       });
       for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href^="https://"]')) {
