@@ -114,6 +114,7 @@ func TestGaplessKeepsATrackThatFailsEarly(t *testing.T) {
 		{name: "error with an unknown length", decoder: &endedDecoder{pos: 10 * second, err: failure}},
 		{name: "yt-dlp error in the middle", decoder: &endedDecoder{pos: 10 * second, err: failure}, known: time.Minute, ytdl: true},
 		{name: "yt-dlp error with an unknown length", decoder: &endedDecoder{pos: 10 * second, err: failure}, ytdl: true, wantSwap: true},
+		{name: "error of a short track without audio", decoder: &endedDecoder{err: failure}, known: 2 * time.Second},
 		{name: "error in the last seconds", decoder: &endedDecoder{pos: 58 * second, n: 60 * second, err: failure}, wantSwap: true},
 		{name: "end without an error", decoder: &endedDecoder{pos: 60 * second, n: 60 * second}, wantSwap: true},
 		{name: "end before the length from metadata", decoder: &endedDecoder{pos: 10 * second}, known: time.Minute, wantSwap: true},

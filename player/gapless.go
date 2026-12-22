@@ -14,9 +14,10 @@ import (
 const trackEndSlack = 3 * time.Second
 
 // FailedEarly reports whether a track of length dur that failed at pos had more
-// to play. With an unknown length of 0, each failure counts as early.
+// to play. With an unknown length of 0, each failure counts as early. A failure
+// at 0 is always early, because the track gave no audio.
 func FailedEarly(pos, dur time.Duration) bool {
-	return dur <= 0 || pos < dur-trackEndSlack
+	return dur <= 0 || pos <= 0 || pos < dur-trackEndSlack
 }
 
 // gaplessStreamer is a beep.Streamer that sequences tracks with zero-gap

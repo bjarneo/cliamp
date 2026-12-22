@@ -465,7 +465,10 @@ type ffmpegPipe struct {
 	live   bool      // true for infinite radio streams: EOF means the upstream died
 	// minFrames, when above zero, is the audio a finite input must produce.
 	// ffmpeg exits 0 when an HTTP input ends early and its reconnect fails, so
-	// an EOF before minFrames means the input was cut short.
+	// an EOF before minFrames means the input was cut short. The start of a
+	// buffered download does not wait for the first audio, so it sets 1. An
+	// input without audio then fails, also when ffmpeg reports its error too
+	// late.
 	minFrames int64
 }
 
@@ -842,7 +845,7 @@ func decodeNavFFmpeg(nb *navBuffer, sr beep.SampleRate, bitDepth int) (*navFFmpe
 		return nil, beep.Format{}, err
 	}
 	_, _, precision := ffmpegPCMArgs(bitDepth)
-	s := &navFFmpegStreamer{ffmpegPipe: ffmpegPipe{f32: bitDepth == 32}, nb: nb, sr: sr}
+	s := &navFFmpegStreamer{ffmpegPipe: ffmpegPipe{f32: bitDepth == 32, minFrames: 1}, nb: nb, sr: sr}
 	fp, err := s.startPipe(0)
 	if err != nil {
 		return nil, beep.Format{}, err

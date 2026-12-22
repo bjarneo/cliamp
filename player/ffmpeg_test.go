@@ -1277,6 +1277,43 @@ func TestInterruptedReadLeavesTheLengthUnknown(t *testing.T) {
 	}
 }
 
+// The start of a buffered download does not wait for the first audio. ffmpeg
+// can close its output a moment before it exits with its error. An input
+// without audio must still fail, or it counts as a track that played to its end.
+func TestInputWithoutAudioFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	for _, tt := range []struct {
+		name   string
+		output string
+		failed bool
+	}{
+		{name: "no audio", failed: true},
+		{name: "1 frame", output: `printf '\000\100\000\300'`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeExecutable(t, filepath.Join(dir, "ffmpeg"), "#!/bin/sh\n"+tt.output+"\nexec sleep 30 >&-\n")
+			writeExecutable(t, filepath.Join(dir, "ffprobe"), "#!/bin/sh\nexit 1\n")
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			decoder, _, err := decodeNavFFmpeg(newCompletedTestNavBuffer(t, []byte("page")), 100, 16)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer decoder.Close()
+
+			samples := make([][2]float64, 8)
+			for ok := true; ok; {
+				_, ok = decoder.Stream(samples)
+			}
+			if err := decoder.Err(); (err != nil) != tt.failed {
+				t.Fatalf("Err() at the end = %v, want an error: %v", err, tt.failed)
+			}
+		})
+	}
+}
+
 func TestLocalFFmpegSafeFilePaths(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixtures")
