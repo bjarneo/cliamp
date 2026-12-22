@@ -247,6 +247,56 @@ func TestSoloistFailureKeepsThePosition(t *testing.T) {
 	}
 }
 
+// A worker sends the pause, the resume and the seek of the direct player. Such a
+// command must not reach Soloist after a stop or while the next track loads.
+func TestSoloistDirectPlayerDropsLateCommands(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		follow func(*soloistTrackTracker)
+	}{
+		{"stop", (*soloistTrackTracker).clearTrack},
+		{"next track", func(tr *soloistTrackTracker) { tr.beginTrack("spotify:track:next", 0) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, d := newFakeSoloist(t)
+			dp := newSoloistDirectPlayer(&soloistController{})
+			defer dp.closeWorker()
+			dp.daemon, dp.active = d, true
+			d.tracker.beginTrack("spotify:track:old", 0)
+			srv.playing(t, "spotify:track:old")
+			waitCondition(t, d.tracker, func() bool { return d.tracker.started })
+			dp.SetPaused(true)
+			srv.waitCommand(t, "pause")
+
+			d.playMu.Lock() // the stop or the next track comes before the worker
+			dp.SetPaused(false)
+			tt.follow(d.tracker)
+			d.playMu.Unlock()
+			srv.noCommand(t)
+		})
+	}
+}
+
+// The worker can send a resume at the moment of a stop. The pause of the stop
+// must come last, or the track plays while cliamp shows that it is stopped.
+func TestSoloistDirectStopWaitsForCommand(t *testing.T) {
+	srv, d := newFakeSoloist(t)
+	dp := newSoloistDirectPlayer(&soloistController{})
+	defer dp.closeWorker()
+	dp.daemon, dp.active = d, true
+
+	d.playMu.Lock() // the worker sends the resume
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		dp.Stop()
+	}()
+	srv.noCommand(t)
+	d.playMu.Unlock()
+	<-done
+	srv.waitCommand(t, "pause")
+}
+
 // The capture delivers silence after the track. A ring that holds a backlog,
 // for example after a stall of cliamp, then never runs empty.
 func TestSoloistCaptureStreamerEndsWithBacklog(t *testing.T) {

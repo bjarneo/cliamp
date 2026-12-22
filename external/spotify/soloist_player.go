@@ -674,6 +674,13 @@ func (p *soloistDirectPlayer) execCmd(cmd soloistCmd) {
 	if d == nil || !d.alive() {
 		return
 	}
+	d.playMu.Lock()
+	defer d.playMu.Unlock()
+	// A late command of the old track must not start it again after a stop, and
+	// it must not end the load of the next track.
+	if cmd.kind != soloistCmdVolume && !d.tracker.hasStarted() {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	switch cmd.kind {
@@ -742,12 +749,10 @@ func (p *soloistDirectPlayer) Stop() {
 	if !wasActive || d == nil {
 		return
 	}
+	d.playMu.Lock()
+	defer d.playMu.Unlock()
 	d.tracker.clearTrack()
-	if d.alive() {
-		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-		_ = d.ws.Pause(ctx)
-		cancel()
-	}
+	d.pause()
 }
 
 func (p *soloistDirectPlayer) SetPaused(paused bool) {

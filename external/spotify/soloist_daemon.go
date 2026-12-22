@@ -239,6 +239,13 @@ func (t *soloistTrackTracker) hasTrack() bool {
 	return t.active && !t.finished
 }
 
+// hasStarted reports whether Soloist confirmed the start of the track.
+func (t *soloistTrackTracker) hasStarted() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.started
+}
+
 func (t *soloistTrackTracker) err() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
