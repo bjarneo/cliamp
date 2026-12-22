@@ -56,6 +56,10 @@ func TestSaveStateLoadContextRoundTrip(t *testing.T) {
 func TestLoadConvertsSavedStreamURL(t *testing.T) {
 	withTempHome(t)
 	saved := "https://music.example.com/rest/stream?c=cliamp&id=s1&s=ab&t=cd&u=alice"
+	t.Cleanup(func() { playlist.SetStreamOwner(nil) })
+	playlist.SetStreamOwner(func(rawURL string) (server, id string, ok bool) {
+		return "navidrome", "s1", rawURL == saved
+	})
 	SaveState(State{Path: saved, PositionSec: 95, Context: []playlist.Track{{Path: "/a.mp3"}, {Path: saved, Title: "One"}}, ContextIndex: 1})
 
 	got := Load()

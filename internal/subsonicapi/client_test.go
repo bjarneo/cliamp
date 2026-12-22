@@ -254,6 +254,34 @@ func TestTracks(t *testing.T) {
 	}
 }
 
+// A URL of this server has its address or its login. The URL of another server
+// or another client must keep its own login, so it has no ID here.
+func TestStreamTrackID(t *testing.T) {
+	const stream = "https://music.example.com/sub/rest/stream"
+	// The token of the password testpass with the salt ab.
+	login := fmt.Sprintf("&s=ab&t=%x&u=testuser", md5.Sum([]byte("testpassab")))
+	oldLogin := fmt.Sprintf("&s=ab&t=%x&u=testuser", md5.Sum([]byte("old-passab")))
+	c := NewNavidromeClient(Config{BaseURL: "https://music.example.com/sub/", User: "testuser", Password: "testpass"})
+	for name, tt := range map[string]struct{ rawURL, want string }{
+		"current login":          {stream + "?c=cliamp&format=raw&id=a%2Fb" + login, "a/b"},
+		"old password":           {stream + "?c=cliamp&id=s1" + oldLogin, "s1"},
+		"extra slash":            {"https://music.example.com/sub//rest/stream?c=cliamp&id=s1" + oldLogin, "s1"},
+		"old address":            {"http://192.0.2.1:4533/rest/stream?c=cliamp&id=s1" + login, "s1"},
+		"another server":         {"http://192.0.2.1:4533/rest/stream?c=cliamp&id=s1" + oldLogin, ""},
+		"another user elsewhere": {"http://192.0.2.1:4533/rest/stream?c=cliamp&id=s1" + strings.Replace(login, "testuser", "other", 1), ""},
+		"another client":         {stream + "?c=other&id=s1" + login, ""},
+		"no ID":                  {stream + "?c=cliamp" + login, ""},
+		"cover":                  {"https://music.example.com/sub/rest/getCoverArt?c=cliamp&id=s1" + login, ""},
+		"Bandcamp":               {"https://bandcamp.com/api/subsonic/2/rest/stream.view?c=cliamp&id=s1" + login, ""},
+		"track path":             {"navidrome:track:s1", ""},
+		"invalid query":          {stream + "?c=cliamp&id=%zz", ""},
+	} {
+		if got, ok := c.StreamTrackID(tt.rawURL); got != tt.want || ok != (tt.want != "") {
+			t.Errorf("%s: StreamTrackID(%q) = %q, %v; want %q", name, tt.rawURL, got, ok, tt.want)
+		}
+	}
+}
+
 func TestResolveSource(t *testing.T) {
 	c := NewNavidromeClient(Config{BaseURL: "https://music.example.com", User: "testuser", Password: "testpass"})
 	for _, id := range []string{"song-1", "a/b?c=d&e f:g%2F"} {

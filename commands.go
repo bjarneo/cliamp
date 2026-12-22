@@ -23,6 +23,7 @@ import (
 	"github.com/bjarneo/cliamp/external/spotify"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/player"
+	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/pluginmgr"
 	"github.com/bjarneo/cliamp/upgrade"
 )
@@ -794,10 +795,21 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 	return nil
 }
 
+// knowServers lets a command that reads the saved tracks recognize the old
+// stream URLs of the configured servers, as the player does. When the config
+// does not load, these URLs stay as they are.
+func knowServers(ctx context.Context, _ *cli.Command) (context.Context, error) {
+	if cfg, err := config.Load(); err == nil {
+		playlist.SetStreamOwner(streamOwner(newNavidrome(cfg.Navidrome)))
+	}
+	return ctx, nil
+}
+
 func playlistCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "playlist",
-		Usage: "manage local playlists",
+		Name:   "playlist",
+		Usage:  "manage local playlists",
+		Before: knowServers,
 		Commands: []*cli.Command{
 			{
 				Name:  "list",
@@ -1037,6 +1049,7 @@ func historyCommand() *cli.Command {
 			&cli.IntFlag{Name: "limit", Usage: "max entries to show (0 = all)", Value: 50},
 			&cli.BoolFlag{Name: "json", Usage: "machine-readable JSON output"},
 		},
+		Before: knowServers,
 		Action: func(ctx context.Context, c *cli.Command) error {
 			return cmd.HistoryShow(int(c.Int("limit")), c.Bool("json"))
 		},

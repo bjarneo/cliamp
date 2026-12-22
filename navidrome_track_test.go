@@ -51,15 +51,41 @@ func fakeNavidrome(t *testing.T, password *string) (srv *httptest.Server, stream
 	return srv, streams
 }
 
-// navidromeSession starts the providers as a new run of cliamp does. The
-// config directory of the test stays the same.
-func navidromeSession(t *testing.T, serverURL, password string) (*providerSet, *player.Player) {
+// newSession starts the providers as a new run of cliamp does. The config
+// directory of the test stays the same.
+func newSession(t *testing.T, cfg config.Config) (*providerSet, *player.Player) {
 	t.Helper()
-	set := buildProviders(config.Config{Navidrome: config.NavidromeConfig{URL: serverURL, User: "alice", Password: password}})
+	set := buildProviders(cfg)
 	t.Cleanup(set.Close)
 	engine := &player.Player{}
 	set.registerPlayerHooks(engine)
 	return set, engine
+}
+
+func navidromeConfig(serverURL, password string) config.Config {
+	return config.Config{Navidrome: config.NavidromeConfig{URL: serverURL, User: "alice", Password: password}}
+}
+
+// savedNavidromeURL returns the path that an older version saved for s1.
+func savedNavidromeURL(serverURL, password, salt string) string {
+	sum := md5.Sum([]byte(password + salt))
+	q := url.Values{"id": {"s1"}, "u": {"alice"}, "s": {salt}, "t": {hex.EncodeToString(sum[:])}, "v": {"1.0.0"}, "c": {"cliamp"}, "f": {"json"}}
+	return serverURL + "/rest/stream?" + q.Encode()
+}
+
+// writeConfigFiles writes files into the config directory of the test.
+func writeConfigFiles(t *testing.T, files map[string]string) {
+	t.Helper()
+	dir := filepath.Dir(favorites.New().Path())
+	for name, data := range files {
+		file := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // navidromeSong loads the song s1 from its server playlist.
@@ -101,7 +127,7 @@ func TestNavidromeSongKeepsItsIdentity(t *testing.T) {
 	srv, _ := fakeNavidrome(t, &password)
 
 	for session := range 2 {
-		set, _ := navidromeSession(t, srv.URL, password)
+		set, _ := newSession(t, navidromeConfig(srv.URL, password))
 		song := navidromeSong(t, set)
 		if got, want := set.favorites.IsFavorited(song.Path), session == 1; got != want {
 			t.Errorf("session %d: favorite = %v, want %v", session, got, want)
@@ -124,37 +150,26 @@ func TestNavidromeSongKeepsItsIdentity(t *testing.T) {
 }
 
 // Older versions saved the stream URL, with a new salt in each session and
-// with the login of that time. Such a row is the same song, and it plays with
-// the current address and login.
+// with the address and the login of that time. Such a row is the same song
+// after a new password or a new address, and it plays with the current ones.
 func TestNavidromeOldRowsUseCurrentLogin(t *testing.T) {
 	isolateProviderEnv(t)
 	password := "new-password"
 	srv, streams := fakeNavidrome(t, &password)
-	row := func(salt string) string {
-		sum := md5.Sum([]byte("old-password" + salt))
-		q := url.Values{"id": {"s1"}, "u": {"alice"}, "s": {salt}, "t": {hex.EncodeToString(sum[:])}, "v": {"1.0.0"}, "c": {"cliamp"}, "f": {"json"}}
-		path := "http://127.0.0.1:1/rest/stream?" + q.Encode()
-		q.Set("id", "al-1")
-		return fmt.Sprintf("path = %q\ntitle = \"First\"\nalbum_art_url = %q\n", path, "http://127.0.0.1:1/rest/getCoverArt?"+q.Encode())
+	row := func(path string) string {
+		return fmt.Sprintf("path = %q\ntitle = \"First\"\nalbum_art_url = %q\n", path, strings.Replace(path, "/rest/stream", "/rest/getCoverArt", 1))
 	}
-	dir := filepath.Dir(favorites.New().Path())
-	for name, data := range map[string]string{
-		"favorites.toml": "[[entry]]\nfavorited_at = \"2026-09-02T10:00:00Z\"\n" + row("ab") +
-			"[[entry]]\nfavorited_at = \"2026-09-01T10:00:00Z\"\n" + row("cd"),
-		"history.toml": "[[entry]]\nplayed_at = \"2026-09-02T10:00:00Z\"\n" + row("ef") +
-			"[[entry]]\nplayed_at = \"2026-09-01T10:00:00Z\"\n" + row("01"),
-		"playlists/Mix.toml": "[[track]]\n" + row("23"),
-	} {
-		file := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	oldPassword := func(salt string) string { return row(savedNavidromeURL(srv.URL, "old-password", salt)) }
+	oldAddress := func(salt string) string { return row(savedNavidromeURL("http://127.0.0.1:1", password, salt)) }
+	writeConfigFiles(t, map[string]string{
+		"favorites.toml": "[[entry]]\nfavorited_at = \"2026-09-02T10:00:00Z\"\n" + oldPassword("ab") +
+			"[[entry]]\nfavorited_at = \"2026-09-01T10:00:00Z\"\n" + oldAddress("cd"),
+		"history.toml": "[[entry]]\nplayed_at = \"2026-09-02T10:00:00Z\"\n" + oldAddress("ef") +
+			"[[entry]]\nplayed_at = \"2026-09-01T10:00:00Z\"\n" + oldPassword("01"),
+		"playlists/Mix.toml": "[[track]]\n" + oldPassword("23"),
+	})
 
-	set, engine := navidromeSession(t, srv.URL, password)
+	set, engine := newSession(t, navidromeConfig(srv.URL, password))
 	song := navidromeSong(t, set)
 	if !set.favorites.IsFavorited(song.Path) {
 		t.Error("the song of the server playlist is not a favorite")
@@ -177,12 +192,63 @@ func TestNavidromeOldRowsUseCurrentLogin(t *testing.T) {
 	}
 }
 
+// An old row of a server that is not the configured one keeps its URL, the
+// only copy of its address and login. It plays from its server as before.
+func TestNavidromeRowOfAnotherServerStays(t *testing.T) {
+	for name, cfg := range map[string]config.Config{
+		"another server": navidromeConfig("http://127.0.0.1:1", "new-password"),
+		"no server":      {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolateProviderEnv(t)
+			password := "old-password"
+			srv, streams := fakeNavidrome(t, &password)
+			saved := savedNavidromeURL(srv.URL, password, "ab")
+			writeConfigFiles(t, map[string]string{
+				"favorites.toml": fmt.Sprintf("[[entry]]\nfavorited_at = \"2026-09-02T10:00:00Z\"\npath = %q\n", saved),
+			})
+			set, engine := newSession(t, cfg)
+			tracks, err := set.local.Tracks("Favorites")
+			if err != nil || len(tracks) != 1 || tracks[0].Path != saved {
+				t.Fatalf("Favorites = %+v, %v; want the saved URL", tracks, err)
+			}
+			if got := playedStream(t, engine, tracks[0].Path, streams); got != "s1" {
+				t.Errorf("the server got %q, want song s1 with the saved login", got)
+			}
+		})
+	}
+}
+
+// The commands that read the files find the server in config.toml, so an old
+// row prints and exports with no login.
+func TestCommandsHideNavidromeLogin(t *testing.T) {
+	isolateProviderEnv(t)
+	path := savedNavidromeURL("https://music.example.com", "old-password", "ab")
+	writeConfigFiles(t, map[string]string{
+		"config.toml":        "[navidrome]\nurl = \"https://music.example.com\"\nuser = \"alice\"\npassword = \"new-password\"\n",
+		"history.toml":       fmt.Sprintf("[[entry]]\nplayed_at = \"2026-09-02T10:00:00Z\"\npath = %q\ntitle = \"First\"\n", path),
+		"playlists/Mix.toml": fmt.Sprintf("[[track]]\npath = %q\ntitle = \"First\"\n", path),
+	})
+	for _, args := range [][]string{
+		{"history", "--json"},
+		{"playlist", "show", "Mix", "--json"},
+		{"playlist", "export", "Mix"},
+		{"playlist", "export", "Mix", "--format", "pls"},
+	} {
+		playlist.SetStreamOwner(nil) // each command is a new process
+		out, _, err := runCLI(t, args...)
+		if err != nil || !strings.Contains(out, "navidrome:track:s1") || strings.Contains(out, "u=alice") {
+			t.Errorf("cliamp %s = %v, want navidrome:track:s1 with no login\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+}
+
 // No file of the config directory holds the login of a Navidrome song.
 func TestNavidromeLoginStaysOutOfFiles(t *testing.T) {
 	isolateProviderEnv(t)
 	password := "password"
 	srv, _ := fakeNavidrome(t, &password)
-	set, _ := navidromeSession(t, srv.URL, password)
+	set, _ := newSession(t, navidromeConfig(srv.URL, password))
 	song := navidromeSong(t, set)
 	if _, err := set.favorites.Toggle(song); err != nil {
 		t.Fatal(err)
@@ -213,10 +279,7 @@ func TestNavidromeLoginStaysOutOfFiles(t *testing.T) {
 // A saved track of a server that is not configured fails with a clear error.
 func TestServerTrackWithoutItsServer(t *testing.T) {
 	isolateProviderEnv(t)
-	set := buildProviders(config.Config{})
-	t.Cleanup(set.Close)
-	engine := &player.Player{}
-	set.registerPlayerHooks(engine)
+	_, engine := newSession(t, config.Config{})
 	engine.SetPlaybackGeneration(1)
 	for path, want := range map[string]string{
 		"navidrome:track:s1":  "Navidrome is not configured",

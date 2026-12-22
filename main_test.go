@@ -179,6 +179,32 @@ func TestExitKeepsTheThemeLine(t *testing.T) {
 	}
 }
 
+// A stream URL on the command line resumes at the saved position in the next
+// run with the same URL, and so does a playlist file with an old URL.
+func TestQueuedPathOfSavedResume(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	streamURL := "https://music.example.com/rest/stream?c=cliamp&id=s1&s=ab&t=cd&u=alice"
+	t.Cleanup(func() { playlist.SetStreamOwner(nil) })
+	playlist.SetStreamOwner(func(rawURL string) (server, id string, ok bool) {
+		return "navidrome", "s1", rawURL == streamURL
+	})
+	for _, tt := range []struct{ name, saved, queued string }{
+		{"stream URL", streamURL, streamURL},
+		{"track path", "navidrome:track:s1", "navidrome:track:s1"},
+		{"stream URL of an older version", streamURL, "navidrome:track:s1"},
+		{"local file", "/music/a.mp3", "/music/a.mp3"},
+	} {
+		resume.Save(tt.saved, 95, "")
+		tracks := []playlist.Track{{Path: "/music/b.mp3"}, {Path: tt.queued}}
+		if got := queuedPath(tracks, resume.Load().Path); got != tt.queued {
+			t.Errorf("%s: resume path = %q, want %q", tt.name, got, tt.queued)
+		}
+	}
+	if got := queuedPath(nil, "/music/a.mp3"); got != "/music/a.mp3" {
+		t.Errorf("resume path without tracks = %q, want the saved path", got)
+	}
+}
+
 // The raw-sample modes tick twice for each renderer frame, so that each frame
 // on the screen gets a new waveform.
 func TestRawSampleTickFitsRendererFrame(t *testing.T) {

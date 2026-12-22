@@ -640,13 +640,18 @@ func TestPlaylistExportImportKeepsLive(t *testing.T) {
 // tracks again.
 func TestPlaylistExportImportServerTracks(t *testing.T) {
 	home := setupTestEnv(t)
+	saved := "https://music.example.com/rest/stream?c=cliamp&f=json&id=s1&s=abcd&t=secret&u=alice&v=1.0.0"
+	t.Cleanup(func() { playlist.SetStreamOwner(nil) })
+	playlist.SetStreamOwner(func(rawURL string) (server, id string, ok bool) {
+		return "navidrome", "s1", rawURL == saved
+	})
 	p, err := newProvider()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := p.SavePlaylist("servers", []playlist.Track{
 		// An older version saved the stream URL with the login.
-		{Path: "https://music.example.com/rest/stream?c=cliamp&f=json&id=s1&s=abcd&t=secret&u=alice&v=1.0.0", Title: "Navidrome song", DurationSecs: 180},
+		{Path: saved, Title: "Navidrome song", DurationSecs: 180},
 		{Path: "plex:track:server:42", Title: "Plex song", Stream: true},
 	}); err != nil {
 		t.Fatal(err)

@@ -125,8 +125,29 @@ func (s *providerSet) addPlugins(m *plugin.Manager) {
 	}
 }
 
+// newNavidrome returns the client of the Navidrome server, or nil. A
+// configured server takes precedence over the environment variables.
+func newNavidrome(cfg config.NavidromeConfig) *navidrome.NavidromeClient {
+	if nav := navidrome.NewFromConfig(cfg); nav != nil {
+		return nav
+	}
+	return navidrome.NewFromEnv(cfg)
+}
+
+// streamOwner finds the configured server that a saved stream URL belongs to.
+func streamOwner(nav *navidrome.NavidromeClient) playlist.StreamOwner {
+	return func(rawURL string) (server, id string, ok bool) {
+		if nav != nil {
+			id, ok = nav.StreamTrackID(rawURL)
+		}
+		return "navidrome", id, ok
+	}
+}
+
 // buildProviders creates the public providers and the configured native accounts.
 func buildProviders(cfg config.Config) *providerSet {
+	nav := newNavidrome(cfg.Navidrome)
+	playlist.SetStreamOwner(streamOwner(nav)) // before the stores load
 	s := &providerSet{radioFavorites: radio.LoadFavorites()}
 	radioProv := radio.New(radio.Options{
 		Favorites:   s.radioFavorites,
@@ -159,11 +180,6 @@ func buildProviders(cfg config.Config) *providerSet {
 	}
 	add("podcast", podcast.New(cfg.Podcast.Country))
 
-	// A configured server takes precedence over the environment variables.
-	nav := navidrome.NewFromConfig(cfg.Navidrome)
-	if nav == nil {
-		nav = navidrome.NewFromEnv(cfg.Navidrome)
-	}
 	if nav != nil {
 		nav.SaveSort = config.SaveNavidromeSort
 		add("navidrome", navidrome.WithStartView(nav, cfg.Navidrome.StartView))

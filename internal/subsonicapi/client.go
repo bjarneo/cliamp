@@ -799,6 +799,24 @@ func albumFromSubsonic(a subsonicAlbum) provider.AlbumInfo {
 	}
 }
 
+// StreamTrackID returns the song ID in a stream URL that cliamp made for this
+// server. The URL has the address of the server or the current login, so an old
+// URL still belongs to the server after a change of one of them.
+func (c *Client) StreamTrackID(rawURL string) (string, bool) {
+	base, query, ok := strings.Cut(rawURL, "/rest/stream"+c.d.endpointSuffix()+"?")
+	q, err := url.ParseQuery(query)
+	if !ok || err != nil || q.Get("c") != "cliamp" || q.Get("id") == "" {
+		return "", false
+	}
+	if strings.TrimRight(base, "/") != c.url {
+		token := md5.Sum([]byte(c.password + q.Get("s")))
+		if q.Get("u") != c.user || q.Get("t") != hex.EncodeToString(token[:]) {
+			return "", false
+		}
+	}
+	return q.Get("id"), true
+}
+
 // ResolveSource returns the stream URL of a track path with the current
 // login. The player calls it when playback starts. It does no I/O.
 func (c *Client) ResolveSource(path string) (string, error) {

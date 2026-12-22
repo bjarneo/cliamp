@@ -4,11 +4,22 @@ import (
 	"maps"
 	"net/url"
 	"strings"
+	"sync/atomic"
 )
 
 // trackServers holds the provider key of each media server whose tracks have
 // a ServerTrackURI path. key + ".id" is the ProviderMeta key of the track ID.
 var trackServers = []string{"navidrome"}
+
+// StreamOwner finds the configured media server that rawURL streams from. It
+// returns the provider key of the server and the ID of the track.
+type StreamOwner func(rawURL string) (server, id string, ok bool)
+
+var streamOwner atomic.Value // StreamOwner
+
+// SetStreamOwner sets the function that StableTrack asks about a stream URL.
+// Set it before the favorites, the history and the playlists load.
+func SetStreamOwner(owner StreamOwner) { streamOwner.Store(owner) }
 
 // ServerTrackURI returns the path of a track on the media server with the
 // provider key server, such as navidrome:track:4f1c. The path is the same in
@@ -32,15 +43,18 @@ func ServerTrackID(server, path string) (string, bool) {
 // StableTrack returns a saved track in the form that the provider of its
 // media server gives it. Older versions saved the stream URL as the path. The
 // URL holds the login of that time, and it differs for the same song in each
-// session. StableTrack replaces it with the ServerTrackURI, so the song plays
-// with the current login and compares equal. It also adds a missing track ID,
-// and it drops a cover URL that holds the login. Any other track comes back
-// unchanged.
+// session. StableTrack replaces the URL of a configured server with the
+// ServerTrackURI, so the song plays with the current login and compares equal.
+// It also adds a missing track ID, and it drops a cover URL that holds the
+// login. Any other track comes back unchanged. The URL of another server stays,
+// because it is the only copy of the address and the login of that server.
 func StableTrack(t Track) Track {
-	if server, id, ok := savedStream(t); ok {
-		t.Path = ServerTrackURI(server, id)
-		// A playlist file marks a URL with no known length as live.
-		t.Realtime = false
+	if owner, _ := streamOwner.Load().(StreamOwner); owner != nil && IsURL(t.Path) && t.Meta("plugin.id") == "" {
+		if server, id, ok := owner(t.Path); ok {
+			t.Path = ServerTrackURI(server, id)
+			// A playlist file marks a URL with no known length as live.
+			t.Realtime = false
+		}
 	}
 	for _, server := range trackServers {
 		id, ok := ServerTrackID(server, t.Path)
@@ -61,23 +75,4 @@ func StableTrack(t Track) Track {
 		break
 	}
 	return t
-}
-
-// savedStream returns the server and the track ID of a stream URL that an
-// older version saved as the path of t.
-func savedStream(t Track) (server, id string, ok bool) {
-	if !IsURL(t.Path) || t.Meta("plugin.id") != "" {
-		return "", "", false
-	}
-	u, err := url.Parse(t.Path)
-	if err != nil {
-		return "", "", false
-	}
-	// Each Subsonic URL of cliamp has c=cliamp. Bandcamp shared the client,
-	// but its endpoint is /rest/stream.view.
-	q := u.Query()
-	if strings.HasSuffix(u.Path, "/rest/stream") && q.Get("c") == "cliamp" && q.Get("id") != "" {
-		return "navidrome", q.Get("id"), true
-	}
-	return "", "", false
 }

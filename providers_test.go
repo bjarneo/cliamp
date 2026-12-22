@@ -34,6 +34,7 @@ import (
 // from the environment.
 func isolateProviderEnv(t *testing.T) {
 	t.Helper()
+	t.Cleanup(func() { playlist.SetStreamOwner(nil) }) // buildProviders sets it
 	t.Setenv("HOME", t.TempDir())
 	for _, name := range []string{"CLIAMP_CONFIG_DIR", "XDG_CONFIG_HOME", "NAVIDROME_URL"} {
 		t.Setenv(name, "")

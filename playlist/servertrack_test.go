@@ -2,12 +2,23 @@ package playlist
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
 const savedNavidromeURL = "http://music.example.com/nav/rest/stream?c=cliamp&f=json&id=s%2F1&s=abcd&t=0123&u=alice&v=1.0.0"
 
+// setNavidromeOwner makes the server of savedNavidromeURL the configured one.
+func setNavidromeOwner(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() { SetStreamOwner(nil) })
+	SetStreamOwner(func(rawURL string) (server, id string, ok bool) {
+		return "navidrome", "s/1", strings.HasPrefix(rawURL, "http://music.example.com/nav/rest/stream?")
+	})
+}
+
 func TestStableTrack(t *testing.T) {
+	setNavidromeOwner(t)
 	saved := func(rawURL string, meta map[string]string) Track {
 		return Track{Path: rawURL, Title: "Song", Stream: true, Realtime: true, ProviderMeta: meta}
 	}
@@ -33,9 +44,7 @@ func TestStableTrack(t *testing.T) {
 		},
 		"Navidrome URI": same(navidrome),
 
-		"stream of another client":     same(saved("http://music.example.com/rest/stream?c=other&id=1&t=cd", nil)),
-		"stream without an ID":         same(saved("http://music.example.com/rest/stream?c=cliamp&t=cd", nil)),
-		"Bandcamp stream":              same(saved("https://bandcamp.com/api/subsonic/2/rest/stream.view?c=cliamp&id=1&t=cd", nil)),
+		"stream of another server":     same(saved("http://other.example.com/rest/stream?c=cliamp&id=1&t=cd", navidromeMeta)),
 		"stream of a Subsonic plugin":  same(saved(savedNavidromeURL, map[string]string{"plugin.id": "subsonic"})),
 		"radio stream":                 same(saved("https://radio.example.com/stream?c=cliamp&id=1", nil)),
 		"local file":                   same(Track{Path: "/music/rest/stream", Title: "Song"}),
@@ -94,6 +103,7 @@ func TestIsProviderURI(t *testing.T) {
 }
 
 func TestTrackFromPathServerURI(t *testing.T) {
+	setNavidromeOwner(t)
 	tests := map[string]Track{
 		"navidrome:track:4f1c": {Path: "navidrome:track:4f1c", Title: "navidrome:track:4f1c", Stream: true, ProviderMeta: map[string]string{"navidrome.id": "4f1c"}},
 		"plex:track:server:42": {Path: "plex:track:server:42", Title: "plex:track:server:42", Stream: true},

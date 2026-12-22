@@ -618,6 +618,10 @@ func TestIPCTrackConversion(t *testing.T) {
 // the provider gives now, so the two compare equal.
 func TestOldServerTrackGetsStablePath(t *testing.T) {
 	saved := "https://music.example.com/rest/stream?c=cliamp&id=s1&s=ab&t=cd&u=alice"
+	t.Cleanup(func() { playlist.SetStreamOwner(nil) })
+	playlist.SetStreamOwner(func(rawURL string) (server, id string, ok bool) {
+		return "navidrome", "s1", rawURL == saved
+	})
 	want := playlist.Track{Path: "navidrome:track:s1", Title: "Song", Stream: true, ProviderMeta: map[string]string{"navidrome.id": "s1"}}
 	for name, add := range map[string]func(m *Model) *playlist.Playlist{
 		"queue.add of a client": func(m *Model) *playlist.Playlist {

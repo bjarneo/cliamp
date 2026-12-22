@@ -257,7 +257,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 		case restoredResumePath != "":
 			m.SetResume(restoredResumePath, resumeState.PositionSec)
 		case playlist.IsMixcloudURL(resumeState.Path) || (!defaultRadio && !welcome && len(positional) > 0):
-			m.SetResume(resumeState.Path, resumeState.PositionSec)
+			m.SetResume(queuedPath(resolved.Tracks, resumeState.Path), resumeState.PositionSec)
 		}
 	}
 
@@ -481,6 +481,18 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, m
 func saveOnExit(m model.Model, resumeServer *embyapi.Provider, welcomePath string) {
 	path, secs, playlistName := m.ResumeState()
 	saveExitResume(path, secs, playlistName, m.ResumeContext, resumeServer, welcomePath)
+}
+
+// queuedPath returns the path that the track at the saved resume path has in
+// tracks. A stream URL that the user gives keeps its form in the queue, and
+// resume.Load returns the playlist.StableTrack path of the same track.
+func queuedPath(tracks []playlist.Track, saved string) string {
+	for _, track := range tracks {
+		if playlist.StableTrack(track).Path == saved {
+			return track.Path
+		}
+	}
+	return saved
 }
 
 // saveExitResume saves the track and the position of the exit. When
