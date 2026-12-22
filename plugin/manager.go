@@ -493,12 +493,34 @@ func (p *guest) enqueue(job func()) error {
 }
 
 // compile compiles the module of a provider before its first call. That takes
-// minutes on a slow computer, so do it before the limit of a call starts.
+// minutes on a slow computer, so do it before the limit of a call starts. The
+// compiler cannot stop, so Close leaves it behind.
 func (p *guest) compile() error {
-	if p.deferred == nil {
+	load, quit := p.deferred, p.manager.requests
+	if load == nil {
 		return nil
 	}
-	i, err := p.deferred()
+	if quit.Err() != nil {
+		return errClosed
+	}
+	var i *wasm.Instance
+	var err error
+	done := make(chan struct{})
+	go func() {
+		i, err = load()
+		select {
+		case done <- struct{}{}:
+		case <-quit.Done():
+			if err == nil {
+				i.Close()
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-quit.Done():
+		return errClosed
+	}
 	if err != nil {
 		return err
 	}
@@ -542,6 +564,9 @@ func (p *guest) report(method string, err error) {
 	if err == nil {
 		p.lastErr = ""
 		return
+	}
+	if err == errClosed {
+		return // cliamp quits
 	}
 	msg := method + ": " + err.Error()
 	if p.lastErr != msg {

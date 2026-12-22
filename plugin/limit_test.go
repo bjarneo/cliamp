@@ -90,6 +90,44 @@ func TestRequestLimit(t *testing.T) {
 	}
 }
 
+// The compile of a provider takes seconds, and the compiler cannot stop. The
+// user can quit during the compile.
+func TestCloseDoesNotWaitForCompile(t *testing.T) {
+	installLimitPlugin(t)
+	m, err := New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := m.plugins[0]
+	started, finish := make(chan struct{}), make(chan struct{})
+	p.deferred = func() (*wasm.Instance, error) {
+		close(started) // a second compile panics here
+		<-finish
+		return nil, errors.New("late")
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := p.request(context.Background(), providerLimit, "provider.playlists", nil)
+		result <- err
+	}()
+	<-started
+	p.emit("track.change", nil)
+	closed := make(chan struct{})
+	go func() { m.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Error("Close waits for the compile")
+	}
+	close(finish)
+	if err := <-result; err == nil {
+		t.Error("the request has a result after Close")
+	}
+	if log, err := os.ReadFile(m.logger.path); err == nil {
+		t.Errorf("log after a quit = %q", log)
+	}
+}
+
 // A hook that computes until its limit keeps 1 CPU core busy, so the host stops
 // it after 3 times. A hook that waits for a host call goes on.
 func TestStopHookThatHangs(t *testing.T) {
