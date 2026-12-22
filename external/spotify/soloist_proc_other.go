@@ -4,5 +4,5 @@ package spotify
 
 import "os/exec"
 
-// endWithParent does nothing, because only Linux has a parent death signal.
+// endWithParent does nothing. macOS and Windows have no parent death signal.
 func endWithParent(*exec.Cmd) {}

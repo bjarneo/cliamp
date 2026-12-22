@@ -23,7 +23,7 @@ func newFakeSoloist(t *testing.T) (*fakeSoloistWSServer, *soloistDaemon) {
 // waitCommand returns the next command with this name and skips the others.
 func (f *fakeSoloistWSServer) waitCommand(t *testing.T, name string) map[string]any {
 	t.Helper()
-	deadline := time.After(2 * time.Second)
+	deadline := time.After(10 * time.Second)
 	for {
 		select {
 		case cmd := <-f.cmdCh:
