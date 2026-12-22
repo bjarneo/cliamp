@@ -664,7 +664,7 @@ func spotifySoloistCommand() *cli.Command {
 
 // stdinIsTerminal reports whether a user can answer a question. Tests replace
 // it.
-var stdinIsTerminal = func() bool { return isCharDevice(os.Stdin) }
+var stdinIsTerminal = func() bool { return term.IsTerminal(os.Stdin.Fd()) }
 
 func confirmPrompt(in io.Reader, out io.Writer, prompt string) bool {
 	fmt.Fprint(out, prompt)

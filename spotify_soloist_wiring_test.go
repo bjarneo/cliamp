@@ -153,3 +153,31 @@ func TestSpotifySoloistDeclinedInstall(t *testing.T) {
 		})
 	}
 }
+
+// A cron job or a service has the null device on stdin. The command must name
+// the option for this case, because nobody declined the install.
+func TestSpotifySoloistInstallWithoutTerminal(t *testing.T) {
+	if !spotify.SoloistSupportedPlatform() {
+		t.Skip("no official Soloist build for this platform")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_CONFIG_DIR", home)
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	origStdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = origStdin })
+	os.Stdin = null
+	_, out := captureOutput(t, func() {
+		err = buildApp().Run(t.Context(), []string{"cliamp", "spotify", "soloist", "install"})
+	})
+	if err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("error = %v, want one that names --yes", err)
+	}
+	if out != "" {
+		t.Errorf("the command asks a question that nobody can answer:\n%s", out)
+	}
+}

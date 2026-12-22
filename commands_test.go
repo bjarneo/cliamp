@@ -207,7 +207,9 @@ func TestWasmProviderFlags(t *testing.T) {
 	}
 }
 
-func TestIsCharDevice(t *testing.T) {
+// No user can answer a question on these inputs. The null device is a character
+// device, but not a terminal.
+func TestStdinIsTerminal(t *testing.T) {
 	null, err := os.Open(os.DevNull)
 	if err != nil {
 		t.Fatal(err)
@@ -228,15 +230,17 @@ func TestIsCharDevice(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		f    *os.File
-		want bool
 	}{
-		{name: "null device", f: null, want: true},
+		{name: "null device", f: null},
 		{name: "regular file", f: file},
 		{name: "pipe", f: pipe},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := isCharDevice(tc.f); got != tc.want {
-				t.Fatalf("isCharDevice() = %v, want %v", got, tc.want)
+			origStdin := os.Stdin
+			t.Cleanup(func() { os.Stdin = origStdin })
+			os.Stdin = tc.f
+			if stdinIsTerminal() {
+				t.Fatal("stdinIsTerminal() = true, want false")
 			}
 		})
 	}

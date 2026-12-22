@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -444,13 +443,6 @@ func logProviderRegistered(name, key string) {
 // the log file only, so it never disturbs the TUI. See issue #406.
 func logProviderSkipped(name, key, reason string) {
 	applog.Info("provider skipped: name=%s key=%s reason=%s", name, key, reason)
-}
-
-// isCharDevice reports whether f is a character device, such as a terminal.
-// The null device is a character device. A pipe or a regular file is not.
-func isCharDevice(f *os.File) bool {
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // logProviderWiring logs each native provider and each absent optional provider.
