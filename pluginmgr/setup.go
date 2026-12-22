@@ -153,6 +153,21 @@ func (p *SetupPlugin) Ready(cfg config.Config) bool {
 	return err == nil
 }
 
+// SignedIn reports whether p has an account to use, or asks for none. A
+// sign-in in the player saves its token in the credential store, beside the
+// secret fields of the form. cookies_from takes the account of a browser.
+func (p *SetupPlugin) SignedIn(cfg config.Config) bool {
+	if p.Provider == nil || !slices.Contains(p.Provider.Features, "auth") || cfg.Plugins[p.ID]["cookies_from"] != "" {
+		return true
+	}
+	for key, saved := range p.Saved {
+		if saved && !slices.ContainsFunc(p.Fields, func(f wasm.Field) bool { return f.Key == key }) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *SetupPlugin) Verify() error {
 	if p.Issue != nil {
 		return p.Issue

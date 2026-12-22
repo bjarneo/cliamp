@@ -263,7 +263,7 @@ func (m *setupModel) reloadSnapshot() {
 func (m *setupModel) configuredProviderCount() int {
 	n := 0
 	for _, p := range m.provs {
-		if p.canStart(m.cfg) {
+		if p.isProvider() && p.isReady(m.cfg) {
 			n++
 		}
 	}

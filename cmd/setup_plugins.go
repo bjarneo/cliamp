@@ -89,6 +89,12 @@ func (s providerSpec) isDefault(key string) bool {
 func (s providerSpec) canStart(cfg config.Config) bool {
 	return s.isProvider() && s.configured != nil && s.configured(cfg)
 }
+
+// isReady reports whether s needs nothing more before it plays. A plugin that
+// waits for its sign-in can start, because the player asks for the sign-in.
+func (s providerSpec) isReady(cfg config.Config) bool {
+	return s.configured != nil && s.configured(cfg) && (s.plugin == nil || s.plugin.SignedIn(cfg))
+}
 func (s providerSpec) toggleAction(cfg config.Config) string {
 	if !s.canDisable {
 		return ""
@@ -117,6 +123,8 @@ func (s providerSpec) status(cfg config.Config) string {
 			return "Disabled"
 		case !p.Ready(cfg):
 			return "Needs setup"
+		case !p.SignedIn(cfg):
+			return "Not signed in"
 		case p.Provider == nil:
 			return "Enabled"
 		default:

@@ -539,7 +539,7 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 	}
 
 	spec := m.provs[entry.provIdx]
-	isConf := spec.configured != nil && spec.configured(m.cfg)
+	isConf := spec.isReady(m.cfg)
 	isDefault := spec.isDefault(m.cfg.Provider)
 
 	dot := s.dim.Render("○ ")
@@ -561,6 +561,8 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 			rightParts = append(rightParts, s.warn.Render("Check"))
 		case "Disabled":
 			rightParts = append(rightParts, s.dim.Render("Off"))
+		case "Not signed in":
+			rightParts = append(rightParts, s.warn.Render("Sign in"))
 		default:
 			rightParts = append(rightParts, s.warn.Render("Set up"))
 		}
@@ -727,7 +729,7 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 
 func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) string {
 	s := m.styles
-	isConf := spec.configured != nil && spec.configured(m.cfg)
+	isConf := spec.isReady(m.cfg)
 	isDefault := spec.isDefault(m.cfg.Provider)
 
 	var badges []string
@@ -747,6 +749,12 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 	lines = append(lines, spread(s.accentBold.Render(spec.name), strings.Join(badges, "  "), width))
 	lines = append(lines, "")
 	lines = append(lines, wrapPlain(s.text, spec.summaryLine, width)...)
+
+	// The sign-in happens in the player.
+	if spec.status(m.cfg) == "Not signed in" {
+		lines = append(lines, "", s.dim.Render("NEXT STEP"))
+		lines = append(lines, wrapPlain(s.text, spec.nextStep, width)...)
+	}
 
 	// Current saved config summary when configured.
 	if (isConf || spec.plugin != nil) && spec.statusDetails != nil {
@@ -843,7 +851,7 @@ func (m *setupModel) renderCompactDetailStrip(width int) string {
 	} else {
 		spec := m.provs[entry.provIdx]
 		status := s.dim.Render(strings.ToLower(spec.status(m.cfg)))
-		if spec.configured != nil && spec.configured(m.cfg) {
+		if spec.isReady(m.cfg) {
 			status = s.ok.Render(strings.ToLower(spec.status(m.cfg)))
 		}
 		line1 = s.accentBold.Render(spec.name) + s.dim.Render(" · ") + status

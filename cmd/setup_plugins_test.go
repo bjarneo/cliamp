@@ -127,6 +127,60 @@ func TestSetupPluginWithoutFields(t *testing.T) {
 	}
 }
 
+// A provider plugin with a sign-in is not ready before the user signs in. It
+// can already be the startup source, because the player asks for the sign-in.
+func TestSetupPluginSignIn(t *testing.T) {
+	m, dir := setupGuest(t, wasm.Manifest{ID: "demo", Name: "Demo library", Provider: &wasm.Provider{Features: []string{"auth"}}, Permissions: []string{"provider", "credentials"},
+		Fields: []wasm.Field{{Key: "client_secret", Label: "Secret", Secret: true}, {Key: "cookies_from", Label: "Browser"}},
+		Setup:  wasm.Setup{Next: "Open Demo library and press Enter to sign in."}})
+	svc := pluginservice.New("demo", nil, nil, nil)
+	defer svc.Close()
+	for _, tt := range []struct {
+		name       string
+		credential string // the plugin saves it
+		config     string
+		want       string
+		configured int
+	}{
+		{"new", "", "", "Not signed in", 0},
+		{"secret of the form", "client_secret", "", "Not signed in", 0},
+		{"cookies of a browser", "", "[plugins.demo]\ncookies_from = \"firefox\"\n", "Ready", 1},
+		{"after the sign-in", "account", "", "Ready", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.credential != "" {
+				if _, err := svc.Call(t.Context(), "credentials.set", []byte(`{"key":"`+tt.credential+`","value":"x"}`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(tt.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			m = newSetupModel()
+			m.w, m.h = 80, 24
+			for i, entry := range m.menuEntries {
+				if entry.id == "demo" {
+					m.menuCursor = i
+				}
+			}
+			spec := m.provs[m.menuEntries[m.menuCursor].provIdx]
+			if got := spec.status(m.cfg); got != tt.want || m.configuredProviderCount() != tt.configured {
+				t.Errorf("status = %q with %d configured, want %q with %d", got, m.configuredProviderCount(), tt.want, tt.configured)
+			}
+			view := ansi.Strip(m.View().Content)
+			signIn := tt.configured == 0
+			for _, text := range []string{"○ Not signed in", "Sign in", "Open Demo library and press Enter", "● Ready to play"} {
+				if strings.Contains(view, text) != signIn {
+					t.Errorf("%q on the screen = %v, want %v:\n%s", text, !signIn, signIn, view)
+				}
+			}
+			if !spec.canStart(m.cfg) || !hasSetupOption(m, "demo") {
+				t.Error("the plugin cannot be the startup source")
+			}
+		})
+	}
+}
+
 func TestSetupPluginRejectsChangedFile(t *testing.T) {
 	m, dir := setupGuest(t, wasm.Manifest{ID: "change", Fields: []wasm.Field{{Key: "label", Label: "Original label"}}})
 	m.handlePaste("new value")
