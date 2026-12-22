@@ -337,6 +337,7 @@ func TestFeedErrors(t *testing.T) {
 		{"multiple roots", emptyRSS + emptyRSS, "parsing feed", 200},
 		{"trailing text", emptyRSS + "not XML", "parsing feed", 200},
 		{"truncated", `<rss><channel><item>`, "parsing feed", 200},
+		{"truncated after episode", `<rss><channel><item><enclosure url="https://example.com/audio.mp3"/></item>`, "parsing feed", 200},
 		{"invalid UTF-8", "<rss><channel><title>\xff</title></channel></rss>", "parsing feed", 200},
 		{"unknown charset", `<?xml version="1.0" encoding="not-an-encoding"?>` + emptyRSS, "parsing feed", 200},
 		{"not found", emptyRSS, "http status 404", 404},
@@ -813,21 +814,23 @@ func TestFeedClientTimeout(t *testing.T) {
 
 func TestFeedKeepsEpisodesBeforeXMLError(t *testing.T) {
 	start := time.Date(2020, 1, 1, 12, 0, 0, 0, time.UTC)
-	for _, sent := range []int{305, 10} {
-		t.Run(strconv.Itoa(sent), func(t *testing.T) {
-			var b strings.Builder
-			b.WriteString(`<rss><channel><title>Show</title>`)
-			for i := 1; i <= sent; i++ {
-				fmt.Fprintf(&b, `<item><title>Episode %d</title><pubDate>%s</pubDate><enclosure url="https://example.com/%d.mp3"/></item>`,
-					i, start.AddDate(0, 0, i).Format(time.RFC1123Z), i)
-			}
-			b.WriteString("<item><title>Not UTF-8: \xff</title></item></channel></rss>")
-			tracks, err := Feed(context.Background(), serveFeed(t, b.String()))
-			want := min(sent, maxFeedEpisodes)
-			if err != nil || len(tracks) != want || tracks[0].Title != fmt.Sprintf("Episode %d", sent) {
-				t.Fatalf("got %d tracks, err = %v; want %d, newest first", len(tracks), err, want)
-			}
-		})
+	for _, broken := range []string{"<item><title>Not UTF-8: \xff</title></item></channel></rss>", "</wrong>"} {
+		for _, sent := range []int{305, 10, 1} {
+			t.Run(fmt.Sprintf("%d and %q", sent, broken), func(t *testing.T) {
+				var b strings.Builder
+				b.WriteString(`<rss><channel><title>Show</title>`)
+				for i := 1; i <= sent; i++ {
+					fmt.Fprintf(&b, `<item><title>Episode %d</title><pubDate>%s</pubDate><enclosure url="https://example.com/%d.mp3"/></item>`,
+						i, start.AddDate(0, 0, i).Format(time.RFC1123Z), i)
+				}
+				b.WriteString(broken)
+				tracks, err := Feed(context.Background(), serveFeed(t, b.String()))
+				want := min(sent, maxFeedEpisodes)
+				if err != nil || len(tracks) != want || tracks[0].Title != fmt.Sprintf("Episode %d", sent) {
+					t.Fatalf("got %d tracks, err = %v; want %d, newest first", len(tracks), err, want)
+				}
+			})
+		}
 	}
 }
 

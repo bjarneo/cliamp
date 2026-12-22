@@ -80,12 +80,13 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 	// parsed so far stand: the cap stopped the read, or any error, a deadline included,
 	// came after maxFeedEpisodes, where parsing used to stop. An XML error comes back
 	// with each download, so the episodes before it stand too. A cancellation stays an
-	// error, and so does a failed download.
+	// error. A failed download and a feed without its end do too, because the next try
+	// can give the whole feed.
 	keepParsed := func(err error) bool {
 		if !seenChannel || errors.Is(ctx.Err(), context.Canceled) {
 			return false
 		}
-		if _, ok := errors.AsType[*xml.SyntaxError](err); ok && len(episodes) > 0 {
+		if syntax, ok := errors.AsType[*xml.SyntaxError](err); ok && len(episodes) > 0 && syntax.Msg != "unexpected EOF" {
 			return true
 		}
 		return body.N == 0 || len(episodes) >= maxFeedEpisodes
