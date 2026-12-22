@@ -195,7 +195,7 @@ After authentication, Spotify appears in the provider list. Press `Esc`/`b` to o
 
 The provider panel lists your Spotify playlists and saved albums. Use the arrow keys to select one and press `Enter` to load it. Tracks stream through the cliamp audio pipeline. EQ, the visualizer, mono, and other effects work as they do for local files.
 
-Cliamp opens each Spotify stream in the background and shows `Buffering...` until audio starts. The UI stays responsive while it waits. If the connection drops mid-track, cliamp plays silence, reconnects, and resumes at the same position. After 5 failed attempts, it moves to the next track.
+Cliamp opens each Spotify stream in the background and shows `Buffering...` until audio starts. The UI stays responsive while it waits. After a seek to a part that is not loaded, cliamp plays silence until the audio arrives. If the connection drops mid-track, cliamp plays the loaded audio and then silence. It reconnects and resumes at the same position. After 5 failed attempts, it moves to the next track.
 
 ## Controls
 

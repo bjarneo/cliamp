@@ -196,25 +196,17 @@ func (*stalledSource) SetPositionMs(int64) error { return nil }
 func (*stalledSource) PositionMs() int64         { return 0 }
 
 // The player interrupts a track before Stop or a track change takes the
-// speaker lock. Interrupt must not wait for the blocked Stream, which holds
-// mu, and the track must end without a reconnect.
+// speaker lock. Interrupt must end the blocked read without a wait for it, and
+// the track must end without a reconnect.
 func TestSpotifyStreamerInterruptUnblocksRead(t *testing.T) {
 	streamCtx, cancel := context.WithCancel(context.Background())
 	source := &stalledSource{ctx: streamCtx, readStarted: make(chan struct{})}
 	s := newSpotifyStreamer(&librespotPlayer.Stream{Source: source}, cancel)
 	s.reopen = func(context.Context, int64) (*librespotPlayer.Stream, context.CancelFunc, error) {
+		t.Error("Interrupt started a reconnect")
 		return nil, nil, errors.New("reopen after interrupt")
 	}
-
-	type result struct {
-		n  int
-		ok bool
-	}
-	streamDone := make(chan result, 1)
-	go func() {
-		n, ok := s.Stream(make([][2]float64, 8))
-		streamDone <- result{n, ok}
-	}()
+	s.start()
 	<-source.readStarted
 
 	interruptDone := make(chan struct{})
@@ -225,23 +217,17 @@ func TestSpotifyStreamerInterruptUnblocksRead(t *testing.T) {
 	select {
 	case <-interruptDone:
 	case <-time.After(time.Second):
-		t.Fatal("Interrupt waited for the blocked Stream")
+		t.Fatal("Interrupt waited for the blocked read")
+	}
+	if n, ok := s.Stream(make([][2]float64, 8)); n != 0 || ok {
+		t.Fatalf("Stream() after Interrupt = (%d, %v), want (0, false)", n, ok)
 	}
 	select {
-	case got := <-streamDone:
-		if got.n != 0 || got.ok {
-			t.Fatalf("Stream() after Interrupt = (%d, %v), want (0, false)", got.n, got.ok)
-		}
+	case <-s.primed: // fill has returned
 	case <-time.After(time.Second):
-		t.Fatal("Stream did not return after Interrupt")
+		t.Fatal("the blocked read did not end after Interrupt")
 	}
 
-	s.mu.Lock()
-	recoveries := s.recoveries
-	s.mu.Unlock()
-	if recoveries != 0 {
-		t.Errorf("Interrupt started %d reconnects, want 0", recoveries)
-	}
 	if err := s.Err(); err != nil {
 		t.Errorf("Err() after Interrupt = %v, want nil", err)
 	}
@@ -498,6 +484,9 @@ func TestSpotifyStreamerPlaysLastSamples(t *testing.T) {
 				want += step.frames
 			}
 			s := newSpotifyStreamer(&librespotPlayer.Stream{Source: &endingSource{steps: tt.steps}}, nil)
+			defer s.Close()
+			s.start()
+			<-s.primed
 			block := make([][2]float64, 64)
 			got := 0
 			for {

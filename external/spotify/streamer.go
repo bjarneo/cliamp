@@ -25,6 +25,15 @@ const (
 	spotifySampleRate = 44100
 	spotifyChannels   = 2
 
+	// spotifyBufferFrames is the decoded audio that a track holds ahead of the
+	// speaker.
+	spotifyBufferFrames = 4 * spotifySampleRate
+	// spotifyRefillFrames is the audio that the buffer holds before the track
+	// plays on after a seek or after the buffer ran empty.
+	spotifyRefillFrames = spotifySampleRate / 2
+	// spotifyReadFrames bounds one read of the decoder.
+	spotifyReadFrames = 1024
+
 	// spotifyRecoverAttempts bounds how often one recovery tries to reopen
 	// the stream after the connection drops.
 	spotifyRecoverAttempts = 5
@@ -52,27 +61,44 @@ type spotifyReopenFunc func(ctx context.Context, positionMs int64) (*librespotPl
 // go-librespot outputs interleaved stereo float32 at 44100Hz; this converts
 // to Beep's [][2]float64 sample format.
 //
-// When the connection drops mid-track and reopen is set, the streamer plays
-// silence while a goroutine reopens the stream at the same position. This
-// keeps the gapless streamer from treating the drop as the end of the track.
+// A read or a seek of the source waits for the network, and after a network
+// loss that takes minutes. Only the fill goroutine uses the source. It decodes
+// ahead into a ring buffer, and Stream plays silence while the buffer is
+// empty. All other methods but Close use only the buffer and the clock, so
+// they return at once, also when the player holds the speaker lock.
+//
+// When the connection drops mid-track and reopen is set, fill reopens the
+// stream at the same position. The silence keeps the gapless streamer from
+// treating the drop as the end of the track.
 type spotifyStreamer struct {
-	mu         sync.Mutex
-	source     librespot.AudioSource
-	buf        []float32
 	durationMs int64
-	err        error
 	closing    atomic.Bool
-	closed     bool
+	startOnce  sync.Once
+	wake       chan struct{} // tells fill that buf has room or that a seek waits
+	primed     chan struct{} // closed when buf is full for the first time or fill ends
+
+	sourceMu   sync.Mutex // held while fill uses source, so Close can wait for it
+	source     librespot.AudioSource
+	pageMs     int64 // the PositionMs of source after its last read or seek
+	emptyReads int   // reads in a row without a sample
+	recoveries int
+
+	mu        sync.Mutex // guards the fields below
+	buf       []float32  // ring buffer of interleaved samples
+	head      int        // the first buffered frame in buf
+	buffered  int        // the number of buffered frames
+	next      int        // track position of the frame that fill decodes next
+	seeking   bool       // fill has to move source to next
+	buffering bool       // Stream plays silence until fill has refilled buf
+	ended     bool       // no audio follows the buffered frames
+	err       error      // why the track ended early
 
 	cancelMu sync.Mutex
 	cancel   func() // cancels the I/O of the stream that feeds source
 
-	reopen     spotifyReopenFunc // nil disables recovery
-	recovering bool
-	recoveries int
-	resumeMs   int64 // position to reopen at, and to report, while recovering
-	life       context.Context
-	stop       context.CancelFunc // stops a recovery when the streamer closes
+	reopen spotifyReopenFunc // nil disables recovery
+	life   context.Context
+	stop   context.CancelFunc // stops fill when the streamer closes
 }
 
 // newSpotifyStreamer wraps a go-librespot Stream as a beep.StreamSeekCloser.
@@ -88,159 +114,259 @@ func newSpotifyStreamer(stream *librespotPlayer.Stream, cancel func()) *spotifyS
 	return &spotifyStreamer{
 		source:     stream.Source,
 		durationMs: dur,
+		wake:       make(chan struct{}, 1),
+		primed:     make(chan struct{}),
+		buf:        make([]float32, spotifyBufferFrames*spotifyChannels),
+		buffering:  true,
 		cancel:     cancel,
 		life:       life,
 		stop:       stop,
 	}
 }
 
-// Stream reads interleaved float32 from the AudioSource and converts to
-// [][2]float64 stereo pairs for Beep's audio pipeline.
+// start runs fill. The first Stream or Seek calls it when nothing else did.
+func (s *spotifyStreamer) start() {
+	s.startOnce.Do(func() { go s.fill() })
+}
+
+// signal wakes fill.
+func (s *spotifyStreamer) signal() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Stream returns buffered audio, or silence while fill waits for the network.
+// The gapless streamer takes a short block as the end of the track, so only
+// the last block is short.
 func (s *spotifyStreamer) Stream(samples [][2]float64) (n int, ok bool) {
 	if s.closing.Load() {
 		return 0, false
 	}
+	s.start()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closing.Load() || s.source == nil || s.err != nil {
+	if s.closing.Load() {
 		return 0, false
 	}
-	if s.recovering {
+	if s.buffering {
 		clear(samples)
 		return len(samples), true
 	}
-
-	// Each stereo sample pair needs 2 float32 values (L, R).
-	needed := len(samples) * spotifyChannels
-	if len(s.buf) < needed {
-		s.buf = make([]float32, needed)
-	}
-
-	// The gapless streamer takes a short block as the end of the track, so read
-	// until the block is full or the source has no more samples.
-	var nRead int
-	var err error
-	for empty := 0; nRead < needed && empty < spotifyEndReads; {
-		var n int
-		n, err = s.source.Read(s.buf[nRead:needed])
-		if err != nil && err != io.EOF {
-			break
-		}
-		nRead += n
-		if n > 0 {
-			empty = 0
-		} else {
-			empty++
+	n = min(len(samples), s.buffered)
+	for i := range n {
+		at := s.head * spotifyChannels
+		samples[i] = [2]float64{float64(s.buf[at]), float64(s.buf[at+1])}
+		s.head++
+		if s.head*spotifyChannels == len(s.buf) {
+			s.head = 0
 		}
 	}
-	if err != nil && err != io.EOF {
-		if s.closing.Load() {
-			return 0, false
-		}
-		if s.startRecoveryLocked(err) {
-			clear(samples)
-			return len(samples), true
-		}
-		s.err = err
-		return 0, false
+	s.buffered -= n
+	s.signal()
+	if n < len(samples) && !s.ended {
+		s.buffering = true
+		clear(samples[n:])
+		return len(samples), true
 	}
-
-	// Ensure we only process complete stereo pairs (drop any trailing mono sample).
-	nRead -= nRead % spotifyChannels
-
-	// Convert interleaved float32 [L0,R0,L1,R1,...] to [][2]float64 pairs.
-	pairs := nRead / spotifyChannels
-	for i := range pairs {
-		samples[i][0] = float64(s.buf[i*2])
-		samples[i][1] = float64(s.buf[i*2+1])
-	}
-
-	if pairs == 0 && err == io.EOF {
-		return 0, false
-	}
-	return pairs, true
+	return n, n > 0 || !s.ended
 }
 
-// startRecoveryLocked starts a goroutine that reopens the stream at the
-// current position. It returns false when recovery is off or used up.
-// s.mu must be held.
-func (s *spotifyStreamer) startRecoveryLocked(cause error) bool {
+// fill decodes ahead of the speaker and moves the source after a seek. It
+// runs until the streamer closes or the track fails.
+func (s *spotifyStreamer) fill() {
+	primed := sync.OnceFunc(func() { close(s.primed) })
+	defer primed()
+	for !s.closing.Load() {
+		s.mu.Lock()
+		seeking, target, space := s.seeking, s.next, s.spaceLocked()
+		s.seeking = false
+		idle := !seeking && (s.ended || len(space) == 0)
+		s.mu.Unlock()
+
+		if idle {
+			primed()
+			select {
+			case <-s.wake:
+			case <-s.life.Done():
+			}
+			continue
+		}
+		var err error
+		if seeking {
+			err = s.moveSource(target)
+		} else {
+			err = s.read(space)
+		}
+		if err != nil && !s.recover(err) {
+			return
+		}
+	}
+}
+
+// spaceLocked returns the free part of buf that the next read fills. s.mu must
+// be held.
+func (s *spotifyStreamer) spaceLocked() []float32 {
+	frames := len(s.buf) / spotifyChannels
+	if s.buffered >= frames {
+		return nil
+	}
+	tail := (s.head + s.buffered) % frames
+	n := min(frames-tail, frames-s.buffered, spotifyReadFrames)
+	return s.buf[tail*spotifyChannels : (tail+n)*spotifyChannels]
+}
+
+// read decodes into space, which spaceLocked returned. Stream does not use
+// that part of buf until read adds it to the buffered frames.
+func (s *spotifyStreamer) read(space []float32) error {
+	s.sourceMu.Lock()
+	defer s.sourceMu.Unlock()
+	if s.closing.Load() {
+		return net.ErrClosed
+	}
+	n, err := s.source.Read(space)
+	n /= spotifyChannels // drop a trailing mono sample
+	pageMs := s.source.PositionMs()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seeking {
+		return nil // Seek dropped the buffer, and fill moves the source next.
+	}
+	s.buffered += n
+	s.next += n
+	if err != nil && err != io.EOF {
+		// The decoder returned all samples of the pages that it decoded, so
+		// the new stream has to start at the end of the last page.
+		s.next = msToFrames(pageMs)
+		return err
+	}
+	if pageMs != s.pageMs {
+		// PositionMs is the end of the last decoded page, in whole
+		// milliseconds. A new value shows that this read passed the end of the
+		// page before it, so next is at most n frames after that end. This
+		// corrects the clock after a seek, because a seek only lands near its
+		// target.
+		s.next = min(max(s.next, msToFrames(s.pageMs)), msToFrames(s.pageMs+1)+n)
+		s.pageMs = pageMs
+	}
+	if n > 0 {
+		s.emptyReads = 0
+	} else {
+		s.emptyReads++
+		s.ended = s.emptyReads >= spotifyEndReads
+	}
+	if s.ended || s.buffered >= min(spotifyRefillFrames, len(s.buf)/spotifyChannels) {
+		s.buffering = false
+	}
+	return nil
+}
+
+// moveSource seeks the source to the track position target.
+func (s *spotifyStreamer) moveSource(target int) error {
+	s.sourceMu.Lock()
+	defer s.sourceMu.Unlock()
+	if s.closing.Load() {
+		return net.ErrClosed
+	}
+	before := s.source.PositionMs()
+	if err := s.source.SetPositionMs(framesToMs(target)); err != nil {
+		return err
+	}
+	s.moved(before, target)
+	return nil
+}
+
+// moved prepares read for a source that moved to the track position target.
+// before is the PositionMs that the source had. A seek behind the last page
+// does not change it, and then target is the better value.
+func (s *spotifyStreamer) moved(before int64, target int) {
+	s.emptyReads = 0
+	s.pageMs = s.source.PositionMs()
+	if s.pageMs == before {
+		s.pageMs = framesToMs(target)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.seeking {
+		// The next frame is in the page that the source decoded, not after it.
+		s.next = min(s.next, msToFrames(s.pageMs+1))
+	}
+}
+
+// recover reopens the stream with backoff, while Stream plays the rest of the
+// buffer and then silence. When all attempts fail, the streamer ends with an
+// error, so playback moves to the next track. It returns false when fill has
+// to stop.
+func (s *spotifyStreamer) recover(cause error) bool {
+	if s.closing.Load() {
+		return false
+	}
 	if s.reopen == nil || s.recoveries >= spotifyMaxRecoveries {
+		s.fail(cause)
 		return false
 	}
 	s.recoveries++
-	s.recovering = true
-	s.resumeMs = s.source.PositionMs()
-	go s.recover(cause)
-	return true
-}
 
-// recover reopens the stream with backoff. On success the new source
-// replaces the old one. On failure the streamer ends with an error, so
-// playback moves to the next track.
-func (s *spotifyStreamer) recover(cause error) {
 	applog.UserWarn("spotify: stream connection lost (%v), reconnecting...", cause)
 	err := cause
 	for attempt := range spotifyRecoverAttempts {
 		if attempt > 0 {
 			select {
 			case <-s.life.Done():
-				return
+				return false
 			case <-time.After(spotifyRecoverBackoff(attempt - 1)):
 			}
 		}
 		s.mu.Lock()
-		positionMs := s.resumeMs
+		s.seeking = false // the new stream opens at the target of the seek
+		target := s.next
 		s.mu.Unlock()
 
-		stream, cancel, openErr := s.reopen(s.life, positionMs)
+		stream, cancel, openErr := s.reopen(s.life, framesToMs(target))
 		if openErr == nil {
-			if s.adopt(stream, cancel, positionMs) {
-				applog.Status("spotify: stream reconnected")
+			if !s.adopt(stream, cancel, target) {
+				return false
 			}
-			return
+			applog.Status("spotify: stream reconnected")
+			return true
 		}
 		if s.life.Err() != nil {
-			return
+			return false
 		}
 		err = openErr
 	}
-
-	s.mu.Lock()
-	s.recovering = false
-	closing := s.closing.Load()
-	if !closing {
-		s.err = fmt.Errorf("spotify: stream reconnect failed: %w", err)
-	}
-	s.mu.Unlock()
-	if !closing {
-		applog.UserError("spotify: stream reconnect failed, skipping the track: %v", err)
-	}
+	s.fail(fmt.Errorf("spotify: stream reconnect failed: %w", err))
+	applog.UserError("spotify: stream reconnect failed, skipping the track: %v", err)
+	return false
 }
 
-// adopt swaps in a stream that was reopened at openedMs. A seek during the
-// reopen moved resumeMs, so adopt seeks the new stream to it. It returns
-// false and releases the stream when the streamer closed while the stream
-// was opening, or when that seek fails.
-func (s *spotifyStreamer) adopt(stream *librespotPlayer.Stream, cancel context.CancelFunc, openedMs int64) bool {
+// fail ends the track with err after the buffered audio.
+func (s *spotifyStreamer) fail(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closing.Load() || s.closed {
+	if s.closing.Load() {
+		return
+	}
+	s.err = err
+	s.ended = true
+	s.buffering = false
+}
+
+// adopt swaps in a stream that was reopened at the track position target. It
+// returns false and releases the stream when the streamer closed while the
+// stream was opening.
+func (s *spotifyStreamer) adopt(stream *librespotPlayer.Stream, cancel context.CancelFunc, target int) bool {
+	s.sourceMu.Lock()
+	defer s.sourceMu.Unlock()
+	if s.closing.Load() {
 		cancel()
 		return false
 	}
-	if s.resumeMs != openedMs {
-		if err := stream.Source.SetPositionMs(s.resumeMs); err != nil {
-			cancel()
-			s.recovering = false
-			s.err = fmt.Errorf("spotify: seek reconnected stream: %w", err)
-			applog.UserError("spotify: stream reconnect failed, skipping the track: %v", s.err)
-			return false
-		}
-	}
 	s.source = stream.Source
-	s.recovering = false
+	s.moved(0, target)
 
 	s.cancelMu.Lock()
 	old := s.cancel
@@ -263,59 +389,66 @@ func (s *spotifyStreamer) cancelStream() {
 	cancel()
 }
 
+// Err returns why the track ended early, once the buffered audio has played.
 func (s *spotifyStreamer) Err() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.buffered > 0 {
+		return nil
+	}
 	return s.err
 }
 
-// Len returns the total number of sample pairs (at 44100Hz stereo).
-func (s *spotifyStreamer) Len() int {
-	return int(s.durationMs * spotifySampleRate / 1000)
-}
+// LockFreeStatus implements player.LockFreeStatus, because Position, Len and
+// Err need no speaker lock.
+func (*spotifyStreamer) LockFreeStatus() {}
 
-// Position returns the current playback position in sample pairs.
+// msToFrames converts a track position to sample pairs.
+func msToFrames(ms int64) int { return int(ms * spotifySampleRate / 1000) }
+
+// framesToMs converts sample pairs to a track position.
+func framesToMs(frames int) int64 { return int64(frames) * 1000 / spotifySampleRate }
+
+// Len returns the total number of sample pairs (at 44100Hz stereo).
+func (s *spotifyStreamer) Len() int { return msToFrames(s.durationMs) }
+
+// Position returns the current playback position in sample pairs: the frame
+// that Stream returns next, or the target of a seek that still runs.
 func (s *spotifyStreamer) Position() int {
 	if s.closing.Load() {
 		return 0
 	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closing.Load() || s.source == nil {
-		return 0
-	}
-	if s.recovering {
-		return int(s.resumeMs * spotifySampleRate / 1000)
-	}
-	return int(s.source.PositionMs() * spotifySampleRate / 1000)
+	return s.next - s.buffered
 }
 
-// Seek moves to sample position p (in sample pairs at 44100Hz).
+// Seek moves to sample position p (in sample pairs at 44100Hz). It returns at
+// once, and fill moves the source. When a second seek comes before that, only
+// the last one counts.
 func (s *spotifyStreamer) Seek(p int) error {
 	if s.closing.Load() {
 		return net.ErrClosed
 	}
+	s.start()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closing.Load() || s.source == nil {
-		return net.ErrClosed
+	if s.err != nil {
+		return s.err
 	}
-	ms := int64(p) * 1000 / spotifySampleRate
-	if s.recovering {
-		// The old source is broken. Reopen at the new position instead.
-		s.resumeMs = ms
-		return nil
-	}
-	return s.source.SetPositionMs(ms)
+	s.next = p
+	s.buffered = 0
+	s.seeking, s.buffering, s.ended = true, true, false
+	s.signal()
+	return nil
 }
 
-// Interrupt ends the stream without taking mu. A decoder read may wait on a
-// chunk request while Stream holds mu and the player holds the speaker lock.
-// Interrupt cancels that request, so the read fails and Stream ends the track
-// without a reconnect. The player calls it before Stop or a track change takes
-// the speaker lock. Implements player.Interrupter.
+// Interrupt ends the stream without a wait. The fill goroutine can wait on a
+// chunk request, and Close waits for that read. Interrupt cancels the request,
+// so the read fails and the track ends without a reconnect. The player calls
+// it before Stop or a track change takes the speaker lock. Implements
+// player.Interrupter.
 func (s *spotifyStreamer) Interrupt() {
 	if s.closing.CompareAndSwap(false, true) {
 		s.stop()
@@ -327,16 +460,13 @@ func (s *spotifyStreamer) Interrupt() {
 // not expose Close intentionally; calling the concrete C-backed decoder Close
 // methods during a track handoff can crash go-librespot.
 func (s *spotifyStreamer) Close() error {
-	// Cancel a blocked decoder read before waiting for mu.
+	// End a decoder call that waits for the network before the wait for it.
 	s.Interrupt()
 
+	s.sourceMu.Lock()
+	defer s.sourceMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return nil
-	}
-	s.closed = true
-
 	s.source = nil
 	s.buf = nil
 	return nil
@@ -426,6 +556,10 @@ func (p *SpotifyProvider) NewStreamer(uri string) (beep.StreamSeekCloser, beep.F
 		}
 		s := newSpotifyStreamer(stream, streamCancel)
 		s.reopen = openStream
+		// The speaker fills its queue at once when a track starts. The wait for
+		// a full buffer prevents silence there.
+		s.start()
+		<-s.primed
 		return s, nil
 	}
 

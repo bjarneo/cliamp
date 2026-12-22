@@ -90,10 +90,10 @@ func (s *Session) webClient() *http.Client {
 // chunkStallTimeout bounds how long a chunk request waits for its response
 // headers or for the next bytes of its body. A network path change, such as
 // a VPN that goes up or down, can leave the connection half-open. A read on
-// it then blocks for minutes, and the decoder read that waits for the chunk
-// holds the speaker lock. The timeout cancels the request. librespot retries
-// a request that got no response. A failed body read fails the decoder read,
-// and spotifyStreamer then reopens the stream at the same position.
+// it then blocks for minutes, and the track plays silence after its buffered
+// audio. The timeout cancels the request. librespot retries a request that got
+// no response. A failed body read fails the decoder read, and spotifyStreamer
+// then reopens the stream at the same position.
 const chunkStallTimeout = 10 * time.Second
 
 // errChunkStalled reports a chunk request that got no data for the stall

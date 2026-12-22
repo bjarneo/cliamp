@@ -58,18 +58,22 @@ func waitFor(t *testing.T, what string, done func() bool) {
 	}
 }
 
+// isRecovering reports whether the streamer plays silence until it has audio
+// again.
 func (s *spotifyStreamer) isRecovering() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.recovering
+	return s.buffering
 }
 
 func TestSpotifyStreamerRecoversAfterConnectionDrop(t *testing.T) {
 	noRecoverBackoff(t)
 	s := newSpotifyStreamer(&librespotPlayer.Stream{Source: &droppingSource{position: 42_000}}, nil)
 	opened := make(chan int64, 1)
+	proceed := make(chan struct{})
 	s.reopen = func(_ context.Context, positionMs int64) (*librespotPlayer.Stream, context.CancelFunc, error) {
 		opened <- positionMs
+		<-proceed
 		return &librespotPlayer.Stream{Source: &valueSource{value: 0.5}}, func() {}, nil
 	}
 
@@ -82,6 +86,7 @@ func TestSpotifyStreamerRecoversAfterConnectionDrop(t *testing.T) {
 	if samples[0] != [2]float64{} {
 		t.Fatalf("samples[0] = %v, want silence", samples[0])
 	}
+	close(proceed)
 
 	select {
 	case got := <-opened:
@@ -123,6 +128,8 @@ func TestSpotifyStreamerEndsTrackWhenReconnectFails(t *testing.T) {
 
 func TestSpotifyStreamerWithoutReopenEndsTrack(t *testing.T) {
 	s := newSpotifyStreamer(&librespotPlayer.Stream{Source: &droppingSource{}}, nil)
+	s.start()
+	<-s.primed
 	if n, ok := s.Stream(make([][2]float64, 4)); ok || n != 0 {
 		t.Fatalf("Stream() = (%d, %v), want the track to end", n, ok)
 	}
