@@ -403,7 +403,7 @@ func (m *setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case plexAuthStartedMsg, plexAuthApprovedMsg, plexAuthDoneMsg, plexSignOutDoneMsg, plexDiscardDoneMsg:
 		return m.plexUpdate(msg)
 
-	case soloistInstallDoneMsg, soloistPairDoneMsg:
+	case soloistCheckDoneMsg, soloistInstallDoneMsg, soloistPairDoneMsg:
 		return m.soloistUpdate(msg)
 	}
 	return m, nil

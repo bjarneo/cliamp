@@ -800,6 +800,8 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 		}
 		if st.BuildInfo.Expired {
 			fmt.Printf("Lifetime: EXPIRED. %s\n", spotify.SoloistUpdateAdvice(opts.BinaryPath))
+		} else if st.BinaryErr != nil {
+			fmt.Printf("Version:  unknown (%s)\n", termtext.Clean(st.BinaryErr.Error()))
 		} else if !st.BuildInfo.ExpiresAt.IsZero() {
 			fmt.Printf("Lifetime: expires %s (%d days remaining)\n", st.BuildInfo.ExpiresAt.Format("2006-01-02"), st.BuildInfo.DaysLeft)
 		}

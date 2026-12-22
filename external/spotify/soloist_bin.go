@@ -518,7 +518,11 @@ func CheckSoloistVersion(ctx context.Context, binPath string) (SoloistBuildInfo,
 		if errors.As(err, &exitErr) && exitErr.ExitCode() == SoloistExitExpired {
 			return SoloistBuildInfo{Raw: strings.TrimSpace(string(out)), Expired: true}, ErrSoloistExpired
 		}
-		return SoloistBuildInfo{}, fmt.Errorf("spotify: run soloist --version: %w (%s)", err, strings.TrimSpace(string(out)))
+		err = fmt.Errorf("spotify: run soloist --version: %w", err)
+		if detail := strings.TrimSpace(string(out)); detail != "" {
+			err = fmt.Errorf("%w. %s", err, firstMeaningfulLine(detail))
+		}
+		return SoloistBuildInfo{}, err
 	}
 	info := ParseSoloistVersionOutput(string(out), time.Now())
 	if info.Expired {

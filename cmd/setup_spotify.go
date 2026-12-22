@@ -52,10 +52,16 @@ type soloistState struct {
 	busy   bool
 }
 
+type soloistCheckDoneMsg struct {
+	gen uint64
+	err error
+}
+
 type soloistInstallDoneMsg struct {
-	gen  uint64
-	path string
-	err  error
+	gen      uint64
+	path     string
+	err      error
+	checkErr error // version check of the new build
 }
 
 type soloistPairDoneMsg struct {
@@ -138,18 +144,45 @@ func (m *setupModel) submitSoloist() (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 	}
 
-	if _, vErr := soloistCheckVersion(context.Background(), binPath); errors.Is(vErr, spotify.ErrSoloistExpired) {
-		if spotify.SoloistUpdatable(opts.BinaryPath) && soloistSupported() {
-			return m.openSoloistInstallPrompt(soloistPromptUpdate), nil, true
-		}
-		m.resultWarning = true
-		m.warnText = "Saved [spotify] section, but the Soloist build expired"
-		m.resultNote = spotify.SoloistUpdateAdvice(opts.BinaryPath) + "."
-		m.stage = stageResult
-		return m, nil, true
-	}
+	model, cmd := m.startSoloistCheck(binPath)
+	return model, cmd, true
+}
 
-	return m.afterSoloistBinaryReady(false), nil, true
+// startSoloistCheck runs the version check of binPath, which starts Soloist.
+func (m *setupModel) startSoloistCheck(binPath string) (tea.Model, tea.Cmd) {
+	m.stopSoloistWork()
+	ctx, cancel := context.WithCancel(context.Background())
+	m.soloist.cancel = cancel
+	m.soloist.busy = true
+	m.soloist.status = "Checking the Soloist build…"
+	gen := m.soloist.gen
+	m.stage = stageValidating
+	m.spinFrame = 0
+	return m, tea.Batch(spinTickCmd(), func() tea.Msg {
+		_, err := soloistCheckVersion(ctx, binPath)
+		return soloistCheckDoneMsg{gen: gen, err: err}
+	})
+}
+
+// soloistChecked goes on with the setup after the version check, which gave
+// err.
+func (m *setupModel) soloistChecked(err error, justInstalled bool) tea.Model {
+	path := m.soloist.opts.BinaryPath
+	switch {
+	case err == nil:
+		return m.afterSoloistBinaryReady(justInstalled)
+	case !errors.Is(err, spotify.ErrSoloistExpired):
+		m.warnText = "Saved [spotify] section, but the Soloist check failed"
+		m.resultNote = err.Error() + "\nRun 'cliamp spotify soloist status' to check it again."
+	case spotify.SoloistUpdatable(path) && soloistSupported():
+		return m.openSoloistInstallPrompt(soloistPromptUpdate)
+	default:
+		m.warnText = "Saved [spotify] section, but the Soloist build expired"
+		m.resultNote = spotify.SoloistUpdateAdvice(path) + "."
+	}
+	m.resultWarning = true
+	m.stage = stageResult
+	return m
 }
 
 func (m *setupModel) openSoloistInstallPrompt(kind soloistPromptKind) tea.Model {
@@ -214,8 +247,11 @@ func (m *setupModel) startSoloistInstall() (tea.Model, tea.Cmd) {
 	m.stage = stageValidating
 	m.spinFrame = 0
 	return m, tea.Batch(spinTickCmd(), func() tea.Msg {
-		path, err := soloistDownload(ctx, nil)
-		return soloistInstallDoneMsg{gen: gen, path: path, err: err}
+		msg := soloistInstallDoneMsg{gen: gen}
+		if msg.path, msg.err = soloistDownload(ctx, nil); msg.err == nil {
+			_, msg.checkErr = soloistCheckVersion(ctx, msg.path)
+		}
+		return msg
 	})
 }
 
@@ -240,11 +276,13 @@ func (m *setupModel) soloistRunningKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 		prompt := m.soloist.prompt
 		m.stopSoloistWork()
 		m.stage = stageResult
-		if prompt == soloistPromptPair {
-			m.resultText = "Saved [spotify] section."
+		m.resultText = "Saved [spotify] section."
+		switch prompt {
+		case soloistPromptPair:
 			m.resultNote = "Pairing cancelled. Run 'cliamp spotify soloist pair' later to finish pairing."
-		} else {
-			m.resultText = "Saved [spotify] section."
+		case soloistPromptNone:
+			m.resultNote = "Check cancelled. Run 'cliamp spotify soloist status' to see if Soloist is ready."
+		default:
 			m.resultNote = "Download cancelled. Run 'cliamp spotify soloist install' later to install Soloist."
 		}
 		m.soloist.prompt = soloistPromptNone
@@ -254,6 +292,13 @@ func (m *setupModel) soloistRunningKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 
 func (m *setupModel) soloistUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case soloistCheckDoneMsg:
+		if msg.gen != m.soloist.gen {
+			return m, nil
+		}
+		m.stopSoloistWork()
+		return m.soloistChecked(msg.err, false), nil
+
 	case soloistInstallDoneMsg:
 		if msg.gen != m.soloist.gen {
 			return m, nil
@@ -266,7 +311,7 @@ func (m *setupModel) soloistUpdate(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.stage = stageResult
 			return m, nil
 		}
-		return m.afterSoloistBinaryReady(true), nil
+		return m.soloistChecked(msg.checkErr, true), nil
 
 	case soloistPairDoneMsg:
 		if msg.gen != m.soloist.gen {

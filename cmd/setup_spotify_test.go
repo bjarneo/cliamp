@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,6 +47,42 @@ func stubSoloistSetupSeams(t *testing.T) {
 		soloistPair = origPair
 		soloistSupported = origSupp
 	})
+}
+
+// startSoloistForm submits the Soloist form with these values. The command that
+// it returns runs the check of an installed build.
+func startSoloistForm(t *testing.T, values map[string]string) (*setupModel, tea.Cmd) {
+	t.Helper()
+	m := newSetupModel()
+	m.startProvider(spotifySetupIndex(t, m))
+	m.pickerCursor = 2 // soloist
+	m.handleKey(keyPress(tea.KeyEnter, ""))
+	m.values["soloist_api_key"] = "my-key"
+	maps.Copy(m.values, values)
+	_, cmd := m.submitForm()
+	return m, cmd
+}
+
+// runSoloistWork runs cmd and gives its result to m. It drops the spinner tick,
+// which waits.
+func runSoloistWork(m *setupModel, cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	for _, c := range cmd().(tea.BatchMsg)[1:] {
+		m.Update(c())
+	}
+}
+
+// submitSoloistForm is startSoloistForm with the check done.
+func submitSoloistForm(t *testing.T, values map[string]string) *setupModel {
+	t.Helper()
+	m, cmd := startSoloistForm(t, values)
+	if cmd != nil && (m.stage != stageValidating || !m.soloistRunning()) {
+		t.Fatalf("stage during the check = %v, running = %v, want a running check", m.stage, m.soloistRunning())
+	}
+	runSoloistWork(m, cmd)
+	return m
 }
 
 func TestSpotifySoloistSetupInstallAndPairFlow(t *testing.T) {
@@ -181,25 +218,14 @@ func TestSpotifySoloistSetupSkipInstallAndExpiredPrompt(t *testing.T) {
 		soloistCheckVersion = func(context.Context, string) (spotify.SoloistBuildInfo, error) {
 			return spotify.SoloistBuildInfo{Expired: true}, spotify.ErrSoloistExpired
 		}
-		m := newSetupModel()
-		m.startProvider(spotifySetupIndex(t, m))
-		m.pickerCursor = 2
-		m.handleKey(keyPress(tea.KeyEnter, ""))
-		m.values["soloist_api_key"] = "my-key"
-		m.submitForm()
+		m := submitSoloistForm(t, nil)
 		if m.stage != stageSoloistPrompt || m.soloist.prompt != soloistPromptUpdate {
 			t.Fatalf("stage=%v prompt=%v, want update prompt", m.stage, m.soloist.prompt)
 		}
 	})
 
 	t.Run("expired build in soloist_path names that setting", func(t *testing.T) {
-		m := newSetupModel()
-		m.startProvider(spotifySetupIndex(t, m))
-		m.pickerCursor = 2
-		m.handleKey(keyPress(tea.KeyEnter, ""))
-		m.values["soloist_api_key"] = "my-key"
-		m.values["soloist_path"] = "/opt/soloist"
-		m.submitForm()
+		m := submitSoloistForm(t, map[string]string{"soloist_path": "/opt/soloist"})
 		if m.stage != stageResult || !m.resultWarning || !strings.Contains(m.resultNote, "path in soloist_path") {
 			t.Fatalf("stage=%v warning=%v note=%q, want a note about soloist_path", m.stage, m.resultWarning, m.resultNote)
 		}
@@ -215,6 +241,75 @@ func TestSpotifySoloistSetupSkipInstallAndExpiredPrompt(t *testing.T) {
 		m.submitForm()
 		if m.stage != stageForm || m.formErr == nil {
 			t.Fatalf("invalid quality was not rejected: stage=%v err=%v", m.stage, m.formErr)
+		}
+	})
+}
+
+// The check starts Soloist. A build that does not start must not count as
+// ready, and a slow start must not block the wizard.
+func TestSpotifySoloistSetupChecksBinary(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", filepath.Join(t.TempDir(), "config"))
+	stubSoloistSetupSeams(t)
+	soloistSupported = func() bool { return true }
+	soloistDataDir = func() (string, error) { return t.TempDir(), nil }
+	soloistDownload = func(context.Context, func(int64, int64)) (string, error) { return "/fake/soloist", nil }
+	soloistHasSession = func(string) bool { return true }
+
+	const ready = "Saved [spotify] section (Soloist ready and paired)."
+	const installed = "Saved [spotify] section (Soloist installed and paired)."
+	for _, tt := range []struct {
+		name    string
+		install bool
+		err     error
+		want    string
+	}{
+		{name: "ready", want: ready},
+		{name: "broken", err: errors.New("exec format error")},
+		{name: "installed", install: true, want: installed},
+		{name: "installed and broken", install: true, err: errors.New("exec format error")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			soloistResolveBinary = func(string) (string, error) {
+				if tt.install {
+					return "", spotify.ErrSoloistNotInstalled
+				}
+				return "/fake/soloist", nil
+			}
+			soloistCheckVersion = func(context.Context, string) (spotify.SoloistBuildInfo, error) {
+				return spotify.SoloistBuildInfo{}, tt.err
+			}
+			m := submitSoloistForm(t, nil)
+			if tt.install {
+				_, cmd := m.handleKey(keyPress('y', "y"))
+				runSoloistWork(m, cmd)
+			}
+			if m.stage != stageResult || m.resultWarning != (tt.err != nil) {
+				t.Fatalf("stage = %v, warning = %v, want a result with warning = %v", m.stage, m.resultWarning, tt.err != nil)
+			}
+			if tt.err == nil && m.resultText != tt.want {
+				t.Errorf("result = %q, want %q", m.resultText, tt.want)
+			}
+			if tt.err != nil && !strings.Contains(m.resultNote, tt.err.Error()) {
+				t.Errorf("note = %q, want the error %q", m.resultNote, tt.err)
+			}
+		})
+	}
+
+	t.Run("cancelled", func(t *testing.T) {
+		soloistResolveBinary = func(string) (string, error) { return "/fake/soloist", nil }
+		var checkErr error
+		soloistCheckVersion = func(ctx context.Context, _ string) (spotify.SoloistBuildInfo, error) {
+			checkErr = ctx.Err()
+			return spotify.SoloistBuildInfo{}, checkErr
+		}
+		m, cmd := startSoloistForm(t, nil)
+		m.handleKey(keyPress(tea.KeyEscape, ""))
+		runSoloistWork(m, cmd)
+		if checkErr == nil {
+			t.Error("Esc did not cancel the check")
+		}
+		if m.stage != stageResult || m.resultWarning || !strings.Contains(m.resultNote, "cliamp spotify soloist status") {
+			t.Errorf("stage = %v, warning = %v, note = %q, want the note about the cancelled check", m.stage, m.resultWarning, m.resultNote)
 		}
 	})
 }

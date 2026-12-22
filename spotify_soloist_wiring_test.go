@@ -89,6 +89,33 @@ func TestSpotifySoloistUpdateWithOwnPath(t *testing.T) {
 	}
 }
 
+// A binary that does not start must not look like an installed Soloist.
+func TestSpotifySoloistStatusBrokenBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake Soloist is a shell script")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLIAMP_CONFIG_DIR", home)
+	own := filepath.Join(home, "own-soloist")
+	for path, text := range map[string]string{
+		own:                                "#!/bin/sh\necho 'cannot open libexample.so' >&2\nexit 127\n",
+		filepath.Join(home, "config.toml"): fmt.Sprintf("[spotify]\nbackend = \"soloist\"\nsoloist_path = %q\n", own),
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var err error
+	out, _ := captureOutput(t, func() {
+		err = buildApp().Run(t.Context(), []string{"cliamp", "spotify", "soloist", "status"})
+	})
+	want := "Version:  unknown (spotify: run soloist --version: exit status 127. cannot open libexample.so)"
+	if err != nil || !strings.Contains(out, want) {
+		t.Errorf("status = %v, output misses %q:\n%s", err, want, out)
+	}
+}
+
 // A user who declines the install has no Soloist to pair.
 func TestSpotifySoloistDeclinedInstall(t *testing.T) {
 	if !spotify.SoloistSupportedPlatform() {
