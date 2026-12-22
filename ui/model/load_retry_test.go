@@ -109,6 +109,38 @@ func TestCtrlRStartsAFailedLoadAgain(t *testing.T) {
 	}
 }
 
+// The mark in the source pane belongs to the list of the queue. A list whose
+// load failed has the mark only while it loads.
+func TestFailedListLosesTheMark(t *testing.T) {
+	feed := &feedServer{}
+	srv := httptest.NewServer(feed)
+	defer srv.Close()
+	lists := []playlist.PlaylistInfo{{ID: "old", Name: "Old"}, {ID: srv.URL + "/feed.xml", Name: "Show"}}
+	m := keybindingTestModel()
+	m.provider = channelTestProvider{commandsTestProvider{name: "Channels", lists: lists}}
+	m.provPane.lists, m.provPane.cursor, m.focus = lists, 1, focusProvider
+	m.activeProviderPlaylistID = "old"
+	marked := func(when, want string) {
+		t.Helper()
+		for _, list := range lists {
+			if m.isProviderRowActive(list) != (list.Name == want) {
+				t.Errorf("%s: the mark of %s = %v, want the mark on %s", when, list.Name, m.isProviderRowActive(list), want)
+			}
+		}
+	}
+
+	cmd := press(t, &m, "enter")
+	for range 2 {
+		marked("during the load", "Show")
+		run(&m, cmd)
+		marked("after the error", "Old")
+		cmd = press(t, &m, "ctrl+r")
+	}
+	feed.up.Store(true)
+	run(&m, cmd)
+	marked("after the load", "Show")
+}
+
 // The files that the file browser picked go to the same place after a retry.
 func TestCtrlRLoadsThePickedFilesAgain(t *testing.T) {
 	for _, tt := range []struct {

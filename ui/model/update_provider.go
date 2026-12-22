@@ -80,6 +80,9 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		}
 		m.provPane.loading = false
 		m.provPane.opening = ""
+		if msg.err != nil {
+			m.keepOpenList(msg.playlistID)
+		}
 	}
 	if msg.err != nil {
 		if errors.Is(msg.err, playlist.ErrListChanged) {
