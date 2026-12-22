@@ -517,6 +517,12 @@ func (m *Model) playFollowing(track playlist.Track) tea.Cmd {
 // or a file on a network share does not freeze the UI. The player picks the
 // pipeline, such as the yt-dlp | ffmpeg chain for a yt-dlp page URL.
 func (m *Model) startTrack(track playlist.Track) tea.Cmd {
+	return m.startTrackAt(track, 0)
+}
+
+// startTrackAt starts a track at a position that the caller knows, such as the
+// one where its stream broke. 0 starts it at its stored position.
+func (m *Model) startTrackAt(track playlist.Track, at time.Duration) tea.Cmd {
 	m.pausedAt = time.Time{}
 	if track.Feed || playlist.IsFeed(track.Path) {
 		// A feed row starts no track until its feed resolves, so
@@ -536,7 +542,11 @@ func (m *Model) startTrack(track playlist.Track) tea.Cmd {
 	// The next tick is up to 1.5 seconds away while the player is paused.
 	m.cachedPos, m.cachedDur = m.playbackClock()
 	m.err = nil
-	return tea.Batch(playStreamCmd(m.player, track.Path, track.Duration(), m.startPosition(track), m.requests.stream), fetchCmd)
+	start := m.startPosition(track)
+	if at > 0 {
+		start = func() time.Duration { return at }
+	}
+	return tea.Batch(playStreamCmd(m.player, track.Path, track.Duration(), start, m.requests.stream), fetchCmd)
 }
 
 // plainLocalPath reports a filesystem path.

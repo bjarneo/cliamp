@@ -685,7 +685,9 @@ func (m *Model) restartStream() (tea.Cmd, bool) {
 	rt := m.ensureRuntime()
 	jumped := rt.jumped
 	rt.jumped = 0
-	playCmd := m.startTrack(track)
+	// A provider knows only the position of its last report, so the restart
+	// does not ask it.
+	playCmd := m.startTrackAt(track, time.Duration(retry.position)*time.Second)
 	rt.jumped = jumped
 	if m.buffering {
 		m.reconnect, m.playbackDetached = retry, detached

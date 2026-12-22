@@ -197,6 +197,47 @@ func TestStreamWithoutAudioGetsBoundedRestarts(t *testing.T) {
 	}
 }
 
+// A restart goes on where the stream broke. A provider that keeps positions
+// has only the last report, which can be 15 seconds older.
+func TestRestartGoesOnWhereTheStreamBroke(t *testing.T) {
+	const path = "https://shows.example/1.mp3"
+	const reported, broke = 20 * time.Minute, 20*time.Minute + 14*time.Second
+	reset := errors.New("connection reset")
+	for _, tt := range []struct {
+		name  string
+		plays []flakyPlay // the result of each start
+		want  []time.Duration
+	}{
+		{"a break after the last report", []flakyPlay{{until: broke, err: reset, ends: true}, {until: broke}}, []time.Duration{reported, broke}},
+		{"a restart that fails", []flakyPlay{{until: broke, err: reset, ends: true}, {refused: reset}, {until: broke}},
+			[]time.Duration{reported, broke, broke}},
+		{"no audio before the break", []flakyPlay{{err: reset, ends: true}, {until: reported}}, []time.Duration{reported, reported}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var starts []time.Duration
+			engine := &flakyEngine{}
+			engine.seekable = true
+			engine.play = func(_ string, offset time.Duration) flakyPlay {
+				starts = append(starts, offset)
+				return tt.plays[min(len(starts), len(tt.plays))-1]
+			}
+			store := &positionStore{at: map[string]time.Duration{path: reported}}
+			m := newHeadlessModel(t, engine, []provider.Entry{{Key: "shows", Name: "Shows", Provider: store}},
+				playlist.Track{Path: path, Title: "Episode", Stream: true, DurationSecs: 3600})
+			playFor(t, &m, 10)
+			if !slices.Equal(starts, tt.want) {
+				t.Fatalf("the starts are at %v, want %v", starts, tt.want)
+			}
+
+			// A new start asks the provider again.
+			settleStarts(&m, m.playCurrentTrack())
+			if got := starts[len(starts)-1]; len(starts) != len(tt.want)+1 || got != reported {
+				t.Fatalf("starts = %v, want a new start at %v", starts, reported)
+			}
+		})
+	}
+}
+
 // Ten seconds of new audio past the last failure count as a recovery. A long
 // track or a station can then lose its connection any number of times.
 func TestRecoveredStreamGetsNewRestarts(t *testing.T) {
