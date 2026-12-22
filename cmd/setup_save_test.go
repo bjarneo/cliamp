@@ -216,6 +216,7 @@ func TestSetupChecksTheShownLogin(t *testing.T) {
 	} {
 		for section, authKey := range map[string]string{"jellyfin": keyJellyfinAuth, "emby": keyEmbyAuth} {
 			t.Run(section+"/"+tt.name, func(t *testing.T) {
+				t.Setenv("HOME", t.TempDir()) // the sign-in creates the device ID
 				dir := t.TempDir()
 				t.Setenv("CLIAMP_CONFIG_DIR", dir)
 				saved := "[" + section + "]\nurl = \"" + srv.URL + "\"\n" + tt.config
