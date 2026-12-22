@@ -16,6 +16,8 @@ You can play playlists and albums. Press `Ctrl+S` to download the current track 
 
 > **Bandcamp note:** pasted Bandcamp URLs play at public stream quality through yt-dlp. To browse and stream your *purchased* Bandcamp collection, use the dedicated [Bandcamp provider](bandcamp.md) instead — it uses Bandcamp's official Subsonic API and needs no yt-dlp.
 
+A NetEase playlist URL loads at most 500 tracks, because yt-dlp lists no more. The [NetEase provider](netease.md) loads every track of a playlist. To see the playlists of an account in it, set `user_id` to the ID of the account.
+
 You can also play live streams, such as 24/7 YouTube lofi radios. They have no audio-only formats. cliamp uses the best muxed stream and plays only its audio track. When the connection of a live stream ends, cliamp reconnects. This also applies to live-stream URLs used as stations in `radios.toml`.
 
 A YouTube video with an age limit needs your sign-in. Set `cookies_from` in the [YouTube Music provider](youtube-music.md). yt-dlp then sends your browser cookies for each YouTube link.
