@@ -149,6 +149,17 @@ func Show(source string, cols, rows int, reuseID int) (Placement, error) {
 	return ShowContext(context.Background(), source, cols, rows, reuseID)
 }
 
+// checkTerminal returns an error for a terminal type that never shows an image.
+// tmux and screen drop the image, and the Linux console does not know the
+// protocol. cliamp does not query the terminal, so another terminal without
+// Kitty graphics gives no error.
+func checkTerminal(name string) error {
+	if name == "linux" || strings.HasPrefix(name, "tmux") || strings.HasPrefix(name, "screen") {
+		return fmt.Errorf("kittyimg: a terminal of the type %s shows no images. Use image.blocks", name)
+	}
+	return nil
+}
+
 // ShowContext behaves like Show and stops background work when ctx ends.
 func ShowContext(ctx context.Context, source string, cols, rows int, reuseID int) (Placement, error) {
 	if ctx == nil {
@@ -178,6 +189,9 @@ func ShowContext(ctx context.Context, source string, cols, rows int, reuseID int
 	// Skip spawning a worker when TTY output is disabled in headless mode.
 	disabled := ttyDisabled.Load()
 	if !disabled {
+		if err := checkTerminal(os.Getenv("TERM")); err != nil {
+			return Placement{}, err
+		}
 		select {
 		case showPending <- struct{}{}:
 		default:

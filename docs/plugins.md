@@ -268,6 +268,7 @@ The host queues player controls in order. Read the next event for the new state.
 | `layout.add`, `remove`, `list`, `set_weight`, `set_vis`, `set_builtin` | Use the `layout.` prefix. Supply `region`, `weight`, `position`, `vis` or `enabled` as applicable | `layout` |
 | `image.show`, `image.blocks`, `image.block`, `image.clear` | `source`, `cols`, `rows` for an image or `id` for a placement | `image` |
 
+`image.show` needs a terminal with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) and its Unicode placeholders, such as kitty or Ghostty. In tmux, screen and the Linux console it returns an error. Other terminals without the protocol show no image, and the plugin gets no error. `image.blocks` returns the image as colored text for each terminal.
 See [host service arguments and limits](../internal/pluginservice/api.md) for `fs`, `http`, `websocket`, `ipc`, `notify`, `exec`, `store` and `credentials`.
 `notify` runs `notify-send`. macOS and Windows do not supply this program, so the call returns an error there.
 Each service needs its matching permission except `store`. The `fs` permission can read local files. The `exec` permission runs allowed external programs with your user privileges.

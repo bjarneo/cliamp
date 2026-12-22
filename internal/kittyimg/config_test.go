@@ -76,6 +76,7 @@ func (b *syncBufCloser) String() string {
 
 func resetKittyTestState(t *testing.T, sink io.WriteCloser, openErr error) {
 	t.Helper()
+	t.Setenv("TERM", "xterm-kitty")
 	oldOpen := openTTY
 	oldMaxPlaced := maxPlaced
 	oldDisabled := ttyDisabled.Load()
@@ -221,6 +222,33 @@ func TestShowContextCancellationAndTTYDisabled(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if sink.String() != "" {
 		t.Fatalf("TTY writes occurred while disabled: %q", sink.String())
+	}
+}
+
+// tmux, screen and the Linux console never show an image. The plugin gets an
+// error there and not an ID.
+func TestShowContextRefusesTerminalWithoutImages(t *testing.T) {
+	for _, tt := range []struct {
+		term string
+		ok   bool
+	}{
+		{"xterm-kitty", true},
+		{"xterm-256color", true},
+		{"tmux-256color", false},
+		{"screen", false},
+		{"linux", false},
+	} {
+		t.Run(tt.term, func(t *testing.T) {
+			resetKittyTestState(t, &syncBufCloser{}, nil)
+			t.Setenv("TERM", tt.term)
+			p, err := ShowContext(context.Background(), smallPNGDataURL(t), 2, 2, 0)
+			if (err == nil) != tt.ok || (p.ID != 0) != tt.ok {
+				t.Errorf("ShowContext = %+v, %v, want an image: %v", p, err, tt.ok)
+			}
+			for len(showPending) > 0 {
+				time.Sleep(time.Millisecond)
+			}
+		})
 	}
 }
 
