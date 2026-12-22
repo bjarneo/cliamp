@@ -834,6 +834,47 @@ func TestPlaylistImportExportM3U(t *testing.T) {
 	}
 }
 
+// An export writes a new file and then puts it in the place of the old one. A
+// failed write thus keeps the old playlist. The second name of the old file shows
+// whether the export wrote into it.
+func TestPlaylistExportReplacesTheFile(t *testing.T) {
+	for _, format := range []string{"m3u", "pls"} {
+		t.Run(format, func(t *testing.T) {
+			home := setupTestEnv(t)
+			prov, err := newProvider()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := prov.CreateTrackPlaylist("web", []playlist.Track{{Path: "https://media.example.com/song.mp3", Title: "Song"}}); err != nil {
+				t.Fatal(err)
+			}
+			file, old := filepath.Join(home, "web."+format), filepath.Join(home, "old")
+			if err := os.WriteFile(file, []byte("last export"), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Link(file, old); err != nil {
+				t.Skipf("no hard links here: %v", err)
+			}
+			if err := PlaylistExport("web", format, file); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(old); err != nil || string(data) != "last export" {
+				t.Errorf("old file = %q, %v, want its content unchanged", data, err)
+			}
+			if data, err := os.ReadFile(file); err != nil || !strings.Contains(string(data), "song.mp3") {
+				t.Errorf("export = %q, %v, want the track", data, err)
+			}
+			info, err := os.Stat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
+				t.Errorf("mode of the export = %v, want 0640 as before", info.Mode())
+			}
+		})
+	}
+}
+
 // An export and an import keep a station live and a web song not live, also
 // when the length of the song is unknown.
 func TestPlaylistExportImportKeepsLive(t *testing.T) {

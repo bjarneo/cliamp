@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/audioinfo"
+	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/internal/sshurl"
 	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/player"
@@ -573,38 +575,35 @@ func PlaylistExport(name, format, output string) error {
 		return fmt.Errorf("unsupported export format %q (use m3u or pls)", format)
 	}
 
-	var w io.Writer = os.Stdout
-	var f *os.File
-	if output != "" {
-		f, err = os.Create(output)
-		if err != nil {
-			return fmt.Errorf("creating %q: %w", output, err)
-		}
-		w = f
+	var out bytes.Buffer
+	if format == "pls" {
+		err = writePLS(&out, tracks)
+	} else {
+		err = writeM3U(&out, tracks)
 	}
-
-	var writeErr error
-	switch format {
-	case "m3u", "m3u8":
-		writeErr = writeM3U(w, tracks)
-	case "pls":
-		writeErr = writePLS(w, tracks)
+	if err == nil && output == "" {
+		_, err = os.Stdout.Write(out.Bytes())
 	}
-	if f != nil {
-		closeErr := f.Close()
-		if writeErr != nil {
-			return fmt.Errorf("writing %q: %w", output, writeErr)
-		}
-		if closeErr != nil {
-			return fmt.Errorf("closing %q: %w", output, closeErr)
-		}
-		fmt.Printf("Exported %q to %s.\n", name, termtext.Clean(output))
+	if err != nil {
+		return fmt.Errorf("writing playlist: %w", err)
+	}
+	if output == "" {
 		return nil
 	}
-	if writeErr != nil {
-		return fmt.Errorf("writing playlist: %w", writeErr)
+	if err := writeExport(output, out.Bytes()); err != nil {
+		return fmt.Errorf("writing %q: %w", output, err)
 	}
+	fmt.Printf("Exported %q to %s.\n", name, termtext.Clean(output))
 	return nil
+}
+
+// writeExport replaces the file at path in one step, so a failed write keeps its
+// old content. A pipe or a device gets the data directly.
+func writeExport(path string, data []byte) error {
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		return os.WriteFile(path, data, 0o666)
+	}
+	return fileutil.WriteFileAtomicInExistingDir(path, data, 0o666)
 }
 
 // PlaylistImport converts a local M3U/PLS file into a TOML playlist.
