@@ -334,6 +334,8 @@ function takeMediaKeys(take: boolean) {
   handle('previoustrack', () => tune(selected - 1));
 }
 demo?.querySelector('video')?.addEventListener('play', () => {
+  // The dialog can close before the video plays.
+  if (!demo.open) return;
   if (audio) stop();
   takeMediaKeys(false);
 });
