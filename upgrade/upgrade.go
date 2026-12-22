@@ -89,6 +89,7 @@ func Run(currentVersion string, prerelease bool) error {
 	// release. An older release must not replace it.
 	if !isDev && (currentVersion == latest || prerelease && notNewer(latest, currentVersion)) {
 		fmt.Printf("Already up to date (%s)\n", currentVersion)
+		fmt.Print(oldSetupHint())
 		return nil
 	}
 
@@ -128,6 +129,7 @@ func Run(currentVersion string, prerelease bool) error {
 	}
 
 	fmt.Printf("Upgraded to %s\n", latest)
+	fmt.Print(oldSetupHint())
 	return nil
 }
 

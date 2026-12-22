@@ -57,6 +57,7 @@ func TestUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	e.writeConfig("[qobuz]\n") // cliamp 2 used this section
 	for _, tc := range []struct {
 		name    string
 		file    []byte
@@ -67,7 +68,7 @@ func TestUpgrade(t *testing.T) {
 		{"missing library", []byte("#!/bin/sh\necho 'version GLIBC_2.99 not found' >&2\nexit 1\n"), 1, "exit status 1\nversion GLIBC_2.99 not found\n", false},
 		{"other processor", []byte("\x7fELF of another processor"), 1, "exec format error\n", false},
 		// An ELF file runs with more bytes at its end.
-		{"release that starts", append(slices.Clone(installed), "newer"...), 0, "Upgraded to " + tag + "\n", true},
+		{"release that starts", append(slices.Clone(installed), "newer"...), 0, "Upgraded to " + tag + "\ncliamp 3 does not use these parts of your cliamp 2 setup:\n  Sections in config.toml: [qobuz]\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file = tc.file

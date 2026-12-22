@@ -9,7 +9,7 @@ cliamp 3.0 has 3 changes that can stop a cliamp 2.5 setup from working:
 cliamp 3.0 reads the `config.toml`, playlists, favorites, history and themes of cliamp 2.5. You do not convert them.
 Local files, streams, radio, cliamp radio, podcasts, Spotify, Navidrome, Plex, Jellyfin and Emby work as before.
 
-cliamp 3.0 shows no warning for an old provider section or a Lua plugin. Do the steps below to find what you must change.
+cliamp 3.0 shows no warning for an old provider section or a Lua plugin. Do the steps below to find what you must change. Later versions also list these parts at the end of `cliamp upgrade`.
 
 The examples use the config directory `~/.config/cliamp`. On Windows, use `%APPDATA%\cliamp`. When `XDG_CONFIG_HOME` is set, use `$XDG_CONFIG_HOME/cliamp`.
 
