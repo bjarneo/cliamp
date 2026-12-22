@@ -34,6 +34,7 @@ func (r RepeatMode) String() string {
 type Playlist struct {
 	mu             sync.RWMutex
 	revision       uint64
+	listRevision   uint64
 	tracks         []Track
 	order          []int // indices into tracks, shuffled or sequential
 	orderPos       []int // inverse map from track index to position in order
@@ -257,7 +258,7 @@ func (p *Playlist) ReplaceAt(tracks []Track, start int) {
 		!equalIndices(oldOrder, p.order) ||
 		!equalTracks(oldTracks, p.tracks)
 	if changed {
-		p.revision++
+		p.edited()
 	}
 }
 
@@ -346,6 +347,22 @@ func (p *Playlist) Revision() uint64 {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.revision
+}
+
+// ListRevision returns the monotonic version of the rows and the play-next
+// entries. Only an edit raises it. Playback, shuffle, repeat, new track
+// details and tracks that Add puts after the last row do not.
+func (p *Playlist) ListRevision() uint64 {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.listRevision
+}
+
+// edited raises both revisions after an edit of the rows or of the play-next
+// entries. The caller holds p.mu.
+func (p *Playlist) edited() {
+	p.revision++
+	p.listRevision++
 }
 
 func (p *Playlist) currentTrackIndex() int {
@@ -854,7 +871,7 @@ func (p *Playlist) Queue(trackIdx int) {
 		}
 		p.queuePositions[trackIdx] = len(p.queue)
 	}
-	p.revision++
+	p.edited()
 }
 
 // Dequeue removes a track from the queue. Returns true if it was found.
@@ -865,7 +882,7 @@ func (p *Playlist) Dequeue(trackIdx int) bool {
 		if idx == trackIdx {
 			p.queue = slices.Delete(p.queue, i, i+1)
 			p.rebuildQueuePositions()
-			p.revision++
+			p.edited()
 			return true
 		}
 	}
@@ -943,7 +960,7 @@ func (p *Playlist) ClearQueue() {
 	}
 	p.queue = nil
 	p.queuePositions = nil
-	p.revision++
+	p.edited()
 }
 
 // QueueSnapshot saves only play-next indices. Use it for queue edits while
@@ -995,7 +1012,7 @@ func (p *Playlist) Restore(snapshot Snapshot) {
 		}
 		p.queue = slices.Clone(snapshot.queue)
 		p.rebuildQueuePositions()
-		p.revision++
+		p.edited()
 		return
 	}
 	if p.matches(snapshot) {
@@ -1011,7 +1028,63 @@ func (p *Playlist) Restore(snapshot Snapshot) {
 	p.posWaits = snapshot.posWaits
 	p.rebuildOrderPos()
 	p.rebuildQueuePositions()
-	p.revision++
+	p.edited()
+}
+
+// Undo takes back an edit after playback moved on. before is the state before
+// the edit, and after holds the play-next entries right after it. A full
+// snapshot puts the track that Remove took from index removed back. A
+// QueueSnapshot puts only play-next entries back. The current track, shuffle,
+// repeat and new track details stay, and an entry that played since the edit
+// does not come back. The caller checks that ListRevision is the same as right
+// after the edit. Undo reports whether it changed the list.
+func (p *Playlist) Undo(before, after Snapshot, removed int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// rowBefore maps an index of the current list to the list before the edit.
+	rowBefore := func(i int) int {
+		if !before.queueOnly && i >= removed {
+			return i + 1
+		}
+		return i
+	}
+	queue := slices.Clone(before.queue)
+	for _, idx := range after.queue[:len(after.queue)-len(p.queue)] {
+		if i := slices.Index(queue, rowBefore(idx)); i >= 0 {
+			queue = slices.Delete(queue, i, i+1)
+		}
+	}
+	if before.queueOnly && slices.Equal(queue, p.queue) {
+		return false
+	}
+	if !before.queueOnly {
+		order := make([]int, len(p.order), len(p.order)+1)
+		for i, idx := range p.order {
+			order[i] = rowBefore(idx)
+		}
+		slot := removed
+		if p.shuffle {
+			slot = slices.Index(before.order, removed)
+			if !slices.Equal(slices.Delete(slices.Clone(before.order), slot, slot+1), order) {
+				// The play order is a new one, so the track gets a random slot
+				// that still waits, as in Add.
+				slot = p.pos + 1 + rand.Intn(len(order)-p.pos)
+			}
+		}
+		if len(order) > 0 && p.pos >= slot {
+			p.pos++
+		}
+		if p.queuedIdx >= 0 {
+			p.queuedIdx = rowBefore(p.queuedIdx)
+		}
+		p.tracks = slices.Insert(p.tracks, removed, cloneTrack(before.tracks[removed]))
+		p.order = slices.Insert(order, slot, removed)
+		p.rebuildOrderPos()
+	}
+	p.queue = queue
+	p.rebuildQueuePositions()
+	p.edited()
+	return true
 }
 
 // RemoveQueueAt removes the entry at the given 0-based queue position.
@@ -1021,7 +1094,7 @@ func (p *Playlist) RemoveQueueAt(pos int) {
 	if pos >= 0 && pos < len(p.queue) {
 		p.queue = slices.Delete(p.queue, pos, pos+1)
 		p.rebuildQueuePositions()
-		p.revision++
+		p.edited()
 	}
 }
 
@@ -1036,7 +1109,7 @@ func (p *Playlist) MoveQueue(from, to int) bool {
 	entry := p.queue[from]
 	p.queue = slices.Insert(slices.Delete(p.queue, from, from+1), to, entry)
 	p.rebuildQueuePositions()
-	p.revision++
+	p.edited()
 	return true
 }
 
@@ -1098,7 +1171,7 @@ func (p *Playlist) Move(from, to int) bool {
 	}
 	p.rebuildOrderPos()
 
-	p.revision++
+	p.edited()
 	return true
 }
 
@@ -1164,7 +1237,7 @@ func (p *Playlist) reverse(keepDirs bool) {
 		p.pos = cur
 	}
 	p.rebuildOrderPos()
-	p.revision++
+	p.edited()
 }
 
 // Remove deletes the track at index idx, updating order, queue, and position
@@ -1230,7 +1303,7 @@ func (p *Playlist) Remove(idx int) bool {
 		p.queuedIdx--
 	}
 
-	p.revision++
+	p.edited()
 	return true
 }
 

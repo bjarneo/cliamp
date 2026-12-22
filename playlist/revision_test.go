@@ -163,6 +163,49 @@ func TestRevisionIncrementsForStateChanges(t *testing.T) {
 	}
 }
 
+// Only an edit of the rows or of the play-next entries raises the list
+// revision, so an undo can tell an edit from playback.
+func TestListRevision(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		run  func(*Playlist)
+		want bool
+	}{
+		{name: "replace", run: func(p *Playlist) { p.Replace([]Track{{Title: "X"}}) }, want: true},
+		{name: "remove", run: func(p *Playlist) { p.Remove(0) }, want: true},
+		{name: "move", run: func(p *Playlist) { p.Move(0, 1) }, want: true},
+		{name: "reverse", run: func(p *Playlist) { p.Reverse() }, want: true},
+		{name: "queue", run: func(p *Playlist) { p.Queue(0) }, want: true},
+		{name: "dequeue", run: func(p *Playlist) { p.Dequeue(1) }, want: true},
+		{name: "remove a play-next entry", run: func(p *Playlist) { p.RemoveQueueAt(0) }, want: true},
+		{name: "move a play-next entry", run: func(p *Playlist) { p.MoveQueue(0, 1) }, want: true},
+		{name: "clear play-next", run: func(p *Playlist) { p.ClearQueue() }, want: true},
+		{name: "restore", run: func(p *Playlist) { p.Restore((&Playlist{queuedIdx: -1}).Snapshot()) }, want: true},
+		{name: "restore play-next", run: func(p *Playlist) { p.Restore(New().QueueSnapshot()) }, want: true},
+		{name: "add", run: func(p *Playlist) { p.Add(Track{Title: "X"}) }},
+		{name: "next", run: func(p *Playlist) { p.Next() }},
+		{name: "previous", run: func(p *Playlist) { p.Next(); p.Next(); p.Next(); p.Prev() }},
+		{name: "set index", run: func(p *Playlist) { p.SetIndex(2) }},
+		{name: "new details", run: func(p *Playlist) { p.SetTrack(0, Track{Title: "X"}) }},
+		{name: "shuffle", run: func(p *Playlist) { p.ToggleShuffle() }},
+		{name: "repeat", run: func(p *Playlist) { p.CycleRepeat() }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := makePlaylist(4, false)
+			p.Queue(1)
+			p.Queue(2)
+			revision, list := p.Revision(), p.ListRevision()
+			tt.run(p)
+			if p.Revision() == revision {
+				t.Fatal("the call did not change the playlist")
+			}
+			if raised := p.ListRevision() != list; raised != tt.want {
+				t.Fatalf("list revision raised = %v, want %v", raised, tt.want)
+			}
+		})
+	}
+}
+
 func TestRevisionUnchangedByNoopMutations(t *testing.T) {
 	tests := []struct {
 		name  string

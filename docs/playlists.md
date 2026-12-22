@@ -364,7 +364,7 @@ other view to open it as an overlay:
 8. **Move tracks**: Press `Shift+Up` or `Shift+Down`. The keys `[` and `]` also work. cliamp saves the playlist immediately. Directory tracks keep their positions during a move, sort or reversal.
 9. **Sort tracks**: Press `s` to cycle `track`, `title`, `artist`, `album`, `artist+album`, and `path`.
 10. **Remove tracks**: Press `x` to remove marked tracks, or the selected track when none are marked.
-11. **Undo manager edits**: Press `Ctrl+Z` or `u` after a delete, removal, move or sort. Sorts in a row count as one edit, so the undo returns to the order before the first sort. Undo keeps later additions when the edited file still has the same prefix. It refuses to overwrite conflicting edits or a new playlist with the same name.
+11. **Undo manager edits**: Press `Ctrl+Z` or `u` after a delete, removal, move or sort. Sorts in a row count as one edit, so the undo returns to the order before the first sort. Undo keeps later additions and new track details, such as a duration, while the file still starts with the edited tracks. It refuses to overwrite conflicting edits or a new playlist with the same name.
 12. **Write tracks elsewhere**: Press `w` to copy marked or selected tracks to another playlist. cliamp skips duplicate paths.
 13. **Add files**: Press `o` inside a playlist to browse and add files to it.
 14. **Play this**: Press `Enter` in the track list to start at the selected track. The rest of the playlist follows.

@@ -169,7 +169,7 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 	m.normalizeQueueOverlay()
 	note := ""
 	if recordUndo {
-		m.recordPlaylistUndo(playlistUndo{snapshot: snapshot, restore: restore})
+		m.recordPlaylistUndo(playlistUndo{snapshot: snapshot, removed: idx, restore: restore})
 		note = undoKeyHint + " "
 	}
 	if wasActive {

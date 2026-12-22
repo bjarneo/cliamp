@@ -411,11 +411,13 @@ func (m *Model) queueTrackNext(track playlist.Track) tea.Cmd {
 }
 
 // recordPlaylistUndo lets Ctrl+Z undo the queue edit that just ran. The undo
-// holds only while the queue and the loaded playlist stay as the edit left
-// them.
+// holds only until another edit of the queue or another loaded playlist. A
+// track change, shuffle and repeat keep it.
 func (m *Model) recordPlaylistUndo(undo playlistUndo) {
 	undo.active = true
+	undo.queue = m.playlist.QueueSnapshot()
 	undo.revision = m.playlist.Revision()
+	undo.listRevision = m.playlist.ListRevision()
 	undo.loaded = m.loadedPlaylist
 	m.playlistUndo = &undo
 }
@@ -426,7 +428,7 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 		return nil
 	}
 	undo := *m.playlistUndo
-	if undo.revision != m.playlist.Revision() || undo.loaded != m.loadedPlaylist {
+	if undo.listRevision != m.playlist.ListRevision() || undo.loaded != m.loadedPlaylist {
 		// Restoring the snapshot would drop every change since the edit.
 		m.playlistUndo = nil
 		m.status.Warning("Can't undo: the playlist changed since the edit", statusTTLDefault)
@@ -438,14 +440,22 @@ func (m *Model) undoPlaylistMutation() tea.Cmd {
 			return nil
 		}
 	}
-	m.playlist.Restore(undo.snapshot)
+	m.playlistUndo = nil
+	rows, row := m.playlist.Len(), m.plCursorRow()
+	if undo.revision == m.playlist.Revision() {
+		m.playlist.Restore(undo.snapshot)
+	} else if !m.playlist.Undo(undo.snapshot, undo.queue, undo.removed) {
+		m.status.Warning("Can't undo: the track already played", statusTTLDefault)
+		return nil
+	}
 	m.recountHeaderState(m.playlist.Tracks())
 	m.normalizeQueueOverlay()
-	m.playlistUndo = nil
-	if m.plCursor >= m.playlist.Len() {
-		m.plCursor = max(0, m.playlist.Len()-1)
+	// The cursor stays on its view row, which is the restored row right after
+	// a removal. A row that returns above the cursor moves the cursor down.
+	if m.playlist.Len() > rows && m.playlist.OrderPosition(undo.removed) < row {
+		row++
 	}
-	m.adjustScroll()
+	m.setPlCursorRow(max(0, min(row, m.playlist.Len()-1)))
 	m.status.Show("Restored previous playlist state", statusTTLDefault)
 	return m.rearmStalePreload()
 }

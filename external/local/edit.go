@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/playlist"
@@ -71,7 +72,7 @@ func (p *Provider) EditPlaylistRows(name string, edit func([]playlist.Track) ([]
 	if err := fileutil.WriteFileAtomicInExistingDir(path, after, 0o600); err != nil {
 		return nil, err
 	}
-	return p.undoDocument(before, after, false), nil
+	return p.undoDocument(before, after, rows, false), nil
 }
 
 // DeletePlaylistWithUndo captures the file and deletes it under one lock.
@@ -95,10 +96,12 @@ func (p *Provider) DeletePlaylistWithUndo(name string) (func(string) error, erro
 	if err := os.Remove(path); err != nil {
 		return nil, err
 	}
-	return p.undoDocument(before, nil, true), nil
+	return p.undoDocument(before, nil, nil, true), nil
 }
 
-func (p *Provider) undoDocument(before, after []byte, deleted bool) func(string) error {
+// undoDocument returns the undo of an edit that turned before into after. rows
+// holds the row of before for each explicit row of after.
+func (p *Provider) undoDocument(before, after []byte, rows []int, deleted bool) func(string) error {
 	return func(name string) error {
 		if err := writable(name); err != nil {
 			return err
@@ -125,15 +128,43 @@ func (p *Provider) undoDocument(before, after []byte, deleted bool) func(string)
 				return err
 			}
 			// An append leaves the edited document intact. Keep the new
-			// sections verbatim. Any other change makes this undo stale.
+			// sections verbatim. Other writes can keep the rows and add
+			// details, such as a duration. Any other change makes this undo
+			// stale.
 			if !bytes.Equal(current, after) {
 				tail, ok := bytes.CutPrefix(current, after)
-				if !ok || len(after) == 0 || !bytes.HasPrefix(tail, []byte("\n[[")) || validateDocument(tail) != nil {
+				if ok && len(after) > 0 && bytes.HasPrefix(tail, []byte("\n[[")) && validateDocument(tail) == nil {
+					restored = bytes.Join([][]byte{before, tail}, nil)
+				} else if restored, ok = undoRows(before, after, current, rows); !ok {
 					return fmt.Errorf("playlist %q changed since the edit", name)
 				}
-				restored = bytes.Join([][]byte{before, tail}, nil)
 			}
 		}
 		return fileutil.WriteFileAtomicInExistingDir(path, restored, 0o600)
 	}
+}
+
+// undoRows returns before with the details that the rows of after have in
+// current, and with the sections that current has after them. It returns false
+// when current does not start with the sections of after, or when after is
+// empty and names no section to look for.
+func undoRows(before, after, current []byte, rows []int) ([]byte, bool) {
+	if len(after) == 0 || validateDocument(current) != nil {
+		return nil, false
+	}
+	doc, edited, now := parsePlaylistDoc(before), parsePlaylistDoc(after), parsePlaylistDoc(current)
+	tracks, dirs, order := len(edited.tracks), len(edited.dirs), len(edited.order)
+	if len(now.order) < order || !slices.Equal(now.order[:order], edited.order) || !slices.Equal(now.dirs[:dirs], edited.dirs) {
+		return nil, false
+	}
+	for i, row := range rows {
+		if now.tracks[i].Path != edited.tracks[i].Path {
+			return nil, false
+		}
+		doc.tracks[row] = now.tracks[i]
+	}
+	doc.tracks = append(doc.tracks, now.tracks[tracks:]...)
+	doc.dirs = append(doc.dirs, now.dirs[dirs:]...)
+	doc.order = append(doc.order, now.order[order:]...)
+	return doc.bytes(), true
 }

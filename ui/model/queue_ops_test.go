@@ -307,9 +307,10 @@ func queueOpPaths(tracks []playlist.Track) string {
 	return strings.Join(names, " ")
 }
 
-// Ctrl+Z restores the queue from before the last x only while the queue and
-// the loaded playlist stay as that x left them. After a later edit, a load
-// or a remote removal, the undo is refused and changes nothing.
+// Ctrl+Z restores the row of the last x only while nobody edits the queue or
+// loads another playlist after it. A track change, shuffle and repeat are no
+// edits. After a later edit, a load or a remote removal, the undo is refused
+// and changes nothing.
 func TestPlaylistUndoRestoresOnlyTheLastEdit(t *testing.T) {
 	d := playlist.Track{Path: "/music/d.mp3"}
 	for _, tc := range []struct {
@@ -323,6 +324,42 @@ func TestPlaylistUndoRestoresOnlyTheLastEdit(t *testing.T) {
 	}{
 		{
 			name: "right after the edit",
+			want: func(s queueOpState) bool {
+				return s.queue == "a b c" && s.saved == "a b c" && s.loaded == "Mix"
+			},
+		},
+		{
+			// The cursor follows the track change to c, and the row that
+			// returns takes the view row of the cursor.
+			name: "after a track change",
+			between: func(t *testing.T, m *Model, _ *local.Provider) {
+				runIPC(t, m, "player.next", ipc.Params{}).mustOK(t)
+			},
+			want: func(s queueOpState) bool {
+				return s.queue == "a b c" && s.saved == "a b c" && s.loaded == "Mix" && s.index == 2 && s.cursor == 1
+			},
+		},
+		{
+			name: "after a repeat and a shuffle change",
+			between: func(_ *testing.T, m *Model, _ *local.Provider) {
+				m.playlist.SetRepeat(playlist.RepeatAll)
+				m.playlist.ToggleShuffle()
+			},
+			want: func(s queueOpState) bool {
+				return s.queue == "a b c" && s.saved == "a b c" && s.loaded == "Mix" && s.index == 0
+			},
+		},
+		{
+			// A track that starts stores its length in the file.
+			name: "after a new length in the file",
+			between: func(t *testing.T, _ *Model, lp *local.Provider) {
+				if err := lp.UpdatePlaylist("Mix", func(tracks []playlist.Track) ([]playlist.Track, error) {
+					tracks[1].DurationSecs = 200
+					return tracks, nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			},
 			want: func(s queueOpState) bool {
 				return s.queue == "a b c" && s.saved == "a b c" && s.loaded == "Mix"
 			},
@@ -515,6 +552,42 @@ func TestPlayNowKeepsTheShuffledTracksThatWait(t *testing.T) {
 			after, _ := m.playlist.OrderWindow(0, m.playlist.Len())
 			if !slices.Equal(after[:current+1], order[:current+1]) {
 				t.Fatalf("the tracks that played are %v, want %v", after[:current+1], order[:current+1])
+			}
+		})
+	}
+}
+
+// A play-next edit has the same undo rule. An entry that played since the
+// edit does not come back.
+func TestPlayNextUndoAfterATrackChange(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		queue  []int // the play-next tracks before the edit
+		key    string
+		status string
+		want   []int // the play-next tracks after the undo
+	}{
+		{name: "a dequeued track returns", queue: []int{1, 2}, key: "a", status: "Restored previous playlist state", want: []int{1}},
+		{name: "a queued track plays", key: "a", status: "Can't undo: the track already played"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _, _ := queueOpModel(t, false, "Mix", 1)
+			for _, i := range tc.queue {
+				m.playlist.Queue(i)
+			}
+			pressKeys(t, &m, tc.key)
+			runIPC(t, &m, "player.next", ipc.Params{}).mustOK(t)
+			playing := m.playlist.Index()
+			pressKeys(t, &m, "ctrl+z")
+			if m.status.text != tc.status {
+				t.Fatalf("status = %q, want %q", m.status.text, tc.status)
+			}
+			var got []int
+			for _, entry := range m.playlist.QueueEntries() {
+				got = append(got, entry.TrackIndex)
+			}
+			if !slices.Equal(got, tc.want) || m.playlist.Index() != playing {
+				t.Fatalf("play-next = %v with track %d playing, want %v with track %d", got, m.playlist.Index(), tc.want, playing)
 			}
 		})
 	}

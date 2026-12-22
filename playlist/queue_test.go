@@ -453,3 +453,149 @@ func TestRemoveWhilePlayNextTrackPlays(t *testing.T) {
 		})
 	}
 }
+
+// Undo takes back a removal or a play-next edit after playback moved on. The
+// track that plays, the modes and the new details stay.
+func TestUndoAfterPlaybackMovedOn(t *testing.T) {
+	remove := func(i int) func(p *Playlist) { return func(p *Playlist) { p.Remove(i) } }
+	next := func(p *Playlist) { p.Next() }
+	for _, tt := range []struct {
+		name    string
+		start   int
+		queue   []int // the play-next tracks before the edit
+		skips   int   // the Next calls before the edit
+		removed int   // the row that edit removes, -1 for a play-next edit
+		edit    func(p *Playlist)
+		between func(p *Playlist)
+		want    bool   // Undo reports a change
+		rows    string // the rows after the undo
+		current string
+		queued  string // the play-next tracks after the undo
+		next    string // the titles that Next returns after the undo, "-" at the end
+	}{
+		{name: "a row after the playing track", removed: 3, edit: remove(3), between: next, want: true, rows: "ABCDE", current: "B", next: "CDE-"},
+		{name: "a row before the playing track", start: 2, removed: 0, edit: remove(0), between: next, want: true, rows: "ABCDE", current: "D", next: "E-"},
+		{name: "a row that playback passed", removed: 1, edit: remove(1), between: next, want: true, rows: "ABCDE", current: "C", next: "DE-"},
+		{name: "the playing track", start: 1, removed: 1, edit: remove(1), between: next, want: true, rows: "ABCDE", current: "D", next: "E-"},
+		{name: "the last row", removed: 4, edit: remove(4), between: next, want: true, rows: "ABCDE", current: "B", next: "CDE-"},
+		{name: "a row in play-next", queue: []int{2, 3}, removed: 2, edit: remove(2), between: next, want: true, rows: "ABCDE", current: "D", queued: "C", next: "CBCDE-"},
+		{name: "a row while a play-next track plays", queue: []int{4, 3}, skips: 1, removed: 0, edit: remove(0), between: next, want: true, rows: "ABCDE", current: "D", next: "BCDE-"},
+		{name: "a row and new details", removed: 2, edit: remove(2), between: func(p *Playlist) { p.SetTrack(1, Track{Title: "b"}) }, want: true, rows: "AbCDE", current: "A", next: "bCDE-"},
+		{name: "a row and new tracks", removed: 2, edit: remove(2), between: func(p *Playlist) { p.Add(Track{Title: "F"}) }, want: true, rows: "ABCDEF", current: "A", next: "BCDEF-"},
+		{name: "a row and repeat", start: 3, removed: 0, edit: remove(0), between: func(p *Playlist) { p.SetRepeat(RepeatAll) }, want: true, rows: "ABCDE", current: "D", next: "EABCDE"},
+		{name: "a dequeue", queue: []int{3, 4}, removed: -1, edit: func(p *Playlist) { p.Dequeue(3) }, between: next, want: true, rows: "ABCDE", current: "E", queued: "D", next: "DBCDE-"},
+		{name: "a clear", queue: []int{2, 3}, removed: -1, edit: func(p *Playlist) { p.ClearQueue() }, between: next, want: true, rows: "ABCDE", current: "B", queued: "CD", next: "CDE-"},
+		{name: "a move", queue: []int{2, 3, 4}, removed: -1, edit: func(p *Playlist) { p.MoveQueue(0, 2) }, between: next, want: true, rows: "ABCDE", current: "D", queued: "CE", next: "CEBCDE-"},
+		{name: "a queued track that played", removed: -1, edit: func(p *Playlist) { p.Queue(3) }, between: next, rows: "ABCDE", current: "D", next: "BCDE-"},
+		{name: "a move of a track that played", queue: []int{2, 3, 4}, removed: -1, edit: func(p *Playlist) { p.MoveQueue(2, 0) }, between: next, rows: "ABCDE", current: "E", queued: "CD", next: "CDBCDE-"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := makePlaylist(5, false)
+			p.SetIndex(tt.start)
+			for _, idx := range tt.queue {
+				p.Queue(idx)
+			}
+			for range tt.skips {
+				p.Next()
+			}
+			before := p.QueueSnapshot()
+			if tt.removed >= 0 {
+				before = p.Snapshot()
+			}
+			tt.edit(p)
+			after, edits := p.QueueSnapshot(), p.ListRevision()
+			tt.between(p)
+			if p.ListRevision() != edits {
+				t.Fatal("playback raised the list revision")
+			}
+
+			if got := p.Undo(before, after, tt.removed); got != tt.want {
+				t.Fatalf("Undo() = %v, want %v", got, tt.want)
+			}
+			assertOrderPosInvariant(t, p)
+			if raised := p.ListRevision() != edits; raised != tt.want {
+				t.Fatalf("Undo raised the list revision: %v, want %v", raised, tt.want)
+			}
+			if got := strings.Join(titles(p), ""); got != tt.rows {
+				t.Fatalf("rows = %q, want %q", got, tt.rows)
+			}
+			if track, _ := p.Current(); track.Title != tt.current {
+				t.Fatalf("Current() = %q, want %q", track.Title, tt.current)
+			}
+			var queued, played strings.Builder
+			for i, track := range p.QueueTracks() {
+				queued.WriteString(track.Title)
+				if got := p.QueuePosition(p.queue[i]); got != i+1 {
+					t.Fatalf("QueuePosition(%d) = %d, want %d", p.queue[i], got, i+1)
+				}
+			}
+			if queued.String() != tt.queued {
+				t.Fatalf("play-next = %q, want %q", queued.String(), tt.queued)
+			}
+			for range len(tt.next) {
+				track, ok := p.Next()
+				if !ok {
+					played.WriteString("-")
+					break
+				}
+				played.WriteString(track.Title)
+			}
+			if played.String() != tt.next {
+				t.Fatalf("Next() plays %q, want %q", played.String(), tt.next)
+			}
+		})
+	}
+}
+
+// With shuffle on, a removed track returns to its slot of the play order. In
+// a new play order it waits in a random slot, so it still plays.
+func TestUndoKeepsThePlayOrder(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		shuffle bool
+		between func(p *Playlist)
+		// same is true when the undo restores the old play order.
+		same bool
+	}{
+		{name: "the same play order", shuffle: true, between: func(p *Playlist) { p.Next() }, same: true},
+		{name: "a new play order", shuffle: true, between: func(p *Playlist) { p.ToggleShuffle(); p.ToggleShuffle() }},
+		{name: "shuffle goes on", between: func(p *Playlist) { p.ToggleShuffle() }},
+		{name: "shuffle goes off", shuffle: true, between: func(p *Playlist) { p.ToggleShuffle() }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := makePlaylist(30, tt.shuffle)
+			p.Next()
+			before := p.Snapshot()
+			removed := p.order[20]
+			p.Remove(removed)
+			after := p.QueueSnapshot()
+			tt.between(p)
+			current, _ := p.Current()
+
+			p.Undo(before, after, removed)
+
+			assertOrderPosInvariant(t, p)
+			if track, _ := p.Current(); track.Title != current.Title || p.Len() != 30 {
+				t.Fatalf("%q plays in %d rows, want %q in 30 rows", track.Title, p.Len(), current.Title)
+			}
+			if tt.same && !slices.Equal(p.order, before.order) {
+				t.Fatalf("play order = %v, want %v", p.order, before.order)
+			}
+			if !p.shuffle && !slices.IsSorted(p.order) {
+				t.Fatalf("play order without shuffle = %v", p.order)
+			}
+			if p.shuffle && p.OrderPosition(removed) <= p.pos {
+				t.Fatalf("the restored track has slot %d, want a slot after the current one %d", p.OrderPosition(removed), p.pos)
+			}
+		})
+	}
+
+	p := makePlaylist(1, true)
+	before := p.Snapshot()
+	p.Remove(0)
+	after := p.QueueSnapshot()
+	p.CycleRepeat()
+	if !p.Undo(before, after, 0) || p.Len() != 1 || p.Index() != 0 || p.Repeat() != RepeatAll {
+		t.Fatalf("undo in an empty list: %d rows, index %d, repeat %v", p.Len(), p.Index(), p.Repeat())
+	}
+}
