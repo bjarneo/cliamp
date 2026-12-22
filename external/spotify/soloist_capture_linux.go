@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/bjarneo/cliamp/applog"
@@ -67,6 +68,7 @@ type soloistCapture struct {
 }
 
 func newSoloistCapture() (*soloistCapture, error) {
+	unloadLostCaptures()
 	sinkName := fmt.Sprintf("%s%d_%d", player.CaptureSinkPrefix, os.Getpid(), soloistSinkSeq.Add(1))
 
 	ctx, cancel := context.WithTimeout(context.Background(), soloistCaptureCmdTimeout)
@@ -225,6 +227,18 @@ func captureModules() map[string]string {
 		}
 	}
 	return modules
+}
+
+// unloadLostCaptures removes the capture sinks of each cliamp that ended
+// without a clean quit. The name of a sink holds the process id of its cliamp.
+func unloadLostCaptures() {
+	for name, id := range captureModules() {
+		owner, _, _ := strings.Cut(strings.TrimPrefix(name, player.CaptureSinkPrefix), "_")
+		pid, err := strconv.Atoi(owner)
+		if err == nil && pid > 0 && syscall.Kill(pid, 0) == syscall.ESRCH {
+			unloadCaptureModule(id)
+		}
+	}
 }
 
 func unloadCaptureModule(moduleID string) {

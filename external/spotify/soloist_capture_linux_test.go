@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -141,4 +143,70 @@ func TestSoloistCaptureKeepsForeignModule(t *testing.T) {
 	if got := tools.pactl(t); len(got) != 1 {
 		t.Errorf("pactl commands = %q, want only the load-module command", got)
 	}
+}
+
+// A cliamp that crashed leaves its sink in the audio settings of the user.
+func TestSoloistCaptureUnloadsLostSinks(t *testing.T) {
+	tools := newFakeAudioTools(t)
+	ended := exec.Command(tools.sleep, "0")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	tools.write(t, "modules", fmt.Sprintf(
+		"1\tmodule-null-sink\tsink_name=cliamp_soloist_%d_1 rate=44100\t\n"+
+			"2\tmodule-null-sink\tsink_name=cliamp_soloist_%d_1 rate=44100\t\n"+
+			"3\tmodule-null-sink\tsink_name=other rate=44100\t\n",
+		ended.Process.Pid, os.Getppid()))
+	c, err := newSoloistCapture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	want := []string{"unload-module 1", "load-module module-null-sink sink_name=" + c.sinkName}
+	if got := tools.pactl(t); !slices.Equal(got, want) {
+		t.Errorf("pactl commands = %q, want %q", got, want)
+	}
+}
+
+// A killed cliamp cannot stop Soloist, so the kernel has to do it. The test
+// runs itself as the cliamp to kill.
+func TestSoloistEndsWithKilledCliamp(t *testing.T) {
+	if dir := os.Getenv("CLIAMP_TEST_SOLOIST_DIR"); dir != "" {
+		opts := SoloistOptions{APIKey: "key", BinaryPath: filepath.Join(dir, "soloist"), DataDir: dir, CacheDir: dir}
+		_, err := startSoloistDaemon(t.Context(), opts, "")
+		t.Fatal(err)
+	}
+	tools := newFakeAudioTools(t)
+	tools.script(t, "soloist", `[ "$1" = --version ] && exit 0
+echo $$ > DIR/pid
+exec SLEEP 60`)
+	cliamp := exec.Command(os.Args[0], "-test.run=^TestSoloistEndsWithKilledCliamp$")
+	cliamp.Env = append(os.Environ(), "CLIAMP_TEST_SOLOIST_DIR="+tools.dir)
+	if err := cliamp.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	for range 1000 {
+		data, _ := os.ReadFile(filepath.Join(tools.dir, "pid"))
+		if n, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && strings.HasSuffix(string(data), "\n") {
+			pid = n
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = cliamp.Process.Kill()
+	_ = cliamp.Wait()
+	if pid == 0 {
+		t.Fatal("the fake Soloist did not start")
+	}
+	for range 500 {
+		// The process is gone, or it waits for init to collect it.
+		stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		if err != nil || strings.Contains(string(stat), ") Z ") {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Fatal("Soloist runs on after cliamp was killed")
 }

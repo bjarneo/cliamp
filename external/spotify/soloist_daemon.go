@@ -567,20 +567,30 @@ func startSoloistDaemon(ctx context.Context, opts SoloistOptions, pipewireSink s
 		return nil, fmt.Errorf("spotify: pipe Soloist stderr: %w", err)
 	}
 	cmd.Stdout = cmd.Stderr
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("spotify: start Soloist: %w", err)
-	}
+	endWithParent(cmd)
 
-	tracker := newSoloistTrackTracker()
 	d := &soloistDaemon{
 		cmd:     cmd,
-		tracker: tracker,
+		tracker: newSoloistTrackTracker(),
 		dataDir: dataDir,
 		done:    make(chan struct{}),
 	}
-
+	started := make(chan error)
+	go func() {
+		// Linux sees the end of this thread as the end of the parent, so the
+		// thread stays until Soloist ends.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		err := cmd.Start()
+		started <- err
+		if err == nil {
+			d.waitProcess()
+		}
+	}()
+	if err := <-started; err != nil {
+		return nil, fmt.Errorf("spotify: start Soloist: %w", err)
+	}
 	go d.scanDiagnostics(stderrPipe)
-	go d.waitProcess()
 
 	wsURL, err := d.waitWSEndpoint(ctx)
 	if err != nil {
