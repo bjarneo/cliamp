@@ -1,6 +1,9 @@
 package model
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -154,6 +157,23 @@ func TestMaybeFetchRadioListeners(t *testing.T) {
 			t.Error("stale cache returned no fetch command")
 		}
 	})
+}
+
+// An open list does not load its counts again by itself. docs/radio.md says so
+// and names the age of the counts.
+func TestRadioDocsNameTheAgeOfTheCounts(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "radio.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("at most once every %.0f minutes", radioListenersTTL.Minutes()),
+		"An open list keeps its counts until you press `Ctrl+R`",
+	} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("docs/radio.md does not say %q", want)
+		}
+	}
 }
 
 func TestProviderRowLabelPlainForOtherProviders(t *testing.T) {
