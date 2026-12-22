@@ -61,7 +61,7 @@ The first row of the pane is `Favorites`. It plays the songs that you marked as 
 
 When Emby is the default provider, cliamp remembers the most recently played Emby track, its playback position, and the album or track list it was chosen from. cliamp saves this state when a track starts, every two seconds during confirmed playback, and during a normal exit.
 
-On the next launch with no explicit files, URLs, or playlist, cliamp restores that list with the last track selected. Press `Enter` to continue from the saved position. An `auto_play` setting is ignored for a restored list. Saved stream URLs use the current authentication when playback or preloading starts. This works as it does for [Jellyfin](jellyfin.md#usage).
+On the next launch with no explicit files, URLs, or playlist, cliamp restores that list with the last track selected. Press `Enter` to continue from the saved position. An `auto_play` setting is ignored for a restored list. cliamp signs in when playback or preloading starts. This works as it does for [Jellyfin](jellyfin.md#usage).
 
 Press `N` in the Emby pane to open the Emby browser. Select **By Album**, **By Artist**, or **By Artist / Album**. In **By Artist / Album**, the artists are in alphabetical order. Select an artist to open the albums of that artist. Select an album to open its songs.
 
@@ -72,6 +72,18 @@ cliamp authenticates with an API key or the supplied username and password. It r
 cliamp sends a random device ID with each request, so the server keeps the sessions of 2 computers apart. The first request creates the ID in `~/.local/share/cliamp/device_id`. Do not copy this file to another computer.
 
 An administrator can end the session of a device on the server. cliamp then signs in again with `user` and `password` and repeats the request. When the server refuses the password, cliamp sends it again only after you press `Ctrl+R` in the provider pane or restart cliamp.
+
+Queues, playlists, favorites, history, resume state, exports, plugins and IPC keep only a path without a login:
+
+```
+emby:track:<itemID>
+```
+
+When playback starts, cliamp builds the download URL in memory from the current address and token. A saved song therefore still plays after a new sign-in or after you change the address of the server.
+
+Older versions saved the full download URL, which holds the token. cliamp reads such an entry as the same song with the new path when the URL starts with the `url` in `config.toml`. The URL of another server stays as it is. The old URL leaves `favorites.toml` and `history.toml` when cliamp next writes the file, and a playlist file when you next edit the playlist. An old export or log file keeps it. To make an old token invalid, revoke the API key or remove the cliamp device in the Emby dashboard.
+
+The path does not name the server, and a saved song plays only while a server is configured. If you change to a different server, remove the saved songs of the old server.
 
 ## Troubleshooting
 

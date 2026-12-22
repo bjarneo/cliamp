@@ -9,7 +9,7 @@ import (
 
 // trackServers holds the provider key of each media server whose tracks have
 // a ServerTrackURI path. key + ".id" is the ProviderMeta key of the track ID.
-var trackServers = []string{"navidrome"}
+var trackServers = []string{"navidrome", "jellyfin", "emby"}
 
 // StreamOwner finds the configured media server that rawURL streams from. It
 // returns the provider key of the server and the ID of the track.

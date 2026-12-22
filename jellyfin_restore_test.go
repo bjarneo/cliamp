@@ -2,7 +2,6 @@ package main
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/bjarneo/cliamp/config"
@@ -63,9 +62,9 @@ func TestRestoreServerContextRestoresEmby(t *testing.T) {
 	if !ok || len(tracks) != 2 || index != 1 || activePath != tracks[1].Path {
 		t.Fatalf("restore = (%+v, %d, %q, %v), want the saved album at track 2", tracks, index, activePath, ok)
 	}
-	for _, track := range tracks {
-		if track.Meta(provider.MetaEmbyID) == "" || !strings.Contains(track.Path, "new-token") {
-			t.Fatalf("restored track has no Emby ID or keeps the old token: %+v", track)
+	for i, id := range []string{"one", "two"} {
+		if track := tracks[i]; track.Meta(provider.MetaEmbyID) != id || track.Path != "emby:track:"+id {
+			t.Fatalf("restored track = %+v, want the Emby item %s with no token", track, id)
 		}
 	}
 }

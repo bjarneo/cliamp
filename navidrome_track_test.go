@@ -284,6 +284,8 @@ func TestServerTrackWithoutItsServer(t *testing.T) {
 	for path, want := range map[string]string{
 		"navidrome:track:s1":  "Navidrome is not configured",
 		"plex:track:server:1": "Plex is not configured",
+		"jellyfin:track:s1":   "Jellyfin is not configured",
+		"emby:track:s1":       "Emby is not configured",
 	} {
 		if err := engine.PlayAtForGeneration(path, time.Minute, 0, 1); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("play %s = %v, want %q", path, err, want)

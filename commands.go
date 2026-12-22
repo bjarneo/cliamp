@@ -800,7 +800,7 @@ func runSpotifySoloistStatus(ctx context.Context) error {
 // does not load, these URLs stay as they are.
 func knowServers(ctx context.Context, _ *cli.Command) (context.Context, error) {
 	if cfg, err := config.Load(); err == nil {
-		playlist.SetStreamOwner(streamOwner(newNavidrome(cfg.Navidrome)))
+		playlist.SetStreamOwner(streamOwner(cfg, newNavidrome(cfg.Navidrome)))
 	}
 	return ctx, nil
 }

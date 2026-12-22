@@ -496,15 +496,18 @@ func queuedPath(tracks []playlist.Track, saved string) string {
 }
 
 // saveExitResume saves the track and the position of the exit. When
-// resumeServer is set and path is a Jellyfin or Emby stream, it also saves
-// the list that resumeContext returns. A track with no position saves
-// nothing.
+// resumeServer is set and owns the track at path, it also saves the list that
+// resumeContext returns. A track with no position saves nothing.
 func saveExitResume(path string, secs int, playlistName string, resumeContext func() ([]playlist.Track, int), resumeServer *embyapi.Provider, welcomePath string) {
 	// Quitting during the welcome track keeps the session saved before it.
 	if path == "" || secs <= 0 || path == welcomePath {
 		return
 	}
-	if resumeServer != nil && embyapi.IsStreamURL(path) {
+	fromServer := false
+	if resumeServer != nil {
+		_, fromServer = resumeServer.RestoreTrack(playlist.Track{Path: path})
+	}
+	if fromServer {
 		tracks, index := resumeContext()
 		resume.SaveState(resume.State{
 			Path: path, PositionSec: secs, Playlist: playlistName,

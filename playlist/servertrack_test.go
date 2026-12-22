@@ -43,6 +43,14 @@ func TestStableTrack(t *testing.T) {
 			{Path: "navidrome:track:s%2F1", Title: "Song", Stream: true, ProviderMeta: map[string]string{"other.key": "x", "navidrome.id": "s/1"}},
 		},
 		"Navidrome URI": same(navidrome),
+		"Jellyfin URI without metadata": {
+			{Path: "jellyfin:track:s1", Title: "Song"},
+			{Path: "jellyfin:track:s1", Title: "Song", Stream: true, ProviderMeta: map[string]string{"jellyfin.id": "s1"}},
+		},
+		"Emby URI without metadata": {
+			{Path: "emby:track:42", Title: "Song"},
+			{Path: "emby:track:42", Title: "Song", Stream: true, ProviderMeta: map[string]string{"emby.id": "42"}},
+		},
 
 		"stream of another server":     same(saved("http://other.example.com/rest/stream?c=cliamp&id=1&t=cd", navidromeMeta)),
 		"stream of a Subsonic plugin":  same(saved(savedNavidromeURL, map[string]string{"plugin.id": "subsonic"})),
@@ -88,6 +96,8 @@ func TestIsProviderURI(t *testing.T) {
 		"plugin+https://example/42":      true,
 		"plex:track:server:42":           true,
 		"navidrome:track:4f1c":           true,
+		"jellyfin:track:4f1c":            true,
+		"emby:track:42":                  true,
 		"navidrome:track:":               false,
 		"plugin+example":                 false,
 		"other:track:01 Song.flac":       false,

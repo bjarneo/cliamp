@@ -151,8 +151,8 @@ func TestProviderCanReportPlayback(t *testing.T) {
 	}
 }
 
-// TestProviderRestoreTrack verifies that restoring a saved stream URL
-// refreshes credentials and preserves track metadata.
+// TestProviderRestoreTrack verifies that restoring a saved stream URL gives
+// the path with no login and preserves track metadata.
 func TestProviderRestoreTrack(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -191,10 +191,27 @@ func TestProviderRestoreTrack(t *testing.T) {
 				if got.Meta(d.metaKey) == "" {
 					t.Fatalf("restored track is missing %s metadata", d.metaKey)
 				}
-				if !strings.Contains(got.Path, "api_key=new-token") {
-					t.Fatalf("restored path did not refresh credentials: %q", got.Path)
+				if want := d.name + ":track:" + got.Meta(d.metaKey); got.Path != want {
+					t.Fatalf("restored path = %q, want %q", got.Path, want)
 				}
 			})
+		}
+	}
+}
+
+// A track path belongs to the server that it names, at any address.
+func TestProviderRestoreTrackPath(t *testing.T) {
+	for _, d := range providerDialects {
+		p := NewProvider(d.newClient("https://media.example.com", "", "", "nomad", "secret"), d.name)
+		for _, server := range []string{"jellyfin", "emby", "plex"} {
+			saved := playlist.Track{Title: "Song", Path: server + ":track:track-1"}
+			got, ok := p.RestoreTrack(saved)
+			if ok != (server == d.name) {
+				t.Errorf("%s: RestoreTrack(%q) ok = %v", d.name, saved.Path, ok)
+			}
+			if ok && (got.Path != saved.Path || got.Title != "Song" || !got.Stream || got.Meta(d.metaKey) != "track-1") {
+				t.Errorf("%s: restored track = %+v", d.name, got)
+			}
 		}
 	}
 }
@@ -215,8 +232,9 @@ func TestProviderRestoreTrackDefersAuthenticationUntilSourceResolution(t *testin
 			if !ok {
 				t.Fatal("RestoreTrack() did not recognize history URL")
 			}
-			if got.Path != oldURL {
-				t.Fatalf("RestoreTrack() path = %q, want saved URL before password authentication", got.Path)
+			trackPath := d.name + ":track:track-1"
+			if got.Path != trackPath {
+				t.Fatalf("RestoreTrack() path = %q, want %q", got.Path, trackPath)
 			}
 			mock(c, func(req *http.Request) (*http.Response, error) {
 				if req.URL.Path != "/Users/AuthenticateByName" {
@@ -231,7 +249,7 @@ func TestProviderRestoreTrackDefersAuthenticationUntilSourceResolution(t *testin
 			if want := "https://media.example.com/Items/track-1/Download?ApiKey=new-token&api_key=new-token"; source != want {
 				t.Fatalf("ResolveSource() = %q, want %q", source, want)
 			}
-			if got.Path != oldURL || got.Title != "Song" || got.Meta(d.metaKey) != "track-1" || !got.Stream {
+			if got.Path != trackPath || got.Title != "Song" || got.Meta(d.metaKey) != "track-1" || !got.Stream {
 				t.Fatalf("source resolution changed the logical restored track: %+v", got)
 			}
 		})

@@ -53,7 +53,7 @@ Jellyfin opens directly in **By Artist / Album** mode. Artists are listed alphab
 
 When Jellyfin is the default provider, cliamp remembers the most recently played Jellyfin track, its playback position, and the complete album or track list it was chosen from. Queued tracks retain their own source context, including duplicate entries. State is saved when a track starts, every two seconds during confirmed playback, and during a normal exit. `q` and `Ctrl+C` save the current position; terminal closure or an abrupt exit restores the last checkpoint. Buffering and unfinished seeks do not overwrite it with an unconfirmed position.
 
-On the next launch with no explicit files, URLs, or playlist, cliamp restores that context with the last track selected. Press `Enter` to continue from the saved position. An explicitly configured `auto_play` setting is ignored for restored context so reopening cliamp stays silent. Saved stream URLs use current authentication when playback or preloading starts, including username-and-password sessions, without waiting for authentication during restoration.
+On the next launch with no explicit files, URLs, or playlist, cliamp restores that context with the last track selected. Press `Enter` to continue from the saved position. An explicitly configured `auto_play` setting is ignored for restored context so reopening cliamp stays silent. cliamp signs in when playback or preloading starts, so the restoration does not wait for the server.
 
 The provider pane has a `Favorites` row at the top. It plays the songs that you marked as favorites on the server. Jellyfin opens the artist browser first, so press `Esc` 2 times to close the browser and see the pane. Select `Favorites` to load every favorite song of the user, in pages of 500. cliamp asks the server each time that you open the row, so a new favorite shows when you open it again. The heart in cliamp does not change the favorites on the server.
 
@@ -66,6 +66,18 @@ cliamp authenticates with a configured token or the supplied username and passwo
 cliamp sends a random device ID with each request. The first request creates the ID in `~/.local/share/cliamp/device_id`. Jellyfin 10.9 and later ends the older session when the same user signs in again with the same device ID. Do not copy this file to another computer.
 
 An administrator can end the session of a device on the server. cliamp then signs in again with `user` and `password` and repeats the request. When the server refuses the password, cliamp sends it again only after you press `Ctrl+R` in the provider pane or restart cliamp. Jellyfin disables an account after a few wrong passwords.
+
+Queues, playlists, favorites, history, resume state, exports, plugins and IPC keep only a path without a login:
+
+```
+jellyfin:track:<itemID>
+```
+
+When playback starts, cliamp builds the download URL in memory from the current address and token. A saved song therefore still plays after a new sign-in or after you change the address of the server.
+
+Older versions saved the full download URL, which holds the token. cliamp reads such an entry as the same song with the new path when the URL starts with the `url` in `config.toml`. The URL of another server stays as it is. The old URL leaves `favorites.toml` and `history.toml` when cliamp next writes the file, and a playlist file when you next edit the playlist. An old export or log file keeps it. To make an old token invalid, revoke the API key or remove the cliamp device in the Jellyfin dashboard.
+
+The path does not name the server, and a saved song plays only while a server is configured. If you change to a different server, remove the saved songs of the old server.
 
 Jellyfin API tokens apply to the server and have no current user. Without `user`, cliamp selects the first user that the server lists. On a server with more than one user, set `user` or `user_id` in `[jellyfin]`. Otherwise favorites and play reports can go to the account of another person.
 

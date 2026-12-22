@@ -588,11 +588,17 @@ func IsStreamURL(path string) bool {
 // StreamItemID extracts an item ID from a download URL belonging to this
 // server. It rejects lookalike URLs from other Jellyfin or Emby servers.
 func (c *Client) StreamItemID(rawURL string) (string, bool) {
+	return StreamItemID(c.baseURL, rawURL)
+}
+
+// StreamItemID extracts an item ID from a download URL belonging to the
+// Jellyfin or Emby server at baseURL.
+func StreamItemID(baseURL, rawURL string) (string, bool) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return "", false
 	}
-	base, err := url.Parse(c.baseURL)
+	base, err := url.Parse(baseURL)
 	if err != nil || !strings.EqualFold(u.Scheme, base.Scheme) || !strings.EqualFold(u.Host, base.Host) {
 		return "", false
 	}
@@ -609,12 +615,19 @@ func (c *Client) StreamItemID(rawURL string) (string, bool) {
 	return itemID, true
 }
 
-// ResolveSource refreshes this server's download URLs at play time. Other
-// sources pass through unchanged without authentication.
-func (c *Client) ResolveSource(rawURL string) (string, error) {
-	itemID, ok := c.StreamItemID(rawURL)
+// ResolveSource returns the download URL of a track path of this server, with
+// the current login, at play time. It also refreshes this server's download
+// URLs. Other sources pass through unchanged without authentication.
+func (c *Client) ResolveSource(source string) (string, error) {
+	itemID, ok := playlist.ServerTrackID(c.dialect.name(), source)
 	if !ok {
-		return rawURL, nil
+		itemID, ok = c.StreamItemID(source)
+	}
+	if !ok {
+		return source, nil
+	}
+	if !validItemID(itemID) {
+		return "", fmt.Errorf("%s: the track path has an invalid item ID", c.dialect.name())
 	}
 	if err := c.ensureAuth(); err != nil {
 		return "", err
@@ -638,6 +651,19 @@ func (c *Client) SourceRefused(streamURL string, cause error) (string, error) {
 		return u, nil
 	}
 	return "", cause
+}
+
+// validItemID reports whether id is safe in the path of a request. The path
+// of a track can come from a file, a plugin or an IPC client.
+func validItemID(id string) bool {
+	for _, r := range id {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+	return id != ""
 }
 
 // StreamURLFromCurrentAuth returns an authenticated stream URL without doing

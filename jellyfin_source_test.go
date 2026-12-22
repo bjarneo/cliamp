@@ -45,15 +45,12 @@ func TestJellyfinSourceResolutionForPlayAndPreload(t *testing.T) {
 	prov := jellyfin.NewFromConfig(config.JellyfinConfig{
 		URL: srv.URL + "/media", User: "user", Password: "password",
 	})
-	savedPaths := []string{
-		srv.URL + "/media/Items/one/Download?api_key=old-token",
-		srv.URL + "/media/Items/two/Download?api_key=old-token",
-	}
-	tracks := make([]playlist.Track, len(savedPaths))
-	for i, path := range savedPaths {
-		track, ok := prov.RestoreTrack(playlist.Track{Path: path})
-		if !ok || track.Path != path {
-			t.Fatalf("RestoreTrack() = (%+v, %v), want saved path %q", track, ok, path)
+	ids := []string{"one", "two"}
+	tracks := make([]playlist.Track, len(ids))
+	for i, id := range ids {
+		track, ok := prov.RestoreTrack(playlist.Track{Path: srv.URL + "/media/Items/" + id + "/Download?api_key=old-token"})
+		if !ok || track.Path != "jellyfin:track:"+id {
+			t.Fatalf("RestoreTrack() = (%+v, %v), want jellyfin:track:%s", track, ok, id)
 		}
 		tracks[i] = track
 	}
@@ -85,13 +82,13 @@ func TestJellyfinSourceResolutionForPlayAndPreload(t *testing.T) {
 		t.Fatalf("authentication/stream requests = %d/%d, want 1/2", authCalls.Load(), streamCalls.Load())
 	}
 	for i, track := range tracks {
-		if track.Path != savedPaths[i] {
-			t.Fatalf("logical path changed to %q, want %q", track.Path, savedPaths[i])
+		if want := "jellyfin:track:" + ids[i]; track.Path != want {
+			t.Fatalf("logical path changed to %q, want %q", track.Path, want)
 		}
 	}
 }
 
-// With Jellyfin and Emby both configured, the player refreshes a saved
+// With Jellyfin and Emby both configured, the player opens a track path and a
 // download URL with the token of the server that owns it. A URL of another
 // host plays as saved.
 func TestServerSourceResolutionPicksOwner(t *testing.T) {
@@ -122,11 +119,14 @@ func TestServerSourceResolutionPicksOwner(t *testing.T) {
 		token *atomic.Value
 		want  string
 	}{
-		{name: "jellyfin", path: jf.URL + "/Items/one/Download?api_key=old", token: jfToken, want: "jf-token"},
-		{name: "emby", path: em.URL + "/Items/two/Download?api_key=old", token: emToken, want: "emby-token"},
+		{name: "jellyfin", path: "jellyfin:track:one", token: jfToken, want: "jf-token"},
+		{name: "emby", path: "emby:track:two", token: emToken, want: "emby-token"},
+		{name: "jellyfin URL", path: jf.URL + "/Items/one/Download?api_key=old", token: jfToken, want: "jf-token"},
+		{name: "emby URL", path: em.URL + "/Items/two/Download?api_key=old", token: emToken, want: "emby-token"},
 		{name: "other host", path: other.URL + "/Items/three/Download?api_key=old", token: otherToken, want: "old"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.token.Store("no request")
 			if err := engine.PlayAtForGeneration(tt.path, time.Minute, 0, 1); err == nil {
 				t.Fatal("engine opened the stream, want the deliberate rejection")
 			}
@@ -192,18 +192,20 @@ func TestServerSourceSignsInAgain(t *testing.T) {
 			set := &providerSet{entries: []provider.Entry{{Key: tt.name, Name: tt.name, Provider: prov}}}
 			set.registerPlayerHooks(engine)
 
-			mu.Lock()
-			session = "" // an administrator ends the session
-			mu.Unlock()
-			err = engine.PlayAtForGeneration(path, time.Minute, 0, 1)
-			if err == nil || !strings.Contains(err.Error(), "http status 503") {
-				t.Fatalf("engine error = %v, want the deliberate rejection of the repeated download", err)
+			for i, source := range []string{path, playlist.ServerTrackURI(tt.name, "one")} {
+				mu.Lock()
+				session, downloads = "", nil // an administrator ends the session
+				mu.Unlock()
+				err = engine.PlayAtForGeneration(source, time.Minute, 0, 1)
+				if err == nil || !strings.Contains(err.Error(), "http status 503") {
+					t.Fatalf("engine error = %v, want the deliberate rejection of the repeated download", err)
+				}
+				if want := []string{fmt.Sprintf("session-%d", i+1), fmt.Sprintf("session-%d", i+2)}; !slices.Equal(downloads, want) {
+					t.Fatalf("downloads of source %d with the tokens %q, want %q", i, downloads, want)
+				}
 			}
-			if want := []string{"session-1", "session-2"}; !slices.Equal(downloads, want) {
-				t.Fatalf("downloads with the tokens %q, want %q", downloads, want)
-			}
-			if signIns != 2 {
-				t.Fatalf("sign-ins = %d, want 2", signIns)
+			if signIns != 3 {
+				t.Fatalf("sign-ins = %d, want 3", signIns)
 			}
 		})
 	}

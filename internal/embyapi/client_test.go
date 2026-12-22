@@ -669,9 +669,11 @@ func TestResolveSourceAuthenticatesWithPassword(t *testing.T) {
 				}
 				return jsonResponse(`{"User":{"Id":"user-1"},"AccessToken":"new-token"}`), nil
 			})
-			for _, itemID := range []string{"track-1", "track-2"} {
-				savedURL := baseURL + "/Items/" + itemID + "/Download?api_key=old-token"
-				got, err := c.ResolveSource(savedURL)
+			for source, itemID := range map[string]string{
+				"jellyfin:track:track-1":                              "track-1",
+				baseURL + "/Items/track-2/Download?api_key=old-token": "track-2",
+			} {
+				got, err := c.ResolveSource(source)
 				if err != nil {
 					t.Fatalf("ResolveSource() error: %v", err)
 				}
@@ -721,6 +723,18 @@ func TestResolveSourceWithTokenDoesNotRequest(t *testing.T) {
 	}
 }
 
+// The item ID becomes a part of the request path, so an ID that a file or a
+// client made up must not reach another endpoint with the token.
+func TestResolveSourceRejectsInvalidItemID(t *testing.T) {
+	c := NewJellyfinClient("https://jf.example.com", "token", "user-1", "", "")
+	for _, id := range []string{"..", "../../System/Shutdown", "a/b", "a?b", "a b", "æ"} {
+		got, err := c.ResolveSource(playlist.ServerTrackURI("jellyfin", id))
+		if err == nil || got != "" {
+			t.Errorf("ResolveSource(%q) = (%q, %v), want an error", id, got, err)
+		}
+	}
+}
+
 func TestResolveSourcePassesThroughUnrelatedSources(t *testing.T) {
 	tests := []struct {
 		name string
@@ -734,6 +748,7 @@ func TestResolveSourcePassesThroughUnrelatedSources(t *testing.T) {
 		{name: "outside base path", url: "https://jf.example.com:8920/Items/track-1/Download?api_key=old-token"},
 		{name: "lookalike base path", url: "https://jf.example.com:8920/media-other/Items/track-1/Download?api_key=old-token"},
 		{name: "unrelated route", url: "https://jf.example.com:8920/media/radio.mp3?token=original&x=%2f"},
+		{name: "track of the other server", url: "emby:track:track-1"},
 		{name: "invalid URL", url: "%"},
 	}
 	for _, tt := range tests {

@@ -297,10 +297,10 @@ func TestServerResumeSaver(t *testing.T) {
 	server := emby.NewFromConfig(config.EmbyConfig{
 		URL: "https://emby.example.com", Token: "token", UserID: "user-1",
 	})
-	owned := "https://emby.example.com/Items/two/Download?api_key=token"
+	owned, ownedURL := "emby:track:two", "https://emby.example.com/Items/two/Download?api_key=token"
 	context := []playlist.Track{
-		{Path: "https://emby.example.com/Items/one/Download?api_key=token", Title: "One"},
-		{Path: owned, Title: "Two"},
+		{Path: "emby:track:one", Title: "One", Stream: true, ProviderMeta: map[string]string{"emby.id": "one"}},
+		{Path: owned, Title: "Two", Stream: true, ProviderMeta: map[string]string{"emby.id": "two"}},
 	}
 	for _, tt := range []struct {
 		name    string
@@ -313,7 +313,13 @@ func TestServerResumeSaver(t *testing.T) {
 			path: owned,
 			want: resume.State{Path: owned, PositionSec: 42, Context: context, ContextIndex: 1},
 		},
-		{name: "other server", path: "https://jf.example.com/Items/two/Download?api_key=token"},
+		{
+			name: "owned URL",
+			path: ownedURL,
+			want: resume.State{Path: ownedURL, PositionSec: 42, Context: context, ContextIndex: 1},
+		},
+		{name: "other server", path: "jellyfin:track:two"},
+		{name: "URL of another server", path: "https://jf.example.com/Items/two/Download?api_key=token"},
 		{name: "local file", path: "/music/two.mp3"},
 		{name: "welcome track", path: owned, welcome: owned, want: resume.State{Path: "/music/saved.mp3", PositionSec: 30}},
 	} {

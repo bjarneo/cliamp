@@ -93,17 +93,18 @@ func (p *Provider) CanReportPlayback(track playlist.Track) bool {
 	return track.Meta(p.client.dialect.metaKey()) != ""
 }
 
-// RestoreTrack recognizes a previously played track from this server.
-// A configured token refreshes its URL without making startup wait on the network.
+// RestoreTrack recognizes a previously played track from this server. The
+// path of the returned track holds no login. RestoreTrack does no I/O.
 func (p *Provider) RestoreTrack(track playlist.Track) (playlist.Track, bool) {
-	itemID, ok := p.client.StreamItemID(track.Path)
+	itemID, ok := playlist.ServerTrackID(p.client.dialect.name(), track.Path)
+	if !ok {
+		itemID, ok = p.client.StreamItemID(track.Path)
+	}
 	if !ok {
 		return playlist.Track{}, false
 	}
+	track.Path = playlist.ServerTrackURI(p.client.dialect.name(), itemID)
 	track.ProviderMeta = map[string]string{p.client.dialect.metaKey(): itemID}
-	if streamURL, ok := p.client.StreamURLFromCurrentAuth(itemID); ok {
-		track.Path = streamURL
-	}
 	track.Stream = true
 	return track, true
 }
@@ -114,9 +115,10 @@ func (p *Provider) OwnsSource(rawURL string) bool {
 	return ok
 }
 
-// ResolveSource refreshes this server's download URLs when the engine opens them.
-func (p *Provider) ResolveSource(rawURL string) (string, error) {
-	return p.client.ResolveSource(rawURL)
+// ResolveSource returns the download URL with the current login when the
+// engine opens a track of this server.
+func (p *Provider) ResolveSource(source string) (string, error) {
+	return p.client.ResolveSource(source)
 }
 
 // SourceRefused returns the URL that replaces streamURL after the server
@@ -236,14 +238,15 @@ func (p *Provider) Tracks(albumID string) ([]playlist.Track, error) {
 	return slices.Clone(out), nil
 }
 
-// toPlaylistTracks converts server Tracks to playlist.Tracks, attaching the
-// authenticated stream URL and the item ID under the dialect's metadata key.
+// toPlaylistTracks converts server Tracks to playlist.Tracks with the item ID
+// in the path and under the dialect's metadata key. The path holds no login,
+// because the track goes to files, plugins and IPC clients.
 func (p *Provider) toPlaylistTracks(tracks []Track) []playlist.Track {
 	metaKey := p.client.dialect.metaKey()
 	out := make([]playlist.Track, 0, len(tracks))
 	for _, t := range tracks {
 		out = append(out, playlist.Track{
-			Path:         p.client.StreamURL(t.ID),
+			Path:         playlist.ServerTrackURI(p.client.dialect.name(), t.ID),
 			Title:        t.Name,
 			Artist:       t.Artist,
 			Album:        t.Album,

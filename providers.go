@@ -135,19 +135,32 @@ func newNavidrome(cfg config.NavidromeConfig) *navidrome.NavidromeClient {
 }
 
 // streamOwner finds the configured server that a saved stream URL belongs to.
-func streamOwner(nav *navidrome.NavidromeClient) playlist.StreamOwner {
+// The URLs of Jellyfin and Emby have one form, so the address tells them apart.
+func streamOwner(cfg config.Config, nav *navidrome.NavidromeClient) playlist.StreamOwner {
 	return func(rawURL string) (server, id string, ok bool) {
 		if nav != nil {
-			id, ok = nav.StreamTrackID(rawURL)
+			if id, ok := nav.StreamTrackID(rawURL); ok {
+				return "navidrome", id, true
+			}
 		}
-		return "navidrome", id, ok
+		if cfg.Jellyfin.IsSet() {
+			if id, ok := embyapi.StreamItemID(cfg.Jellyfin.URL, rawURL); ok {
+				return "jellyfin", id, true
+			}
+		}
+		if cfg.Emby.IsSet() {
+			if id, ok := embyapi.StreamItemID(cfg.Emby.URL, rawURL); ok {
+				return "emby", id, true
+			}
+		}
+		return "", "", false
 	}
 }
 
 // buildProviders creates the public providers and the configured native accounts.
 func buildProviders(cfg config.Config) *providerSet {
 	nav := newNavidrome(cfg.Navidrome)
-	playlist.SetStreamOwner(streamOwner(nav)) // before the stores load
+	playlist.SetStreamOwner(streamOwner(cfg, nav)) // before the stores load
 	s := &providerSet{radioFavorites: radio.LoadFavorites()}
 	radioProv := radio.New(radio.Options{
 		Favorites:   s.radioFavorites,
@@ -257,12 +270,27 @@ func (s *providerSet) resumeServer(key string) *embyapi.Provider {
 func (s *providerSet) registerPlayerHooks(p *player.Player) {
 	// A saved track of a server that is not configured gets a clear error. A
 	// configured server replaces its resolver below.
-	for _, key := range []string{"navidrome", "plex"} {
+	for _, key := range []string{"navidrome", "plex", "jellyfin", "emby"} {
 		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), func(string) (player.ResolvedSource, error) {
 			return player.ResolvedSource{}, fmt.Errorf("%s is not configured", providerName(key))
 		})
 	}
+	// Jellyfin and Emby tracks carry token-free URIs, as Plex tracks do. The
+	// provider adds the login in memory when playback starts, and it signs in
+	// again when the server ended the session.
 	var servers []*embyapi.Provider
+	serverSource := func(server *embyapi.Provider, source string) (player.ResolvedSource, error) {
+		u, err := server.ResolveSource(source)
+		return player.ResolvedSource{URL: u, Buffered: true, Refused: func(cause error) (string, error) {
+			return server.SourceRefused(u, cause)
+		}}, err
+	}
+	addServer := func(key string, server *embyapi.Provider) {
+		servers = append(servers, server)
+		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), func(uri string) (player.ResolvedSource, error) {
+			return serverSource(server, uri)
+		})
+	}
 	for _, e := range s.entries {
 		if sp, ok := e.Provider.(*spotify.SpotifyProvider); ok && sp.UsesSoloist() {
 			for _, scheme := range sp.URISchemes() {
@@ -302,23 +330,19 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 				return player.ResolvedSource{URL: u, Buffered: true}, err
 			})
 		case *jellyfin.Provider:
-			servers = append(servers, prov.Provider)
+			addServer(e.Key, prov.Provider)
 		case *emby.Provider:
-			servers = append(servers, prov.Provider)
+			addServer(e.Key, prov.Provider)
 		}
 	}
 	if len(servers) > 0 {
-		// Refresh saved Jellyfin and Emby URLs without changing logical
-		// playlist paths. The URL of another server plays as is.
+		// Refresh a Jellyfin or Emby URL that the user gives without changing
+		// its logical path. The URL of another server plays as is.
 		refresh := func(rawURL string) (player.ResolvedSource, error) {
 			for _, server := range servers {
-				if !server.OwnsSource(rawURL) {
-					continue
+				if server.OwnsSource(rawURL) {
+					return serverSource(server, rawURL)
 				}
-				u, err := server.ResolveSource(rawURL)
-				return player.ResolvedSource{URL: u, Refused: func(cause error) (string, error) {
-					return server.SourceRefused(u, cause)
-				}}, err
 			}
 			return player.ResolvedSource{URL: rawURL}, nil
 		}

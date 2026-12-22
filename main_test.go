@@ -80,10 +80,10 @@ func TestSaveExitResume(t *testing.T) {
 	server := emby.NewFromConfig(config.EmbyConfig{
 		URL: "https://emby.example.com", Token: "token", UserID: "user-1",
 	})
-	stream := "https://emby.example.com/Items/two/Download?api_key=token"
+	stream, typed := "emby:track:two", "https://emby.example.com/Items/two/Download?api_key=token"
 	tracks := []playlist.Track{
-		{Path: "https://emby.example.com/Items/one/Download?api_key=token", Title: "One"},
-		{Path: stream, Title: "Two"},
+		{Path: "emby:track:one", Title: "One", Stream: true, ProviderMeta: map[string]string{"emby.id": "one"}},
+		{Path: stream, Title: "Two", Stream: true, ProviderMeta: map[string]string{"emby.id": "two"}},
 	}
 	for _, tt := range []struct {
 		name       string
@@ -97,6 +97,14 @@ func TestSaveExitResume(t *testing.T) {
 		{
 			name: "server stream", path: stream, secs: 95, server: server.Provider, useContext: true,
 			want: resume.State{Path: stream, PositionSec: 95, Playlist: "Mix", Context: tracks, ContextIndex: 1},
+		},
+		{
+			name: "stream URL that the user gave", path: typed, secs: 95, server: server.Provider, useContext: true,
+			want: resume.State{Path: typed, PositionSec: 95, Playlist: "Mix", Context: tracks, ContextIndex: 1},
+		},
+		{
+			name: "stream of another server", path: "jellyfin:track:two", secs: 95, server: server.Provider,
+			want: resume.State{Path: "jellyfin:track:two", PositionSec: 95, Playlist: "Mix"},
 		},
 		{
 			name: "stream without server", path: stream, secs: 95,
