@@ -377,8 +377,11 @@ func decodeFFmpegStream(path string, sr beep.SampleRate, bitDepth int) (*ffmpegP
 	if err := requireFFmpeg(); err != nil {
 		return nil, beep.Format{}, err
 	}
+	// Without a limit, ffmpeg waits forever for data on a connection that stays
+	// open. The unit is microseconds.
+	inputArgs := []string{"-rw_timeout", strconv.FormatInt(streamStallTimeout.Microseconds(), 10), "-i", path}
 	s := &ffmpegPipeStreamer{}
-	format, err := initFFmpegPipe(&s.ffmpegPipe, path, nil, sr, bitDepth)
+	format, err := initFFmpegPipeArgs(&s.ffmpegPipe, inputArgs, nil, sr, bitDepth)
 	if err != nil {
 		return nil, beep.Format{}, err
 	}

@@ -877,6 +877,39 @@ func TestFFmpegDecodersRequireFFmpeg(t *testing.T) {
 	}
 }
 
+// A station can stop to send data without a close of the connection. ffmpeg
+// waits forever then, so it needs a limit for each read.
+func TestFFmpegStreamLimitsReads(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixtures")
+	}
+	dir := t.TempDir()
+	argsPath := filepath.Join(dir, "ffmpeg.args")
+	writeExecutable(t, filepath.Join(dir, "ffmpeg"), `#!/bin/sh
+printf '%s\n' "$*" > "$TEST_FFMPEG_ARGS"
+printf '\000\100\000\300'
+`)
+	t.Setenv("PATH", dir)
+	t.Setenv("TEST_FFMPEG_ARGS", argsPath)
+
+	const url = "https://example.com/live.m3u8"
+	s, _, err := decodeFFmpegStream(url, 44100, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err := s.waitForInitialAudio(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	args, err := os.ReadFile(argsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "-rw_timeout 10000000 -i " + url + " "; !strings.HasPrefix(string(args), want) {
+		t.Errorf("ffmpeg args = %q, want them to start with %q", args, want)
+	}
+}
+
 func TestProbeFrames(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixtures")

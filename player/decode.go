@@ -179,7 +179,8 @@ type sourceResult struct {
 // mutex, which then deadlocks every caller that needs that mutex (Position,
 // Stop, reconnect) and freezes the whole app. On timeout the request context is
 // cancelled so the blocked Read returns an error, which surfaces via StreamErr
-// and drives the existing auto-reconnect path.
+// and drives the existing auto-reconnect path. ffmpeg gets the same limit for
+// the URLs that it opens itself.
 //
 // This is the live pass-through counterpart to navBuffer's readStallTimeout,
 // which detects stalls in the buffered (seekable) download path; the two use
