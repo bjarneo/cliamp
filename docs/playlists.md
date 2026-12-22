@@ -99,7 +99,7 @@ Local imports keep SSH and plugin URIs. A negative PLS length marks a live strea
 - Missing `#EXTM3U` header
 - Mixed local and remote entries in the same file
 - `file://` entries, as VLC writes them, in local M3U files
-- Relative entries with percent codes, such as `My%20Song.mp3`, in local files. A file with that exact name comes first.
+- Relative entries with percent codes, such as `My%20Song.mp3`, or with backslashes, such as `Album\song.mp3`, in local files. A file with that exact name comes first.
 - Other `#` directives (silently skipped)
 
 ---

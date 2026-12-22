@@ -226,6 +226,15 @@ func otherSpellings(entry string) []string {
 	if decoded, err := url.PathUnescape(entry); err == nil && decoded != entry {
 		spellings = append(spellings, decoded)
 	}
+	// Windows players write a backslash between folders. An absolute Windows
+	// path names nothing on another system.
+	if !isWindowsAbsolutePath(entry) {
+		for _, s := range append([]string{entry}, spellings...) {
+			if slashed := strings.ReplaceAll(s, `\`, "/"); slashed != s {
+				spellings = append(spellings, slashed)
+			}
+		}
+	}
 	return spellings
 }
 

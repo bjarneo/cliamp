@@ -40,3 +40,23 @@ func TestLocalListWithPipeDoesNotBlock(t *testing.T) {
 		t.Fatal("LocalPlaylist blocked on a pipe")
 	}
 }
+
+// Windows players write a backslash between folders.
+func TestLocalListBackslashes(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"lists/x.mp3", "lists/sub/a.mp3", "lists/My Song.mp3", "music/b.mp3", `lists/real\name.mp3`, `lists/both\c.mp3`, "lists/both/c.mp3"} {
+		writeFiles(t, filepath.Join(dir, name))
+	}
+	checkLocalEntries(t, filepath.Join(dir, "lists"), []localEntry{
+		{"folder", `sub\a.mp3`, "{dir}/sub/a.mp3"},
+		{"folder and percent code", `.\My%20Song.mp3`, "{dir}/My Song.mp3"},
+		{"same folder", `.\My Song.mp3`, "{dir}/My Song.mp3"},
+		{"parent folder", `..\music\b.mp3`, filepath.Join(dir, "music", "b.mp3")},
+		{"absolute path", `{dir}\sub\a.mp3`, "{dir}/sub/a.mp3"},
+		{"file with a backslash in its name", `real\name.mp3`, `{dir}/real\name.mp3`},
+		{"both names exist", `both\c.mp3`, `{dir}/both\c.mp3`},
+		{"missing file", `sub\none.mp3`, `{dir}/sub\none.mp3`},
+		{"drive path", `C:\Music\a.mp3`, `C:\Music\a.mp3`},
+		{"network path", `\\server\share\a.mp3`, `\\server\share\a.mp3`},
+	})
+}
