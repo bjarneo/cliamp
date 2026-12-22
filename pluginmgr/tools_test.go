@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/plugintrust"
 	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/plugin"
@@ -300,7 +301,7 @@ func TestUpdateAllReadsOneAnswerForEachPlugin(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "b: plugin installation not approved") || strings.Contains(err.Error(), "\n") {
 		t.Fatalf("Update() error = %v, want only the refusal of b", err)
 	}
-	plugins, err := scanPlugins(filepath.Join(home, ".config", "cliamp", "plugins"))
+	plugins, err := scanPlugins(filepath.Join(home, ".config", "cliamp", "plugins"), plugintrust.Manifest{})
 	if err != nil {
 		t.Fatal(err)
 	}

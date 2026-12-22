@@ -109,7 +109,13 @@ func List() error {
 		return err
 	}
 
-	plugins, err := scanPlugins(dir)
+	// Like the player, treat every plugin as untrusted when the manifest
+	// does not load, and return the error after the list.
+	manifest, trustErr := plugintrust.Load(dir)
+	if trustErr != nil {
+		manifest = plugintrust.Manifest{}
+	}
+	plugins, err := scanPlugins(dir, manifest)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			fmt.Fprintln(output, "No plugins installed.")
@@ -120,23 +126,6 @@ func List() error {
 	if len(plugins) == 0 {
 		fmt.Fprintln(output, "No plugins installed.")
 		return nil
-	}
-
-	// Like the player, treat every plugin as untrusted when the manifest
-	// does not load, and return the error after the list.
-	manifest, trustErr := plugintrust.Load(dir)
-	if trustErr != nil {
-		manifest = plugintrust.Manifest{}
-	}
-	for i := range plugins {
-		switch err := plugintrust.Verify(manifest, plugins[i].id, plugins[i].path); {
-		case err == nil && plugins[i].err == nil && plugins[i].ID == plugins[i].id && slices.Equal(manifest.Permissions[plugins[i].id], plugins[i].Permissions):
-			plugins[i].trust = "trusted"
-		case err == plugintrust.ErrHashMismatch:
-			plugins[i].trust = "changed"
-		default:
-			plugins[i].trust = "untrusted"
-		}
 	}
 
 	// The metadata comes from plugin code that may be untrusted. Drop its
@@ -515,16 +504,15 @@ func (r idleReader) Read(p []byte) (int, error) {
 }
 
 // scanPlugins lists the plugins that plugin.Discover finds in dir, with
-// the metadata of each one.
-func scanPlugins(dir string) ([]pluginInfo, error) {
+// the metadata and the trust of each one.
+func scanPlugins(dir string, trust plugintrust.Manifest) ([]pluginInfo, error) {
 	files, err := plugin.Discover(dir)
 	if err != nil {
 		return nil, err
 	}
 	plugins := make([]pluginInfo, 0, len(files))
 	for _, f := range files {
-		info := extractMetadata(f.Path)
-		info.id, info.path = f.Name, f.Path
+		info := extractMetadata(f, trust)
 		if info.Name == "" {
 			info.Name = f.Name
 		}
@@ -533,19 +521,37 @@ func scanPlugins(dir string) ([]pluginInfo, error) {
 	return plugins, nil
 }
 
-func extractMetadata(path string) pluginInfo {
-	data, err := pluginservice.ReadRegular(path, maxPluginSize)
+// extractMetadata reads the plugin file once. An approval follows a compile of
+// the same bytes, so an approved file needs no second one.
+func extractMetadata(f plugin.PluginFile, trust plugintrust.Manifest) pluginInfo {
+	info := pluginInfo{Type: "invalid", id: f.Name, path: f.Path, trust: "untrusted"}
+	data, err := pluginservice.ReadRegular(f.Path, maxPluginSize)
 	if err != nil {
-		return pluginInfo{Type: "invalid", err: err}
+		info.err = err
+		return info
 	}
-	md, err := wasm.Inspect(data, stem(path))
-	typ := "hook"
-	if err != nil {
-		typ = "invalid"
-	} else if md.Provider != nil {
-		typ = "provider"
-	} else if md.Visualizer {
-		typ = "visualizer"
+	approval := plugintrust.VerifyBytes(trust, f.Name, data)
+	found := false
+	if approval == nil {
+		info.Manifest, found = wasm.ApprovedManifest(data)
 	}
-	return pluginInfo{Manifest: md, Type: typ, err: err}
+	if !found {
+		info.Manifest, info.err = wasm.Inspect(data, f.Name)
+	}
+	switch {
+	case approval == nil && info.err == nil && info.ID == f.Name && slices.Equal(trust.Permissions[f.Name], info.Permissions):
+		info.trust = "trusted"
+	case approval == plugintrust.ErrHashMismatch:
+		info.trust = "changed"
+	}
+	switch {
+	case info.err != nil:
+	case info.Provider != nil:
+		info.Type = "provider"
+	case info.Visualizer:
+		info.Type = "visualizer"
+	default:
+		info.Type = "hook"
+	}
+	return info
 }

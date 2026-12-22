@@ -58,7 +58,7 @@ func withTempHome(t *testing.T) string {
 
 func TestScanPluginsEmptyDir(t *testing.T) {
 	dir := t.TempDir()
-	plugins, err := scanPlugins(dir)
+	plugins, err := scanPlugins(dir, plugintrust.Manifest{})
 	if err != nil {
 		t.Fatalf("scanPlugins: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestScanPluginsSingleFile(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	plugins, err := scanPlugins(dir)
+	plugins, err := scanPlugins(dir, plugintrust.Manifest{})
 	if err != nil {
 		t.Fatalf("scanPlugins: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestScanPluginsFallsBackToFilename(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "nameless.wasm"), []byte(`-- nothing`), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	plugins, err := scanPlugins(dir)
+	plugins, err := scanPlugins(dir, plugintrust.Manifest{})
 	if err != nil {
 		t.Fatalf("scanPlugins: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestScanPluginsIgnoresNonWasm(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("nothing"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	plugins, err := scanPlugins(dir)
+	plugins, err := scanPlugins(dir, plugintrust.Manifest{})
 	if err != nil {
 		t.Fatalf("scanPlugins: %v", err)
 	}
@@ -151,6 +151,30 @@ func TestListPluginsShowsInstalled(t *testing.T) {
 	// List writes to stdout — we just verify it doesn't error.
 	if err := List(); err != nil {
 		t.Errorf("List: %v", err)
+	}
+}
+
+// An approval follows a compile of the same bytes, so the list only reads the
+// manifest of an approved file. The code section of this module is broken, so
+// a compile fails.
+func TestListReadsApprovedPluginsWithoutCompile(t *testing.T) {
+	module := append(wasmtest.Module(t, wasm.Manifest{ID: "p", Version: "1.2.3", Permissions: []string{"provider"}, Provider: &wasm.Provider{}}), 10, 1, 0xff)
+	pluginDir, path := installForTest(t, "p", string(module))
+	out := silenceOutput(t)
+	if err := List(); err != nil || !strings.Contains(out.String(), " invalid ") || !strings.Contains(out.String(), " untrusted ") {
+		t.Fatalf("list of a broken module without approval = %v\n%s", err, out)
+	}
+	if err := plugintrust.ApproveHash(pluginDir, "p", path, plugintrust.Hash(module), []string{"provider"}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := List(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{" provider ", " 1.2.3 ", " trusted "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("list lacks %q:\n%s", want, out)
+		}
 	}
 }
 

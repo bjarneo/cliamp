@@ -24,7 +24,8 @@ import (
 	"github.com/bjarneo/cliamp/provider"
 )
 
-// InstalledProvider validates a dynamic flag without running a plugin.
+// InstalledProvider validates a dynamic flag. It reads the manifest of the
+// approved file and does not compile the module.
 func InstalledProvider(id string) bool {
 	if !wasm.ID.MatchString(id) {
 		return false
@@ -47,8 +48,8 @@ func InstalledProvider(id string) bool {
 	if err != nil || plugintrust.VerifyBytes(manifest, fileID, data) != nil {
 		return false
 	}
-	m, err := wasm.Inspect(data, fileID)
-	if err != nil || m.ID != fileID || m.Provider == nil || !slices.Equal(m.Permissions, manifest.Permissions[fileID]) {
+	m, ok := wasm.ApprovedManifest(data)
+	if !ok || m.ID != fileID || m.Provider == nil || !slices.Equal(m.Permissions, manifest.Permissions[fileID]) {
 		return false
 	}
 	return id == fileID || slices.ContainsFunc(m.Provider.Views, func(v wasm.View) bool { return v.ID == id })

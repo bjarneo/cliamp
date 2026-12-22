@@ -1,12 +1,42 @@
 package plugin
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/bjarneo/cliamp/internal/plugintrust"
 	"github.com/bjarneo/cliamp/internal/wasm"
+	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/playlist"
 )
+
+// InstalledProvider needs no compile for an approved file. The code section of
+// this module is broken, so a compile fails.
+func TestInstalledProviderDoesNotCompile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	plugins := filepath.Join(dir, "plugins")
+	if err := os.Mkdir(plugins, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	permissions := []string{"provider"}
+	module := append(wasmtest.Module(t, wasm.Manifest{ID: "p", Permissions: permissions, Provider: &wasm.Provider{}}), 10, 1, 0xff)
+	path := filepath.Join(plugins, "p.wasm")
+	if err := os.WriteFile(path, module, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if InstalledProvider("p") {
+		t.Error("accepted a provider without an approval")
+	}
+	if err := plugintrust.ApproveHash(plugins, "p", path, plugintrust.Hash(module), permissions); err != nil {
+		t.Fatal(err)
+	}
+	if !InstalledProvider("p") {
+		t.Error("refused the approved provider")
+	}
+}
 
 func TestSourceConvert(t *testing.T) {
 	newSource := func(features ...string) *Source {
