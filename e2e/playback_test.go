@@ -377,6 +377,27 @@ func (e *env) savedResume() (path string, secs int) {
 	return saved.Path, saved.PositionSec
 }
 
+// TestNohup starts the daemon with nohup. A closed terminal sends SIGHUP, and
+// the daemon must keep playing.
+func TestNohup(t *testing.T) {
+	e := newEnv(t)
+	p := e.startCommand("nohup", cliampBin, "--daemon", "--auto-play", fx.libraryDir)
+	e.waitSocket(p)
+	playing := func(s state) bool { return s.Player.State == "playing" }
+	e.waitState("auto-play", playing)
+	if err := p.cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if p.exited() {
+		t.Fatalf("SIGHUP ended the daemon\n%s", p.out)
+	}
+	e.waitState("playback after SIGHUP", playing)
+	if code := p.stop(syscall.SIGTERM); code != 0 {
+		t.Fatalf("exit status after SIGTERM = %d", code)
+	}
+}
+
 // TestSettingsPersist checks that the player saves its settings to
 // config.toml and loads them at the next start.
 func TestSettingsPersist(t *testing.T) {

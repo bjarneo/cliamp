@@ -521,10 +521,15 @@ func headlessProgramOptions() []tea.ProgramOption {
 }
 
 // quitOnSignals sends SIGINT, SIGTERM and SIGHUP to quitOnSignal until stop
-// is called.
+// is called. A signal that is ignored at the start stays ignored. nohup
+// ignores SIGHUP, and signal.Notify would turn it on again.
 func quitOnSignals(send func(tea.Msg)) (stop func()) {
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(sig) {
+			signal.Notify(signals, sig)
+		}
+	}
 	go quitOnSignal(signals, send)
 	return func() {
 		signal.Stop(signals)

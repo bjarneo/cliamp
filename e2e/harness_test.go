@@ -384,8 +384,15 @@ type proc struct {
 // start starts cliamp in the background. Cleanup kills it if it still runs.
 func (e *env) start(args ...string) *proc {
 	e.t.Helper()
+	return e.startCommand(cliampBin, args...)
+}
+
+// startCommand is start for a program such as nohup that runs cliamp in its
+// own process.
+func (e *env) startCommand(name string, args ...string) *proc {
+	e.t.Helper()
 	p := &proc{t: e.t, out: &syncBuffer{}, done: make(chan struct{})}
-	p.cmd = exec.Command(cliampBin, args...)
+	p.cmd = exec.Command(name, args...)
 	p.cmd.Dir = e.root
 	p.cmd.Env = e.vars
 	p.cmd.Stdout, p.cmd.Stderr = p.out, p.out

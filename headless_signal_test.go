@@ -5,6 +5,7 @@ package main
 import (
 	"io"
 	"os"
+	"os/signal"
 	"syscall"
 	"testing"
 	"time"
@@ -98,6 +99,36 @@ func TestSignalQuitsThroughTheModel(t *testing.T) {
 				// The signal handler of Bubbletea can block the shutdown, so
 				// Kill could block as well.
 				t.Fatal("the program did not quit")
+			}
+		})
+	}
+}
+
+// nohup starts a program with SIGHUP ignored, and a shell script starts a
+// background program with SIGINT ignored. cliamp keeps such a signal ignored,
+// and the other signals still quit.
+func TestIgnoredSignalStaysIgnored(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGINT} {
+		t.Run(sig.String(), func(t *testing.T) {
+			signal.Ignore(sig)
+			defer signal.Reset(sig)
+			sent := make(chan tea.Msg, 1)
+			stop := quitOnSignals(func(msg tea.Msg) { sent <- msg })
+			defer stop()
+
+			if !signal.Ignored(sig) {
+				t.Fatalf("cliamp turned the ignored signal %q on", sig)
+			}
+			if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case msg := <-sent:
+				if _, ok := msg.(playback.QuitMsg); !ok {
+					t.Fatalf("SIGTERM sent %T, want a quit message", msg)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("SIGTERM sent no quit message")
 			}
 		})
 	}

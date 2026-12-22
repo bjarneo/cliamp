@@ -15,6 +15,12 @@ cliamp --daemon ~/Music --auto-play          # auto-play a directory
 
 To stop the daemon, press `Ctrl+C` or send `SIGINT`, `SIGTERM` or `SIGHUP`. The shell sends `SIGHUP` to a background daemon when its terminal closes. cliamp saves the resume position, as the `q` key does in the TUI. A second signal stops a daemon that does not exit.
 
+To keep the daemon after its terminal closes, start it with `nohup` or `setsid`. `nohup` makes cliamp ignore `SIGHUP`:
+
+```sh
+nohup cliamp --daemon --auto-play ~/Music >/dev/null 2>&1 &
+```
+
 ## What works
 
 The daemon serves the same protocol as the TUI: the methods, the jobs and the
