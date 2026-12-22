@@ -1119,7 +1119,7 @@ func sectionHeader(line string) (string, bool) {
 func canonicalSection(name string) string {
 	const prefix = "plugins."
 	if len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
-		return prefix + unquote(name[len(prefix):])
+		return prefix + unquote(strings.TrimSpace(name[len(prefix):]))
 	}
 	name = strings.ToLower(unquote(name))
 	switch name {
