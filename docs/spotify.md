@@ -132,7 +132,9 @@ Lossless availability depends on your plan and the track.
 
 With `backend = "soloist"`, cliamp opens one browser OAuth tab for the Spotify Web API to browse playlists, saved albums, search, Liked Songs, and lyrics. It does not open a `go-librespot` playback session. Cliamp owns the queue, disables Soloist shuffle and repeat, handles Spotify track relinking, stops Spotify Autoplay when a track finishes, and plays Spotify tracks alongside local files, radio, and other providers in one queue.
 
-> **API key privacy:** Keep your Soloist API key private. Prefer `soloist_api_key = "${SOLOIST_API_KEY}"` or `SOLOIST_API_KEY` in your shell environment rather than committing a raw key to dotfiles. Soloist accepts the key as a command-line argument at daemon start, so other processes running as your user can inspect process arguments. Cliamp never writes the key to `cliamp.log` or status output.
+> **API key privacy:** Keep your Soloist API key private. Prefer `soloist_api_key = "${SOLOIST_API_KEY}"` or `SOLOIST_API_KEY` in your shell environment rather than committing a raw key to dotfiles. Cliamp never writes the key to `cliamp.log` or status output.
+>
+> Cliamp gives the key to Soloist as a command-line argument. While Soloist runs or pairs, other users of the same machine can read the key there, for example with `ps aux`. If you share the machine with users that you do not trust, use `backend = "librespot"`, which needs no key.
 
 ### Soloist audio routing
 
