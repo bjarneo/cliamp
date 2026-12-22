@@ -1,6 +1,7 @@
 package playlist
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -26,6 +27,8 @@ var legacyEncodings = []encoding.Encoding{
 // density of Latin-1 supplement characters (U+0080–U+00FF), reverse the
 // Latin-1 decode to recover the original bytes, then try common codepages
 // and pick the one that produces the most non-Latin script characters.
+// A correct short name such as "Zoé" also has a high density, so
+// hasLegacyWords checks the words before the codepages.
 func sanitizeTag(s string) string {
 	if s == "" {
 		return s
@@ -58,6 +61,9 @@ func sanitizeTag(s string) string {
 	if utf8.Valid(raw) {
 		return string(raw)
 	}
+	if !hasLegacyWords(s) {
+		return s
+	}
 
 	// Try legacy codepages; pick the one that produces the most
 	// non-Latin letters (Hebrew, Cyrillic, Arabic, Greek, Thai, etc.).
@@ -88,4 +94,36 @@ func sanitizeTag(s string) string {
 		return bestText
 	}
 	return s
+}
+
+// hasLegacyWords reports whether s looks like text of another script that was
+// read as Latin-1. Each letter of such a word is above ASCII. A correct Latin
+// word mixes accents with ASCII letters. A word of 1 or 2 accents, as in
+// "Þú", can be both, so it does not count.
+func hasLegacyWords(s string) bool {
+	words := strings.FieldsFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || r < utf8.RuneSelf && !unicode.IsLetter(r)
+	})
+	var legacy, latin int
+	for _, word := range words {
+		var ascii, high, letters int
+		for _, r := range word {
+			if r < utf8.RuneSelf {
+				ascii++
+				continue
+			}
+			high++
+			if unicode.IsLetter(r) {
+				letters++
+			}
+		}
+		switch {
+		case ascii > 0 && high > 0:
+			latin++
+		case high >= 3 && letters > 0:
+			legacy++
+		}
+	}
+	// One typing error must not stop the repair of long lyrics.
+	return legacy > latin
 }
