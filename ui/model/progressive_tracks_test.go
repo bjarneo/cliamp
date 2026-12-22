@@ -3,8 +3,11 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
@@ -15,8 +18,9 @@ var errStubLoad = errors.New("stub load failure")
 
 // pagerProv is a stub provider that serves tracks one page at a time.
 type pagerProv struct {
-	name  string
-	pages [][]playlist.Track
+	name    string
+	pages   [][]playlist.Track
+	pageErr error // the error of each page after the first one
 }
 
 func (p *pagerProv) Name() string { return p.name }
@@ -37,6 +41,9 @@ func (p *pagerProv) TracksPage(_ string, offset int) ([]playlist.Track, int, err
 	idx := offset
 	if idx >= len(p.pages) {
 		return nil, 0, nil
+	}
+	if idx > 0 && p.pageErr != nil {
+		return nil, 0, p.pageErr
 	}
 	next := idx + 1
 	if next >= len(p.pages) {
@@ -131,7 +138,11 @@ func TestStaleGenPageDoesNotAppend(t *testing.T) {
 		tracks: prov.pages[0], playlistID: "list", providerName: "Pager", offset: 0, next: 1, gen: 1,
 	})
 	m = updated.(Model)
-	m.requests.tracks = 2 // the user re-entered; chain 1 is now dead
+	m.requests.tracks = 2 // the user re-entered, and chain 2 fills the queue
+	updated, _ = m.Update(tracksLoadedMsg{
+		tracks: prov.pages[0], playlistID: "list", providerName: "Pager", offset: 0, next: 1, gen: 2,
+	})
+	m = updated.(Model)
 
 	updated, cmd := m.Update(tracksLoadedMsg{
 		tracks: prov.pages[1], playlistID: "list", providerName: "Pager", offset: 1, next: 0, gen: 1,
@@ -232,9 +243,12 @@ func TestPagingSuppressesPreloadUntilTheOrderSettles(t *testing.T) {
 }
 
 func TestPagingFlagClearsOnError(t *testing.T) {
-	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a")}}
+	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a"), pageOf("b")}}
 	m := newPagingModel(prov)
-	m.tracksPaging = true
+	cmd := loadPages(t, &m, m.fetchProviderTracks("list"), 1)
+	if cmd == nil || !m.tracksPaging {
+		t.Fatal("setup: expected a paged load in flight")
+	}
 
 	updated, _ := m.Update(tracksLoadedMsg{
 		playlistID: "list", providerName: "Pager", offset: 1, gen: 1, err: errStubLoad,
@@ -244,17 +258,137 @@ func TestPagingFlagClearsOnError(t *testing.T) {
 	}
 }
 
-// A superseded chain never delivers a terminal page, so the flag has to be
-// reset where the next request is dispatched, not only where pages arrive.
-func TestProviderNavResetClearsThePagingFlag(t *testing.T) {
-	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a")}}
+// loadPages delivers the page that cmd loads and the pages after it, up to
+// count pages. It returns the command of the next page, or nil after the last
+// page.
+func loadPages(t *testing.T, m *Model, cmd tea.Cmd, count int) tea.Cmd {
+	t.Helper()
+	for range count {
+		if cmd == nil {
+			break
+		}
+		msg, ok := cmd().(tracksLoadedMsg)
+		if !ok {
+			t.Fatal("the command loads no page")
+		}
+		updated, next := m.Update(msg)
+		*m, cmd = updated.(Model), next
+	}
+	return cmd
+}
+
+// The queue owns the later pages, so a change of the source pane does not cut
+// the list. The last page clears the paging flag, so preloading starts again.
+func TestPagesArriveAfterThePaneMovesOn(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		leave func(m *Model)
+	}{
+		{"another source", func(m *Model) { m.switchProvider(1) }},
+		{"another source and back", func(m *Model) { m.switchProvider(1); m.switchProvider(0) }},
+		{"another list of the source still opens", func(m *Model) {
+			m.provPane.loading = true
+			m.fetchProviderTracks("other")
+		}},
+		{"another list of the source fails", func(m *Model) {
+			m.provPane.loading = true
+			m.fetchProviderTracks("other")
+			updated, _ := m.Update(tracksLoadedMsg{playlistID: "other", providerName: "Pager", gen: m.requests.tracks, err: errStubLoad})
+			*m = updated.(Model)
+			m.err = nil
+		}},
+		{"another source that opens a list", func(m *Model) {
+			m.switchProvider(1)
+			m.fetchProviderTracks("other")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prov := &pagerProv{name: "Pager"}
+			for page := range 10 {
+				var paths []string
+				for track := range 50 {
+					paths = append(paths, fmt.Sprintf("%d-%d", page, track))
+				}
+				prov.pages = append(prov.pages, pageOf(paths...))
+			}
+			m := newPagingModel(prov)
+			m.providers = []provider.Entry{
+				{Key: "pager", Name: "Pager", Provider: prov},
+				{Key: "other", Name: "Other", Provider: commandsTestProvider{name: "Other"}},
+			}
+			cmd := loadPages(t, &m, m.fetchProviderTracks("list"), 3)
+			tc.leave(&m)
+			pane := m.provPane
+
+			if cmd = loadPages(t, &m, cmd, len(prov.pages)); cmd != nil {
+				t.Fatal("the load did not end")
+			}
+			all, _ := prov.Tracks("list")
+			if got, want := trackPaths(m.playlist.Tracks()), trackPaths(all); !slices.Equal(got, want) {
+				t.Fatalf("queue holds %d tracks, want all %d in order", len(got), len(want))
+			}
+			if m.tracksPaging {
+				t.Error("preloading stays suppressed after the last page")
+			}
+			if m.provPane.loading != pane.loading || m.provPane.opening != pane.opening {
+				t.Errorf("a page changed the pane: loading %v, opening %q, want %v, %q",
+					m.provPane.loading, m.provPane.opening, pane.loading, pane.opening)
+			}
+		})
+	}
+}
+
+// The sign-in prompt and the retry key act on the active source, so an error
+// of the source before it goes to the status line.
+func TestPageErrorAfterASourceSwitch(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{playlist.ErrNeedsAuth, "Pager stopped the playlist load: sign-in required"},
+		{errStubLoad, "Pager stopped the playlist load: stub load failure"},
+		{playlist.ErrListChanged, "Playlist changed while loading — reopen current playlist to reload"},
+	} {
+		t.Run(tc.err.Error(), func(t *testing.T) {
+			prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a"), pageOf("b")}, pageErr: tc.err}
+			m := newPagingModel(prov)
+			m.providers = []provider.Entry{
+				{Key: "pager", Name: "Pager", Provider: prov},
+				{Key: "other", Name: "Other", Provider: commandsTestProvider{name: "Other"}},
+			}
+			cmd := loadPages(t, &m, m.fetchProviderTracks("list"), 1)
+			m.switchProvider(1)
+
+			cmd = loadPages(t, &m, cmd, 1)
+			if m.status.text != tc.want {
+				t.Errorf("status = %q, want %q", m.status.text, tc.want)
+			}
+			if m.err != nil || m.provPane.signIn || !m.provPane.loading {
+				t.Errorf("the other source shows error %v, sign-in %v, loading %v", m.err, m.provPane.signIn, m.provPane.loading)
+			}
+			if cmd != nil || m.tracksPaging {
+				t.Error("the load goes on after the error")
+			}
+		})
+	}
+}
+
+// A replace of the queue drops a paged list that still opens. The pane then
+// opens the next list.
+func TestReplaceDropsAPagedListThatOpens(t *testing.T) {
+	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a", "b"), pageOf("c", "d")}}
 	m := newPagingModel(prov)
-	m.tracksPaging = true
+	cmd := m.fetchProviderTracks("list")
 
-	m.resetProviderNav()
-
-	if m.tracksPaging {
-		t.Error("switching provider left preloading suppressed for the session")
+	m.ResumePlaylist("saved", pageOf("saved-1", "saved-2"))
+	if loadPages(t, &m, cmd, 1) != nil || m.tracksPaging {
+		t.Error("the list goes on with its pages")
+	}
+	if got := trackPaths(m.playlist.Tracks()); !slices.Equal(got, []string{"saved-1", "saved-2"}) {
+		t.Errorf("queue = %v, want the replacement", got)
+	}
+	if !m.canOpenProviderList(0) {
+		t.Error("the pane opens no list after the replace")
 	}
 }
 
@@ -351,8 +485,9 @@ func TestWholesaleReplacementRetiresAnInFlightPagedLoad(t *testing.T) {
 // changed mid-load must not land there: the message would sit on screen for
 // the rest of the session and mask every later status.
 func TestListChangedReportsThroughTheStatusLine(t *testing.T) {
-	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a")}}
+	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a"), pageOf("b")}}
 	m := newPagingModel(prov)
+	loadPages(t, &m, m.fetchProviderTracks("list"), 1)
 
 	updated, _ := m.Update(tracksLoadedMsg{
 		playlistID: "list", providerName: "Pager", offset: 1, gen: 1,
@@ -373,8 +508,9 @@ func TestListChangedReportsThroughTheStatusLine(t *testing.T) {
 
 // Genuine failures should still persist rather than expiring silently.
 func TestOtherLoadFailuresStillPersist(t *testing.T) {
-	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a")}}
+	prov := &pagerProv{name: "Pager", pages: [][]playlist.Track{pageOf("a"), pageOf("b")}}
 	m := newPagingModel(prov)
+	loadPages(t, &m, m.fetchProviderTracks("list"), 1)
 
 	updated, _ := m.Update(tracksLoadedMsg{
 		playlistID: "list", providerName: "Pager", offset: 1, gen: 1, err: errStubLoad,

@@ -405,7 +405,8 @@ type navBrowserState struct {
 // change the current screen.
 type requestState struct {
 	provider              uint64
-	tracks                uint64
+	tracks                uint64 // the list that the source pane opens
+	pages                 uint64 // the later pages of the list in the queue
 	nav                   uint64
 	lyrics                uint64
 	ytdlArtist            uint64

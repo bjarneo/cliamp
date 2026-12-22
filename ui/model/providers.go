@@ -24,7 +24,6 @@ func (m *Model) resetProviderNav() {
 	m.nextTracksRequest()
 	nextRequest(&m.requests.auth)
 	nextRequest(&m.requests.catalog)
-	m.tracksPaging = false
 	m.provPane.cursor = 0
 	m.provPane.scroll = 0
 	m.provPane.loading = true
@@ -196,17 +195,20 @@ func (m *Model) refreshPaneAfterLocalWrite() tea.Cmd {
 
 // retireTracksPaging drops any in-flight paged load. A wholesale playlist
 // replacement makes its later pages stale: they would otherwise still pass
-// the generation guard and append onto the list loaded here.
+// the generation guard and append onto the list loaded here. A paged list
+// that still opens goes too, and the pane is free for the next list.
 func (m *Model) retireTracksPaging() {
-	if !m.tracksPaging {
-		return
-	}
-	m.nextTracksRequest()
+	nextRequest(&m.requests.pages)
 	m.tracksPaging = false
+	if _, paged := provider.As[provider.TrackPager](m.provider); paged && m.provPane.opening != "" {
+		m.nextTracksRequest()
+		m.provPane.loading = false
+	}
 }
 
-// nextTracksRequest makes the tracks load in flight stale and cancels it. A
-// long list of a plugin can load for minutes, and it holds up the next call.
+// nextTracksRequest makes the list that opens in the pane stale and cancels
+// it. A long list of a plugin can load for minutes, and it holds up the next
+// call. The later pages of the list in the queue still arrive.
 func (m *Model) nextTracksRequest() uint64 {
 	m.ensureRuntime().tracksCancel.cancelActive()
 	m.provPane.opening = ""
@@ -219,9 +221,7 @@ func (m *Model) fetchProviderTracks(playlistID string) tea.Cmd {
 	}
 	gen := m.nextTracksRequest()
 	m.provPane.opening = playlistID
-	pager, paged := provider.As[provider.TrackPager](m.provider)
-	m.tracksPaging = paged
-	if paged {
+	if pager, ok := provider.As[provider.TrackPager](m.provider); ok {
 		return fetchTracksPageCmd(pager, m.provider.Name(), playlistID, 0, gen)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

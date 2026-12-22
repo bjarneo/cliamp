@@ -80,20 +80,24 @@ func (m *Model) handleRadioListenersLoaded(msg radioListenersLoadedMsg) {
 }
 
 // handleTracksLoaded puts a loaded provider list, or one page of it, in the
-// queue. It asks for the next page while more pages exist.
+// queue. It asks for the next page while more pages exist. The source pane
+// owns the first page. The queue owns the later pages, so they arrive after a
+// switch to another source too.
 func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
-	if msg.gen != m.requests.tracks || !m.isActiveProvider(msg.providerName) {
-		return nil
-	}
-	m.provPane.loading = false
-	m.provPane.opening = ""
-	m.tracksPaging = msg.err == nil && msg.next > 0
-	if msg.err != nil {
-		if errors.Is(msg.err, playlist.ErrNeedsAuth) {
-			m.provPane.signIn = true
-			m.err = nil
+	later, active := msg.offset > 0, m.isActiveProvider(msg.providerName)
+	if later {
+		if msg.gen != m.requests.pages {
 			return nil
 		}
+		m.tracksPaging = false
+	} else {
+		if msg.gen != m.requests.tracks || !active {
+			return nil
+		}
+		m.provPane.loading = false
+		m.provPane.opening = ""
+	}
+	if msg.err != nil {
 		if errors.Is(msg.err, playlist.ErrListChanged) {
 			// The list moved under a paged read, so what is on screen is a
 			// partial view of a list that no longer exists. Say so and let it
@@ -102,10 +106,20 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 			m.status.Warningf(statusTTLDefault, "Playlist changed while loading — reopen current playlist to reload")
 			return nil
 		}
+		if !active {
+			// The sign-in prompt and Ctrl+R act on the active source.
+			m.status.Errorf(statusTTLLong, "%s stopped the playlist load: %v", msg.providerName, msg.err)
+			return nil
+		}
+		if errors.Is(msg.err, playlist.ErrNeedsAuth) {
+			m.provPane.signIn = true
+			m.err = nil
+			return nil
+		}
 		m.loadFailed(msg.err)
 		return nil
 	}
-	if msg.offset > 0 {
+	if later {
 		m.playlist.Add(msg.tracks...)
 		m.normalizeQueueOverlay()
 		m.addToHeaderState(msg.tracks)
@@ -119,6 +133,7 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 			m.clearPreload()
 		}
 	} else {
+		m.retireTracksPaging()
 		m.replacePlayerPlaylist(msg.tracks)
 		m.activeProviderPlaylistID = msg.playlistID
 		if msg.playlistExact {
@@ -126,16 +141,17 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		}
 	}
 	if msg.next > 0 {
+		m.tracksPaging = true
 		m.adjustScroll()
-		if pager, ok := provider.As[provider.TrackPager](m.provider); ok {
-			return fetchTracksPageCmd(pager, msg.providerName, msg.playlistID, msg.next, msg.gen)
-		}
+		return fetchTracksPageCmd(msg.pager, msg.providerName, msg.playlistID, msg.next, m.requests.pages)
 	}
-	if msg.offset > 0 {
+	if later {
 		msg.tracks = m.playlist.Tracks()
 	}
 	m.applyTracksResume(msg)
-	m.showFeedLimit(msg)
+	if active {
+		m.showFeedLimit(msg)
+	}
 	m.adjustScroll()
 	return nil
 }
