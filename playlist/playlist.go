@@ -1254,6 +1254,7 @@ func (p *Playlist) reverse(keepDirs bool) {
 			p.order[i] = i
 		}
 		p.pos = cur
+		p.posWaits = false // the tracks that waited are above the next one now
 	}
 	p.rebuildOrderPos()
 	p.edited()
@@ -1320,6 +1321,10 @@ func (p *Playlist) Remove(idx int) bool {
 		p.queuedIdx = -1
 	case p.queuedIdx > idx:
 		p.queuedIdx--
+	}
+	if p.queuedIdx >= 0 {
+		// The queued track can be next in play order now. It plays once.
+		p.activateQueued(p.queuedIdx, p.repeat)
 	}
 
 	p.edited()

@@ -391,6 +391,8 @@ func TestRemoveWhilePlayNextTrackPlays(t *testing.T) {
 		{name: "the next track", queue: []int{3}, remove: []int{1}, want: "CD-"},
 		{name: "the track and the next one", queue: []int{3}, remove: []int{0, 0}, want: "CD-"},
 		{name: "the track and all that wait", start: 2, queue: []int{0}, remove: []int{2, 2}, want: "-"},
+		{name: "the tracks between it and the play-next track", queue: []int{2}, remove: []int{1}, want: "D-"},
+		{name: "all tracks before the play-next track", queue: []int{3}, remove: []int{0, 0, 0}, want: "-"},
 		{name: "two play-next tracks", queue: []int{3, 2}, remove: []int{0}, want: "CBCD-"},
 		{name: "the next track is also in play-next", queue: []int{3, 1}, remove: []int{0}, want: "BCD-"},
 		{name: "repeat one", repeat: RepeatOne, queue: []int{3}, remove: []int{0}, want: "BBB"},
@@ -403,6 +405,7 @@ func TestRemoveWhilePlayNextTrackPlays(t *testing.T) {
 		{name: "then the next track moves down", queue: []int{3}, remove: []int{0}, edit: func(p *Playlist) { p.Move(0, 1) }, want: "CBD-"},
 		{name: "then a played track moves down", start: 1, queue: []int{3}, remove: []int{1}, edit: func(p *Playlist) { p.Move(0, 2) }, want: "CDA-"},
 		{name: "then the last waiting track moves up", start: 2, queue: []int{0}, remove: []int{2}, edit: func(p *Playlist) { p.Move(2, 0) }, want: "-"},
+		{name: "then a reverse", start: 1, queue: []int{3}, remove: []int{1}, edit: func(p *Playlist) { p.Reverse() }, want: "A-"},
 		{name: "then shuffle goes on and off", queue: []int{3}, remove: []int{0}, edit: func(p *Playlist) { p.ToggleShuffle(); p.ToggleShuffle() }, want: "BCD-"},
 		{name: "then an undo of another edit", queue: []int{3}, remove: []int{0}, edit: func(p *Playlist) {
 			before := p.Snapshot()
