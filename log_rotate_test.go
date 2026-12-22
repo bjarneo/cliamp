@@ -83,7 +83,11 @@ func TestRotateLogOfTwoStarts(t *testing.T) {
 	}
 	second := make(chan error)
 	go func() { second <- fileutil.RotateLog(path, maxLogSize) }()
-	time.Sleep(50 * time.Millisecond) // the second start sees the large log
+	select {
+	case err := <-second:
+		t.Fatalf("the second start did not wait for the first: %v", err)
+	case <-time.After(50 * time.Millisecond): // it sees the large log and waits
+	}
 	writeLogFile(t, path+".1", log)
 	writeLogFile(t, path, "a new line\n")
 	if err := unlock(); err != nil {
