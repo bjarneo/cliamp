@@ -223,7 +223,7 @@ func New(q Quality) (*Player, error) {
 	// failed. Without this check playback silently no-ops while the UI and
 	// `cliamp status` keep reporting "playing".
 	if err := speaker.Suspend(); err != nil {
-		return nil, fmt.Errorf("audio output unavailable: %w%s", err, audioOutputHint())
+		return nil, fmt.Errorf("audio output unavailable: %w%s", err, audioOutputHint(err))
 	}
 	p.suspended = true
 	p.gapless.onSwap = func(token uint64) {

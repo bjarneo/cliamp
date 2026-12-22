@@ -342,6 +342,12 @@ sudo apt install libasound2-plugins
 On WSL2 see [WSL2 setup](docs/configuration.md#wsl2-windows-subsystem-for-linux)
 for the extra ALSA routing step.
 
+When the message says `Host is down` or `Connection refused`, the bridge package
+is there, but no sound server answers. Check that PipeWire or PulseAudio runs.
+cliamp finds the server through `XDG_RUNTIME_DIR`, which `cron` does not set. To
+set it, run `XDG_RUNTIME_DIR=/run/user/$(id -u) cliamp`. Do not start cliamp with
+`sudo`, because the server belongs to your user.
+
 **The kernel kills cliamp after the start**
 
 On Linux, the shell prints `Killed`, the exit code is 137 and `cliamp.log` shows

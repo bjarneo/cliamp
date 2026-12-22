@@ -1094,21 +1094,37 @@ func TestNewRejectsInvalidQuality(t *testing.T) {
 	}
 }
 
-// TestAudioOutputHint guards the actionable part of the "audio output
-// unavailable" error: on Linux the failure is almost always a missing ALSA
-// bridge, so the hint must name the packages that fix it.
+// TestAudioOutputHint checks the advice of the "audio output unavailable"
+// error on Linux. Most often the ALSA bridge package is missing. With the
+// package, the sound server does not answer, for example from cron.
 func TestAudioOutputHint(t *testing.T) {
-	hint := audioOutputHint()
-	if runtime.GOOS != "linux" {
-		if hint != "" {
-			t.Errorf("audioOutputHint() = %q, want empty on %s", hint, runtime.GOOS)
-		}
-		return
+	const open = `oto: ALSA error at snd_pcm_open: "default": `
+	tests := []struct {
+		name, err, runtimeDir, want string
+	}{
+		{"no default device", open + "No such file or directory", "/run/user/1000", "pipewire-alsa, pulseaudio-alsa, or libasound2-plugins"},
+		{"another program holds the hardware", open + "Device or resource busy", "", "pipewire-alsa, pulseaudio-alsa, or libasound2-plugins"},
+		{"PipeWire without the runtime directory", open + "Host is down", "", "XDG_RUNTIME_DIR is not set"},
+		{"PipeWire does not run", open + "Host is down", "/run/user/1000", "server does not answer"},
+		{"PulseAudio does not run", open + "Connection refused", "/run/user/1000", "server does not answer"},
 	}
-	for _, want := range []string{"libasound2-plugins", "pipewire-alsa", "pulseaudio-alsa", "ALSA"} {
-		if !strings.Contains(hint, want) {
-			t.Errorf("audioOutputHint() missing %q, got:\n%s", want, hint)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_RUNTIME_DIR", tt.runtimeDir)
+			hint := audioOutputHint(errors.New(tt.err))
+			if runtime.GOOS != "linux" {
+				if hint != "" {
+					t.Errorf("audioOutputHint() = %q, want empty on %s", hint, runtime.GOOS)
+				}
+				return
+			}
+			if !strings.Contains(hint, tt.want) {
+				t.Errorf("audioOutputHint() = %q, want %q", hint, tt.want)
+			}
+			if bridge := strings.Contains(hint, "pipewire-alsa"); bridge != strings.Contains(tt.want, "pipewire-alsa") {
+				t.Errorf("audioOutputHint() = %q, names the bridge package = %t", hint, bridge)
+			}
+		})
 	}
 }
 
