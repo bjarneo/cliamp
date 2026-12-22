@@ -366,80 +366,78 @@ func newSessionFromStored(ctx context.Context, clientID string, creds *storedCre
 		return nil, fmt.Errorf("spotify: stored auth: %w", err)
 	}
 
-	// For stored credentials, we need a fresh Web API token via OAuth2.
-	// The spclient's login5 token is NOT suitable for Web API calls.
-	// Try silent refresh first (no browser), fall back to interactive.
-	var oauthToken *oauth2.Token
-	var refreshErr error
-	if creds.RefreshToken != "" {
-		token, err := silentTokenRefresh(ctx, clientID, creds.RefreshToken)
-		if err == nil {
-			oauthToken = token
-		} else {
-			refreshErr = err
-		}
-	}
-	// Dead refresh tokens (invalid_grant) never recover — clear so we don't
-	// repeat the same failure on every launch.
-	if isInvalidGrant(refreshErr) {
-		applog.UserError("spotify: stored refresh token is invalid; clearing credentials, please sign in again")
-		if _, err := DeleteCreds(); err != nil {
-			applog.Warn("spotify: failed to clear stored credentials: %v", err)
-		}
-		sess.Close()
-		return nil, fmt.Errorf("spotify: %w", playlist.ErrNeedsAuth)
-	}
-	if oauthToken == nil {
-		if silentOnly {
-			// Continue without a token source — already-loaded tracks still stream
-			// via spclient; new Web API calls will return ErrNeedsAuth.
-			applog.UserError("spotify: stored auth no longer valid; run 'cliamp spotify reset' or sign in again to fix")
-			s := &Session{sess: sess, devID: devID, clientID: clientID}
-			if err := credsFile.Save(&storedCreds{
-				Username:     sess.Username(),
-				Data:         sess.StoredCredentials(),
-				DeviceID:     devID,
-				RefreshToken: creds.RefreshToken, // preserve for next attempt
-			}); err != nil {
-				applog.UserError("spotify: failed to save credentials: %v", err)
-			}
-			if err := s.initPlayer(); err != nil {
-				sess.Close()
-				return nil, err
-			}
-			return s, nil
-		}
-		token, err := doWebAPIAuth(ctx, clientID)
-		if err != nil {
-			sess.Close()
-			return nil, fmt.Errorf("stored session needs fresh Web API token: %w", err)
-		}
-		oauthToken = token
-	}
-
-	// Re-save credentials (including refresh token for next launch).
-	stored := storedCreds{
+	source, err := storedTokenSource(ctx, clientID, storedCreds{
 		Username:     sess.Username(),
 		Data:         sess.StoredCredentials(),
 		DeviceID:     devID,
-		RefreshToken: oauthToken.RefreshToken,
-	}
-	if err := credsFile.Save(&stored); err != nil {
-		applog.UserError("spotify: failed to save credentials: %v", err)
+		RefreshToken: creds.RefreshToken,
+	}, silentOnly)
+	if err != nil {
+		sess.Close()
+		return nil, err
 	}
 
 	s := &Session{
 		sess:        sess,
 		devID:       devID,
 		clientID:    clientID,
-		tokenSource: webAPITokenSource(clientID, oauthToken, stored),
+		tokenSource: source,
 	}
-
 	if err := s.initPlayer(); err != nil {
 		sess.Close()
 		return nil, err
 	}
 	return s, nil
+}
+
+// storedTokenSource gets a Web API token for the stored sign-in creds and saves
+// creds with the refresh token for the next launch. The spclient's login5 token
+// is NOT suitable for Web API calls. It tries a silent refresh first (no
+// browser) and falls back to interactive, unless silentOnly.
+//
+// The source is nil when silentOnly is set and creds has no refresh token.
+// Tracks still stream via spclient then, and Web API calls return
+// playlist.ErrNeedsAuth.
+func storedTokenSource(ctx context.Context, clientID string, creds storedCreds, silentOnly bool) (oauth2.TokenSource, error) {
+	var token *oauth2.Token
+	if creds.RefreshToken != "" {
+		var err error
+		token, err = silentTokenRefresh(ctx, clientID, creds.RefreshToken)
+		switch {
+		case isInvalidGrant(err):
+			// Dead refresh tokens never recover — clear so we don't repeat the
+			// same failure on every launch.
+			applog.UserError("spotify: stored refresh token is invalid; clearing credentials, please sign in again")
+			if _, err := DeleteCreds(); err != nil {
+				applog.Warn("spotify: failed to clear stored credentials: %v", err)
+			}
+			return nil, fmt.Errorf("spotify: %w", playlist.ErrNeedsAuth)
+		case err != nil && silentOnly:
+			// Spotify did not reject the refresh token, so the next Web API
+			// request tries it again.
+			applog.Warn("spotify: web api token refresh failed, the next request tries again: %v", err)
+			token = &oauth2.Token{RefreshToken: creds.RefreshToken}
+		}
+	}
+	if token == nil && !silentOnly {
+		var err error
+		token, err = doWebAPIAuth(ctx, clientID)
+		if err != nil {
+			return nil, fmt.Errorf("stored session needs fresh Web API token: %w", err)
+		}
+	}
+
+	if token != nil {
+		creds.RefreshToken = token.RefreshToken
+	}
+	if err := credsFile.Save(&creds); err != nil {
+		applog.UserError("spotify: failed to save credentials: %v", err)
+	}
+	if token == nil {
+		applog.UserError("spotify: no stored web api token; sign in again to load the library")
+		return nil, nil
+	}
+	return webAPITokenSource(clientID, token, creds), nil
 }
 
 // oauthScopes are the Spotify Web API scopes needed for cliamp.
