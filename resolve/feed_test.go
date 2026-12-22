@@ -327,7 +327,7 @@ func TestFeedErrors(t *testing.T) {
 		{"empty", "", "parsing feed", 200},
 		{"text", "not XML", "parsing feed", 200},
 		{"HTML", `<html><body>Not RSS</body></html>`, "parsing feed", 200},
-		{"Atom", `<feed xmlns="http://www.w3.org/2005/Atom"/>`, "parsing feed", 200},
+		{"Atom", `<feed xmlns="http://www.w3.org/2005/Atom"/>`, "parsing feed: cliamp does not support Atom feeds", 200},
 		{"missing channel", `<rss/>`, "parsing feed", 200},
 		{"nested channel", `<rss><wrapper><channel/></wrapper></rss>`, "parsing feed", 200},
 		{"wrong namespace", `<rss xmlns="urn:other"><channel/></rss>`, "parsing feed", 200},

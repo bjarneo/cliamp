@@ -106,6 +106,10 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 		case xml.StartElement:
 			switch depth {
 			case 0:
+				if !seenRSS && token.Name.Local == "feed" {
+					err = errors.New("cliamp does not support Atom feeds")
+					break
+				}
 				if seenRSS || token.Name != (xml.Name{Local: "rss"}) {
 					err = errors.New("expected a single RSS root")
 					break
