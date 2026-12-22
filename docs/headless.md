@@ -112,6 +112,8 @@ systemctl --user enable --now cliamp.service
 
 Headless mode never offers to install yt-dlp. If you configured YouTube, install yt-dlp before you start the service.
 
+A provider plugin such as Tidal or Qobuz loads at its first use. It then takes 60 to 180 MB of memory until cliamp ends. With 5 of them in use, the daemon takes about 700 MB. To free the memory, restart the daemon.
+
 ### Waybar / Polybar / i3blocks status modules
 
 Run `cliamp status --watch` to print a line at each change, or poll
