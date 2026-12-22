@@ -43,6 +43,10 @@ type Playlist struct {
 	queue          []int       // track indices queued to play next
 	queuePositions map[int]int // first 1-based queue position by track index
 	queuedIdx      int         // track index currently playing from queue, -1 if none
+	// posWaits is true when a removal took the track at pos away while a
+	// queued track plays. The track that moved up to pos then plays next. It
+	// counts only while queuedIdx is set.
+	posWaits bool
 }
 
 // PlaylistMeta holds a consistent snapshot of playlist metadata fields.
@@ -67,6 +71,7 @@ type Snapshot struct {
 	repeat    RepeatMode
 	queue     []int
 	queuedIdx int
+	posWaits  bool
 	queueOnly bool
 }
 
@@ -412,8 +417,16 @@ func (p *Playlist) nextShuffleWrap() (orderPos int, trackIdx int, ok bool) {
 	return -1, -1, false
 }
 
+// nextSlot returns the first order slot that plays after the current track.
+func (p *Playlist) nextSlot() int {
+	if p.queuedIdx >= 0 && p.posWaits {
+		return p.pos
+	}
+	return p.pos + 1
+}
+
 func (p *Playlist) advanceFromOrder() (orderPos int, trackIdx int, ok bool) {
-	if orderPos, trackIdx, ok = p.firstPlayableOrderSlot(p.pos+1, len(p.order)); ok {
+	if orderPos, trackIdx, ok = p.firstPlayableOrderSlot(p.nextSlot(), len(p.order)); ok {
 		return orderPos, trackIdx, true
 	}
 	if p.repeat != RepeatAll {
@@ -600,6 +613,9 @@ func (p *Playlist) nextLocked(mode RepeatMode) (Track, bool) {
 // Resume the order after a queued track if it was already next. Setting
 // queuedIdx first prevents a reshuffle at the end of the list.
 func (p *Playlist) activateQueued(idx int, mode RepeatMode) {
+	if p.queuedIdx < 0 {
+		p.posWaits = false // the track at pos was the current one
+	}
 	p.queuedIdx = idx
 	if mode != RepeatOne {
 		if pos, next, ok := p.advanceFromOrder(); ok && next == idx {
@@ -617,7 +633,7 @@ func (p *Playlist) Preview(limit int, detached bool, lengths map[string]int) ([]
 	defer p.mu.RUnlock()
 	// Walk a private cursor over the same immutable rows. Never roll the
 	// shuffle order here: only the actual transition can decide that order.
-	c := Playlist{tracks: p.tracks, order: p.order, pos: p.pos, queue: p.queue, queuedIdx: p.queuedIdx, repeat: p.repeat, shuffle: p.shuffle}
+	c := Playlist{tracks: p.tracks, order: p.order, pos: p.pos, queue: p.queue, queuedIdx: p.queuedIdx, posWaits: p.posWaits, repeat: p.repeat, shuffle: p.shuffle}
 	seconds := -1
 	if lengths != nil && c.repeat == RepeatOff {
 		seconds = 0
@@ -680,7 +696,7 @@ func (p *Playlist) hasNextLocked() bool {
 	if p.repeat == RepeatOne {
 		return p.isPlayable(p.currentOrderTrackIndex())
 	}
-	if _, _, ok := p.firstPlayableOrderSlot(p.pos+1, len(p.order)); ok {
+	if _, _, ok := p.firstPlayableOrderSlot(p.nextSlot(), len(p.order)); ok {
 		return true
 	}
 	if p.repeat != RepeatAll {
@@ -793,7 +809,7 @@ func (p *Playlist) Prev() (Track, bool) {
 func (p *Playlist) SelectAdded(i int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if from, to := p.orderPositionLocked(i), p.pos+1; p.shuffle && from > to {
+	if from, to := p.orderPositionLocked(i), p.nextSlot(); p.shuffle && from > to {
 		p.order = slices.Insert(slices.Delete(p.order, from, from+1), to, i)
 		p.rebuildOrderPos()
 	}
@@ -949,6 +965,7 @@ func (p *Playlist) snapshot() Snapshot {
 		repeat:    p.repeat,
 		queue:     slices.Clone(p.queue),
 		queuedIdx: p.queuedIdx,
+		posWaits:  p.posWaits,
 	}
 }
 
@@ -959,7 +976,8 @@ func (p *Playlist) matches(snapshot Snapshot) bool {
 		p.shuffle == snapshot.shuffle &&
 		p.repeat == snapshot.repeat &&
 		equalIndices(p.queue, snapshot.queue) &&
-		p.queuedIdx == snapshot.queuedIdx
+		p.queuedIdx == snapshot.queuedIdx &&
+		p.posWaits == snapshot.posWaits
 }
 
 // Restore replaces the state captured by Snapshot or QueueSnapshot.
@@ -985,6 +1003,7 @@ func (p *Playlist) Restore(snapshot Snapshot) {
 	p.repeat = snapshot.repeat
 	p.queue = slices.Clone(snapshot.queue)
 	p.queuedIdx = snapshot.queuedIdx
+	p.posWaits = snapshot.posWaits
 	p.rebuildOrderPos()
 	p.rebuildQueuePositions()
 	p.revision++
@@ -1054,6 +1073,19 @@ func (p *Playlist) Move(from, to int) bool {
 	// the new visual order rather than preserving the old sequence.
 	if !p.shuffle {
 		cur := p.order[p.pos]
+		if p.nextSlot() == p.pos {
+			// The tracks from pos on wait and the others are over. So pos
+			// changes only when the moved track goes to the other side.
+			cur = p.pos
+			switch {
+			case from < cur && to >= cur:
+				cur--
+			case from >= cur && to < cur:
+				cur++
+			}
+			p.posWaits = cur < len(p.order)
+			cur = min(cur, len(p.order)-1)
+		}
 		for i := range p.order {
 			p.order[i] = i
 		}
@@ -1133,7 +1165,9 @@ func (p *Playlist) reverse(keepDirs bool) {
 // Remove deletes the track at index idx, updating order, queue, and position
 // references so playback state is preserved when possible. Returns true if a
 // track was removed. If the removed track was the active one, the position
-// stays at the same order slot so playback advances naturally on next.
+// stays at the same order slot so playback advances naturally on next. If a
+// queued track plays and the removed track played before it, the track that
+// moves up to that slot plays next.
 func (p *Playlist) Remove(idx int) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1158,8 +1192,11 @@ func (p *Playlist) Remove(idx int) bool {
 	p.order = newOrder
 	p.rebuildOrderPos()
 
-	if removedOrderPos >= 0 && removedOrderPos < p.pos {
+	switch {
+	case removedOrderPos >= 0 && removedOrderPos < p.pos:
 		p.pos--
+	case removedOrderPos == p.pos && p.queuedIdx >= 0:
+		p.posWaits = p.pos < len(p.order)
 	}
 	if p.pos >= len(p.order) {
 		p.pos = len(p.order) - 1

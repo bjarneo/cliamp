@@ -368,3 +368,88 @@ func queueTitles(p *Playlist) string {
 	}
 	return out.String()
 }
+
+// A play-next track plays outside the play order. A removal of the track that
+// played before it must not take a track out of the rest of the order.
+func TestRemoveWhilePlayNextTrackPlays(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		shuffle bool
+		repeat  RepeatMode
+		start   int   // the track that plays before the play-next tracks
+		queue   []int // the play-next tracks
+		remove  []int
+		edit    func(p *Playlist)
+		want    string // the titles that Next returns, "-" when it returns false
+	}{
+		{name: "first track", queue: []int{3}, remove: []int{0}, want: "BCD-"},
+		{name: "middle track", start: 1, queue: []int{3}, remove: []int{1}, want: "CD-"},
+		{name: "last track", start: 3, queue: []int{0}, remove: []int{3}, want: "-"},
+		{name: "last track with repeat all", repeat: RepeatAll, start: 3, queue: []int{1}, remove: []int{3}, want: "ABCA"},
+		{name: "last track with repeat all, then the first one", repeat: RepeatAll, start: 3, queue: []int{0}, remove: []int{3}, want: "BCAB"},
+		{name: "a track before it", start: 1, queue: []int{3}, remove: []int{0}, want: "CD-"},
+		{name: "the next track", queue: []int{3}, remove: []int{1}, want: "CD-"},
+		{name: "the track and the next one", queue: []int{3}, remove: []int{0, 0}, want: "CD-"},
+		{name: "the track and all that wait", start: 2, queue: []int{0}, remove: []int{2, 2}, want: "-"},
+		{name: "two play-next tracks", queue: []int{3, 2}, remove: []int{0}, want: "CBCD-"},
+		{name: "the next track is also in play-next", queue: []int{3, 1}, remove: []int{0}, want: "BCD-"},
+		{name: "repeat one", repeat: RepeatOne, queue: []int{3}, remove: []int{0}, want: "BBB"},
+		{name: "then another play-next track plays", queue: []int{3}, remove: []int{0}, edit: func(p *Playlist) {
+			p.Next() // B
+			p.Queue(2)
+			p.Next() // D
+		}, want: "CD-"},
+		{name: "then a waiting track moves up", queue: []int{3}, remove: []int{0}, edit: func(p *Playlist) { p.Move(1, 0) }, want: "CBD-"},
+		{name: "then the next track moves down", queue: []int{3}, remove: []int{0}, edit: func(p *Playlist) { p.Move(0, 1) }, want: "CBD-"},
+		{name: "then a played track moves down", start: 1, queue: []int{3}, remove: []int{1}, edit: func(p *Playlist) { p.Move(0, 2) }, want: "CDA-"},
+		{name: "then the last waiting track moves up", start: 2, queue: []int{0}, remove: []int{2}, edit: func(p *Playlist) { p.Move(2, 0) }, want: "-"},
+		{name: "then shuffle goes on and off", queue: []int{3}, remove: []int{0}, edit: func(p *Playlist) { p.ToggleShuffle(); p.ToggleShuffle() }, want: "BCD-"},
+		{name: "then an undo of another edit", queue: []int{3}, remove: []int{0}, edit: func(p *Playlist) {
+			before := p.Snapshot()
+			p.Remove(0)
+			p.Restore(before)
+		}, want: "BCD-"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := makePlaylist(4, false)
+			p.SetIndex(tt.start)
+			p.SetRepeat(tt.repeat)
+			for _, idx := range tt.queue {
+				p.Queue(idx)
+			}
+			p.Next()
+			for _, idx := range tt.remove {
+				p.Remove(idx)
+			}
+			if tt.edit != nil {
+				tt.edit(p)
+			}
+			assertOrderPosInvariant(t, p)
+
+			preview, _ := p.Preview(len(tt.want), false, nil)
+			var got, previewed strings.Builder
+			for _, track := range preview {
+				previewed.WriteString(track.Title)
+			}
+			for range len(tt.want) {
+				hasNext := p.HasNext()
+				peek, peeked := p.PeekNext()
+				track, ok := p.Next()
+				if hasNext != ok || peeked != ok || peek.Title != track.Title {
+					t.Fatalf("HasNext() = %v and PeekNext() = (%q, %v), but Next() = (%q, %v)", hasNext, peek.Title, peeked, track.Title, ok)
+				}
+				if !ok {
+					got.WriteString("-")
+					break
+				}
+				got.WriteString(track.Title)
+			}
+			if got.String() != tt.want {
+				t.Fatalf("Next() plays %q, want %q", got.String(), tt.want)
+			}
+			if tt.repeat == RepeatOff && previewed.String() != strings.TrimSuffix(tt.want, "-") {
+				t.Fatalf("Preview() = %q, want %q", previewed.String(), tt.want)
+			}
+		})
+	}
+}
