@@ -5,10 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,7 +94,11 @@ func authorize(ctx context.Context, params json.RawMessage, open func(string) er
 			return
 		}
 		values := url.Values{"code": {q.Get("code")}, "redirect_uri": {redirect}, "error": {q.Get("error")}}
-		fmt.Fprintln(w, "Return to cliamp.")
+		// The result closes the server, so send the complete page first.
+		const page = "Return to cliamp.\n"
+		w.Header().Set("Content-Length", strconv.Itoa(len(page)))
+		_, _ = io.WriteString(w, page)
+		_ = http.NewResponseController(w).Flush()
 		select {
 		case result <- values:
 		default:

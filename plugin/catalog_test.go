@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,6 +33,43 @@ func TestProviderFirstUseChecksOriginalApproval(t *testing.T) {
 	}
 	if _, err := m.EmitCommand(t.Context(), md.ID, "ping", nil); err == nil || !strings.Contains(err.Error(), "changed since approval") {
 		t.Fatalf("changed file at first use: %v", err)
+	}
+}
+
+// The callback server closes after the sign-in. The browser gets the complete
+// page first. A lost page is rare, so the test signs in many times.
+func TestAuthorizationSendsPage(t *testing.T) {
+	params := json.RawMessage(`{"url":"https://example.org/authorize"}`)
+	for range 500 {
+		page := make(chan string, 1)
+		_, err := authorize(t.Context(), params, func(target string) error {
+			u, err := url.Parse(target)
+			if err != nil {
+				return err
+			}
+			q := u.Query()
+			go func() {
+				resp, err := http.Get(q.Get("redirect_uri") + "?code=test&state=" + q.Get("state"))
+				if err != nil {
+					page <- err.Error()
+					return
+				}
+				defer resp.Body.Close()
+				body, err := io.ReadAll(resp.Body)
+				if err != nil {
+					page <- err.Error()
+					return
+				}
+				page <- string(body)
+			}()
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := <-page; got != "Return to cliamp.\n" {
+			t.Fatalf("page after the sign-in = %q", got)
+		}
 	}
 }
 
