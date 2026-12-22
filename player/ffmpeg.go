@@ -36,9 +36,11 @@ var ffmpegPipeTimeout = 15 * time.Second
 // input ends.
 const noPipeTimeout = time.Duration(math.MaxInt64)
 
-// ffmpegExitGrace bounds how long Stream waits for a background monitor
-// goroutine to report an FFmpeg exit status after stdout reaches EOF.
-const ffmpegExitGrace = 50 * time.Millisecond
+// ffmpegExitGrace bounds how long Stream waits for the exit status of ffmpeg
+// after its audio ends. A busy computer can need more than a second for it. The
+// goroutine that reads ahead waits, so the speaker plays on. It is a variable so
+// that tests can shorten it.
+var ffmpegExitGrace = 3 * time.Second
 
 const subprocessStderrLimit = 64 * 1024
 
@@ -283,8 +285,7 @@ func (p *ffmpegProcess) wait() error {
 	return p.err
 }
 
-// waitErr polls the background monitor for up to grace without blocking
-// indefinitely under the speaker lock.
+// waitErr returns the exit error of ffmpeg. It waits up to grace for the exit.
 func (p *ffmpegProcess) waitErr(grace time.Duration) error {
 	if p == nil || !p.monitored.Load() {
 		return nil

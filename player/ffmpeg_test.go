@@ -412,6 +412,8 @@ func TestLocalFFmpegStreamReportsLateProcessError(t *testing.T) {
 	writeExecutable(t, filepath.Join(dir, "ffmpeg"), `#!/bin/sh
 printf '\000\100\000\300'
 printf 'decode stopped early\n' >&2
+exec >&-
+sleep 0.3
 exit 9
 `)
 	writeExecutable(t, filepath.Join(dir, "ffprobe"), `#!/bin/sh
@@ -1140,10 +1142,18 @@ func (b *blockingCloser) Close() error {
 	return nil
 }
 
+// shortExitGrace makes Stream wait only 50 ms for an ffmpeg that does not exit.
+func shortExitGrace(t *testing.T) {
+	grace := ffmpegExitGrace
+	ffmpegExitGrace = 50 * time.Millisecond
+	t.Cleanup(func() { ffmpegExitGrace = grace })
+}
+
 func TestFFmpegPipeStreamDoesNotBlockOnInputOrProcess(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX process fixture")
 	}
+	shortExitGrace(t)
 	cmd := exec.Command("sleep", "30")
 	proc := newFFmpegProcess(cmd)
 	if err := cmd.Start(); err != nil {
@@ -1284,6 +1294,7 @@ func TestInputWithoutAudioFails(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixtures")
 	}
+	shortExitGrace(t)
 	for _, tt := range []struct {
 		name   string
 		output string
