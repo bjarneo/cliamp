@@ -10,6 +10,7 @@ import (
 	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/internal/wasmtest"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 // InstalledProvider needs no compile for an approved file. The code section of
@@ -225,6 +226,69 @@ func TestSourceConvert(t *testing.T) {
 			}
 			if got.AlbumID() != tc.wantAlbumID {
 				t.Errorf("AlbumID() = %q, want %q", got.AlbumID(), tc.wantAlbumID)
+			}
+		})
+	}
+}
+
+// A bad row costs only that row. Each row keeps its place, because a plugin
+// removes a track by its index.
+func TestBadRowKeepsTheList(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{
+		ID: "library", Permissions: []string{"provider"}, Provider: &wasm.Provider{Features: []string{"albums", "resolve"}},
+	})
+	m, err := New(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	library, ok := provider.As[provider.AlbumTrackLoader](m.Providers()[0].Provider)
+	if !ok {
+		t.Fatal("the plugin has no albums")
+	}
+
+	const good = `{"id":"1","title":"Good","duration":60}`
+	const noPath = "invalid track path or missing resolver"
+	for _, tt := range []struct {
+		name, row, reason string
+		plays             bool
+	}{
+		{"no path and no ID", `{"title":"Bad"}`, noPath, false},
+		{"local path", `{"title":"Bad","path":"file:///etc/passwd"}`, noPath, false},
+		{"album without an ID", `{"title":"Bad","meta":{"kind":"album"}}`, noPath, false},
+		{"number as the ID", `{"title":"Bad","id":7}`, "cannot unmarshal number", false},
+		{"negative duration", `{"title":"Bad","id":"2","duration":-1}`, "invalid duration", true},
+		{"rating above 5", `{"title":"Bad","id":"2","rating":6}`, "invalid rating", true},
+		{"fraction as the duration", `{"title":"Bad","id":"2","duration":200.5}`, "cannot unmarshal number 200.5", true},
+		{"text as the year", `{"title":"Bad","id":"2","year":"2001"}`, "cannot unmarshal string", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			log := filepath.Join(dir, pluginLogName)
+			if err := os.Truncate(log, 0); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			tracks, err := library.AlbumTracks("[" + good + "," + tt.row + "," + good + "]")
+			if err != nil || len(tracks) != 3 {
+				t.Fatalf("%d tracks, %v", len(tracks), err)
+			}
+			for i, want := range []string{"Good", "Bad", "Good"} {
+				if got := tracks[i]; got.Title != want || got.Unplayable != (i == 1 && !tt.plays) || got.IsAlbum() {
+					t.Errorf("track %d = %+v", i, got)
+				}
+			}
+			if bad := tracks[1]; !strings.HasPrefix(bad.Path, "plugin://library/") || bad.DurationSecs != 0 || bad.UserRating != 0 {
+				t.Errorf("bad track = %+v", bad)
+			}
+			data, err := os.ReadFile(log)
+			if err != nil || !strings.Contains(string(data), "1 of 3 tracks have bad values. The first is track 2: ") || !strings.Contains(string(data), tt.reason) {
+				t.Errorf("log = %q, %v, want %q", data, err, tt.reason)
+			}
+
+			tracks, err = library.AlbumTracks("[" + tt.row + "]")
+			if tt.plays != (err == nil) || !tt.plays && !strings.Contains(err.Error(), tt.reason) {
+				t.Errorf("a list with only this row = %d tracks, %v", len(tracks), err)
 			}
 		})
 	}

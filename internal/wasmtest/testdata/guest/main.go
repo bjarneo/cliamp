@@ -55,6 +55,13 @@ func handle(method string, params json.RawMessage) (any, error) {
 			tracks[i] = map[string]string{"title": page.Body, "path": "https://example.org/song.mp3"}
 		}
 		return tracks, nil
+	case "provider.album_tracks":
+		// The ID holds the answer.
+		var in struct{ ID string }
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(in.ID), nil
 	case "provider.search":
 		// The query holds the URL of a server. Swap the token first, store the
 		// new one and search with it. The title is the number of searches, so

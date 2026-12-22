@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -231,11 +232,35 @@ type item struct {
 	ID         string            `json:"id"`
 	Rating     int               `json:"rating"`
 	Favorite   bool              `json:"favorite"`
+	fault      error             // the row had a value of a wrong type
 }
 
+// rows decodes each row alone, so a value of a wrong type costs that value and
+// not the list.
+type rows []item
+
+func (r *rows) UnmarshalJSON(data []byte) error {
+	var raw []json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*r = make(rows, len(raw))
+	for i, row := range raw {
+		v := &(*r)[i]
+		v.fault = json.Unmarshal(row, v)
+	}
+	return nil
+}
+
+// convert makes a track of each row. It leaves out a duration and a rating that
+// are out of range. A row that cannot play stays as unplayable, because a
+// plugin counts the rows, for example to remove one. The plugin log names the
+// first bad row. A list where no row can play returns an error.
 func (s *Source) convert(items []item) ([]playlist.Track, error) {
 	tracks := make([]playlist.Track, 0, len(items))
-	for _, v := range items {
+	bad, blocked := 0, 0
+	var first error
+	for i, v := range items {
 		path := v.Path
 		isAlbum := v.Meta[playlist.MetaKind] == playlist.MetaKindAlbum && v.Meta[playlist.MetaAlbumID] != ""
 		switch {
@@ -248,10 +273,20 @@ func (s *Source) convert(items []item) ([]playlist.Track, error) {
 		case strings.HasPrefix(path, s.prefix()) && s.has("resolve"):
 		case webURL(path):
 		default:
-			return nil, fmt.Errorf("%s: invalid track path or missing resolver", s.Name())
+			path, v.Unplayable = s.prefix()+url.PathEscape(v.ID), true
+			delete(v.Meta, playlist.MetaKind) // Enter must not open an album.
+			v.fault = cmp.Or(v.fault, errors.New("invalid track path or missing resolver"))
+			blocked++
 		}
-		if v.Duration < 0 || v.Duration > 1<<31-1 || v.Rating < 0 || v.Rating > 5 {
-			return nil, errors.New("invalid duration or rating")
+		if v.Duration < 0 || v.Duration > 1<<31-1 {
+			v.Duration, v.fault = 0, cmp.Or(v.fault, errors.New("invalid duration"))
+		}
+		if v.Rating < 0 || v.Rating > 5 {
+			v.Rating, v.fault = 0, cmp.Or(v.fault, errors.New("invalid rating"))
+		}
+		if v.fault != nil {
+			bad++
+			first = cmp.Or(first, fmt.Errorf("track %d: %w", i+1, v.fault))
 		}
 		meta := map[string]string{"plugin.id": s.guest.ID, "plugin.track": v.ID}
 		for k, value := range v.Meta {
@@ -261,10 +296,16 @@ func (s *Source) convert(items []item) ([]playlist.Track, error) {
 		}
 		tracks = append(tracks, playlist.Track{Path: path, Title: v.Title, Artist: v.Artist, Album: v.Album, Genre: v.Genre, TrackNumber: v.Number, DurationSecs: v.Duration, Year: v.Year, Stream: path != "", Realtime: v.Live, UserRating: v.Rating, Bookmark: v.Favorite, AlbumArtURL: v.ArtURL, ProviderMeta: meta, Unplayable: v.Unplayable, Restricted: v.Restricted})
 	}
+	if blocked > 0 && blocked == len(items) {
+		return nil, fmt.Errorf("%s: %w", s.Name(), first)
+	}
+	if bad > 0 {
+		s.guest.manager.logger.log(s.guest.ID, "warn", "%d of %d tracks have bad values. The first is %v", bad, len(items), first)
+	}
 	return tracks, nil
 }
 func (s *Source) tracks(ctx context.Context, op string, in args) ([]playlist.Track, error) {
-	var items []item
+	var items rows
 	if err := s.call(ctx, op, in, &items); err != nil {
 		return nil, err
 	}
@@ -370,7 +411,7 @@ func (f features) BrowseLabels() (string, string) {
 }
 func (f features) TracksWindow(ctx context.Context, id string, offset, limit int) ([]playlist.Track, bool, error) {
 	var page struct {
-		Tracks []item
+		Tracks rows
 		More   bool
 	}
 	if err := f.call(ctx, "window", args{"id": id, "offset": offset, "limit": limit}, &page); err != nil {
@@ -447,7 +488,7 @@ func (f features) RelatedTracks(ctx context.Context, t playlist.Track, n int) ([
 }
 func (f features) TracksPage(id string, offset int) ([]playlist.Track, int, error) {
 	var page struct {
-		Tracks []item
+		Tracks rows
 		Next   int
 	}
 	if err := f.call(context.Background(), "page", args{"id": id, "offset": offset}, &page); err != nil {
