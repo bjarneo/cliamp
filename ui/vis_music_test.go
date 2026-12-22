@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,23 @@ func TestMusicVisualizersFitPanel(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestDreamWarpPick(t *testing.T) {
+	tests := []struct {
+		share float32
+		want  uint32
+	}{
+		{0, 0},
+		{0.5, 1 << 31},
+		{math.Nextafter32(1, 0), 1<<32 - 1<<8},
+		{1, math.MaxUint32},
+	}
+	for _, tt := range tests {
+		if got := dwPick(tt.share); got != tt.want {
+			t.Errorf("dwPick(%v) = %d, want %d", tt.share, got, tt.want)
+		}
 	}
 }
 

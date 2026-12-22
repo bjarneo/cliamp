@@ -2060,7 +2060,7 @@ func (e *dreamWarpEngine) paint(canvas *musicVisCanvas) {
 		climb = limit / climbs
 	}
 	swap := mvClamp((limit-climbs)/max(float32(1), swaps), 0, 1)
-	picks := [3]uint32{math.MaxUint32, uint32(climb * 4294967295.0), uint32(swap * 4294967295.0)}
+	picks := [3]uint32{math.MaxUint32, dwPick(climb), dwPick(swap)}
 	left := [3]int{math.MaxInt, int(climb * climbs), int(swap * swaps)}
 
 	for row := range rows {
@@ -2085,6 +2085,16 @@ func (e *dreamWarpEngine) paint(canvas *musicVisCanvas) {
 			}
 		}
 	}
+}
+
+// dwPick returns the largest hash of the dots that may get brighter when share
+// of them may. A full share needs its own case, because a float32 rounds
+// math.MaxUint32 up to 1<<32, and amd64 converts that value to 0.
+func dwPick(share float32) uint32 {
+	if share >= 1 {
+		return math.MaxUint32
+	}
+	return uint32(share * math.MaxUint32)
 }
 
 func newDreamWarpDriver() visModeDriver {
