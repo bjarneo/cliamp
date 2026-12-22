@@ -33,6 +33,16 @@ func TestNotifyUsesCallDeadline(t *testing.T) {
 	}
 }
 
+// macOS and Windows supply no notify-send. The error tells the plugin author
+// what the call needs.
+func TestNotifyWithoutProgram(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	s := testService(t, "test", nil, nil)
+	if _, err := s.Call(t.Context(), "notify", []byte(`{"title":"test"}`)); err == nil || !strings.Contains(err.Error(), "needs the program notify-send") {
+		t.Fatalf("notify error = %v, want the program that it needs", err)
+	}
+}
+
 func TestNotifyPassesEndOfOptionsAndMinimalEnv(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX sh for fake notify-send")

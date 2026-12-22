@@ -51,6 +51,9 @@ func notify(ctx context.Context, params json.RawMessage) (any, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if errors.Is(err, exec.ErrNotFound) {
+			return nil, errors.New("notify needs the program notify-send, and this system does not have it")
+		}
 		return nil, fmt.Errorf("notify-send: %w", err)
 	}
 	return true, nil

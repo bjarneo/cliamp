@@ -13,7 +13,7 @@ Create one `pluginservice.New(id, cfg, emit, permissions)` per installed plugin.
 | `fs.mkdir`, `fs.remove` | `{"path":"/tmp/example"}` | Create directories recursively or remove one entry |
 | `http.get`, `http.post` | `{"url":"https://example.org","headers":{"Accept":"text/plain"},"json":{"n":1}}` | `{"status":200,"body":"text"}`. A body over the limit returns an error. |
 | `http.request` | `{"method":"GET","binary":true,"url":"https://example.org/audio"}` | `status`, `headers` and `body`. `binary` selects base64. Methods: GET, HEAD, PUT, POST, PATCH, DELETE. |
-| `notify` | `{"title":"Track","body":"Artist"}` | `notify-send` with a 2 second timeout |
+| `notify` | `{"title":"Track","body":"Artist"}` | `notify-send` with a 2 second timeout. Without this program, as on macOS and Windows, the call returns an error. |
 | `store.set`, `credentials.set` | `{"key":"k","value":{"n":1}}` | Any JSON value |
 | `store.get`, `credentials.get` | `{"key":"k"}` | Value or `null` |
 | `store.delete`, `credentials.delete` | `{"key":"k"}` | Remove one key |

@@ -264,7 +264,7 @@ Declare each other capability in `permissions`. The user sees the list before th
 | `websocket` | Open WebSocket connections |
 | `fs` | Read local files and write files in the permitted directories |
 | `exec` | Run `yt-dlp`, `ffmpeg` and the programs in `allowed_binaries` |
-| `notify` | Send desktop notifications |
+| `notify` | Send desktop notifications on Linux. The call runs `notify-send`, which macOS and Windows do not supply. Handle the error there |
 | `credentials` | Save and read secrets in the credential store of the plugin |
 | `library` | Call the `provider.*`, `playlist.*`, `queue.load`, `lyrics.get` and `history.*` methods of the protocol |
 | `provider` | Register a music provider or a stream resolver |
