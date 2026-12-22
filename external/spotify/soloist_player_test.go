@@ -167,3 +167,49 @@ func TestSoloistOldStreamerLeavesLoadingTrackAlone(t *testing.T) {
 	srv.playing(t, "spotify:track:next")
 	waitCondition(t, d.tracker, func() bool { return d.tracker.started && !d.tracker.userPaused })
 }
+
+// The capture delivers silence after the track. A ring that holds a backlog,
+// for example after a stall of cliamp, then never runs empty.
+func TestSoloistCaptureStreamerEndsWithBacklog(t *testing.T) {
+	_, d := newFakeSoloist(t)
+	ctrl := &soloistController{}
+	ring := newPCMRing(soloistCaptureSampleRate)
+	ring.SetActive(true)
+	s := newSoloistCaptureStreamer(ctrl, d, ring, ctrl.activeStreamer.Add(1), soloistCaptureSampleRate)
+	defer s.Close()
+
+	const backlog = 5000
+	ring.WriteFloat32LE(make([]byte, backlog*8))
+	d.tracker.beginTrack("spotify:track:a", time.Minute)
+	d.tracker.mu.Lock()
+	d.tracker.started, d.tracker.awaitingStart = true, false
+	d.tracker.mu.Unlock()
+
+	buf := make([][2]float64, 512)
+	read := func() (int, bool) {
+		n, ok := s.Stream(buf)
+		ring.WriteFloat32LE(make([]byte, n*8)) // the capture goes on in real time
+		return n, ok
+	}
+	for range 20 {
+		if n, ok := read(); !ok || n != len(buf) {
+			t.Fatalf("Stream() during the track = (%d, %v), want (%d, true)", n, ok, len(buf))
+		}
+	}
+
+	d.tracker.mu.Lock()
+	d.tracker.finished = true
+	d.tracker.mu.Unlock()
+	want := backlog + s.Format().SampleRate.N(soloistCaptureTailGrace)
+	got := 0
+	for got <= 2*want {
+		n, ok := read()
+		got += n
+		if !ok {
+			break
+		}
+	}
+	if got != want {
+		t.Fatalf("frames after the end of the track = %d, want %d", got, want)
+	}
+}

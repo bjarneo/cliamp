@@ -196,6 +196,7 @@ type soloistCaptureStreamer struct {
 	stopOnce   sync.Once
 	paused     atomic.Bool
 	finishedAt atomic.Int64 // unix nanos when track end was observed
+	tail       int          // frames left to play after the track end; only Stream uses it
 
 	mu     sync.Mutex
 	closed bool
@@ -348,7 +349,7 @@ func (s *soloistCaptureStreamer) Stream(samples [][2]float64) (int, bool) {
 			s.mu.Unlock()
 			return 0, false
 		}
-		if n := s.ring.ReadFrames(samples[filled:]); n > 0 {
+		if n := s.readRing(samples[filled:]); n > 0 {
 			filled += n
 			stopTimer()
 			continue
@@ -391,6 +392,22 @@ func (s *soloistCaptureStreamer) Stream(samples [][2]float64) (int, bool) {
 	return filled, true
 }
 
+// readRing copies captured frames into dst. After the track finished, it stops
+// at the end of the tail: the frames that the ring held at that moment, plus
+// the grace window. The capture delivers silence after the track, so a ring
+// with a backlog never runs empty.
+func (s *soloistCaptureStreamer) readRing(dst [][2]float64) int {
+	if !s.daemon.tracker.isFinished() {
+		return s.ring.ReadFrames(dst)
+	}
+	if s.finishedAt.CompareAndSwap(0, time.Now().UnixNano()) {
+		s.tail = s.ring.Buffered() + s.Format().SampleRate.N(soloistCaptureTailGrace)
+	}
+	n := s.ring.ReadFrames(dst[:min(len(dst), s.tail)])
+	s.tail -= n
+	return n
+}
+
 func (s *soloistCaptureStreamer) captureOrDaemonErr() error {
 	if err := s.daemon.tracker.err(); err != nil {
 		return err
@@ -402,18 +419,21 @@ func (s *soloistCaptureStreamer) captureOrDaemonErr() error {
 }
 
 // trackEndState reports whether the track has finished and the capture tail
-// grace window has elapsed. When the track finished but grace remains,
-// tailWait returns the remaining duration to wait for trailing captured audio.
+// has played or its grace window has elapsed. When the track finished but
+// grace remains, tailWait returns the remaining duration to wait for trailing
+// captured audio. Stream calls it when readRing returns no frames.
 func (s *soloistCaptureStreamer) trackEndState() (ended bool, tailWait time.Duration) {
-	if !s.daemon.tracker.isFinished() {
+	finishedAt := s.finishedAt.Load()
+	if finishedAt == 0 {
 		return false, 0
 	}
-	now := time.Now().UnixNano()
-	s.finishedAt.CompareAndSwap(0, now)
+	if s.tail == 0 {
+		return true, 0
+	}
 	if s.ring.Buffered() > 0 {
 		return false, 0
 	}
-	elapsed := time.Duration(now - s.finishedAt.Load())
+	elapsed := time.Duration(time.Now().UnixNano() - finishedAt)
 	if elapsed >= soloistCaptureTailGrace {
 		return true, 0
 	}
