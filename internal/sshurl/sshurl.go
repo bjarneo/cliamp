@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"unicode"
+
+	"github.com/bjarneo/cliamp/internal/termtext"
 )
 
 // Parsed holds the components of an ssh:// URL.
@@ -75,6 +77,14 @@ func Parse(raw string) (Parsed, error) {
 		Port: port,
 		Path: u.Path,
 	}, nil
+}
+
+// LastMessage returns the last line that ssh or its remote command wrote to
+// stderr. This line gives the reason of a failure, and the lines before it are
+// warnings and banners.
+func LastMessage(stderr string) string {
+	stderr = strings.TrimSpace(stderr)
+	return termtext.Clean(stderr[strings.LastIndexByte(stderr, '\n')+1:])
 }
 
 // validSSHComponent rejects leading dashes, whitespace, control characters,

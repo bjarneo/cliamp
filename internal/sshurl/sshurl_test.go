@@ -180,3 +180,19 @@ func TestSSHArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestLastMessage(t *testing.T) {
+	tests := []struct{ name, stderr, want string }{
+		{"nothing", "", ""},
+		{"one line", "cat: /a.mp3: No such file or directory\n", "cat: /a.mp3: No such file or directory"},
+		{"warnings first", "@@@ WARNING @@@\r\n\r\nHost key verification failed.\r\n", "Host key verification failed."},
+		{"escape codes", "\x1b[31mPermission denied\x1b[0m (publickey).\n", "Permission denied (publickey)."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := LastMessage(tt.stderr); got != tt.want {
+				t.Errorf("LastMessage(%q) = %q, want %q", tt.stderr, got, tt.want)
+			}
+		})
+	}
+}

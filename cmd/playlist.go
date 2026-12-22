@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -1102,8 +1103,9 @@ func parseSSHHost(host string) (sshurl.Parsed, error) {
 }
 
 // sshFindAudio returns the absolute paths of the audio files at paths on host.
-// A path without a leading slash starts in the home folder of the remote user,
-// because the remote command runs there.
+// As in a scan of a local folder, an extension can have any case and a name
+// that starts with a dot is left out. A path without a leading slash starts in
+// the home folder of the remote user, because the remote command runs there.
 func sshFindAudio(host string, paths []string) ([]string, error) {
 	parsed, err := parseSSHHost(host)
 	if err != nil {
@@ -1121,43 +1123,67 @@ func sshFindAudio(host string, paths []string) ([]string, error) {
 		if !first {
 			nameArgs = append(nameArgs, "-o")
 		}
-		nameArgs = append(nameArgs, "-name", "'*"+ext+"'")
+		nameArgs = append(nameArgs, "-iname", "'*"+ext+"'")
 		first = false
 	}
 
 	var allFiles []string
 	for _, p := range paths {
 		where, root := "", p
-		relative := !strings.HasPrefix(p, "/")
-		if relative {
+		if !strings.HasPrefix(p, "/") {
 			where, root = "pwd; ", "./"+strings.TrimPrefix(p, "~/")
 		}
-		findCmd := fmt.Sprintf("%sfind %s -type f \\( %s \\) | sort",
+		findCmd := fmt.Sprintf("%sfind %s -type f \\( %s \\)",
 			where, shellQuote(root), strings.Join(nameArgs, " "))
 
 		out, err := sshCommand(parsed, findCmd).Output()
+		files := foundFiles(string(out), root)
 		if err != nil {
-			return nil, fmt.Errorf("ssh find on %s:%s: %w", host, p, err)
-		}
-
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		home := ""
-		if relative {
-			home, lines = lines[0], lines[1:]
-		}
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
+			reason, partial := findFailure(err)
+			err = fmt.Errorf("scan %s:%s: %w", host, p, reason)
+			if !partial || len(files) == 0 {
+				return nil, err
 			}
-			if relative {
-				line = home + "/" + strings.TrimPrefix(line, "./")
-			}
-			allFiles = append(allFiles, line)
+			fmt.Fprintf(os.Stderr, "warning: %v\n", err)
 		}
+		allFiles = append(allFiles, files...)
 	}
 
 	return allFiles, nil
+}
+
+// foundFiles returns the sorted absolute paths of the files that find printed
+// for root. It leaves out each file with a hidden name below root. For a
+// relative root, pwd prints the home folder before the files.
+func foundFiles(out, root string) []string {
+	var files []string
+	home := ""
+	for line := range strings.SplitSeq(out, "\n") {
+		below, ok := strings.CutPrefix(line, root)
+		switch {
+		case !ok:
+			if !strings.HasPrefix(root, "/") && strings.HasPrefix(line, "/") {
+				home = line
+			}
+		case !strings.HasPrefix(below, ".") && !strings.Contains(below, "/."):
+			files = append(files, pathpkg.Join(home, line))
+		}
+	}
+	slices.Sort(files)
+	return files
+}
+
+// findFailure returns the reason of a failed remote find. partial reports that
+// find ran and did not read each folder. Code 255 is a failure of ssh itself.
+func findFailure(err error) (reason error, partial bool) {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		return err, false
+	}
+	if message := sshurl.LastMessage(string(exit.Stderr)); message != "" {
+		err = errors.New(message)
+	}
+	return err, exit.ExitCode() > 0 && exit.ExitCode() != 255
 }
 
 // newProvider returns the local provider. It lists Favorites and Recently

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/sshurl"
-	"github.com/bjarneo/cliamp/internal/termtext"
 
 	"github.com/gopxl/beep/v2"
 
@@ -70,11 +69,10 @@ func (s *sshReadCloser) awaitData() error {
 	case <-time.After(sshStderrWait):
 	}
 	exitErr := s.Close()
-	text := strings.TrimSpace(s.stderr.String())
-	line := termtext.Clean(text[strings.LastIndexByte(text, '\n')+1:])
+	reason := sshurl.LastMessage(s.stderr.String())
 	switch {
-	case line != "":
-		return fmt.Errorf("ssh %s: %s", s.host, strings.TrimPrefix(line, "ssh: "))
+	case reason != "":
+		return fmt.Errorf("ssh %s: %s", s.host, strings.TrimPrefix(reason, "ssh: "))
 	case exitErr != nil:
 		return exitErr
 	}

@@ -33,9 +33,11 @@ cliamp playlist create "Blade Runner" --ssh nas "/Volumes/Music/Blade Runner/"
 cliamp playlist create "Live" --ssh music@nas:2222 /srv/music/live/
 ```
 
-This runs `ssh nas find /path -type f -name '*.mp3' ...` to find audio files. It then creates a TOML playlist with `ssh://` path prefixes. Each path keeps the user and the port, such as `ssh://music@nas:2222/srv/music/live/01.flac`. Playback and `cliamp playlist enrich` connect to the port in each path.
+This runs `ssh nas find /path -type f -iname '*.mp3' ...` to find audio files. It then creates a TOML playlist with `ssh://` path prefixes. Each path keeps the user and the port, such as `ssh://music@nas:2222/srv/music/live/01.flac`. Playback and `cliamp playlist enrich` connect to the port in each path.
 
 A remote path without a leading slash, such as `Music/live`, starts in the home folder of the remote user. The playlist holds the absolute path of each file.
+
+As in a local folder, the scan skips each file and folder with a name that starts with a dot. When the scan fails, the command prints the message of `ssh` or `find` and creates no playlist. When `find` cannot read a subfolder, the command prints a warning and adds the other files.
 
 ## TOML Format
 

@@ -10,22 +10,29 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/sshurl"
+	"github.com/bjarneo/cliamp/resolve"
 )
 
-// fakeSSH puts an ssh script first on PATH. The script writes its arguments,
-// one per line, to the returned file and prints out.
-func fakeSSH(t *testing.T, out string) string {
+// installSSH writes a shell script with the given body as ssh. It returns the
+// folder of the script, for PATH.
+func installSSH(t *testing.T, body string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake ssh binary is a shell script")
 	}
 	dir := t.TempDir()
-	argsFile := filepath.Join(dir, "args")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + shellQuote(argsFile) + "\nprintf '%s\\n' " + shellQuote(out) + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 		t.Fatalf("write fake ssh: %v", err)
 	}
-	t.Setenv("PATH", dir)
+	return dir
+}
+
+// fakeSSH puts an ssh script first on PATH. The script writes its arguments,
+// one per line, to the returned file and prints out.
+func fakeSSH(t *testing.T, out string) string {
+	t.Helper()
+	argsFile := filepath.Join(t.TempDir(), "args")
+	t.Setenv("PATH", installSSH(t, "printf '%s\\n' \"$@\" > "+shellQuote(argsFile)+"\nprintf '%s\\n' "+shellQuote(out)))
 	return argsFile
 }
 
@@ -44,14 +51,7 @@ func sshArgs(t *testing.T, argsFile string) []string {
 // this computer. The command starts in the folder login, as after a login.
 func remoteHost(t *testing.T, login string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake ssh binary is a shell script")
-	}
-	dir := t.TempDir()
-	script := "#!/bin/sh\nfor arg; do remote=$arg; done\ncd " + shellQuote(login) + " && exec sh -c \"$remote\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake ssh: %v", err)
-	}
+	dir := installSSH(t, "for arg; do remote=$arg; done\ncd "+shellQuote(login)+" && exec sh -c \"$remote\"")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
@@ -131,6 +131,60 @@ func TestSSHFindAudioGivesAbsolutePaths(t *testing.T) {
 			}
 			if !slices.Equal(got, []string{tt.want}) {
 				t.Errorf("sshFindAudio(%q) = %q, want [%s]", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
+// A remote folder gives the same files, in the same order, as a local one.
+func TestSSHFindAudioMatchesLocalScan(t *testing.T) {
+	login := t.TempDir()
+	root := filepath.Join(login, ".music")
+	for _, name := range []string{"one.mp3", "TWO.MP3", "three.Flac", "sub/four.FLAC", "sub/._four.FLAC", "._one.mp3", ".trash/old.mp3", "cover.jpg"} {
+		writeAudioFile(t, filepath.Join(root, name))
+	}
+	remoteHost(t, login)
+
+	want, err := resolve.AudioFiles(root, true)
+	if err != nil || len(want) != 4 {
+		t.Fatalf("AudioFiles() = %q, %v, want 4 files", want, err)
+	}
+	// Some versions of find print 2 slashes after a trailing one.
+	for _, path := range []string{root, root + "/", ".music"} {
+		got, err := sshFindAudio("nas", []string{path})
+		if err != nil {
+			t.Fatalf("sshFindAudio(%q) error = %v", path, err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("sshFindAudio(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestSSHFindAudioFailures(t *testing.T) {
+	const missing = "find: '/music': No such file or directory"
+	tests := []struct {
+		name    string
+		ssh     string // script of the fake ssh
+		want    []string
+		wantErr string
+	}{
+		{"missing folder", `echo "` + missing + `" >&2; exit 1`, nil, "scan nas:/music: " + missing},
+		{"refused login", "echo 'nas: Permission denied (publickey).' >&2; exit 255", nil, "scan nas:/music: nas: Permission denied (publickey)."},
+		{"no message", "exit 255", nil, "scan nas:/music: exit status 255"},
+		{"lost connection", "echo /music/a.mp3; echo 'Connection to nas closed.' >&2; exit 255", nil, "scan nas:/music: Connection to nas closed."},
+		{"unreadable subfolder", `echo /music/a.mp3; echo "find: '/music/b': Permission denied" >&2; exit 1`, []string{"/music/a.mp3"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("PATH", installSSH(t, tt.ssh))
+			got, err := sshFindAudio("nas", []string{"/music"})
+			message := ""
+			if err != nil {
+				message = err.Error()
+			}
+			if message != tt.wantErr || !slices.Equal(got, tt.want) {
+				t.Errorf("sshFindAudio() = %q, %q, want %q, %q", got, message, tt.want, tt.wantErr)
 			}
 		})
 	}
