@@ -442,7 +442,8 @@ Each provider in the [cliamp organization](https://github.com/cliamp) is a compl
 | Command | Use |
 |---|---|
 | `cliamp plugins dev hello` | Watch the source. Build and run the diagnostic test after each change. The command does not approve code. |
-| `cliamp plugins install hello/hello.wasm` | Approve and install the new build. |
+| `cliamp plugins install hello/hello.wasm` | Approve and install the first build. |
+| `cliamp plugins update hello` | Approve and install a new build of a plugin that you installed from a local file. |
 | `cliamp plugins reload hello` | Replace the code in the running player after the approval. |
 | `cliamp plugins logs hello` | Show the recent log lines of the plugin. |
 | `cliamp plugins commands` | List the commands of the active plugins. |

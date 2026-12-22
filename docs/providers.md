@@ -46,5 +46,5 @@ For all the changes of cliamp 3, see [Upgrade from cliamp 2.5 to 3.0](upgrading-
 cliamp ignores old provider sections and leaves their values on disk. It does not give prior credentials or sessions to downloaded code.
 Keep `expand_playlist` at the top level. The old YouTube setting still works if the top-level option is absent.
 
-Update with `cliamp plugins update lyrion`. To install a file that you built locally, use `cliamp plugins install ./lyrion.wasm`.
+Update with `cliamp plugins update lyrion`. To install a file that you built locally, use `cliamp plugins install ./lyrion.wasm`. If the provider is already installed, run `cliamp plugins remove lyrion` first.
 Each update requires approval for its content and permissions. See [plugin management](plugins.md#plugin-commands).

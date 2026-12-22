@@ -196,7 +196,7 @@ func install(source, updateID string, yes bool) error {
 		return errors.New("update source ID differs from installed ID")
 	}
 	if info, err := os.Lstat(dest); err == nil && (updateID == "" || !info.Mode().IsRegular()) {
-		return fmt.Errorf("plugin %q already exists at %s (remove it first with: cliamp plugins remove %s)", name, dest, name)
+		return fmt.Errorf("plugin %q already exists at %s. Install a new build with: cliamp plugins update %s. For another source, remove it first with: cliamp plugins remove %s", name, dest, name, name)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("checking destination %s: %w", dest, err)
 	}
