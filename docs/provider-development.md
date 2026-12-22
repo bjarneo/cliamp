@@ -27,10 +27,18 @@ shows the code for the main items.
 - [ ] Send API, auth and download requests through a client from
   `httpclient.NewAPI(timeout)`. Send audio through `httpclient.Streaming`.
   Both clients follow `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`.
+- [ ] For a server that gets a login, wrap the API client in
+  `httpclient.SameServer`. The client then follows a redirect only on the same
+  server, so no other host gets the login. The provider gets each other
+  redirect as a 3xx response and must treat it as an error.
 - [ ] For a server on the local network, wrap a connection error with
   `netdiag.Explain`. macOS users then get the Local Network hint.
 - [ ] For a sign-in that saves a token, keep the token in a
   `credstore.File` in the config directory.
+- [ ] For a server that asks for a device ID, send the ID from
+  `appdir.DeviceID`, as Jellyfin and Emby do. It is random for each
+  installation. It is in the data directory, so a copy of the config directory
+  does not take it to another computer.
 - [ ] For a browser sign-in, implement `playlist.Authenticator`. Pass the
   sign-in URL to an `authurl.Observer` behind a package function
   `SetAuthURLObserver`, as Spotify does.
@@ -251,7 +259,7 @@ func NewFromConfig(cfg config.MyServiceConfig) *Provider {
     return &Provider{
         baseURL: cfg.URL,
         token:   cfg.Token,
-        http:    httpclient.NewAPI(30 * time.Second),
+        http:    httpclient.SameServer(httpclient.NewAPI(30 * time.Second)),
     }
 }
 
@@ -386,6 +394,12 @@ file for seeking, and no URL matcher is necessary:
 ```go
 return player.ResolvedSource{URL: u, Buffered: true}, err
 ```
+
+Set `Refused` in the same struct when the URL holds a login that can expire. The
+player calls it when the server answers 401 or 403 to the buffered download. Set
+`Missing` when the server can move the file. The player calls it for a 404. Each
+function returns the URL that the player tries next, 1 time, or the error to
+report.
 
 If the provider needs the buffered download pipeline for stream URLs, such as
 Subsonic endpoints, add its URL matcher to `isBufferedProviderURL` in
