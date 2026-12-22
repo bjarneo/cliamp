@@ -441,6 +441,9 @@ A new playlist name cannot contain `/`, `\`, `:`, `<`, `>`, `"`, `|`, `?` or `*`
 because not every system allows them in a file name. cliamp can still read and
 write existing playlist files with older Unix-only names.
 
+A new name also cannot contain a control character, such as a tab, or be a name
+that Windows reserves, such as `CON`, `NUL` or `COM1`.
+
 ### Creating Playlists Manually
 
 Create the directory, then add a `.toml` file:

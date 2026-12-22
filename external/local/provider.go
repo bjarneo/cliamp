@@ -10,10 +10,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
@@ -108,8 +110,18 @@ func validateNewName(name string) error {
 	if name == ".." || name == "." || strings.TrimSpace(name) == "" {
 		return fmt.Errorf("invalid playlist name %q", name)
 	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return errors.New("a playlist name cannot contain a control character, such as a tab")
+	}
+	if windowsDevice.MatchString(name) {
+		return fmt.Errorf("a playlist name cannot be %s, because Windows reserves it", name)
+	}
 	return nil
 }
+
+// windowsDevice matches a name that Windows keeps for a device, with or without
+// an extension. CON.toml is then the console and not a file.
+var windowsDevice = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)`)
 
 // lock serializes the load-modify-save cycles of playlist writes. The mutex
 // covers goroutines that share this Provider. The file lock covers other

@@ -51,10 +51,17 @@ func TestSafePathRejectsTraversal(t *testing.T) {
 }
 
 func TestValidateNewNameRejectsNonPortableNames(t *testing.T) {
-	bad := []string{"..", ".", "", "   ", "foo/bar", "foo\\bar", "bad:name", "bad?name"}
+	bad := []string{"..", ".", "", "   ", "foo/bar", "foo\\bar", "bad:name", "bad?name", "tab\tname", "line\nbreak",
+		"CON", "Con", "nul", "AUX.mix", "prn ", "com1", "LPT9"}
 	for _, name := range bad {
 		if err := validateNewName(name); err == nil {
 			t.Errorf("validateNewName(%q) should have returned error", name)
+		}
+	}
+	good := []string{"Rock", "Console", "aux cord", "Nul-set", "COM10", "Best of COM1", "Mix.con", "x."}
+	for _, name := range good {
+		if err := validateNewName(name); err != nil {
+			t.Errorf("validateNewName(%q) = %v, want no error", name, err)
 		}
 	}
 }
