@@ -705,7 +705,8 @@ func (m *Model) plMgrUndoLast() tea.Cmd {
 
 // undoRefreshCmd schedules a provider-pane refresh after a deleted playlist
 // comes back, so the pane lists it without a pill switch. A favorite that comes
-// back also gets its marker, and its service gets it too.
+// back also gets its marker, and its service gets it too. Tracks that load now
+// come from before the undo, so they load again.
 func (m *Model) undoRefreshCmd(undo plManagerUndo) tea.Cmd {
 	switch undo.kind {
 	case plUndoPlaylist:
@@ -715,6 +716,9 @@ func (m *Model) undoRefreshCmd(undo plManagerUndo) tea.Cmd {
 		m.refreshFavSet()
 		m.status.Showf(statusTTLDefault, "Restored: %s", track.DisplayName())
 		return tea.Batch(m.syncTrackFavoriteCmd(track, true), m.refreshPaneAfterLocalWrite())
+	}
+	if m.plManager.loading == undo.name {
+		return m.requestLocalTracks(undo.name, m.plManager.loadAppend)
 	}
 	return nil
 }

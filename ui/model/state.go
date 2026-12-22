@@ -302,6 +302,7 @@ type plManagerState struct {
 	countGen         uint64
 	loadGen          uint64
 	loading          string
+	loadAppend       bool // the tracks of loading go to the queue
 	reload           bool // the open tracks are older than their playlist
 	reloading        bool // a command reads the open tracks again
 	undone           bool // the reload shows an undo

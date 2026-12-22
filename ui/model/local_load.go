@@ -72,7 +72,7 @@ type localTracksMsg struct {
 func (m *Model) requestLocalTracks(name string, appendOnly bool) tea.Cmd {
 	p := m.localProvider
 	gen := nextRequest(&m.plManager.loadGen)
-	m.plManager.loading = name
+	m.plManager.loading, m.plManager.loadAppend = name, appendOnly
 	return func() tea.Msg {
 		tracks, err := p.Tracks(name)
 		msg := localTracksMsg{gen: gen, name: name, appendOnly: appendOnly, tracks: tracks, err: err}

@@ -309,6 +309,26 @@ func TestManagerUndoesTheRemovalOfADirSource(t *testing.T) {
 	}
 }
 
+// The tracks that load during an undo come from before it, so they load again.
+func TestManagerUndoWhileTheTracksLoad(t *testing.T) {
+	m, prov := managerTracksModel(t, "Mix")
+	root := t.TempDir()
+	writeFiles(t, filepath.Join(root, "new.mp3"))
+	if _, err := prov.AddDirSource("Mix", root); err != nil {
+		t.Fatal(err)
+	}
+	press(t, m, "D", "x", "y")
+	old := runCmd(press(t, m, "esc"))
+	undo := press(t, m, "ctrl+z")
+	for _, msg := range old {
+		sendMsg(m, msg)
+	}
+	run(m, undo)
+	if got := plMgrTitles(m); m.plManager.screen != plMgrScreenTracks || got != "A B C new" {
+		t.Fatalf("screen %v with the rows %q, want the track of the restored folder", m.plManager.screen, got)
+	}
+}
+
 // The list counts the tracks of a folder as soon as the playlist holds it.
 func TestManagerListCountsAnAddedFolder(t *testing.T) {
 	for _, tt := range []struct {
