@@ -147,6 +147,7 @@ func TestIgnoredLinesHoldNoSecret(t *testing.T) {
 		"[plex]\ntoken hunter2=x\ntoken: hunter2=x\ntoken:hunter2=x\n\"token\": \"hunter2=x\"\n",
 		"[jellyfin]\npassword = \"abc\nhunter2=\"\n",
 		"[plex]\ntoken =\nhunter2==\n",
+		"[plex]\nlibraries = [\n\"hunter2=\"\nhunter2=\n",
 		"[jellyfin]\npassword = \"\"\"\nabc=\nhunter2=\n\"\"\"\n",
 		"[jellyfin]\npassword = '''abc\nhunter2 = x'''\n",
 		"[my hunter2 section]\n[\"hunter2 x\"]\n",

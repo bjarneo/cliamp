@@ -794,9 +794,15 @@ func plainName(name string) bool {
 	})
 }
 
-// openString reports whether val starts a string that does not end on the line.
-func openString(val string) bool {
-	if val == "" || (val[0] != '"' && val[0] != '\'') {
+// openValue reports whether the next line can hold a part of val. val is empty,
+// or it starts a string or a list that does not end on the line.
+func openValue(val string) bool {
+	switch {
+	case val == "":
+		return true
+	case val[0] == '[':
+		return listEnd(val) < 0
+	case val[0] != '"' && val[0] != '\'':
 		return false
 	}
 	if quotes := strings.Repeat(val[:1], 3); strings.HasPrefix(val, quotes) {
@@ -826,7 +832,7 @@ func Load() (Config, error) {
 
 	section := "" // current [section] header, empty = top-level
 	set := cfg.setter(section)
-	inString := false // the lines after an unclosed quote or an empty value can hold the value
+	inValue := false // the line can hold a part of the value above it
 	var legacyExpandPlaylist *bool
 	for i := 0; i < len(lines); {
 		n := i + 1
@@ -838,7 +844,7 @@ func Load() (Config, error) {
 
 		// Section header: [navidrome], [plex], [plugins.lastfm], etc.
 		if name, ok := sectionHeader(line); ok {
-			section, inString = canonicalSection(name), false
+			section, inValue = canonicalSection(name), false
 			if section == "spotify" {
 				cfg.Spotify.Enabled = true
 			}
@@ -890,20 +896,17 @@ func Load() (Config, error) {
 			}
 			continue
 		}
-		if section == "" && slices.Contains(retiredKeys, key) {
-			continue
-		}
 		err := set(key, val)
 		switch {
-		case err == nil:
+		case err == nil, section == "" && slices.Contains(retiredKeys, key):
 		case !errors.Is(err, errUnknownKey):
 			cfg.ignore(n, key+" "+err.Error())
-		case inString:
+		case inValue:
 			cfg.ignore(n, "unknown key")
 		default:
 			cfg.ignore(n, unknownKey(section, key, val))
 		}
-		inString = val == "" || openString(val) || inString && err != nil
+		inValue = openValue(val) || inValue && err != nil
 	}
 
 	if cfg.ExpandPlaylist == nil {
