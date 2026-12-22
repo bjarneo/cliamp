@@ -17,7 +17,7 @@ To open it by default, set the top-level `provider = "podcast"` in
 - In the main Podcasts provider list, press `/`, type a show name, and press `Enter` to search Apple for up to 100 shows. Typing alone does not send search requests. `Esc` clears the search and restores discovery and subscriptions.
 - Open **Browse Categories**, then choose a **Genre**, then a **Show**. The 19 categories use Apple's genre-name search, not genre charts. Inside these lists, `/` filters the visible entries.
 
-Press `a` on a show in the provider list to append every episode, or `l` to
+Press `a` on a show in the provider list to append its episodes, or `l` to
 append only its newest episode and add it to the end of the queue. Both leave the playlist and the
 queue intact, which is what separates them from `Enter`.
 
@@ -30,6 +30,8 @@ Feeds load the newest 300 playable episodes, newest first by publication date,
 whatever order the feed lists them in. Episodes without a date follow the dated
 ones in feed order. Episode titles, show names, durations, artwork, and episode
 numbers are retained when available. Items without playable audio are skipped.
+The row of a show has the number of episodes that Apple counts. When a show has
+more than 300, a message says how many of them loaded.
 The playlist shows podcast episode titles without repeating the show name on
 every row. If a publisher also puts the show name at the start of each episode
 title (for example, `Show Name - Episode`), that prefix is hidden too. The show

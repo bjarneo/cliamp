@@ -296,6 +296,18 @@ func newestEpisodes(episodes []feedEpisode) []feedEpisode {
 	return episodes[:min(len(episodes), maxFeedEpisodes)]
 }
 
+// AtFeedLimit reports whether tracks are as many episodes of 1 feed as Feed
+// returns. The feed can then hold older episodes.
+func AtFeedLimit(tracks []playlist.Track) bool {
+	if len(tracks) != maxFeedEpisodes {
+		return false
+	}
+	feed := tracks[0].Meta(provider.MetaPodcastFeed)
+	return feed != "" && !slices.ContainsFunc(tracks, func(track playlist.Track) bool {
+		return track.Meta(provider.MetaPodcastFeed) != feed
+	})
+}
+
 // feedEpisode pairs a parsed episode with its full publication time, which
 // orders same-day episodes that the YYYY-MM-DD metadata cannot. A zero time
 // means the item had no parseable date.

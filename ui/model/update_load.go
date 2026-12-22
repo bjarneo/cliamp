@@ -7,6 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/resolve"
 )
 
 // handleYTDLBatch appends a batch of a YouTube radio playlist to the queue
@@ -71,8 +73,21 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 	m.plScroll = 0
 	m.applyHeightMode()
 	m.adjustScroll()
-	m.status.Showf(statusTTLDefault, "Loaded %d episode(s)", len(msg.tracks))
+	m.status.Showf(statusTTLDefault, "Loaded %s", episodeCount(msg.tracks, 0))
 	return m.playCurrentTrack()
+}
+
+// episodeCount names the loaded episodes in a status message. It says when
+// they are only the newest ones of a feed that can hold more. total is the
+// episode count in the row of the show, or 0 when the caller has no row.
+func episodeCount(tracks []playlist.Track, total int) string {
+	switch {
+	case !resolve.AtFeedLimit(tracks):
+		return fmt.Sprintf("%d episode(s)", len(tracks))
+	case total > len(tracks):
+		return fmt.Sprintf("the newest %d of %d episodes", len(tracks), total)
+	}
+	return fmt.Sprintf("the newest %d episodes", len(tracks))
 }
 
 // handleFeedsLoaded appends the tracks that URLs resolved to. It can start
@@ -90,7 +105,11 @@ func (m *Model) handleFeedsLoaded(msg feedsLoadedMsg) tea.Cmd {
 	first := m.playlist.Len()
 	if len(msg.tracks) > 0 {
 		m.appendTracks(msg.tracks...)
-		m.status.Showf(statusTTLDefault, "Loaded %d track(s)", len(msg.tracks))
+		if resolve.AtFeedLimit(msg.tracks) {
+			m.status.Showf(statusTTLDefault, "Loaded %s", episodeCount(msg.tracks, 0))
+		} else {
+			m.status.Showf(statusTTLDefault, "Loaded %d track(s)", len(msg.tracks))
+		}
 	} else {
 		m.status.Warning("No tracks found at URL.", statusTTLDefault)
 	}

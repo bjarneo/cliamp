@@ -505,6 +505,38 @@ func TestFeedLimitAndOrder(t *testing.T) {
 	}
 }
 
+func TestAtFeedLimit(t *testing.T) {
+	feed := func(n int) []playlist.Track {
+		var body strings.Builder
+		body.WriteString(`<rss><channel>`)
+		for i := range n {
+			fmt.Fprintf(&body, `<item><enclosure url="https://example.com/%d.mp3"/></item>`, i)
+		}
+		body.WriteString(`</channel></rss>`)
+		tracks, err := Feed(context.Background(), serveFeed(t, body.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tracks
+	}
+	long, short := feed(400), feed(299)
+	for _, tt := range []struct {
+		name   string
+		tracks []playlist.Track
+		want   bool
+	}{
+		{"long feed", long, true},
+		{"short feed", short, false},
+		{"2 feeds", append(short[:299:299], long[0]), false},
+		{"no feed", make([]playlist.Track, len(long)), false},
+		{"nothing", nil, false},
+	} {
+		if got := AtFeedLimit(tt.tracks); got != tt.want {
+			t.Errorf("%s: AtFeedLimit = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestFeedOldestFirstKeepsNewest(t *testing.T) {
 	// A long-running show listing oldest-first: the newest episodes sit past
 	// the limit and must still be the ones returned, newest first.

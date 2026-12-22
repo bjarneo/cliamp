@@ -9,6 +9,7 @@ import (
 
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
+	"github.com/bjarneo/cliamp/resolve"
 )
 
 // Put the retry key first so it survives truncation on narrow terminals.
@@ -126,8 +127,25 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		msg.tracks = m.playlist.Tracks()
 	}
 	m.applyTracksResume(msg)
+	m.showFeedLimit(msg)
 	m.adjustScroll()
 	return nil
+}
+
+// showFeedLimit tells the listener why the list of a show ends before the
+// number of episodes in the row of the show.
+func (m *Model) showFeedLimit(msg tracksLoadedMsg) {
+	shows, ok := provider.As[provider.ShowLister](m.provider)
+	if !ok || !shows.IsShowID(msg.playlistID) || !resolve.AtFeedLimit(msg.tracks) {
+		return
+	}
+	total := 0
+	for _, row := range m.provPane.lists {
+		if row.ID == msg.playlistID {
+			total = row.TrackCount
+		}
+	}
+	m.status.Showf(statusTTLDefault, "Loaded %s", episodeCount(msg.tracks, total))
 }
 
 // handleCatalogBatch adds a batch of catalog entries to the provider pane.

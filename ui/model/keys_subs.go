@@ -187,12 +187,12 @@ func (m *Model) addSubscriptionEpisodes(tracks []playlist.Track, mode subsLoadMo
 		for i := range tracks {
 			m.playlist.Queue(start + i)
 		}
-		m.status.Showf(statusTTLDefault, "Queued %d episode(s) from %s", len(tracks), showName)
+		m.status.Showf(statusTTLDefault, "Queued %s from %s", episodeCount(tracks, 0), showName)
 	case subsLoadLatest:
 		m.playlist.Queue(start)
 		m.status.Showf(statusTTLDefault, "Queued %s", tracks[0].DisplayName())
 	default:
-		m.status.Showf(statusTTLDefault, "Added %d episode(s) from %s", len(tracks), showName)
+		m.status.Showf(statusTTLDefault, "Added %s from %s", episodeCount(tracks, 0), showName)
 	}
 	return start
 }

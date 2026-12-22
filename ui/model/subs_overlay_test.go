@@ -8,6 +8,7 @@ import (
 
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
+	"github.com/bjarneo/cliamp/ui"
 )
 
 // subProv is a stub provider that lists subscriptions and serves their episodes.
@@ -580,4 +581,70 @@ type albumOnlyProv struct{ plainProv }
 
 func (p *albumOnlyProv) AlbumTracks(id string) ([]playlist.Track, error) {
 	return nil, fmt.Errorf("unknown album %q", id)
+}
+
+// The row of a show counts all its episodes, but a feed gives only the newest
+// ones. So the status says so when the list ends at the limit.
+func TestLoadStatusNamesTheFeedLimit(t *testing.T) {
+	const feed = "https://example.com/feed.xml"
+	episodes := func(n int, feed string) []playlist.Track {
+		tracks := make([]playlist.Track, n)
+		for i := range tracks {
+			tracks[i] = playlist.Track{Path: fmt.Sprintf("https://example.com/%d.mp3", i), Stream: true}
+			if feed != "" {
+				tracks[i].ProviderMeta = map[string]string{provider.MetaPodcastFeed: feed}
+			}
+		}
+		return tracks
+	}
+	open := func(rows int, id string) func(*Model, []playlist.Track) {
+		return func(m *Model, tracks []playlist.Track) {
+			m.provPane.lists = []playlist.PlaylistInfo{{ID: "f:other", TrackCount: 9000}, {ID: id, TrackCount: rows}}
+			m.handleTracksLoaded(tracksLoadedMsg{tracks: tracks, playlistID: id, providerName: m.provider.Name()})
+		}
+	}
+	browse := func(m *Model, tracks []playlist.Track) {
+		m.navBrowser = navBrowserState{visible: true, openInPlaylist: true, prov: m.provider, selAlbum: provider.AlbumInfo{ID: feed, TrackCount: 2000}}
+		m.handleNavTracksLoaded(navTracksLoadedMsg{tracks: tracks, gen: m.requests.nav})
+	}
+	add := func(mode subsLoadMode) func(*Model, []playlist.Track) {
+		return func(m *Model, tracks []playlist.Track) { m.addSubscriptionEpisodes(tracks, mode, "Show") }
+	}
+	playFeed := func(m *Model, tracks []playlist.Track) {
+		m.handleFeedTrackResolved(feedTrackResolvedMsg{tracks: tracks})
+	}
+	loadURL := func(m *Model, tracks []playlist.Track) { m.handleFeedsLoaded(feedsLoadedMsg{tracks: tracks}) }
+
+	for _, tt := range []struct {
+		name   string
+		load   func(*Model, []playlist.Track)
+		tracks []playlist.Track
+		want   string
+	}{
+		{"open a long show", open(2819, "f:show"), episodes(300, feed), "Loaded the newest 300 of 2819 episodes"},
+		{"open a long show without a count", open(0, "f:show"), episodes(300, feed), "Loaded the newest 300 episodes"},
+		{"open a short show", open(12, "f:show"), episodes(10, feed), ""},
+		{"open a list that is no show", open(300, "saved"), episodes(300, feed), ""},
+		{"open a long show of a category", browse, episodes(300, feed), "Replaced queue with the newest 300 of 2000 episodes"},
+		{"open a short show of a category", browse, episodes(10, feed), "Replaced queue with 10 tracks"},
+		{"add a long show", add(subsLoadAppend), episodes(300, feed), "Added the newest 300 episodes from Show"},
+		{"add a short show", add(subsLoadAppend), episodes(10, feed), "Added 10 episode(s) from Show"},
+		{"queue a long show", add(subsLoadQueue), episodes(300, feed), "Queued the newest 300 episodes from Show"},
+		{"play a long feed", playFeed, episodes(300, feed), "Loaded the newest 300 episodes"},
+		{"play a short feed", playFeed, episodes(10, feed), "Loaded 10 episode(s)"},
+		{"load the URL of a long feed", loadURL, episodes(300, feed), "Loaded the newest 300 episodes"},
+		{"load the URLs of 2 feeds", loadURL, append(episodes(200, feed), episodes(100, feed+"?2")...), "Loaded 300 track(s)"},
+		{"load the URL of a playlist", loadURL, episodes(300, ""), "Loaded 300 track(s)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := stubSubsModel()
+			engine := &playbackFakeEngine{}
+			m.player, m.vis = engine, ui.NewVisualizer(float64(engine.SampleRate()))
+			m.provider = &sectionedSubProv{subProv: *m.provider.(*subProv), favoritable: map[string]bool{"f:show": true}}
+			tt.load(m, tt.tracks)
+			if m.status.text != tt.want {
+				t.Errorf("status = %q, want %q", m.status.text, tt.want)
+			}
+		})
+	}
 }
