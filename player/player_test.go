@@ -1362,6 +1362,34 @@ func TestFirstStartClosesThePreload(t *testing.T) {
 	}
 }
 
+type slowCloseDecoder struct{ *playbackTestDecoder }
+
+func (slowCloseDecoder) Close() error {
+	time.Sleep(30 * time.Millisecond)
+	return nil
+}
+
+// A start can outlast the time that Close gives it and then close its pipeline
+// while Close waits for other closes. The race detector checks this.
+func TestLateStartWhileClosing(t *testing.T) {
+	p := newTestPlayer()
+	p.gapless, p.suspended = &gaplessStreamer{}, true
+	p.speeder = newAtempoStreamer(p.gapless, &p.speed, 44100)
+	p.building.Add(1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		time.Sleep(closeBuildLimit - 20*time.Millisecond)
+		for range 40 {
+			decoder := slowCloseDecoder{newPlaybackTestDecoder()}
+			p.closeAsync(&trackPipeline{decoder: decoder, stream: decoder})
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	p.Close()
+	<-done
+}
+
 func TestPreloadGenInvalidatedOnCommitAndSeek(t *testing.T) {
 	tests := []struct {
 		name string

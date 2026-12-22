@@ -166,8 +166,8 @@ type Player struct {
 	metaCancel         context.CancelFunc     // cancels the active metadata poller; guarded by mu
 	metaGen            uint64                 // increments when metadata polling stops or starts, guarded by mu
 
-	closeWG  sync.WaitGroup // tracks detached pipeline close goroutines
-	building atomic.Int32   // starts, preloads and yt-dlp seeks in flight; Close waits for them
+	closing  atomic.Int32 // detached pipeline closes in flight; Close waits for them
+	building atomic.Int32 // starts, preloads and yt-dlp seeks in flight; Close waits for them
 }
 
 // StreamMetadataResolver matches a stream URL to a now-playing fetcher for
@@ -272,9 +272,9 @@ func (p *Player) closeAsync(ps ...*trackPipeline) {
 	if !hasAny {
 		return
 	}
-	p.closeWG.Add(1)
+	p.closing.Add(1)
 	go func() {
-		defer p.closeWG.Done()
+		defer p.closing.Add(-1)
 		closePipelines(ps...)
 	}()
 }
@@ -1631,5 +1631,7 @@ func (p *Player) Close() {
 	for end := time.Now().Add(closeBuildLimit); p.building.Load() > 0 && time.Now().Before(end); {
 		time.Sleep(5 * time.Millisecond)
 	}
-	p.closeWG.Wait()
+	for p.closing.Load() > 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
 }
