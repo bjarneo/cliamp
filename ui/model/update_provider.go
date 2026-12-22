@@ -196,7 +196,12 @@ func (m *Model) handleCatalogSearch(msg catalogSearchMsg) {
 // handleProvAuthDone loads the provider lists after a sign-in, or keeps the
 // sign-in prompt after a failure.
 func (m *Model) handleProvAuthDone(msg provAuthDoneMsg) tea.Cmd {
-	if msg.gen != m.requests.auth || !m.isActiveProvider(msg.providerName) {
+	if !m.isActiveProvider(msg.providerName) {
+		return nil
+	}
+	// The user can leave the provider during a sign-in and come back. The pane
+	// then shows the prompt again, and a late success answers it.
+	if msg.gen != m.requests.auth && (msg.err != nil || !m.provPane.signIn) {
 		return nil
 	}
 	m.provPane.authURL = ""

@@ -16,6 +16,7 @@ import (
 
 	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/internal/wasmtest"
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 // limitManager runs the test provider with a server for its HTTP requests.
@@ -29,7 +30,7 @@ func limitManager(t *testing.T, serve http.HandlerFunc) (m *Manager, dir, url st
 	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{
 		ID: "library", Commands: []string{"host", "ping", "run"}, Permissions: []string{"provider", "http", "websocket", "credentials"}, Provider: &wasm.Provider{},
 	})
-	m, err := New(map[string]map[string]string{"": {"allowed_private_addresses": srv.Listener.Addr().String()}}, nil, nil)
+	m, err := New(map[string]map[string]string{"": {"allowed_private_addresses": srv.Listener.Addr().String()}, "library": {"url": srv.URL}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +159,54 @@ func TestCancelKeepsInstance(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(dir, pluginLogName))
 	if err != nil || !strings.Contains(string(log), "[library] error: spin: "+errAbandoned.Error()) {
 		t.Fatalf("log = %q, %v", log, err)
+	}
+}
+
+// The user can close the browser page of a sign-in. The provider must then ask
+// for a sign-in again, and a new one must not wait for the old one.
+func TestNewSignInEndsTheOldOne(t *testing.T) {
+	opened, approve := make(chan struct{}, 2), make(chan struct{})
+	m, _, _ := limitManager(t, func(w http.ResponseWriter, r *http.Request) {
+		opened <- struct{}{}
+		select {
+		case <-approve:
+		case <-r.Context().Done():
+		}
+	})
+	p := features{&Source{guest: m.plugins[0]}}
+	wait := func(what string, c <-chan error) error {
+		t.Helper()
+		select {
+		case err := <-c:
+			return err
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s waits for the first sign-in", what)
+			return nil
+		}
+	}
+	run := func(call func() error) <-chan error {
+		c := make(chan error, 1)
+		go func() { c <- call() }()
+		return c
+	}
+	lists := func() error { _, err := p.Playlists(); return err }
+
+	first := run(p.Authenticate)
+	<-opened
+	if err := wait("the list", run(lists)); !errors.Is(err, playlist.ErrNeedsAuth) {
+		t.Fatalf("list during a sign-in: %v, want %v", err, playlist.ErrNeedsAuth)
+	}
+	second := run(p.Authenticate)
+	if err := wait("the second sign-in", first); !errors.Is(err, context.Canceled) {
+		t.Fatalf("first sign-in: %v, want a cancel", err)
+	}
+	<-opened
+	close(approve)
+	if err := wait("the second sign-in", second); err != nil {
+		t.Fatalf("second sign-in: %v", err)
+	}
+	if err := wait("the list", run(lists)); err != nil {
+		t.Fatalf("list after the sign-in: %v", err)
 	}
 }
 

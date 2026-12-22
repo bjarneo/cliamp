@@ -80,7 +80,16 @@ func handle(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &in); err != nil {
 			return nil, err
 		}
-		if in.Code != "example" {
+		if in.Code == "" {
+			// Sign in with a browser. The server answers when the user ends it.
+			var config struct{ URL string }
+			if err := cliamp.Call("config", nil, &config); err != nil {
+				return nil, err
+			}
+			if err := cliamp.Call("http.get", map[string]string{"url": config.URL + "/device"}, nil); err != nil {
+				return nil, err
+			}
+		} else if in.Code != "example" {
 			return nil, errors.New("wrong code")
 		}
 		signedIn = true

@@ -416,6 +416,36 @@ func TestProviderAuthFailureKeepsSignInPrompt(t *testing.T) {
 	}
 }
 
+// The user can leave a provider while its sign-in waits in the browser. Back in
+// the pane, the prompt shows again, and a late success of that sign-in answers it.
+func TestLateSignInAnswersThePrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		prompt     bool
+		err        error
+		wantPrompt bool
+		wantLoad   bool
+	}{
+		{name: "success at the prompt", prompt: true, wantLoad: true},
+		{name: "failure at the prompt", prompt: true, err: errors.New("canceled"), wantPrompt: true},
+		{name: "success without a prompt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newCustomStreamModel(&playbackFakeEngine{})
+			gen := nextRequest(&m.requests.auth)
+			m.resetProviderNav()
+			m.provPane.loading = false
+			m.provPane.signIn = tc.prompt
+
+			updated, _ := m.Update(provAuthDoneMsg{providerName: "Spotify", gen: gen, err: tc.err})
+			m = updated.(Model)
+			if m.provPane.signIn != tc.wantPrompt || m.provPane.loading != tc.wantLoad || m.err != nil {
+				t.Errorf("provPane.signIn = %v, provPane.loading = %v, err = %v, want %v, %v and no error", m.provPane.signIn, m.provPane.loading, m.err, tc.wantPrompt, tc.wantLoad)
+			}
+		})
+	}
+}
+
 // Favorites, Recently Played and saved playlists keep provider tracks that
 // open over the network at play time, such as qobuz:// tracks. A reloaded
 // track must start and seek off the Update goroutine. This also holds for a

@@ -29,6 +29,7 @@ cliamp --provider lyrion
 
 Find installed services under **Provider Plugins** in `cliamp setup`. Press `/` to filter by name. Press `Ctrl+S` to save.
 Press `p` to open the provider or `d` to make it the default. **Startup & Folders** lists individual views.
+Some providers open a page in your browser to sign in. If you closed the page, select the provider again and press Enter for a new one.
 The YouTube Music module supplies three views: `yt`, `youtube` and `ytmusic`. `abs` selects the Audiobookshelf module.
 Direct links and public `yt-dlp` search work without a provider plugin.
 

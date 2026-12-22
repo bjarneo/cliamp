@@ -376,7 +376,8 @@ Track arguments from the provider bridge use the exported fields of `playlist.Tr
 
 For device authorization, return `auth_required` from `provider.playlists`. The TUI offers sign-in. Use `browser.open` in `provider.authenticate` to open the verification page.
 For a typed code, add `code_prompt` to the `provider` object. cliamp collects the code before it calls `provider.authenticate` with `{"code":"..."}`.
-Authentication has a five-minute deadline. Keep tokens in `credentials` and handle refresh and logout in the guest.
+Authentication has a five-minute deadline. While a sign-in without a code runs, the host answers each other provider call with `auth_required`. A new sign-in cancels the one that runs.
+Keep tokens in `credentials` and handle refresh and logout in the guest.
 
 ## ABI and limits
 

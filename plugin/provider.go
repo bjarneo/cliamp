@@ -164,6 +164,11 @@ func (s *Source) has(feature string) bool { return slices.Contains(s.guest.Provi
 type args = map[string]any
 
 func (s *Source) call(ctx context.Context, op string, in args, out any) error {
+	// A browser sign-in holds the worker until the user finishes it. Do not
+	// wait for it, because the user may have closed the page.
+	if op != "authenticate" && s.guest.signIn.Load() != nil {
+		return playlist.ErrNeedsAuth
+	}
 	if in == nil {
 		in = args{}
 	}
@@ -458,8 +463,19 @@ func (f features) TracksPage(id string, offset int) ([]playlist.Track, int, erro
 	tracks, err := f.convert(page.Tracks)
 	return tracks, page.Next, err
 }
-func (f features) Refresh()                               { f.guest.emit("provider.refresh", args{}) }
-func (f features) Authenticate() error                    { return f.call(context.Background(), "authenticate", nil, nil) }
+func (f features) Refresh() { f.guest.emit("provider.refresh", args{}) }
+
+// Authenticate waits for a sign-in in the browser. It ends an earlier sign-in
+// of the plugin that still waits.
+func (f features) Authenticate() error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if old := f.guest.signIn.Swap(&cancel); old != nil {
+		(*old)()
+	}
+	defer f.guest.signIn.CompareAndSwap(&cancel, nil)
+	return f.call(ctx, "authenticate", nil, nil)
+}
 func (f features) CanFavoriteTrack(t playlist.Track) bool { return f.owns(t) }
 func (f features) SetTrackFavorite(ctx context.Context, t playlist.Track, on bool) error {
 	return f.call(ctx, "favorite", args{"track": t, "favorite": on}, nil)

@@ -91,6 +91,7 @@ type guest struct {
 	frame     atomic.Pointer[frame]
 	rendering atomic.Bool
 	enriched  atomic.Pointer[Track]
+	signIn    atomic.Pointer[context.CancelFunc] // ends the browser sign-in that runs
 }
 
 type PluginFile struct{ Name, Path string }
