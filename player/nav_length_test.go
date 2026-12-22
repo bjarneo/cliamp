@@ -151,10 +151,9 @@ func TestFiniteHTTPSourceIsSeekableWithoutAMatcher(t *testing.T) {
 	if tp.contentLength != int64(len(body)) {
 		t.Errorf("contentLength = %d, want %d", tp.contentLength, len(body))
 	}
-	// The buffered path inspects the first response, closes it, and opens the
-	// URL again for the download, so the server sees two requests.
-	if got := requests.Load(); got != 2 {
-		t.Errorf("requests = %d, want 2 (probe, then buffered download)", got)
+	// The download goes on with the response that told the length.
+	if got := requests.Load(); got != 1 {
+		t.Errorf("requests = %d, want 1", got)
 	}
 }
 

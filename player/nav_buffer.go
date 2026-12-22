@@ -54,17 +54,12 @@ type navBuffer struct {
 	closeErr     error
 }
 
-// newNavBuffer opens an HTTP GET request for rawURL, starts downloading in a
-// background goroutine, and returns immediately. The caller may begin reading
-// from the buffer before the download completes.
+// newNavBufferWith sends an HTTP GET request for rawURL with client, starts
+// downloading in a background goroutine, and returns immediately. The caller
+// may begin reading from the buffer before the download completes.
 //
 // Returns (buffer, contentLength, error). contentLength is -1 when the server
 // does not send a Content-Length header (e.g. chunked transfer encoding).
-func newNavBuffer(rawURL string) (*navBuffer, int64, error) {
-	return newNavBufferWith(httpClient, rawURL)
-}
-
-// newNavBufferWith is newNavBuffer with the client that fetches rawURL.
 func newNavBufferWith(client *http.Client, rawURL string) (*navBuffer, int64, error) {
 	return openNavBuffer(func(ctx context.Context) (io.ReadCloser, int64, error) {
 		resp, err := navBufferGetWith(ctx, client, rawURL)
@@ -83,17 +78,22 @@ func openNavBuffer(open func(context.Context) (io.ReadCloser, int64, error)) (*n
 		return nil, 0, err
 	}
 
-	b, err := newNavBufferFor(body, size, cancel)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	go b.download(body)
-
-	return b, size, nil
+	b, err := downloadNavBuffer(body, size, cancel)
+	return b, size, err
 }
 
-// newNavBufferSegments is like newNavBuffer for an ordered list of segment
+// downloadNavBuffer starts the download of an open response. cancel ends the
+// request. On error the body is closed.
+func downloadNavBuffer(body io.ReadCloser, size int64, cancel context.CancelFunc) (*navBuffer, error) {
+	b, err := newNavBufferFor(body, size, cancel)
+	if err != nil {
+		return nil, err
+	}
+	go b.download(body)
+	return b, nil
+}
+
+// newNavBufferSegments is like newNavBufferWith for an ordered list of segment
 // URLs whose concatenated bytes form one progressive stream (e.g. an fMP4
 // init segment followed by unencrypted media segments). The total length is
 // unknown up front, so the returned contentLength is always -1.

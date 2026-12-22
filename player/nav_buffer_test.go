@@ -16,6 +16,11 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
+// newNavBuffer is newNavBufferWith with the client that most requests use.
+func newNavBuffer(rawURL string) (*navBuffer, int64, error) {
+	return newNavBufferWith(httpClient, rawURL)
+}
+
 // startNavRead reads n bytes from r in a goroutine. started closes before the
 // read begins, and result receives the bytes and the error.
 func startNavRead(r io.Reader, n int) (<-chan struct{}, <-chan navReadResult) {

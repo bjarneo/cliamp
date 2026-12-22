@@ -454,15 +454,15 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// tracking prefixes and signed parameters, so a URL cannot be recognized
 	// from one play to the next.
 	//
-	// The headers have arrived but no audio has been read, so closing here
-	// costs a connection setup and nothing more.
-	if remote && !src.live && src.contentLength > 0 && ffmpegAvailable() {
-		_ = src.body.Close()
-		nb, contentLen, err := newNavBuffer(path)
+	// The headers have arrived but no audio has been read, so the download goes
+	// on with this response. It leaves the stallReader out, because a reader of
+	// the buffer has its own time limit.
+	if resp, ok := src.body.(*stallReader); ok && !src.live && src.contentLength > 0 && ffmpegAvailable() {
+		nb, err := downloadNavBuffer(resp.rc, src.contentLength, resp.cancel)
 		if err != nil {
 			return nil, fmt.Errorf("buffer source: %w", err)
 		}
-		return p.bufferedPipeline(path, nb, contentLen, stale)
+		return p.bufferedPipeline(path, nb, src.contentLength, stale)
 	}
 
 	rc := src.body
