@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -29,6 +30,8 @@ func (p *guest) display(ctx context.Context, group, op string, params json.RawMe
 	if err := json.Unmarshal(params, &a); err != nil {
 		return nil, err
 	}
+	a.Text, a.Title = clip(a.Text, maxText), clip(a.Title, maxText)
+	clipAll(a.Options)
 	up := m.ui.Load()
 	if group == "vis" && op == "list" {
 		return append(ui.VisualizerNames(), m.Visualizers()...), nil
@@ -65,7 +68,8 @@ func (p *guest) display(ctx context.Context, group, op string, params json.RawMe
 			if err := json.Unmarshal(params, &page); err != nil {
 				return nil, err
 			}
-			if len(page.Fields) > 32 || len(page.Actions) > 12 || len(page.Rows) > 10000 {
+			longValue := func(f Input) bool { return len(f.Value) > maxScreenText }
+			if len(page.Fields) > 32 || len(page.Actions) > 12 || len(page.Rows) > 10000 || slices.ContainsFunc(page.Fields, longValue) {
 				return nil, errors.New("screen exceeds limits")
 			}
 			if op == "confirm" {
@@ -74,6 +78,7 @@ func (p *guest) display(ctx context.Context, group, op string, params json.RawMe
 			if len(page.Actions) == 0 {
 				page.Actions = []string{"OK"}
 			}
+			page.clip()
 			page.Owner = p.ID
 			page.Submit = func(action string, index int, values map[string]string) {
 				p.emit("ui.result", args{"token": a.Token, "action": action, "index": index, "values": values})
@@ -163,6 +168,40 @@ func (p *guest) display(ctx context.Context, group, op string, params json.RawMe
 		}
 	}
 	return true, nil
+}
+
+// The TUI scans a whole text in each frame, so a text of 8 MiB blocks the keys
+// for seconds. These limits in bytes are above what a terminal shows.
+const (
+	maxText       = 4 << 10
+	maxScreenText = 64 << 10
+)
+
+func clip(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return strings.ToValidUTF8(text[:limit], "") // The cut can split a character.
+}
+
+func clipAll(texts []string) {
+	for i, text := range texts {
+		texts[i] = clip(text, maxText)
+	}
+}
+
+// clip cuts the texts that the screen only shows. The plugin gets the values of
+// the fields back, so display refuses a long value.
+func (s *Screen) clip() {
+	s.Title, s.Text = clip(s.Title, maxText), clip(s.Text, maxScreenText)
+	clipAll(s.Columns)
+	clipAll(s.Actions)
+	for _, row := range s.Rows {
+		clipAll(row)
+	}
+	for i, f := range s.Fields {
+		s.Fields[i].Label = clip(f.Label, maxText)
+	}
 }
 
 type frame struct {

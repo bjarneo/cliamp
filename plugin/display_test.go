@@ -2,7 +2,13 @@ package plugin
 
 import (
 	"encoding/binary"
+	"encoding/json"
+	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/bjarneo/cliamp/internal/wasm"
 )
 
 // cells builds a cell buffer from a code point with its flags, a foreground
@@ -106,5 +112,65 @@ func TestDecodeFrame(t *testing.T) {
 				t.Fatalf("decodeFrame() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// The TUI scans a whole text in each frame, so a long text of a plugin must not
+// reach it.
+func TestDisplayCutsLongTexts(t *testing.T) {
+	var got []string
+	m := &Manager{}
+	m.ui.Store(&UIProvider{
+		ShowMessage: func(text string, _ time.Duration) { got = append(got, text) },
+		ShowSelect: func(title string, options []string, _ int, _ func(int), _ func()) {
+			got = append(append(got, title), options...)
+		},
+		ShowScreen: func(s Screen) {
+			got = append(got, s.Title, s.Text, s.Columns[0], s.Rows[0][0], s.Fields[0].Label, s.Actions[0])
+		},
+	})
+	p := &guest{Manifest: wasm.Manifest{ID: "p", Permissions: []string{"ui"}}, manager: m}
+
+	for _, tt := range []struct {
+		op     string
+		texts  int
+		params func(text string) any
+	}{
+		{"message", 1, func(s string) any { return args{"text": s} }},
+		{"select", 3, func(s string) any { return args{"title": s, "options": []string{s, s}} }},
+		{"screen", 6, func(s string) any {
+			return Screen{Title: s, Text: s, Columns: []string{s}, Rows: [][]string{{s}}, Fields: []Input{{Label: s, Value: "v"}}, Actions: []string{s}}
+		}},
+	} {
+		for _, text := range []string{"Saved. Lagret på nytt. 保存しました", strings.Repeat("a", 1<<20), strings.Repeat("保", 1<<18)} {
+			got = nil
+			params, err := json.Marshal(tt.params(text))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.display(t.Context(), "ui", tt.op, params); err != nil {
+				t.Fatalf("ui.%s: %v", tt.op, err)
+			}
+			if len(got) != tt.texts {
+				t.Fatalf("ui.%s passed %d texts, want %d", tt.op, len(got), tt.texts)
+			}
+			for i, s := range got {
+				limit := 4 << 10
+				if tt.op == "screen" && i == 1 {
+					limit = 64 << 10 // the text of more than one line
+				}
+				if !strings.HasPrefix(text, s) || !utf8.ValidString(s) || len(s) > limit || len(s) < min(len(text), limit-2) {
+					t.Errorf("ui.%s: text %d has %d of %d bytes", tt.op, i, len(s), len(text))
+				}
+			}
+		}
+	}
+
+	params, err := json.Marshal(Screen{Fields: []Input{{Value: strings.Repeat("a", 1<<20)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.display(t.Context(), "ui", "form", params); err == nil {
+		t.Error("ui.form accepted a value of 1 MiB")
 	}
 }
