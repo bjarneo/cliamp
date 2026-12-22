@@ -1,13 +1,13 @@
 package pluginmgr
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,7 +42,6 @@ func Setup(ctx context.Context, id string) error {
 	if len(m.Fields) == 0 {
 		return errors.New("plugin declares no setup fields")
 	}
-	reader := bufio.NewReader(input)
 	values := map[string]string{}
 	for _, field := range m.Fields {
 		fmt.Fprintf(output, "%s [%s]: ", printable(field.Label), field.Key)
@@ -55,11 +54,13 @@ func Setup(ctx context.Context, id string) error {
 			}
 			value = string(b)
 		} else {
-			line, err := reader.ReadString('\n')
+			value, err = readLine()
+			if errors.Is(err, io.EOF) {
+				return fmt.Errorf("the input ends before the field %s, so no field is saved. Give 1 line for each field", field.Key)
+			}
 			if err != nil {
 				return err
 			}
-			value = strings.TrimRight(line, "\r\n")
 		}
 		if value == "" {
 			continue

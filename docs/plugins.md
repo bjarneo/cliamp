@@ -84,7 +84,7 @@ Install one source per ID. A repository supplies `<id>.wasm` in its root. The re
 `cliamp plugins list` shows the switch of each plugin in the column `ENABLED`. `disable` and `enable` take effect at the next start of cliamp. The switch stays after a removal, so a new install of a disabled plugin is also disabled. The install then prints the step that enables it.
 The installer records the source for updates. An update with the same file reports that the plugin is up to date and asks nothing. A manual copy needs `trust` and manual updates, and `cliamp plugins update --all` skips it.
 
-In a terminal, `cliamp plugins setup subsonic` opens the same wizard. With piped input it reads one line per field in manifest order. Blank lines keep saved values.
+In a terminal, `cliamp plugins setup subsonic` opens the same wizard. With piped input it reads one line per field in manifest order. Blank lines keep saved values. When a line is missing, it saves nothing.
 A secret field requires `credentials` and uses the credential store. The wizard never loads a stored secret into the editor. `Ctrl+T` reveals only new input.
 `cliamp plugins test hello/hello.wasm` starts an isolated diagnostic host. It exercises lifecycle hooks, `ping`, `test` and a visualizer frame when available.
 For a Rust project, run `cargo test --manifest-path hello/Cargo.toml` to test guest logic locally. Native tests receive an error for host calls. Use the Wasm diagnostic host to test the callbacks.

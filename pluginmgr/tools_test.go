@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/appdir"
+	"github.com/bjarneo/cliamp/internal/pluginservice"
 	"github.com/bjarneo/cliamp/internal/plugintrust"
 	"github.com/bjarneo/cliamp/internal/wasm"
 	"github.com/bjarneo/cliamp/internal/wasmtest"
@@ -188,6 +190,49 @@ func TestLocalPluginLifecycle(t *testing.T) {
 	cfg, err = config.Load()
 	if err != nil || cfg.Plugins[md.ID]["enabled"] != "false" {
 		t.Fatal("plugin remains enabled")
+	}
+}
+
+// setup reads 1 line of the piped input for each field. The last line needs no
+// line break. When a line is missing, setup saves nothing.
+func TestSetupReadsPipedInput(t *testing.T) {
+	md := wasm.Manifest{ID: "p", Permissions: []string{"credentials"}, Fields: []wasm.Field{{Key: "url"}, {Key: "password", Secret: true}, {Key: "user"}}}
+	for _, tt := range []struct {
+		name, input, url, user string
+		password               bool
+		wantErr                string
+	}{
+		{"all lines", "https://example.org\nsecret\nguest\n", "https://example.org", "guest", true, ""},
+		{"no last line break", "https://example.org\nsecret\nguest", "https://example.org", "guest", true, ""},
+		{"CRLF", "https://example.org\r\nsecret\r\nguest\r\n", "https://example.org", "guest", true, ""},
+		{"blank line", "https://example.org\n\nguest", "https://example.org", "guest", false, ""},
+		{"missing line", "https://example.org\nsecret\n", "", "", false, "before the field user"},
+		{"no input", "", "", "", false, "before the field url"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			withTempHome(t)
+			silenceOutput(t)
+			dir, err := appdir.PluginDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			wasmtest.Install(t, dir, md)
+			setInput(t, tt.input)
+			if err := Setup(t.Context(), "p"); tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Errorf("Setup = %v, want %q", err, tt.wantErr)
+			}
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, err := pluginservice.CredentialFields("p")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p := cfg.Plugins["p"]; p["url"] != tt.url || p["user"] != tt.user || saved["password"] != tt.password {
+				t.Errorf("saved %v and password %v, want url %q, user %q and password %v", p, saved, tt.url, tt.user, tt.password)
+			}
+		})
 	}
 }
 
