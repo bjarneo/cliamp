@@ -201,21 +201,6 @@ func (s *Service) ipcConnect(ctx context.Context, rawPath string) (any, error) {
 	return map[string]any{"id": id, "pid": os.Getpid()}, nil
 }
 
-// ReleaseIPC closes the IPC connections owned by the current guest instance.
-// The replacement guest starts with no connection IDs.
-func (s *Service) ReleaseIPC() {
-	s.mu.Lock()
-	s.ipcEpoch++
-	conns := s.ipcs
-	s.ipcs = make(map[int64]ipcConn)
-	s.mu.Unlock()
-	for _, conn := range conns {
-		if conn != nil {
-			_ = conn.Close()
-		}
-	}
-}
-
 func (s *Service) ipcByID(id int64) (ipcConn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

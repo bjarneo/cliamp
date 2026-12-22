@@ -4,9 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 type args = map[string]any
@@ -84,4 +91,57 @@ func TestCallLifecycle(t *testing.T) {
 	}
 	s.Close()
 	callError(t, s, "fs.cwd", nil)
+}
+
+// All 3 kinds of connections have a limit, so a guest instance that ended must
+// leave none of them behind.
+func TestReleaseConnections(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.CloseNow()
+		conn.Read(r.Context())
+	}))
+	defer srv.Close()
+	endpoint := args{"url": "ws" + strings.TrimPrefix(srv.URL, "http")}
+	events := make(chan event, 16)
+	s := testService(t, "test", allowServer(srv), func(name string, data any) { events <- event{name, data} })
+	for range 2 {
+		var peers []net.Conn
+		pipe := func() net.Conn {
+			local, peer := net.Pipe()
+			t.Cleanup(func() { peer.Close() })
+			peers = append(peers, peer)
+			return local
+		}
+		s.dc = map[int64]net.Conn{101: pipe(), 102: pipe()}
+		s.ipcs = map[int64]ipcConn{103: pipe(), 104: nil}
+		for range maxSockets {
+			call(t, s, "websocket.connect", endpoint)
+		}
+		s.ReleaseConnections()
+		s.mu.Lock()
+		if len(s.dc)+len(s.sockets)+len(s.ipcs) != 0 {
+			t.Errorf("connections left: Telegram %d, WebSocket %d, IPC %d", len(s.dc), len(s.sockets), len(s.ipcs))
+		}
+		s.mu.Unlock()
+		for i, peer := range peers {
+			if _, err := peer.Read(make([]byte, 1)); err != io.EOF {
+				t.Errorf("connection %d is open: %v", i, err)
+			}
+		}
+		for range maxSockets {
+			select {
+			case e := <-events:
+				if e.name != "websocket.close" {
+					t.Errorf("event = %s, want websocket.close", e.name)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("no websocket.close event")
+			}
+		}
+	}
 }

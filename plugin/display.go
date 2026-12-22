@@ -250,7 +250,7 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 			} else {
 				out, err = p.instance.Render(ctx, data)
 			}
-			p.releaseClosedIPC()
+			p.releaseConnections()
 			if err == nil {
 				var text string
 				text, err = decodeFrame(out, rows, cols)

@@ -116,22 +116,37 @@ func (s *Service) Call(ctx context.Context, method string, params json.RawMessag
 	return nil, fmt.Errorf("unknown plugin method %q", method)
 }
 
-// Close cancels active calls, processes and sockets and waits for their events.
-func (s *Service) Close() {
+// ReleaseConnections closes the Telegram, WebSocket and IPC connections of a
+// guest instance that ended. The next instance does not know their IDs.
+func (s *Service) ReleaseConnections() {
 	s.mu.Lock()
-	s.cancel()
 	s.ipcEpoch++
-	for _, conn := range s.dc {
+	dc, sockets, ipcs := s.dc, s.sockets, s.ipcs
+	s.dc = nil
+	s.sockets = make(map[int64]*websocket.Conn)
+	s.ipcs = make(map[int64]ipcConn)
+	s.mu.Unlock()
+	for _, conn := range dc {
 		conn.Close()
 	}
-	clear(s.dc)
-	for _, conn := range s.ipcs {
+	for _, conn := range sockets {
+		if conn != nil {
+			conn.CloseNow()
+		}
+	}
+	for _, conn := range ipcs {
 		if conn != nil {
 			conn.Close()
 		}
 	}
-	clear(s.ipcs)
+}
+
+// Close cancels active calls, processes and sockets and waits for their events.
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.cancel()
 	s.mu.Unlock()
+	s.ReleaseConnections()
 	s.wg.Wait()
 	s.client.CloseIdleConnections()
 }

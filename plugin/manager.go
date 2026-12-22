@@ -455,21 +455,21 @@ func (p *guest) invoke(ctx context.Context, method string, data any) (json.RawMe
 	// resources immediately, then restore the reactor on the next call without
 	// replaying the interrupted operation.
 	if p.instance.Closed() {
-		p.releaseClosedIPC()
+		p.releaseConnections()
 		if err := p.instance.Start(ctx, p.host); err != nil {
 			return nil, err
 		}
 	}
 	out, err := p.instance.Invoke(ctx, method, data)
-	p.releaseClosedIPC()
+	p.releaseConnections()
 	return out, err
 }
 
-// releaseClosedIPC closes streams that belonged to a reactor that expired after
-// a call deadline, even if the guest is never invoked again.
-func (p *guest) releaseClosedIPC() {
+// releaseConnections closes the connections of an instance that a deadline
+// ended, even if the guest is never invoked again.
+func (p *guest) releaseConnections() {
 	if p.instance != nil && p.instance.Closed() && p.service != nil {
-		p.service.ReleaseIPC()
+		p.service.ReleaseConnections()
 	}
 }
 

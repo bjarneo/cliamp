@@ -211,16 +211,16 @@ func TestIPCReleaseClosesConnections(t *testing.T) {
 			t.Fatal("timed out waiting for accepted connections")
 		}
 	}
-	s.ReleaseIPC()
+	s.ReleaseConnections()
 	for _, conn := range conns {
 		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 		_, err := conn.Read(make([]byte, 1))
 		if err == nil {
-			t.Fatal("connection still open after ReleaseIPC")
+			t.Fatal("connection still open after ReleaseConnections")
 		}
 		var netErr net.Error
 		if errors.As(err, &netErr) && netErr.Timeout() {
-			t.Fatal("connection still open after ReleaseIPC")
+			t.Fatal("connection still open after ReleaseConnections")
 		}
 		_ = conn.Close()
 	}
@@ -230,7 +230,7 @@ func TestIPCReleaseClosesConnections(t *testing.T) {
 		}
 	}
 	if h := call(t, s, "ipc.connect", args{"path": "$TMPDIR/discord.sock"}).(args); h["id"] == nil {
-		t.Fatal("connect after ReleaseIPC returned no id")
+		t.Fatal("connect after ReleaseConnections returned no id")
 	}
 }
 
