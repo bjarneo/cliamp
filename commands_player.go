@@ -1030,7 +1030,7 @@ func rateCommand() *cli.Command {
 		Usage:     "rate the track that plays from 0 to 5 stars",
 		ArgsUsage: "<0-5>",
 		Description: "Sends the rating to the provider of the track. 0 clears the rating.\n" +
-			"The providers that rate tracks are Navidrome, Plex, Jellyfin and Emby.",
+			"The providers that rate tracks are Navidrome and the plugins that support ratings.",
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if err := needArgs(c, 1); err != nil {
 				return err

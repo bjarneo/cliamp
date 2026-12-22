@@ -151,6 +151,21 @@ func TestDocsNameProviderCapabilities(t *testing.T) {
 	}
 }
 
+// TestRateHelpNamesProviders checks the help of cliamp rate against the native
+// providers that rate tracks.
+func TestRateHelpNamesProviders(t *testing.T) {
+	isolateProviderEnv(t)
+	set := buildProviders(everyProviderConfig())
+	t.Cleanup(set.Close)
+	help := rateCommand().Description
+	for _, e := range set.entries {
+		_, rates := provider.As[provider.TrackRater](e.Provider)
+		if named := strings.Contains(help, e.Name); named != rates {
+			t.Errorf("the help names %s: %v, want %v\n%s", e.Name, named, rates, help)
+		}
+	}
+}
+
 // TestDocsProviderKeys checks the provider values that the example config
 // and configuration.md list against providerKeys.
 func TestDocsProviderKeys(t *testing.T) {
