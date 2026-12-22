@@ -148,15 +148,14 @@ func (m *Model) handleFBDirLoaded(msg fbDirLoadedMsg) {
 	if msg.err != nil {
 		fb.err = msg.err.Error()
 	}
-	cursor := max(0, slices.IndexFunc(fb.entries, func(e fbEntry) bool { return e.path == msg.reveal }))
+	fb.cursor = max(0, slices.IndexFunc(fb.entries, func(e fbEntry) bool { return e.path == msg.reveal }))
+	clampScroll(&fb.cursor, &fb.scroll, len(fb.entries), m.fbVisible())
 	if fb.isFiltered() {
-		// The user typed a filter while the folder loaded.
-		fb.savedCursor = cursor
+		// The user typed a filter while the folder loaded. Esc goes back to this
+		// place.
+		fb.savedCursor, fb.savedScroll = fb.cursor, fb.scroll
 		m.fbUpdateFilter()
-		return
 	}
-	fb.cursor = cursor
-	m.fbMaybeAdjustScroll(m.fbVisible())
 }
 
 // readFBDir returns the rows of dir: the parent folder, the folders and then

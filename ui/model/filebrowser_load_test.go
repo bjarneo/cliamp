@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -242,6 +243,25 @@ func TestFileBrowserFilterTypedWhileAFolderLoads(t *testing.T) {
 	pressKey(t, &m, "esc")
 	if got := fbNames(&m); len(got) != 3 || m.fileBrowser.cursor != 0 {
 		t.Fatalf("rows = %v at %d after Esc, want all rows from the top", got, m.fileBrowser.cursor)
+	}
+}
+
+// Esc in the filter shows the folder that the user left, also when the filter
+// opened before the rows of the parent folder arrived.
+func TestFileBrowserFilterKeepsThePlaceOfALateFolder(t *testing.T) {
+	root := t.TempDir()
+	for i := range 40 {
+		writeFiles(t, filepath.Join(root, fmt.Sprintf("album%02d", i), "song.mp3"))
+	}
+	m := newLayoutTestModel(80, 24)
+	m.initialDir = filepath.Join(root, "album30")
+	deliver(&m, pressKey(t, &m, "o"))
+	load := pressKey(t, &m, "h")
+	pressKey(t, &m, "/")
+	deliver(&m, load)
+	pressKey(t, &m, "esc")
+	if body := ansi.Strip(m.renderFileBrowserBody()); !strings.Contains(body, "album30/") {
+		t.Fatalf("body = %q, want the row of the folder that the user left", body)
 	}
 }
 
