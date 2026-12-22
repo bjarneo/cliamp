@@ -271,6 +271,7 @@ See [host service arguments and limits](../internal/pluginservice/api.md) for `f
 `notify` runs `notify-send`. macOS and Windows do not supply this program, so the call returns an error there.
 Each service needs its matching permission except `store`. The `fs` permission can read local files. The `exec` permission runs allowed external programs with your user privileges.
 Protocol calls through `ipc.<method>` or `library.<method>` take the params object of the method and return its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. A plugin cannot call its own provider this way, because its worker waits for the call. Call the function in the guest instead. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
+`queue.add` returns before cliamp reads the `path`. When the path gives no track, `plugins.log` holds the reason. To wait for the result, call `ipc.queue.add`.
 
 ### Local IPC
 

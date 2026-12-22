@@ -79,8 +79,8 @@ type ControlProvider struct {
 	SetEQPreset    func(name string, bands *[10]float64)
 	Next           func()
 	Prev           func()
-	QueueAdd       func(path string) // resolve path/URL and append
-	QueueAddTrack  func(track Track) // append a track table as given, without resolving its path
+	QueueAdd       func(path string, failed func(error)) // resolve path/URL and append; failed gets the reason when that gives no track
+	QueueAddTrack  func(track Track)                     // append a track table as given, without resolving its path
 	QueueAppend    func([]Track)
 	QueueJump      func(index int)    // make index current and play it
 	QueueRemove    func(index int)    // remove track at index

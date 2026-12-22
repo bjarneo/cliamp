@@ -75,8 +75,8 @@ func pluginControlProvider(send func(tea.Msg), methods *ipc.Registry, state func
 		},
 		Next: func() { send(playback.NextMsg{}) },
 		Prev: func() { send(playback.PrevMsg{}) },
-		QueueAdd: func(path string) {
-			send(model.PluginQueueMsg{Op: "add", Path: path})
+		QueueAdd: func(path string, failed func(error)) {
+			send(model.PluginQueueMsg{Op: "add", Path: path, Failed: failed})
 		},
 		QueueAddTrack: func(t plugin.Track) {
 			send(model.PluginQueueMsg{Op: "add_track", Track: trackFromPlugin(t)})

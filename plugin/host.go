@@ -116,7 +116,9 @@ func (p *guest) serve(run context.Context, method string, params json.RawMessage
 		if err := p.require("control"); err != nil {
 			return nil, err
 		}
-		return true, control(m.control.Load(), method, params)
+		return true, control(m.control.Load(), method, params, func(err error) {
+			m.logger.log(p.ID, "error", "%s: %v", method, err)
+		})
 	case "library", "ipc":
 		perm := "library"
 		if group == "ipc" {
@@ -287,7 +289,9 @@ func readState(s *StateProvider, method string) (any, bool) {
 	return nil, false
 }
 
-func control(c *ControlProvider, method string, params json.RawMessage) error {
+// control runs a control method. failed gets the error of a method that ends
+// after control returns.
+func control(c *ControlProvider, method string, params json.RawMessage, failed func(error)) error {
 	if c == nil {
 		return errUnavailable
 	}
@@ -355,7 +359,7 @@ func control(c *ControlProvider, method string, params json.RawMessage) error {
 			t.Stream = t.Stream || playlist.IsURL(t.Path)
 			c.QueueAddTrack(*t)
 		} else if strings.TrimSpace(a.Path) != "" {
-			c.QueueAdd(a.Path)
+			c.QueueAdd(a.Path, failed)
 		} else {
 			return errors.New("missing path or track")
 		}

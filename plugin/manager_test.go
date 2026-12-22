@@ -310,10 +310,10 @@ func TestEQBandRange(t *testing.T) {
 	var band int
 	var db float64
 	c := ControlProvider{SetEQBand: func(idx int, v float64) { band, db = idx, v }}
-	if err := control(&c, "player.set_eq_band", json.RawMessage(`{"band":11}`)); err == nil {
+	if err := control(&c, "player.set_eq_band", json.RawMessage(`{"band":11}`), nil); err == nil {
 		t.Fatal("accepted band 11")
 	}
-	if err := control(&c, "player.set_eq_band", json.RawMessage(`{"band":10,"db":14}`)); err != nil || band != 9 || db != 12 {
+	if err := control(&c, "player.set_eq_band", json.RawMessage(`{"band":10,"db":14}`), nil); err != nil || band != 9 || db != 12 {
 		t.Fatalf("band %d: %f %v", band, db, err)
 	}
 }
@@ -321,18 +321,18 @@ func TestEQBandRange(t *testing.T) {
 func TestSetStreamFormat(t *testing.T) {
 	var got StreamFormat
 	c := ControlProvider{SetStreamFormat: func(f StreamFormat) { got = f }}
-	if err := control(&c, "player.set_stream_format", json.RawMessage(`{"codec":"FLAC","sample_rate":48000,"bit_depth":24,"bitrate":1499}`)); err != nil {
+	if err := control(&c, "player.set_stream_format", json.RawMessage(`{"codec":"FLAC","sample_rate":48000,"bit_depth":24,"bitrate":1499}`), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got != (StreamFormat{Codec: "FLAC", SampleRate: 48000, BitDepth: 24, Bitrate: 1499}) {
 		t.Errorf("format = %+v", got)
 	}
 	for _, bad := range []string{`{"sample_rate":-1}`, `{"bit_depth":65}`, `{"bitrate":100001}`, `{"codec":"a-very-long-codec-name"}`} {
-		if err := control(&c, "player.set_stream_format", json.RawMessage(bad)); err == nil {
+		if err := control(&c, "player.set_stream_format", json.RawMessage(bad), nil); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
 	}
-	if err := control(&c, "player.set_stream_format", json.RawMessage(`{}`)); err != nil || got != (StreamFormat{}) {
+	if err := control(&c, "player.set_stream_format", json.RawMessage(`{}`), nil); err != nil || got != (StreamFormat{}) {
 		t.Errorf("clear: %+v %v", got, err)
 	}
 }

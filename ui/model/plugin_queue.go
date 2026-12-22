@@ -1,11 +1,14 @@
 package model
 
 import (
+	"context"
+	"fmt"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/internal/httpclient"
 	"github.com/bjarneo/cliamp/playlist"
-	"github.com/bjarneo/cliamp/resolve"
 )
 
 // PluginQueueMsg is sent by Wasm plugins (cliamp.queue.*) to mutate the queue.
@@ -15,6 +18,7 @@ import (
 type PluginQueueMsg struct {
 	Op     string           // "add" | "add_track" | "jump" | "remove" | "move"
 	Path   string           // add
+	Failed func(error)      // add: gets the reason when Path gives no track, off the event loop
 	Track  playlist.Track   // add_track
 	Tracks []playlist.Track // append
 	Index  int              // jump, remove, move (from)
@@ -53,7 +57,7 @@ func (m *Model) handlePluginQueue(msg PluginQueueMsg) tea.Cmd {
 	case "append":
 		return m.appendPluginTracks(msg.Tracks...)
 	case "add":
-		return resolvePluginAddCmd(msg.Path)
+		return resolvePluginAddCmd(msg.Path, msg.Failed)
 
 	case "add_track":
 		// Queued as described, like IPC queue.add with tracks: the path is
@@ -141,18 +145,15 @@ func (m *Model) appendPluginTracks(tracks ...playlist.Track) tea.Cmd {
 
 // resolvePluginAddCmd resolves a plugin-supplied path/URL off the UI thread,
 // reusing the same pipeline as CLI positional arguments, and hands the tracks
-// back via pluginQueueAddedMsg.
-func resolvePluginAddCmd(path string) tea.Cmd {
+// back via pluginQueueAddedMsg. failed gets the reason when there is none.
+func resolvePluginAddCmd(path string, failed func(error)) tea.Cmd {
 	return func() tea.Msg {
-		res, err := resolve.Args([]string{path})
-		if err != nil {
-			return pluginQueueAddedMsg{}
+		tracks, err := resolvePaths(context.Background(), []string{path})
+		if err == nil && len(tracks) == 0 {
+			err = fmt.Errorf("found no playable tracks in %s", httpclient.SanitizeURLText(path))
 		}
-		tracks := res.Tracks
-		if len(res.Pending) > 0 {
-			if remote, rerr := resolve.Remote(res.Pending); rerr == nil {
-				tracks = append(tracks, remote...)
-			}
+		if err != nil && failed != nil {
+			failed(err)
 		}
 		return pluginQueueAddedMsg{tracks: tracks}
 	}

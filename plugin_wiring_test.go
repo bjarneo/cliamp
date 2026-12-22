@@ -36,7 +36,7 @@ func TestPluginControlProviderSendsMessages(t *testing.T) {
 		{"seek back", func(c plugin.ControlProvider) { c.Seek(-10) }, playback.SeekMsg{Offset: -10 * time.Second}},
 		{"next", func(c plugin.ControlProvider) { c.Next() }, playback.NextMsg{}},
 		{"prev", func(c plugin.ControlProvider) { c.Prev() }, playback.PrevMsg{}},
-		{"queue.add path", func(c plugin.ControlProvider) { c.QueueAdd("/a.mp3") }, model.PluginQueueMsg{Op: "add", Path: "/a.mp3"}},
+		{"queue.add path", func(c plugin.ControlProvider) { c.QueueAdd("/a.mp3", nil) }, model.PluginQueueMsg{Op: "add", Path: "/a.mp3"}},
 		{
 			"queue.add track",
 			func(c plugin.ControlProvider) {
