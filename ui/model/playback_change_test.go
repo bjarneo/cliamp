@@ -426,6 +426,11 @@ func TestLeftPositionReachesALocalStore(t *testing.T) {
 			local: []string{"a.mp3 2m30s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
 		{name: "natural end", position: 180 * time.Second, setup: func(c *playbackChange) { c.engine.drained = true },
 			msg: tickMsg(time.Now()), local: []string{"a.mp3 3m0s of 3m0s"}, server: []string{"a.mp3 3m0s of 3m0s"}},
+		{name: "quit after a gapless switch", position: time.Second, setup: switchGapless, msg: playback.QuitMsg{},
+			local: []string{"a.mp3 3m0s of 3m0s", "b.mp3 1s of 3m20s"}, server: []string{"a.mp3 3m0s of 3m0s"}},
+		{name: "a seek that waits at a gapless switch", position: time.Second,
+			setup: func(c *playbackChange) { switchGapless(c); seek(6 * time.Second)(c) }, msg: tickMsg(time.Now()),
+			local: []string{"a.mp3 3m0s of 3m0s"}, server: []string{"a.mp3 3m0s of 3m0s"}},
 		{name: "quit before a seek lands", position: under, setup: seek(100 * time.Second),
 			msg: playback.QuitMsg{}, local: []string{"a.mp3 1m40s of 3m0s"}},
 		{name: "quit past half before a seek back lands", position: over, setup: seek(20 * time.Second),
@@ -464,5 +469,76 @@ func TestLeftPositionReachesALocalStore(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// switchGapless lets the engine play the next track. The model has not followed
+// the switch yet.
+func switchGapless(c *playbackChange) {
+	c.engine.gaplessAdvanced, c.engine.lastPlayedDuration = true, 180*time.Second
+	c.engine.duration = 200 * time.Second
+}
+
+// The engine can also switch while a message already runs. The clock then
+// belongs to the next track, and the track that ended still played to its end.
+func TestLeaveAtALateGaplessSwitch(t *testing.T) {
+	for name, leave := range map[string]func(m *Model){
+		"quit":  func(m *Model) { m.quit() },
+		"stop":  func(m *Model) { m.stopPlayback() },
+		"start": func(m *Model) { m.startTrack(playlist.Track{Path: "c.mp3"}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			local := &localReporter{}
+			c := newPlaybackChange()
+			c.m.providers = []provider.Entry{{Key: "p", Name: "P", Provider: local}}
+			c.engine.position = time.Second
+			switchGapless(&c)
+			leave(&c.m)
+			if !c.m.WaitReports(5 * time.Second) {
+				t.Fatal("the reports did not run")
+			}
+			if want := []string{"a.mp3 3m0s of 3m0s"}; !slices.Equal(local.reports, want) {
+				t.Errorf("reports = %q, want %q", local.reports, want)
+			}
+			if path, _ := c.m.ResumeState(); path != "" {
+				t.Errorf("the exit keeps %q, want no track that ended", path)
+			}
+		})
+	}
+}
+
+// slowReporter is a localReporter that starts a track where the last report left
+// it. A report takes a moment, as a write to a file does.
+type slowReporter struct {
+	localReporter
+	position time.Duration
+}
+
+func (r *slowReporter) ReportScrobble(_ playlist.Track, elapsed, _ time.Duration, _ bool) error {
+	time.Sleep(20 * time.Millisecond)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.position = elapsed
+	return nil
+}
+
+func (*slowReporter) CanTrackPosition(playlist.Track) bool { return true }
+
+func (r *slowReporter) TrackPosition(playlist.Track) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.position
+}
+
+func TestReplayStartsAtTheLeftPosition(t *testing.T) {
+	c := newPlaybackChange()
+	c.m.providers = []provider.Entry{{Key: "p", Name: "P", Provider: &slowReporter{position: time.Second}}}
+	track := c.m.playingTrack
+	track.Stream = true
+
+	streamPlayedFrom(t, c.m.playTrack(track))
+
+	if got, want := c.engine.playAtOffsets, []time.Duration{150 * time.Second}; !slices.Equal(got, want) {
+		t.Errorf("starts = %v, want %v", got, want)
 	}
 }

@@ -122,7 +122,7 @@ func (m *Model) clearPlaybackTrack() {
 // the track that was playing and whether the engine had started it. It
 // scrobbles that track through leaveTrack before the engine stops.
 func (m *Model) stopPlayback() (playlist.Track, bool) {
-	m.leaveTrack(m.player.PositionAndDuration())
+	m.leaveAtClock()
 	nextRequest(&m.requests.stream)
 	m.player.SetPlaybackGeneration(m.requests.stream)
 	m.player.Stop()

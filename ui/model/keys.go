@@ -31,11 +31,13 @@ func (m *Model) quitKey() tea.Cmd {
 // quit shuts down the player and signals the TUI to exit.
 func (m *Model) quit() tea.Cmd {
 	m.resetLengthProbe()
-	m.keepExitResume()
+	// Quit leaves the track that plays, as s does, so it can scrobble. A
+	// track that ended has no position to resume.
+	if !m.leaveAtClock() {
+		m.keepExitResume()
+	}
 	m.flushPendingSpeedSave()
 	m.flushPendingEQSave()
-	// Quit leaves the track that plays, as s does, so it can scrobble.
-	m.leaveTrack(m.player.PositionAndDuration())
 	m.cancelLyricsRequest()
 	m.cancelNavContext()
 	m.cancelYTDLArtist()

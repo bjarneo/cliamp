@@ -513,7 +513,7 @@ func (m *Model) startTrack(track playlist.Track) tea.Cmd {
 	}
 	// The track that plays now is left, so it can scrobble before the
 	// engine moves on.
-	m.leaveTrack(m.player.PositionAndDuration())
+	m.leaveAtClock()
 	track, fetchCmd := m.beginPlaybackTrack(track)
 
 	m.buffering = true
@@ -862,6 +862,10 @@ func shouldReconnectOnUnpause(track playlist.Track, idx int, pausedFor time.Dura
 	return pausedFor >= ytdlReconnectPauseThreshold && playlist.IsYTDL(track.Path)
 }
 
+// leftReportWait bounds how long a start waits for the reports before it. The
+// queue can also hold a report to a slow server.
+const leftReportWait = time.Second
+
 // startPosition returns where track should begin. The returned func may make a
 // provider HTTP call, so callers run it on their own goroutine.
 func (m *Model) startPosition(track playlist.Track) func() time.Duration {
@@ -878,7 +882,18 @@ func (m *Model) startPosition(track playlist.Track) func() time.Duration {
 	if positioner == nil {
 		return func() time.Duration { return hint }
 	}
-	return func() time.Duration { return positioner.TrackPosition(track) }
+	var reports *reportQueue
+	if keepsPlaybackState(positioner) {
+		reports = m.ensureRuntime().reports
+	}
+	return func() time.Duration {
+		if reports != nil {
+			// The report of the last play can still wait. A replay must not
+			// start at the position of an older report.
+			reports.wait(leftReportWait)
+		}
+		return positioner.TrackPosition(track)
+	}
 }
 
 // clearResume drops the startup hint for track.

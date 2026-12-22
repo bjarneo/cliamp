@@ -450,10 +450,10 @@ func (m *Model) reportLeftPosition(track playlist.Track, position, duration time
 	m.queueScrobble(reporter, track, position, duration)
 }
 
-// keepsPlaybackState reports whether reporter keeps the listening state on this
-// computer.
-func keepsPlaybackState(reporter provider.PlaybackReporter) bool {
-	_, ok := provider.As[provider.PlaybackStateReporter](reporter)
+// keepsPlaybackState reports whether the provider p keeps the listening state on
+// this computer.
+func keepsPlaybackState(p any) bool {
+	_, ok := provider.As[provider.PlaybackStateReporter](p)
 	return ok
 }
 
@@ -466,12 +466,37 @@ func (m *Model) queueScrobble(reporter provider.PlaybackReporter, track playlist
 	})
 }
 
+// leaveAtClock leaves the track that plays at the engine position, before the
+// engine moves on. After a gapless switch that the tick has not followed yet,
+// that position belongs to the next track. The track that plays is then left at
+// its end, and leaveAtClock returns true.
+func (m *Model) leaveAtClock() (ended bool) {
+	if m.player.GaplessAdvanced() {
+		m.leaveAtEnd()
+		return true
+	}
+	m.leaveTrack(m.player.PositionAndDuration())
+	return false
+}
+
+// leaveAtEnd leaves a track that a gapless switch ended. The track played
+// fully, so elapsed = duration. The player stashed the finished pipeline's real
+// duration at swap time. The metadata is only a fallback for tracks without it.
+func (m *Model) leaveAtEnd() {
+	dur := m.player.LastPlayedDuration()
+	if dur <= 0 {
+		track, _ := m.currentPlaybackTrack()
+		dur = track.Duration()
+	}
+	// A seek that still waits can no longer land in this track.
+	m.resetSeek()
+	m.leaveTrack(dur, dur)
+}
+
 // leaveTrack reports that the listener left the track that plays after
-// elapsed of dur, and scrobbles it when it qualifies. stopPlayback and
-// playTrack call it with the engine position before the engine moves on.
-// It reports only a track that the engine started, and each start once, so
-// a stop or a start that follows the end of a track does not report the
-// track again.
+// elapsed of dur, and scrobbles it when it qualifies. It reports only a track
+// that the engine started, and each start once, so a stop or a start that
+// follows the end of a track does not report the track again.
 func (m *Model) leaveTrack(elapsed, dur time.Duration) {
 	if !m.playingTrackActive || !m.playingTrackStarted || m.playingTrackLeft {
 		return

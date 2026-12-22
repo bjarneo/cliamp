@@ -123,7 +123,7 @@ func (m *Model) skipFailedTrack(track playlist.Track, err error) tea.Cmd {
 		return nil
 	}
 	m.status.Warning(m.failureText("Skipped %s: %s", track, streamFailure(err)), statusTTLDefault)
-	m.leaveTrack(m.player.PositionAndDuration())
+	m.leaveAtClock()
 	m.player.Stop()
 	m.clockFresh = false
 	run.revision = m.playlist.Revision()

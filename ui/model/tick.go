@@ -702,15 +702,7 @@ func (m *Model) followGapless() (tea.Cmd, bool) {
 		return nil, true
 	}
 	// Leave the track that just finished before advancing the playlist.
-	// For gapless, the track played fully (100% ≥ 50%), so elapsed = duration.
-	// The player stashed the finished pipeline's real duration at swap
-	// time; metadata is only a fallback for tracks without it.
-	finishedTrack, _ := m.currentPlaybackTrack()
-	fullDur := m.player.LastPlayedDuration()
-	if fullDur <= 0 {
-		fullDur = finishedTrack.Duration()
-	}
-	m.leaveTrack(fullDur, fullDur)
+	m.leaveAtEnd()
 
 	newTrack, ok := m.advanceToNext(false)
 	if !ok {
