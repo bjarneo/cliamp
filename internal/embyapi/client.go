@@ -667,16 +667,6 @@ func validItemID(id string) bool {
 	return id != ""
 }
 
-// StreamURLFromCurrentAuth returns an authenticated stream URL without doing
-// network I/O. It reports false when password authentication has not run yet.
-func (c *Client) StreamURLFromCurrentAuth(itemID string) (string, bool) {
-	token := c.authToken()
-	if token == "" {
-		return "", false
-	}
-	return c.streamURL(itemID, token), true
-}
-
 // StreamURL returns an authenticated audio URL for a track item.
 func (c *Client) StreamURL(itemID string) string {
 	_ = c.ensureAuth()

@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -594,33 +593,6 @@ func TestStreamURL(t *testing.T) {
 	}
 	if !strings.Contains(u, "ApiKey=tok") {
 		t.Fatalf("URL missing ApiKey: %q", u)
-	}
-}
-
-// TestStreamURLFromCurrentAuth verifies that StreamURLFromCurrentAuth embeds
-// the current token as both ApiKey and api_key, and returns no URL before
-// password authentication completes.
-func TestStreamURLFromCurrentAuth(t *testing.T) {
-	withToken := NewJellyfinClient("https://jf.example.com", "token", "user-1", "", "")
-	got, ok := withToken.StreamURLFromCurrentAuth("track-1")
-	if !ok {
-		t.Fatalf("StreamURLFromCurrentAuth() ok = false, want true")
-	}
-	u, err := url.Parse(got)
-	if err != nil {
-		t.Fatalf("StreamURLFromCurrentAuth() returned invalid URL %q: %v", got, err)
-	}
-	q := u.Query()
-	if q.Get("api_key") != "token" {
-		t.Fatalf("api_key = %q, want token (URL %q)", q.Get("api_key"), got)
-	}
-	if q.Get("ApiKey") != "token" {
-		t.Fatalf("ApiKey = %q, want token (URL %q)", q.Get("ApiKey"), got)
-	}
-
-	passwordOnly := NewJellyfinClient("https://jf.example.com", "", "", "user", "password")
-	if got, ok := passwordOnly.StreamURLFromCurrentAuth("track-1"); ok || got != "" {
-		t.Fatalf("StreamURLFromCurrentAuth() = (%q, %v), want no URL before authentication", got, ok)
 	}
 }
 
