@@ -1,6 +1,7 @@
 package player
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"sync/atomic"
@@ -206,9 +207,12 @@ func (p *Player) prefetchNetworkPipeline(tp *trackPipeline, enabled bool) *track
 // after its audio cannot play from a pipe, so decodeDownloaded plays it after
 // the download. stale is as in decodeDownloaded.
 func (p *Player) bufferedPipeline(path string, nb *navBuffer, contentLen int64, stale func() bool) (*trackPipeline, error) {
+	// The server can keep the first bytes back, so a stale start ends the read.
+	ctx, stop := staleContext(stale)
 	head := nb.newReader()
+	context.AfterFunc(ctx, func() { _ = head.Close() })
 	mdatFirst := readMdatFirst(head)
-	head.Close()
+	stop()
 
 	var decoder beep.StreamSeekCloser
 	var format beep.Format

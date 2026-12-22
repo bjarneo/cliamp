@@ -526,19 +526,21 @@ func (b *navBuffer) completedPathContext(ctx context.Context) (string, bool) {
 }
 
 // waitComplete blocks until the whole download is in the temporary file and
-// returns the path of the file. It calls stale before the wait and each time
-// data arrives, and returns errSourceSuperseded when stale reports true. A nil
-// stale never reports true. As with a read, the wait fails when the download
-// fails or gets no data for the stall timeout.
+// returns the path of the file. It returns errSourceSuperseded once stale
+// reports true. A nil stale never does. As with a read, the wait fails when
+// the download fails or gets no data for the stall timeout.
 func (b *navBuffer) waitComplete(stale func() bool) (string, error) {
+	ctx, stop := staleContext(stale)
+	defer stop()
 	for {
-		if stale != nil && stale() {
-			return "", errSourceSuperseded
-		}
 		b.mu.Lock()
 		done, next := b.done, b.downloaded+1
 		b.mu.Unlock()
-		if err := b.waitFor(next, nil); err != nil {
+		err := b.waitFor(next, ctx.Done())
+		if ctx.Err() != nil {
+			return "", errSourceSuperseded
+		}
+		if err != nil {
 			return "", err
 		}
 		if done {

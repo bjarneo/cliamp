@@ -210,43 +210,65 @@ func TestBufferedMP4MoovFirstStreams(t *testing.T) {
 	}
 }
 
-// A newer request ends the wait for the download, and the download stops.
+// A newer request or a quit ends the wait for the download at once, also when
+// no data arrives. The download stops, and its temporary file is gone.
 func TestBufferedMP4WaitEndsWhenSuperseded(t *testing.T) {
 	if !ffmpegAvailable() {
 		t.Skip("ffmpeg is required for the buffered pipeline")
 	}
 	head := bytes.Join([][]byte{mp4Box("ftyp", 20), mp4Box("free", 0), mp4Header("mdat", 1<<20)}, nil)
-	canceled := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Length", "2000000")
-		_, _ = w.Write(head)
-		w.(http.Flusher).Flush()
-		<-r.Context().Done()
-		close(canceled)
-	}))
-	t.Cleanup(srv.Close)
+	for _, tt := range []struct {
+		name string
+		sent []byte
+	}{
+		{name: "in the audio", sent: head},
+		{name: "before the first byte"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("TMPDIR", dir)
+			t.Setenv("TMP", dir)
+			started, canceled := make(chan struct{}), make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Length", "2000000")
+				_, _ = w.Write(tt.sent)
+				w.(http.Flusher).Flush()
+				close(started)
+				<-r.Context().Done()
+				close(canceled)
+			}))
+			t.Cleanup(srv.Close)
 
-	p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
-	p.RegisterBufferedURLMatcher(func(string) bool { return true })
-	// A newer play request has replaced request 1.
-	p.playGen.Store(2)
+			p := &Player{sr: beep.SampleRate(44100), bitDepth: 16}
+			p.RegisterBufferedURLMatcher(func(string) bool { return true })
+			p.playGen.Store(1)
+			superseded := make(chan time.Time, 1)
+			go func() {
+				<-started
+				time.Sleep(50 * time.Millisecond)
+				superseded <- time.Now()
+				p.playGen.Add(1)
+			}()
 
-	start := time.Now()
-	tp, err := p.buildPipeline(srv.URL, 0, staleFor(&p.playGen, 1))
-	if err == nil {
-		tp.close()
-		t.Fatal("buildPipeline() error = nil, want the superseded error")
-	}
-	if !errors.Is(err, errSourceSuperseded) {
-		t.Fatalf("buildPipeline() error = %v, want %v", err, errSourceSuperseded)
-	}
-	if elapsed := time.Since(start); elapsed > readStallTimeout {
-		t.Errorf("the wait ended after %v, want it to end before the stall timeout", elapsed)
-	}
-	select {
-	case <-canceled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the download went on after the wait ended")
+			tp, err := p.buildPipeline(srv.URL, 0, staleFor(&p.playGen, 1))
+			if err == nil {
+				tp.close() // The caller of a stale start does the same.
+			}
+			if elapsed := time.Since(<-superseded); elapsed > closeBuildLimit/2 {
+				t.Errorf("the wait ended after %v, want it to end at once", elapsed)
+			}
+			if err != nil && !errors.Is(err, errSourceSuperseded) {
+				t.Errorf("buildPipeline() error = %v, want %v", err, errSourceSuperseded)
+			}
+			select {
+			case <-canceled:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the download went on after the wait ended")
+			}
+			if files, err := os.ReadDir(dir); err != nil || len(files) > 0 {
+				t.Errorf("temporary files = %v, %v, want none", files, err)
+			}
+		})
 	}
 }
 
