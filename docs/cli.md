@@ -254,6 +254,8 @@ cliamp playlist enrich "Name" --source metadata   # probe duration/album (forces
 cliamp playlist delete "Name"                   # delete entire playlist
 ```
 
+`create` and `add` take files and folders, not URLs. To save a stream, play it and press `w`.
+
 Sort keys: `track`, `title`, `artist`, `album`, `artist+album`, `path`.
 
 `cliamp playlist doctor --fix` removes missing files with absolute paths from saved playlists. It reports unavailable directories, unresolved relative paths and missing favorites without removal. To remove a favorite, run `cliamp playlist favorite Favorites --index N`.

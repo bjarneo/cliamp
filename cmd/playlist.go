@@ -915,6 +915,9 @@ func playlistDirs(dirs []string) ([]string, error) {
 func collectLocalAudio(paths []string) ([]string, error) {
 	var all []string
 	for _, p := range paths {
+		if playlist.IsURL(p) || strings.HasPrefix(p[len(resolve.URIScheme(p)):], "://") {
+			return nil, fmt.Errorf("%s is a URL, and this command takes only files and folders. To save a stream, play it and press w", p)
+		}
 		abs, err := filepath.Abs(p)
 		if err != nil {
 			return nil, fmt.Errorf("resolve path %q: %w", p, err)

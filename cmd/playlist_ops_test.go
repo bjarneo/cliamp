@@ -124,6 +124,30 @@ func TestPlaylistCreateNoAudio(t *testing.T) {
 	}
 }
 
+// A URL is not a path below the current directory.
+func TestPlaylistCreateAndAddRefuseURL(t *testing.T) {
+	setupTestEnv(t)
+	if _, err := captureStdout(t, func() error { return PlaylistCreate("Old", nil, "", nil) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, url := range []string{"http://127.0.0.1:9/song.mp3", "https://127.0.0.1:9/live", "ssh://nas/music/song.mp3", "file:///music/song.mp3", "ytsearch:lofi"} {
+		want := url + " is a URL"
+		if err := PlaylistCreate("Web", []string{url}, "", nil); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("PlaylistCreate(%s) error = %v, want %q", url, err, want)
+		}
+		if err := PlaylistAdd("Old", []string{url}, nil); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("PlaylistAdd(%s) error = %v, want %q", url, err, want)
+		}
+	}
+	prov, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prov.Exists("Web") {
+		t.Error("the refused command created a playlist")
+	}
+}
+
 func TestPlaylistCreateEmpty(t *testing.T) {
 	setupTestEnv(t)
 
