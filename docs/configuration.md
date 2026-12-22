@@ -300,7 +300,9 @@ to start collapsed despite this setting.
 List views such as provider browsing, file selection, queues, playlists, search
 results, themes, and keybindings use a content-first layout. This layout replaces
 the visualizer and detailed controls with a compact now-playing summary. It leaves
-more rows for navigation. The visualizer picker keeps its live preview.
+more rows for navigation. The visualizer picker keeps its live preview. Lyrics and
+Track Info use this layout only when the terminal is too short to show 10 rows of
+text below the visualizer.
 
 ### Metadata
 

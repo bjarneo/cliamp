@@ -113,6 +113,9 @@ const (
 	compactVisRows = 5
 	// Leave room for a selection and its neighbors, even at 40x10.
 	minListRows = 3
+	// minTextRows is the height below which lyrics and Track Info take the
+	// rows of the visualizer.
+	minTextRows = 10
 )
 
 // The frame padding of a Model that SetPadding did not configure. These

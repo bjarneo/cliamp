@@ -421,8 +421,8 @@ func TestMetadataMoreDetailsFromSettingsFocus(t *testing.T) {
 				updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 				m = updated.(Model)
 			}
-			if info := ansi.Strip(m.renderInfoBody()); m.info.scroll == 0 || !strings.Contains(info, "Path: /selected.mp3") {
-				t.Fatalf("full info did not scroll to Path: scroll=%d\n%s", m.info.scroll, info)
+			if info := ansi.Strip(m.renderInfoBody()); !strings.Contains(info, "Path: /selected.mp3") {
+				t.Fatalf("full info does not reach Path: scroll=%d\n%s", m.info.scroll, info)
 			}
 			updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 			m = updated.(Model)

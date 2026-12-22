@@ -13,6 +13,8 @@ When LRCLIB or NetEase fails and no step finds lyrics, cliamp shows the error, f
 - **Synced lyrics**: For any track whose playback position maps to song time, lyrics scroll automatically and highlight the active line during playback. That covers local files and provider tracks such as Navidrome, Spotify, and Qobuz, plus YouTube/yt-dlp tracks with a known duration. If the highlight is consistently early or late (some Spotify and Musixmatch tracks are offset from the audio master), nudge the timing with `[`/`]` while the lyrics overlay shows timestamped lines; the offset is saved to `lyrics_offset_ms` in your config and applies to all synced sources.
 - **Scroll mode**: For plain lyrics without timestamps, live radio (ICY), and YouTube Live, use `j`/`k` or the arrow keys to scroll manually. Live streams use this mode even with timestamped lyrics and station metadata, because their playback position is not relative to the song.
 
+In a terminal with fewer than 31 rows, the lyrics take the rows of the visualizer. The visualizer returns when you close them.
+
 The playback keys work while the lyrics overlay is open. `Space` pauses, `>` and `<` change the track, `Left` and `Right` seek, and `+` and `-` change the volume. These are the keys of the full-screen visualizer.
 
 cliamp keeps timestamps in embedded LRC lyrics and in `.lrc` files. It shows plain-text lyrics from either in scroll mode.

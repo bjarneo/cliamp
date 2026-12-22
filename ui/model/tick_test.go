@@ -463,7 +463,7 @@ func TestLyricsScreenKeepsVisualizerLive(t *testing.T) {
 	m := Model{
 		vis:    ui.NewVisualizer(44100),
 		width:  80,
-		height: 24,
+		height: 40,
 		lyrics: lyricsState{
 			visible: true,
 		},

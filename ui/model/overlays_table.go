@@ -361,7 +361,8 @@ func (m *Model) overlayOpen(screen topLevelScreen) bool {
 // list the frame. Like overlayOpen, it is a method so the layout can check it
 // on each frame. The visualizer picker keeps the playback chrome for live
 // previews. The queue keeps it too: it holds the same tracks as the playlist
-// and reads as a view of it.
+// and reads as a view of it. Lyrics and Track Info keep it when the text still
+// gets enough rows.
 func (m *Model) overlayContentFirst(screen topLevelScreen) bool {
 	switch screen {
 	case screenKeymap, screenDevicePicker, screenFileBrowser, screenNavBrowser,
@@ -375,6 +376,8 @@ func (m *Model) overlayContentFirst(screen topLevelScreen) bool {
 		return m.plManager.screen == plMgrScreenList || m.plManager.screen == plMgrScreenTracks
 	case screenNetSearch:
 		return m.netSearch.screen == netSearchResults
+	case screenLyrics, screenInfo:
+		return m.height > 0 && m.height-2*defaultPaddingV-fullBaseRows-m.visualizerRowsSetting()-1 < minTextRows
 	}
 	return false
 }

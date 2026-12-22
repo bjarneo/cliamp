@@ -186,6 +186,52 @@ func TestIdleStatusRowGoesToTheList(t *testing.T) {
 	}
 }
 
+// TestTextOverlaysGetEnoughRows checks that lyrics and Track Info take the
+// rows of the visualizer when a short terminal leaves only a few lines.
+func TestTextOverlaysGetEnoughRows(t *testing.T) {
+	for _, tt := range []struct {
+		width, height int
+		visRows       int
+		visualizer    bool
+		wantRows      int
+	}{
+		{width: 40, height: 10, wantRows: 4},
+		{width: 56, height: 16, wantRows: 7},
+		{width: 80, height: 24, wantRows: 14},
+		{width: 80, height: 30, wantRows: 20},
+		{width: 80, height: 40, visualizer: true, wantRows: 10},
+		{width: 60, height: 40, visualizer: true, wantRows: 10},
+		{width: 80, height: 40, visRows: 20, wantRows: 20},
+		{width: 160, height: 48, visualizer: true, wantRows: 10},
+	} {
+		for name, open := range map[string]func(*Model){
+			"lyrics": func(m *Model) { m.lyrics.visible = true },
+			"info":   func(m *Model) { m.info.visible = true },
+		} {
+			t.Run(fmt.Sprintf("%s %dx%d rows %d", name, tt.width, tt.height, tt.visRows), func(t *testing.T) {
+				m := newLayoutTestModel(tt.width, tt.height)
+				m.visRows = tt.visRows
+				m.recomputeLayout()
+				before := m.layout
+				open(&m)
+				m.recomputeLayout()
+				if got := m.visualizerVisible(); got != tt.visualizer {
+					t.Fatalf("visualizer visible = %v, want %v", got, tt.visualizer)
+				}
+				if rows := m.effectivePlaylistVisible(); rows < tt.wantRows {
+					t.Fatalf("text rows = %d, want at least %d", rows, tt.wantRows)
+				}
+				assertViewFits(t, m.View().Content, tt.width, tt.height)
+				m.lyrics.visible, m.info.visible = false, false
+				m.recomputeLayout()
+				if m.layout != before {
+					t.Fatalf("layout after close = %+v, want %+v", m.layout, before)
+				}
+			})
+		}
+	}
+}
+
 func TestExpandedPlaylistWithoutVisualizerFillsTerminal(t *testing.T) {
 	for _, size := range []struct {
 		width, height int
