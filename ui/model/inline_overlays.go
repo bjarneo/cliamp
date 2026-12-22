@@ -637,7 +637,11 @@ func (m Model) renderSearchOverlayBody() string {
 		case m.searchOverlay.confirmReplace:
 			body = m.replacePrompt("the selected result", bodyBudget)
 		case m.searchOverlay.albumLoading:
-			body = bodyLines([]string{loadingLine("Loading album…")}, bodyBudget)
+			noun := "album"
+			if i := m.searchOverlay.cursor; i >= 0 && i < len(m.searchOverlay.results) {
+				noun = albumNoun(m.searchOverlay.results[i])
+			}
+			body = bodyLines([]string{loadingLine("Loading " + noun + "…")}, bodyBudget)
 		case len(m.searchOverlay.results) == 0:
 			body = bodyLines(append([]string{dimStyle.Render("  No results")}, m.localSearchScope()...), bodyBudget)
 		default:

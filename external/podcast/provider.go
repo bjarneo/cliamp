@@ -145,7 +145,7 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 		for _, s := range shows {
 			name := s.Title
 			if p.subscribedLocked(s.FeedURL) {
-				name = "[subscribed] " + name
+				name = provider.SubscribedLabel + name
 			}
 			lists = append(lists, playlist.PlaylistInfo{
 				ID: prefix + ":" + s.FeedURL, Name: name, TrackCount: s.EpisodeCount, Section: section,

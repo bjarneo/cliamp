@@ -199,6 +199,10 @@ type SubscriptionInfo struct {
 	Author string
 }
 
+// SubscribedLabel starts the name of a subscribed show in the lists of a
+// SubscriptionLister. A message about the show leaves it out.
+const SubscribedLabel = "[subscribed] "
+
 // SubscriptionLister is implemented by providers that keep a subscription list
 // locally and can return it without a network call.
 type SubscriptionLister interface {

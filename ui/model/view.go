@@ -156,6 +156,9 @@ func (m Model) providerRowLabel(prefix string, p playlist.PlaylistInfo) string {
 		}
 		prefix += box
 	}
+	if shows, ok := provider.As[provider.ShowLister](m.provider); ok && shows.IsShowID(p.ID) {
+		return countedPlaylistLabel(prefix, p, "episode")
+	}
 	if _, ok := provider.As[provider.ListenerCounter](m.provider); !ok {
 		return playlistLabel(prefix, p)
 	}
@@ -208,10 +211,15 @@ func (m Model) radioPlayingHere(id string) bool {
 // hide the duration: their track counts are cheap estimates, so a runtime
 // total would be misleading.
 func playlistLabel(prefix string, p playlist.PlaylistInfo) string {
+	return countedPlaylistLabel(prefix, p, "track")
+}
+
+// countedPlaylistLabel is playlistLabel with the noun for one track.
+func countedPlaylistLabel(prefix string, p playlist.PlaylistInfo, noun string) string {
 	out := prefix + terminalText(p.Name)
 	var parts []string
 	if p.TrackCount > 0 || p.ID == favorites.PlaylistName {
-		parts = append(parts, countOf(p.TrackCount, "track"))
+		parts = append(parts, countOf(p.TrackCount, noun))
 	}
 	if p.DirSourceCount == 0 {
 		if d := formatPlaylistDuration(playlist.KnownSecs(p.DurationSecs)); d != "" {

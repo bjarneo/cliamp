@@ -297,7 +297,7 @@ func (m *Model) playAlbumImmediate(album playlist.Track, tracks []playlist.Track
 	m.playlist.SelectAdded(idx)
 	m.plCursor = idx
 	m.adjustScroll()
-	m.status.Showf(statusTTLMedium, "Playing album: %s (%s)", album.Title, countOf(len(tracks), "track"))
+	m.status.Showf(statusTTLMedium, "Playing %s: %s (%s)", albumNoun(album), album.Title, trackCount(tracks, 0))
 	return m.playCurrentTrack()
 }
 
@@ -306,7 +306,7 @@ func (m *Model) playAlbumImmediate(album playlist.Track, tracks []playlist.Track
 // to the queue that playAlbumImmediate keeps.
 func (m *Model) replaceWithAlbum(album playlist.Track, tracks []playlist.Track) tea.Cmd {
 	m.replaceQueue(tracks)
-	m.status.Successf(statusTTLMedium, "Replaced queue with album: %s (%s)", album.Title, countOf(len(tracks), "track"))
+	m.status.Successf(statusTTLMedium, "Replaced queue with %s: %s (%s)", albumNoun(album), album.Title, trackCount(tracks, 0))
 	return m.playCurrentTrack()
 }
 
@@ -346,7 +346,7 @@ func (m *Model) replaceQueueAt(tracks []playlist.Track, start int) {
 func (m *Model) appendAlbum(album playlist.Track, tracks []playlist.Track) tea.Cmd {
 	wasEmpty := m.playlist.Len() == 0
 	idx := m.appendTracks(tracks...)
-	m.status.Showf(statusTTLMedium, "Added album: %s (%s)", album.Title, countOf(len(tracks), "track"))
+	m.status.Showf(statusTTLMedium, "Added %s: %s (%s)", albumNoun(album), album.Title, trackCount(tracks, 0))
 	if wasEmpty || m.idleForNewTrack() {
 		m.playlist.SelectAdded(idx)
 		m.plCursor = idx
@@ -364,7 +364,7 @@ func (m *Model) queueAlbumNext(album playlist.Track, tracks []playlist.Track) te
 	for i := range tracks {
 		m.playlist.Queue(idx + i)
 	}
-	m.status.Showf(statusTTLMedium, "Queued album: %s (%s)", album.Title, countOf(len(tracks), "track"))
+	m.status.Showf(statusTTLMedium, "Queued %s: %s (%s)", albumNoun(album), album.Title, trackCount(tracks, 0))
 	if m.idleForNewTrack() {
 		return m.nextTrack()
 	}

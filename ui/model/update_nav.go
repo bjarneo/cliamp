@@ -3,7 +3,6 @@ package model
 import (
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
-	"github.com/bjarneo/cliamp/resolve"
 )
 
 // handleNavArtistsLoaded shows the artist list in the nav browser.
@@ -99,10 +98,7 @@ func (m *Model) handleNavTracksLoaded(msg navTracksLoadedMsg) {
 			m.isActiveProvider(m.navBrowser.prov.Name()) && pr.CanRefreshPlaylist(m.navBrowser.selAlbum.ID) {
 			m.activeProviderPlaylistID = m.navBrowser.selAlbum.ID
 		}
-		loaded := countOf(len(msg.tracks), "track")
-		if resolve.AtFeedLimit(msg.tracks) {
-			loaded = episodeCount(msg.tracks, m.navBrowser.selAlbum.TrackCount)
-		}
+		loaded := trackCount(msg.tracks, m.navBrowser.selAlbum.TrackCount)
 		m.status.Successf(statusTTLDefault, "%sReplaced queue with %s", m.offerReplaceUndo(undo), loaded)
 		return
 	}

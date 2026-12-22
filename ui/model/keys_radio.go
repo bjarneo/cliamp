@@ -1,6 +1,8 @@
 package model
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/playlist"
@@ -76,10 +78,15 @@ func (m *Model) toggleProviderFavorite() tea.Cmd {
 }
 
 // toggleFavorite shares persistence feedback without decorating item metadata.
+// A provider with subscriptions keeps the shows that the user subscribes to.
 func (m *Model) toggleFavorite(prov playlist.Provider, id string) bool {
 	ft, ok := provider.As[provider.FavoriteToggler](prov)
 	if !ok || id == "" {
 		return false
+	}
+	kind, on, off := "Favorite", "Favorited", "Removed"
+	if _, ok := provider.As[provider.SubscriptionLister](prov); ok {
+		kind, on, off = "Subscription", "Subscribed", "Unsubscribed"
 	}
 	var restore func() error
 	if r, ok := provider.As[provider.FavoriteRestorer](prov); ok {
@@ -87,19 +94,35 @@ func (m *Model) toggleFavorite(prov playlist.Provider, id string) bool {
 	}
 	added, name, err := ft.ToggleFavorite(id)
 	if err != nil {
-		m.status.Errorf(statusTTLDefault, "Favorite save failed: %s", err)
+		m.status.Errorf(statusTTLDefault, "%s save failed: %s", kind, err)
 		return false
 	}
 	switch {
 	case added:
-		m.status.Showf(statusTTLMedium, "Favorited: %s", name)
+		m.status.Showf(statusTTLMedium, "%s: %s", on, name)
 	case restore == nil:
-		m.status.Showf(statusTTLMedium, "Removed: %s", name)
+		m.status.Showf(statusTTLMedium, "%s: %s", off, name)
 	default:
 		m.favoriteUndo = &favoriteUndo{prov, id, name, restore, m.favoriteUndo}
-		m.status.Showf(statusTTLMedium, undoKeyHint+" Removed: %s", name)
+		m.status.Showf(statusTTLMedium, undoKeyHint+" %s: %s", off, name)
 	}
 	return true
+}
+
+// favoriteLabel names the f key for the item id of prov. label is its name for
+// a favorite. A provider with subscriptions has a name for each state of a show.
+func favoriteLabel(prov playlist.Provider, id, label string) string {
+	sl, ok := provider.As[provider.SubscriptionLister](prov)
+	if !ok {
+		return label
+	}
+	for _, show := range sl.Subscriptions() {
+		// A row of the provider list has its section before the show ID.
+		if id == show.ID || strings.HasSuffix(id, ":"+show.ID) {
+			return "Unsubscribe"
+		}
+	}
+	return "Subscribe"
 }
 
 // undoFavorite brings back the favorite that f removed last from the list of a

@@ -3,11 +3,13 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/resolve"
 )
 
@@ -139,6 +141,16 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 	return cmd
 }
 
+// trackCount names the loaded tracks in a status message. Tracks that all come
+// from podcast feeds are episodes, and total is as in episodeCount.
+func trackCount(tracks []playlist.Track, total int) string {
+	notEpisode := func(t playlist.Track) bool { return t.Meta(provider.MetaPodcastFeed) == "" }
+	if len(tracks) == 0 || slices.ContainsFunc(tracks, notEpisode) {
+		return countOf(len(tracks), "track")
+	}
+	return episodeCount(tracks, total)
+}
+
 // episodeCount names the loaded episodes in a status message. It says when
 // they are only the newest ones of a feed that can hold more. total is the
 // episode count in the row of the show, or 0 when the caller has no row.
@@ -169,11 +181,7 @@ func (m *Model) handleFeedsLoaded(msg feedsLoadedMsg) tea.Cmd {
 	first := m.playlist.Len()
 	if len(msg.tracks) > 0 {
 		m.appendTracks(msg.tracks...)
-		if resolve.AtFeedLimit(msg.tracks) {
-			m.status.Showf(statusTTLDefault, "Loaded %s", episodeCount(msg.tracks, 0))
-		} else {
-			m.status.Showf(statusTTLDefault, "Loaded %s", countOf(len(msg.tracks), "track"))
-		}
+		m.status.Showf(statusTTLDefault, "Loaded %s", trackCount(msg.tracks, 0))
 	} else {
 		m.status.Warning("No tracks found at URL.", statusTTLDefault)
 	}

@@ -1,6 +1,8 @@
 package model
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/playlist"
@@ -209,7 +211,8 @@ func (m *Model) appendSubscriptionTracks(tracks []playlist.Track, mode subsLoadM
 
 // selectedProviderShow returns the ID and name of the show highlighted in the
 // provider list, and false when the row is a section entry, a browse entry, or
-// the provider lists albums rather than shows.
+// the provider lists albums rather than shows. The name has no subscribed
+// label.
 func (m Model) selectedProviderShow() (id, name string, ok bool) {
 	if m.provPane.loading || m.provPane.cursor < 0 || m.provPane.cursor >= len(m.provPane.lists) {
 		return "", "", false
@@ -225,7 +228,7 @@ func (m Model) selectedProviderShow() (id, name string, ok bool) {
 	if !sl.IsShowID(entry.ID) {
 		return "", "", false
 	}
-	return entry.ID, entry.Name, true
+	return entry.ID, strings.TrimPrefix(entry.Name, provider.SubscribedLabel), true
 }
 
 // loadLatestFromProviderList queues the newest episode of the show highlighted

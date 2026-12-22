@@ -175,8 +175,8 @@ are in `provider/interfaces.go`.
 | `TrackPosition` | Server-side position for one track, read on every play and before a gapless preload. A track with a position above 0 does not preload | `CanTrackPosition(track)`, `TrackPosition(track)` |
 | `ResumeTarget` | Server-side resume position of a playlist | `ResumeTarget(playlistID, tracks)` |
 | `PlaybackStateReporter` | Played and in-progress markers from local state. It must do no I/O | `HasPlaybackState()`, `PlaybackState(track)` |
-| `SubscriptionLister` | The subscriptions overlay | `Subscriptions()` |
-| `ShowLister` | Load the newest episode of a show | `IsShowID(id)` and `AlbumTracks(id)` |
+| `SubscriptionLister` | The subscriptions overlay. The UI says subscribe and not favorite for `f`. Start the row name of a subscribed show with `provider.SubscribedLabel` | `Subscriptions()` |
+| `ShowLister` | Load the newest episode of a show. The row of a show counts episodes | `IsShowID(id)` and `AlbumTracks(id)` |
 | `BrowseLabeler` | Relabel the two levels of the browse overlay, such as Authors and Books | `BrowseLabels()` |
 | `PlaylistWriter` | Add a track to a playlist | `AddTrackToPlaylist(ctx, playlistID, track)` |
 | `PlaylistBatchWriter` | Add many tracks in one write. `provider.AddTracks` falls back to `PlaylistWriter` | `AddTracksToPlaylist(ctx, playlistID, tracks)` |

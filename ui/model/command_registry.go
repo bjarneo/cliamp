@@ -319,7 +319,9 @@ var commandRegistry = []commandSpec{
 		_, _, ok := m.selectedProviderShow()
 		return ok
 	}},
-	{Mode: commandModeProvider, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
+	{Mode: commandModeProvider, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite", LabelFor: func(m *Model) string {
+		return favoriteLabel(m.provider, m.provPane.lists[m.provPane.cursor].ID, "Favorite")
+	}, ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
 		_, ok := provider.As[provider.FavoriteToggler](m.provider)
 		if !ok || m.provPane.loading || m.provPane.cursor < 0 || m.provPane.cursor >= len(m.provPane.lists) || m.selectedProviderListIsBrowseEntry() {
 			return false
@@ -331,7 +333,9 @@ var commandRegistry = []commandSpec{
 	}},
 	{Mode: commandModeNetSearch | commandModeSearchOverlay, Keys: []string{"a"}, KeyLabel: "a", Label: "Add to end", ContextHelp: true, Prominent: true, Enabled: hasSearchSelection},
 	{Mode: commandModeNetSearch | commandModeSearchOverlay, Keys: []string{"q"}, KeyLabel: "q", Label: "Play next", ContextHelp: true, Prominent: true, Enabled: hasSearchSelection},
-	{Mode: commandModeSearchOverlay, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite album", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
+	{Mode: commandModeSearchOverlay, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite album", LabelFor: func(m *Model) string {
+		return favoriteLabel(m.searchOverlay.prov, m.searchOverlay.results[m.searchOverlay.cursor].AlbumID(), "Favorite album")
+	}, ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
 		_, ok := provider.As[provider.FavoriteToggler](m.searchOverlay.prov)
 		return ok && m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
 			m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < len(m.searchOverlay.results) &&
@@ -431,7 +435,9 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModePlaylistPicker, Keys: []string{"p"}, KeyLabel: "p", Label: "Add to the start instead", Keymap: true, ContextHelp: true},
 	{Mode: commandModePlaylistManager, Keys: []string{"A"}, KeyLabel: "A", Label: "Add to the current playlist", Keymap: true, ContextHelp: true},
 	{Mode: commandModeNavBrowser, Keys: []string{"/"}, KeyLabel: "/", Label: "Filter", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool { return m.navBrowser.mode != navBrowseModeMenu }},
-	{Mode: commandModeNavBrowser, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite album", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
+	{Mode: commandModeNavBrowser, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite album", LabelFor: func(m *Model) string {
+		return favoriteLabel(m.navBrowser.prov, m.navBrowser.albums[m.selectedNavRawIndex(len(m.navBrowser.albums))].ID, "Favorite album")
+	}, ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
 		_, ok := provider.As[provider.FavoriteToggler](m.navBrowser.prov)
 		idx := m.selectedNavRawIndex(len(m.navBrowser.albums))
 		return ok && m.navView() == navViewAlbums && !m.navBrowser.loading && !m.navBrowser.albumLoading &&

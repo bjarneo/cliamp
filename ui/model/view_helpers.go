@@ -512,12 +512,24 @@ type searchOverlayRow struct {
 }
 
 // searchOverlaySection names the section a search result belongs to. Albums are
-// placeholders that expand into a record; everything else plays as-is.
+// placeholders that expand into a record, and the feed of a podcast is a show;
+// everything else plays as-is.
 func searchOverlaySection(t playlist.Track) string {
-	if t.IsAlbum() {
+	switch {
+	case t.IsAlbum() && t.Feed:
+		return "Shows"
+	case t.IsAlbum():
 		return "Albums"
 	}
 	return "Tracks"
+}
+
+// albumNoun names one album of a provider search in a message.
+func albumNoun(album playlist.Track) string {
+	if album.Feed {
+		return "show"
+	}
+	return "album"
 }
 
 // searchOverlayRows walks the search results from scroll, emitting a separator

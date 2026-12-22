@@ -63,6 +63,10 @@ func (m *Model) handleSearchOverlayAlbumTracks(msg searchOverlayAlbumTracksMsg) 
 		return nil
 	}
 	if len(msg.tracks) == 0 {
+		if msg.album.Feed {
+			m.setSearchOverlayError("That show has no episodes available here.")
+			return nil
+		}
 		m.setSearchOverlayError("That album has no tracks available here.")
 		return nil
 	}
