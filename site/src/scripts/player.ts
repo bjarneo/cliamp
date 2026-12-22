@@ -119,8 +119,10 @@ function start(withSpectrum = true) {
     if (stream !== audio) return;
     // Only the visitor starts a stream again that the browser paused.
     if (!on) return stop();
+    // A live stream has no end, so a stream that played lost its connection.
+    if (stream.currentTime > 5) start();
     // A stream without CORS can play directly, but cannot feed Web Audio.
-    if (analyzer) start(false);
+    else if (analyzer) start(false);
     else stop('This stream is unavailable. Try another station.');
   }
   stream.onerror = stream.onended = fail;
