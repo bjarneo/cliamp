@@ -147,7 +147,7 @@ func plsEntriesToTracksWithOptions(entries []plsEntry, allowLocalFS bool) []play
 			scheme := URIScheme(e.File)
 			isURL = scheme == "http" || scheme == "https"
 		}
-		realtime := isURL && e.HasLength && e.Length < 0
+		realtime := isURL && e.HasLength && e.Length < 0 && !isAudioFileURL(e.File)
 		if e.Title != "" {
 			tracks = append(tracks, playlist.Track{
 				Path:         e.File,

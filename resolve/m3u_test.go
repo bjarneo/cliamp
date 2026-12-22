@@ -3,6 +3,7 @@ package resolve
 import (
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -236,6 +237,53 @@ func TestM3UEntryToTrackZeroDurationIsLive(t *testing.T) {
 	})
 	if !tr.Realtime {
 		t.Fatal("Realtime = false for a zero-duration HTTP stream")
+	}
+}
+
+// An entry that names an audio file and gives no length is a song of unknown
+// length. A list of such songs must not count as a list of stations.
+func TestPlaylistEntriesWithoutLengthLive(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+		live bool
+	}{
+		{"station", "http://radio.example.com/stream", true},
+		{"station with a port", "http://radio.example.com:8000", true},
+		{"nested playlist", "http://radio.example.com/live.m3u8", true},
+		{"audio file", "https://media.example.com/01.mp3", false},
+		{"audio file in capitals", "https://media.example.com/01.MP3", false},
+		{"audio file with a query", "https://media.example.com/01.flac?token=a.b", false},
+		{"audio file with a space", "https://media.example.com/My Song.ogg", false},
+		{"audio file with a bare percent sign", "https://media.example.com/100% Pure.mp3", false},
+		{"audio extension only in the query", "https://example.com/get?file=01.mp3", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lists := map[string]string{
+				"bare.m3u":    tt.url + "\n",
+				"unknown.m3u": "#EXTM3U\n#EXTINF:-1,Title\n" + tt.url + "\n",
+				"zero.m3u":    "#EXTM3U\n#EXTINF:0,Title\n" + tt.url + "\n",
+				"unknown.pls": "[playlist]\nFile1=" + tt.url + "\nTitle1=Title\nLength1=-1\n",
+				"bare.pls":    "[playlist]\nFile1=" + tt.url + "\nLength1=-1\n",
+			}
+			for name, content := range lists {
+				path := filepath.Join(t.TempDir(), name)
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				tracks, err := LocalPlaylist(path)
+				if err != nil {
+					t.Fatalf("%s: LocalPlaylist: %v", name, err)
+				}
+				if len(tracks) != 1 || tracks[0].Path != tt.url || !tracks[0].Stream {
+					t.Fatalf("%s: tracks = %+v, want 1 stream of %s", name, tracks, tt.url)
+				}
+				if tracks[0].Realtime != tt.live {
+					t.Errorf("%s: Realtime = %v, want %v", name, tracks[0].Realtime, tt.live)
+				}
+			}
+		})
 	}
 }
 

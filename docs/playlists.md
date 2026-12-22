@@ -69,6 +69,8 @@ http://example.com/smooth
 
 Entries without `#EXTINF` also work. cliamp uses the file name or URL as the title.
 
+A URL without a positive length is a live stream. cliamp connects to it again when it ends. A URL that ends in an audio extension such as `.mp3` names a song, so the next track plays when it ends.
+
 ### Relative Paths
 
 cliamp resolves paths in a local M3U file from the M3U file directory:
@@ -84,7 +86,7 @@ If `radio.m3u` is in `~/playlists/`, cliamp resolves `../Music/song.mp3` to `~/M
 
 A local PLS file works the same way: cliamp resolves relative `File1=` entries from the PLS file directory.
 
-Local imports keep SSH and plugin URIs. A negative PLS length marks a live stream. Only entries with matching numbered mirror titles share one station.
+Local imports keep SSH and plugin URIs. A negative PLS length marks a live stream, unless the URL ends in an audio extension. Only entries with matching numbered mirror titles share one station.
 
 ### Edge Cases Handled
 

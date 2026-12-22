@@ -1022,6 +1022,11 @@ func writePLS(w io.Writer, tracks []playlist.Track) error {
 		}
 		length := t.KnownDurationSecs()
 		if length <= 0 {
+			// A length of -1 marks a web track as live, so a web song of
+			// unknown length gets no length.
+			if t.Stream && !t.Realtime {
+				continue
+			}
 			length = -1
 		}
 		if _, err := fmt.Fprintf(w, "Length%d=%d\n", n, length); err != nil {

@@ -510,6 +510,63 @@ func TestPlaylistImportExportM3U(t *testing.T) {
 	}
 }
 
+// An export and an import keep a station live and a web song not live, also
+// when the length of the song is unknown.
+func TestPlaylistExportImportKeepsLive(t *testing.T) {
+	const (
+		station  = "https://radio.example.com/stream"
+		song     = "https://media.example.com/song.mp3"
+		download = "https://media.example.com/download?id=7"
+	)
+	tests := []struct {
+		format string
+		tracks []playlist.Track
+	}{
+		{"m3u", []playlist.Track{
+			{Path: station, Title: "Station", Stream: true, Realtime: true},
+			{Path: song, Title: "Song", Stream: true},
+			{Path: download, Title: "Download", Stream: true, DurationSecs: 180},
+		}},
+		{"pls", []playlist.Track{
+			{Path: station, Title: "Station", Stream: true, Realtime: true},
+			{Path: song, Title: "Song", Stream: true},
+			{Path: download, Title: "Download", Stream: true, DurationSecs: 180},
+			{Path: download, Title: "Download of unknown length", Stream: true},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.format, func(t *testing.T) {
+			home := setupTestEnv(t)
+			prov, err := newProvider()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := prov.CreateTrackPlaylist("web", tt.tracks); err != nil {
+				t.Fatalf("CreateTrackPlaylist: %v", err)
+			}
+			file := filepath.Join(home, "web."+tt.format)
+			if err := PlaylistExport("web", tt.format, file); err != nil {
+				t.Fatalf("PlaylistExport: %v", err)
+			}
+			if err := PlaylistImport(file, "copy"); err != nil {
+				t.Fatalf("PlaylistImport: %v", err)
+			}
+			got, err := prov.Tracks("copy")
+			if err != nil {
+				t.Fatalf("Tracks: %v", err)
+			}
+			if len(got) != len(tt.tracks) {
+				t.Fatalf("got %d tracks, want %d", len(got), len(tt.tracks))
+			}
+			for i, want := range tt.tracks {
+				if got[i].Path != want.Path || got[i].Realtime != want.Realtime || got[i].DurationSecs != want.DurationSecs {
+					t.Errorf("track %d = %+v, want %+v", i, got[i], want)
+				}
+			}
+		})
+	}
+}
+
 func TestPlaylistPathsSurviveDirectoryChange(t *testing.T) {
 	home := setupTestEnv(t)
 	t.Chdir(home)

@@ -114,6 +114,17 @@ func parseEXTINF(info string) (int, string) {
 	return dur, strings.TrimSpace(info[split+1:])
 }
 
+// isAudioFileURL reports whether the path of rawURL ends in an audio
+// extension. A list entry with such a URL and no length is a song of unknown
+// length, not a live stream. The player still finds a station with such a URL
+// by its ICY headers.
+func isAudioFileURL(rawURL string) bool {
+	if u, err := url.Parse(rawURL); err == nil {
+		rawURL = u.Path
+	}
+	return playlist.IsAudioFile(rawURL)
+}
+
 // m3uEntryToTrackWithOptions converts a parsed M3U entry to a playlist.Track.
 func m3uEntryToTrackWithOptions(e m3uEntry, allowLocalFS bool) playlist.Track {
 	isURL := playlist.IsURL(e.Path)
@@ -122,7 +133,7 @@ func m3uEntryToTrackWithOptions(e m3uEntry, allowLocalFS bool) playlist.Track {
 		isURL = scheme == "http" || scheme == "https"
 	}
 	duration := max(e.Duration, 0)
-	realtime := isURL && e.Duration <= 0
+	realtime := isURL && e.Duration <= 0 && !isAudioFileURL(e.Path)
 	stream := isURL || playlist.IsPluginURI(e.Path)
 
 	if e.Title != "" {

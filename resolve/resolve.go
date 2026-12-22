@@ -380,10 +380,8 @@ func sniffFeedURL(ctx context.Context, rawURL string) bool {
 	// URLs with a known audio extension are never feeds — skip the
 	// network round-trip to avoid misclassification when CDNs return
 	// unexpected Content-Types for HEAD requests.
-	if u, err := url.Parse(rawURL); err == nil {
-		if playlist.IsAudioFile(u.Path) {
-			return false
-		}
+	if isAudioFileURL(rawURL) {
+		return false
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
