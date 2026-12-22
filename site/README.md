@@ -20,5 +20,6 @@ GitHub Pages serves `site/src/pages/404.astro` for each wrong address. This page
 The atlas of the listener globe has no shape for places such as Singapore. The globe draws a point at their position in `site/src/data/places.json`. `TestSitePlaces` compares that file with `internal/worldmap`.
 
 The browser loads `site/public/cliamp-v3.0.0.mp4` on request. English captions are in `site/public/cliamp-v3.0.0.vtt`.
+The source archives of GitHub do not contain the video, so build the site from a clone.
 When you replace the demo, update `site/src/data/promo.ts`, `site/src/components/Promo.astro` and the root `README.md`.
 The site and the README share the cover in `site/src/assets/cliamp-cover.webp`.

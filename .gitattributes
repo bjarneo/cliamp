@@ -4,3 +4,5 @@ docs/** linguist-documentation
 flake.lock linguist-generated
 go.sum linguist-generated
 .github/scripts/*.sh text eol=lf
+# The video makes a source archive 9 times larger, and no package build uses it.
+site/public/*.mp4 export-ignore
