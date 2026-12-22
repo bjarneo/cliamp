@@ -47,7 +47,7 @@ func openCommand() *cli.Command {
 			"performs the action once it is up.",
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() == 0 {
-				return fmt.Errorf("usage: cliamp open 'cliamp://play?url=https://example.com/stream.mp3'")
+				return usageErrorf("usage: cliamp open 'cliamp://play?url=https://example.com/stream.mp3'")
 			}
 			return openDeepLink(ctx, c.Args().First())
 		},
@@ -58,11 +58,11 @@ func openCommand() *cli.Command {
 // is listening on the IPC socket.
 func openDeepLink(ctx context.Context, uri string) error {
 	action, err := deeplink.Parse(uri)
-	if err != nil {
-		return err
+	if err == nil {
+		err = validateDeepLink(action)
 	}
-	if err := validateDeepLink(action); err != nil {
-		return err
+	if err != nil {
+		return &exitError{err: err, code: exitUsage}
 	}
 	if ipcRunning() {
 		return dispatchDeepLink(ctx, action, callIPC)

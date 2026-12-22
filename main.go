@@ -433,7 +433,7 @@ func searchArgs(positional []string) ([]string, error) {
 	}
 	query := strings.TrimSpace(strings.Join(positional[1:], " "))
 	if query == "" {
-		return nil, fmt.Errorf("%[1]s requires a query string. Try cliamp %[1]s \"night drive\"", positional[0])
+		return nil, usageErrorf("%[1]s requires a query string. Try cliamp %[1]s \"night drive\"", positional[0])
 	}
 	prefix := "ytsearch1:"
 	if positional[0] == "search-sc" {

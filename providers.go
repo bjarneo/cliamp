@@ -103,7 +103,7 @@ func parseProviderKey(v string) (string, error) {
 	if plugin.InstalledProvider(id) {
 		return id, nil
 	}
-	return "", fmt.Errorf("--provider must be %s (got %q)", providerFlagValues(), v)
+	return "", usageErrorf("--provider must be %s (got %q)", providerFlagValues(), v)
 }
 
 func (s *providerSet) addPlugins(m *plugin.Manager) {

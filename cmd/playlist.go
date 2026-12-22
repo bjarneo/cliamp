@@ -76,7 +76,7 @@ func PlaylistCreate(name string, paths []string, sshHost string, dirs []string) 
 		return fmt.Errorf("playlist %q already exists (use `add` to append)", name)
 	}
 	if sshHost != "" && len(dirs) > 0 {
-		return fmt.Errorf("--dir cannot be combined with --ssh (SSH playlists do not support directory sources)")
+		return usageErrorf("--dir cannot be combined with --ssh (SSH playlists do not support directory sources)")
 	}
 	dirs, err = playlistDirs(dirs)
 	if err != nil {
@@ -177,7 +177,7 @@ func PlaylistAdd(name string, paths []string, dirs []string) error {
 		return fmt.Errorf("playlist %q not found", name)
 	}
 	if len(paths) == 0 && len(dirs) == 0 {
-		return fmt.Errorf("no files or directories given")
+		return usageErrorf("no files or directories given")
 	}
 
 	// Resolve explicit audio paths before mutating anything.
@@ -572,7 +572,7 @@ func PlaylistExport(name, format, output string) error {
 	switch format {
 	case "m3u", "m3u8", "pls":
 	default:
-		return fmt.Errorf("unsupported export format %q (use m3u or pls)", format)
+		return usageErrorf("unsupported export format %q (use m3u or pls)", format)
 	}
 
 	var out bytes.Buffer
@@ -707,7 +707,7 @@ func PlaylistEnrich(name string, source string) error {
 	switch src {
 	case "path", "metadata":
 	default:
-		return fmt.Errorf("unsupported source key %q (use path or metadata)", source)
+		return usageErrorf("unsupported source key %q (use path or metadata)", source)
 	}
 
 	prov, err := newProvider()
@@ -915,7 +915,7 @@ func collectLocalAudio(paths []string) ([]string, error) {
 	var all []string
 	for _, p := range paths {
 		if playlist.IsURL(p) || strings.HasPrefix(p[len(resolve.URIScheme(p)):], "://") {
-			return nil, fmt.Errorf("%s is a URL, and this command takes only files and folders. To save a stream, play it and press w", p)
+			return nil, usageErrorf("%s is a URL, and this command takes only files and folders. To save a stream, play it and press w", p)
 		}
 		abs, err := filepath.Abs(p)
 		if err != nil {
@@ -975,7 +975,7 @@ func sortTracks(tracks []playlist.Track, by string) error {
 	switch key {
 	case "title", "track", "artist", "album", "artist+album", "path":
 	default:
-		return fmt.Errorf("unsupported sort key %q (use track, title, artist, album, artist+album, or path)", by)
+		return usageErrorf("unsupported sort key %q (use track, title, artist, album, artist+album, or path)", by)
 	}
 	sort.SliceStable(tracks, func(i, j int) bool {
 		return playlist.CompareTracks(tracks[i], tracks[j], key) < 0
@@ -1100,7 +1100,7 @@ func buildSSHURL(sshHost, remotePath string) (string, error) {
 func parseSSHHost(host string) (sshurl.Parsed, error) {
 	parsed, err := sshurl.Parse("ssh://" + host + "/")
 	if err != nil || parsed.Host == "" || parsed.Path != "/" {
-		return sshurl.Parsed{}, fmt.Errorf("invalid --ssh host %q: use host, user@host or host:port", host)
+		return sshurl.Parsed{}, usageErrorf("invalid --ssh host %q: use host, user@host or host:port", host)
 	}
 	return parsed, nil
 }
@@ -1116,7 +1116,7 @@ func sshFindAudio(host string, paths []string) ([]string, error) {
 	}
 	for _, p := range paths {
 		if p == "" || strings.HasPrefix(p, "-") || p == "!" || p == "(" || p == ")" {
-			return nil, fmt.Errorf("invalid remote path %q: path must not be empty or start with a find operator", p)
+			return nil, usageErrorf("invalid remote path %q: path must not be empty or start with a find operator", p)
 		}
 	}
 

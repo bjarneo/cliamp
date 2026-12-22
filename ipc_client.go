@@ -23,6 +23,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/urfave/cli/v3"
 
+	"github.com/bjarneo/cliamp/cmd"
 	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
@@ -81,7 +82,7 @@ func exitCode(err error) int {
 		return exit.code
 	}
 	var coder cli.ExitCoder
-	if errors.As(err, &coder) {
+	if errors.As(err, &coder) || errors.As(err, new(*cmd.UsageError)) {
 		return exitUsage
 	}
 	return exitFailed

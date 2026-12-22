@@ -166,6 +166,17 @@ These flags set up the player that `cliamp` starts. A command such as
 code 2. To start the setup wizard with a theme, put the flag before the
 command: `cliamp --start-theme dracula setup`.
 
+## Exit codes
+
+Every command ends with one of these codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The command succeeded. |
+| 1 | The command failed. The message gives the reason. |
+| 2 | An option or an argument is unknown, missing or not valid. The command changes nothing. |
+| 3 | The command controls a running cliamp, and cliamp is not running. |
+
 ## Flag reference
 
 | Flag | Type | Default | Range / Values |
@@ -479,12 +490,10 @@ a YouTube or SoundCloud track. For any other track, it fails with exit code 1.
 
 ### Exit codes and time limits
 
-| Code | Meaning |
-| --- | --- |
-| 0 | The command succeeded. |
-| 1 | The running cliamp refused or failed the call, or the track did not start. The message gives the reason. |
-| 2 | An argument or a value is not valid. The command checks each value against the protocol before it connects, and it sends nothing. |
-| 3 | cliamp is not running. |
+These commands end with the [exit codes](#exit-codes) of every command. Code 1
+means that the running cliamp refused or failed the call, or that the track did
+not start. A command checks each value against the protocol before it connects.
+When a value is not valid, it ends with code 2 and sends nothing.
 
 A command waits up to 10 seconds for its result. A command that uses the
 network or the disk, such as `queue add`, `load`, the `provider` commands and

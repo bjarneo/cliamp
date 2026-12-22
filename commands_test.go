@@ -331,15 +331,58 @@ func TestCommandHelpAndUsageErrors(t *testing.T) {
 }
 
 // A usage error exits with code 2: an unknown option, a bad option value, a
-// player option after a command, and a help topic that does not exist.
+// player option after a command, a help topic that does not exist, and an
+// argument that is missing.
 func TestUsageErrorsExitWithCode2(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	if _, _, err := runCLI(t, "playlist", "create", "Mix"); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
 		{"--shufle"},
 		{"--vol", "loud"},
+		{"--repeat", "twice"},
+		{"--provider", "nosuch"},
+		{"--log-level", "loud"},
 		{"eq", "--band", "x", "3"},
 		{"next", "--vol", "3"},
 		{"queue", "--start-theme", "Nord"},
 		{"help", "nosuch"},
+		{"open"},
+		{"open", "https://example.com/a.mp3"},
+		{"open", "cliamp://queue?provider=navidrome&album=a1"},
+		{"radio", "--globe", "--json"},
+		{"plugins", "info"},
+		{"plugins", "test"},
+		{"plugins", "new"},
+		{"plugins", "package"},
+		{"plugins", "setup"},
+		{"plugins", "update"},
+		{"plugins", "install"},
+		{"plugins", "trust"},
+		{"plugins", "remove"},
+		{"playlist", "create"},
+		{"playlist", "create", "Radio", "https://example.com/a.mp3"},
+		{"playlist", "create", "Radio", "--ssh", "nas", "--dir", "/srv"},
+		{"playlist", "create", "Radio", "--ssh", "nas:x:y", "/srv"},
+		{"playlist", "copy", "Mix"},
+		{"playlist", "rename", "Mix"},
+		{"playlist", "add"},
+		{"playlist", "add", "Mix"},
+		{"playlist", "dirs"},
+		{"playlist", "show"},
+		{"playlist", "remove", "--index", "1"},
+		{"playlist", "remove", "Mix"},
+		{"playlist", "delete"},
+		{"playlist", "dedupe"},
+		{"playlist", "sort"},
+		{"playlist", "sort", "Mix", "--by", "size"},
+		{"playlist", "export"},
+		{"playlist", "export", "Mix", "--format", "xspf"},
+		{"playlist", "import"},
+		{"playlist", "favorite", "--index", "1"},
+		{"playlist", "enrich"},
+		{"playlist", "enrich", "Mix", "--source", "web"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			app := buildApp()

@@ -41,8 +41,8 @@ func TestSearchArgs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := searchArgs(tt.args)
 			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("error = %v, want %q", err, tt.wantErr)
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || exitCode(err) != exitUsage {
+					t.Fatalf("error = %v (exit %d), want %q with exit %d", err, exitCode(err), tt.wantErr, exitUsage)
 				}
 				return
 			}
