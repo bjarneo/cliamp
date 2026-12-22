@@ -177,7 +177,7 @@ and `Esc` clears it.
 | `Ctrl+I` | Toggle Metadata below Settings for the highlighted playlist item (remembered in `show_metadata`; requires a terminal that distinguishes Ctrl+I from Tab) |
 | `Ctrl+S` | Save track to `[downloads].directory` (default `~/Music/cliamp`) |
 | `w` | Write the highlighted track to a local playlist |
-| `N` | Open the active provider browser. On a selected Mixcloud show, open that creator's Uploads/Favorites. In the radio pane, open the country browser. |
+| `N` | Open the active provider browser. In the radio pane, open the country browser. |
 | `L` | Open Local provider |
 | `R` | Open radio provider |
 | `O` (`Shift+O`) | Open Podcasts provider |
@@ -365,9 +365,9 @@ shows a source path such as `Navidrome / Miles Davis / Kind of Blue / Tracks`.
 This keeps the current provider and open location visible. Track rows show
 right-aligned durations when the provider provides them.
 
-For Mixcloud, selecting a Show, a creator Uploads/Favorites collection, or a
-genre Latest/Popular view replaces the main playlist and closes the browser. An
-empty result leaves the current playlist and browser unchanged.
+For Mixcloud, `Enter` on a show, on a creator collection or on a genre opens its
+tracks in the browser. The main playlist stays. To replace the queue with these
+tracks, press `R`.
 
 For Podcasts, **Browse Categories** opens **Genre**, then **Show**. `Enter` on a
 show replaces the main playlist with its episodes without starting playback.
@@ -388,7 +388,7 @@ Navidrome, Podcasts, or Local Playlists:
 | `/` | Filter the playlist list. In Podcasts, type a show name or publisher RSS URL, then `Enter` to search; typing alone sends no search requests. |
 | `f` | In Podcasts, subscribe or unsubscribe from the selected show |
 | `Ctrl+F` | Run the provider online or server search (Spotify, Navidrome, NetEase, and others). |
-| `Ctrl+R` | Refresh the provider: reload the currently open playlist or starting wave in place (e.g. a fresh Yandex "Моя волна" batch), or return to the playlist list. For Mixcloud, also clear the cached `/me/` identity. |
+| `Ctrl+R` | Refresh the provider: reload the open podcast show in place, or return to the playlist list. For Mixcloud, also clear the cached `/me/` identity. |
 | `p` | Open the playlist as an overlay (the Local source shows it directly; create, rename, delete, add dirs/tracks) |
 | `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider |
 | `N` | Open the browser of the provider on screen |
