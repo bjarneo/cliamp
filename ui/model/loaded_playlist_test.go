@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/external/local"
 	"github.com/bjarneo/cliamp/favorites"
@@ -186,6 +187,48 @@ func TestManagerUndoReturnsToTheOrderBeforeTheSorts(t *testing.T) {
 			m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: "u"})
 			if m.status.text != "Nothing to undo" {
 				t.Fatalf("status after a second undo = %q", m.status.text)
+			}
+		})
+	}
+}
+
+// The header of the tracks screen names a sort key only while the rows have
+// that order.
+func TestManagerHeaderNamesTheSortOfTheRows(t *testing.T) {
+	for _, tc := range []struct {
+		keys []string
+		want string // the sort key in the header, or "" for none
+	}{
+		{[]string{"s"}, "track"},
+		{[]string{"s", "s"}, "title"},
+		{[]string{"s", "u"}, ""},
+		{[]string{"s", "s", "u"}, ""},
+		{[]string{"s", "]"}, ""},
+		{[]string{"s", "]", "u"}, "track"},
+		{[]string{"s", "]", "s", "u"}, ""},
+		{[]string{"s", "x"}, "track"},
+		{[]string{"s", "x", "u"}, "track"},
+		{[]string{"s", "add"}, ""},
+	} {
+		t.Run(strings.Join(tc.keys, " "), func(t *testing.T) {
+			m, _, _ := queueOpModel(t, false, "", 0)
+			m.layout.panelWidth = 80
+			m.plManager.visible = true
+			m.plMgrEnterTrackList("Mix")
+			for _, key := range tc.keys {
+				if key == "add" {
+					if _, _, err := m.writeTracksToPlaylist("Mix", []playlist.Track{{Path: "/music/0.mp3", Title: "0"}}); err != nil {
+						t.Fatal(err)
+					}
+					m.refreshPlaylistManagerAfterWrite("Mix")
+				} else {
+					m.handlePlaylistManagerKey(tea.KeyPressMsg{Text: key})
+				}
+				deliver(&m, m.reloadLocalTracks())
+			}
+			_, got, _ := strings.Cut(ansi.Strip(m.plMgrHeaderLine()), "sort: ")
+			if got, _, _ = strings.Cut(got, " "); got != tc.want {
+				t.Errorf("header %q names the sort %q, want %q", ansi.Strip(m.plMgrHeaderLine()), got, tc.want)
 			}
 		})
 	}

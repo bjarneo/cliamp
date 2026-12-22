@@ -343,6 +343,14 @@ func (m *Model) plMgrShowTracks(name string, tracks []playlist.Track, missing []
 	m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
 }
 
+// plMgrDropSortKey forgets the sort key of the open playlist name. A new row
+// goes last or first, so the rows no longer have that order.
+func (m *Model) plMgrDropSortKey(name string) {
+	if m.plManager.selPlaylist == name {
+		m.plManager.sortMode = 0
+	}
+}
+
 // plMgrClampTrackCursor keeps the cursor on a row after the tracks change.
 func (m *Model) plMgrClampTrackCursor() {
 	count := m.plMgrTracksViewCount()
@@ -501,6 +509,7 @@ func (m *Model) plMgrAddDirSources(target string, dirs []string) (added, skipped
 	// shows stale sources or counts after an AddDirSource error mid-loop.
 	if added > 0 {
 		m.detachSavedPlaylist(target)
+		m.plMgrDropSortKey(target)
 	}
 	if added > 0 && m.plManager.visible && m.plManager.selPlaylist == target {
 		switch m.plManager.screen {

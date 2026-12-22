@@ -336,6 +336,7 @@ type plManagerUndo struct {
 	missingLocal []bool
 	doc          []byte // raw TOML snapshot; when set, undo restores it verbatim
 	sorted       bool   // the undo of one or more sorts in a row
+	sortMode     int    // the sortMode before the edit
 }
 
 type playlistPickerScreen int

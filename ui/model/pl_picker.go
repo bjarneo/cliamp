@@ -287,6 +287,7 @@ func (m *Model) prependPickerTracks(name string) bool {
 	}
 	if added+moved > 0 {
 		m.detachSavedPlaylist(name)
+		m.plMgrDropSortKey(name)
 	}
 	switch {
 	case added+moved == 0 && skipped > 0:
@@ -313,6 +314,7 @@ func (m *Model) writeTracksToPlaylist(name string, tracks []playlist.Track) (add
 	added, skipped, err = provider.AddTracks(context.Background(), m.localProvider, name, tracks)
 	if added > 0 {
 		m.detachSavedPlaylist(name)
+		m.plMgrDropSortKey(name)
 	}
 	return added, skipped, err
 }

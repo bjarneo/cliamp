@@ -622,6 +622,7 @@ func (m *Model) plMgrTrackUndo() plManagerUndo {
 		name:         m.plManager.selPlaylist,
 		tracks:       cloneTracks(m.plManager.tracks),
 		missingLocal: append([]bool(nil), m.plManager.missingLocal...),
+		sortMode:     m.plManager.sortMode,
 	}
 }
 
@@ -686,6 +687,7 @@ func (m *Model) plMgrFinishUndo(undo plManagerUndo) {
 		} else {
 			m.plMgrRestoreTracks(undo.tracks, undo.missingLocal)
 		}
+		m.plManager.sortMode = undo.sortMode
 		m.plManager.marked = make(map[int]bool)
 		m.plMgrRecomputeFilter()
 		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
@@ -877,6 +879,7 @@ func (m *Model) plMgrMoveTrack(delta int) {
 	m.plManager.tracks[from], m.plManager.tracks[to] = m.plManager.tracks[to], m.plManager.tracks[from]
 	if m.plMgrSaveOrder(undo, rows, fmt.Sprintf("Reordered %q", undo.name)) {
 		m.plManager.missingLocal[from], m.plManager.missingLocal[to] = m.plManager.missingLocal[to], m.plManager.missingLocal[from]
+		m.plManager.sortMode = 0
 		m.plManager.cursor = to
 		m.plManager.marked = make(map[int]bool)
 		m.plMgrTracksMaybeAdjustScroll(m.effectivePlaylistVisible())
@@ -945,7 +948,7 @@ func (m *Model) plMgrJoinSorts(previous *plManagerUndo) {
 	if previous == nil || !previous.sorted || previous.name != undo.name {
 		return
 	}
-	undo.tracks, undo.missingLocal = previous.tracks, previous.missingLocal
+	undo.tracks, undo.missingLocal, undo.sortMode = previous.tracks, previous.missingLocal, previous.sortMode
 	if last, first := undo.restore, previous.restore; last != nil && first != nil {
 		undo.restore = func(name string) error {
 			if err := last(name); err != nil {

@@ -375,7 +375,7 @@ Tracks with an `album` field are grouped by album with separator headers in the
 playlist and the main player view. Album grouping is hidden while a
 filter is active.
 
-The playlist list marks the loaded playlist with `●`. The track list marks directory tracks with `D` and missing files with `!`. The header shows the number of marked tracks and the last sort key.
+The playlist list marks the loaded playlist with `●`. The track list marks directory tracks with `D` and missing files with `!`. The header shows the number of marked tracks and the last sort key. The sort key disappears when you undo the sort, or when you move or add a track.
 
 cliamp creates `~/.config/cliamp/playlists/` on first use. Removing the last
 track leaves an empty playlist file. Use `x` in the playlist list or `cliamp
