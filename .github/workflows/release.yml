@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - "v*"
+  # A start by hand runs only the builds and publishes nothing. Start it on
+  # main before you push a tag, because CI does not build every target.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,8 +16,8 @@ jobs:
     strategy:
       matrix:
         include:
-          # Ubuntu 24.04 keeps the glibc floor of the Linux binaries at 2.39,
-          # and its arm64 ports match the amd64 packages of the image.
+          # The arm64 ports of Ubuntu 24.04 match the amd64 packages of the
+          # image. The Linux binaries need glibc 2.34 or later.
           - goos: linux
             goarch: amd64
             runner: ubuntu-24.04
@@ -213,6 +216,7 @@ jobs:
 
   release:
     needs: build
+    if: github.event_name == 'push'
     permissions:
       contents: write
     outputs:
