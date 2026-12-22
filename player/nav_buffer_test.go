@@ -475,7 +475,9 @@ func TestSourceErrorsHideTheQuery(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
 
+	p := &Player{sr: 44100, bitDepth: 16}
 	open := map[string]func(rawURL string) error{
+		"ffmpeg":   func(u string) error { _, err := p.ffmpegURLPipeline(u, false, false); return err },
 		"buffered": func(u string) error { _, _, err := newNavBuffer(u); return err },
 		"segments": func(u string) error { _, _, err := newNavBufferSegments([]string{u}); return err },
 		"direct":   func(u string) error { _, err := openSource(u, nil); return err },

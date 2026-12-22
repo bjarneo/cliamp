@@ -42,3 +42,24 @@ func TestSanitizeURLError(t *testing.T) {
 		t.Error("SanitizeURLError(nil) is not nil")
 	}
 }
+
+func TestSanitizeURLText(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{"query", "Error opening input file https://music.example.com/rest/stream?id=1&t=secret.\nInvalid data", "Error opening input file https://music.example.com/rest/stream\nInvalid data"},
+		{"password", "Error opening input file http://user:secret@music.example.com/a.mp3.", "Error opening input file http://user:xxxxx@music.example.com/a.mp3."},
+		{"2 URLs", "'http://a.example.com/1.ts?key=secret' and HTTP://b.example.com/2.ts?key=secret", "'http://a.example.com/1.ts and http://b.example.com/2.ts"},
+		{"invalid URL", "Error opening input file http://[::1/stream?t=secret", "Error opening input file (invalid URL)"},
+		{"no URL", "[in#0] Error opening input: Server returned 404 Not Found", "[in#0] Error opening input: Server returned 404 Not Found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SanitizeURLText(tt.text); got != tt.want {
+				t.Errorf("SanitizeURLText() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

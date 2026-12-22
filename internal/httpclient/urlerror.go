@@ -3,7 +3,11 @@ package httpclient
 import (
 	"errors"
 	"net/url"
+	"regexp"
 )
+
+// textURL matches an HTTP URL in a text.
+var textURL = regexp.MustCompile(`(?i)https?://\S+`)
 
 // SanitizeURLError removes the query and the password from the URL of a
 // *url.Error, which http.Client and http.NewRequest return. The query of a
@@ -21,4 +25,17 @@ func SanitizeURLError(err error) error {
 		return &url.Error{Op: ue.Op, URL: u.Redacted(), Err: ue.Err}
 	}
 	return ue.Err
+}
+
+// SanitizeURLText removes the query and the password from each HTTP URL in
+// text. ffmpeg names the URL that it opened in its error output.
+func SanitizeURLText(text string) string {
+	return textURL.ReplaceAllStringFunc(text, func(rawURL string) string {
+		u, err := url.Parse(rawURL)
+		if err != nil {
+			return "(invalid URL)"
+		}
+		u.RawQuery = ""
+		return u.Redacted()
+	})
 }

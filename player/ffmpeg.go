@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/gopxl/beep/v2"
+
+	"github.com/bjarneo/cliamp/internal/httpclient"
 )
 
 // pcmFrameSize16 is the byte size of one stereo s16le sample frame (2 channels × 2 bytes).
@@ -261,7 +263,7 @@ func (p *ffmpegProcess) startMonitor() {
 			defer close(p.done)
 			err := p.cmd.Wait()
 			if err != nil {
-				stderr := strings.TrimSpace(p.stderr.String())
+				stderr := httpclient.SanitizeURLText(strings.TrimSpace(p.stderr.String()))
 				if stderr != "" {
 					p.err = fmt.Errorf("ffmpeg decode: %w: %s", err, stderr)
 				} else {
