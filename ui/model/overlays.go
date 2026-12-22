@@ -500,6 +500,9 @@ func (m *Model) fbAddDirSource() {
 		}
 	}
 	if len(dirs) == 0 {
+		if m.fileBrowser.loading != "" {
+			return // No row shows yet which folder the key adds.
+		}
 		dirs = []string{m.fileBrowser.dir}
 	}
 	m.plMgrAddDirSources(target, dirs)

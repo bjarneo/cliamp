@@ -268,6 +268,10 @@ func (m *Model) handleUIMsg(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 
+	case fbDirLoadedMsg:
+		m.handleFBDirLoaded(msg)
+		return nil
+
 	case fbTracksResolvedMsg:
 		return m.handleFBTracksResolved(msg)
 

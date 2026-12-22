@@ -37,12 +37,13 @@ func TestFileBrowserSymlinkClassification(t *testing.T) {
 	mkLink(filepath.Join(base, "missing"), "broken-link")
 	mkLink(filepath.Join(base, "missing.mp3"), "broken-audio.mp3")
 
-	m := &Model{}
-	m.fileBrowser.dir = browseDir
-	m.loadFBDir()
+	entries, err := readFBDir(browseDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	byPath := make(map[string]fbEntry, len(m.fileBrowser.entries))
-	for _, e := range m.fileBrowser.entries {
+	byPath := make(map[string]fbEntry, len(entries))
+	for _, e := range entries {
 		byPath[e.path] = e
 	}
 

@@ -344,6 +344,7 @@ type fileBrowserState struct {
 	filterList
 	visible        bool
 	dir            string
+	loading        string // the folder that a command reads now, or ""
 	entries        []fbEntry
 	selected       map[string]bool
 	err            string
@@ -413,6 +414,7 @@ type requestState struct {
 	queue                 uint64
 	devices               uint64
 	pick                  uint64
+	folder                uint64
 }
 
 func nextRequest(gen *uint64) uint64 {

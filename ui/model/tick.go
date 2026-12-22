@@ -283,6 +283,7 @@ func (m *Model) spinnerVisible() bool {
 		(m.searchOverlay.visible && (m.searchOverlay.loading || m.searchOverlay.albumLoading)) ||
 		(m.navBrowser.visible && (m.navBrowser.loading || m.navBrowser.albumLoading)) ||
 		(m.devicePicker.visible && m.devicePicker.loading) ||
+		(m.fileBrowser.visible && m.fileBrowser.loading != "") ||
 		(m.subs.visible && m.subs.loading)
 }
 

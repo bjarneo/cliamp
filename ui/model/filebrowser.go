@@ -3,6 +3,7 @@ package model
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -58,77 +59,124 @@ func (m *Model) fbMaybeAdjustScroll(visible int) {
 	clampScroll(&m.fileBrowser.cursor, &m.fileBrowser.scroll, m.fbCount(), visible)
 }
 
-// openFileBrowser initialises and shows the file browser overlay.
-func (m *Model) openFileBrowser() {
-	if m.fileBrowser.dir == "" {
-		dir := os.ExpandEnv(m.initialDir)
+// openFileBrowser shows the file browser overlay on the folder it showed last,
+// or on the start folder. The returned command reads the folder.
+func (m *Model) openFileBrowser() tea.Cmd {
+	fb := &m.fileBrowser
+	fb.filterList = filterList{}
+	fb.selected = make(map[string]bool)
+	fb.err = ""
+	fb.targetPlaylist = ""
+	fb.confirmReplace = false
+	fb.visible = true
+	if fb.loading != "" && fb.loading == fb.dir {
+		return nil // The browser closed before this folder loaded.
+	}
+	dir := fb.dir
+	if dir == "" {
+		dir = os.ExpandEnv(m.initialDir)
 		if strings.HasPrefix(dir, "~") {
 			if home, _ := os.UserHomeDir(); home != "" {
 				dir = filepath.Join(home, dir[1:])
 			}
 		}
-		if dir != "" {
-			if info, err := os.Stat(dir); err == nil && info.IsDir() {
-				m.fileBrowser.dir = dir
-			}
-		}
-		if m.fileBrowser.dir == "" {
-			m.fileBrowser.dir, _ = os.UserHomeDir()
-			if m.fileBrowser.dir == "" {
-				m.fileBrowser.dir = "/"
-			}
+		if dir == "" {
+			dir = fbHomeDir()
 		}
 	}
-	m.fileBrowser.filterList = filterList{}
-	m.fileBrowser.selected = make(map[string]bool)
-	m.fileBrowser.err = ""
-	m.fileBrowser.targetPlaylist = ""
-	m.fileBrowser.confirmReplace = false
-	m.loadFBDir()
-	m.fileBrowser.visible = true
+	return m.loadFBDir(dir, "")
 }
 
-func (m *Model) openFileBrowserForPlaylist(name string) {
-	m.openFileBrowser()
+func (m *Model) openFileBrowserForPlaylist(name string) tea.Cmd {
+	cmd := m.openFileBrowser()
 	m.fileBrowser.targetPlaylist = name
+	return cmd
 }
 
-// loadFBDir reads the current directory and populates fbEntries.
-func (m *Model) loadFBDir() {
-	m.fileBrowser.err = ""
-	m.fileBrowser.filterList = filterList{}
-	clear(m.fileBrowser.selected)
-
-	// Reuse internal memory buffer of m.fileBrowser.entries.
-	m.fileBrowser.entries = m.fileBrowser.entries[:0]
-	if cap(m.fileBrowser.entries) > 512 {
-		// Previous directory list was too large, do not retain memory, re-allocate buffer.
-		m.fileBrowser.entries = nil
+func fbHomeDir() string {
+	if home, _ := os.UserHomeDir(); home != "" {
+		return home
 	}
+	return "/"
+}
 
-	m.fileBrowser.entries = append(m.fileBrowser.entries, fbEntry{
-		name:     "..",
-		path:     filepath.Dir(m.fileBrowser.dir),
-		isDir:    true,
-		isParent: true,
-	})
+// fbDirLoadedMsg carries the rows of a folder that the file browser opened.
+type fbDirLoadedMsg struct {
+	gen     uint64
+	dir     string
+	entries []fbEntry
+	reveal  string // path of the row that gets the cursor
+	err     error
+}
 
-	// Get entries sorted by name, dirs and files mixed
-	entries, err := os.ReadDir(m.fileBrowser.dir)
-	if err != nil {
-		m.fileBrowser.err = err.Error()
+// loadFBDir shows dir without rows and returns the command that reads them. A
+// folder on a slow disk then never stops the keys and the screen. When the
+// start folder is not a folder, the command reads the home folder instead.
+func (m *Model) loadFBDir(dir, reveal string) tea.Cmd {
+	fb := &m.fileBrowser
+	start := fb.dir == ""
+	fb.dir, fb.loading = dir, dir
+	fb.entries = nil
+	fb.err = ""
+	fb.filterList = filterList{}
+	clear(fb.selected)
+	msg := fbDirLoadedMsg{gen: nextRequest(&m.requests.folder), dir: dir, reveal: reveal}
+	return func() tea.Msg {
+		if start {
+			if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+				msg.dir = fbHomeDir()
+			}
+		}
+		msg.entries, msg.err = readFBDir(msg.dir)
+		return msg
+	}
+}
+
+// handleFBDirLoaded shows the rows of the folder that the browser opened last.
+func (m *Model) handleFBDirLoaded(msg fbDirLoadedMsg) {
+	if msg.gen != m.requests.folder {
 		return
 	}
+	fb := &m.fileBrowser
+	fb.dir, fb.loading = msg.dir, ""
+	fb.entries = msg.entries
+	if msg.err != nil {
+		fb.err = msg.err.Error()
+	}
+	cursor := max(0, slices.IndexFunc(fb.entries, func(e fbEntry) bool { return e.path == msg.reveal }))
+	if fb.isFiltered() {
+		// The user typed a filter while the folder loaded.
+		fb.savedCursor = cursor
+		m.fbUpdateFilter()
+		return
+	}
+	fb.cursor = cursor
+	m.fbMaybeAdjustScroll(m.fbVisible())
+}
 
-	// Add directories to m.fileBrowser.entries (reuse internal memory),
-	// add files to files, then append all files to m.fileBrowser.entries, skip dotfiles.
+// readFBDir returns the rows of dir: the parent folder, the folders and then
+// the files, without the hidden ones. It returns the parent row with an error.
+func readFBDir(dir string) ([]fbEntry, error) {
+	rows := []fbEntry{{
+		name:     "..",
+		path:     filepath.Dir(dir),
+		isDir:    true,
+		isParent: true,
+	}}
+
+	// Get entries sorted by name, dirs and files mixed
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return rows, err
+	}
+
 	var files []fbEntry
 	for _, e := range entries {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		fullPath := filepath.Join(m.fileBrowser.dir, name)
+		fullPath := filepath.Join(dir, name)
 		// Detect directories and directory-like entries.
 		dirType := "" // Name suffix for directories and some non-regular file types.
 		isAudio := false
@@ -151,18 +199,13 @@ func (m *Model) loadFBDir() {
 		} else {
 			isAudio = playlist.IsAudioFile(name)
 		}
-		// Add entry to m.fileBrowser.entries or to files slice
 		if dirType != "" {
-			full := name + dirType
-			m.fileBrowser.entries = append(m.fileBrowser.entries, fbEntry{
-				name:  full,
+			rows = append(rows, fbEntry{
+				name:  name + dirType,
 				path:  fullPath,
 				isDir: true,
 			})
 		} else {
-			if files == nil {
-				files = make([]fbEntry, 0, 16) // Avoid reallocations
-			}
 			files = append(files, fbEntry{
 				name:    name,
 				path:    fullPath,
@@ -170,7 +213,7 @@ func (m *Model) loadFBDir() {
 			})
 		}
 	}
-	m.fileBrowser.entries = append(m.fileBrowser.entries, files...)
+	return append(rows, files...), nil
 }
 
 // fbUpdateFilter rebuilds the filtered view from the current search query.
@@ -246,7 +289,6 @@ func (m *Model) handleFileBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.fbMaybeAdjustScroll(visible)
 		return nil
 	}
-	var cd string
 	switch key {
 	case "esc", "o", "q":
 		m.fileBrowser.visible = false
@@ -281,28 +323,16 @@ func (m *Model) handleFileBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.fbDescend()
 
 	case "backspace", "left", "h":
-		cd = m.fileBrowser.dir
-		m.fileBrowser.dir = filepath.Dir(m.fileBrowser.dir)
-		m.loadFBDir()
-		// Reveal previous directory name in list
-		for i := range m.fileBrowser.entries {
-			if m.fileBrowser.entries[i].path == cd {
-				m.fileBrowser.cursor = i
-				break
-			}
-		}
-		m.fbMaybeAdjustScroll(m.fbVisible())
+		return m.loadFBDir(filepath.Dir(m.fileBrowser.dir), m.fileBrowser.dir)
 
 	case "~":
-		if cd, _ = os.UserHomeDir(); cd != "" && m.fileBrowser.dir != cd {
-			m.fileBrowser.dir = cd
-			m.loadFBDir()
+		if home, _ := os.UserHomeDir(); home != "" && m.fileBrowser.dir != home {
+			return m.loadFBDir(home, "")
 		}
 
 	case ".":
-		if cd, _ = os.Getwd(); cd != "" && m.fileBrowser.dir != cd {
-			m.fileBrowser.dir = cd
-			m.loadFBDir()
+		if wd, _ := os.Getwd(); wd != "" && m.fileBrowser.dir != wd {
+			return m.loadFBDir(wd, "")
 		}
 
 	case "space":
@@ -380,10 +410,8 @@ func (m *Model) handleFileBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	// Change drive letter on Windows by pressing alt+[c..z]
 	if os.PathSeparator == '\\' {
-		if cd = msg.String(); len(cd) == 5 && strings.HasPrefix(cd, "alt+") && 'c' <= cd[4] && cd[4] <= 'z' {
-			cd = strings.ToUpper(cd[4:]) + ":\\"
-			m.fileBrowser.dir = cd
-			m.loadFBDir()
+		if len(key) == 5 && strings.HasPrefix(key, "alt+") && 'c' <= key[4] && key[4] <= 'z' {
+			return m.loadFBDir(strings.ToUpper(key[4:])+":\\", "")
 		}
 	}
 
@@ -406,27 +434,19 @@ func (m *Model) fbCommitAndRefresh() tea.Cmd {
 }
 
 // fbDescend opens the directory under the cursor (or plays a highlighted
-// audio file immediately). Shared by l/→ and Enter. Returns the async
-// track-resolution command when the descend confirmed a selection.
+// audio file immediately). Shared by l/→ and Enter. Returns the command that
+// reads the directory, or the async track-resolution command of the file.
 func (m *Model) fbDescend() tea.Cmd {
 	if m.fileBrowser.cursor >= m.fbCount() {
 		return nil
 	}
 	e := m.fbEntry(m.fileBrowser.cursor)
 	if e.isDir {
-		cd := m.fileBrowser.dir
-		m.fileBrowser.dir = e.path
-		m.loadFBDir()
-		if e.name == ".." {
-			// cd .. and reveal previous directory name in list
-			for i := range m.fileBrowser.entries {
-				if m.fileBrowser.entries[i].path == cd {
-					m.fileBrowser.cursor = i
-					break
-				}
-			}
-			m.fbMaybeAdjustScroll(m.fbVisible())
+		reveal := ""
+		if e.isParent {
+			reveal = m.fileBrowser.dir
 		}
+		return m.loadFBDir(e.path, reveal)
 	} else if e.isAudio {
 		m.fileBrowser.selected[e.path] = true
 		return m.fbConfirm(false)

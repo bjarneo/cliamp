@@ -53,6 +53,12 @@ var loadingSpinnerCases = []struct {
 		body: (*Model).renderProviderList,
 		want: "Searching Radio…",
 	},
+	{
+		name:  "file browser",
+		setup: func(m *Model) { m.fileBrowser.visible, m.fileBrowser.loading = true, "/music" },
+		body:  (*Model).renderFileBrowserBody,
+		want:  fbLoadingText,
+	},
 }
 
 func TestLoadingTextsShowTheSpinner(t *testing.T) {

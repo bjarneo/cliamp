@@ -443,7 +443,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "f":
 		return m.toggleProviderFavorite()
 	case "o":
-		m.openFileBrowser()
+		return m.openFileBrowser()
 	case "N":
 		// Provider-pane browsing must stay scoped to the provider being
 		// viewed. Falling back to another registered browser can otherwise
@@ -818,7 +818,7 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.retryLyrics()
 
 	case "o":
-		m.openFileBrowser()
+		return m.openFileBrowser()
 
 	case "u":
 		m.urlInput = urlInputState{active: true}

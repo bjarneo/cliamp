@@ -327,6 +327,9 @@ Shift-letter keys do not switch providers then.
 `Enter` adds the file or the selected files to the end of the queue. When nothing
 plays, the first added track starts.
 
+A folder on a slow disk shows `Loading folder…` until its files arrive. `h` opens
+the parent folder and `Esc` closes the browser at any time.
+
 When the browser adds to a playlist, selected folders become `[[dir]]` sources.
 Selected audio files become explicit tracks. This mode starts when you open the
 browser with `D` from the manager list, with `o` from the tracks screen, or

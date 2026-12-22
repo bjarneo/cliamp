@@ -234,6 +234,9 @@ func (m Model) renderFileBrowserBody() string {
 	if m.fileBrowser.confirmReplace {
 		return m.replacePrompt("the selected files", budget)
 	}
+	if m.fileBrowser.loading != "" {
+		return bodyLines([]string{loadingLine("Loading folder…")}, budget)
+	}
 
 	var lines []string
 	if m.fileBrowser.err != "" {

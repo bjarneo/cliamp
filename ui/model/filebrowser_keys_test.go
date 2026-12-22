@@ -28,7 +28,7 @@ func fileBrowserTestModel(t *testing.T) (m *Model, root, sub string) {
 		t.Fatal(err)
 	}
 	m = &Model{initialDir: root}
-	m.openFileBrowser()
+	deliver(m, m.openFileBrowser())
 	if m.fileBrowser.dir != root {
 		t.Fatalf("browser dir = %q, want %q", m.fileBrowser.dir, root)
 	}
@@ -75,11 +75,11 @@ func TestFileBrowserSpaceSelectsDirectory(t *testing.T) {
 
 func TestFileBrowserBackspaceWithTextGoesUp(t *testing.T) {
 	m, root, sub := fileBrowserTestModel(t)
-	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	deliver(m, m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter}))
 	if m.fileBrowser.dir != sub {
 		t.Fatalf("browser dir = %q, want %q", m.fileBrowser.dir, sub)
 	}
-	m.handleKey(kittyBackspace)
+	deliver(m, m.handleKey(kittyBackspace))
 	if m.fileBrowser.dir != root {
 		t.Fatalf("browser dir = %q, want %q", m.fileBrowser.dir, root)
 	}
