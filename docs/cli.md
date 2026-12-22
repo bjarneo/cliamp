@@ -177,11 +177,14 @@ Every command ends with one of these codes:
 | 2 | An option or an argument is unknown, missing or not valid. The command changes nothing. |
 | 3 | The command controls a running cliamp, and cliamp is not running. |
 
+A command refuses an argument that it does not use. Put a name with a space in
+quotes, such as `cliamp playlist show "Road trip"`.
+
 ## Flag reference
 
 | Flag | Type | Default | Range / Values |
 |------|------|---------|----------------|
-| `--vol` | float | 0 | `volume_min` (default -50) to +6 dB |
+| `--vol` | float | 0 | -90 to +6 dB. A value below `volume_min` (default -50) sets the volume to `volume_min`. |
 | `--shuffle` / `--no-shuffle` | bool | false | |
 | `--repeat` | string | off | off, all, one |
 | `--mono` / `--no-mono` | bool | false | |
@@ -203,6 +206,8 @@ Every command ends with one of these codes:
 | `--expand-playlist` / `--no-expand-playlist` | bool | true | expand YouTube and YouTube Music `list=` URLs to the full playlist. `--no-expand-playlist` plays only the video. |
 | `--low-power` / `--no-low-power` | bool | false | lower UI cadence; disable visualization |
 | `--daemon` / `-d` | bool | false | run headless; IPC only, no TUI |
+
+cliamp does not start with a value that is out of range, or with an unknown visualizer or preset name. It names the flag and exits with code 2.
 
 CLI flags override config file values for the current session only. Persisted boolean options accept matching `--no-*` flags, such as `--no-shuffle` and `--no-low-power`. cliamp does not save them.
 

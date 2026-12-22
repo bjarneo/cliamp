@@ -31,6 +31,16 @@ var eqPresets = []EQPreset{
 	{"Small Speakers", [eqBandCount]float64{7, 5, 4, 2, 1, 0, -1, 0, 1, 2}},
 }
 
+// EQPresetNames returns the names that a caller can select: the built-in
+// presets and Custom.
+func EQPresetNames() []string {
+	names := make([]string, 0, len(eqPresets)+1)
+	for _, p := range eqPresets {
+		names = append(names, p.Name)
+	}
+	return append(names, "Custom")
+}
+
 // EQPresetByName looks up a built-in preset by case-insensitive name.
 func EQPresetByName(name string) (EQPreset, bool) {
 	for _, p := range eqPresets {

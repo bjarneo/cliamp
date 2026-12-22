@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +28,8 @@ import (
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/pluginmgr"
+	"github.com/bjarneo/cliamp/ui"
+	"github.com/bjarneo/cliamp/ui/model"
 	"github.com/bjarneo/cliamp/upgrade"
 )
 
@@ -168,6 +172,7 @@ func buildApp() *cli.Command {
 			c.Category = "Integration"
 		}
 	}
+	refuseUnusedArgs(app.Commands)
 	refusePlayerFlags(app.Commands, rootFlags)
 	configureHelp(app)
 	return app
@@ -195,6 +200,24 @@ func refusePlayerFlags(commands []*cli.Command, playerFlags []cli.Flag) {
 					name = "no-" + name
 				}
 				return usageErrorf("%s: --%s is an option of the player, not of this command\nRun %s --help for usage", c.FullName(), name, c.FullName())
+			}
+			return action(ctx, c)
+		}
+	}
+}
+
+// refuseUnusedArgs makes each command that names no argument in its help
+// return a usage error when it gets one.
+func refuseUnusedArgs(commands []*cli.Command) {
+	for _, c := range commands {
+		refuseUnusedArgs(c.Commands)
+		action := c.Action
+		if action == nil || c.ArgsUsage != "" {
+			continue
+		}
+		c.Action = func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 0); err != nil {
+				return err
 			}
 			return action(ctx, c)
 		}
@@ -275,6 +298,10 @@ func overridesFromFlags(c *cli.Command) (config.Overrides, error) {
 	var ov config.Overrides
 	if c.IsSet("vol") {
 		v := c.Float64("vol")
+		// The config applies volume_min to a lower value later.
+		if math.IsNaN(v) || v < -90 || v > 6 {
+			return ov, usageErrorf("--vol must be from -90 to +6 dB (got %v)", v)
+		}
 		ov.Volume = &v
 	}
 	if c.IsSet("shuffle") {
@@ -327,22 +354,38 @@ func overridesFromFlags(c *cli.Command) (config.Overrides, error) {
 	}
 	if c.IsSet("eq-preset") {
 		v := c.String("eq-preset")
+		presets := model.EQPresetNames()
+		if v != "" && !slices.ContainsFunc(presets, func(name string) bool { return strings.EqualFold(name, v) }) {
+			return ov, usageErrorf("--eq-preset must be %s (got %q)", strings.Join(presets, ", "), v)
+		}
 		ov.EQPreset = &v
 	}
 	if c.IsSet("sample-rate") {
 		v := int(c.Int("sample-rate"))
+		if !slices.Contains([]int{0, 22050, 44100, 48000, 96000, 192000}, v) {
+			return ov, usageErrorf("--sample-rate must be 0, 22050, 44100, 48000, 96000 or 192000 (got %d)", v)
+		}
 		ov.SampleRate = &v
 	}
 	if c.IsSet("buffer-ms") {
 		v := int(c.Int("buffer-ms"))
+		if v < 50 || v > 5000 {
+			return ov, usageErrorf("--buffer-ms must be from 50 to 5000 (got %d)", v)
+		}
 		ov.BufferMs = &v
 	}
 	if c.IsSet("resample-quality") {
 		v := int(c.Int("resample-quality"))
+		if v < 1 || v > 4 {
+			return ov, usageErrorf("--resample-quality must be from 1 to 4 (got %d)", v)
+		}
 		ov.ResampleQuality = &v
 	}
 	if c.IsSet("bit-depth") {
 		v := int(c.Int("bit-depth"))
+		if v != 16 && v != 32 {
+			return ov, usageErrorf("--bit-depth must be 16 or 32 (got %d)", v)
+		}
 		ov.BitDepth = &v
 	}
 	if c.IsSet("audio-device") {
@@ -369,6 +412,16 @@ func overridesFromFlags(c *cli.Command) (config.Overrides, error) {
 		ov.ExpandPlaylist = &v
 	}
 	return ov, nil
+}
+
+// checkVisualizer returns a usage error when the --visualizer value v names no
+// built-in mode and none of the plugin modes.
+func checkVisualizer(v string, plugins []string) error {
+	_, builtin := ui.StringToVisModeExact(v)
+	if v == "" || builtin || slices.ContainsFunc(plugins, func(name string) bool { return strings.EqualFold(name, v) }) {
+		return nil
+	}
+	return usageErrorf("--visualizer: no visualizer named %q. Run cliamp vis list for the visualizers", v)
 }
 
 func upgradeCommand() *cli.Command {
@@ -420,11 +473,19 @@ func pluginsCommand() *cli.Command {
 			pluginTool("disable", "<id>", "disable a plugin at the next start"),
 			pluginTool("logs", "<id>", "show recent plugin log lines"),
 			{Name: "reload", Usage: "reload approved code for active plugins", ArgsUsage: "[id]", Action: func(ctx context.Context, c *cli.Command) error {
+				if err := checkArgs(c, 0, 1); err != nil {
+					return err
+				}
 				return callIPC(ctx, "plugin.reload", &ipc.Params{Plugin: c.Args().First()}, nil)
 			}},
-			{Name: "dev", Usage: "rebuild and test a project on source changes", ArgsUsage: "[directory]", Action: func(ctx context.Context, c *cli.Command) error { return pluginmgr.Develop(ctx, c.Args().First()) }},
+			{Name: "dev", Usage: "rebuild and test a project on source changes", ArgsUsage: "[directory]", Action: func(ctx context.Context, c *cli.Command) error {
+				if err := checkArgs(c, 0, 1); err != nil {
+					return err
+				}
+				return pluginmgr.Develop(ctx, c.Args().First())
+			}},
 			{Name: "test", Usage: "test a module with isolated host calls", ArgsUsage: "<file.wasm>", Action: func(ctx context.Context, c *cli.Command) error {
-				if err := needArgs(c, 1); err != nil {
+				if err := checkArgs(c, 1, 1); err != nil {
 					return err
 				}
 				return pluginmgr.Test(ctx, c.Args().First())
@@ -438,24 +499,27 @@ func pluginsCommand() *cli.Command {
 				}
 				return pluginmgr.Setup(ctx, c.Args().First())
 			}},
-			{Name: "update", Usage: "update a plugin from its install source", Flags: []cli.Flag{&cli.BoolFlag{Name: "all"}, &cli.BoolFlag{Name: "yes", Aliases: []string{"y"}}}, Action: func(ctx context.Context, c *cli.Command) error {
+			{Name: "update", Usage: "update a plugin from its install source", ArgsUsage: "<id> | --all", Flags: []cli.Flag{&cli.BoolFlag{Name: "all"}, &cli.BoolFlag{Name: "yes", Aliases: []string{"y"}}}, Action: func(ctx context.Context, c *cli.Command) error {
 				if c.Bool("all") && c.Args().Len() != 0 || !c.Bool("all") && c.Args().Len() != 1 {
 					return usageErrorf("specify an ID or --all")
 				}
 				return pluginmgr.Update(c.Args().First(), c.Bool("all"), c.Bool("yes"))
 			}},
 			{Name: "new", Usage: "create a Rust or Go plugin project", ArgsUsage: "<id>", Flags: []cli.Flag{&cli.StringFlag{Name: "lang", Value: "rust"}}, Action: func(ctx context.Context, c *cli.Command) error {
-				if err := needArgs(c, 1); err != nil {
+				if err := checkArgs(c, 1, 1); err != nil {
 					return err
 				}
 				return pluginmgr.Scaffold(c.Args().First(), c.String("lang"))
 			}},
-			{Name: "build", Usage: "build and package a plugin directory", Action: func(ctx context.Context, c *cli.Command) error {
+			{Name: "build", Usage: "build and package a plugin directory", ArgsUsage: "[directory]", Action: func(ctx context.Context, c *cli.Command) error {
+				if err := checkArgs(c, 0, 1); err != nil {
+					return err
+				}
 				_, err := pluginmgr.Build(ctx, c.Args().First())
 				return err
 			}},
 			{Name: "package", Usage: "attach plugin.json to an existing module", ArgsUsage: "<module> [manifest]", Action: func(ctx context.Context, c *cli.Command) error {
-				if err := needArgs(c, 1); err != nil {
+				if err := checkArgs(c, 1, 2); err != nil {
 					return err
 				}
 				manifest := c.Args().Get(1)
@@ -635,6 +699,9 @@ func setupCommand() *cli.Command {
 			"also accepts input from a pipe. Other targets include appearance, startup and tools.\n",
 
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			return launchSetup(c, c.Args().First())
 		},
 	}
@@ -721,6 +788,7 @@ func spotifySoloistCommand() *cli.Command {
 				// cliamp starts this command itself for the macOS audio capture.
 				// main gives its path to spotify.SetSoloistTapCommand.
 				Name:            "tap",
+				ArgsUsage:       "<check | request | pid>",
 				Hidden:          true,
 				SkipFlagParsing: true,
 				Action: func(ctx context.Context, c *cli.Command) error {
@@ -998,7 +1066,7 @@ func playlistCommand() *cli.Command {
 				Usage:     "list directory sources referenced by a playlist",
 				ArgsUsage: "\"Name\"",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist dirs \"Name\"")
 					}
 					return cmd.PlaylistDirs(c.Args().First())
@@ -1012,7 +1080,7 @@ func playlistCommand() *cli.Command {
 					&cli.BoolFlag{Name: "json", Usage: "machine-readable JSON output"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist show \"Name\" [--json]")
 					}
 					return cmd.PlaylistShow(c.Args().First(), c.Bool("json"))
@@ -1026,7 +1094,7 @@ func playlistCommand() *cli.Command {
 					&cli.IntFlag{Name: "index", Usage: "track index (1-based)", Required: true},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist remove \"Name\" --index N")
 					}
 					return cmd.PlaylistRemove(c.Args().First(), int(c.Int("index")))
@@ -1037,7 +1105,7 @@ func playlistCommand() *cli.Command {
 				Usage:     "delete an entire playlist",
 				ArgsUsage: "\"Name\"",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist delete \"Name\"")
 					}
 					return cmd.PlaylistDelete(c.Args().First())
@@ -1048,7 +1116,7 @@ func playlistCommand() *cli.Command {
 				Usage:     "remove duplicate tracks by exact path",
 				ArgsUsage: "\"Name\"",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist dedupe \"Name\"")
 					}
 					return cmd.PlaylistDedupe(c.Args().First())
@@ -1062,7 +1130,7 @@ func playlistCommand() *cli.Command {
 					&cli.StringFlag{Name: "by", Usage: "sort key: track, title, artist, album, artist+album, path", Value: "title"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist sort \"Name\" --by album")
 					}
 					return cmd.PlaylistSort(c.Args().First(), c.String("by"))
@@ -1076,11 +1144,10 @@ func playlistCommand() *cli.Command {
 					&cli.BoolFlag{Name: "fix", Usage: "prune missing local files, but not from a missing or empty folder"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					name := ""
-					if c.Args().Len() > 0 {
-						name = c.Args().First()
+					if err := checkArgs(c, 0, 1); err != nil {
+						return err
 					}
-					return cmd.PlaylistDoctor(name, c.Bool("fix"))
+					return cmd.PlaylistDoctor(c.Args().First(), c.Bool("fix"))
 				},
 			},
 			{
@@ -1092,7 +1159,7 @@ func playlistCommand() *cli.Command {
 					&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Usage: "output file (default stdout)"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist export \"Name\" [--format m3u|pls] [-o file]")
 					}
 					return cmd.PlaylistExport(c.Args().First(), c.String("format"), c.String("output"))
@@ -1106,7 +1173,7 @@ func playlistCommand() *cli.Command {
 					&cli.StringFlag{Name: "name", Usage: "playlist name (default: file basename)"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist import file.m3u [--name Name]")
 					}
 					return cmd.PlaylistImport(c.Args().First(), c.String("name"))
@@ -1121,7 +1188,7 @@ func playlistCommand() *cli.Command {
 					&cli.IntFlag{Name: "index", Usage: "track index (1-based)", Required: true},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist favorite \"Name\" --index N")
 					}
 					return cmd.PlaylistFavorite(c.Args().First(), int(c.Int("index")))
@@ -1143,7 +1210,7 @@ func playlistCommand() *cli.Command {
 					&cli.StringFlag{Name: "source", Usage: "source: metadata, path", Value: "path"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() == 0 {
+					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist enrich \"Name\" --source metadata")
 					}
 					return cmd.PlaylistEnrich(c.Args().First(), c.String("source"))

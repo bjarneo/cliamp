@@ -56,6 +56,15 @@ func needArgs(c *cli.Command, n int) error {
 	return nil
 }
 
+// checkArgs returns a usage error when c has fewer than least or more than
+// most arguments.
+func checkArgs(c *cli.Command, least, most int) error {
+	if c.Args().Len() > most {
+		return usageErrorf("%s: unexpected argument %q\nRun %s --help for usage", c.FullName(), c.Args().Get(most), c.FullName())
+	}
+	return needArgs(c, least)
+}
+
 func simpleCommand(name, usage, method string) *cli.Command {
 	return &cli.Command{
 		Name:  name,
@@ -273,6 +282,9 @@ func volumeCommand() *cli.Command {
 			case len(args) == 0:
 				state, err = getState(ctx)
 			case strings.EqualFold(args[0], "up"), strings.EqualFold(args[0], "down"):
+				if err := checkArgs(c, 0, 2); err != nil {
+					return err
+				}
 				step := 1.0
 				if len(args) > 1 {
 					if step, err = parseNumber(args[1], "volume step"); err != nil {
@@ -284,6 +296,9 @@ func volumeCommand() *cli.Command {
 				}
 				state, err = stateCall(ctx, "player.volume", &ipc.Params{Delta: &step})
 			default:
+				if err := checkArgs(c, 0, 1); err != nil {
+					return err
+				}
 				db, perr := parseNumber(args[0], "volume")
 				if perr != nil {
 					return perr
@@ -311,6 +326,9 @@ func switchCommand(name, usage, label, method string, value func(ipc.State) bool
 		Usage:     usage,
 		ArgsUsage: "[on | off | toggle]",
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			enabled, err := parseSwitch(c.Args().Slice())
 			if err != nil {
 				return err
@@ -341,6 +359,9 @@ func seekCommand() *cli.Command {
 			&cli.StringFlag{Name: "to", Usage: "seek to a time (90, 1:30 or 1:02:03) or a percentage (50%)"},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			to := c.String("to")
 			if c.IsSet("to") == (c.Args().Len() > 0) {
 				return usageErrorf("usage: cliamp seek <seconds> | cliamp seek --to <time>")
@@ -390,6 +411,9 @@ func speedCommand() *cli.Command {
 			"  cliamp speed 1.5\n" +
 			"  cliamp speed down",
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			var state ipc.State
 			var err error
 			switch arg := strings.ToLower(c.Args().First()); arg {
@@ -423,6 +447,9 @@ func repeatCommand() *cli.Command {
 		Usage:     "set or cycle the repeat mode",
 		ArgsUsage: "[off | all | one | cycle]",
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			var params ipc.Params
 			switch mode := strings.ToLower(c.Args().First()); mode {
 			case "", "cycle":
@@ -458,6 +485,9 @@ func eqCommand() *cli.Command {
 			&cli.StringFlag{Name: "bands", Usage: "set the gain of all 10 bands, with commas between the values"},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			switch {
 			case c.IsSet("band") && c.IsSet("bands"):
 				return usageErrorf("use --band or --bands, not both")
@@ -476,6 +506,9 @@ func eqCommand() *cli.Command {
 				}
 				return printEQ(state.Settings.EQ)
 			case c.IsSet("bands"):
+				if err := checkArgs(c, 0, 0); err != nil {
+					return err
+				}
 				parts := strings.Split(c.String("bands"), ",")
 				bands := make([]float64, len(parts))
 				for i, part := range parts {
@@ -562,6 +595,9 @@ func deviceCommand() *cli.Command {
 		Usage:     "show, list or switch the audio output device",
 		ArgsUsage: "[name | list]",
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			switch arg := c.Args().First(); {
 			case arg == "":
 				state, err := getState(ctx)
@@ -609,6 +645,9 @@ func themeCommand() *cli.Command {
 		Usage:     "show, list or set the UI theme",
 		ArgsUsage: "[name | list]",
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			switch arg := c.Args().First(); {
 			case arg == "":
 				state, err := getState(ctx)
@@ -667,6 +706,9 @@ func visCommand() *cli.Command {
 		Usage:     "show, list or set the visualizer",
 		ArgsUsage: "[name | next | list]",
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			var state ipc.State
 			var err error
 			switch arg := c.Args().First(); {
@@ -741,6 +783,9 @@ func sleepCommand() *cli.Command {
 			"  cliamp sleep 30\n" +
 			"  cliamp sleep off",
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			var state ipc.State
 			var err error
 			switch arg := strings.ToLower(c.Args().First()); arg {
@@ -814,7 +859,7 @@ func queueCommand() *cli.Command {
 				Usage:     "play the track at a position",
 				ArgsUsage: "<position>",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 1); err != nil {
+					if err := checkArgs(c, 1, 1); err != nil {
 						return err
 					}
 					index, err := parsePosition(c.Args().First(), "position")
@@ -974,7 +1019,7 @@ func loadCommand() *cli.Command {
 			&cli.IntFlag{Name: "track", Usage: "start at this track of the list, from 1", HideDefault: true},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := needArgs(c, 1); err != nil {
+			if err := checkArgs(c, 1, 1); err != nil {
 				return err
 			}
 			params := ipc.Params{Provider: c.String("provider")}
@@ -1010,6 +1055,9 @@ func favoriteCommand() *cli.Command {
 		Usage:     "set or flip the ♥ favorite of the track that plays",
 		ArgsUsage: "[on | off | toggle]",
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if err := checkArgs(c, 0, 1); err != nil {
+				return err
+			}
 			enabled, err := parseSwitch(c.Args().Slice())
 			if err != nil {
 				return err
@@ -1032,7 +1080,7 @@ func rateCommand() *cli.Command {
 		Description: "Sends the rating to the provider of the track. 0 clears the rating.\n" +
 			"The providers that rate tracks are Navidrome and the plugins that support ratings.",
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := needArgs(c, 1); err != nil {
+			if err := checkArgs(c, 1, 1); err != nil {
 				return err
 			}
 			rating, err := strconv.Atoi(c.Args().First())
@@ -1131,7 +1179,7 @@ func providerCommand() *cli.Command {
 				ArgsUsage: "<provider>",
 				Flags:     pageFlags(),
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 1); err != nil {
+					if err := checkArgs(c, 1, 1); err != nil {
 						return err
 					}
 					offset, limit, err := pageArgs(c)
@@ -1175,7 +1223,7 @@ func providerCommand() *cli.Command {
 				ArgsUsage: "<provider>",
 				Flags:     pageFlags(),
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 1); err != nil {
+					if err := checkArgs(c, 1, 1); err != nil {
 						return err
 					}
 					offset, limit, err := pageArgs(c)
@@ -1209,7 +1257,7 @@ func providerCommand() *cli.Command {
 					&cli.StringFlag{Name: "sort", Usage: "sort order of the provider, such as newest"},
 				),
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 1); err != nil {
+					if err := checkArgs(c, 1, 1); err != nil {
 						return err
 					}
 					offset, limit, err := pageArgs(c)
@@ -1261,7 +1309,7 @@ func providerCommand() *cli.Command {
 				Usage:     "flip the favorite mark of a playlist or a station",
 				ArgsUsage: "<provider> <playlist>",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 2); err != nil {
+					if err := checkArgs(c, 2, 2); err != nil {
 						return err
 					}
 					params := providerArg(c)
@@ -1283,7 +1331,7 @@ func providerCommand() *cli.Command {
 					&cli.IntFlag{Name: "limit", Usage: "the size of the page (default 50)"},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 1); err != nil {
+					if err := checkArgs(c, 1, 1); err != nil {
 						return err
 					}
 					offset, limit, err := pageArgs(c)
@@ -1328,7 +1376,7 @@ func providerTracksCommand(name, usage, argsUsage, method, key string) *cli.Comm
 		ArgsUsage: argsUsage,
 		Flags:     pageFlags(),
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := needArgs(c, 2); err != nil {
+			if err := checkArgs(c, 2, 2); err != nil {
 				return err
 			}
 			offset, limit, err := pageArgs(c)
@@ -1475,6 +1523,9 @@ func remoteCommand() *cli.Command {
 				Usage:     "list the methods and their parameters",
 				ArgsUsage: "[prefix]",
 				Action: func(ctx context.Context, c *cli.Command) error {
+					if err := checkArgs(c, 0, 1); err != nil {
+						return err
+					}
 					var caps ipc.Capabilities
 					if err := callIPC(ctx, "capabilities", nil, &caps); err != nil {
 						return err
@@ -1494,7 +1545,7 @@ func remoteCommand() *cli.Command {
 				Usage:     "print a job",
 				ArgsUsage: "<job-id>",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 1); err != nil {
+					if err := checkArgs(c, 1, 1); err != nil {
 						return err
 					}
 					return remotePrint(ctx, "job.get", &ipc.Params{ID: c.Args().First()})
@@ -1515,7 +1566,7 @@ func remoteCommand() *cli.Command {
 					&cli.DurationFlag{Name: "timeout", Usage: "time limit of the wait", Value: 30 * time.Second},
 				},
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 1); err != nil {
+					if err := checkArgs(c, 1, 1); err != nil {
 						return err
 					}
 					timeout := c.Duration("timeout")
@@ -1543,7 +1594,7 @@ func remoteCommand() *cli.Command {
 				Usage:     "cancel a job",
 				ArgsUsage: "<job-id>",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 1); err != nil {
+					if err := checkArgs(c, 1, 1); err != nil {
 						return err
 					}
 					return remotePrint(ctx, "job.cancel", &ipc.Params{ID: c.Args().First()})

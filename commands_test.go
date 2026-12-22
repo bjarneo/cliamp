@@ -396,6 +396,114 @@ func TestUsageErrorsExitWithCode2(t *testing.T) {
 	}
 }
 
+// A start option refuses a value that cliamp does not use as it is. The config
+// keeps each value that the option takes.
+func TestStartOptionValues(t *testing.T) {
+	for _, tc := range []struct {
+		flag  string
+		get   func(config.Config) any
+		valid []string
+		wrong []string
+	}{
+		{"vol", func(c config.Config) any { return c.Volume }, []string{"-90", "-3.5", "0", "6"}, []string{"-90.5", "6.1", "999", "nan", "inf"}},
+		{"eq-preset", func(c config.Config) any { return c.EQPreset }, []string{"", "Rock", "bass boost", "custom"}, []string{"nope"}},
+		{"sample-rate", func(c config.Config) any { return c.SampleRate }, []string{"0", "22050", "44100", "48000", "96000", "192000"}, []string{"-1", "1", "88200", "384000"}},
+		{"buffer-ms", func(c config.Config) any { return c.BufferMs }, []string{"50", "250", "5000"}, []string{"-1", "0", "49", "5001"}},
+		{"resample-quality", func(c config.Config) any { return c.ResampleQuality }, []string{"1", "4"}, []string{"0", "5"}},
+		{"bit-depth", func(c config.Config) any { return c.BitDepth }, []string{"16", "32"}, []string{"0", "24", "64"}},
+		{"visualizer", func(c config.Config) any { return c.Visualizer }, []string{"", "Bars", "wave", "none", "nebula"}, []string{"nope"}},
+	} {
+		for _, value := range append(slices.Clone(tc.valid), tc.wrong...) {
+			cfg := config.Config{VolumeMin: -90}
+			app := buildApp()
+			app.Action = func(_ context.Context, c *cli.Command) error {
+				ov, err := overridesFromFlags(c)
+				if err == nil && ov.Visualizer != nil {
+					err = checkVisualizer(*ov.Visualizer, []string{"Nebula"})
+				}
+				ov.Apply(&cfg)
+				return err
+			}
+			err := app.Run(t.Context(), []string{"cliamp", "--" + tc.flag + "=" + value})
+			switch {
+			case slices.Contains(tc.wrong, value):
+				if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), "--"+tc.flag) {
+					t.Errorf("--%s %q: error = %v, want a usage error that names the option", tc.flag, value, err)
+				}
+			case err != nil:
+				t.Errorf("--%s %q: %v", tc.flag, value, err)
+			case fmt.Sprint(tc.get(cfg)) != value:
+				t.Errorf("--%s %q: the config holds %v", tc.flag, value, tc.get(cfg))
+			}
+		}
+	}
+}
+
+// cliamp refuses an unknown visualizer before it opens the audio output. The
+// search without a query ends the start when it does not.
+func TestStartWithUnknownVisualizer(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", socketDir(t))
+	_, _, err := runCLI(t, "--daemon", "--visualizer", "nope", "search")
+	if err == nil || !strings.Contains(err.Error(), `no visualizer named "nope"`) || exitCode(err) != exitUsage {
+		t.Fatalf("error = %v (exit %d), want a usage error for the visualizer", err, exitCode(err))
+	}
+}
+
+// A command refuses an argument that it does not use, and then does nothing. A
+// name with a space needs quotes, so cliamp playlist delete Road trip must not
+// delete the playlist Road.
+func TestUnusedArguments(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	t.Chdir(t.TempDir())
+	if _, _, err := runCLI(t, "playlist", "create", "Road"); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		"pause now", "toggle now", "stop now", "next 2", "prev 2", "quit now",
+		"status now", "keymap all", "save now", "lyrics now", "seek 10 20",
+		"volume 3 4", "volume up 3 4", "mute on off", "speed 1 2", "shuffle on off",
+		"repeat all one", "mono on off", "eq Bass Boost", "eq --band 0 3 4",
+		"eq --bands 0,0,0,0,0,0,0,0,0,0 Rock", "device My DAC", "theme Tokyo Night",
+		"vis next 2", "sleep 10 20", "favorite on off", "rate 4 5",
+		"queue list all", "queue play 1 2", "playnext ad 3", "playnext list all", "load Road trip",
+		"provider list all", "provider playlists local all", "provider tracks local Road trip",
+		"provider album navidrome 7 8", "provider artists navidrome all", "provider albums navidrome all",
+		"provider favorite radio a b", "provider catalog radio all",
+		"remote state all", "remote capabilities all", "remote methods player queue",
+		"remote job 1 2", "remote jobs all", "remote wait 1 2", "remote cancel 1 2",
+		"open cliamp://play?url=https://example.com/a.mp3 now",
+		"playlist list all", "playlist dirs Road trip", "playlist show Road trip",
+		"playlist remove Road trip --index 1", "playlist delete Road trip", "playlist dedupe Road trip",
+		"playlist sort Road trip", "playlist doctor Road trip", "playlist export Road trip",
+		"playlist import road.m3u trip.m3u", "playlist favorite Road trip --index 1",
+		"playlist favorites all", "playlist enrich Road trip",
+		"history all", "history clear all", "plugins list all", "plugins commands all",
+		"plugins reload a b", "plugins dev a b", "plugins test a b", "plugins new a b",
+		"plugins build a b", "plugins package a b c",
+	} {
+		_, _, err := runCLI(t, strings.Fields(line)...)
+		if err == nil || exitCode(err) != exitUsage {
+			t.Errorf("cliamp %s = %v (exit %d), want exit %d", line, err, exitCode(err), exitUsage)
+		}
+	}
+	if calls := fake.methods(t); len(calls) != 0 {
+		t.Errorf("calls = %q, want none", calls)
+	}
+	if stdout, _, err := runCLI(t, "playlist", "list"); err != nil || !strings.Contains(stdout, "Road") {
+		t.Errorf("playlist list = %q, %v, want the playlist Road", stdout, err)
+	}
+
+	// The commands of a plugin project take an argument.
+	if _, _, err := runCLI(t, "plugins", "new", "demo"); err != nil {
+		t.Errorf("cliamp plugins new demo: %v", err)
+	}
+	for _, line := range []string{"plugins build missing", "plugins update missing"} {
+		if _, _, err := runCLI(t, strings.Fields(line)...); err == nil || exitCode(err) != exitFailed {
+			t.Errorf("cliamp %s = %v (exit %d), want exit %d", line, err, exitCode(err), exitFailed)
+		}
+	}
+}
+
 // A mistyped command names the nearest command, also in a script. The other
 // words are files and searches, so they go to the player, which needs a
 // terminal.

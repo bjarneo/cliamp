@@ -49,6 +49,9 @@ func openCommand() *cli.Command {
 			if c.Args().Len() == 0 {
 				return usageErrorf("usage: cliamp open 'cliamp://play?url=https://example.com/stream.mp3'")
 			}
+			if err := checkArgs(c, 1, 1); err != nil {
+				return err
+			}
 			return openDeepLink(ctx, c.Args().First())
 		},
 	}

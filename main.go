@@ -173,6 +173,11 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 		fmt.Fprintf(os.Stderr, "Wasm plugins: %v\n", pluginErr)
 	}
 	defer pluginMgr.Close()
+	if v := overrides.Visualizer; v != nil {
+		if err := checkVisualizer(*v, pluginMgr.Visualizers()); err != nil {
+			return err
+		}
+	}
 	providers := buildProviders(cfg)
 	providers.addPlugins(pluginMgr)
 	defer providers.Close()
