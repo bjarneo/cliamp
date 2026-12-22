@@ -276,7 +276,7 @@ controls, and playlist. Provider browsing and overlays keep their list-focused
 layout. Start one session with `cliamp --simplified`.
 
 `hide_help_bar = true` removes the key-binding hint bar above the status line
-and gives that row back to the playlist. The full keymap stays available with
+and gives that row back to the playlist or to the full-screen visualizer. The full keymap stays available with
 `?`. `Ctrl+G` toggles the bar and writes the new value back to this key, so the
 bar comes back the way you left it. Use `cliamp --no-help-bar` to hide it for
 one session, or `cliamp --help-bar` to show it despite this setting. Simplified

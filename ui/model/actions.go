@@ -95,3 +95,11 @@ func (m *Model) setVolume(db float64) {
 func (m *Model) adjustVolume(delta float64) {
 	m.setVolume(m.player.Volume() + delta)
 }
+
+// setMono turns the mono downmix on or off and saves the choice.
+func (m *Model) setMono(on bool) {
+	if m.player.Mono() != on {
+		m.player.ToggleMono()
+	}
+	_ = m.saveConfigBool("mono", on)
+}

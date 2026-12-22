@@ -713,10 +713,10 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 
 	case "+", "=":
-		m.adjustVolume(1)
+		m.volumeKey(1)
 
 	case "-":
-		m.adjustVolume(-1)
+		m.volumeKey(-1)
 
 	case "r":
 		const repeatModes = playlist.RepeatOne + 1
@@ -741,18 +741,10 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 
 	case "e":
-		if m.simplified || m.layout.tier == layoutMinimal {
-			break
-		}
-		m.cycleEQPreset()
-		m.scheduleEQSave()
+		m.eqPresetKey(m.cycleEQPreset)
 
 	case "alt+e":
-		if m.simplified || m.layout.tier == layoutMinimal {
-			break
-		}
-		m.previousEQPreset()
-		m.scheduleEQSave()
+		m.eqPresetKey(m.previousEQPreset)
 
 	case "a":
 		if m.focus == focusPlaylist {
@@ -781,7 +773,13 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.saveTrack()
 
 	case "m":
-		m.player.ToggleMono()
+		on := !m.player.Mono()
+		text := "Mono off"
+		if on {
+			text = "Mono on"
+		}
+		m.status.Show(text, statusTTLShort)
+		m.setMono(on)
 
 	case "/":
 		m.search.active = true
@@ -851,7 +849,7 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.simplified {
 			break
 		}
-		_ = m.cycleVisualizer()
+		m.visualizerKey()
 
 	case "ctrl+v":
 		if m.simplified {
@@ -882,10 +880,10 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openDevicePicker()
 
 	case "]":
-		m.changeSpeed(0.25)
+		m.speedKey(0.25)
 
 	case "[":
-		m.changeSpeed(-0.25)
+		m.speedKey(-0.25)
 
 	default:
 		if m.pluginMgr != nil {
@@ -969,13 +967,52 @@ func (m *Model) playbackKey(key string) (tea.Cmd, bool) {
 	case "shift+right":
 		return m.doSeek(m.seekStepLarge), true
 	case "+", "=":
-		m.adjustVolume(1)
+		m.volumeKey(1)
 		return nil, true
 	case "-":
-		m.adjustVolume(-1)
+		m.volumeKey(-1)
 		return nil, true
 	}
 	return nil, false
+}
+
+// volumeKey changes the volume by delta dB. A message shows the new value in
+// the layouts that have no volume row.
+func (m *Model) volumeKey(delta float64) {
+	m.adjustVolume(delta)
+	if m.fullVis || m.layout.tier == layoutMinimal || m.usesSimplifiedLayout() || m.usesContentFirstLayout() {
+		m.status.Showf(statusTTLShort, "Volume %+.0f dB", m.player.Volume())
+	}
+}
+
+// eqPresetKey switches the EQ preset with change. A message shows the new
+// preset while the Settings pane is closed.
+func (m *Model) eqPresetKey(change func()) {
+	if m.simplified || m.layout.tier == layoutMinimal {
+		return
+	}
+	change()
+	m.scheduleEQSave()
+	if m.layout.closedSettings {
+		m.status.Show("EQ "+m.EQPresetName(), statusTTLShort)
+	}
+}
+
+// speedKey changes the speed by delta. A message shows the new value in the
+// layouts that have no speed row.
+func (m *Model) speedKey(delta float64) {
+	m.changeSpeed(delta)
+	if m.layout.closedSettings || m.usesSimplifiedLayout() {
+		m.status.Showf(statusTTLShort, "Speed %gx", m.player.Speed())
+	}
+}
+
+// visualizerKey switches to the next visualizer and names it, because the
+// choice is saved at once.
+func (m *Model) visualizerKey() {
+	if m.cycleVisualizer() == nil {
+		m.status.Show("Visualizer: "+m.vis.ModeName(), statusTTLShort)
+	}
 }
 
 func (m *Model) exitFullVisualizer() {
@@ -993,7 +1030,7 @@ func (m *Model) handleFullVisualizerKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "esc", "backspace", "b", "V", "q":
 		m.exitFullVisualizer()
 	case "v":
-		_ = m.cycleVisualizer()
+		m.visualizerKey()
 	case "f":
 		m.pureVis = !m.pureVis
 		m.recomputeLayout()

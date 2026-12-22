@@ -159,7 +159,7 @@ func (m *Model) handleRuntimeMsg(msg tea.Msg) (tea.Cmd, bool) {
 		return nil, true
 
 	case playback.ToggleMonoMsg:
-		m.player.ToggleMono()
+		m.setMono(!m.player.Mono())
 		return nil, true
 
 	case playback.StopMsg:

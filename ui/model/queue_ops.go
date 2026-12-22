@@ -167,12 +167,15 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 		return nil, errQueueIndex
 	}
 	m.normalizeQueueOverlay()
-	undoHint := ""
+	note := ""
 	if recordUndo {
 		m.recordPlaylistUndo(playlistUndo{snapshot: snapshot, restore: restore})
-		undoHint = "Ctrl+Z to undo. "
+		note = "Ctrl+Z to undo. "
 	}
 	if wasActive {
+		if m.buffering || m.isPlaying() {
+			note += "Playback stopped. "
+		}
 		m.stopPlayback()
 		m.player.ClearPreload()
 	}
@@ -187,9 +190,9 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 	m.recountHeaderState(m.playlist.Tracks())
 	m.adjustScroll()
 	if restore != nil {
-		m.status.Showf(statusTTLDefault, "%sRemoved from %q: %s", undoHint, loaded, track.DisplayName())
+		m.status.Showf(statusTTLDefault, "%sRemoved from %q: %s", note, loaded, track.DisplayName())
 	} else {
-		m.status.Showf(statusTTLDefault, "%sRemoved: %s", undoHint, track.DisplayName())
+		m.status.Showf(statusTTLDefault, "%sRemoved: %s", note, track.DisplayName())
 	}
 	return m.rearmStalePreload(), nil
 }

@@ -167,7 +167,7 @@ func TestMissedStartKeepsSavedPosition(t *testing.T) {
 	if len(engine.seekCalls) != 0 || m.seek.active || m.resume.path != "" {
 		t.Errorf("seeks %v, seek active %v, hint %q, want no second seek", engine.seekCalls, m.seek.active, m.resume.path)
 	}
-	const warning = "Couldn't resume at 100:00; playing from the start: connection reset"
+	const warning = "Couldn't resume at 1:40:00; playing from the start: connection reset"
 	if m.status.text != warning {
 		t.Errorf("status = %q, want %q", m.status.text, warning)
 	}

@@ -294,7 +294,13 @@ func (m *Model) recomputeLayout() {
 		layout.paddingV = min(paddingV, max(0, room/2))
 	}
 
-	layout.fullVisualizerRows = max(1, height-6-2*paddingV)
+	// The track, the time, a blank row, the seek bar, the messages and the
+	// hint bar take the other rows.
+	layout.fullVisualizerRows = height - 6 - 2*paddingV
+	if m.hideHelpBar {
+		layout.fullVisualizerRows++
+	}
+	layout.fullVisualizerRows = max(1, layout.fullVisualizerRows)
 	if m.fullVis && m.pureVis {
 		layout.fullVisualizerRows = max(1, height)
 	}

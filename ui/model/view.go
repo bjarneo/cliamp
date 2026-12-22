@@ -888,6 +888,7 @@ func (m Model) renderFullVisualizer() string {
 		"",
 		m.renderSpectrum(),
 		m.renderSeekBar(),
+		m.renderTransient(),
 	}
 	if !m.hideHelpBar {
 		hints := m.commandHelp(commandModeFullVis)
@@ -895,7 +896,7 @@ func (m Model) renderFullVisualizer() string {
 		if gap := m.layout.panelWidth - lipgloss.Width(mode) - lipgloss.Width(hints); gap >= 2 {
 			hints += repeatSpaces(gap) + mode
 		}
-		sections = append(sections, m.renderTransient(), hints)
+		sections = append(sections, hints)
 	}
 
 	return strings.Join(sections, "\n")

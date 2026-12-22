@@ -242,9 +242,7 @@ func (m *Model) ipcPlayer(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			m.changeSpeed(*p.Delta)
 		}
 	case "player.mono":
-		if on := switchTo(p.Enabled, m.player.Mono()); on != m.player.Mono() {
-			m.player.ToggleMono()
-		}
+		m.setMono(switchTo(p.Enabled, m.player.Mono()))
 	default:
 		j.fail(unserved(method))
 		return nil

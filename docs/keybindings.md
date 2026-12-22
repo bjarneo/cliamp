@@ -46,7 +46,7 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `Alt+L` | Toggle remaining playlist time and gapless status. |
 | `Z` | Set the sleep timer. Each press selects 15, 30, 45, 60, 90 minutes, then off. |
 | `]` `[` | Change speed by 0.25x |
-| `m` | Toggle mono |
+| `m` | Toggle mono and save the choice in `config.toml` |
 | `Ctrl+J` | Jump to time |
 
 ## Navigation
@@ -217,7 +217,7 @@ When you pause, `⏸` replaces `▶`. A track can show both the cursor and the p
 | `d` | In the queue manager: open the audio device picker |
 | `x` | In the queue manager: remove the highlighted track |
 | `F` | Subscribed shows overlay (any provider that keeps subscriptions) |
-| `x` | Remove the highlighted track from the current playlist |
+| `x` | Remove the highlighted track from the current playlist. If the track plays, playback stops. |
 | `p` | Playlist |
 | `r` | Cycle repeat mode (Off / All / One). One replays the track when it ends. `>` `.` still move on to the next track |
 | `z` | Toggle shuffle |

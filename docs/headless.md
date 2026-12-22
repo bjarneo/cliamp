@@ -61,7 +61,7 @@ way in both modes:
 - A track enters Recently Played when it starts. See [Recently Played](history.md).
 - `cliamp save` and the `track.save` method write to the `[downloads]` directory. See [configuration.md](configuration.md#download-directory).
 - The next track preloads, so playback is gapless.
-- cliamp saves shuffle, repeat, speed, EQ, and output device changes to `config.toml`. A device switch saves `audio_device`.
+- cliamp saves shuffle, repeat, mono, speed, EQ, and output device changes to `config.toml`. A device switch saves `audio_device`.
 
 The view settings in `config.toml`, such as `visualizer`, `simplified`, and
 `expanded`, do not apply. `spectrum.get` and `cliamp visstream` always use the

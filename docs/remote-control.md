@@ -403,7 +403,7 @@ the order of the `v` key. A Wasm visualizer can have the name of a built-in
 mode, so read `active` to find the mode in use.
 
 `device.set`, `theme.set` and `visualizer.set` save the choice in
-`config.toml`. cliamp saves shuffle, repeat, the speed and the EQ too.
+`config.toml`. cliamp saves shuffle, repeat, mono, the speed and the EQ too.
 
 ### Providers
 
