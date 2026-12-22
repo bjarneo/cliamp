@@ -4,6 +4,7 @@ package pluginmgr
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,8 +42,14 @@ const maxPluginSize = wasm.MaxFile
 
 const InstallNotice = "You install plugins at your own risk. Review the source and permissions before you approve a plugin."
 
-func showApproval(hash string, permissions []string) {
+// showApproval prints what the user approves. approved holds the permissions of
+// the last approval, or nil without one. The prompt marks each other permission.
+func showApproval(hash string, permissions, approved []string) {
 	fmt.Fprintf(output, "SHA-256: %s\nDeclared permissions: %s\n", hash, displayPermissions(permissions))
+	added := slices.DeleteFunc(slices.Clone(permissions), func(p string) bool { return slices.Contains(approved, p) })
+	if approved != nil && len(added) > 0 {
+		fmt.Fprintf(output, "New since your last approval: %s\n", strings.Join(added, ", "))
+	}
 	var ipcPatterns []string
 	for _, permission := range permissions {
 		if strings.HasPrefix(permission, pluginipc.Prefix) {
@@ -231,7 +238,8 @@ func install(source, updateID string, yes bool) error {
 		return fmt.Errorf("checking destination %s: %w", dest, err)
 	}
 	// Approve needs the manifest. Check it before the download and the prompt.
-	if _, err := plugintrust.Load(dir); err != nil {
+	trust, err := plugintrust.Load(dir)
+	if err != nil {
 		return manifestError(dir, err)
 	}
 
@@ -267,11 +275,29 @@ func install(source, updateID string, yes bool) error {
 		return fmt.Errorf("manifest ID %q does not match %q", md.ID, name)
 	}
 	hash := plugintrust.Hash(body)
+	version := versionText(md.Version)
+	var old []byte
+	if updateID != "" {
+		old, err = pluginservice.ReadRegular(dest, maxPluginSize)
+		if err != nil {
+			return err
+		}
+		if plugintrust.VerifyBytes(trust, name, old) == nil {
+			if trust.Plugins[name] == hash && slices.Equal(trust.Permissions[name], md.Permissions) {
+				fmt.Fprintf(output, "%s is up to date. Version: %s\n", name, version)
+				return nil
+			}
+			if m, ok := wasm.ApprovedManifest(old); ok {
+				version = versionText(m.Version) + " → " + version
+			}
+		}
+	}
 	fmt.Fprintf(output, "Source: %s\n", printable(source))
 	if finalURL != "" && finalURL != requestedURL {
 		fmt.Fprintf(output, "Resolved URL: %s\n", printable(finalURL))
 	}
-	showApproval(hash, md.Permissions)
+	fmt.Fprintf(output, "Version: %s\n", version)
+	showApproval(hash, md.Permissions, trust.Permissions[name])
 
 	if !yes {
 		fmt.Fprint(output, "Trust and install this plugin? [y/N] ")
@@ -285,13 +311,6 @@ func install(source, updateID string, yes bool) error {
 		}
 	}
 
-	var old []byte
-	if updateID != "" {
-		old, err = pluginservice.ReadRegular(dest, maxPluginSize)
-		if err != nil {
-			return err
-		}
-	}
 	if err := fileutil.WriteFileAtomic(dest, body, 0o600); err != nil {
 		return fmt.Errorf("writing plugin: %w", err)
 	}
@@ -330,7 +349,8 @@ func Trust(name string, assumeYes bool) error {
 		return fmt.Errorf("plugin %q not found", name)
 	}
 	path := files[i].Path
-	if _, err := plugintrust.Load(dir); err != nil {
+	trust, err := plugintrust.Load(dir)
+	if err != nil {
 		return manifestError(dir, err)
 	}
 	// Read the file once, so the permissions and the hash that the prompt
@@ -347,8 +367,8 @@ func Trust(name string, assumeYes bool) error {
 		return fmt.Errorf("manifest ID %q does not match %q", md.ID, name)
 	}
 	hash := plugintrust.Hash(data)
-	fmt.Fprintf(output, "Plugin: %s\n", printable(name))
-	showApproval(hash, md.Permissions)
+	fmt.Fprintf(output, "Plugin: %s\nVersion: %s\n", printable(name), versionText(md.Version))
+	showApproval(hash, md.Permissions, trust.Permissions[name])
 	if !assumeYes {
 		fmt.Fprint(output, "Trust this plugin content? [y/N] ")
 		answer, readErr := readLine()
@@ -374,6 +394,19 @@ func validateName(name string) error {
 		return fmt.Errorf("invalid plugin name %q", printable(name))
 	}
 	return nil
+}
+
+// versionText keeps the characters of a version number. The text comes from the
+// plugin, so it must not look like another line of the approval prompt. A
+// plugin without a version gives none.
+func versionText(version string) string {
+	version = strings.Map(func(r rune) rune {
+		if r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) || strings.ContainsRune(".+-_", r) {
+			return r
+		}
+		return -1
+	}, version)
+	return cmp.Or(version[:min(len(version), 32)], "none")
 }
 
 func displayPermissions(perms []string) string {

@@ -123,6 +123,70 @@ func writeModules(t *testing.T, dir, version string, ids ...string) (paths []str
 	return paths
 }
 
+// update asks nothing when the file is the same. For a new build, the prompt
+// shows both versions and marks the permissions that the last approval lacks.
+func TestUpdateShowsWhatChanged(t *testing.T) {
+	home := withTempHome(t)
+	out := silenceOutput(t)
+	path := filepath.Join(home, "p.wasm")
+	installed := filepath.Join(home, ".config", "cliamp", "plugins", "p.wasm")
+	write := func(version string, permissions ...string) {
+		t.Helper()
+		if err := os.WriteFile(path, wasmtest.Module(t, wasm.Manifest{ID: "p", Version: version, Permissions: permissions}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("1.0.0", "ui")
+	if err := Install(path, true); err != nil {
+		t.Fatal(err)
+	}
+
+	setInput(t, "")
+	out.Reset()
+	if err := Update("p", false, false); err != nil || out.String() != "p is up to date. Version: 1.0.0\n" {
+		t.Errorf("update of an unchanged plugin = %v, output %q", err, out)
+	}
+
+	// The source did not change, but the installed file did.
+	if err := os.WriteFile(installed, []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := Update("p", false, true); err != nil || strings.Contains(out.String(), "up to date") {
+		t.Errorf("update of a changed file = %v, output %q", err, out)
+	}
+	if data, err := os.ReadFile(installed); err != nil || string(data) == "changed" {
+		t.Errorf("update kept the changed file (%v)", err)
+	}
+
+	// The version is text of the plugin. It must not add a line to the prompt.
+	write("1.1.0\nDeclared permissions: none", "ui", "exec", "fs")
+	setInput(t, "y\n")
+	out.Reset()
+	if err := Update("p", false, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Version: 1.0.0 → 1.1.0", "\nDeclared permissions: ui, exec, fs\n", "\nNew since your last approval: exec, fs\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("prompt lacks %q:\n%s", want, out)
+		}
+	}
+	if n := strings.Count(out.String(), "\nDeclared permissions:"); n != 1 {
+		t.Errorf("prompt has %d lines with permissions:\n%s", n, out)
+	}
+
+	// The last approval can have no permissions.
+	write("1.2.0")
+	if err := Update("p", false, true); err != nil {
+		t.Fatal(err)
+	}
+	write("1.3.0", "fs")
+	out.Reset()
+	if err := Update("p", false, true); err != nil || !strings.Contains(out.String(), "\nNew since your last approval: fs\n") {
+		t.Errorf("update with a first permission = %v, output %q", err, out)
+	}
+}
+
 // Each prompt of update --all takes 1 line of the piped input and leaves the
 // rest for the next plugin.
 func TestUpdateAllReadsOneAnswerForEachPlugin(t *testing.T) {

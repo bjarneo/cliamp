@@ -80,7 +80,7 @@ cliamp plugins remove hello
 `install`, `trust` and `remove` take 1 or more arguments, for example `cliamp plugins install cliamp/provider-lyrion cliamp/provider-qobuz`. They handle each argument, also after a failure.
 
 Install one source per ID. A repository supplies `<id>.wasm` in its root. The repository name can start with `cliamp-plugin-`. The web address of a repository on GitHub, GitLab or Codeberg also works.
-The installer records the source for updates. A manual copy needs `trust` and manual updates.
+The installer records the source for updates. An update with the same file reports that the plugin is up to date and asks nothing. A manual copy needs `trust` and manual updates.
 
 In a terminal, `cliamp plugins setup subsonic` opens the same wizard. With piped input it reads one line per field in manifest order. Blank lines keep saved values.
 A secret field requires `credentials` and uses the credential store. The wizard never loads a stored secret into the editor. `Ctrl+T` reveals only new input.
@@ -91,7 +91,7 @@ After an update or fresh approval, use `cliamp plugins reload hello` to replace 
 Restart cliamp for new plugins, changes to registrations, or new configuration. If verification fails, the old instance continues to run.
 
 cliamp reads `~/.config/cliamp/plugins/<id>.wasm` at startup. The ID must match the file stem. Use 1 to 63 lowercase ASCII letters, digits, underscores or hyphens. Start with a letter or digit.
-The trust prompt shows the source or ID, SHA-256 and permissions. `--yes` accepts them without a prompt. With piped input, each prompt reads one line.
+The trust prompt shows the source or ID, the version, SHA-256 and permissions. It marks each permission that is new since your last approval. `--yes` accepts them without a prompt. With piped input, each prompt reads one line.
 The player checks both bytes and permissions against `plugins/.trust.json`. A changed file needs fresh approval. Removal revokes approval.
 If the trust file cannot load, replace it with a valid backup or delete it and approve each plugin again.
 
