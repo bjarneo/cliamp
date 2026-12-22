@@ -82,6 +82,7 @@ func loadWriteRules() writeRules {
 			"radio_favorites.toml.lock",
 			"radio_countries.toml.lock",
 			"playlists.lock",
+			"spotify_credentials.json.lock",
 			"plugins.log",
 		} {
 			add(&r.deny, filepath.Join(configDir, name))

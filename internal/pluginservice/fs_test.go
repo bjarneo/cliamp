@@ -141,6 +141,7 @@ func TestIsWriteAllowed(t *testing.T) {
 				{name: "radio_favorites.toml lock file", path: filepath.Join(cfg, "radio_favorites.toml.lock")},
 				{name: "radio_countries.toml lock file", path: filepath.Join(cfg, "radio_countries.toml.lock")},
 				{name: "playlists lock file", path: filepath.Join(cfg, "playlists.lock")},
+				{name: "spotify credentials lock file", path: filepath.Join(cfg, "spotify_credentials.json.lock")},
 				{name: "radios.toml", path: filepath.Join(cfg, "radios.toml")},
 				{name: "IPC socket", path: filepath.Join(cfg, "cliamp.sock")},
 				{name: "IPC PID file", path: filepath.Join(cfg, "cliamp.sock.pid")},
