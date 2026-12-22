@@ -127,13 +127,13 @@ func navBufferGet(ctx context.Context, rawURL string) (*http.Response, error) {
 func navBufferGetWith(ctx context.Context, client *http.Client, rawURL string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("nav buffer request: %w", err)
+		return nil, fmt.Errorf("nav buffer request: %w", httpclient.SanitizeURLError(err))
 	}
 	req.Header.Set("User-Agent", httpclient.UserAgent)
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("nav buffer connect: %w", err)
+		return nil, fmt.Errorf("nav buffer connect: %w", httpclient.SanitizeURLError(err))
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()

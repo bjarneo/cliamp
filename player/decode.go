@@ -264,7 +264,7 @@ func openSource(path string, onMeta func(string)) (sourceResult, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", path, nil)
 	if err != nil {
 		cancel()
-		return sourceResult{}, fmt.Errorf("http request: %w", err)
+		return sourceResult{}, fmt.Errorf("http request: %w", httpclient.SanitizeURLError(err))
 	}
 	req.Header.Set("User-Agent", httpclient.UserAgent)
 	// Request ICY metadata — servers that don't support it simply ignore this header.
@@ -272,7 +272,7 @@ func openSource(path string, onMeta func(string)) (sourceResult, error) {
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		cancel()
-		return sourceResult{}, fmt.Errorf("http get: %w", err)
+		return sourceResult{}, fmt.Errorf("http get: %w", httpclient.SanitizeURLError(err))
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()

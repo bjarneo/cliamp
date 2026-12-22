@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -382,6 +383,37 @@ func TestNavBufferSegmentsSurfacesMidStreamError(t *testing.T) {
 func TestNavBufferSegmentsRejectsEmptyList(t *testing.T) {
 	if _, _, err := newNavBufferSegments(nil); err == nil {
 		t.Fatal("expected error for empty segment list")
+	}
+}
+
+// TestSourceErrorsHideTheQuery checks the errors of a stream request. The
+// query of a provider URL holds the login, and the errors reach the log, the
+// footer and the IPC clients.
+func TestSourceErrorsHideTheQuery(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+
+	open := map[string]func(rawURL string) error{
+		"buffered": func(u string) error { _, _, err := newNavBuffer(u); return err },
+		"segments": func(u string) error { _, _, err := newNavBufferSegments([]string{u}); return err },
+		"direct":   func(u string) error { _, err := openSource(u, nil); return err },
+	}
+	urls := map[string]string{
+		"connect": srv.URL + "/rest/stream?id=1&t=secret",
+		"invalid": "http://[::1/rest/stream?id=1&t=secret",
+	}
+	for how, open := range open {
+		for name, rawURL := range urls {
+			t.Run(how+" "+name, func(t *testing.T) {
+				err := open(rawURL)
+				if err == nil {
+					t.Fatal("no error")
+				}
+				if strings.Contains(err.Error(), "secret") {
+					t.Errorf("error holds the query: %v", err)
+				}
+			})
+		}
 	}
 }
 

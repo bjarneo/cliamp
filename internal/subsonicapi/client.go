@@ -284,14 +284,14 @@ func (c *Client) get(ctx context.Context, rawURL string) (*http.Response, error)
 	do := func() (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 		if err != nil {
-			return nil, SanitizeURLError(err)
+			return nil, httpclient.SanitizeURLError(err)
 		}
 		// Same User-Agent as the stream download, so Navidrome registers one
 		// player for cliamp instead of one per User-Agent.
 		req.Header.Set("User-Agent", httpclient.UserAgent)
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
-			return nil, netdiag.Explain(SanitizeURLError(err))
+			return nil, netdiag.Explain(httpclient.SanitizeURLError(err))
 		}
 		return resp, nil
 	}
@@ -321,22 +321,6 @@ func retryDelay(header string) time.Duration {
 		v = capSecs
 	}
 	return time.Duration(v) * time.Second
-}
-
-// SanitizeURLError strips the query string (auth token, salt) out of a
-// *url.Error before it can be printed anywhere.
-func SanitizeURLError(err error) error {
-	var ue *url.Error
-	if !errors.As(err, &ue) {
-		return err
-	}
-	if u, perr := url.Parse(ue.URL); perr == nil {
-		u.RawQuery = ""
-		// Keep the *url.Error wrapper so callers can still reach Timeout()
-		// and Temporary() through errors.As.
-		return &url.Error{Op: ue.Op, URL: u.Redacted(), Err: ue.Err}
-	}
-	return ue.Err
 }
 
 // subsonicGet performs a GET to the Subsonic API endpoint, decodes the JSON
