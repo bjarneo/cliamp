@@ -16,6 +16,22 @@ import (
 // quit shuts down the player and signals the TUI to exit.
 func (m *Model) quit() tea.Cmd {
 	m.resetLengthProbe()
+	m.keepExitResume()
+	m.flushPendingSpeedSave()
+	m.flushPendingEQSave()
+	// Quit leaves the track that plays, as s does, so it can scrobble.
+	m.leaveTrack(m.player.PositionAndDuration())
+	m.cancelLyricsRequest()
+	m.cancelNavContext()
+	m.player.Close()
+	m.clearPlaybackTrack()
+	m.quitting = true
+	return tea.Quit
+}
+
+// keepExitResume keeps the track that plays and its position for the resume
+// save at exit. ResumeState and ResumeContext return them.
+func (m *Model) keepExitResume() {
 	// Only save resume for seekable tracks:
 	// - local files (not stream)
 	// - HTTP streams with known duration (podcast MP3s)
@@ -37,17 +53,6 @@ func (m *Model) quit() tea.Cmd {
 			}
 		}
 	}
-
-	m.flushPendingSpeedSave()
-	m.flushPendingEQSave()
-	// Quit leaves the track that plays, as s does, so it can scrobble.
-	m.leaveTrack(m.player.PositionAndDuration())
-	m.cancelLyricsRequest()
-	m.cancelNavContext()
-	m.player.Close()
-	m.clearPlaybackTrack()
-	m.quitting = true
-	return tea.Quit
 }
 
 func (m *Model) handleSpeedKey(msg tea.KeyPressMsg) tea.Cmd {

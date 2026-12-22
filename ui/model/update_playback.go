@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -137,6 +138,10 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		return nil
 	}
 	m.buffering = false
+	if errors.Is(msg.err, player.ErrOutputLost) {
+		m.stopOnLostOutput(msg.err)
+		return nil
+	}
 	ytdlLiveDrain := m.reconnect.ytdlLiveDrain
 	m.reconnect.ytdlLiveDrain = false
 	if msg.err != nil && ytdlLiveDrain {

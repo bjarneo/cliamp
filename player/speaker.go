@@ -23,6 +23,7 @@ const outputBytesPerFrame = 4
 type outputDevice interface {
 	Suspend() error
 	Resume() error
+	Err() error
 }
 
 // outputQueue is the part of the oto player that the output uses. The oto
@@ -169,6 +170,18 @@ func (o *audioOutput) Resume() error {
 	}
 	if err := o.device.Resume(); err != nil {
 		return fmt.Errorf("failed to resume the speaker: %w", err)
+	}
+	return nil
+}
+
+// Err returns ErrOutputLost with the device error that ended the output. It
+// returns nil while the output works. oto stores such an error for good.
+func (o *audioOutput) Err() error {
+	if o.device == nil {
+		return nil
+	}
+	if err := o.device.Err(); err != nil {
+		return fmt.Errorf("%w: %w", ErrOutputLost, err)
 	}
 	return nil
 }

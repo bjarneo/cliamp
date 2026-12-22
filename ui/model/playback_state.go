@@ -1,6 +1,7 @@
 package model
 
 import (
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/plugin"
@@ -93,6 +94,18 @@ func (m *Model) stopPlayback() (playlist.Track, bool) {
 	finished, started := m.playingTrack, m.playingTrackActive && m.playingTrackStarted
 	m.clearPlaybackTrack()
 	return finished, started
+}
+
+// stopOnLostOutput stops playback after the audio output ended for good. No
+// reconnect and no other track can play before a restart of cliamp, which err
+// asks for. The exit save gets the position of the track.
+func (m *Model) stopOnLostOutput(err error) {
+	if m.playingTrackStarted {
+		m.keepExitResume()
+	}
+	m.stopPlayback()
+	m.err = err
+	applog.Error("playback stopped: %v", err)
 }
 
 // endQueue stops playback because nothing follows the current track and tells

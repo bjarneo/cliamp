@@ -2,7 +2,10 @@ package player
 
 import (
 	"encoding/binary"
+	"errors"
 	"math"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -14,10 +17,24 @@ type testOutput struct {
 	src       *mixerReader
 	queued    []int16 // the left channel of each queued frame
 	suspended bool
+	err       error // a failed device write. As in oto, it stays for good
 }
 
-func (o *testOutput) Suspend() error { o.suspended = true; return nil }
-func (o *testOutput) Resume() error  { o.suspended = false; return nil }
+func (o *testOutput) Suspend() error {
+	if o.err == nil {
+		o.suspended = true
+	}
+	return o.err
+}
+
+func (o *testOutput) Resume() error {
+	if o.err == nil {
+		o.suspended = false
+	}
+	return o.err
+}
+
+func (o *testOutput) Err() error { return o.err }
 
 func (o *testOutput) Seek(int64, int) (int64, error) {
 	o.queued = o.queued[:0]
@@ -193,6 +210,60 @@ func TestQueuedSamplesAfterPauseOrStop(t *testing.T) {
 				t.Fatalf("the new track did not play. Frames: %v", played)
 			}
 		})
+	}
+}
+
+// oto ends its output for good after a failed device write, and it opens only
+// one context for each process. The player must report the loss, also after a
+// stop, and it must refuse each new start.
+func TestLostOutputIsReported(t *testing.T) {
+	out := useTestOutput(t)
+	p := &Player{sr: 1000, gapless: &gaplessStreamer{}, tapBufferFrames: 4096, suspended: true}
+	p.speed.Store(math.Float64bits(1.0))
+	if err := p.playPipelineForGeneration(levelTrack(0.5, -1), 0); err != nil {
+		t.Fatalf("playPipelineForGeneration: %v", err)
+	}
+	if err := p.StreamErr(); err != nil {
+		t.Fatalf("StreamErr with a working output = %v, want nil", err)
+	}
+
+	out.err = errors.New("ALSA error at snd_pcm_writei: No such device")
+	check := func(when string, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrOutputLost) || !strings.Contains(err.Error(), out.err.Error()) {
+			t.Errorf("%s: err = %v, want ErrOutputLost with the cause", when, err)
+		}
+	}
+	playing := p.current
+	check("StreamErr while playing", p.StreamErr())
+	check("start of a ready pipeline", p.playPipelineForGeneration(levelTrack(-0.5, -1), 0))
+	if p.current != playing {
+		t.Error("the refused start replaced the current pipeline")
+	}
+	check("PlayAt", p.PlayAt(filepath.Join(t.TempDir(), "missing.mp3"), 0, 0))
+
+	p.Stop()
+	check("StreamErr after a stop", p.StreamErr())
+	check("start after a stop", p.playPipelineForGeneration(levelTrack(-0.5, -1), 0))
+	if p.IsPlaying() {
+		t.Error("IsPlaying after a refused start = true, want false")
+	}
+}
+
+// An external player has its own output, so a lost cliamp output does not
+// stop it.
+func TestLostOutputLeavesExternalPlayer(t *testing.T) {
+	out := useTestOutput(t)
+	out.err = errors.New("ALSA error at snd_pcm_writei: No such device")
+	ext := &fakeExternalPlayer{}
+	p := newTestPlayer()
+	p.gapless = &gaplessStreamer{}
+	p.RegisterExternalPlayer("ext:", ext)
+	if err := p.PlayAt("ext:track", 0, 0); err != nil {
+		t.Fatalf("PlayAt of an external player: %v", err)
+	}
+	if err := p.StreamErr(); err != nil {
+		t.Fatalf("StreamErr of an external player = %v, want nil", err)
 	}
 }
 

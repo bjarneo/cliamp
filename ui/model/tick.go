@@ -1,12 +1,14 @@
 package model
 
 import (
+	"errors"
 	"math"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -549,9 +551,17 @@ func (m *Model) tickExpire(now time.Time, dt time.Duration) {
 // tickStreamHealth surfaces stream errors, such as a dropped connection, and
 // schedules a reconnect for streams. It stays quiet during a yt-dlp seek and
 // its grace period, because killing the old pipeline triggers a transient
-// error that can persist for a few ticks.
+// error that can persist for a few ticks. A lost audio output stops playback.
 func (m *Model) tickStreamHealth(now time.Time) {
 	err := m.playerStreamErr()
+	if errors.Is(err, player.ErrOutputLost) {
+		// The player refuses a start that still runs, and handleStreamPlayed
+		// then reports the loss.
+		if m.player.IsPlaying() && !m.buffering {
+			m.stopOnLostOutput(err)
+		}
+		return
+	}
 	if err == nil || m.seek.active || m.seek.grace != 0 || m.buffering || !m.reconnect.at.IsZero() {
 		return
 	}

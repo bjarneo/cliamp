@@ -360,6 +360,12 @@ sudo systemctl unmask rtkit-daemon
 When cliamp plays without `rtkit`, set higher values for `rt.time.soft` and
 `rt.time.hard` of `libpipewire-module-rt` in the PipeWire `client.conf`.
 
+**Playback stops with `audio output lost`**
+
+The audio device failed while cliamp was running. This happens when PipeWire
+restarts, for example. cliamp cannot open the output again in the same process.
+Restart cliamp. It keeps the playback position, as it does when you quit.
+
 ## Author
 
 [x.com/iamdothash](https://x.com/iamdothash)

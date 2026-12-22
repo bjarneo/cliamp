@@ -72,6 +72,11 @@ type ExternalPlayer interface {
 // open a second concurrent stream for gapless preloading.
 var ErrPreloadUnsupported = errors.New("preload unsupported for source")
 
+// ErrOutputLost reports that the audio output ended after a device error, for
+// example because the sound server restarted. oto opens one output for each
+// process, so only a restart of cliamp brings the sound back.
+var ErrOutputLost = errors.New("audio output lost. Restart cliamp")
+
 // Player is the audio engine managing the playback pipeline:
 //
 //	[Gapless] -> [Speed] -> [10x Biquad EQ] -> [Tap] -> [Volume + Mono] -> [Ctrl] -> speaker
@@ -322,6 +327,9 @@ func (p *Player) playAt(path string, knownDuration, offset time.Duration, genera
 	if ext := p.matchExternalPlayer(path); ext != nil {
 		return p.playExternalForGeneration(ext, path, knownDuration, offset, generation)
 	}
+	if err := speaker.Err(); err != nil {
+		return err
+	}
 	tp, err := p.buildSource(path, knownDuration, offset, true, staleFor(&p.playGen, generation))
 	if err != nil {
 		return err
@@ -410,13 +418,19 @@ func staleFor(current *atomic.Uint64, generation uint64) func() bool {
 // playPipelineForGeneration wires a ready-to-play trackPipeline into the
 // speaker chain, unless generation is not 0 and no longer current. On the
 // first call it builds the long-lived speed → EQ → tap → volume → ctrl chain.
-// Subsequent calls swap only the track source via the gapless streamer.
+// Subsequent calls swap only the track source via the gapless streamer. A
+// lost output refuses tp and leaves the current source alone.
 func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64) error {
 	p.lifecycleMu.Lock()
 	if generation != 0 && p.playGen.Load() != generation {
 		p.lifecycleMu.Unlock()
 		p.closeAsync(tp)
 		return nil
+	}
+	if err := speaker.Err(); err != nil {
+		p.lifecycleMu.Unlock()
+		p.closeAsync(tp)
+		return err
 	}
 	p.stopExternalLocked()
 	// The suspended speaker still holds the samples of a paused track. Only
@@ -1182,11 +1196,15 @@ func (p *Player) Seekable() bool {
 	return cur.seekable || (cur.ytdlSeek && cur.knownDuration > 0)
 }
 
-// StreamErr returns the current streamer error, if any.
+// StreamErr returns the current streamer error, if any. It returns
+// ErrOutputLost first, also after a stop, because no other track can play.
 // It skips the speaker lock for prefetched streams and lock-free decoders.
 func (p *Player) StreamErr() error {
 	if ext := p.activeExternal(); ext != nil {
 		return ext.Err()
+	}
+	if err := speaker.Err(); err != nil {
+		return err
 	}
 	p.mu.Lock()
 	cur := p.current
