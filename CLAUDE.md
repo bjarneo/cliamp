@@ -80,7 +80,7 @@ Other directories: `docs/` holds the user docs, one `.md` per feature. `site/` i
    8. Create the Bubbletea program with `programOptions`. In both modes `quitOnSignals` turns SIGINT, SIGTERM and SIGHUP into `playback.QuitMsg`, so the exit save runs.
    9. Attach the sign-in URL observers, the media controls in `wireMediaCtl`, and the Wasm control and UI providers from `plugin_wiring.go`.
    10. Start the IPC server in `startIPC`. In headless mode a failed bind ends the run.
-   11. `mediactl.Run` runs the program until it quits. `saveOnExit` then saves the theme and the resume position.
+   11. `mediactl.Run` runs the program until it quits. `saveOnExit` then saves the resume position.
 
 ### Headless mode
 
@@ -89,7 +89,6 @@ Other directories: `docs/` holds the user docs, one `.md` per feature. `site/` i
 - It does not open the provider browser at start or restore a Jellyfin or Emby context.
 - It never offers to install yt-dlp.
 - `ipcMethods` disables the theme and visualizer methods in `ipc.HeadlessUnavailable`. The Model refuses them too, so a plugin cannot call them.
-- It keeps the saved theme at exit.
 
 `docs/headless.md` is the user guide.
 

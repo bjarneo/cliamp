@@ -299,7 +299,7 @@ func run(overrides config.Overrides, positional []string, headless bool) error {
 	if err != nil {
 		return err
 	}
-	saveOnExit(finalModel, headless, resumeServer, welcomePath)
+	saveOnExit(finalModel, resumeServer, welcomePath)
 	if fm, ok := finalModel.(model.Model); ok {
 		fm.WaitReports(reportsExitWait)
 	}
@@ -391,8 +391,9 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 	if cfg.EQPreset != "" && cfg.EQPreset != "Custom" {
 		m.SetEQPreset(cfg.EQPreset, nil)
 	}
-	if cfg.Theme != "" {
-		m.SetTheme(cfg.Theme)
+	// Headless mode loads no themes, so it cannot check the name.
+	if cfg.Theme != "" && !m.SetTheme(cfg.Theme) && !headless {
+		applog.UserWarn("no theme named %q. Run cliamp theme list for the themes", cfg.Theme)
 	}
 	if headless {
 		// The default visualizer stays, because it serves spectrum.get.
@@ -462,23 +463,15 @@ func startIPC(send func(tea.Msg), broker *ipc.Broker, plugins *plugin.Manager, m
 	}), nil
 }
 
-// saveOnExit keeps the theme and the resume position of the final Model.
-// When a Jellyfin or Emby server is the default provider, it also keeps the
-// list that the track played from.
-func saveOnExit(final tea.Model, headless bool, resumeServer *embyapi.Provider, welcomePath string) {
+// saveOnExit keeps the resume position of the final Model. When a Jellyfin or
+// Emby server is the default provider, it also keeps the list that the track
+// played from. The theme needs no save here, because the Model saves each
+// theme that the user picks.
+func saveOnExit(final tea.Model, resumeServer *embyapi.Provider, welcomePath string) {
 	fm, ok := final.(model.Model)
 	if !ok {
 		return
 	}
-	// Headless mode has no theme keys, so it keeps the saved theme.
-	if !headless {
-		themeName := fm.ThemeName()
-		if theme.IsDefaultName(themeName) {
-			themeName = ""
-		}
-		_ = config.SaveString("theme", themeName)
-	}
-
 	path, secs, playlistName := fm.ResumeState()
 	saveExitResume(path, secs, playlistName, fm.ResumeContext, resumeServer, welcomePath)
 }

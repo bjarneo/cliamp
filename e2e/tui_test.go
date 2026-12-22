@@ -270,3 +270,47 @@ func TestTUIStartModes(t *testing.T) {
 		}
 	})
 }
+
+// TestTUIQuitKeepsTheTheme quits the TUI with a theme on the screen that the
+// user did not pick for the next start. config.toml must stay as it is.
+func TestTUIQuitKeepsTheTheme(t *testing.T) {
+	track := fx.library[0]
+	for _, tc := range []struct {
+		name    string
+		config  string
+		args    []string
+		want    string // a text on the screen
+		preview bool
+	}{
+		{name: "saved theme", config: "theme = \"dracula\" # my favourite\n", want: track.title},
+		{name: "theme flag", config: "theme = \"dracula\"\n", args: []string{"--start-theme", "nord"}, want: track.title},
+		{name: "unknown theme", config: "theme = \"no-such-theme\"\n", want: `no theme named "no-such-theme"`},
+		{name: "preview in the picker", config: "theme = \"dracula\"\n", want: track.title, preview: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.writeConfig(tc.config)
+			tu := e.startTUI(append(tc.args, track.path)...)
+			tu.waitText(0, tc.want)
+			if tc.preview {
+				e.waitSocket(tu.proc)
+				tu.press("t")
+				tu.waitText(0, "alucard")
+				tu.press("\x1b[B")
+				e.waitState("the preview of the next theme", func(s state) bool {
+					return s.Settings.Theme != nil && s.Settings.Theme.Name != "dracula"
+				})
+				e.ok("quit")
+			} else {
+				time.Sleep(300 * time.Millisecond)
+				tu.press("q")
+			}
+			if code := tu.wait(15 * time.Second); code != 0 {
+				t.Fatalf("exit status = %d", code)
+			}
+			if got := e.readFile("config.toml"); got != tc.config {
+				t.Fatalf("config.toml after the quit = %q, want %q", got, tc.config)
+			}
+		})
+	}
+}

@@ -535,6 +535,44 @@ func TestSaveDuplicateTopLevelKey(t *testing.T) {
 	}
 }
 
+// TestSaveKeepsTheRestOfTheLine checks that a save changes only the value of a
+// top-level key line. The alignment and the comment after the value stay.
+func TestSaveKeepsTheRestOfTheLine(t *testing.T) {
+	theme := func() error { return SaveString("theme", "nord") }
+	tests := []struct {
+		name    string
+		initial string
+		save    func() error
+		want    string
+	}{
+		{"double quotes", "theme = \"dracula\" # my favourite\n", theme, "theme = \"nord\" # my favourite\n"},
+		{"single quotes", "theme = 'dracula'\t# my favourite\n", theme, "theme = \"nord\"\t# my favourite\n"},
+		{"alignment", "theme    = \"dracula\"   # my favourite\n", theme, "theme    = \"nord\"   # my favourite\n"},
+		{"no space before the comment", "theme = \"dracula\"#x\n", theme, "theme = \"nord\" #x\n"},
+		{"# and an escaped quote in the value", "theme = \"a\\\" #1\" # odd\n", theme, "theme = \"nord\" # odd\n"},
+		{"# in the value", "theme = \"a #1\"\n", theme, "theme = \"nord\"\n"},
+		{"# in an unquoted string is text", "theme = pa #ss\n", theme, "theme = \"nord\"\n"},
+		{"text after the quote", "theme = \"a\"b # x\n", theme, "theme = \"nord\"\n"},
+		{"empty value", "theme =\n", theme, "theme = \"nord\"\n"},
+		{"number", "volume = -5 # quiet\n", func() error { return SaveFloat("volume", -6, -1) }, "volume = -6 # quiet\n"},
+		{"bool", "shuffle = false # off\n", func() error { return SaveBool("shuffle", true) }, "shuffle = true # off\n"},
+		{"list", "eq = [1, 2] # bass\n", func() error { return SaveFloats("eq", []float64{3, 4}) }, "eq = [3, 4] # bass\n"},
+		{"each duplicate key", "theme = \"a\" # 1\ntheme = \"b\" # 2\n", theme, "theme = \"nord\" # 1\ntheme = \"nord\" # 2\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := withHome(t)
+			writeConfig(t, home, tt.initial)
+			if err := tt.save(); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+			if got := readConfig(t, home); got != tt.want {
+				t.Errorf("config = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestSaveKeepsCommentAboveFirstSection checks that a new top-level key does
 // not land between a section header and the comment above that header.
 func TestSaveKeepsCommentAboveFirstSection(t *testing.T) {

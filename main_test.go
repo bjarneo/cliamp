@@ -2,18 +2,23 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/emby"
 	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/internal/resume"
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
+	"github.com/bjarneo/cliamp/ui/model"
 )
 
 // cliamp search and cliamp search-sc play the first match of the query. Any
@@ -123,6 +128,52 @@ func TestSaveExitResume(t *testing.T) {
 			}
 			if usedContext != tt.useContext {
 				t.Fatalf("context read = %v, want %v", usedContext, tt.useContext)
+			}
+		})
+	}
+}
+
+// The theme picker and theme.set save each choice at once, so the exit does not
+// write the theme. The theme of the session can come from --start-theme, and a
+// name in the file can match no theme.
+func TestExitKeepsTheThemeLine(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		saved string
+		theme string // the theme that the session starts with
+		warns bool
+	}{
+		{name: "saved theme with a comment", saved: "theme = \"dracula\" # my favourite\n", theme: "dracula"},
+		{name: "theme of a flag", saved: "theme = \"dracula\"\n", theme: "nord"},
+		{name: "theme of a flag and no saved theme", saved: "volume = -3\n", theme: "nord"},
+		{name: "theme of a variable", saved: "theme = \"$MY_THEME\"\n", theme: "ember"},
+		{name: "unknown theme", saved: "theme = \"no-such-theme\"\n", theme: "no-such-theme", warns: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			path := filepath.Join(dir, "config.toml")
+			if err := os.WriteFile(path, []byte(tt.saved), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			m := model.New(&player.Player{}, playlist.New(), nil, "cliamp", nil, nil, nil, theme.LoadAll(), nil, config.SaveFunc{})
+			defer m.SetTheme(theme.DefaultName)
+			applog.Drain()
+			configureModel(&m, config.Config{Theme: tt.theme}, false)
+			saveOnExit(m, nil, "")
+
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tt.saved {
+				t.Fatalf("config.toml = %q, want %q", got, tt.saved)
+			}
+			warned := slices.ContainsFunc(applog.Drain(), func(e applog.Entry) bool {
+				return strings.Contains(e.Text, tt.theme)
+			})
+			if warned != tt.warns {
+				t.Fatalf("warning about the theme = %v, want %v", warned, tt.warns)
 			}
 		})
 	}

@@ -107,6 +107,20 @@ func unquote(s string) string {
 	return s
 }
 
+// quoteEnd returns the index of the quote that closes the quote at s[0], or -1.
+// Inside double quotes, \\ and \" are escapes, as in unquote.
+func quoteEnd(s string) int {
+	for i := 1; i < len(s); i++ {
+		switch {
+		case s[0] == '"' && s[i] == '\\' && i+1 < len(s) && (s[i+1] == '\\' || s[i+1] == '"'):
+			i++
+		case s[i] == s[0]:
+			return i
+		}
+	}
+	return -1
+}
+
 // isComment reports whether rest, the text after a value, is empty or a
 // # comment that whitespace separates from the value.
 func isComment(rest string) bool {
@@ -958,10 +972,11 @@ func validConfigSection(section string) bool {
 	return strings.TrimSpace(section) != "" && !strings.ContainsAny(section, "\r\n[]")
 }
 
-// save updates only the given key in the existing config file, preserving
-// all other content, comments, and formatting. If the key doesn't exist,
-// it is appended. If no config file exists, one is created with just that key.
-// The file always ends with a newline. value is the TOML text of the value.
+// save updates only the value of the given key in the existing config file,
+// preserving all other content, comments, and formatting. The comment after
+// the value stays too. If the key doesn't exist, it is appended. If no config
+// file exists, one is created with just that key. The file always ends with a
+// newline. value is the TOML text of the value.
 // The typed savers SaveString, SaveBool, SaveFloat and SaveFloats format it.
 func save(key, value string) error {
 	if !validConfigKey(key) {
@@ -970,8 +985,7 @@ func save(key, value string) error {
 	if strings.ContainsAny(value, "\r\n") {
 		return fmt.Errorf("save %s: value holds a line break", key)
 	}
-	line := fmt.Sprintf("%s = %s", key, value)
-	return update(func(data string) string { return editTopLevel(data, key, line) })
+	return update(func(data string) string { return editTopLevel(data, key, value) })
 }
 
 // saveMu serializes the config saves of this process. The lock file in
@@ -1008,9 +1022,10 @@ func update(edit func(data string) string) error {
 	return nil
 }
 
-// editTopLevel returns data with line written as the top-level key. save
+// editTopLevel returns data with value written to the top-level key. save
 // describes the rules.
-func editTopLevel(data, key, line string) string {
+func editTopLevel(data, key, value string) string {
+	line := key + " = " + value
 	// Scan existing lines and replace the matching key in-place,
 	// but only in the top-level scope (before any [section] header).
 	// Load uses the last line of a duplicate key, so replace every line.
@@ -1028,13 +1043,13 @@ func editTopLevel(data, key, line string) string {
 			header = i
 			break
 		}
-		k, _, ok := strings.Cut(trimmed, "=")
+		k, old, ok := strings.Cut(trimmed, "=")
 		if !ok {
 			continue
 		}
 		lastKey = i
 		if strings.TrimSpace(k) == key {
-			lines[i] = line
+			lines[i] = replaceValue(l, value) + commentAfter(old, value)
 			found = true
 		}
 	}
@@ -1067,6 +1082,46 @@ func editTopLevel(data, key, line string) string {
 		lines = append(lines, "") // end the file with one newline
 	}
 	return strings.Join(lines, "\n")
+}
+
+// replaceValue returns the key line l with value after the =. It keeps the key
+// and its alignment.
+func replaceValue(l, value string) string {
+	before, _, _ := strings.Cut(l, "=")
+	if !strings.HasSuffix(before, " ") && !strings.HasSuffix(before, "\t") {
+		before += " "
+	}
+	return before + "= " + value
+}
+
+// commentAfter returns the # comment in old, with the white space before it.
+// old is the text after the = of a key line, and value replaces its value. An
+// unquoted value has a comment only when value is a number or a bool, because
+// Load reads a # in an unquoted string as text.
+func commentAfter(old, value string) string {
+	old = strings.TrimSpace(old)
+	if old == "" {
+		return ""
+	}
+	end := -1 // index of the last byte of the value in old
+	switch old[0] {
+	case '"', '\'':
+		end = quoteEnd(old)
+	case '[':
+		end = listEnd(old)
+	default:
+		if value != "" && !strings.ContainsAny(value[:1], `"'[`) {
+			end = len(scalar(old)) - 1
+		}
+	}
+	rest := old[end+1:]
+	switch {
+	case end < 0 || rest == "" || !afterClose(rest):
+		return ""
+	case rest[0] == '#':
+		return " " + rest
+	}
+	return rest
 }
 
 // SaveNavidromeSort persists the given album browse sort type to the
@@ -1149,10 +1204,7 @@ func editSection(data, section string, kv []KeyValue, owned []string) string {
 			if before, _, ok := strings.Cut(l, "="); ok {
 				key := strings.TrimSpace(before)
 				if v, ok := values[key]; ok {
-					if !strings.HasSuffix(before, " ") && !strings.HasSuffix(before, "\t") {
-						before += " "
-					}
-					l = before + "= " + v
+					l = replaceValue(l, v)
 					written[key] = true
 				} else if slices.Contains(owned, key) {
 					continue

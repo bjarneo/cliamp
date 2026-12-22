@@ -4,7 +4,8 @@ cliamp includes 22 color themes that pass contrast checks. You can add custom th
 
 Press `t` during playback to open the theme picker. Use `↑`/`↓` to navigate and preview each theme. Press `Enter` to select it or `Esc` to cancel.
 
-cliamp saves your selection and restores it at the next start.
+cliamp saves your selection and restores it at the next start. A theme from
+`--start-theme` applies to one session, and cliamp does not save it.
 
 ## Built-in themes
 
@@ -100,3 +101,6 @@ theme = "catppuccin"
 
 Use the file name without `.toml`. Leave the value empty or omit it to use
 terminal default colors.
+
+When no theme has the name, cliamp uses the terminal colors and shows a
+warning. The line stays in the file.

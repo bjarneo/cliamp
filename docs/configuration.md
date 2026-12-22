@@ -6,7 +6,7 @@ Use the setup wizard for Navidrome, Plex, Jellyfin, Emby and Spotify:
 cliamp setup
 ```
 
-The wizard writes provider keys into their section and prefills saved values on later runs while preserving `$ENV_VAR` references. It keeps your other keys and comments, and it leaves the rest of your config unchanged. The wizard drops the comment at the end of a key line that it rewrites.
+The wizard writes provider keys into their section and prefills saved values on later runs while preserving `$ENV_VAR` references. It keeps your other keys and comments, and it leaves the rest of your config unchanged. The wizard drops the comment at the end of a provider key line that it rewrites.
 
 The wizard checks connections for Navidrome, Plex, Jellyfin and Emby. Spotify signs in inside the player. Installed providers and other plugins appear in the same wizard. See [plugin setup](plugins.md#configure-an-installed-plugin).
 
@@ -375,6 +375,7 @@ cliamp reads a subset of TOML. These rules apply to every key:
 - A number such as `volume`, `speed` or an `eq` band must be finite. cliamp ignores `nan`, `inf` and any other text and keeps the default.
 - In a list, a comma inside a quoted item stays part of the item, as in `libraries = ["Rock, Pop", "Jazz"]`.
 - To add a comment at the end of a line, put whitespace and then `#`. This works after a quoted string, a number, a bool, a list in square brackets such as `eq` or `libraries`, or a section header such as `[navidrome]`. After a closing quote or a closing square bracket, the whitespace is optional. After an unquoted string, the `#` and the text after it stay part of the value. This rule also applies to an unquoted last string item of a list without square brackets, such as `libraries = Music, Jazz # x`.
+- When cliamp saves a key above the first section header, such as `theme` or `speed`, it keeps the comment at the end of the line.
 - A plugin gets each key of its `[plugins.<name>]` section as a string. cliamp reads `enabled`, and the `disabled`, `allowed_binaries`, `allowed_private_addresses` and `allowed_ipc` lists of `[plugins]`, with these rules. In `allowed_ipc`, cliamp ignores a quoted item that has a comma, in a list or as a quoted string. An unquoted value still splits at commas. See [local IPC](plugins.md#local-ipc) for the rules of this list.
 
 ```toml
