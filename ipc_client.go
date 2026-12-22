@@ -308,7 +308,7 @@ func queuePaths(args []string) ([]string, error) {
 			continue
 		}
 		if _, err := os.Stat(arg); err != nil && !strings.ContainsAny(arg, "*?[") {
-			return nil, err
+			return nil, usageErrorf("%w", err)
 		}
 		abs, err := filepath.Abs(arg)
 		if err != nil {

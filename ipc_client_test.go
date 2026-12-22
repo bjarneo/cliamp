@@ -788,5 +788,8 @@ func TestQueuePaths(t *testing.T) {
 		if (err != nil) != tc.wantErr || !tc.wantErr && (len(got) != 1 || got[0] != tc.want) {
 			t.Errorf("queuePaths(%q) = %q, %v; want %q, error %v", tc.arg, got, err, tc.want, tc.wantErr)
 		}
+		if err != nil && exitCode(err) != exitUsage {
+			t.Errorf("queuePaths(%q) exit code = %d, want %d", tc.arg, exitCode(err), exitUsage)
+		}
 	}
 }
