@@ -1,8 +1,10 @@
 package radio
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -388,18 +390,55 @@ func TestLoadStationsSkipsIncompleteEntries(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "radios.toml")
 	writeFile(t, path, `[[station]]
-name = "no-url"
+name = "wrong key"
+uri = "http://a/"
 
 [[station]]
 name = "complete"
 url = "http://c/"
+
+[[station]]
+url = "http://no-name/"
+
+[[station]]
 `)
+	applog.Drain()
 	stations, err := loadStations(path)
 	if err != nil {
 		t.Fatalf("loadStations: %v", err)
 	}
 	if len(stations) != 1 || stations[0].name != "complete" {
 		t.Errorf("expected only 'complete', got %+v", stations)
+	}
+	want := []string{
+		`radios.toml: ignoring station 1 "wrong key", it needs a name and a url`,
+		`radios.toml: ignoring station 3 "", it needs a name and a url`,
+		`radios.toml: ignoring station 4 "", it needs a name and a url`,
+	}
+	var got []string
+	for _, entry := range applog.Drain() {
+		got = append(got, entry.Text)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("warnings = %q, want %q", got, want)
+	}
+}
+
+func TestNewReportsUnreadableStations(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLIAMP_CONFIG_DIR", dir)
+	// A directory in place of the file gives a read error on every system.
+	if err := os.Mkdir(filepath.Join(dir, "radios.toml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	applog.Drain()
+	p := New(Options{})
+	if len(p.stations) != 1 || p.stations[0].name != builtinName {
+		t.Errorf("stations = %+v, want the built-in one", p.stations)
+	}
+	entries := applog.Drain()
+	if len(entries) != 1 || !strings.Contains(entries[0].Text, "radios.toml") {
+		t.Errorf("warnings = %+v, want 1 that names radios.toml", entries)
 	}
 }
 

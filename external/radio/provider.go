@@ -144,9 +144,11 @@ func New(opts Options) *Provider {
 		p.pins = &Pins{}
 		return p
 	}
-	if extra, err := loadStations(filepath.Join(dir, "radios.toml")); err == nil {
-		p.stations = append(p.stations, extra...)
+	extra, err := loadStations(filepath.Join(dir, "radios.toml"))
+	if err != nil {
+		applog.UserWarn("radio: your own stations do not load: %v", err)
 	}
+	p.stations = append(p.stations, extra...)
 	p.pins = LoadPins()
 	return p
 }
@@ -768,8 +770,8 @@ func formatCatalogName(s CatalogStation) string {
 }
 
 // loadStations parses a TOML file with [[station]] sections. Other section
-// headers are skipped with a warning, so a typo like [[stations]] doesn't
-// silently drop the stations under it.
+// headers and stations without a name or a url are skipped with a warning, so
+// a typo like [[stations]] or uri doesn't silently drop a station.
 func loadStations(path string) ([]station, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -784,11 +786,16 @@ func loadStations(path string) ([]station, error) {
 	}
 
 	var stations []station
+	n := 0
 	tomlutil.ParseSections(data, "station", func(f map[string]string) {
+		n++
 		s := station{name: f["name"], url: f["url"]}
-		if s.name != "" && s.url != "" {
-			stations = append(stations, s)
+		if s.name == "" || s.url == "" {
+			// The url stays out of the log, because it can hold a password.
+			applog.UserWarn("%s: ignoring station %d %q, it needs a name and a url", filepath.Base(path), n, s.name)
+			return
 		}
+		stations = append(stations, s)
 	})
 	return stations, nil
 }
