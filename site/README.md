@@ -13,6 +13,8 @@ The home page starts at `site/src/pages/index.astro`. Edit the sections in `site
 
 `site/src/pages/community-plugins.astro` serves `/community-plugins/` from the list in `site/src/data/community.ts`. Keep that list in step with `docs/community-plugins.md`. `TestSiteCommunityPlugins` compares the two. Both pages use the head, the header and the footer of `site/src/layouts/Layout.astro`. Add each new page to `site/public/sitemap.xml`.
 
+The atlas of the listener globe has no shape for places such as Singapore. The globe draws a point at their position in `site/src/data/places.json`. `TestSitePlaces` compares that file with `internal/worldmap`.
+
 The browser loads `site/public/cliamp-v3.0.0.mp4` on request. English captions are in `site/public/cliamp-v3.0.0.vtt`.
 When you replace the demo, update `site/src/data/promo.ts`, `site/src/components/Promo.astro` and the root `README.md`.
 The site and the README share the cover in `site/src/assets/cliamp-cover.webp`.

@@ -2,6 +2,7 @@ import * as d3 from 'd3-geo';
 import { feature } from 'topojson-client';
 import atlas from 'world-atlas/countries-110m.json';
 import A2NUM from '../data/countries.json';
+import PLACES from '../data/places.json';
 
 const $ = (selector) => document.querySelector(selector);
 const fmt = (n) => n.toLocaleString('en-US');
@@ -121,10 +122,7 @@ export function createGlobe(onFocus) {
     if (proj) proj.translate([cx, cy]).scale(R);
   }
   function markForCode(code) {
-    var n = A2NUM[code];
-    if (n == null) return null;
-    var id = ('00' + n).slice(-3);
-    for (var i = 0; i < marks.length; i++) if (marks[i].id === id) return marks[i];
+    for (var i = 0; i < marks.length; i++) if (marks[i].code === code) return marks[i];
     return null;
   }
   function setData(rows, isLive) {
@@ -132,21 +130,22 @@ export function createGlobe(onFocus) {
 
     byId = {};
     maxV = 1;
+    marks = [];
     rows.forEach(function (c) {
-      var n = A2NUM[c.code];
-      if (n == null) return;
-      var id = ('00' + n).slice(-3);
-      byId[id] = { n: c.n, name: c.name, code: c.code };
+      var n = A2NUM[c.code],
+        place = PLACES[c.code];
+      if (n != null) byId[('00' + n).slice(-3)] = { n: c.n, name: c.name, code: c.code };
+      /* The atlas has no shape for a small place such as Singapore. */
+      else if (place) marks.push({ code: c.code, lon: place[0], lat: place[1], v: c.n, name: c.name });
+      else return;
       if (c.n > maxV) maxV = c.n;
     });
-    marks = [];
     features.forEach(function (f) {
       var v = byId[String(f.id)];
       if (!v) return;
       var c = d3.geoCentroid(f);
       if (!c || isNaN(c[0])) return;
       marks.push({
-        id: String(f.id),
         code: v.code,
         lon: c[0],
         lat: c[1],
