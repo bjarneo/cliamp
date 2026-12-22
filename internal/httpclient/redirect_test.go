@@ -153,7 +153,7 @@ func TestRedirectLimit(t *testing.T) {
 	}
 }
 
-func TestStatusNamesTheOtherServer(t *testing.T) {
+func TestStatusNamesTheNewAddress(t *testing.T) {
 	server, err := url.Parse("https://nas.example.com/rest/ping?t=secret")
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,8 @@ func TestStatusNamesTheOtherServer(t *testing.T) {
 	}{
 		{"redirect", 308, "308 Permanent Redirect", "https://new.example.com:8443/rest/ping?t=secret", "308 Permanent Redirect to https://new.example.com:8443"},
 		{"user in the target", 302, "302 Found", "https://user:pass@new.example.com/", "302 Found to https://new.example.com"},
-		{"relative target", 302, "302 Found", "/login?t=secret", "302 Found to https://nas.example.com"},
+		{"path on the same server", 302, "302 Found", "https://nas.example.com/jellyfin/web/?t=secret", "302 Found to https://nas.example.com/jellyfin/web/"},
+		{"relative target", 302, "302 Found", "/login?t=secret", "302 Found to https://nas.example.com/login"},
 		{"no target", 302, "302 Found", "", "302 Found"},
 		{"location without a redirect", 201, "201 Created", "https://new.example.com/1", "201 Created"},
 		{"error", 401, "401 Unauthorized", "", "401 Unauthorized"},

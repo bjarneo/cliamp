@@ -49,8 +49,10 @@ func staysOnServer(from, to *url.URL) bool {
 }
 
 // Status returns the status of resp for an error text. After a redirect that
-// SameServer refused, the text also names the other server, so that the user
-// can correct the address. The rest of that URL can hold a login.
+// SameServer refused, the text also names the new address, so that the user can
+// correct the configured one. When only the path is new, the text has the path,
+// which shows a missing base path. It never has the query, which can hold a
+// login.
 func Status(resp *http.Response) string {
 	if resp.StatusCode/100 != 3 {
 		return resp.Status
@@ -59,5 +61,9 @@ func Status(resp *http.Response) string {
 	if err != nil {
 		return resp.Status
 	}
-	return resp.Status + " to " + (&url.URL{Scheme: to.Scheme, Host: to.Host}).String()
+	address := url.URL{Scheme: to.Scheme, Host: to.Host}
+	if req := resp.Request; req != nil && req.URL.Scheme == to.Scheme && req.URL.Host == to.Host {
+		address.Path = to.Path
+	}
+	return resp.Status + " to " + address.String()
 }

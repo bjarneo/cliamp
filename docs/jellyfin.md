@@ -97,6 +97,8 @@ The address in `url` redirects to the address in the error. cliamp sends your lo
 
 Fix: Set `url` to the address in the error. If that address is a sign-in page in front of the server, use an address that reaches the server without the page.
 
+If the error adds a path to the address in `url`, such as `/jellyfin/web/`, the server has a base path. Add the base path to `url`, for example `https://example.com/jellyfin`.
+
 ### macOS: `dial tcp ... connect: no route to host`
 
 If cliamp reports `no route to host` for a Jellyfin server on the LAN, but `curl` works with the same URL, macOS likely denies Local Network access to the app. cliamp then adds a hint to the error.
