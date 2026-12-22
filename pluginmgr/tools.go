@@ -232,7 +232,8 @@ func Package(module, manifest string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(filepath.Dir(manifest), m.ID+".wasm")
-	if err := fileutil.WriteFileAtomic(path, packed, 0644); err != nil {
+	// The project directory belongs to the author, so its mode stays.
+	if err := fileutil.WriteFileAtomicInExistingDir(path, packed, 0644); err != nil {
 		return "", err
 	}
 	fmt.Fprintln(output, path)

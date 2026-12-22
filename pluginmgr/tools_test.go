@@ -25,9 +25,19 @@ func TestFreshSDKProject(t *testing.T) {
 			if err := Scaffold("hello", lang); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.Chmod("hello", 0o755); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat("hello")
+			if err != nil {
+				t.Fatal(err)
+			}
 			path, err := Build(t.Context(), "hello")
 			if err != nil {
 				t.Fatal(err)
+			}
+			if after, err := os.Stat("hello"); err != nil || after.Mode() != before.Mode() {
+				t.Errorf("mode of the project directory after the build = %v (%v), want %v", after.Mode(), err, before.Mode())
 			}
 			if err := Test(t.Context(), path); err != nil {
 				t.Fatal(err)
