@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 func TestCollectAudioFilesSingleFile(t *testing.T) {
@@ -264,6 +266,138 @@ func TestArgsMissingFileErrors(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "scanning") {
 		t.Errorf("error = %q, want to mention 'scanning'", err.Error())
+	}
+}
+
+// writeFiles writes an empty file at each path and creates its folder.
+func writeFiles(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// trackPaths returns the path of each track.
+func trackPaths(tracks []playlist.Track) []string {
+	paths := make([]string, len(tracks))
+	for i, tr := range tracks {
+		paths[i] = tr.Path
+	}
+	return paths
+}
+
+// Favorites, history and saved playlists store the path of a track. A path
+// relative to the working directory names another file, or no file, when
+// cliamp starts in another directory.
+func TestArgsRelativePathsBecomeAbsolute(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "01.mp3"), filepath.Join(dir, "sub", "02.mp3")
+	writeFiles(t, first, second)
+	lists := map[string]string{
+		"list.m3u": "01.mp3\n#EXTINF:3,Second\nsub/02.mp3\n",
+		"list.pls": "[playlist]\nFile1=01.mp3\nFile2=sub/02.mp3\nTitle2=Second\n",
+	}
+	for name, content := range lists {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+
+	tests := []struct {
+		name string
+		arg  string
+		want []string
+	}{
+		{"file", "01.mp3", []string{first}},
+		{"file with a dot", "./sub/../01.mp3", []string{first}},
+		{"glob", "*.mp3", []string{first}},
+		{"working directory", ".", []string{first, second}},
+		{"folder", "sub", []string{second}},
+		{"folder with a slash", "sub/", []string{second}},
+		{"M3U file", "list.m3u", []string{first, second}},
+		{"PLS file", "list.pls", []string{first, second}},
+		{"absolute file", first, []string{first}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Args([]string{tt.arg})
+			if err != nil {
+				t.Fatalf("Args: %v", err)
+			}
+			if paths := trackPaths(got.Tracks); !slices.Equal(paths, tt.want) {
+				t.Errorf("Args(%q) = %q, want %q", tt.arg, paths, tt.want)
+			}
+		})
+	}
+
+	t.Run("missing file keeps its text", func(t *testing.T) {
+		_, err := Args([]string{"ghost.mp3"})
+		if err == nil || !strings.Contains(err.Error(), "scanning ghost.mp3:") {
+			t.Errorf("Args error = %v, want it to name ghost.mp3 as typed", err)
+		}
+	})
+}
+
+// The system follows ".." from the real folder, not from the name of a
+// symbolic link. The absolute path must name the file that the user typed,
+// also when a file with the same name sits next to the link.
+func TestArgsRelativePathThroughSymlink(t *testing.T) {
+	root := t.TempDir()
+	disk, home := filepath.Join(root, "disk"), filepath.Join(root, "home")
+	song, music := filepath.Join(disk, "a.mp3"), filepath.Join(disk, "music")
+	nextToLink := filepath.Join(home, "b.mp3")
+	writeFiles(t, song, filepath.Join(home, "a.mp3"), nextToLink)
+	for name, content := range map[string]string{
+		"list.m3u": "../a.mp3\n",
+		"list.pls": "[playlist]\nFile1=../a.mp3\n",
+		"next.m3u": "../b.mp3\n",
+	} {
+		writeFiles(t, filepath.Join(music, name))
+		if err := os.WriteFile(filepath.Join(music, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(home, "link")
+	if err := os.Symlink(music, link); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+
+	tests := []struct {
+		name, dir, arg, want string
+	}{
+		{"working directory is a link", link, "../a.mp3", song},
+		{"glob from a link", link, "../a.*", song},
+		{"link inside the path", home, "link/../a.mp3", song},
+		{"M3U entry in a link", link, "list.m3u", song},
+		{"PLS entry in a link", link, "list.pls", song},
+		{"absolute M3U file in a link", root, filepath.Join(link, "list.m3u"), song},
+		{"M3U entry next to the link", link, "next.m3u", nextToLink},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(tt.dir)
+			got, err := Args([]string{tt.arg})
+			if err != nil {
+				t.Fatalf("Args: %v", err)
+			}
+			paths := trackPaths(got.Tracks)
+			if len(paths) != 1 || !filepath.IsAbs(paths[0]) {
+				t.Fatalf("Args(%q) = %q, want 1 absolute path", tt.arg, paths)
+			}
+			want, err := os.Stat(tt.want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info, err := os.Stat(paths[0]); err != nil || !os.SameFile(info, want) {
+				t.Errorf("Args(%q) = %q, want the file %s", tt.arg, paths[0], tt.want)
+			}
+		})
 	}
 }
 

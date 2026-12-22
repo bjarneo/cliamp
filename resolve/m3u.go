@@ -220,7 +220,7 @@ func resolveM3UPath(baseDir, entry string) string {
 	if usesWindowsPathSemantics(baseDir) {
 		return filepath.Join(baseDir, filepath.FromSlash(entry))
 	}
-	return pathpkg.Join(baseDir, entry)
+	return cleanLocalPath(baseDir+"/"+entry, pathpkg.Join(baseDir, entry))
 }
 
 // fileURIPath returns the local path of a file:// entry, the form VLC and

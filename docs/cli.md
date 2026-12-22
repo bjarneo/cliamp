@@ -16,6 +16,8 @@ Press `Ctrl+K` for help inside a text field.
 
 Override a config option for one session without editing `~/.config/cliamp/config.toml`. Put flags before or after file and URL arguments.
 
+cliamp turns a relative path into an absolute path. Favorites, history and saved playlists then find the file from every directory.
+
 ## Playback
 
 ```sh

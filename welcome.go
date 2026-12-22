@@ -86,5 +86,9 @@ func welcomeArg(track, configDir string) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(configDir, path)
 	}
+	// configDir can be relative, and the resolved track has an absolute path.
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
 	return filepath.Clean(path)
 }

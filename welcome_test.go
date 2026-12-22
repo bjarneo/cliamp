@@ -72,4 +72,11 @@ func TestWelcomeArg(t *testing.T) {
 			t.Errorf("welcomeArg(%q) = %q, want %q", tt.in, got, tt.want)
 		}
 	}
+
+	// CLIAMP_CONFIG_DIR can be relative. The start compares this path with the
+	// absolute path of the resolved track.
+	t.Chdir(home)
+	if got, want := welcomeArg("welcome.mp3", "conf"), filepath.Join(home, "conf", "welcome.mp3"); got != want {
+		t.Errorf("welcomeArg with a relative config directory = %q, want %q", got, want)
+	}
 }

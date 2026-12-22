@@ -133,9 +133,14 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 		// metacharacters could otherwise match a sibling instead of itself.
 		matches := []string{arg}
 		if _, err := os.Lstat(arg); err != nil {
-			if m, _ := filepath.Glob(arg); len(m) > 0 {
-				matches = m
-			}
+			matches, _ = filepath.Glob(arg)
+		}
+		for i, path := range matches {
+			matches[i] = absolutePath(path)
+		}
+		if len(matches) == 0 {
+			// The scan below reports the missing path as the user typed it.
+			matches = []string{arg}
 		}
 		for _, path := range matches {
 			if playlist.IsLocalM3U(path) {
@@ -164,6 +169,45 @@ func argsContext(ctx context.Context, args []string) (Result, error) {
 
 	r.Tracks = append(r.Tracks, scanTracks(files)...)
 	return r, nil
+}
+
+// absolutePath returns the absolute form of a path that exists. Favorites,
+// history and saved playlists store the path of a track, so it must name the
+// same file from every working directory.
+func absolutePath(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return path
+	}
+	return cleanLocalPath(wd+string(filepath.Separator)+path, abs)
+}
+
+// cleanLocalPath returns clean, the form of the absolute path raw that has no
+// "..", when both name the same file. They name 2 files when raw goes through
+// a symbolic link, because the system follows ".." from the real folder. The
+// result is then the path of the file without links.
+func cleanLocalPath(raw, clean string) string {
+	if !strings.Contains(raw, "..") {
+		return clean
+	}
+	info, err := os.Stat(raw)
+	if err != nil {
+		return clean
+	}
+	if other, err := os.Stat(clean); err == nil && os.SameFile(info, other) {
+		return clean
+	}
+	if target, err := filepath.EvalSymlinks(raw); err == nil {
+		return target
+	}
+	return clean
 }
 
 // Remote fetches feed and M3U URLs and returns the resolved tracks.
