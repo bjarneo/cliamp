@@ -811,13 +811,43 @@ func newInteractiveSession(ctx context.Context, clientID string) (*Session, erro
 	return s, nil
 }
 
+// countryWait is the time limit for the country of the account. Spotify sends
+// it right after the login.
+const countryWait = 2 * time.Second
+
+// accountCountry returns the first country code in packets, for example "NO".
+// It returns "" when the connection closes or no country arrives in time.
+//
+// Spotify sends the country again after each reconnect, and the access point
+// stops until a receiver takes the packet. So accountCountry reads packets in
+// the background until the access point closes the channel.
+func accountCountry(packets <-chan ap.Packet) string {
+	country := make(chan string, 1)
+	go func() {
+		defer close(country)
+		for packet := range packets {
+			select {
+			case country <- string(packet.Payload):
+			default:
+			}
+		}
+	}()
+	select {
+	case code := <-country:
+		return code
+	case <-time.After(countryWait):
+		applog.Warn("spotify: the access point sent no country, so cliamp does not check the license of a track")
+		return ""
+	}
+}
+
 // initPlayer creates the go-librespot player. We only use NewStream() for
 // decoded AudioSources — audio output is routed through cliamp's Beep pipeline,
 // not go-librespot's output backend.
 func (s *Session) initPlayer() error {
-	// go-librespot uses this for media restriction checks but Premium
-	// accounts can play all tracks regardless.
-	countryCode := "US"
+	// go-librespot plays a track only when it is licensed for this country, or
+	// else looks for a version that is. An empty country turns the check off.
+	countryCode := accountCountry(s.sess.Accesspoint().Receive(ap.PacketTypeCountryCode))
 	p, err := librespotPlayer.NewPlayer(&librespotPlayer.Options{
 		Spclient:             s.sess.Spclient(),
 		AudioKey:             s.sess.AudioKey(),

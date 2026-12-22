@@ -13,10 +13,12 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/devgianlu/go-librespot/ap"
 	librespotPlayer "github.com/devgianlu/go-librespot/player"
 	"golang.org/x/oauth2"
 
@@ -333,6 +335,55 @@ func TestWebAPITokenSourcePersistsRotatedRefreshToken(t *testing.T) {
 		if mode := info.Mode().Perm(); mode != 0o600 {
 			t.Errorf("credentials mode = %o, want 600", mode)
 		}
+	}
+}
+
+// Spotify sends the country after the login and again after each reconnect. The
+// access point stops until a receiver takes the packet.
+func TestAccountCountry(t *testing.T) {
+	tests := []struct {
+		name     string
+		after    time.Duration // from the call to the first packet
+		closed   bool          // the connection closes without a packet
+		want     string
+		wantWait time.Duration
+	}{
+		{name: "packet waits", want: "NO"},
+		{name: "packet arrives later", after: time.Second, want: "NO", wantWait: time.Second},
+		{name: "packet arrives too late", after: time.Minute, wantWait: countryWait},
+		{name: "connection closes", closed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				packets := make(chan ap.Packet)
+				var accesspoint sync.WaitGroup
+				accesspoint.Go(func() {
+					defer close(packets)
+					if tt.closed {
+						return
+					}
+					time.Sleep(tt.after)
+					for _, code := range []string{"NO", "SE", "DK"} {
+						select {
+						case packets <- ap.Packet{Type: ap.PacketTypeCountryCode, Payload: []byte(code)}:
+						case <-time.After(time.Hour):
+							t.Errorf("no receiver takes the packet with %s", code)
+							return
+						}
+					}
+				})
+
+				start := time.Now()
+				if got := accountCountry(packets); got != tt.want {
+					t.Errorf("accountCountry() = %q, want %q", got, tt.want)
+				}
+				if got := time.Since(start); got != tt.wantWait {
+					t.Errorf("waited %v, want %v", got, tt.wantWait)
+				}
+				accesspoint.Wait()
+			})
+		})
 	}
 }
 
