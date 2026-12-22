@@ -440,8 +440,9 @@ type RadioConfig struct {
 	// Country is the listener's home country as an ISO 3166-1 alpha-2 code.
 	// It puts a "near you" row at the top of the radio pane, offers that
 	// country's regions in the country browser, and is the first stop of the
-	// catalog country filter. Unset means "detect from the system timezone,
-	// then the locale"; set it to "none" to turn detection off.
+	// catalog country filter. Unset means "ask first": cliamp reads the
+	// country from the system timezone, then the locale, only after the
+	// listener accepts. "none" means no country and no question.
 	Country string
 }
 
