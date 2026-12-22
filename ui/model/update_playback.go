@@ -4,11 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/player"
@@ -109,7 +112,7 @@ func (m *Model) skipFailedTrack(track playlist.Track, err error) tea.Cmd {
 		m.stopFailedTrack(run.err)
 		return nil
 	}
-	m.status.Warningf(statusTTLDefault, "Skipped %s: %s", track.DisplayName(), err)
+	m.status.Warning(m.failureText("Skipped %s: %s", track, streamFailure(err)), statusTTLDefault)
 	m.leaveTrack(m.player.PositionAndDuration())
 	m.player.Stop()
 	m.clockFresh = false
@@ -298,7 +301,7 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		// For a file of the user, also one on an SSH host, m.err alone reports
 		// the failure.
 		if idx >= 0 && !plainLocalPath(msg.path) && !strings.HasPrefix(msg.path, "ssh://") {
-			m.status.Errorf(statusTTLLong, "Couldn't play %s — %s.", track.DisplayName(), streamFailure(msg.err))
+			m.status.Error(m.failureText("Couldn't play %s — %s.", track, streamFailure(msg.err)), statusTTLLong)
 		}
 		return nil
 	}
@@ -321,19 +324,37 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 	return tea.Batch(resumeCmd, historyCmd, m.preloadNext(), backfillCmd)
 }
 
+// failureText fills format with the name of track and the reason why it does
+// not play. The status line has 1 row, so a long name makes room for the reason.
+func (m *Model) failureText(format string, track playlist.Track, reason string) string {
+	const label, shortest = len("WARN: "), 20
+	room := m.layout.panelWidth - label - lipgloss.Width(fmt.Sprintf(format, "", reason))
+	return fmt.Sprintf(format, truncate(track.DisplayName(), max(room, shortest)), reason)
+}
+
+// ytdlErrorPrefix is the part of a yt-dlp error that names the site and the ID.
+var ytdlErrorPrefix = regexp.MustCompile(`^yt-dlp: \[[^\]]+\] \S+: `)
+
 // streamFailure returns the reason that the status line gives for a stream that
 // does not play. m.err holds the complete error.
 func streamFailure(err error) string {
 	if e, ok := errors.AsType[net.Error](err); ok && e.Timeout() {
 		return "the server did not answer in time"
 	}
-	return rootCause(err)
+	if e, ok := errors.AsType[*player.BufferError](err); ok {
+		return e.Error() // It names the full disk.
+	}
+	return strings.TrimSuffix(ytdlErrorPrefix.ReplaceAllString(rootCause(err), ""), ".")
 }
 
 // rootCause returns the text of the innermost error. The errors around it name
-// the steps that led to it.
+// the steps that led to it. The exit status of a process names no cause, so the
+// error around it counts.
 func rootCause(err error) string {
 	for next := err; next != nil; next = errors.Unwrap(next) {
+		if _, ok := next.(*exec.ExitError); ok && next != err {
+			break
+		}
 		err = next
 	}
 	return err.Error()
@@ -377,7 +398,7 @@ func (m *Model) handleStationRefreshed(msg stationRefreshedMsg) tea.Cmd {
 		return m.skipFailedTrack(track, msg.err)
 	}
 	m.err = msg.err
-	m.status.Errorf(statusTTLLong, "Couldn't play %s — the station's stream is unavailable.", track.DisplayName())
+	m.status.Error(m.failureText("Couldn't play %s — %s.", track, "the station's stream is unavailable"), statusTTLLong)
 	return nil
 }
 

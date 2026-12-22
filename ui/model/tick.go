@@ -775,7 +775,7 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 			return m.skipFailedTrack(finishedTrack, err)
 		}
 		elapsed = pos
-		m.status.Warningf(statusTTLLong, "Skipped the rest of %s: %s", finishedTrack.DisplayName(), err)
+		m.status.Warning(m.failureText("Skipped the rest of %s: %s", finishedTrack, streamFailure(err)), statusTTLLong)
 	}
 	m.leaveTrack(elapsed, drainDur)
 

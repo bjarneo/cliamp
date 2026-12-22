@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
@@ -15,6 +16,12 @@ import (
 
 	"github.com/bjarneo/cliamp/playlist"
 )
+
+// processError is an error of the player for a process that failed.
+type processError struct{ text string }
+
+func (e processError) Error() string { return e.text }
+func (e processError) Unwrap() error { return &exec.ExitError{ProcessState: &os.ProcessState{}} }
 
 // The status line must name the cause, so the user knows what to change. An
 // administrator of the server can give a missing permission, for example.
@@ -33,6 +40,12 @@ func TestFailedStreamNamesTheCause(t *testing.T) {
 			"Couldn't play Song — connection refused."},
 		{"no answer", fmt.Errorf("play at 0s: open source: %w", &url.Error{Op: "Get", URL: track.Path, Err: context.DeadlineExceeded}),
 			"Couldn't play Song — the server did not answer in time."},
+		{"answer of yt-dlp", fmt.Errorf("play at 0s: %w", processError{"yt-dlp: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot."}),
+			"Couldn't play Song — Sign in to confirm you're not a bot."},
+		{"yt-dlp without an answer", processError{"yt-dlp: exit status 1 (see cliamp.log)"},
+			"Couldn't play Song — yt-dlp: exit status 1 (see cliamp.log)."},
+		{"answer of ffmpeg", fmt.Errorf("decode: %w", processError{"ffmpeg: exit status 8: Decoder not found"}),
+			"Couldn't play Song — ffmpeg: exit status 8: Decoder not found."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := keybindingTestModel()
@@ -43,6 +56,31 @@ func TestFailedStreamNamesTheCause(t *testing.T) {
 			}
 			if !errors.Is(m.err, tt.err) {
 				t.Errorf("err = %v, want %v", m.err, tt.err)
+			}
+		})
+	}
+}
+
+// The status line has 1 row. A long name makes room for the reason.
+func TestLongNameLeavesRoomForTheReason(t *testing.T) {
+	long := playlist.Track{Title: strings.Repeat("Name ", 30)}
+	short := playlist.Track{Title: "Song"}
+	for _, tt := range []struct {
+		name   string
+		track  playlist.Track
+		reason string
+		width  int
+		want   string
+	}{
+		{"short name", short, "connection refused", 74, "Skipped Song: connection refused"},
+		{"long name", long, "connection refused", 60, "Skipped Name Name Name Name Name …: connection refused"},
+		{"long name and reason", long, strings.Repeat("reason ", 10), 60, "Skipped Name Name Name Name…: " + strings.Repeat("reason ", 10)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := keybindingTestModel()
+			m.layout.panelWidth = tt.width
+			if got := m.failureText("Skipped %s: %s", tt.track, tt.reason); got != tt.want {
+				t.Errorf("text = %q, want %q", got, tt.want)
 			}
 		})
 	}

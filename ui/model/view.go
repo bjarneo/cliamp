@@ -533,7 +533,7 @@ func (m Model) renderTransient() string {
 			style = errorStyle
 			text = "ERR: " + text
 		}
-		return ui.FitRect(style.Render(text), m.layout.panelWidth, 1)
+		return ui.FitRect(style.Render(truncate(text, m.layout.panelWidth)), m.layout.panelWidth, 1)
 	}
 	if m.err != nil {
 		return ui.FitRect(errorStyle.Render(errorLine(m.err, m.layout.panelWidth)), m.layout.panelWidth, 1)
