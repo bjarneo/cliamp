@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/fileutil"
@@ -969,7 +971,29 @@ func readLines(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return strings.Split(strings.TrimPrefix(string(data), byteOrderMark), "\n"), nil
+	return strings.Split(strings.TrimPrefix(utf8Text(data), byteOrderMark), "\n"), nil
+}
+
+// utf8Text returns the text in data as UTF-8, with its byte order mark. Windows
+// PowerShell 5.1 writes a file in UTF-16 for > and Out-File. TOML starts with an
+// ASCII character, so a NUL byte beside that character is UTF-16 too.
+func utf8Text(data []byte) string {
+	var order binary.ByteOrder
+	switch {
+	case len(data) < 2:
+		return string(data)
+	case data[0] == 0xff && data[1] == 0xfe, data[0] != 0 && data[1] == 0:
+		order = binary.LittleEndian
+	case data[0] == 0xfe && data[1] == 0xff, data[0] == 0 && data[1] != 0:
+		order = binary.BigEndian
+	default:
+		return string(data)
+	}
+	units := make([]uint16, len(data)/2)
+	for i := range units {
+		units[i] = order.Uint16(data[2*i:])
+	}
+	return string(utf16.Decode(units))
 }
 
 // nextLine returns the line at i without the white space around it, and the
@@ -1271,10 +1295,10 @@ func save(key, value string) error {
 // update serializes them across cliamp processes.
 var saveMu sync.Mutex
 
-// update reads config.toml, passes its text to edit and writes the result.
-// A missing file reads as empty text. A lock file next to config.toml covers
-// the read, the edit and the write, so a save from another cliamp process,
-// such as cliamp setup next to the TUI, cannot get lost in between.
+// update reads config.toml, passes its text to edit and writes the result as
+// UTF-8. A missing file reads as empty text. A lock file next to config.toml
+// covers the read, the edit and the write, so a save from another cliamp
+// process, such as cliamp setup next to the TUI, cannot get lost in between.
 func update(edit func(data string) string) error {
 	path, err := Path()
 	if err != nil {
@@ -1295,7 +1319,7 @@ func update(edit func(data string) string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read config: %w", err)
 	}
-	text, marked := strings.CutPrefix(string(data), byteOrderMark)
+	text, marked := strings.CutPrefix(utf8Text(data), byteOrderMark)
 	text = edit(text)
 	if marked {
 		text = byteOrderMark + text

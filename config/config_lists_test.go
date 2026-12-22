@@ -1,12 +1,15 @@
 package config
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // A list can go on over the next lines, with a comment on each line. The
@@ -216,6 +219,53 @@ func TestSaveWithListsOverManyLines(t *testing.T) {
 			}
 			if got := readConfig(t, home); got != tt.want {
 				t.Fatalf("config after the save:\n%s\nwant:\n%s", got, tt.want)
+			}
+		})
+	}
+}
+
+// Windows PowerShell 5.1 writes UTF-16. Load reads the file, and a save writes
+// all of it as UTF-8.
+func TestUTF16(t *testing.T) {
+	const text = "theme = \"one\"\r\nvolume = -20\r\ninitial_directory = \"~/Música 🎵\"\r\n[navidrome]\r\nurl = \"one\"\r\n"
+	for _, tt := range []struct {
+		name  string
+		mark  string
+		order binary.AppendByteOrder
+	}{
+		{"little endian", byteOrderMark, binary.LittleEndian},
+		{"big endian", byteOrderMark, binary.BigEndian},
+		{"little endian without a mark", "", binary.LittleEndian},
+		{"big endian without a mark", "", binary.BigEndian},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var data []byte
+			for _, unit := range utf16.Encode([]rune(tt.mark + text)) {
+				data = tt.order.AppendUint16(data, unit)
+			}
+			check := func(cfg Config, want string) {
+				t.Helper()
+				if cfg.Theme != want || cfg.Navidrome.URL != want || cfg.Volume != -20 || cfg.InitialDirectory != "~/Música 🎵" || cfg.Ignored != nil {
+					t.Fatalf("theme = %q, url = %q, volume = %v, initial_directory = %q, ignored = %v",
+						cfg.Theme, cfg.Navidrome.URL, cfg.Volume, cfg.InitialDirectory, cfg.Ignored)
+				}
+			}
+			check(loadConfigText(t, string(data)), "one")
+
+			if err := SaveString("theme", "two"); err != nil {
+				t.Fatal(err)
+			}
+			if err := SaveSection("navidrome", []KeyValue{{"url", `"two"`}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(cfg, "two")
+			saved := readConfig(t, os.Getenv("HOME"))
+			if !strings.HasPrefix(saved, tt.mark+"theme") || !utf8.ValidString(saved) || strings.Contains(saved, "\x00") {
+				t.Errorf("the saved file is not UTF-8 text: %q", saved)
 			}
 		})
 	}
