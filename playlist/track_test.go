@@ -90,12 +90,16 @@ func TestTrackIsLive(t *testing.T) {
 }
 
 func TestFileURL(t *testing.T) {
-	got := fileURL(filepath.Join("tmp", "cover art.jpg"))
+	got := FileURL(filepath.Join("tmp", "cover art.jpg"))
 	if !strings.HasPrefix(got, "file:///") {
-		t.Fatalf("fileURL = %q, want file URL", got)
+		t.Fatalf("FileURL = %q, want file URL", got)
 	}
 	if runtime.GOOS != "windows" && !strings.Contains(got, "cover%20art.jpg") {
-		t.Fatalf("fileURL = %q, want escaped spaces", got)
+		t.Fatalf("FileURL = %q, want escaped spaces", got)
+	}
+	// D-Bus refuses a string that is not UTF-8.
+	if got := FileURL("/music/Cello\xff.mp3"); runtime.GOOS != "windows" && got != "file:///music/Cello%FF.mp3" {
+		t.Fatalf("FileURL = %q, want each byte of the name", got)
 	}
 }
 

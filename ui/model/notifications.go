@@ -100,7 +100,7 @@ func (m *Model) playbackState() (playlist.Track, playback.State) {
 			Genre:       track.Genre,
 			TrackNumber: track.TrackNumber,
 			UserRating:  track.UserRating,
-			URL:         track.Path,
+			URL:         m.mediaURL(track),
 			ArtURL:      m.artworkURL(track),
 			Duration:    playlist.KnownDuration(duration),
 		},
@@ -110,6 +110,26 @@ func (m *Model) playbackState() (playlist.Track, playback.State) {
 		Position:    position,
 		Seekable:    m.playerSeekable(),
 	}
+}
+
+// mediaURLCache keeps the URI of the last local file, so an Update does not
+// ask the system for the working directory again.
+type mediaURLCache struct{ path, url string }
+
+// mediaURL returns the location of track for the media controls. A local file
+// gets an absolute file:// URI, so a client in another directory can open it.
+// A URL loses the login of a media server, because each program on the session
+// bus can read it. A provider URI stays as it is.
+func (m *Model) mediaURL(track playlist.Track) string {
+	path := track.Path
+	if track.Stream || !plainLocalPath(path) || strings.Contains(path, "://") || m.isCustomStreamURI(path) {
+		return playlist.WithoutLogin(path)
+	}
+	c := m.ensureCaches()
+	if c.mediaURL.path != path {
+		c.mediaURL = mediaURLCache{path: path, url: playlist.FileURL(path)}
+	}
+	return c.mediaURL.url
 }
 
 type artworkCacheKey struct {

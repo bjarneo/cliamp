@@ -55,7 +55,7 @@ func TestAttachNotifierPublishesCurrentPlaybackState(t *testing.T) {
 			Artist:     "Artist",
 			Album:      "Album",
 			UserRating: 4,
-			URL:        "/tmp/song.mp3",
+			URL:        playlist.FileURL("/tmp/song.mp3"),
 			Duration:   time.Hour,
 		},
 		VolumeMinDB: -50,

@@ -1,11 +1,15 @@
 package model
 
 import (
+	"net/url"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/plugin"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 // positionCountingEngine counts the reads of the engine position.
@@ -102,5 +106,54 @@ func TestPluginEventDuration(t *testing.T) {
 				t.Fatalf("the %s hook did not run", tt.event)
 			}
 		})
+	}
+}
+
+// MPRIS asks for a URI. A local file gets an absolute and escaped file:// URI,
+// so a client in another directory can open it. A URL has no login of a media
+// server, because each program on the session bus reads it.
+func TestMediaControlsGetTrackURI(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	files := "file://"
+	if drive := filepath.VolumeName(dir); drive != "" {
+		files = "file:///" + drive
+	}
+	here := (&url.URL{Path: filepath.ToSlash(strings.TrimPrefix(dir, filepath.VolumeName(dir)))}).EscapedPath()
+	const login = "&s=salt&t=token&u=user"
+
+	tests := []struct {
+		name  string
+		track playlist.Track
+		want  string
+	}{
+		{"absolute path", playlist.Track{Path: "/music/Album One/100% #1?.flac"}, files + "/music/Album%20One/100%25%20%231%3F.flac"},
+		{"relative path", playlist.Track{Path: "Album One/01.flac"}, files + here + "/Album%20One/01.flac"},
+		{"name with a colon", playlist.Track{Path: "/music/Suite: I.mp3"}, files + "/music/Suite:%20I.mp3"},
+		{"radio", playlist.Track{Path: "https://radio.example/live?t=30", Stream: true}, "https://radio.example/live?t=30"},
+		{"URL with a login", playlist.Track{Path: "https://old.example/rest/stream?id=s1" + login, Stream: true}, "https://old.example/rest/stream?id=s1"},
+		{"URL without the stream flag", playlist.Track{Path: "https://old.example/rest/stream?id=s1" + login}, "https://old.example/rest/stream?id=s1"},
+		{"server track", playlist.Track{Path: "navidrome:track:s1", Stream: true}, "navidrome:track:s1"},
+		{"plugin track", playlist.Track{Path: "plugin://example/42"}, "plugin://example/42"},
+		{"Spotify track", playlist.Track{Path: "spotify:track:4uLU6hMCjMI75M1A2tKUQC"}, "spotify:track:4uLU6hMCjMI75M1A2tKUQC"},
+		{"remote file", playlist.Track{Path: "ssh://nas/music/a.flac"}, "ssh://nas/music/a.flac"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newPluginStateModel(&playbackFakeEngine{playing: true}, tt.track)
+			m.providers = []provider.Entry{{Key: "spotify", Name: "Spotify", Provider: customStreamTestProvider{}}}
+			m.setPlaybackTrack(tt.track)
+			notifier := &fakeNotifier{}
+			m.notifier = notifier
+			m.notifyPlaybackChange()
+			m.notifyPlaybackChange()
+			if len(notifier.updates) != 1 || notifier.updates[0].Track.URL != tt.want {
+				t.Fatalf("updates = %+v, want 1 with the URL %q", notifier.updates, tt.want)
+			}
+		})
+	}
+	m := newPluginStateModel(&playbackFakeEngine{})
+	if _, state := m.playbackState(); state.Track.URL != "" {
+		t.Errorf("URL without a track = %q, want none", state.Track.URL)
 	}
 }

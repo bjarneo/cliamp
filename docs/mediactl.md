@@ -122,7 +122,7 @@ cliamp publishes track metadata with standard MPRIS keys:
 | `xesam:genre` | Genre as a list with one entry, when available |
 | `xesam:trackNumber` | Track number, when available |
 | `xesam:userRating` | Your rating of the track from 0.0 to 1.0, when the provider has one |
-| `xesam:url` | File path or stream URL |
+| `xesam:url` | Absolute `file://` URI of a local file, URL of a stream, or provider URI such as `navidrome:track:4f1c`. A URL never holds the login of a Navidrome, Jellyfin, Emby or Plex server |
 | `mpris:artUrl` | Album art from local files and from providers such as Navidrome, when available |
 | `mpris:length` | Duration in microseconds |
 

@@ -4,7 +4,9 @@ package e2e
 
 import (
 	"bufio"
+	"net/url"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -47,7 +49,11 @@ func TestMPRIS(t *testing.T) {
 	addr := startBus(t)
 	e := newEnv(t, "DBUS_SESSION_BUS_ADDRESS="+addr)
 	lib := fx.library
-	p := e.startDaemon(lib[0].path, lib[1].path)
+	relative, err := filepath.Rel(e.root, lib[1].path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := e.startDaemon(lib[0].path, relative)
 
 	conn, err := dbus.Connect(addr)
 	if err != nil {
@@ -82,11 +88,12 @@ func TestMPRIS(t *testing.T) {
 			return got == want, toJSON(got)
 		})
 	}
-	title := func() string {
+	metadata := func(key string) string {
 		meta, _ := prop(mprisPlayer + ".Metadata").(map[string]dbus.Variant)
-		s, _ := meta["xesam:title"].Value().(string)
+		s, _ := meta[key].Value().(string)
 		return s
 	}
+	title := func() string { return metadata("xesam:title") }
 
 	if got := prop("org.mpris.MediaPlayer2.Identity"); got != "Cliamp" {
 		t.Errorf("Identity = %v", got)
@@ -103,6 +110,11 @@ func TestMPRIS(t *testing.T) {
 	call("Next")
 	e.waitState("next over MPRIS", func(s state) bool { return s.Queue.Index == 1 })
 	waitFor(t, 5*time.Second, "the next title", func() (bool, string) { return title() == lib[1].title, title() })
+	// The argument was a relative path. A client in another directory can
+	// open the URI.
+	if got, want := metadata("xesam:url"), (&url.URL{Scheme: "file", Path: lib[1].path}).String(); got != want {
+		t.Errorf("xesam:url = %q, want %q", got, want)
+	}
 	call("Pause")
 	e.waitState("pause over MPRIS", func(s state) bool { return s.Player.State == "paused" })
 	call("PlayPause")

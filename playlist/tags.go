@@ -148,13 +148,13 @@ func cacheAlbumArt(picture *tag.Picture) string {
 	if _, err := os.Stat(path); err == nil {
 		now := time.Now()
 		_ = os.Chtimes(path, now, now)
-		return fileURL(path)
+		return FileURL(path)
 	}
 	if err := fileutil.WriteFileAtomicInExistingDir(path, picture.Data, 0o600); err != nil {
 		return ""
 	}
 	runAlbumArtCleanup(artDir, albumArtCacheMaxBytes, path)
-	return fileURL(path)
+	return FileURL(path)
 }
 
 func normalizedPictureExt(picture *tag.Picture) string {
@@ -226,7 +226,8 @@ func cleanupAlbumArtCache(dir string, maxBytes int64, keepPath string) {
 	}
 }
 
-func fileURL(path string) string {
+// FileURL returns the absolute and escaped file:// URL of path.
+func FileURL(path string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		abs = path

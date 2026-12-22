@@ -159,6 +159,7 @@ type renderCaches struct {
 	preview  previewCache
 	visTick  visTickScratch
 	artwork  artworkCache
+	mediaURL mediaURLCache
 	pane     *paneCache
 	slotVis  *slotVisualizers
 	artRef   *artRef
