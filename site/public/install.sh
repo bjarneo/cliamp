@@ -4,14 +4,22 @@ set -e
 REPO="bjarneo/cliamp"
 
 # Determine install directory: prefer ~/.local/bin (no sudo), fall back to /usr/local/bin
+ADD_TO_PATH=""
 if [ -z "$INSTALL_DIR" ]; then
     LOCAL_BIN="$HOME/.local/bin"
-    if echo "$PATH" | tr ':' '\n' | grep -qx "$LOCAL_BIN"; then
-        mkdir -p "$LOCAL_BIN"
-        INSTALL_DIR="$LOCAL_BIN"
-    else
-        INSTALL_DIR="/usr/local/bin"
-    fi
+    INSTALL_DIR="$LOCAL_BIN"
+    case ":$PATH:" in
+        *":$LOCAL_BIN:"*|*":$LOCAL_BIN/:"*) ;;
+        *)
+            # Git Bash has no sudo, so /usr/local/bin must be writable there.
+            if [ -w /usr/local/bin ] || command -v sudo > /dev/null; then
+                INSTALL_DIR="/usr/local/bin"
+            else
+                ADD_TO_PATH="$LOCAL_BIN"
+            fi
+            ;;
+    esac
+    [ "$INSTALL_DIR" != "$LOCAL_BIN" ] || mkdir -p "$LOCAL_BIN"
 fi
 
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -179,12 +187,18 @@ EOF
     # needs "open %u" in its Exec, and putting that on the launcher entry
     # would break starting the player from an application menu.
     HANDLER_TMP=$(mktemp)
+    # xdg-open does not find a program whose path is in quotes. Quote the path
+    # only when it holds a character that Exec reserves.
+    case "$INSTALL_DIR" in
+        *[[:space:]\"\'\\\>\<\~\|\&\;\$\*\?\#\(\)\`]*) HANDLER_EXEC="\"${INSTALL_DIR}/cliamp\"" ;;
+        *) HANDLER_EXEC="${INSTALL_DIR}/cliamp" ;;
+    esac
     cat > "$HANDLER_TMP" <<EOF
 [Desktop Entry]
 Type=Application
 Name=cliamp (URL handler)
 Comment=Open cliamp:// links in cliamp
-Exec="${INSTALL_DIR}/cliamp" open %u
+Exec=${HANDLER_EXEC} open -- %u
 Icon=cliamp
 Terminal=true
 NoDisplay=true
@@ -205,4 +219,21 @@ EOF
     if command -v gtk-update-icon-cache > /dev/null; then
         $SUDO gtk-update-icon-cache -q "${SHARE_DIR}/icons/hicolor" 2>/dev/null || true
     fi
+fi
+
+if [ -n "$ADD_TO_PATH" ]; then
+    echo "Add ${ADD_TO_PATH} to your PATH to start cliamp by its name."
+fi
+
+# A missing library stops the program at its start. Name the packages.
+if ! START_ERROR=$("$INSTALLED" --version 2>&1); then
+    echo "Error: cliamp is installed, but it does not start:" >&2
+    echo "$START_ERROR" >&2
+    case "$OS:$START_ERROR" in
+        darwin:*"Library not loaded"*)
+            echo "Install its libraries: brew install flac libvorbis libogg mpg123" >&2 ;;
+        linux:*libasound*)
+            echo "Install the ALSA library of your distribution: libasound2, libasound2t64 or alsa-lib" >&2 ;;
+    esac
+    exit 1
 fi
