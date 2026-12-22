@@ -945,24 +945,36 @@ func collectLocalAudio(paths []string) ([]string, error) {
 	return all, nil
 }
 
-// albumAwareSort sorts tracks by artist, album, disc and track number. It keeps
-// the order of the paths when the tags do not give a place to each track.
+// albumAwareSort sorts tracks by artist, album, disc and track number. It does
+// nothing when a track has no album or no number. An album that uses a number
+// twice keeps the order of its paths, because its discs have no disc tag.
 func albumAwareSort(tracks []playlist.Track) {
+	type album struct{ artist, title string }
 	type place struct {
-		artist, album string
-		disc, number  int
+		album        album
+		disc, number int
+	}
+	albumOf := func(t playlist.Track) album {
+		return album{strings.ToLower(t.Artist), strings.ToLower(t.Album)}
 	}
 	used := make(map[place]bool, len(tracks))
+	repeats := make(map[album]bool)
 	for _, t := range tracks {
-		p := place{strings.ToLower(t.Artist), strings.ToLower(t.Album), t.DiscNumber, t.TrackNumber}
-		// Without a disc tag, each disc uses the same track numbers.
-		if t.Album == "" || t.TrackNumber == 0 || used[p] {
+		if t.Album == "" || t.TrackNumber == 0 {
 			return
+		}
+		p := place{albumOf(t), t.DiscNumber, t.TrackNumber}
+		if used[p] {
+			repeats[p.album] = true
 		}
 		used[p] = true
 	}
 	sort.SliceStable(tracks, func(i, j int) bool {
-		return playlist.CompareTracks(tracks[i], tracks[j], "artist+album") < 0
+		a, b := tracks[i], tracks[j]
+		if repeats[albumOf(a)] && albumOf(a) == albumOf(b) {
+			return false
+		}
+		return playlist.CompareTracks(a, b, "artist+album") < 0
 	})
 }
 

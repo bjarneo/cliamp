@@ -542,6 +542,41 @@ func TestPlaylistKeepsDiscsApart(t *testing.T) {
 	}
 }
 
+// An album without disc tags keeps the order of its paths. The other albums
+// still get the order of their tags.
+func TestPlaylistCreateSortsTheOtherAlbums(t *testing.T) {
+	home := setupTestEnv(t)
+	for _, file := range [][4]string{ // path, title, album and track number
+		{"live/cd1/1.mp3", "live 1-1", "Live", "1"},
+		{"live/cd1/2.mp3", "live 1-2", "Live", "2"},
+		{"live/cd2/1.mp3", "live 2-1", "Live", "1"},
+		{"live/cd2/2.mp3", "live 2-2", "Live", "2"},
+		{"studio/10.mp3", "studio 10", "Studio", "10"},
+		{"studio/9.mp3", "studio 9", "Studio", "9"},
+		{"demo/1.mp3", "demo 1", "A Demo", "1"},
+	} {
+		writeTaggedFile(t, filepath.Join(home, "Music", file[0]), "TIT2", file[1], "TPE1", "Artist", "TALB", file[2], "TRCK", file[3])
+	}
+	if err := PlaylistCreate("all", []string{filepath.Join(home, "Music")}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracks, err := p.Tracks("all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, track := range tracks {
+		titles = append(titles, track.Title)
+	}
+	if want := []string{"demo 1", "live 1-1", "live 1-2", "live 2-1", "live 2-2", "studio 9", "studio 10"}; !slices.Equal(titles, want) {
+		t.Errorf("order = %v, want %v", titles, want)
+	}
+}
+
 // A sort of a saved playlist reads the disc numbers from the file.
 func TestPlaylistSortKeepsDiscsApart(t *testing.T) {
 	setupTestEnv(t)
