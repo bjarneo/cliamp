@@ -196,7 +196,7 @@ of its result.
 | `player.buffering` | `true` while a stream fills its buffer. |
 | `player.detached` | `true` when the track that plays is not the current track of the queue, for example after a `queue.load` while the old track plays. |
 | `player.stream_error` | The error of the stream that plays. When nothing plays, the reason why the last track did not start. The next start or a stop clears it. `audio output lost` stays. It means that the audio device failed and playback stopped. Restart cliamp to play again. |
-| `track` | The active track, including a paused or buffering track. After stop, this field is `null`. |
+| `track` | The active track. It can be paused, buffering or waiting for a restart. After stop, this field is `null`. |
 | `queue.revision` | Changes with each change to the queue or to the play-next order. |
 | `queue.index` | The current track of the queue, or `-1` when the queue has none. |
 | `queue.length`, `queue.play_next` | The number of tracks in the queue and in the play-next order. |

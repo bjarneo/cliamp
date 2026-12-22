@@ -258,6 +258,29 @@ func TestUnflaggedStationThatDoesNotRestartStops(t *testing.T) {
 	}
 }
 
+// A failed restart stops the engine. The track is still the active one until the
+// last restart fails, so the state names it.
+func TestStateNamesTheTrackThatWaitsForARestart(t *testing.T) {
+	station := playlist.Track{Path: "https://radio.example/live", Title: "Radio", Stream: true, Realtime: true}
+	engine := &flakyEngine{}
+	engine.play = func(string, time.Duration) flakyPlay {
+		if len(engine.playCalls) > 0 {
+			return flakyPlay{refused: errors.New("connection refused")}
+		}
+		return flakyPlay{until: time.Minute, err: errors.New("connection reset"), ends: true}
+	}
+	m := newHeadlessModel(t, engine, nil, station)
+	playFor(t, &m, 0)
+	tickUntil(t, &m, 100, func() bool { return m.reconnect.attempts == 2 && !m.reconnect.at.IsZero() })
+	if state := m.ipcState(); state.Track == nil || state.Track.Path != station.Path || state.Player.StreamError != "connection refused" {
+		t.Fatalf("while the restart waits: track = %+v, player = %+v, want the station and the error", state.Track, state.Player)
+	}
+	tickUntil(t, &m, 100, func() bool { return m.reconnect.at.IsZero() && !m.buffering })
+	if state := m.ipcState(); state.Track != nil {
+		t.Fatalf("after the last restart: track = %+v, want none", state.Track)
+	}
+}
+
 // A replace can put a new list in the queue while a stream plays on. The
 // restarts still belong to that stream, and after the last one the new list
 // starts at its first row.

@@ -549,7 +549,7 @@ func (m *Model) ipcStateSnapshot() ipc.State {
 		return state
 	}
 	state.Player.State = m.playerStatus()
-	if track, _ := m.currentPlaybackTrack(); track.Path != "" && (state.Player.State != "stopped" || m.buffering) {
+	if track, _ := m.currentPlaybackTrack(); track.Path != "" && (state.Player.State != "stopped" || m.startPending()) {
 		index, playNext := state.Queue.Index, 0
 		if m.playlist != nil && index >= 0 {
 			playNext = m.playlist.QueuePosition(index)
