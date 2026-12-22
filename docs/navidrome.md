@@ -119,8 +119,7 @@ In the global album list, press `s` to cycle through sort modes:
 | `recent` | Most recently played |
 | `frequent` | Most frequently played |
 | `starred` | Starred / favourited |
-| `byYear` | Chronological by release year |
-| `byGenre` | Grouped by genre |
+| `byYear` | Chronological by release year. Albums without a year come first. |
 | `random` | Random |
 
 Cliamp saves the selected sort as `browse_sort` in the `[navidrome]` section of `~/.config/cliamp/config.toml`. It restores the sort at the next start.

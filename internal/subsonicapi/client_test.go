@@ -604,22 +604,55 @@ func TestRetryOn429(t *testing.T) {
 	}
 }
 
+// TestAlbumSortTypes lists albums with each sort that cliamp offers. The server
+// follows Navidrome, which refuses byYear without a range of years and byGenre
+// without a genre.
 func TestAlbumSortTypes(t *testing.T) {
-	c := NewNavidromeClient(Config{BaseURL: "http://localhost", User: "u", Password: "p"})
+	var query url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query()
+		required := map[string][]string{SortByYear: {"fromYear", "toYear"}, SortByGenre: {"genre"}}[query.Get("type")]
+		for _, name := range required {
+			if query.Get(name) == "" {
+				fmt.Fprintf(w, `{"subsonic-response":{"status":"failed","error":{"code":10,"message":"missing parameter: '%s'"}}}`, name)
+				return
+			}
+		}
+		fmt.Fprint(w, `{"subsonic-response":{"status":"ok","albumList2":{"album":[{"id":"al-1"}]}}}`)
+	}))
+	defer srv.Close()
+	c := NewNavidromeClient(Config{BaseURL: srv.URL, User: "u", Password: "p"})
 	sorts := c.AlbumSortTypes()
-	if len(sorts) != 9 {
-		t.Fatalf("expected 9 sort types, got %d", len(sorts))
+	if len(sorts) != 8 {
+		t.Errorf("expected 8 sort types, got %d", len(sorts))
+	}
+	for _, sort := range sorts {
+		albums, err := c.AlbumList(sort.ID, 0, 10)
+		if err != nil || len(albums) != 1 {
+			t.Errorf("AlbumList(%q) = %v, %v; want 1 album", sort.ID, albums, err)
+		}
+		// Navidrome gives an album without a year the year 0.
+		from, to := "", ""
+		if sort.ID == SortByYear {
+			from, to = "0", "9999"
+		}
+		if query.Get("fromYear") != from || query.Get("toYear") != to {
+			t.Errorf("AlbumList(%q) sent the years %q to %q, want %q to %q", sort.ID, query.Get("fromYear"), query.Get("toYear"), from, to)
+		}
 	}
 }
 
 func TestDefaultAlbumSort(t *testing.T) {
-	c := NewNavidromeClient(Config{BaseURL: "http://localhost", User: "u", Password: "p"})
-	if c.DefaultAlbumSort() != SortAlphabeticalByName {
-		t.Errorf("DefaultAlbumSort() = %q, want %q", c.DefaultAlbumSort(), SortAlphabeticalByName)
-	}
-	c.browseSort = SortNewest
-	if c.DefaultAlbumSort() != SortNewest {
-		t.Errorf("DefaultAlbumSort() = %q, want %q", c.DefaultAlbumSort(), SortNewest)
+	for _, tt := range []struct{ saved, want string }{
+		{"", SortAlphabeticalByName},
+		{SortNewest, SortNewest},
+		{"highest", "highest"}, // not in the list, but the server takes it
+		{SortByGenre, SortAlphabeticalByName},
+	} {
+		c := NewNavidromeClient(Config{BaseURL: "http://localhost", User: "u", Password: "p", BrowseSort: tt.saved})
+		if got := c.DefaultAlbumSort(); got != tt.want {
+			t.Errorf("DefaultAlbumSort() with browse_sort %q = %q, want %q", tt.saved, got, tt.want)
+		}
 	}
 }
 

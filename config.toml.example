@@ -212,7 +212,7 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 #
 # Album browse sort order for the Navidrome browser (press N to open).
 # Valid values: alphabeticalByName, alphabeticalByArtist, newest, recent,
-#               frequent, starred, byYear, byGenre, random
+#               frequent, starred, byYear, random
 # This is updated automatically when you press [s] inside the browser.
 # browse_sort = alphabeticalByName
 #

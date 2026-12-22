@@ -138,7 +138,9 @@ func newClient(d dialect, cfg Config) *Client {
 		!slices.ContainsFunc(d.albumSortTypes(), func(t provider.SortType) bool { return t.ID == sort }) {
 		sort = ""
 	}
-	if sort == "" {
+	// byGenre needs a genre, and the browser has none to send. Older versions
+	// offered this sort and saved it.
+	if sort == "" || sort == SortByGenre {
 		sort = d.defaultSort()
 	}
 	return &Client{
@@ -560,6 +562,12 @@ func (c *Client) AlbumListContext(ctx context.Context, sortType string, offset, 
 		"type":   {sortType},
 		"offset": {fmt.Sprintf("%d", offset)},
 		"size":   {fmt.Sprintf("%d", size)},
+	}
+	if sortType == SortByYear {
+		// The server refuses this type without a range of years. An album
+		// without a year has the year 0.
+		params.Set("fromYear", "0")
+		params.Set("toYear", "9999")
 	}
 	var result struct {
 		SubsonicResponse struct {

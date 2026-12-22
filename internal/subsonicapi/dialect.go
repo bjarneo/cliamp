@@ -82,7 +82,6 @@ func (navidromeDialect) albumSortTypes() []provider.SortType {
 		{ID: SortFrequent, Label: "Most Played"},
 		{ID: SortStarred, Label: "Starred"},
 		{ID: SortByYear, Label: "By Year"},
-		{ID: SortByGenre, Label: "By Genre"},
 		{ID: SortRandom, Label: "Random"},
 	}
 }
