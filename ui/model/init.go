@@ -87,11 +87,6 @@ func New(p player.Engine, pl *playlist.Playlist, providers []provider.Entry, def
 	return m
 }
 
-// SetCustomEQBands sets the persistent Custom curve without selecting it.
-func (m *Model) SetCustomEQBands(bands [10]float64) {
-	m.eqCustomBands = bands
-}
-
 // SetVisVolumeLinked controls whether the visualizer scales samples by the
 // current volume before FFT analysis, making bar height follow volume.
 func (m *Model) SetVisVolumeLinked(linked bool) {

@@ -391,7 +391,7 @@ func newPlayer(cfg config.Config) (p *player.Player, closePlayer func(), err err
 // configureModel applies the settings of cfg to m. Headless mode has no
 // screen, so the view settings do not apply there.
 func configureModel(m *model.Model, cfg config.Config, headless bool) {
-	m.SetCustomEQBands(cfg.EQ)
+	m.RestoreEQ(cfg.EQPreset, cfg.EQ)
 	m.SetPadding(cfg.PaddingH, cfg.PaddingV)
 	m.SetVisVolumeLinked(cfg.VisVolumeLinked)
 	m.SetSeekStepLarge(cfg.SeekStepLargeDuration())
@@ -399,9 +399,6 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 	m.SetInitialDirectory(cfg.InitialDirectory)
 	m.SetDownloadsDirectory(cfg.Downloads.Directory)
 	m.SetAudioDevice(cfg.AudioDevice)
-	if cfg.EQPreset != "" && cfg.EQPreset != "Custom" {
-		m.SetEQPreset(cfg.EQPreset, nil)
-	}
 	// Headless mode loads no themes, so it cannot check the name.
 	if cfg.Theme != "" && !m.SetTheme(cfg.Theme) && !headless {
 		applog.UserWarn("no theme named %q. Run cliamp theme list for the themes", cfg.Theme)

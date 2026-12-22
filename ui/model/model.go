@@ -371,6 +371,7 @@ type Model struct {
 	eqPresetIdx             int              // -1 = custom, 0+ = index into eqPresets
 	eqCustomLabel           string           // non-empty = plugin-defined preset label (shown instead of "Custom")
 	eqCustomBands           [eqBandCount]float64
+	eqUndo                  *eqReplaced
 
 	// Overlay / feature state (see state.go for struct definitions)
 	search         searchState

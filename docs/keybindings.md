@@ -66,7 +66,7 @@ AZERTY, QWERTZ and Dvorak work as before. On a Russian layout, `?` is
 | `Alt+R` | Restore the last list and track for the active source in this session. |
 | `/` | Filter the playlist (navigate results with `↑` `↓` / `Ctrl+N` `Ctrl+P`; `Ctrl+U` clears the query; `Tab` toggles the queue for the selected result) |
 | `Ctrl+X` | Expand/collapse playlist |
-| `Ctrl+Z` | Undo the last removal from the playlist or the last play-next queue edit. In the playlist manager, undo the last manager edit. |
+| `Ctrl+Z` | Undo the last removal from the playlist or the last play-next queue edit. In the playlist manager, undo the last manager edit. While the EQ has the focus, bring back the Custom curve that a changed preset replaced. |
 | `o` | Open file browser |
 | `b` `Esc` | Back to provider |
 

@@ -99,8 +99,7 @@ func TestBuiltInPresetSavePreservesCustomCurve(t *testing.T) {
 func TestLoadedCustomCurveSurvivesActiveBuiltInPreset(t *testing.T) {
 	custom := [eqBandCount]float64{6, 4, 2, 0, -2, 1, 3, 5, 4, 2}
 	m := newEQTestModel(eqPresets[0].Bands, &recordingSaver{})
-	m.SetCustomEQBands(custom)
-	m.SetEQPreset("Flat", nil)
+	m.RestoreEQ("Flat", custom)
 
 	m.SetEQPreset("Custom", nil)
 
@@ -121,5 +120,73 @@ func TestBandChangeReplacesCustomCurve(t *testing.T) {
 
 	if got := m.player.EQBands(); got != want {
 		t.Fatalf("EQ bands = %v, want updated custom curve %v", got, want)
+	}
+}
+
+// The start applies the preset name and the curve of the config. A curve that
+// a plugin saved under its own name must keep its bands.
+func TestRestoreEQ(t *testing.T) {
+	flat, custom := [eqBandCount]float64{}, [eqBandCount]float64{6, 5, 4, 3, 2, 1, 0, -1, -2, -3}
+	for _, tt := range []struct {
+		name, preset string
+		custom       [eqBandCount]float64
+		wantName     string
+		wantBands    [eqBandCount]float64
+	}{
+		{"new install", "", flat, "Flat", flat},
+		{"curve without a name", "", custom, "Custom", custom},
+		{"custom curve", "Custom", custom, "Custom", custom},
+		{"built-in preset", "rock", custom, "Rock", eqPresets[1].Bands},
+		{"curve of a plugin", "Studio", custom, "Studio", custom},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			saver := &recordingSaver{}
+			m := newEQTestModel(flat, saver)
+			m.RestoreEQ(tt.preset, tt.custom)
+			if name, bands := m.EQPresetName(), m.player.EQBands(); name != tt.wantName || bands != tt.wantBands {
+				t.Fatalf("EQ = %s %v, want %s %v", name, bands, tt.wantName, tt.wantBands)
+			}
+			if m.eqCustomBands != tt.custom {
+				t.Fatalf("Custom curve = %v, want %v", m.eqCustomBands, tt.custom)
+			}
+		})
+	}
+}
+
+// A band key on a preset replaces the curve that the user made by hand. The
+// message must say so, and Ctrl+Z must bring the curve back.
+func TestUndoBringsTheCustomCurveBack(t *testing.T) {
+	custom := [eqBandCount]float64{6, 4, 2, 0, -2, 1, 3, 5, 4, 2}
+	saver := &recordingSaver{}
+	m := newEQTestModel(custom, saver)
+	m.RestoreEQ("Rock", custom)
+
+	for range 3 {
+		m.handleKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	}
+	if want := "Ctrl+Z to undo. Rock replaced your Custom EQ curve."; m.status.text != want {
+		t.Fatalf("status = %q, want %q", m.status.text, want)
+	}
+	if m.EQPresetName() != "Custom" || m.eqCustomBands == custom {
+		t.Fatalf("EQ = %s %v, want the changed preset as Custom", m.EQPresetName(), m.eqCustomBands)
+	}
+
+	m.handleKey(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
+	m.saveEQ()
+	if m.EQPresetName() != "Rock" || m.player.EQBands() != eqPresets[1].Bands {
+		t.Fatalf("EQ after the undo = %s %v, want Rock", m.EQPresetName(), m.player.EQBands())
+	}
+	if got := saver.saved["eq"]; got != "[6, 4, 2, 0, -2, 1, 3, 5, 4, 2]" {
+		t.Fatalf("saved eq = %s, want the curve of the user", got)
+	}
+}
+
+// Without a curve that the user can lose, a band key needs no undo.
+func TestBandKeyWithoutACustomCurveHasNoUndo(t *testing.T) {
+	m := newEQTestModel([eqBandCount]float64{}, &recordingSaver{})
+	m.RestoreEQ("Rock", [eqBandCount]float64{})
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	if m.eqUndo != nil || m.status.text != "" {
+		t.Fatalf("undo %v and status %q, want none", m.eqUndo, m.status.text)
 	}
 }

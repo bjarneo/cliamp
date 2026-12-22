@@ -327,8 +327,12 @@ func (m *Model) handleGlobalKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 		if m.promptCommands() != nil {
 			return nil, true
 		}
-		if mode, _ := m.commandContext(); mode == commandModePlaylistManager {
+		switch mode, _ := m.commandContext(); {
+		case mode == commandModePlaylistManager:
 			return m.plMgrUndoLast(), true
+		case mode == commandModeEQ && m.eqUndo != nil:
+			m.undoEQ()
+			return nil, true
 		}
 		m.keepPlCursorRow(func() { cmd = m.undoPlaylistMutation() })
 		return cmd, true
@@ -658,8 +662,7 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	case "up", "k":
 		if m.focus == focusEQ {
-			bands := m.player.EQBands()
-			m.setCustomEQBand(m.eqCursor, bands[m.eqCursor]+1)
+			m.eqBandKey(1)
 		} else {
 			if row := m.plCursorRow(); row > 0 {
 				m.setPlCursorRow(row - 1)
@@ -670,8 +673,7 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	case "down", "j":
 		if m.focus == focusEQ {
-			bands := m.player.EQBands()
-			m.setCustomEQBand(m.eqCursor, bands[m.eqCursor]-1)
+			m.eqBandKey(-1)
 		} else {
 			if row := m.plCursorRow(); row < m.playlist.Len()-1 {
 				m.setPlCursorRow(row + 1)

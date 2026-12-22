@@ -10,6 +10,17 @@ const (
 	eqSaveDebounce    = time.Second
 )
 
+// RestoreEQ applies the saved preset name and the saved Custom curve. A name
+// that is no built-in preset is the label that a plugin gave to that curve.
+func (m *Model) RestoreEQ(preset string, custom [eqBandCount]float64) {
+	if preset == "" && custom == ([eqBandCount]float64{}) {
+		preset = "Flat"
+	}
+	m.eqCustomBands = custom
+	m.applyEQBands(custom)
+	m.SetEQPreset(preset, nil)
+}
+
 // SetEQPreset sets a built-in preset by name. Supplying bands selects the
 // persistent Custom slot and uses name as its optional label.
 func (m *Model) SetEQPreset(name string, bands *[10]float64) {
@@ -75,6 +86,31 @@ func (m *Model) setCustomEQBand(band int, gain float64) {
 	m.eqCustomLabel = ""
 	m.eqCustomBands = m.player.EQBands()
 	m.scheduleEQSave()
+}
+
+// eqReplaced is the Custom curve that a band change on a preset replaced.
+type eqReplaced struct {
+	preset int
+	custom [eqBandCount]float64
+}
+
+// eqBandKey changes the gain of the selected band by delta dB. On a preset, the
+// result replaces the Custom curve, so Ctrl+Z can bring that curve back.
+func (m *Model) eqBandKey(delta float64) {
+	if m.eqPresetIdx >= 0 && m.eqCustomBands != ([eqBandCount]float64{}) {
+		m.eqUndo = &eqReplaced{preset: m.eqPresetIdx, custom: m.eqCustomBands}
+		m.status.Showf(statusTTLMedium, "Ctrl+Z to undo. %s replaced your Custom EQ curve.", m.EQPresetName())
+	}
+	m.setCustomEQBand(m.eqCursor, m.player.EQBands()[m.eqCursor]+delta)
+}
+
+// undoEQ brings back the replaced Custom curve and the preset before it.
+func (m *Model) undoEQ() {
+	m.eqPresetIdx, m.eqCustomBands = m.eqUndo.preset, m.eqUndo.custom
+	m.eqUndo = nil
+	m.applyEQPreset()
+	m.scheduleEQSave()
+	m.status.Showf(statusTTLDefault, "Restored your Custom EQ curve. %s is active.", m.EQPresetName())
 }
 
 func (m *Model) cycleEQPreset() {
