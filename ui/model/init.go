@@ -305,9 +305,10 @@ func (m *Model) SetInitialTrack(index int) {
 	if m.playlist == nil || index < 0 || index >= m.playlist.Len() {
 		return
 	}
-	m.playlist.SetIndex(index)
-	m.plCursor = index
+	// With shuffle on, the replace puts the track first in the play order.
 	tracks := m.playlist.Tracks()
+	m.playlist.ReplaceAt(tracks, index)
+	m.plCursor = index
 	m.setPlaybackContext(tracks, index)
 	m.setHeaderStateFromTracks(tracks)
 }

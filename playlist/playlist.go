@@ -786,10 +786,28 @@ func (p *Playlist) Prev() (Track, bool) {
 	return cloneTrack(p.tracks[p.order[p.pos]]), false
 }
 
+// SelectAdded sets the current position to the track at index i, which Add
+// just appended. With shuffle on, Add gives that track a random slot in the
+// upcoming play order, and SetIndex would skip the tracks before the slot. So
+// the track first moves to the slot after the current position.
+func (p *Playlist) SelectAdded(i int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if from, to := p.orderPositionLocked(i), p.pos+1; p.shuffle && from > to {
+		p.order = slices.Insert(slices.Delete(p.order, from, from+1), to, i)
+		p.rebuildOrderPos()
+	}
+	p.setIndexLocked(i)
+}
+
 // SetIndex sets the current position to the given track index.
 func (p *Playlist) SetIndex(i int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.setIndexLocked(i)
+}
+
+func (p *Playlist) setIndexLocked(i int) {
 	origPos := p.pos
 	origQueuedIdx := p.queuedIdx
 	p.queuedIdx = -1

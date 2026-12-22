@@ -310,6 +310,8 @@ By default, `queue.add` appends tracks without starting playback.
 `"play_if_stopped": true` starts the first new track only if the player is
 stopped and no track is loading. cliamp checks this when it adds the resolved
 tracks. `"play": true` always starts the first new track and takes precedence.
+While shuffle is on, the track that starts goes directly after the current track
+in the play order, so the tracks that wait still play.
 `"next": true` puts all new tracks in play-next order except the one that starts now.
 With `next` and `play_if_stopped` together, cliamp adds tracks in request order
 even if a later URL resolves first. An explicit `"play": true` skips this wait.

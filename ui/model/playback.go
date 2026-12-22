@@ -247,7 +247,7 @@ func (m *Model) playTrackImmediate(track playlist.Track) tea.Cmd {
 	m.stopPlayback()
 	m.player.ClearPreload()
 	idx := m.appendTracks(track)
-	m.playlist.SetIndex(idx)
+	m.playlist.SelectAdded(idx)
 	m.plCursor = idx
 	m.adjustScroll()
 	m.status.Showf(statusTTLMedium, "Playing: %s", track.DisplayName())
@@ -268,7 +268,7 @@ func (m *Model) appendTrack(track playlist.Track) tea.Cmd {
 	idx := m.appendTracks(track)
 	m.status.Showf(statusTTLMedium, "Added: %s", track.DisplayName())
 	if wasEmpty || m.idleForNewTrack() {
-		m.playlist.SetIndex(idx)
+		m.playlist.SelectAdded(idx)
 		m.plCursor = idx
 		m.adjustScroll()
 		return m.playCurrentTrack()
@@ -283,7 +283,7 @@ func (m *Model) playAlbumImmediate(album playlist.Track, tracks []playlist.Track
 	m.stopPlayback()
 	m.player.ClearPreload()
 	idx := m.appendTracks(tracks...)
-	m.playlist.SetIndex(idx)
+	m.playlist.SelectAdded(idx)
 	m.plCursor = idx
 	m.adjustScroll()
 	m.status.Showf(statusTTLMedium, "Playing album: %s (%d tracks)", album.Title, len(tracks))
@@ -312,10 +312,15 @@ func (m *Model) replaceWithTrack(track playlist.Track) tea.Cmd {
 // status and starts nothing: callers set their status before they start
 // playback, so a warning from the start is not overwritten.
 func (m *Model) replaceQueue(tracks []playlist.Track) {
+	m.replaceQueueAt(tracks, 0)
+}
+
+// replaceQueueAt is replaceQueue with the queue positioned on track start.
+func (m *Model) replaceQueueAt(tracks []playlist.Track, start int) {
 	m.stopPlayback()
 	m.player.ClearPreload()
 	m.retireTracksPaging()
-	m.replacePlaylist(tracks)
+	m.replacePlaylistAt(tracks, start)
 	m.clearLoadedPlaylist()
 	m.setHeaderStateFromTracks(tracks)
 	m.plCursor = 0
@@ -332,7 +337,7 @@ func (m *Model) appendAlbum(album playlist.Track, tracks []playlist.Track) tea.C
 	idx := m.appendTracks(tracks...)
 	m.status.Showf(statusTTLMedium, "Added album: %s (%d tracks)", album.Title, len(tracks))
 	if wasEmpty || m.idleForNewTrack() {
-		m.playlist.SetIndex(idx)
+		m.playlist.SelectAdded(idx)
 		m.plCursor = idx
 		m.adjustScroll()
 		return m.playCurrentTrack()

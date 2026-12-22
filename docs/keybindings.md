@@ -224,9 +224,11 @@ When you pause, `⏸` replaces `▶`. A track can show both the cursor and the p
 
 While shuffle is on, the playlist lists tracks in play order. The tracks that
 played before the current track are above it. The tracks that play next are
-below it. Each row keeps its original track number. The album headers stay
-hidden until you turn off shuffle. When you turn off shuffle, the playlist
-returns to the original order and the cursor stays on the same track.
+below it. When you play a new track from a search or a browser, cliamp puts it
+directly after the current track. Each row keeps its original track number. The
+album headers stay hidden until you turn off shuffle. When you turn off
+shuffle, the playlist returns to the original order and the cursor stays on the
+same track.
 
 ### Inside the subscribed shows overlay
 

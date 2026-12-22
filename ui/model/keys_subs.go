@@ -206,7 +206,7 @@ func (m *Model) appendSubscriptionTracks(tracks []playlist.Track, mode subsLoadM
 	}
 	if mode == subsLoadPlay {
 		m.subs.visible = false
-		m.playlist.SetIndex(start)
+		m.playlist.SelectAdded(start)
 		m.plCursor = start
 		m.adjustScroll()
 		return m.playCurrentTrack()

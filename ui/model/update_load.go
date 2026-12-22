@@ -122,7 +122,7 @@ func (m *Model) handleFeedsLoaded(msg feedsLoadedMsg) tea.Cmd {
 			// The start arguments have generation 0 and play from the first
 			// row. A URL that the user enters plays its own first track.
 			if msg.gen > 0 {
-				m.playlist.SetIndex(first)
+				m.playlist.SelectAdded(first)
 				m.plCursor = first
 				m.adjustScroll()
 			}
@@ -185,7 +185,7 @@ func (m *Model) handleFBTracksResolved(msg fbTracksResolvedMsg) tea.Cmd {
 	m.adjustScroll()
 	m.status.Successf(statusTTLDefault, "Added %d track(s)", len(msg.tracks))
 	if m.idleForNewTrack() {
-		m.playlist.SetIndex(first)
+		m.playlist.SelectAdded(first)
 		m.plCursor = first
 		m.adjustScroll()
 		return m.playCurrentTrack()

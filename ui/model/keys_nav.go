@@ -482,7 +482,7 @@ func (m *Model) handleNavTrackListKey(msg tea.KeyPressMsg) tea.Cmd {
 			toAdd := tracks[index:min(index+maxAdd, len(tracks))]
 
 			newIdx := m.appendTracks(toAdd...)
-			m.playlist.SetIndex(newIdx)
+			m.playlist.SelectAdded(newIdx)
 			m.plCursor = newIdx
 			m.adjustScroll()
 			if len(toAdd) > 1 {
@@ -505,7 +505,7 @@ func (m *Model) handleNavTrackListKey(msg tea.KeyPressMsg) tea.Cmd {
 			start := m.appendTracks(tracks...)
 			m.status.Showf(statusTTLMedium, "Added %d tracks", len(tracks))
 			if m.idleForNewTrack() {
-				m.playlist.SetIndex(start)
+				m.playlist.SelectAdded(start)
 				m.plCursor = start
 				m.adjustScroll()
 				return m.playCurrentTrack()

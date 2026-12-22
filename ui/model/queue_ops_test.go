@@ -3,7 +3,9 @@ package model
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -422,6 +424,97 @@ func TestPlaylistUndoRestoresOnlyTheLastEdit(t *testing.T) {
 				if err == nil && queueOpPaths(other) != "b q" {
 					t.Fatalf("Other = %q, want b q", queueOpPaths(other))
 				}
+			}
+		})
+	}
+}
+
+// With shuffle on, a play-now action must not skip the tracks that wait in
+// the play order. An action that adds a track starts it after the current
+// one. An action that replaces the queue puts its start track first.
+func TestPlayNowKeepsTheShuffledTracksThatWait(t *testing.T) {
+	old := make([]playlist.Track, 300)
+	for i := range old {
+		old[i] = playlist.Track{Path: fmt.Sprintf("/music/old%d.mp3", i), DurationSecs: 180}
+	}
+	added := []playlist.Track{{Path: "/music/new0.mp3"}, {Path: "/music/new1.mp3"}}
+	for _, tc := range []struct {
+		name string
+		// idle is true when the action starts the track only while no track
+		// plays.
+		idle bool
+		// replaces is the index of the start track in a new queue, or -1
+		// when the action adds tracks to the queue.
+		replaces int
+		start    func(t *testing.T, m *Model)
+	}{
+		{name: "play a search result", replaces: -1, start: func(_ *testing.T, m *Model) { m.playTrackImmediate(added[0]) }},
+		{name: "play an album", replaces: -1, start: func(_ *testing.T, m *Model) { m.playAlbumImmediate(playlist.Track{}, added) }},
+		{name: "append a search result while stopped", idle: true, replaces: -1, start: func(_ *testing.T, m *Model) { m.appendTrack(added[0]) }},
+		{name: "append an album while stopped", idle: true, replaces: -1, start: func(_ *testing.T, m *Model) { m.appendAlbum(playlist.Track{}, added) }},
+		{name: "play in the browser", replaces: -1, start: func(t *testing.T, m *Model) {
+			m.navBrowser = navBrowserState{visible: true, tracks: added}
+			m.handleNavTrackListKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+		}},
+		{name: "append in the browser while stopped", idle: true, replaces: -1, start: func(t *testing.T, m *Model) {
+			m.navBrowser = navBrowserState{visible: true, tracks: added}
+			m.handleNavTrackListKey(tea.KeyPressMsg{Text: "a"})
+		}},
+		{name: "play the episodes of a show", replaces: -1, start: func(_ *testing.T, m *Model) {
+			m.appendSubscriptionTracks(added, subsLoadPlay, "Show")
+		}},
+		{name: "open a URL while stopped", idle: true, replaces: -1, start: func(_ *testing.T, m *Model) {
+			m.feedRequest = 1
+			m.handleFeedsLoaded(feedsLoadedMsg{tracks: added, autoPlay: true, gen: 1})
+		}},
+		{name: "add files while stopped", idle: true, replaces: -1, start: func(_ *testing.T, m *Model) {
+			m.handleFBTracksResolved(fbTracksResolvedMsg{tracks: added})
+		}},
+		{name: "queue.add with play", replaces: -1, start: func(t *testing.T, m *Model) {
+			tracks := []ipc.Track{{Path: added[0].Path}, {Path: added[1].Path}}
+			runIPC(t, m, "queue.add", ipc.Params{Tracks: tracks, Play: true}).mustOK(t)
+		}},
+		{name: "play a row of the playlist manager", replaces: 7, start: func(_ *testing.T, m *Model) {
+			m.plManager = plManagerState{selPlaylist: "Other", tracks: old}
+			m.plMgrLoadAndPlay(7)
+		}},
+		{name: "resume the last list of a source", replaces: 7, start: func(_ *testing.T, m *Model) {
+			name := providerName(m.provider)
+			m.listening.bookmarks = map[string]sourceBookmark{name: {tracks: old, index: 7}}
+			m.listening.restoreName = name
+			m.finishSourceResume(true)
+		}},
+		{name: "restore the track of the last session", replaces: 7, start: func(_ *testing.T, m *Model) {
+			m.SetInitialTrack(7)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := keybindingTestModel()
+			m.player.(*playbackFakeEngine).playing = !tc.idle
+			m.playlist.Add(old...)
+			m.playlist.ToggleShuffle()
+			for range 3 {
+				m.playlist.Next()
+			}
+			current := m.playlist.OrderPosition(m.playlist.Index())
+			order, _ := m.playlist.OrderWindow(0, m.playlist.Len())
+			tc.start(t, &m)
+
+			if tc.replaces >= 0 {
+				if got := m.playlist.Index(); got != tc.replaces || m.playlist.OrderPosition(got) != 0 {
+					t.Fatalf("track %d plays at position %d of the play order, want track %d at position 0", got, m.playlist.OrderPosition(got), tc.replaces)
+				}
+				return
+			}
+			if got := m.playlist.Index(); got != len(old) {
+				t.Fatalf("track %d plays, want the first added track %d", got, len(old))
+			}
+			if got := m.playlist.OrderPosition(len(old)); got != current+1 {
+				t.Fatalf("the added track has position %d in the play order, want %d after the current one", got, current+1)
+			}
+			after, _ := m.playlist.OrderWindow(0, m.playlist.Len())
+			if !slices.Equal(after[:current+1], order[:current+1]) {
+				t.Fatalf("the tracks that played are %v, want %v", after[:current+1], order[:current+1])
 			}
 		})
 	}

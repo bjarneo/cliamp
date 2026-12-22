@@ -411,10 +411,13 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 // plMgrLoadAndPlay replaces the live playlist with the manager's tracks and
 // starts playback at startIdx.
 func (m *Model) plMgrLoadAndPlay(startIdx int) tea.Cmd {
+	if startIdx < 0 || startIdx >= len(m.plManager.tracks) {
+		startIdx = 0
+	}
 	m.stopPlayback()
 	m.player.ClearPreload()
 	m.retireTracksPaging()
-	m.replacePlaylist(m.plManager.tracks)
+	m.replacePlaylistAt(m.plManager.tracks, startIdx)
 	m.setHeaderStateFromTracks(m.plManager.tracks)
 	// The manager lists the playlists of the local provider.
 	localName := ""
@@ -422,11 +425,7 @@ func (m *Model) plMgrLoadAndPlay(startIdx int) tea.Cmd {
 		localName = m.localProvider.Name()
 	}
 	m.setLoadedLocalPlaylist(localName, m.plManager.selPlaylist)
-	if startIdx < 0 || startIdx >= m.playlist.Len() {
-		startIdx = 0
-	}
 	m.plCursor = startIdx
-	m.playlist.SetIndex(startIdx)
 	m.adjustScroll()
 	m.plManager.visible = false
 	m.plMgrResetFilter()

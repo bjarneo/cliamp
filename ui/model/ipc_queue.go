@@ -317,7 +317,8 @@ func (m *Model) ipcInsert(j ipcJob, tracks []playlist.Track, p ipc.Params) tea.C
 		if p.Play {
 			m.stopPlayback()
 		}
-		cmd = m.playIndex(first)
+		m.playlist.SelectAdded(first)
+		cmd = m.playCurrentTrack()
 	} else {
 		cmd = m.rearmStalePreload()
 	}

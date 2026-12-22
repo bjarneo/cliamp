@@ -1,6 +1,9 @@
 package playlist
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestToggleShuffle(t *testing.T) {
 	p := makePlaylist(5, false)
@@ -193,5 +196,59 @@ func TestPeekNextAgreesWithShuffleWrapWhenQueueOnlyHasUnplayableTracks(t *testin
 
 	if _, ok := p.PeekNext(); ok {
 		t.Fatal("PeekNext() = true at shuffle wrap with only unplayable queued tracks, want false")
+	}
+}
+
+// SelectAdded starts an added track. With shuffle on, the tracks that wait in
+// the play order must still play after it, together with the other new tracks.
+func TestSelectAdded(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		shuffle       bool
+		tracks, added int
+		skips         int  // Next calls before the add
+		playNext      bool // the last track in play order plays from play-next
+		played        int  // the tracks before the added one in the play order
+	}{
+		{name: "track order", tracks: 6, added: 2, skips: 1, played: 6},
+		{name: "shuffle", shuffle: true, tracks: 40, added: 1, skips: 3, played: 4},
+		{name: "shuffle with more new tracks", shuffle: true, tracks: 40, added: 5, skips: 3, played: 4},
+		{name: "shuffle at the last track", shuffle: true, tracks: 4, added: 3, skips: 3, played: 4},
+		{name: "shuffle while a play-next track plays", shuffle: true, tracks: 40, added: 2, skips: 1, playNext: true, played: 1},
+		{name: "shuffle with an empty list", shuffle: true, added: 3},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := makePlaylist(tt.tracks, tt.shuffle)
+			if tt.playNext {
+				p.Queue(p.order[len(p.order)-1])
+			}
+			for range tt.skips {
+				p.Next()
+			}
+			before := slices.Clone(p.order[:min(tt.played, len(p.order))])
+			added := make([]Track, tt.added)
+			p.Add(added...)
+			revision := p.Revision()
+
+			p.SelectAdded(tt.tracks)
+
+			assertOrderPosInvariant(t, p)
+			if p.Index() != tt.tracks || p.CurrentIsQueued() || p.pos != tt.played {
+				t.Fatalf("track %d plays at position %d, want track %d at position %d", p.Index(), p.pos, tt.tracks, tt.played)
+			}
+			if !slices.Equal(p.order[:tt.played], before) {
+				t.Fatalf("the tracks before it are %v, want %v", p.order[:tt.played], before)
+			}
+			if tt.tracks > 0 && p.Revision() != revision+1 {
+				t.Fatalf("revision = %d, want %d", p.Revision(), revision+1)
+			}
+			rest := 0
+			for _, ok := p.Next(); ok; _, ok = p.Next() {
+				rest++
+			}
+			if want := tt.tracks + tt.added - tt.played - 1; rest != want {
+				t.Fatalf("%d tracks play after it, want %d", rest, want)
+			}
+		})
 	}
 }
