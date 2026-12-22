@@ -239,8 +239,9 @@ get('favorite').onclick = () => {
   } catch {}
   showFavorites();
 };
-// Another tab changed the favorites.
+// Another tab changed the favorites, or a later page changed them before Back.
 addEventListener('storage', loadFavorites);
+addEventListener('pageshow', loadFavorites);
 function changeVolume() {
   const value = Number(volume.value);
   const blocks = Math.round(value / 10);
