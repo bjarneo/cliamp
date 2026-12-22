@@ -359,7 +359,9 @@ Jellyfin, Emby, Audiobookshelf, Qobuz, Tidal, iBroadcast, Bandcamp, and Mixcloud
 reuses those screens for categories and shows. Plex reuses them for album
 collections and their albums. Spotify and YouTube Music have no artist or album
 screens. Their playlists appear in the provider pane, as do the playlists and
-albums of Plex and the saved albums of Spotify.
+albums of Plex and the saved albums of Spotify. `N` shows a menu of the browse
+modes first. A provider with 1 mode, such as Radio, Podcasts or Plex, opens its
+list at once.
 
 | Key | Action |
 |---|---|

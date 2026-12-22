@@ -486,7 +486,7 @@ func (m *Model) handleProviderPaneKey(msg tea.KeyPressMsg) tea.Cmd {
 		// viewed. Falling back to another registered browser can otherwise
 		// send (for example) Spotify's pane into Mixcloud.
 		if providerSupportsBrowse(m.provider) {
-			m.openNavBrowserWith(m.provider)
+			return m.openNavBrowser(m.provider)
 		}
 	case "pgup", "ctrl+u":
 		m.providerPageUp()
@@ -840,7 +840,7 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 			return cmd
 		}
 		if providerSupportsBrowse(m.provider) {
-			m.openNavBrowserWith(m.provider)
+			return m.openNavBrowser(m.provider)
 		}
 
 	case "ctrl+h":

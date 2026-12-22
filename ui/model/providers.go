@@ -846,6 +846,19 @@ func (m Model) canOpenProviderBrowser() bool {
 	return providerSupportsBrowse(m.provider)
 }
 
+// openNavBrowser opens the browse menu of prov. A provider with 1 browse mode,
+// such as Radio, opens that mode at once, and Esc there closes the browser.
+func (m *Model) openNavBrowser(prov playlist.Provider) tea.Cmd {
+	m.openNavBrowserWith(prov)
+	items := m.navMenuItems()
+	if len(items) != 1 {
+		return nil
+	}
+	cmd := m.openNavBrowserAt(prov, items[0].mode)
+	m.navBrowser.fromProvList = m.navBrowser.visible
+	return cmd
+}
+
 // openNavBrowserWith resets and opens the hierarchy for prov at its root menu.
 func (m *Model) openNavBrowserWith(prov playlist.Provider) {
 	m.cancelNavRequests()

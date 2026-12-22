@@ -423,7 +423,7 @@ type navBrowserState struct {
 	searchIdx        []int
 	confirmReplace   bool
 	directTrackJump  bool
-	fromProvList     bool
+	fromProvList     bool // no mode menu came first, so back at the root closes the browser
 	openInPlaylist   bool
 	showAlbumHeaders bool
 }

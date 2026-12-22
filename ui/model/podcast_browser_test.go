@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -46,6 +47,43 @@ func TestPodcastBrowserOnlyOpensCategoryShows(t *testing.T) {
 	}
 	if m.catalogBatch != (catalogBatchState{}) {
 		t.Fatalf("refresh retained catalog pagination: %+v", m.catalogBatch)
+	}
+}
+
+// N opens the only browse mode of a provider at once, and Esc closes the
+// browser again. With a choice of modes, N opens the menu.
+func TestBrowseKeyOpensTheOnlyMode(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	places := &placeBrowserProvider{genreBrowserProvider{genres: []provider.GenreInfo{{ID: "no", Name: "Norway"}}}}
+	for _, tt := range []struct {
+		name string
+		prov playlist.Provider
+		mode navBrowseModeType
+		row  string
+	}{
+		{"countries", places, navBrowseModeByGenre, "Norway"},
+		{"podcast categories", podcast.New(""), navBrowseModeByArtistAlbum, "Arts"},
+		{"4 modes", providerPaneBrowseProvider{interactionBrowseProvider{commandsTestProvider{name: "Mixcloud"}}}, navBrowseModeMenu, "Genres"},
+	} {
+		for name, focus := range map[string]focusArea{"playlist": focusPlaylist, "provider pane": focusProvider} {
+			t.Run(tt.name+" from the "+name, func(t *testing.T) {
+				m := newLayoutTestModel(80, 24)
+				m.provider, m.focus = tt.prov, focus
+				m.recomputeLayout()
+
+				run(&m, press(t, &m, "N"))
+				if m.activeScreen() != screenNavBrowser || m.navBrowser.mode != tt.mode {
+					t.Fatalf("N shows screen %v in mode %v, want the browser in mode %v", m.activeScreen(), m.navBrowser.mode, tt.mode)
+				}
+				if body := stripAnsi(m.renderNavBody()); !strings.Contains(body, tt.row) {
+					t.Errorf("the browser shows %q, want the row %s", body, tt.row)
+				}
+				press(t, &m, "esc")
+				if m.activeScreen() != screenMain || m.focus != focus {
+					t.Errorf("Esc leads to screen %v with focus %v, want the player with focus %v", m.activeScreen(), m.focus, focus)
+				}
+			})
+		}
 	}
 }
 
