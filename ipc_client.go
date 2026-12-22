@@ -90,6 +90,10 @@ func exitCode(err error) int {
 	if errors.As(err, &coder) || errors.As(err, new(*cmd.UsageError)) {
 		return exitUsage
 	}
+	// A lookup of a name that no playlist can have only finds nothing.
+	if errors.Is(err, playlist.ErrInvalidName) && !errors.Is(err, playlist.ErrNotFound) {
+		return exitUsage
+	}
 	return exitFailed
 }
 

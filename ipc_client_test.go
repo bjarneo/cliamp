@@ -817,11 +817,15 @@ func TestAdvanceClock(t *testing.T) {
 }
 
 func TestExitCodesAndCallErrors(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
 	if got := exitCode(usageErrorf("bad")); got != exitUsage {
 		t.Errorf("exitCode(usage) = %d, want %d", got, exitUsage)
 	}
 	if got := exitCode(userIPCError(fmt.Errorf("dial: %w", ipc.ErrNotRunning))); got != exitNotRunning {
 		t.Errorf("exitCode(not running) = %d, want %d", got, exitNotRunning)
+	}
+	if _, _, err := runCLI(t, "playlist", "show", "a/b"); err == nil || exitCode(err) != exitFailed {
+		t.Errorf("exitCode(playlist show a/b) = %d for %v, want %d", exitCode(err), err, exitFailed)
 	}
 	if got := exitCode(errors.New("other")); got != exitFailed {
 		t.Errorf("exitCode(other) = %d, want %d", got, exitFailed)

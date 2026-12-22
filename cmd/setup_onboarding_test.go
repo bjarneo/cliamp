@@ -695,31 +695,35 @@ func TestOpenTarget(t *testing.T) {
 	tests := []struct {
 		target    string
 		wantStage stage
-		wantErr   bool
+		wantErr   string
 	}{
-		{"appearance", stageAppearance, false},
-		{"theme", stageAppearance, false},
-		{"startup", stageStartup, false},
-		{"tools", stageTools, false},
-		{"navidrome", stageForm, false},
-		{"subsonic", stageForm, false},
-		{"plex", stagePicker, false},
-		{"spotify", stagePicker, false},
-		{"jellyfin", stagePicker, false},
-		{"emby", stagePicker, false},
-		{"abs", stageMenu, true},
-		{"sc", stageMenu, true},
-		{"yandex", stageMenu, true},
-		{"unknown-service", stageMenu, true},
+		{"appearance", stageAppearance, ""},
+		{"theme", stageAppearance, ""},
+		{"startup", stageStartup, ""},
+		{"tools", stageTools, ""},
+		{"navidrome", stageForm, ""},
+		{"subsonic", stageForm, ""},
+		{"plex", stagePicker, ""},
+		{"spotify", stagePicker, ""},
+		{"jellyfin", stagePicker, ""},
+		{"emby", stagePicker, ""},
+		{"abs", stageMenu, "Audiobookshelf is a plugin."},
+		{"sc", stageMenu, `unknown setup target "sc"`},
+		{"yandex", stageMenu, "Yandex Music is a plugin."},
+		{"unknown-service", stageMenu, `unknown setup target "unknown-service"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {
 			m := newSetupModel()
 			err := m.openTarget(tt.target)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("openTarget(%q) error = %v, wantErr %v", tt.target, err, tt.wantErr)
+			if (err != nil) != (tt.wantErr != "") || err != nil && !strings.HasPrefix(err.Error(), tt.wantErr) {
+				t.Fatalf("openTarget(%q) error = %v, want %q", tt.target, err, tt.wantErr)
 			}
-			if !tt.wantErr && m.stage != tt.wantStage {
+			// The name of a plugin that is not installed is correct usage.
+			if usage := errors.As(err, new(*UsageError)); usage != strings.HasPrefix(tt.wantErr, "unknown") {
+				t.Fatalf("openTarget(%q) gives a usage error: %v", tt.target, usage)
+			}
+			if tt.wantErr == "" && m.stage != tt.wantStage {
 				t.Fatalf("openTarget(%q) stage = %v, want %v", tt.target, m.stage, tt.wantStage)
 			}
 		})

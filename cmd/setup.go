@@ -328,7 +328,7 @@ func (m *setupModel) openTarget(target string) error {
 	for _, p := range m.provs {
 		names = append(names, p.key)
 	}
-	return fmt.Errorf("unknown setup target %q (available: %s)", target, strings.Join(names, ", "))
+	return usageErrorf("unknown setup target %q (available: %s)", target, strings.Join(names, ", "))
 }
 
 func (m *setupModel) Init() tea.Cmd {

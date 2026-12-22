@@ -514,7 +514,11 @@ func pluginsCommand() *cli.Command {
 				if err := checkArgs(c, 1, 1); err != nil {
 					return err
 				}
-				return pluginmgr.Scaffold(c.Args().First(), c.String("lang"))
+				lang := c.String("lang")
+				if lang != "rust" && lang != "go" {
+					return usageErrorf("--lang must be rust or go (got %q)", lang)
+				}
+				return pluginmgr.Scaffold(c.Args().First(), lang)
 			}},
 			{Name: "build", Usage: "build and package a plugin directory", ArgsUsage: "[directory]", Action: func(ctx context.Context, c *cli.Command) error {
 				if err := checkArgs(c, 0, 1); err != nil {
