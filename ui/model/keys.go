@@ -1073,11 +1073,16 @@ func (m *Model) showHiddenMode(mode string) {
 }
 
 // speedKey changes the speed by delta. A message shows the new value in the
-// layouts that have no speed row.
+// layouts that have no speed row. The message of setSpeed stays for a track that
+// does not play at the new speed.
 func (m *Model) speedKey(delta float64) {
 	m.changeSpeed(delta)
+	speed := m.player.Speed()
+	if speed != m.player.TrackSpeed() {
+		return
+	}
 	if m.layout.closedSettings || m.usesSimplifiedLayout() || m.usesContentFirstLayout() {
-		m.status.Showf(statusTTLShort, "Speed %gx", m.player.Speed())
+		m.status.Showf(statusTTLShort, "Speed %gx", speed)
 	}
 }
 

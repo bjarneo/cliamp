@@ -103,6 +103,22 @@ func TestProviderPaneShowsTheSettingThatAKeyChanges(t *testing.T) {
 	}
 }
 
+// A track that plays only at 1.0x keeps that speed, so the message names the new
+// speed as the one for other tracks.
+func TestSpeedKeyDuringRealTimeTrack(t *testing.T) {
+	m, engine := playerKeyModel(t, focusProvider)
+	engine.realTime = true
+	for _, tt := range []struct{ key, want string }{
+		{"]", "This track plays only at 1.0x. Speed for other tracks: 1.25x"},
+		{"[", "Speed 1x"},
+	} {
+		pressKey(t, m, tt.key)
+		if m.status.text != tt.want {
+			t.Errorf("%s: status = %q, want %q", tt.key, m.status.text, tt.want)
+		}
+	}
+}
+
 // The EQ and visualizer keys are off in the simplified view, so no message
 // claims a change.
 func TestProviderPaneIgnoresTheKeysOfHiddenSettings(t *testing.T) {
