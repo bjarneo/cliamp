@@ -105,10 +105,11 @@ func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
 		return t, true
 	}
 
-	t.Title = sanitizeTag(strings.TrimSpace(m.Title()))
-	t.Artist = sanitizeTag(strings.TrimSpace(m.Artist()))
-	t.Album = sanitizeTag(strings.TrimSpace(m.Album()))
-	t.Genre = sanitizeTag(strings.TrimSpace(m.Genre()))
+	t.Title = strings.TrimSpace(m.Title())
+	t.Artist = strings.TrimSpace(m.Artist())
+	t.Album = strings.TrimSpace(m.Album())
+	t.Genre = strings.TrimSpace(m.Genre())
+	sanitizeNames(&t)
 	t.Year = m.Year()
 	trackNum, _ := m.Track()
 	t.TrackNumber = trackNum

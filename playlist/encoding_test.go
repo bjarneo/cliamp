@@ -1,6 +1,9 @@
 package playlist
 
 import (
+	"encoding/binary"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/text/encoding/charmap"
@@ -95,5 +98,61 @@ func TestSanitizeTagRepairsLegacyText(t *testing.T) {
 				t.Errorf("%s: sanitizeTag(%q) = %q, want %q", tt.codePage, damaged, got, text)
 			}
 		}
+	}
+}
+
+// id3Tag returns an ID3v2.3 tag with the text frames in id, value pairs. Each
+// frame has the mark for Latin-1.
+func id3Tag(frames ...string) []byte {
+	var body []byte
+	for i := 0; i+1 < len(frames); i += 2 {
+		body = append(body, frames[i]...)
+		body = binary.BigEndian.AppendUint32(body, uint32(1+len(frames[i+1])))
+		body = append(body, 0, 0, 0)
+		body = append(body, frames[i+1]...)
+	}
+	size := len(body)
+	return append([]byte{'I', 'D', '3', 3, 0, 0, byte(size >> 21), byte(size >> 14 & 0x7f), byte(size >> 7 & 0x7f), byte(size & 0x7f)}, body...)
+}
+
+// A name of only short words can be correct or damaged. The other names of the
+// file decide.
+func TestReadTagsShortNames(t *testing.T) {
+	tests := []struct {
+		name                 string
+		codePage             *charmap.Charmap
+		title, artist, album string
+	}{
+		{"damaged artist", charmap.Windows1251, "Полковнику никто не пишет", "Би-2", "Би-2"},
+		{"damaged title", charmap.Windows1251, "Ты и я", "Земфира", "Вендетта"},
+		{"only the album is clear", charmap.Windows1251, "Мы", "Би-2", "Молоко"},
+		{"correct title", charmap.ISO8859_1, "Þú", "Björk", "Debut"},
+		{"correct title and artist", charmap.ISO8859_1, "Ó", "Þú", "Með suð í eyrum við spilum endalaust"},
+		{"no name is clear", charmap.ISO8859_1, "Þú", "Öö", "Ó"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			encode := func(s string) string {
+				raw, err := tt.codePage.NewEncoder().String(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return raw
+			}
+			title, artist, album := encode(tt.title), encode(tt.artist), encode(tt.album)
+			for name, data := range map[string][]byte{
+				"song.mp3": id3Tag("TIT2", title, "TPE1", artist, "TALB", album),
+				"song.wav": wavFile(infoList("INFO", "INAM", title, "IART", artist, "IPRD", album)),
+			} {
+				path := filepath.Join(t.TempDir(), name)
+				if err := os.WriteFile(path, data, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				got := TrackFromPath(path)
+				if got.Title != tt.title || got.Artist != tt.artist || got.Album != tt.album {
+					t.Errorf("%s: title %q, artist %q, album %q, want %q, %q, %q", name, got.Title, got.Artist, got.Album, tt.title, tt.artist, tt.album)
+				}
+			}
+		})
 	}
 }

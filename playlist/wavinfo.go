@@ -82,6 +82,7 @@ func wavInfoTrack(data []byte, path string) (Track, bool) {
 		Genre:  fields["IGNR"],
 		Year:   leadingNumber(fields["ICRD"]),
 	}
+	sanitizeNames(&t)
 	t.TrackNumber = leadingNumber(fields["ITRK"])
 	if t.TrackNumber == 0 {
 		t.TrackNumber = leadingNumber(fields["IPRT"])
@@ -100,7 +101,7 @@ func wavInfoString(b []byte) string {
 			b = decoded
 		}
 	}
-	return sanitizeTag(strings.TrimSpace(string(b)))
+	return strings.TrimSpace(string(b))
 }
 
 // leadingNumber returns the number at the start of s, such as 2024 in

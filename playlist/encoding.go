@@ -19,6 +19,15 @@ var legacyEncodings = []encoding.Encoding{
 	charmap.Windows874,  // Thai
 }
 
+// sanitizeNames repairs the names in the tags of t, as sanitizeTag does. The
+// other names of the file decide about a name that is too short to be clear.
+func sanitizeNames(t *Track) {
+	names := []string{t.Title, t.Artist, t.Album}
+	for _, name := range []*string{&t.Title, &t.Artist, &t.Album, &t.Genre} {
+		*name = sanitizeTag(*name, names...)
+	}
+}
+
 // sanitizeTag detects mojibake from legacy codepages and re-decodes to UTF-8.
 //
 // Many old ID3 taggers write non-Latin text using a Windows codepage but mark
@@ -29,7 +38,7 @@ var legacyEncodings = []encoding.Encoding{
 // and pick the one that produces the most non-Latin script characters.
 // A correct short name such as "Zoé" also has a high density, so
 // hasLegacyWords checks the words before the codepages.
-func sanitizeTag(s string) string {
+func sanitizeTag(s string, others ...string) string {
 	if s == "" {
 		return s
 	}
@@ -61,7 +70,7 @@ func sanitizeTag(s string) string {
 	if utf8.Valid(raw) {
 		return string(raw)
 	}
-	if !hasLegacyWords(s) {
+	if !hasLegacyWords(s, others...) {
 		return s
 	}
 
@@ -99,8 +108,9 @@ func sanitizeTag(s string) string {
 // hasLegacyWords reports whether s looks like text of another script that was
 // read as Latin-1. Each letter of such a word is above ASCII. A correct Latin
 // word mixes accents with ASCII letters. A word of 1 or 2 accents, as in
-// "Þú", can be both, so it does not count.
-func hasLegacyWords(s string) bool {
+// "Þú", can be both, so it does not count. When no word of s counts, the first
+// text of others with such a word decides.
+func hasLegacyWords(s string, others ...string) bool {
 	words := strings.FieldsFunc(s, func(r rune) bool {
 		return unicode.IsSpace(r) || r < utf8.RuneSelf && !unicode.IsLetter(r)
 	})
@@ -123,6 +133,9 @@ func hasLegacyWords(s string) bool {
 		case high >= 3 && letters > 0:
 			legacy++
 		}
+	}
+	if legacy == 0 && latin == 0 && len(others) > 0 {
+		return hasLegacyWords(others[0], others[1:]...)
 	}
 	// One typing error must not stop the repair of long lyrics.
 	return legacy > latin
