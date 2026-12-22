@@ -53,9 +53,9 @@ func TestBackfillLoadedPlaylistDuration(t *testing.T) {
 		{name: "explicit track", loaded: "Mix", track: explicit, fileTrack: explicit, wantQueue: 240, wantUpdate: true, wantSaved: true},
 		{name: "another writer set the duration", loaded: "Mix", track: explicit, fileTrack: playlist.Track{Path: explicit.Path, DurationSecs: 180}, wantQueue: 240, wantUpdate: true},
 		{name: "directory track", loaded: "Mix", track: fromDir, fileTrack: explicit, wantQueue: 240},
-		{name: "favorites", loaded: favorites.PlaylistName, track: explicit, fileTrack: explicit},
-		{name: "history", loaded: history.PlaylistName, track: explicit, fileTrack: explicit},
-		{name: "no saved playlist", track: explicit, fileTrack: explicit},
+		{name: "favorites", loaded: favorites.PlaylistName, track: explicit, fileTrack: explicit, wantQueue: 240},
+		{name: "history", loaded: history.PlaylistName, track: explicit, fileTrack: explicit, wantQueue: 240},
+		{name: "no saved playlist", track: explicit, fileTrack: explicit, wantQueue: 240},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &backfillTestProvider{
@@ -158,6 +158,38 @@ func TestBackfillLoadedPlaylistDurationAfterAsyncStart(t *testing.T) {
 			}
 			if tc.wantSaves > 0 && store.saves[0][0].DurationSecs != tc.wantQueue {
 				t.Fatalf("saved track = %+v, want %d s", store.saves[0][0], tc.wantQueue)
+			}
+		})
+	}
+}
+
+// A gapless switch starts a track without a start command. The track keeps its
+// decoded duration too.
+func TestBackfillLoadedPlaylistDurationAfterGaplessSwitch(t *testing.T) {
+	tracks := []playlist.Track{{Path: "/music/a.mp3", Title: "A"}, {Path: "/music/b.mp3", Title: "B"}}
+	for _, tc := range []struct {
+		loaded    string
+		wantSaves int
+	}{{"", 0}, {"Mix", 1}} {
+		t.Run("loaded "+tc.loaded, func(t *testing.T) {
+			store := &backfillTestProvider{commandsTestProvider: commandsTestProvider{name: "Local"}, tracks: tracks}
+			m := Model{
+				player:         &playbackFakeEngine{playing: true, gaplessAdvanced: true, duration: 240 * time.Second},
+				playlist:       playlist.New(),
+				vis:            ui.NewVisualizer(44100),
+				localProvider:  store,
+				loadedPlaylist: tc.loaded,
+			}
+			m.playlist.Replace(tracks)
+			m.setPlaybackTrack(tracks[0])
+
+			cmd, switched := m.followGapless()
+			if track, _ := m.playlist.Track(1); !switched || track.DurationSecs != 240 {
+				t.Fatalf("queue duration = %d with a switch %v, want 240", track.DurationSecs, switched)
+			}
+			runCmd(cmd)
+			if len(store.saves) != tc.wantSaves || tc.wantSaves > 0 && store.saves[0][1].DurationSecs != 240 {
+				t.Fatalf("saves = %+v, want %d", store.saves, tc.wantSaves)
 			}
 		})
 	}

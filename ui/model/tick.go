@@ -725,9 +725,10 @@ func (m *Model) followGapless() (tea.Cmd, bool) {
 	// Gapless advances without calling playTrack(), so emit now-playing here.
 	historyCmd := m.nowPlaying(newTrack)
 	preloadCmd := m.preloadNext()
+	durationCmd := m.backfillLoadedPlaylistDuration(newTrack)
 	// The message that follows can move the position.
 	m.clockFresh = false
-	return tea.Batch(startCmd, historyCmd, preloadCmd), true
+	return tea.Batch(startCmd, historyCmd, preloadCmd, durationCmd), true
 }
 
 // tickDrain handles a track that played to its end with no preloaded next

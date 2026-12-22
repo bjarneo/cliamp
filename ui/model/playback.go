@@ -550,31 +550,28 @@ type playlistUpdater interface {
 }
 
 // backfillLoadedPlaylistDuration records the decoded duration of a local
-// track that has none. It sets the duration in the queue at once. The
-// returned command writes it to the loaded playlist file through one locked
-// UpdatePlaylist, so a queue edit that saves at the same time is kept. A
-// track from a directory source gets no command, because the playlist file
-// never stores those tracks.
+// track that has none. It sets the duration in the queue at once. When the
+// queue mirrors a playlist file, the returned command writes it there through
+// one locked UpdatePlaylist, so a queue edit that saves at the same time is
+// kept. A track from a directory source gets no command, because the playlist
+// file never stores those tracks.
 func (m *Model) backfillLoadedPlaylistDuration(track playlist.Track) tea.Cmd {
-	name := m.writableLoadedPlaylist()
-	if name == "" || track.KnownDurationSecs() > 0 || track.Stream || playlist.IsURL(track.Path) || strings.HasPrefix(track.Path, "ssh://") || m.isCustomStreamURI(track.Path) {
+	if track.KnownDurationSecs() > 0 || track.Stream || playlist.IsURL(track.Path) || strings.HasPrefix(track.Path, "ssh://") || m.isCustomStreamURI(track.Path) {
 		return nil
 	}
 	dur := int(playlist.KnownDuration(m.player.Duration()) / time.Second)
 	if dur <= 0 {
 		return nil
 	}
-	updater, ok := m.localProvider.(playlistUpdater)
-	if !ok {
-		return nil
-	}
 	if idx := m.playlist.Index(); idx >= 0 {
 		if current, ok := m.playlist.Track(idx); ok && current.Path == track.Path {
-			track.DurationSecs = dur
-			m.playlist.SetTrack(idx, track)
+			current.DurationSecs = dur
+			m.playlist.SetTrack(idx, current)
 		}
 	}
-	if track.DirSourced {
+	name := m.writableLoadedPlaylist()
+	updater, ok := m.localProvider.(playlistUpdater)
+	if !ok || name == "" || track.DirSourced {
 		return nil
 	}
 	return func() tea.Msg {
