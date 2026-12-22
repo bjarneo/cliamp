@@ -791,9 +791,17 @@ func responseBaseURL(resp *http.Response, requested string) string {
 // "/music/song.mp3" then become streams instead of local paths. An entry with a
 // scheme gets the scheme in lower case. An absolute Windows path names nothing
 // on a web server. It stays as it is, and the remote filters drop it.
+//
+// Many lists hold plain file names, not encoded URLs. The marks of such a name
+// belong to it, as in "Mozart: Requiem.mp3", "Song #1.mp3" and "100% Pure.mp3".
 func resolveAgainstURL(playlistURL, entry string) string {
+	text := entry
 	if scheme := URIScheme(entry); scheme != "" {
-		return scheme + entry[len(scheme):]
+		rest := entry[len(scheme)+1:]
+		if scheme == "http" || scheme == "https" || strings.HasPrefix(rest, "/") || !playlist.IsAudioFile(rest) {
+			return scheme + ":" + rest
+		}
+		text = "./" + entry
 	}
 	if entry == "" || isWindowsAbsolutePath(entry) {
 		return entry
@@ -802,9 +810,11 @@ func resolveAgainstURL(playlistURL, entry string) string {
 	if err != nil {
 		return entry
 	}
-	ref, err := url.Parse(entry)
+	if _, name, _ := strings.Cut(text, "#"); playlist.IsAudioFile(name) {
+		text = strings.ReplaceAll(text, "#", "%23")
+	}
+	ref, err := url.Parse(text)
 	if err != nil {
-		// A file name such as "100% Pure.mp3" is not a valid URL reference.
 		ref = &url.URL{Path: entry}
 	}
 	return base.ResolveReference(ref).String()
