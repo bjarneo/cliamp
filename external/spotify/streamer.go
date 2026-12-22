@@ -37,9 +37,11 @@ const (
 	// spotifyRecoverAttempts bounds how often one recovery tries to reopen
 	// the stream after the connection drops.
 	spotifyRecoverAttempts = 5
-	// spotifyMaxRecoveries bounds recoveries per track, so a stream that
-	// fails at the same point every time cannot loop forever.
-	spotifyMaxRecoveries = 3
+	// spotifyMaxRecoveries bounds the recoveries that are less than
+	// spotifyRecoveryDistance apart in the track. So a stream that fails at
+	// the same point every time cannot loop forever.
+	spotifyMaxRecoveries    = 3
+	spotifyRecoveryDistance = 10 * spotifySampleRate
 
 	// spotifyEndReads is the number of reads in a row without a sample that
 	// ends a track. The Vorbis decoder of go-librespot returns io.EOF with the
@@ -81,7 +83,8 @@ type spotifyStreamer struct {
 	pageMs     int64 // the PositionMs of source after its last read or seek
 	oldMs      int64 // the PositionMs of source before its last seek
 	emptyReads int   // reads in a row without a sample
-	recoveries int
+	recoveries int   // recoveries near lostAt
+	lostAt     int   // track position of the last loss
 
 	mu        sync.Mutex            // guards the fields below
 	source    librespot.AudioSource // nil after Close
@@ -304,6 +307,13 @@ func (s *spotifyStreamer) recover(cause error) bool {
 	if s.closing.Load() {
 		return false
 	}
+	s.mu.Lock()
+	lostAt := s.next
+	s.mu.Unlock()
+	if max(lostAt-s.lostAt, s.lostAt-lostAt) >= spotifyRecoveryDistance {
+		s.recoveries = 0
+	}
+	s.lostAt = lostAt
 	if s.reopen == nil || s.recoveries >= spotifyMaxRecoveries {
 		s.fail(cause)
 		return false

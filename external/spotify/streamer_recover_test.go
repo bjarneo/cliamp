@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	librespot "github.com/devgianlu/go-librespot"
@@ -181,6 +182,54 @@ func TestNewStreamerRebuildsLostSession(t *testing.T) {
 			if got := builds.Load(); got != tt.failedBuilds+1 {
 				t.Errorf("built %d sessions, want %d", got, tt.failedBuilds+1)
 			}
+		})
+	}
+}
+
+// A long episode can lose its stream many times. A stream that fails at the
+// same point every time has to end.
+func TestSpotifyStreamerRecoversFromEachLoss(t *testing.T) {
+	tests := []struct {
+		name     string
+		progress int // frames from one loss to the next
+		wantOpen int // streams that open after a loss
+		wantErr  bool
+	}{
+		{"a loss every 20 seconds", 20 * spotifySampleRate, 5, false},
+		{"a loss at the same point", 0, spotifyMaxRecoveries, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				opened := 0
+				newSource := func() *pagedSource {
+					lossAt := 20*spotifySampleRate + opened*tt.progress
+					// Each stream starts 1 second before the last loss.
+					return &pagedSource{length: 120 * spotifySampleRate, pageSize: 4410, drift: -spotifySampleRate, network: func(at int) error {
+						if at >= lossAt {
+							return errors.New("connection reset by peer")
+						}
+						return nil
+					}}
+				}
+				s := newSpotifyStreamer(streamOf(newSource()), nil)
+				defer s.Close()
+				s.reopen = func(_ context.Context, positionMs int64) (*librespotPlayer.Stream, context.CancelFunc, error) {
+					opened++
+					source := newSource()
+					return streamOf(source), func() {}, source.SetPositionMs(positionMs)
+				}
+				s.start()
+				for more := true; more; {
+					_, more = playBlock(t, s)
+				}
+				if opened != tt.wantOpen {
+					t.Errorf("the stream opened %d times after a loss, want %d", opened, tt.wantOpen)
+				}
+				if err := s.Err(); (err != nil) != tt.wantErr {
+					t.Errorf("Err() = %v, want an error: %v", err, tt.wantErr)
+				}
+			})
 		})
 	}
 }
