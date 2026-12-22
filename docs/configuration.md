@@ -224,6 +224,7 @@ At the end of a shuffle cycle, the preview stops before the next random order.
 
 Press `Alt+L` for remaining playlist time and gapless status. The total includes the remaining part of the current track and the play-next queue.
 When needed, cliamp uses `ffprobe` in the background to check local file lengths. It stops the check after 20 seconds.
+For a long list, press `Alt+L` 2 times to continue the check. cliamp keeps the lengths that it found until it exits.
 Unknown durations show `--:--`. Repeat mode replaces the estimate when playback has no fixed end.
 `Gapless ready` means the player has preloaded the next track.
 

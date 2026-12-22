@@ -3,7 +3,6 @@ package model
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/bjarneo/cliamp/internal/audioinfo"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -142,6 +140,7 @@ func (m *Model) resetLengthProbe() {
 
 // Only an explicit request for remaining time starts local file probes. The
 // result is display metadata, not a playlist edit that would invalidate undo.
+// A probe goes on where the one before it stopped.
 func (m *Model) probeLengths() tea.Cmd {
 	m.listening.lengths = make(map[string]int)
 	if m.playlist == nil || m.playlist.Len() == 0 {
@@ -149,30 +148,24 @@ func (m *Model) probeLengths() tea.Cmd {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	m.listening.probeCancel = cancel
-	gen, list := m.listening.probeGen, m.playlist
+	gen, list, cache := m.listening.probeGen, m.playlist, &m.ensureRuntime().lengths
 	return func() tea.Msg {
 		defer cancel()
 		msg := lengthsMsg{gen: gen, lengths: make(map[string]int)}
 		if _, err := exec.LookPath("ffprobe"); err != nil {
 			return msg
 		}
-		for i, n := 0, list.Len(); i < n && ctx.Err() == nil; i++ {
+		var paths []string
+		seen := make(map[string]bool)
+		for i, n := 0, list.Len(); i < n; i++ {
 			track, ok := list.Track(i)
-			if !ok || track.Stream || track.Unplayable || track.KnownDurationSecs() > 0 || !plainLocalPath(track.Path) {
+			if !ok || seen[track.Path] || track.Stream || track.Unplayable || track.KnownDurationSecs() > 0 || !plainLocalPath(track.Path) {
 				continue
 			}
-			if _, seen := msg.lengths[track.Path]; seen {
-				continue
-			}
-			if info, err := os.Stat(track.Path); err != nil || !info.Mode().IsRegular() {
-				continue
-			}
-			path, err := filepath.Abs(track.Path)
-			if err != nil {
-				continue
-			}
-			msg.lengths[track.Path] = audioinfo.Duration(ctx, path)
+			seen[track.Path] = true
+			paths = append(paths, track.Path)
 		}
+		msg.lengths = cache.Durations(ctx, paths)
 		return msg
 	}
 }

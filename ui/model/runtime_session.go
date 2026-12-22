@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/favorites"
+	"github.com/bjarneo/cliamp/internal/audioinfo"
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -21,6 +22,7 @@ type runtimeServices struct {
 	reports      *reportQueue
 	favSync      *favorites.SyncQueue
 	ratingSync   *favorites.SyncQueue
+	lengths      audioinfo.Cache
 	lyricsCancel *cancelSlot
 	navCancel    *cancelSlot
 	tracksCancel *cancelSlot
