@@ -100,8 +100,12 @@ func (p *Provider) safePath(name string) (string, error) {
 	return resolved, nil
 }
 
+// validateNewName refuses a name that is not a file name on every system.
 func validateNewName(name string) error {
-	if strings.ContainsAny(name, "/\\:<>\"|?*") || name == ".." || name == "." || strings.TrimSpace(name) == "" {
+	if i := strings.IndexAny(name, "/\\:<>\"|?*"); i >= 0 {
+		return fmt.Errorf("a playlist name cannot contain %c", name[i])
+	}
+	if name == ".." || name == "." || strings.TrimSpace(name) == "" {
 		return fmt.Errorf("invalid playlist name %q", name)
 	}
 	return nil

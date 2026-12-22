@@ -437,9 +437,9 @@ The CLI saves absolute paths for local files and relative directory arguments. A
 
 When the folder of a file is missing or empty, `--fix` keeps the track and names it as unavailable. The folders of a disconnected drive look like this. It also keeps a symlink to a missing file. To remove such a track, run `cliamp playlist remove "Name" --index N`.
 
-New playlist names reject path separators and non-portable file name characters.
-cliamp can still read and write existing playlist files with older Unix-only
-names.
+A new playlist name cannot contain `/`, `\`, `:`, `<`, `>`, `"`, `|`, `?` or `*`,
+because not every system allows them in a file name. cliamp can still read and
+write existing playlist files with older Unix-only names.
 
 ### Creating Playlists Manually
 

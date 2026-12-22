@@ -59,6 +59,17 @@ func TestValidateNewNameRejectsNonPortableNames(t *testing.T) {
 	}
 }
 
+// The error names the character, so the user does not have to guess it.
+func TestCreatePlaylistNamesTheRefusedCharacter(t *testing.T) {
+	p := newTestProvider(t)
+	for _, c := range `/\:<>"|?*` {
+		want := "a playlist name cannot contain " + string(c)
+		if _, err := p.CreatePlaylist(t.Context(), "AC"+string(c)+"DC"); err == nil || err.Error() != want {
+			t.Errorf("CreatePlaylist error = %v, want %q", err, want)
+		}
+	}
+}
+
 func TestSafePathRejectsSlash(t *testing.T) {
 	p := newTestProvider(t)
 	if _, err := p.safePath("../escape"); err == nil {
