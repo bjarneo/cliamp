@@ -218,7 +218,7 @@ The commands also changed in these ways:
 | The status line shows `Provider not configured` and a `cliamp plugins install` command. | Run the command. Then run `cliamp setup <id>`. |
 | cliamp opens cliamp radio, not your default provider. | Install the plugin of the default provider. |
 | A plugin cannot connect to your server. The error contains `blocked request to non-public address`. | Allow the IP address and the port. See [Servers on your network](#servers-on-your-network). |
-| Qobuz asks for an application ID. | Register an application with Qobuz. Enter its values in `cliamp setup qobuz`. |
+| Qobuz asks for an application ID. | The plugin needs your own Qobuz application. See [Sign in to Qobuz](qobuz.md#sign-in). |
 | Tidal sign-in fails with `device authorization failed`. | Run `cliamp plugins update tidal`. Then clear `client_id` in `cliamp setup tidal`, so the plugin uses its built-in client. |
 | A saved Qobuz, Tidal, Lyrion, Telegram or Yandex Music track does not play. | Install and set up the plugin of the provider. |
 | A SoundCloud Go+ track or another signed-in link does not play. | Install the plugin of the site and set `cookies_from`. |
