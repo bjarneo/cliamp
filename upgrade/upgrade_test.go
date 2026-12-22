@@ -26,12 +26,13 @@ import (
 
 // TestMain answers --version as cliamp does, so a test can serve this test
 // binary as a release that starts on each platform. No test reads the config
-// directory of the user.
+// directory of the user or asks the package manager of the machine.
 func TestMain(m *testing.M) {
 	if slices.Equal(os.Args[1:], []string{"--version"}) {
 		fmt.Println("cliamp version v9.9.9")
 		os.Exit(0)
 	}
+	queryPackage = func(string, ...string) string { return "" }
 	dir, err := os.MkdirTemp("", "cliamp-upgrade")
 	if err != nil {
 		panic(err)

@@ -78,7 +78,8 @@ type release struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Run checks for a newer release and replaces the current binary if one is found.
+// Run checks for a newer release and replaces the current binary if one is
+// found. It returns an error for a binary that a package manager owns.
 func Run(currentVersion string, prerelease bool) error {
 	found, err := latestRelease(prerelease)
 	if err != nil {
@@ -104,6 +105,18 @@ func Run(currentVersion string, prerelease bool) error {
 		return nil
 	}
 
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("locating current binary: %w", err)
+	}
+	exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		return fmt.Errorf("resolving binary path: %w", err)
+	}
+	if owner, command := packageOwner(exe); owner != "" {
+		return fmt.Errorf("%s owns %s, so this command does not replace it. To upgrade cliamp, run: %s", owner, exe, command)
+	}
+
 	if isDev {
 		releaseType := "release"
 		if prerelease {
@@ -121,15 +134,6 @@ func Run(currentVersion string, prerelease bool) error {
 	binaryURL := baseURL + "/" + binaryName
 
 	fmt.Printf("Downloading %s...\n", binaryName)
-
-	exe, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("locating current binary: %w", err)
-	}
-	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		return fmt.Errorf("resolving binary path: %w", err)
-	}
 
 	expectedHash, err := releaseChecksum(checksumURL, binaryName)
 	if err != nil {

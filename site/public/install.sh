@@ -22,6 +22,39 @@ if [ -z "$INSTALL_DIR" ]; then
     [ "$INSTALL_DIR" != "$LOCAL_BIN" ] || mkdir -p "$LOCAL_BIN"
 fi
 
+# real_path follows the symlinks of $1. macOS before 12.3 has no readlink -f.
+real_path() {
+    readlink -f "$1" 2>/dev/null || readlink "$1" 2>/dev/null || echo "$1"
+}
+
+# package_command prints the command that upgrades the cliamp at $1 when a
+# package manager owns the file.
+package_command() {
+    FILE=$(real_path "$1")
+    case "$FILE" in
+        */Cellar/*) echo "brew upgrade cliamp" ;;
+        /nix/store/*) echo "nix profile upgrade cliamp" ;;
+        *)
+            # Debian has a game with the name pacman.
+            if [ -f /etc/pacman.conf ] && PACKAGE=$(pacman -Qqo "$FILE" 2>/dev/null); then
+                echo "yay -S $PACKAGE"
+            elif PACKAGE=$(dpkg -S "$FILE" 2>/dev/null); then
+                echo "sudo apt install --only-upgrade ${PACKAGE%%: *}"
+            fi
+            ;;
+    esac
+}
+
+TARGET="${INSTALL_DIR}/cliamp"
+if [ -e "$TARGET" ]; then
+    PACKAGE_COMMAND=$(package_command "$TARGET")
+    if [ -n "$PACKAGE_COMMAND" ]; then
+        echo "Error: a package manager owns ${TARGET}. To upgrade cliamp, run: ${PACKAGE_COMMAND}" >&2
+        exit 1
+    fi
+fi
+OTHER=$(command -v cliamp || true)
+
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m)
 
@@ -132,6 +165,11 @@ else
 fi
 
 echo "Installed cliamp to ${INSTALLED}"
+if [ -n "$OTHER" ] && [ "$(real_path "$OTHER")" != "$(real_path "$TARGET")" ]; then
+    echo "Another cliamp is at ${OTHER}. The first one in your PATH starts."
+    PACKAGE_COMMAND=$(package_command "$OTHER")
+    [ -z "$PACKAGE_COMMAND" ] || echo "To upgrade that one, run: ${PACKAGE_COMMAND}"
+fi
 
 # Install desktop entry + icon (Linux only).
 # Pick user-local share dir for ~/.local/bin installs, /usr/local/share otherwise.

@@ -132,6 +132,8 @@ Select prerelease updates for each upgrade. `--prerelease` installs the release 
 
 `cliamp upgrade` never installs a release that is older than the installed cliamp. When you run a release candidate or a source build of a later commit, the command says so and changes nothing. A build with only `dev` as its version, such as a build from a source archive, has nothing to compare, so the command replaces it. To go back to the latest stable release, run the [install script](../README.md#install) again.
 
+When Homebrew, Nix, pacman or dpkg owns the installed file, `cliamp upgrade` changes nothing. It names the command that upgrades the package. The install script also keeps such a file, and it names another cliamp in your `PATH`.
+
 Maintainers publish a prerelease by tagging the release commit with a SemVer prerelease tag such as `v1.5.0-beta.1` or `v1.5.0-rc.1`. The release workflow builds binaries for all platforms and creates a GitHub prerelease. It does not update Homebrew, AUR, or the public changelog.
 
 ## General
