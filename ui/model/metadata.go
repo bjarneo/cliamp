@@ -35,7 +35,7 @@ func metadataText(value string) string {
 		}
 		return r
 	}, ansi.Strip(value))
-	return strings.Join(strings.Fields(value), " ")
+	return strings.Join(strings.Fields(terminalText(value)), " ")
 }
 
 func (m Model) metadataFields() []metadataField {

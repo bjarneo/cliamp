@@ -20,6 +20,9 @@ func TestClean(t *testing.T) {
 		{"clear screen", "a\x1b[2J\x1b[Hb", "ab"},
 		{"C1 control sequence", "a\u009b2Jb", "a2Jb"},
 		{"escape without a sequence", "a\x1b", "a"},
+		{"direction overrides", "a\u202egnos\u202c \u2067b\u2069", "agnos b"},
+		{"line and paragraph separators", "a\u2028b\u2029c", "a b c"},
+		{"right-to-left text and joined emoji", "\u05e9\u05dc\u05d5\u05dd \u200f\U0001f469\u200d\U0001f3a4", "\u05e9\u05dc\u05d5\u05dd \u200f\U0001f469\u200d\U0001f3a4"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := Clean(tt.in); got != tt.want {

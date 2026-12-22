@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -268,7 +269,7 @@ func (m Model) renderThemeBody() string {
 		if !ok || raw == 0 {
 			return theme.DefaultName
 		}
-		return m.themes[raw-1].Name
+		return terminalText(m.themes[raw-1].Name)
 	})
 }
 
@@ -291,10 +292,7 @@ func (m Model) renderDeviceBody() string {
 	}
 	return m.windowListFunc(len(m.devicePicker.devices), m.devicePicker.cursor, m.devicePicker.scroll, budget, func(i int) string {
 		d := m.devicePicker.devices[i]
-		label := d.Description
-		if label == "" {
-			label = d.Name
-		}
+		label := terminalText(cmp.Or(d.Description, d.Name))
 		if d.Active {
 			label += " " + activeToggle.Render("●")
 		}

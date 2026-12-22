@@ -11,7 +11,8 @@ import (
 
 // Clean removes the escape sequences and the control characters of value. A
 // line break or a tab becomes a space. A title can hold codes that change the
-// window title, clear the screen or write to the clipboard.
+// window title, clear the screen or write to the clipboard. It can also hold
+// characters that reverse the direction of the text after them.
 func Clean(value string) string {
 	printableASCII := true
 	for i := 0; i < len(value); i++ {
@@ -27,9 +28,9 @@ func Clean(value string) string {
 	value = ansi.Strip(value)
 	return strings.Map(func(r rune) rune {
 		switch {
-		case r == '\n' || r == '\r' || r == '\t':
+		case r == '\n' || r == '\r' || r == '\t' || r == '\u2028' || r == '\u2029':
 			return ' '
-		case unicode.IsControl(r):
+		case unicode.IsControl(r), r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
 			return -1
 		default:
 			return r

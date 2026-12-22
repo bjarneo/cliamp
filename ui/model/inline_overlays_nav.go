@@ -240,7 +240,7 @@ func (m Model) renderFileBrowserBody() string {
 
 	var lines []string
 	if m.fileBrowser.err != "" {
-		lines = append(lines, errorStyle.Render("  "+m.fileBrowser.err))
+		lines = append(lines, errorStyle.Render("  "+terminalText(m.fileBrowser.err)))
 	}
 
 	count := m.fbCount()
