@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/bjarneo/cliamp/internal/appdir"
+	"github.com/bjarneo/cliamp/internal/fileutil"
 )
 
 // maxStoreBytes caps the serialized JSON size of one plugin store.
@@ -68,41 +68,70 @@ func SetCredentialFields(id string, fields map[string]string) error {
 	if len(fields) == 0 {
 		return nil
 	}
-	s := newCredentialStore(id)
-	if err := s.load(); err != nil {
-		return err
-	}
-	for key, v := range fields {
-		s.data[key], _ = json.Marshal(v)
-	}
-	return s.save(s.data)
+	return newCredentialStore(id).update(func(values map[string]json.RawMessage) {
+		for key, v := range fields {
+			values[key], _ = json.Marshal(v)
+		}
+	})
 }
 
-func (s *pluginStore) load() error {
-	if s.data != nil {
-		return nil
+func (s *pluginStore) load() (err error) {
+	if s.data == nil {
+		s.data, err = s.read()
 	}
+	return err
+}
+
+func (s *pluginStore) read() (map[string]json.RawMessage, error) {
 	if s.path == "" {
-		return errors.New("plugin store unavailable")
+		return nil, errors.New("plugin store unavailable")
 	}
 	info, err := os.Lstat(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		s.data = make(map[string]json.RawMessage)
-		return nil
+		return make(map[string]json.RawMessage), nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New("plugin store is not a regular file")
+		return nil, errors.New("plugin store is not a regular file")
 	}
 	data, err := ReadRegular(s.path, maxStoreBytes)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var values map[string]json.RawMessage
 	if err := json.Unmarshal(data, &values); err != nil || values == nil {
-		return errors.New("invalid plugin store")
+		return nil, errors.New("invalid plugin store")
+	}
+	return values, nil
+}
+
+// update reads the file again, changes it and saves it under a lock, because
+// `cliamp setup` or a second cliamp can write the file too. A failure leaves the
+// file and the values in memory as they are.
+func (s *pluginStore) update(change func(map[string]json.RawMessage)) error {
+	if s.path == "" {
+		return errors.New("plugin store unavailable")
+	}
+	dir, name := filepath.Split(s.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	// The end of the name stays, so plugins cannot write the lock file of a
+	// credential file either.
+	unlock, err := fileutil.LockFile(filepath.Join(dir, ".lock-"+name))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unlock() }()
+	values, err := s.read()
+	if err != nil {
+		return err
+	}
+	change(values)
+	if err := s.save(values); err != nil {
+		return err
 	}
 	s.data = values
 	return nil
@@ -116,11 +145,7 @@ func (s *pluginStore) save(values map[string]json.RawMessage) error {
 	if len(data) > maxStoreBytes {
 		return fmt.Errorf("store exceeds %d byte limit", maxStoreBytes)
 	}
-	dir := filepath.Dir(s.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".tmp-*-"+filepath.Base(s.path))
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".tmp-*-"+filepath.Base(s.path))
 	if err != nil {
 		return err
 	}
@@ -156,7 +181,6 @@ func (s *pluginStore) call(op string, params json.RawMessage) (any, error) {
 	if err := s.load(); err != nil {
 		return nil, err
 	}
-	var next map[string]json.RawMessage
 	switch op {
 	case "get":
 		data := s.data[*p.Key]
@@ -180,19 +204,11 @@ func (s *pluginStore) call(op string, params json.RawMessage) (any, error) {
 		if p.Value == nil {
 			return nil, errors.New("missing store value")
 		}
-		next = maps.Clone(s.data)
-		next[*p.Key] = p.Value
+		return success(s.update(func(values map[string]json.RawMessage) { values[*p.Key] = p.Value }))
 	case "delete":
-		next = maps.Clone(s.data)
-		delete(next, *p.Key)
+		return success(s.update(func(values map[string]json.RawMessage) { delete(values, *p.Key) }))
 	case "clear":
-		next = make(map[string]json.RawMessage)
-	default:
-		return nil, fmt.Errorf("unknown store method %q", op)
+		return success(s.update(func(values map[string]json.RawMessage) { clear(values) }))
 	}
-	if err := s.save(next); err != nil {
-		return nil, err
-	}
-	s.data = next
-	return true, nil
+	return nil, fmt.Errorf("unknown store method %q", op)
 }

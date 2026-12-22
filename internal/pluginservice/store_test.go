@@ -2,12 +2,14 @@ package pluginservice
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -104,6 +106,77 @@ func TestStoreSizeCapAndRollback(t *testing.T) {
 		if got := call(t, s, "store.get", args{"key": "a"}); got != "initial" {
 			t.Fatalf("after failed %s: got %v", op, got)
 		}
+	}
+}
+
+// `cliamp setup` and a second cliamp write the file of a store while the plugin
+// runs. A change of the plugin must keep their values.
+func TestStoreKeepsOtherWriters(t *testing.T) {
+	storeHome(t)
+	setup := func(password string) {
+		if err := SetCredentialFields("test", map[string]string{"password": password}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setup("old")
+	s := testService(t, "test", nil, nil)
+	call(t, s, "credentials.set", args{"key": "token", "value": "token-1"})
+	call(t, s, "credentials.set", args{"key": "code", "value": "used"})
+	for i, change := range []struct {
+		op   string
+		p    args
+		want args
+	}{
+		{"set", args{"key": "token", "value": "token-2"}, args{"token": "token-2", "code": "used"}},
+		{"delete", args{"key": "code"}, args{"token": "token-2", "code": nil}},
+	} {
+		password := fmt.Sprintf("new-%d", i)
+		setup(password)
+		call(t, s, "credentials."+change.op, change.p)
+		change.want["password"] = password
+		for key, want := range change.want {
+			for name, service := range map[string]*Service{"plugin": s, "next start": testService(t, "test", nil, nil)} {
+				if got := call(t, service, "credentials.get", args{"key": key}); got != want {
+					t.Errorf("after %s: %s has %s = %v, want %v", change.op, name, key, got, want)
+				}
+			}
+		}
+	}
+	if !loadWriteRules().allows(filepath.Join(filepath.Dir(s.credentials.path), "notes.txt")) {
+		t.Fatal("the config directory is not writable")
+	}
+	entries, err := os.ReadDir(filepath.Dir(s.credentials.path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if path := filepath.Join(filepath.Dir(s.credentials.path), e.Name()); loadWriteRules().allows(path) {
+			t.Errorf("a plugin can write %s", e.Name())
+		}
+	}
+}
+
+// 2 processes can add a value at the same time.
+func TestStoreConcurrentWriters(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no file lock")
+	}
+	storeHome(t)
+	var wg sync.WaitGroup
+	for i := range 8 {
+		s := testService(t, "test", nil, nil)
+		wg.Go(func() {
+			for j := range 8 {
+				params, _ := json.Marshal(args{"key": fmt.Sprint(i, "-", j), "value": true})
+				if _, err := s.Call(t.Context(), "store.set", params); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if keys := call(t, testService(t, "test", nil, nil), "store.keys", nil).([]string); len(keys) != 64 {
+		t.Fatalf("%d of 64 values left", len(keys))
 	}
 }
 
