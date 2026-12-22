@@ -227,3 +227,31 @@ func TestFileBrowserHeaderNamesTheOpenFolder(t *testing.T) {
 		}
 	}
 }
+
+// Each key that adds, plays or marks the row under the cursor says why it does
+// nothing on a file that is not audio.
+func TestFileBrowserKeysNameAFileThatIsNotAudio(t *testing.T) {
+	for _, key := range []string{"enter", "right", "l", "space", "w"} {
+		for _, name := range []string{"notes.txt", "song.mp3"} {
+			t.Run(key+" "+name, func(t *testing.T) {
+				root := t.TempDir()
+				writeFiles(t, filepath.Join(root, name))
+				m := newLayoutTestModel(80, 24)
+				m.initialDir = root
+				deliver(&m, m.openFileBrowser())
+				pressKey(t, &m, "down")
+				pressKey(t, &m, key)
+				want := ""
+				if name == "notes.txt" {
+					want = "Not an audio file: notes.txt"
+				}
+				if m.status.text != want {
+					t.Errorf("status = %q, want %q", m.status.text, want)
+				}
+				if acted := !m.fileBrowser.visible || len(m.fileBrowser.selected) > 0; acted != (want == "") {
+					t.Errorf("the key acts on the file = %t, want %t", acted, want == "")
+				}
+			})
+		}
+	}
+}

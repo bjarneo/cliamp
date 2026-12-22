@@ -343,13 +343,14 @@ func (m *Model) handleFileBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "space":
 		count := m.fbCount()
 		if m.fileBrowser.cursor < count {
-			e := m.fbEntry(m.fileBrowser.cursor)
-			if !e.isParent && (e.isAudio || e.isDir) {
-				if m.fileBrowser.selected[e.path] {
-					delete(m.fileBrowser.selected, e.path)
-				} else {
-					m.fileBrowser.selected[e.path] = true
-				}
+			switch e := m.fbEntry(m.fileBrowser.cursor); {
+			case e.isParent:
+			case !e.isDir && !e.isAudio:
+				m.fbWarnNotAudio(e)
+			case m.fileBrowser.selected[e.path]:
+				delete(m.fileBrowser.selected, e.path)
+			default:
+				m.fileBrowser.selected[e.path] = true
 			}
 			if m.fileBrowser.cursor < count-1 {
 				m.fileBrowser.cursor++
@@ -399,7 +400,9 @@ func (m *Model) handleFileBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		if m.fileBrowser.cursor < m.fbCount() && m.fileBrowser.targetPlaylist == "" {
 			e := m.fbEntry(m.fileBrowser.cursor)
-			if !e.isParent && (e.isAudio || e.isDir) {
+			if !e.isDir && !e.isAudio {
+				m.fbWarnNotAudio(e)
+			} else if !e.isParent {
 				m.fileBrowser.selected[e.path] = true
 				return m.fbConfirmToPlaylist()
 			}
@@ -456,7 +459,14 @@ func (m *Model) fbDescend() tea.Cmd {
 		m.fileBrowser.selected[e.path] = true
 		return m.fbConfirm(false)
 	}
+	m.fbWarnNotAudio(e)
 	return nil
+}
+
+// fbWarnNotAudio says why a key does nothing on a file. It names the file,
+// because Space moves on to the next row.
+func (m *Model) fbWarnNotAudio(e fbEntry) {
+	m.status.Warningf(statusTTLDefault, "Not an audio file: %s", e.name)
 }
 
 // fbMarked returns the marked rows of every folder, folder by folder. The rows
