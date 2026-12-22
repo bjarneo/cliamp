@@ -225,6 +225,50 @@ func TestNewStartsNoSessionBus(t *testing.T) {
 	}
 }
 
+// TestServiceRate checks that Rate follows the playback speed, and that a
+// client can set each rate from MinimumRate to MaximumRate.
+func TestServiceRate(t *testing.T) {
+	const playerName = "org.mpris.MediaPlayer2.Player"
+	got := make(chan tea.Msg, 1)
+	svc := newTestService(t, func(msg tea.Msg) { got <- msg })
+	rate := func(name string, want float64) {
+		t.Helper()
+		if v := svc.props.GetMust(playerName, name); v != want {
+			t.Errorf("%s = %v, want %v", name, v, want)
+		}
+	}
+	rate("Rate", 1)
+	rate("MinimumRate", 0.25)
+	rate("MaximumRate", 2)
+	svc.Update(playback.State{Speed: 1.5})
+	rate("Rate", 1.5)
+
+	for _, v := range []float64{0.25, 1, 1.1, 2} {
+		if err := svc.props.Set(playerName, "Rate", dbus.MakeVariant(v)); err != nil {
+			t.Fatalf("Set Rate %v: %v", v, err)
+		}
+		select {
+		case msg := <-got:
+			if want := (playback.SetSpeedMsg{Ratio: v}); msg != want {
+				t.Errorf("message = %#v, want %#v", msg, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("Set Rate %v sent no message", v)
+		}
+	}
+	svc.Update(playback.State{Speed: 2})
+	for _, v := range []float64{0, 0.2, 2.1, -1, math.NaN(), math.Inf(1)} {
+		if err := svc.props.Set(playerName, "Rate", dbus.MakeVariant(v)); err != prop.ErrInvalidArg {
+			t.Errorf("Set Rate %v error = %v, want %v", v, err, prop.ErrInvalidArg)
+		}
+		rate("Rate", 2)
+	}
+	svc.dispatch(playback.NextMsg{})
+	if msg := <-got; msg != (playback.NextMsg{}) {
+		t.Errorf("a refused rate sent %#v", msg)
+	}
+}
+
 // TestServiceSetPositionRange checks that SetPosition ignores a position
 // outside the track and a track that is no longer current.
 func TestServiceSetPositionRange(t *testing.T) {

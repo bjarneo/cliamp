@@ -189,7 +189,8 @@ static MPMediaItemArtwork *loadArtwork(const char *artURL, const void *artBytes,
 // playbackState: 0 = stopped, 1 = playing, 2 = paused
 static void updateNowPlaying(const char *title, const char *artist, const char *album,
                               const char *artURL, const void *artBytes, int artBytesLen,
-                              double durationSecs, double elapsedSecs, int playbackState, int canSeek) {
+                              double durationSecs, double elapsedSecs, double speed,
+                              int playbackState, int canSeek) {
 	@autoreleasepool {
 		MPRemoteCommandCenter *cc = [MPRemoteCommandCenter sharedCommandCenter];
 		cc.changePlaybackPositionCommand.enabled = canSeek ? YES : NO;
@@ -209,7 +210,7 @@ static void updateNowPlaying(const char *title, const char *artist, const char *
 		}
 		if (durationSecs > 0) info[MPMediaItemPropertyPlaybackDuration] = @(durationSecs);
 		if (elapsedSecs >= 0) info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(elapsedSecs);
-		info[MPNowPlayingInfoPropertyPlaybackRate] = @(playbackState == 1 ? 1.0 : 0.0);
+		info[MPNowPlayingInfoPropertyPlaybackRate] = @(playbackState == 1 ? speed : 0.0);
 
 		[MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo = info;
 		[MPNowPlayingInfoCenter defaultCenter].playbackState = (playbackState == 1)
@@ -278,6 +279,7 @@ type updateReq struct {
 	title, artist, album      string
 	artURL                    string
 	durationSecs, elapsedSecs float64
+	speed                     float64
 	status                    playback.Status
 	canSeek                   bool
 }
@@ -824,7 +826,8 @@ func (s *Service) applyUpdate(req updateReq) {
 		canSeek = 1
 	}
 	C.updateNowPlaying(cTitle, cArtist, cAlbum, cArtURL, cArtBytes, cArtBytesLen,
-		C.double(req.durationSecs), C.double(req.elapsedSecs), nowPlayingState(req.status), canSeek)
+		C.double(req.durationSecs), C.double(req.elapsedSecs), C.double(req.speed),
+		nowPlayingState(req.status), canSeek)
 }
 
 func nowPlayingState(status playback.Status) C.int {
@@ -866,6 +869,7 @@ func (s *Service) Update(state playback.State) {
 		artURL:       state.Track.ArtURL,
 		durationSecs: state.Track.Duration.Seconds(),
 		elapsedSecs:  state.Position.Seconds(),
+		speed:        state.Speed,
 		status:       state.Status,
 		canSeek:      state.Seekable,
 	}

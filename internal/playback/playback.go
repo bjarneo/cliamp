@@ -41,11 +41,18 @@ type Track struct {
 	Duration    time.Duration
 }
 
+// MinSpeed and MaxSpeed limit the playback speed ratio.
+const (
+	MinSpeed = 0.25
+	MaxSpeed = 2.0
+)
+
 type State struct {
 	Status      Status
 	Track       Track
 	VolumeDB    float64
 	VolumeMinDB float64 // engine volume floor in dB
+	Speed       float64 // playback speed ratio, 1.0 is normal speed
 	Position    time.Duration
 	Seekable    bool
 }

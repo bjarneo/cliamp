@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/internal/httpclient"
+	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/gopxl/beep/v2"
 )
@@ -1003,13 +1004,14 @@ func (p *Player) DecodedSampleRate() int {
 	return int(p.current.format.SampleRate)
 }
 
-// SetSpeed sets the playback speed ratio, clamped to [0.25, 2.0].
+// SetSpeed sets the playback speed ratio, clamped to
+// [playback.MinSpeed, playback.MaxSpeed].
 // 1.0 is normal speed, 2.0 is double speed, etc. A NaN ratio is ignored.
 func (p *Player) SetSpeed(ratio float64) {
 	if math.IsNaN(ratio) {
 		return
 	}
-	p.speed.Store(math.Float64bits(max(min(ratio, 2.0), 0.25)))
+	p.speed.Store(math.Float64bits(max(min(ratio, playback.MaxSpeed), playback.MinSpeed)))
 }
 
 // Speed returns the current playback speed ratio.

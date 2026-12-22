@@ -96,6 +96,7 @@ func TestDarwinUpdateCoalescesPendingState(t *testing.T) {
 		Status:   playback.StatusPlaying,
 		Track:    playback.Track{Title: "second", Artist: "artist", ArtURL: "file:///tmp/cover.jpg"},
 		Position: 2250 * time.Millisecond,
+		Speed:    1.5,
 		Seekable: false,
 	})
 
@@ -107,6 +108,7 @@ func TestDarwinUpdateCoalescesPendingState(t *testing.T) {
 			artURL:       "file:///tmp/cover.jpg",
 			durationSecs: 0,
 			elapsedSecs:  2.25,
+			speed:        1.5,
 			status:       playback.StatusPlaying,
 			canSeek:      false,
 		}

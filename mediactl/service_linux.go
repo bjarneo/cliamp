@@ -60,6 +60,7 @@ type Service struct {
 	lastStatus  playback.Status
 	lastTrack   playback.Track
 	lastVol     float64
+	lastRate    float64
 	lastCanSeek bool
 	trackSeq    int64           // bumped on each track change
 	trackID     dbus.ObjectPath // current track's MPRIS object path
@@ -88,7 +89,7 @@ const introspectXML = `
     <method name="SetPosition"><arg direction="in" type="o"/><arg direction="in" type="x"/></method>
     <signal name="Seeked"><arg type="x"/></signal>
     <property name="PlaybackStatus" type="s" access="read"/>
-    <property name="Rate" type="d" access="read"/>
+    <property name="Rate" type="d" access="readwrite"/>
     <property name="Metadata" type="a{sv}" access="read"/>
     <property name="Volume" type="d" access="readwrite"/>
     <property name="Position" type="x" access="read"/>
@@ -255,14 +256,15 @@ const initialVolumeFloor = -50
 // newService exports the MPRIS objects and properties on conn. It starts
 // the goroutine that forwards the queued messages to send.
 func newService(conn *dbus.Conn, send func(tea.Msg)) (*Service, error) {
-	// lastVol and lastCanSeek are the initial property values, so that
-	// Update publishes the first state that differs from them.
+	// lastVol, lastRate and lastCanSeek are the initial property values, so
+	// that Update publishes the first state that differs from them.
 	svc := &Service{
 		conn:        conn,
 		send:        send,
 		wake:        make(chan struct{}, 1),
 		done:        make(chan struct{}),
 		lastVol:     1.0,
+		lastRate:    1.0,
 		lastCanSeek: true,
 		trackSeq:    1,
 		trackID:     trackPath(1),
@@ -322,10 +324,19 @@ func newService(conn *dbus.Conn, send func(tea.Msg)) (*Service, error) {
 				svc.dispatch(playback.SetVolumeMsg{VolumeDB: linearToDb(v, floor)})
 				return nil
 			}},
-			"Position":      {Value: int64(0), Writable: false, Emit: prop.EmitFalse},
-			"Rate":          {Value: 1.0, Writable: false, Emit: prop.EmitTrue},
-			"MinimumRate":   {Value: 1.0, Writable: false, Emit: prop.EmitTrue},
-			"MaximumRate":   {Value: 1.0, Writable: false, Emit: prop.EmitTrue},
+			"Position": {Value: int64(0), Writable: false, Emit: prop.EmitFalse},
+			"Rate": {Value: svc.lastRate, Writable: true, Emit: prop.EmitTrue, Callback: func(c *prop.Change) *dbus.Error {
+				// The error keeps the published value. The model takes any
+				// other rate as it is, so Rate needs no new publish.
+				rate, ok := c.Value.(float64)
+				if !ok || !(rate >= playback.MinSpeed && rate <= playback.MaxSpeed) {
+					return prop.ErrInvalidArg
+				}
+				svc.dispatch(playback.SetSpeedMsg{Ratio: rate})
+				return nil
+			}},
+			"MinimumRate":   {Value: playback.MinSpeed, Writable: false, Emit: prop.EmitTrue},
+			"MaximumRate":   {Value: playback.MaxSpeed, Writable: false, Emit: prop.EmitTrue},
 			"CanControl":    {Value: true, Writable: false, Emit: prop.EmitTrue},
 			"CanPlay":       {Value: true, Writable: false, Emit: prop.EmitTrue},
 			"CanPause":      {Value: true, Writable: false, Emit: prop.EmitTrue},
@@ -463,6 +474,11 @@ func (s *Service) Update(state playback.State) {
 	if s.volSet.Swap(false) || vol != s.lastVol {
 		s.publish("Volume", vol)
 		s.lastVol = vol
+	}
+
+	if state.Speed != s.lastRate {
+		s.publish("Rate", state.Speed)
+		s.lastRate = state.Speed
 	}
 
 	s.publish("Position", state.Position.Microseconds())

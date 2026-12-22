@@ -96,6 +96,19 @@ decibel level is below `volume_min` sets the volume to `volume_min`. In each
 case, Volume then reports the clamped value. A NaN value returns the D-Bus
 error `org.freedesktop.DBus.Error.InvalidArgs` and does not change the volume.
 
+### Speed
+
+`Rate` is the playback speed. `MinimumRate` is 0.25 and `MaximumRate` is 2.0. A
+client can set `Rate`, and cliamp then changes the speed:
+
+```sh
+busctl --user set-property org.mpris.MediaPlayer2.cliamp /org/mpris/MediaPlayer2 \
+  org.mpris.MediaPlayer2.Player Rate d 1.5
+```
+
+A value outside this range returns the D-Bus error
+`org.freedesktop.DBus.Error.InvalidArgs` and does not change the speed.
+
 ### Metadata
 
 cliamp publishes track metadata with standard MPRIS keys:
@@ -210,7 +223,7 @@ compares the position in whole seconds, so a playing track sends a new state
 once per second. A seek sends the state and then the MPRIS `Seeked` signal.
 On Linux, `mediactl` uses `SetMust`, not `Set`, to bypass property-library
 writable checks and callback triggers. These checks and triggers apply to
-external D-Bus writes. For writable properties such as Volume, `mediactl`
+external D-Bus writes. For the writable properties Volume and Rate, `mediactl`
 translates the D-Bus callback to an application playback command. It sends this
 command to the Bubbletea event loop.
 

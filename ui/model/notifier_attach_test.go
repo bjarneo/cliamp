@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/playlist"
 )
@@ -57,8 +59,22 @@ func TestAttachNotifierPublishesCurrentPlaybackState(t *testing.T) {
 			Duration:   time.Hour,
 		},
 		VolumeMinDB: -50,
+		Speed:       1,
 	}
 	if got := notifier.updates[0]; got != want {
 		t.Fatalf("notifier update = %#v, want %#v", got, want)
+	}
+}
+
+// A new playback speed reaches the media controls, which move their progress
+// bar with it. The same speed again is not a change.
+func TestSpeedChangeReachesTheMediaControls(t *testing.T) {
+	notifier := &fakeNotifier{}
+	var m tea.Model = Model{player: &playbackFakeEngine{playing: true}, playlist: playlist.New(), notifier: notifier}
+	for _, ratio := range []float64{1.5, 1.5, 0.5} {
+		m, _ = m.Update(playback.SetSpeedMsg{Ratio: ratio})
+	}
+	if len(notifier.updates) != 2 || notifier.updates[0].Speed != 1.5 || notifier.updates[1].Speed != 0.5 {
+		t.Fatalf("updates = %+v, want the speeds 1.5 and 0.5", notifier.updates)
 	}
 }
