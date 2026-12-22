@@ -28,6 +28,8 @@ cliamp opens on the cliamp radio view: the channels cliamp runs on radio.cliamp.
 
 cliamp loads the channel list from `https://radio.cliamp.stream/stations`. The view is the default provider, `cliamp`. With `auto_play = true`, cliamp starts the live channel streams instead, so the music starts without a keypress. The daemon also starts with the live streams.
 
+With this default, each start of the TUI asks `radio.cliamp.stream` for the channel list and the listener counts, also when you play only local files. The requests name no track and carry no ID. To start without them, set `provider = "local"` in `config.toml`. Headless mode does not ask for them at start.
+
 ## Quick start
 
 | Do this | To get |
