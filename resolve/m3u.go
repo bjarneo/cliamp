@@ -136,19 +136,13 @@ func m3uEntryToTrackWithOptions(e m3uEntry, allowLocalFS bool) playlist.Track {
 	realtime := isURL && e.Duration <= 0 && !isAudioFileURL(e.Path)
 	stream := isURL || playlist.IsPluginURI(e.Path)
 
-	if e.Title != "" {
-		return playlist.Track{
-			Path:         e.Path,
-			Title:        e.Title,
-			Stream:       stream,
-			Realtime:     realtime,
-			DurationSecs: duration,
-		}
-	}
 	var t playlist.Track
-	if allowLocalFS {
+	switch {
+	case e.Title != "":
+		t = titledTrack(e.Path, e.Title, stream, allowLocalFS)
+	case allowLocalFS:
 		t = playlist.TrackFromPath(e.Path)
-	} else {
+	default:
 		t = remoteTrackFromPath(e.Path)
 	}
 	t.Realtime = realtime
@@ -156,22 +150,27 @@ func m3uEntryToTrackWithOptions(e m3uEntry, allowLocalFS bool) playlist.Track {
 	return t
 }
 
+// titledTrack returns the track of a playlist entry that has a title. Only a
+// local list may name a file of this computer, and such a file keeps its tags.
+func titledTrack(path, title string, stream, allowLocalFS bool) playlist.Track {
+	if allowLocalFS && !stream && URIScheme(path) == "" {
+		return playlist.TrackFromTitledFile(path, title)
+	}
+	return playlist.Track{Path: path, Title: title, Stream: stream}
+}
+
 // entriesToTracks converts parsed M3U entries to playlist tracks.
 func entriesToTracks(entries []m3uEntry) []playlist.Track {
-	tracks := make([]playlist.Track, 0, len(entries))
-	for _, e := range entries {
-		tracks = append(tracks, m3uEntryToTrackWithOptions(e, true))
-	}
-	return tracks
+	return buildTracks(len(entries), func(i int) playlist.Track {
+		return m3uEntryToTrackWithOptions(entries[i], true)
+	})
 }
 
 // remoteM3UEntriesToTracks converts filtered remote M3U entries without local file reads.
 func remoteM3UEntriesToTracks(entries []m3uEntry) []playlist.Track {
-	tracks := make([]playlist.Track, 0, len(entries))
-	for _, e := range entries {
-		tracks = append(tracks, m3uEntryToTrackWithOptions(e, false))
-	}
-	return tracks
+	return buildTracks(len(entries), func(i int) playlist.Track {
+		return m3uEntryToTrackWithOptions(entries[i], false)
+	})
 }
 
 // resolveLocalM3U opens a local .m3u/.m3u8 file, parses it with EXTINF

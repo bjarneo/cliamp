@@ -2,9 +2,11 @@ package resolve
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -284,6 +286,98 @@ func TestPlaylistEntriesWithoutLengthLive(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The tags of a local file win over the title of the list, which often holds
+// "Artist - Title". The title of the list is for a file without a title tag.
+func TestLocalListReadsTagsOfTitledEntries(t *testing.T) {
+	dir := t.TempDir()
+	tagged, untagged := filepath.Join(dir, "tagged.wav"), filepath.Join(dir, "Someone - Else.wav")
+	files := map[string][]byte{
+		tagged:   buildTaggedWAV("INAM", "Bohemian Rhapsody", "IART", "Queen", "IPRD", "A Night at the Opera", "IGNR", "Rock", "ICRD", "1975", "ITRK", "11"),
+		untagged: buildTaggedWAV(),
+	}
+	for path, data := range files {
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	missing := filepath.Join(dir, "missing.wav")
+	queen := playlist.Track{Path: tagged, Title: "Bohemian Rhapsody", Artist: "Queen", Album: "A Night at the Opera", Genre: "Rock", Year: 1975, TrackNumber: 11}
+	withLength := func(t playlist.Track, secs int) playlist.Track {
+		t.DurationSecs = secs
+		return t
+	}
+
+	tests := []struct {
+		name  string
+		entry string
+		title string
+		want  playlist.Track
+	}{
+		{"file with tags", "tagged.wav", "Queen - Bohemian Rhapsody", withLength(queen, 354)},
+		{"file with tags and no title in the list", "tagged.wav", "", withLength(queen, 354)},
+		{"file without tags", "Someone - Else.wav", "List Title", playlist.Track{Path: untagged, Title: "List Title", DurationSecs: 354}},
+		{"missing file", "missing.wav", "List Title", playlist.Track{Path: missing, Title: "List Title", DurationSecs: 354}},
+		{"web address", "https://example.com/a.wav", "List Title", playlist.Track{Path: "https://example.com/a.wav", Title: "List Title", Stream: true, DurationSecs: 354}},
+		{"SSH address", "ssh://host/a.wav", "List Title", playlist.Track{Path: "ssh://host/a.wav", Title: "List Title", DurationSecs: 354}},
+		{"plugin URI", "plugin://p/a.wav", "List Title", playlist.Track{Path: "plugin://p/a.wav", Title: "List Title", Stream: true, DurationSecs: 354}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lists := map[string]string{
+				"list.m3u": "#EXTM3U\n#EXTINF:354," + tt.title + "\n" + tt.entry + "\n",
+				"list.pls": "[playlist]\nFile1=" + tt.entry + "\nTitle1=" + tt.title + "\nLength1=354\n",
+			}
+			for name, content := range lists {
+				path := filepath.Join(dir, name)
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				got, err := LocalPlaylist(path)
+				if err != nil {
+					t.Fatalf("%s: LocalPlaylist: %v", name, err)
+				}
+				if len(got) != 1 || !reflect.DeepEqual(got[0], tt.want) {
+					t.Errorf("%s: tracks = %+v, want %+v", name, got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+// Tag reads run in parallel. The tracks must keep the order of the list.
+func TestLocalListKeepsOrder(t *testing.T) {
+	dir := t.TempDir()
+	var m3u, pls strings.Builder
+	pls.WriteString("[playlist]\n")
+	const n = 40
+	for i := range n {
+		name := fmt.Sprintf("%02d.wav", i)
+		if err := os.WriteFile(filepath.Join(dir, name), buildTaggedWAV("INAM", "Tag "+name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&m3u, "#EXTINF:%d,List %s\n%s\n", i+1, name, name)
+		fmt.Fprintf(&pls, "File%d=%s\nTitle%d=List %s\nLength%d=%d\n", i+1, name, i+1, name, i+1, i+1)
+	}
+	for name, content := range map[string]string{"list.m3u": m3u.String(), "list.pls": pls.String()} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LocalPlaylist(path)
+		if err != nil {
+			t.Fatalf("%s: LocalPlaylist: %v", name, err)
+		}
+		if len(got) != n {
+			t.Fatalf("%s: got %d tracks, want %d", name, len(got), n)
+		}
+		for i, tr := range got {
+			if want := fmt.Sprintf("Tag %02d.wav", i); tr.Title != want || tr.DurationSecs != i+1 {
+				t.Errorf("%s: track %d = %q with %d s, want %q with %d s", name, i, tr.Title, tr.DurationSecs, want, i+1)
+			}
+		}
 	}
 }
 

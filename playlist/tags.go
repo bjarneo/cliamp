@@ -53,36 +53,55 @@ func RefreshEmbeddedMetadata(track Track) Track {
 // tag reading fails or the tags contain no title.
 func readTags(path string) Track {
 	t, _ := readTagsWithOptions(path, false)
+	if t.Title != "" {
+		return t
+	}
+	named := TrackFromFilename(path)
+	named.EmbeddedLyrics = t.EmbeddedLyrics
+	return named
+}
+
+// TrackFromTitledFile creates a Track for a local file that a playlist file
+// lists with a title. The tags of the file win, and title is for a file that
+// has no title tag.
+func TrackFromTitledFile(path, title string) Track {
+	t, _ := readTagsWithOptions(path, false)
+	if t.Title == "" {
+		t.Title = title
+	}
 	return t
 }
 
+// readTagsWithOptions reads the tags of the file at path. Without a title tag
+// the result holds only the lyrics and the album art. It returns false when
+// the file does not open. It does not open a pipe or a device, because the
+// read could wait for data without end.
 func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
+	t := Track{Path: path}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode()&(os.ModeNamedPipe|os.ModeDevice|os.ModeSocket) != 0 {
+		return t, false
+	}
 	f, err := os.Open(path)
 	if err != nil {
-		return TrackFromFilename(path), false
+		return t, false
 	}
 	defer f.Close()
 
 	m, err := tag.ReadFrom(f)
 	if err != nil || m == nil {
-		if t, ok := readWAVInfo(f, path); ok {
-			return t, true
+		if wav, ok := readWAVInfo(f, path); ok {
+			return wav, true
 		}
-		return TrackFromFilename(path), true
+		return t, true
 	}
 
-	t := Track{
-		Path:           path,
-		EmbeddedLyrics: sanitizeTag(strings.TrimSpace(m.Lyrics())),
-	}
+	t.EmbeddedLyrics = sanitizeTag(strings.TrimSpace(m.Lyrics()))
 	if cacheArt {
 		t.AlbumArtURL = cacheAlbumArt(m.Picture())
 	}
 	if strings.TrimSpace(m.Title()) == "" {
-		fallback := TrackFromFilename(path)
-		fallback.EmbeddedLyrics = t.EmbeddedLyrics
-		fallback.AlbumArtURL = t.AlbumArtURL
-		return fallback, true
+		return t, true
 	}
 
 	t.Title = sanitizeTag(strings.TrimSpace(m.Title()))

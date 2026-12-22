@@ -601,14 +601,22 @@ func LocalPlaylist(path string) ([]playlist.Track, error) {
 
 // scanTracks converts file paths to Tracks concurrently, preserving order.
 func scanTracks(files []string) []playlist.Track {
-	if len(files) == 0 {
+	return buildTracks(len(files), func(i int) playlist.Track {
+		return playlist.TrackFromPath(files[i])
+	})
+}
+
+// buildTracks calls build concurrently for each index below n and returns the
+// tracks in the order of their index.
+func buildTracks(n int, build func(i int) playlist.Track) []playlist.Track {
+	if n == 0 {
 		return nil
 	}
-	tracks := make([]playlist.Track, len(files))
-	workers := min(len(files), 8)
+	tracks := make([]playlist.Track, n)
+	workers := min(n, 8)
 	var wg sync.WaitGroup
-	ch := make(chan int, len(files))
-	for i := range files {
+	ch := make(chan int, n)
+	for i := range n {
 		ch <- i
 	}
 	close(ch)
@@ -617,7 +625,7 @@ func scanTracks(files []string) []playlist.Track {
 		go func() {
 			defer wg.Done()
 			for i := range ch {
-				tracks[i] = playlist.TrackFromPath(files[i])
+				tracks[i] = build(i)
 			}
 		}()
 	}

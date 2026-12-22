@@ -102,35 +102,28 @@ func TestFilterRemoteEntries(t *testing.T) {
 	}
 }
 
-// buildTaggedWAV returns minimal WAV bytes with a LIST/INFO INAM title tag.
-func buildTaggedWAV(title string) []byte {
-	name := append([]byte(title), 0)
-	if len(name)%2 != 0 {
-		name = append(name, 0)
+// buildTaggedWAV returns minimal WAV bytes with a LIST/INFO chunk. fields holds
+// pairs of a field name, such as INAM for the title, and its value.
+func buildTaggedWAV(fields ...string) []byte {
+	chunk := func(id string, data []byte) []byte {
+		out := binary.LittleEndian.AppendUint32([]byte(id), uint32(len(data)))
+		out = append(out, data...)
+		if len(data)%2 != 0 {
+			out = append(out, 0)
+		}
+		return out
 	}
-	inam := make([]byte, 8+len(name))
-	copy(inam[0:4], "INAM")
-	binary.LittleEndian.PutUint32(inam[4:8], uint32(len(title)+1))
-	copy(inam[8:], name)
-
-	listPayload := append([]byte("INFO"), inam...)
-	list := make([]byte, 8+len(listPayload))
-	copy(list[0:4], "LIST")
-	binary.LittleEndian.PutUint32(list[4:8], uint32(len(listPayload)))
-	copy(list[8:], listPayload)
-
-	riff := make([]byte, 12+len(list))
-	copy(riff[0:4], "RIFF")
-	binary.LittleEndian.PutUint32(riff[4:8], uint32(4+len(list)))
-	copy(riff[8:12], "WAVE")
-	copy(riff[12:], list)
-	return riff
+	info := []byte("INFO")
+	for i := 0; i+1 < len(fields); i += 2 {
+		info = append(info, chunk(fields[i], append([]byte(fields[i+1]), 0))...)
+	}
+	return chunk("RIFF", append([]byte("WAVE"), chunk("LIST", info)...))
 }
 
 func TestRemotePlaylistsNeverReadLocalTags(t *testing.T) {
 	dir := t.TempDir()
 	wavPath := filepath.Join(dir, "local_file.wav")
-	if err := os.WriteFile(wavPath, buildTaggedWAV("Secret Local Title"), 0o600); err != nil {
+	if err := os.WriteFile(wavPath, buildTaggedWAV("INAM", "Secret Local Title"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

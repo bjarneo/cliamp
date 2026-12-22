@@ -140,30 +140,23 @@ func plsEntriesToTracksWithOptions(entries []plsEntry, allowLocalFS bool) []play
 		}}
 	}
 
-	tracks := make([]playlist.Track, 0, len(entries))
-	for _, e := range entries {
+	return buildTracks(len(entries), func(i int) playlist.Track {
+		e := entries[i]
 		isURL := playlist.IsURL(e.File)
 		if !isURL {
 			scheme := URIScheme(e.File)
 			isURL = scheme == "http" || scheme == "https"
 		}
-		realtime := isURL && e.HasLength && e.Length < 0 && !isAudioFileURL(e.File)
+		var track playlist.Track
 		if e.Title != "" {
-			tracks = append(tracks, playlist.Track{
-				Path:         e.File,
-				Title:        e.Title,
-				Stream:       isURL || playlist.IsPluginURI(e.File),
-				Realtime:     realtime,
-				DurationSecs: max(e.Length, 0),
-			})
+			track = titledTrack(e.File, e.Title, isURL || playlist.IsPluginURI(e.File), allowLocalFS)
 		} else {
-			track := trackFromPath(e.File)
-			track.Realtime = realtime
-			track.DurationSecs = max(e.Length, 0)
-			tracks = append(tracks, track)
+			track = trackFromPath(e.File)
 		}
-	}
-	return tracks
+		track.Realtime = isURL && e.HasLength && e.Length < 0 && !isAudioFileURL(e.File)
+		track.DurationSecs = max(e.Length, 0)
+		return track
+	})
 }
 
 func radioMirrors(entries []plsEntry) bool {
