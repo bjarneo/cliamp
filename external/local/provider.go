@@ -799,8 +799,8 @@ func dirIndexByPath(doc *playlistDoc, dir string) int {
 // RemoveDirSource removes the [[dir]] section whose path matches dir from the
 // named playlist. Explicit [[track]] sections keep their slots and order. The
 // undo checks the file before it restores the old sections. A missing source
-// (or a missing playlist) is a no-op with no undo rather than an error, so
-// callers can remove without first checking existence.
+// or playlist is a no-op with no undo and no error, so callers can remove
+// without first checking existence.
 func (p *Provider) RemoveDirSource(name, dir string) (func(string) error, error) {
 	if err := writable(name); err != nil {
 		return nil, err
