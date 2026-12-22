@@ -13,6 +13,8 @@ import (
 // Each session build logs in to Spotify and refreshes the stored token. The
 // calls that need a session at the same time share 1 build and its result.
 func TestSessionBuildIsShared(t *testing.T) {
+	// A build that bypasses the fake must not find the sign-in of the developer.
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
 	errNet := errors.New("dial tcp: no such host")
 	tests := []struct {
 		name string
