@@ -91,6 +91,8 @@ func TestCLIPrintsNoControlCharacters(t *testing.T) {
 		{[]string{"load", "Mix"}, "Playing: Artist end - Song end\n"},
 		{[]string{"lyrics"}, "[0:01] line end\n"},
 		{[]string{"save"}, "Saved: /music/saved.flac end\n"},
+		{[]string{"eq"}, "EQ: Flat end\n"},
+		{[]string{"eq", "Rock"}, "EQ: Flat end\n"},
 		{[]string{"eq", "list"}, "Rock end\n"},
 		{[]string{"device"}, "Audio device: Speaker end\n"},
 		{[]string{"device", "list"}, "* two end\n"},

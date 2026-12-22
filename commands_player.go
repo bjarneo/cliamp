@@ -514,7 +514,7 @@ func eqCommand() *cli.Command {
 				if err != nil {
 					return withHint(err, ipc.CodeNotFound, "Run cliamp eq list for the presets.")
 				}
-				fmt.Printf("EQ: %s\n", state.Settings.EQ.Preset)
+				fmt.Printf("EQ: %s\n", termtext.Clean(state.Settings.EQ.Preset))
 				return nil
 			}
 		},
@@ -528,7 +528,7 @@ func printEQ(eq ipc.EQState) error {
 }
 
 func printEQBands(preset string, bands, frequencies []float64) error {
-	fmt.Printf("EQ: %s\n", preset)
+	fmt.Printf("EQ: %s\n", termtext.Clean(preset))
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', tabwriter.AlignRight)
 	for i, gain := range bands {
 		freq := ""
@@ -637,7 +637,7 @@ func themeCommand() *cli.Command {
 				// skipped theme files go to stderr.
 				themes, errs := theme.LoadAllWithErrors()
 				for _, err := range errs {
-					fmt.Fprintln(os.Stderr, err)
+					fmt.Fprintln(os.Stderr, termtext.CleanLines(err.Error()))
 				}
 				names := []ipc.Choice{{Name: theme.DefaultName}}
 				for _, t := range themes {
