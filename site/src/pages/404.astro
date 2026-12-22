@@ -1,0 +1,42 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Icon from '../components/Icon.astro';
+import { docs } from '../data/links';
+import skyline from '../assets/skyline.webp';
+---
+<Layout title="Page not found | cliamp" description="cliamp.stream has no page at this address.">
+  <div class="intro wrap">
+    <h1>Page<br /><span>not found</span></h1>
+    <div>
+      <p>cliamp.stream has no page at this address. Go to the home page to install cliamp or to play cliamp radio.</p>
+      <div class="links">
+        <a class="link" href="/">Home page <Icon name="arrow" size={16} /></a>
+        <a class="link" href="/#install">Install options <Icon name="arrow" size={16} /></a>
+        <a class="link" href="/community-plugins/">Community plugins <Icon name="arrow" size={16} /></a>
+        <a class="link" href={docs}>Docs <Icon name="external" size={16} /></a>
+      </div>
+    </div>
+  </div>
+  <div class="city">
+    <img src={skyline.src} alt="" width={skyline.width} height={skyline.height} decoding="async" />
+  </div>
+</Layout>
+<style>
+  /* The page is short, so the text takes the space above the skyline and the footer. */
+  :global(body) { display: flex; flex-direction: column; min-height: 100dvh; }
+  :global(main) { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; }
+  .intro {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 28px 8%; align-items: end; align-content: center;
+    padding-block: clamp(40px, 4.2vw, 72px) clamp(30px, 3vw, 46px);
+  }
+  h1 { font-weight: 670; font-size: clamp(46px, 5vw, 72px); letter-spacing: -.04em; line-height: 1.045; }
+  h1 span { color: var(--accent); }
+  .intro p { max-width: 54ch; font-size: clamp(17px, 1.3vw, 19px); line-height: 1.58; text-wrap: pretty; }
+  .links { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 20px; }
+  .city { height: clamp(150px, 19vw, 290px); overflow: hidden; pointer-events: none; }
+  .city img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; mask-image: linear-gradient(transparent, black 55%); }
+  :global(html[data-omarchy-theme]) .city img { opacity: .24; }
+  @media (max-width: 920px) {
+    .intro { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>

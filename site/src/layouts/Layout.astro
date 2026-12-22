@@ -8,7 +8,8 @@ import { discord, docs, github, profile } from '../data/links';
 interface Props {
   title: string;
   description: string;
-  schema: object;
+  /** The structured data. Search engines do not list a page without it. */
+  schema?: object;
 }
 const { title, description, schema } = Astro.props;
 const url = new URL(Astro.url.pathname, Astro.site).href;
@@ -23,8 +24,8 @@ const image = new URL('/og-image.png', Astro.site).href;
     <meta name="description" content={description} />
     <meta name="application-name" content="cliamp" />
     <meta name="theme-color" content="#0a0b17" />
-    <meta name="robots" content="index,follow,max-image-preview:large" />
-    <link rel="canonical" href={url} />
+    <meta name="robots" content={schema ? 'index,follow,max-image-preview:large' : 'noindex'} />
+    {schema && <link rel="canonical" href={url} />}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <slot name="head" />
@@ -45,7 +46,7 @@ const image = new URL('/og-image.png', Astro.site).href;
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={image} />
     <meta name="twitter:image:alt" content="cliamp terminal music player and live radio" />
-    <script type="application/ld+json" set:html={JSON.stringify(schema)} />
+    {schema && <script type="application/ld+json" set:html={JSON.stringify(schema)} />}
   </head>
   <body id="top">
     <a class="skip" href="#main">Skip to content</a>
