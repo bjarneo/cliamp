@@ -226,16 +226,22 @@ func (m *Model) handleNavGenreListKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		favorite, err := browser.ToggleGenreFavorite(genre.ID)
 		if err != nil {
-			m.status.Errorf(statusTTLDefault, "Genre favorite save failed: %s", err)
+			m.status.Errorf(statusTTLDefault, "%s failed: %s", m.navLabels().genreFavoriteAction(genre.Favorite), err)
 			return nil
 		}
 		rawIdx := m.selectedNavRawIndex(len(m.navBrowser.genres))
 		m.navBrowser.genres[rawIdx].Favorite = favorite
-		providerName := m.navBrowser.prov.Name()
-		if favorite {
-			m.status.Showf(statusTTLDefault, "★ Added %s to %s favorites", genre.Name, providerName)
-		} else {
-			m.status.Showf(statusTTLDefault, "☆ Removed %s from %s favorites", genre.Name, providerName)
+		name, providerName := genreCount.ReplaceAllString(genre.Name, ""), m.navBrowser.prov.Name()
+		pins := m.navLabels().genre != defaultGenreLabel
+		switch {
+		case favorite && pins:
+			m.status.Showf(statusTTLDefault, "★ Pinned %s in %s", name, providerName)
+		case pins:
+			m.status.Showf(statusTTLDefault, "☆ Unpinned %s in %s", name, providerName)
+		case favorite:
+			m.status.Showf(statusTTLDefault, "★ Added %s to %s favorites", name, providerName)
+		default:
+			m.status.Showf(statusTTLDefault, "☆ Removed %s from %s favorites", name, providerName)
 		}
 		if m.provider != nil && m.provider == m.navBrowser.prov {
 			return m.fetchProviderPlaylists()

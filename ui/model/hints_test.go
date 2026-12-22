@@ -37,7 +37,8 @@ func TestHintsAt80Columns(t *testing.T) {
 	}{
 		{name: "playlist", open: func(*Model) {}, want: []string{"Space Start", "Enter Play", "/ Filter"}},
 		{name: "empty playlist", open: func(m *Model) { m.playlist.Replace(nil) }, want: []string{"Esc Source", "o Files"}, reject: []string{"Space", "Enter", "/ Filter"}},
-		{name: "country list", open: countries(false), want: []string{"Enter Open", "/ Filter"}},
+		{name: "country list", open: countries(false), want: []string{"Enter Open", "/ Filter", "f Pin"}, reject: []string{"genre"}},
+		{name: "pinned country", open: countries(true), want: []string{"f Unpin"}},
 		{name: "theme picker", open: func(m *Model) {
 			m.themePicker.visible = true
 			m.themes = make([]theme.Theme, 40)
@@ -70,6 +71,22 @@ func TestHintsAt80Columns(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// f on a country pins it. The message must not call it a genre or a favorite.
+func TestPinnedCountryMessage(t *testing.T) {
+	genres := []provider.GenreInfo{{ID: "country:NO", Name: "Norway (213)"}}
+	m := newLayoutTestModel(80, 24)
+	m.navBrowser = navBrowserState{
+		prov: countryBrowserProvider{&genreBrowserProvider{genres: genres}}, visible: true,
+		mode: navBrowseModeByGenre, screen: navBrowseScreenList, genres: genres,
+	}
+	for _, want := range []string{"★ Pinned Norway in Genres", "☆ Unpinned Norway in Genres"} {
+		m.handleNavBrowserKey(tea.KeyPressMsg{Text: "f"})
+		if m.status.text != want {
+			t.Fatalf("status = %q, want %q", m.status.text, want)
+		}
 	}
 }
 

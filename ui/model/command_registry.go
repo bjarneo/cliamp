@@ -433,10 +433,8 @@ var commandRegistry = []commandSpec{
 		return ok && !m.navBrowser.albumLoading
 	}},
 	{Mode: commandModeNavBrowser, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite genre", LabelFor: func(m *Model) string {
-		if genre, ok := m.selectedNavGenre(); ok && genre.Favorite {
-			return "Unfavorite genre"
-		}
-		return "Favorite genre"
+		genre, _ := m.selectedNavGenre()
+		return m.navLabels().genreFavoriteAction(genre.Favorite)
 	}, ContextHelp: true, Enabled: func(m *Model) bool {
 		_, canFavorite := provider.As[provider.GenreFavoriteToggler](m.navGenreBrowser())
 		return canFavorite && m.navBrowser.mode == navBrowseModeByGenre && m.navBrowser.screen == navBrowseScreenList && !m.navBrowser.loading
