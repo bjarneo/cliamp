@@ -18,6 +18,8 @@ import (
 // every player change.
 func TestPluginControlProviderSendsMessages(t *testing.T) {
 	bands := [10]float64{1, 2}
+	station := plugin.Track{Path: "plugin://radio/7", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999, Number: 8, Duration: 60, Live: true, ArtURL: "https://example.com/a.jpg"}
+	queued := playlist.Track{Path: "plugin://radio/7", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999, TrackNumber: 8, DurationSecs: 60, Stream: true, Realtime: true, AlbumArtURL: "https://example.com/a.jpg"}
 	tests := []struct {
 		name string
 		call func(plugin.ControlProvider)
@@ -42,6 +44,8 @@ func TestPluginControlProviderSendsMessages(t *testing.T) {
 			},
 			model.PluginQueueMsg{Op: "add_track", Track: playlist.Track{Path: "/a.mp3", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999, DurationSecs: 60, Stream: true}},
 		},
+		{"queue.add track with each detail", func(c plugin.ControlProvider) { c.QueueAddTrack(station) }, model.PluginQueueMsg{Op: "add_track", Track: queued}},
+		{"playlist.import", func(c plugin.ControlProvider) { c.QueueAppend([]plugin.Track{station}) }, model.PluginQueueMsg{Op: "append", Tracks: []playlist.Track{queued}}},
 		{"queue.jump", func(c plugin.ControlProvider) { c.QueueJump(3) }, model.PluginQueueMsg{Op: "jump", Index: 3}},
 		{"queue.remove", func(c plugin.ControlProvider) { c.QueueRemove(1) }, model.PluginQueueMsg{Op: "remove", Index: 1}},
 		{"queue.move", func(c plugin.ControlProvider) { c.QueueMove(1, 4) }, model.PluginQueueMsg{Op: "move", Index: 1, To: 4}},

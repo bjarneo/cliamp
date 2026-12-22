@@ -182,6 +182,23 @@ func TestPluginStateRebuildsQueueOnPlaylistChange(t *testing.T) {
 	}
 }
 
+// A plugin can give a row of queue.list back to queue.add, so the row holds
+// each detail that a plugin can set.
+func TestPluginQueueRowHoldsEachDetail(t *testing.T) {
+	m := newPluginStateModel(&playbackFakeEngine{}, playlist.Track{
+		Path: "https://radio.example.com/live", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999,
+		TrackNumber: 8, DurationSecs: 60, Stream: true, Realtime: true, AlbumArtURL: "https://example.com/a.jpg",
+	})
+	m.publishPluginState()
+	want := plugin.Track{
+		Path: "https://radio.example.com/live", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999,
+		Number: 8, Duration: 60, Stream: true, Live: true, ArtURL: "https://example.com/a.jpg",
+	}
+	if got := m.PluginStateLoader()().Queue()[0].Track; got != want {
+		t.Errorf("queue row = %+v, want %+v", got, want)
+	}
+}
+
 // A publish does not copy the playlist. The first read of the queue builds
 // the rows from the playlist at that time.
 func TestPluginStateBuildsQueueOnFirstRead(t *testing.T) {

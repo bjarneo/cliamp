@@ -79,15 +79,12 @@ func pluginControlProvider(send func(tea.Msg), methods *ipc.Registry, state func
 			send(model.PluginQueueMsg{Op: "add", Path: path})
 		},
 		QueueAddTrack: func(t plugin.Track) {
-			send(model.PluginQueueMsg{Op: "add_track", Track: playlist.Track{
-				Path: t.Path, Title: t.Title, Artist: t.Artist, Album: t.Album,
-				Genre: t.Genre, Year: t.Year, DurationSecs: t.Duration, Stream: t.Stream,
-			}})
+			send(model.PluginQueueMsg{Op: "add_track", Track: trackFromPlugin(t)})
 		},
 		QueueAppend: func(rows []plugin.Track) {
 			tracks := make([]playlist.Track, len(rows))
 			for j, t := range rows {
-				tracks[j] = playlist.Track{Path: t.Path, Title: t.Title, Artist: t.Artist, Album: t.Album, Genre: t.Genre, Year: t.Year, TrackNumber: t.Number, DurationSecs: t.Duration, Stream: t.Stream || playlist.IsURL(t.Path) || playlist.IsProviderURI(t.Path), Realtime: t.Live}
+				tracks[j] = trackFromPlugin(t)
 			}
 			send(model.PluginQueueMsg{Op: "append", Tracks: tracks})
 		},
@@ -110,6 +107,17 @@ func pluginControlProvider(send func(tea.Msg), methods *ipc.Registry, state func
 			}
 			send(model.PluginStreamFormatMsg{Codec: f.Codec, SampleRate: f.SampleRate, BitDepth: f.BitDepth, Bitrate: f.Bitrate, Path: path})
 		},
+	}
+}
+
+// trackFromPlugin converts a track that a plugin adds to the queue. A URL and a
+// provider URI are streams, also when the plugin does not say so.
+func trackFromPlugin(t plugin.Track) playlist.Track {
+	return playlist.Track{
+		Path: t.Path, Title: t.Title, Artist: t.Artist, Album: t.Album, Genre: t.Genre, Year: t.Year,
+		TrackNumber: t.Number, DurationSecs: t.Duration, AlbumArtURL: t.ArtURL,
+		Stream:   t.Stream || playlist.IsURL(t.Path) || playlist.IsProviderURI(t.Path),
+		Realtime: t.Live,
 	}
 }
 

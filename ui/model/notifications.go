@@ -285,7 +285,8 @@ func trackEventData(track playlist.Track, dur time.Duration) map[string]any {
 }
 
 // pluginTrack returns track as Wasm plugins see it, without the login of a
-// media server. It leaves Live unset, because that depends on the engine.
+// media server. The engine can find that the playing track is live, so
+// publishPluginState sets Live of that track itself.
 func pluginTrack(track playlist.Track) plugin.Track {
 	track = track.WithoutLogin()
 	return plugin.Track{
@@ -299,6 +300,7 @@ func pluginTrack(track playlist.Track) plugin.Track {
 		Duration: track.KnownDurationSecs(),
 		ArtURL:   track.AlbumArtURL,
 		Stream:   track.Stream,
+		Live:     track.Realtime,
 	}
 }
 

@@ -231,13 +231,13 @@ The host queues player controls in order. Read the next event for the new state.
 | `track.get` | Track plus `track_number` and `live` | None |
 | `theme.get` | Current theme with the keys `Name`, `BG`, `Accent`, `BrightFG`, `FG`, `Green`, `Yellow` and `Red`. The color values are hex strings. The default terminal theme has the name `Default - Terminal colors` and empty colors | None |
 | `audio.get` | Visible visualizer snapshot with `bands`, `peaks`, `stereo`, `loudness`, `beat` and `delta`. Returns `null` before the first analysis. While Spotify Soloist plays without PCM capture, the values come from a random signal, not from the audio | None |
-| `queue.get`, `queue.list` | `count`, `index`, `has_next` or an array of tracks with `index` and `queued` | None |
+| `queue.get`, `queue.list` | `count`, `index`, `has_next` or an array of tracks with `track_number`, `live`, `index` and `queued` | None |
 | `player.next`, `player.prev`, `player.stop`, `player.play_pause`, `player.toggle_mono` | No input | `control` |
 | `player.set_volume`, `player.seek`, `player.set_speed` | `db`, `seconds` or `ratio` respectively | `control` |
 | `player.set_eq_preset`, `player.set_eq_band` | `name` and optional 10 `bands`, or `band` from 1 to 10 and `db` | `control` |
 | `player.set_stream_title` | `title` for streams without inline metadata | `control` |
 | `player.set_stream_format` | `codec`, `sample_rate` in Hz, `bit_depth` and `bitrate` in kbps: the format that the source really plays, for a stream that cliamp does not decode itself. Zero fields are unknown; `{}` clears it. Track start and stop clear it too | `control` |
-| `queue.add`, `queue.jump`, `queue.remove`, `queue.move` | `path` or `track` for add. Otherwise `index`, plus `to` for move. A move puts the track at `to`, and the tracks between move by one place | `control` |
+| `queue.add`, `queue.jump`, `queue.remove`, `queue.move` | `path` or `track` for add. A `track` has the keys of a `queue.list` row, and `queue.add` ignores `index` and `queued`. Otherwise `index`, plus `to` for move. A move puts the track at `to`, and the tracks between move by one place | `control` |
 | `ipc.<method>` | A [protocol method](remote-control.md#methods) of `player.*`, `queue.*` except `queue.load`, `playnext.*`, `track.favorite`, `track.rate`, `eq.*`, `device.*`, `theme.*`, `visualizer.*` or `sleep.set`, such as `ipc.queue.shuffle` | `control` |
 | `ipc.connect` | `path`. Returns `id` and cliamp's `pid` | `ipc:<pattern>` |
 | `ipc.read` | `id`, optional `max_bytes` and `timeout_ms`. Returns base64 `data` and `eof` | `ipc:<pattern>` |
@@ -304,7 +304,7 @@ An extension adds a service without a provider pane. Combine names in the manife
 | `metadata` | `metadata` receives the track at playback start. Return `title`, `artist`, `album`, `genre`, `year` or `track_number` for display. |
 | `artwork` | `artwork` receives the track at playback start. Return a cover URL. |
 | `resolver` | Handle `provider.resolve` for `plugin://<id>/<track>`. Declare `provider` permission. A module with a provider should use its `resolve` feature instead. |
-| `playlist` | `playlist.export` receives `args` and queue `tracks`. Return text. With `control`, `playlist.import` receives `args` and returns tracks to append. |
+| `playlist` | `playlist.export` receives `args` and queue `tracks`. Return text. With `control`, `playlist.import` receives `args` and returns tracks to append, with the same keys as the `track` of `queue.add`. |
 
 For a playlist plugin named `formats`, run `cliamp plugins call formats export` or `cliamp plugins call formats import songs.txt`.
 
