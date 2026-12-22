@@ -511,6 +511,8 @@ provider = "cliamp"
 
 The default, `cliamp`, opens on the cliamp radio channels. See [radio.md](radio.md#cliamp-radio).
 
+`radio` loads the live cliamp radio channels into the playlist and shows the playlist. Press `Esc` to open the station directory.
+
 Valid values: `cliamp` (default), `radio`, `podcast`, `navidrome`, `plex`, `jellyfin`, `emby`, `spotify`. You can also use any installed Wasm provider ID. The `--provider` flag accepts `abs` for Audiobookshelf.
 
 You can also override this setting on the CLI: `cliamp --provider jellyfin`.
