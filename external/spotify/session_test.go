@@ -338,6 +338,28 @@ func TestWebAPITokenSourcePersistsRotatedRefreshToken(t *testing.T) {
 	}
 }
 
+// A playlist file can hold any text as a track ID. The session of this test has
+// no connection, so a valid ID ends with the error for a closed session.
+func TestNewStreamerRejectsInvalidID(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, uri, want string
+	}{
+		{"largest ID", "spotify:track:7N42dgm5tFLK9N8MT7fHC7", "session closed"},
+		{"ID above 128 bits", "spotify:track:7N42dgm5tFLK9N8MT7fHC8", "invalid URI"},
+		{"episode ID above 128 bits", "spotify:episode:zzzzzzzzzzzzzzzzzzzzzz", "invalid URI"},
+		{"short ID", "spotify:track:123", "invalid URI"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, _, err := New(&Session{}, "client", 320).NewStreamer(tt.uri)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("NewStreamer(%q) error = %v, want %q", tt.uri, err, tt.want)
+			}
+		})
+	}
+}
+
 // Spotify sends the country after the login and again after each reconnect. The
 // access point stops until a receiver takes the packet.
 func TestAccountCountry(t *testing.T) {

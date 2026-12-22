@@ -508,6 +508,17 @@ func isSessionLost(err error) bool {
 	return errors.Is(err, ap.ErrAccesspointClosed)
 }
 
+// parseURI is librespot.SpotifyIdFromUri with an error in place of its panic
+// for an ID above 128 bits.
+func parseURI(uri string) (id *librespot.SpotifyId, err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("the ID does not fit in 128 bits")
+		}
+	}()
+	return librespot.SpotifyIdFromUri(uri)
+}
+
 // URISchemes returns the URI prefixes handled by this provider.
 // Implements provider.CustomStreamer.
 func (p *SpotifyProvider) URISchemes() []string { return []string{"spotify:"} }
@@ -539,7 +550,7 @@ func (p *SpotifyProvider) NewStreamer(uri string) (beep.StreamSeekCloser, beep.F
 	if sess == nil {
 		return nil, beep.Format{}, 0, playlist.ErrNeedsAuth
 	}
-	spotID, err := librespot.SpotifyIdFromUri(uri)
+	spotID, err := parseURI(uri)
 	if err != nil {
 		return nil, beep.Format{}, 0, fmt.Errorf("spotify: invalid URI %q: %w", uri, err)
 	}
