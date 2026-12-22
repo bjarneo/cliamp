@@ -60,9 +60,15 @@ func hasData(method string, out any) bool {
 	return group == "http" || group == "catalog" || group == "library"
 }
 
-func (p *guest) serve(ctx context.Context, method string, params json.RawMessage) (any, error) {
+func (p *guest) serve(run context.Context, method string, params json.RawMessage) (any, error) {
 	m := p.manager
 	group, op, _ := strings.Cut(method, ".")
+	// The waits of a guest end when its caller leaves. The services work until
+	// the end of the run, so the guest keeps its connections and stored data.
+	ctx := run
+	if p.caller != nil {
+		ctx = p.caller
+	}
 	// ipc.connect, ipc.read, ipc.write and ipc.close are the local byte-stream
 	// service. Other ipc.<method> calls remain remote-control protocol calls
 	// that need the control permission.
@@ -70,7 +76,7 @@ func (p *guest) serve(ctx context.Context, method string, params json.RawMessage
 		if !p.hasIPCPermission() {
 			return nil, fmt.Errorf("%s permission required", pluginipc.Prefix+`<pattern>`)
 		}
-		return p.service.Call(ctx, method, params)
+		return p.service.Call(run, method, params)
 	}
 	switch group {
 	case "audio":
@@ -94,6 +100,11 @@ func (p *guest) serve(ctx context.Context, method string, params json.RawMessage
 			if err := p.require(group); err != nil {
 				return nil, err
 			}
+		}
+		// A request that changes data finishes after the caller leaves, because
+		// a server can accept a refresh token once. A new request fails.
+		if group != "http" || ctx.Err() == nil && !readsOnly(op, params) {
+			ctx = run
 		}
 		return p.service.Call(ctx, method, params)
 	case "ui", "image", "layout", "vis":
@@ -197,6 +208,16 @@ func (p *guest) serve(ctx context.Context, method string, params json.RawMessage
 		return nil, fmt.Errorf("unknown host method %q", method)
 	}
 	return true, nil
+}
+
+// readsOnly reports whether an HTTP call only reads from the server.
+func readsOnly(op string, params json.RawMessage) bool {
+	if op == "request" {
+		var req struct{ Method string }
+		_ = json.Unmarshal(params, &req)
+		op = req.Method
+	}
+	return strings.EqualFold(op, "get") || strings.EqualFold(op, "head")
 }
 
 func (p *guest) timer(op, id string, secs float64) error {

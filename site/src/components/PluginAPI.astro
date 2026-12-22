@@ -6,7 +6,7 @@
   <dt>Build a plugin</dt>
   <dd>Follow <a href="https://github.com/bjarneo/cliamp/blob/main/docs/plugin-development.md">Make a plugin</a> from an empty directory to a release. The <a href="https://github.com/bjarneo/cliamp/tree/main/.agents/skills/cliamp-make-plugin">cliamp-make-plugin skill</a> includes a searchable Go provider, a track-change hook and a Rust visualizer. Each example includes a local check.</dd>
   <dt>Music providers</dt>
-  <dd>Add 12 <a href="https://github.com/cliamp">standalone Wasm providers</a>. List playlists and tracks. Add search, albums, artists, genres, favorites and playback reports. Return stream URLs, segments or encoded audio chunks. A long list can load for up to 20 minutes while new data arrives. The <a href="https://github.com/bjarneo/cliamp/tree/main/plugins/navidrome">Subsonic example</a> connects to Navidrome.</dd>
+  <dd>Add 12 <a href="https://github.com/cliamp">standalone Wasm providers</a>. List playlists and tracks. Add search, albums, artists, genres, favorites and playback reports. Return stream URLs, segments or encoded audio chunks. A long list can load for up to 20 minutes while new data arrives. A canceled request keeps the plugin in memory when it returns within 10 seconds. The <a href="https://github.com/bjarneo/cliamp/tree/main/plugins/navidrome">Subsonic example</a> connects to Navidrome.</dd>
   <dt>Standalone extensions</dt>
   <dd>Add lyrics, cover artwork, metadata, track resolvers or playlist formats without a separate music provider.</dd>
   <dt>Provider sign-in</dt>

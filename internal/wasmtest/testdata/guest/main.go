@@ -22,7 +22,10 @@ func init() {
 	}
 }
 
-var signedIn bool
+var (
+	signedIn bool
+	searches int
+)
 
 func handle(method string, params json.RawMessage) (any, error) {
 	switch method {
@@ -52,6 +55,26 @@ func handle(method string, params json.RawMessage) (any, error) {
 			tracks[i] = map[string]string{"title": page.Body, "path": "https://example.org/song.mp3"}
 		}
 		return tracks, nil
+	case "provider.search":
+		// The query holds the URL of a server. Swap the token first, store the
+		// new one and search with it. The title is the number of searches, so
+		// it shows whether the memory of the instance is still there.
+		var in struct{ Query string }
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, err
+		}
+		searches++
+		var resp struct{ Body string }
+		if err := cliamp.Call("http.post", map[string]string{"url": in.Query + "/token"}, &resp); err != nil {
+			return nil, err
+		}
+		if err := cliamp.Call("credentials.set", map[string]string{"key": "token", "value": resp.Body}, nil); err != nil {
+			return nil, err
+		}
+		if err := cliamp.Call("http.get", map[string]string{"url": in.Query + "/search"}, nil); err != nil {
+			return nil, err
+		}
+		return []map[string]string{{"title": fmt.Sprint(searches), "path": "https://example.org/song.mp3"}}, nil
 	case "provider.authenticate":
 		var in struct{ Code string }
 		if err := json.Unmarshal(params, &in); err != nil {

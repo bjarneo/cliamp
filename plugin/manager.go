@@ -30,19 +30,24 @@ import (
 const hookTimeout = 5 * time.Second
 
 // limit bounds a guest call. Each host call that brings data restarts idle, so
-// a long list can load. total bounds the whole call.
-type limit struct{ idle, total time.Duration }
+// a long list can load. total bounds the whole call. grace is the time to
+// return after the caller leaves.
+type limit struct{ idle, total, grace time.Duration }
 
 var (
 	// A guest has shorter limits of its own, such as 30 seconds for an HTTP
 	// request, 1 minute for a flood wait of Telegram and 15 minutes for a
 	// large library. It can then return its own error.
-	providerLimit = limit{idle: 90 * time.Second, total: 20 * time.Minute}
-	// commandLimit bounds commands and sign-ins.
-	commandLimit = limit{idle: 5 * time.Minute, total: 5 * time.Minute}
+	providerLimit = limit{idle: 90 * time.Second, total: 20 * time.Minute, grace: 10 * time.Second}
+	// commandLimit bounds commands and sign-ins. A cancel is there to stop
+	// them, so the guest only gets the time to return from its last wait.
+	commandLimit = limit{idle: 5 * time.Minute, total: 5 * time.Minute, grace: 250 * time.Millisecond}
 )
 
-var errClosed = errors.New("plugin is closed")
+var (
+	errClosed    = errors.New("plugin is closed")
+	errAbandoned = errors.New("no return after the cancel. The next call starts a new instance")
+)
 
 type Manager struct {
 	plugins      []*guest
@@ -73,7 +78,8 @@ type guest struct {
 	instance  *wasm.Instance
 	deferred  func() (*wasm.Instance, error)
 	service   *pluginservice.Service
-	progress  func() // restarts the idle limit of the running request
+	caller    context.Context // ends when the caller of the running request leaves
+	progress  func()          // restarts the idle limit of the running request
 	config    map[string]string
 	queue     chan func()
 	dropping  atomic.Bool
@@ -499,41 +505,55 @@ func (p *guest) emit(method string, data any) {
 // request runs a call and waits for its result. The limit starts when the
 // worker runs the call, so a call can wait for a long list to load. Canceled
 // requests never run later.
+//
+// When the caller leaves, request returns at once, and the guest gets the grace
+// time to return. The end of run closes the instance, so the plugin loses its
+// memory, its connections and a token that it did not store yet.
 func (p *guest) request(parent context.Context, l limit, method string, data any) (json.RawMessage, error) {
-	ctx, cancel := context.WithCancelCause(parent)
-	defer cancel(nil)
-	stop := context.AfterFunc(p.manager.requests, func() { cancel(nil) })
-	defer stop()
+	run, end := context.WithCancelCause(p.manager.requests)
+	caller, leave := context.WithCancel(run)
+	defer leave()
 	type response struct {
 		out json.RawMessage
 		err error
 	}
 	done := make(chan response, 1)
 	if err := p.enqueue(func() {
+		if parent.Err() != nil {
+			return
+		}
 		idle := time.AfterFunc(l.idle, func() {
-			cancel(fmt.Errorf("no data for %s: %w", l.idle, context.DeadlineExceeded))
+			end(fmt.Errorf("no data for %s: %w", l.idle, context.DeadlineExceeded))
 		})
 		defer idle.Stop()
 		total := time.AfterFunc(l.total, func() {
-			cancel(fmt.Errorf("no result after %s: %w", l.total, context.DeadlineExceeded))
+			end(fmt.Errorf("no result after %s: %w", l.total, context.DeadlineExceeded))
 		})
 		defer total.Stop()
-		p.progress = func() { idle.Reset(l.idle) }
-		defer func() { p.progress = nil }()
-		out, err := p.invoke(ctx, method, data)
+		p.caller, p.progress = caller, func() { idle.Reset(l.idle) }
+		defer func() { p.caller, p.progress = nil, nil }()
+		out, err := p.invoke(run, method, data)
 		done <- response{out, err}
+		if context.Cause(run) == errAbandoned {
+			p.report(method, errAbandoned)
+		}
 	}); err != nil {
+		end(nil)
 		return nil, err
 	}
 	select {
-	case <-ctx.Done():
+	case <-parent.Done():
+		time.AfterFunc(l.grace, func() { end(errAbandoned) })
+		return nil, context.Cause(parent)
+	case <-run.Done():
 	case res := <-done:
-		if res.err == nil || ctx.Err() == nil {
+		if res.err == nil || run.Err() == nil {
+			end(nil)
 			return res.out, res.err
 		}
 	}
 	// The runtime reports each end as a cancel. The cause names the limit.
-	err := context.Cause(ctx)
+	err := context.Cause(run)
 	if errors.Is(err, context.DeadlineExceeded) {
 		p.manager.logger.log(p.ID, "error", "%s: %v", method, err)
 	}
