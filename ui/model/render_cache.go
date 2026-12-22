@@ -97,12 +97,8 @@ type settingsCacheKey struct {
 	networkText                         string
 	showMetadata                        bool
 	plPtr                               *playlist.Playlist
-	plCursor                            int
 	playlistRev                         uint64
-	playingActive                       bool
-	playingPath                         string
-	isPlaying                           bool
-	streamTitle                         string
+	metadata                            string
 	themeIdx                            int
 	styleGen                            uint64
 }

@@ -28,9 +28,9 @@ func (m Model) replayGainText(t playlist.Track) string {
 	if playing, _ := m.currentPlaybackTrack(); m.player.IsPlaying() && playing.Path == t.Path {
 		db, used := r.ReplayGainApplied()
 		if used == "" {
-			return "none (no ReplayGain values)"
+			return "none"
 		}
-		return fmt.Sprintf("%+.2f dB (%s gain)", db, used)
+		return fmt.Sprintf("%+.2f dB %s", db, used)
 	}
 	return ""
 }

@@ -186,13 +186,9 @@ func (m Model) renderSettingsBuiltin(rows int) string {
 			styleGen:      styleGen.Load(),
 		}
 		if m.showMetadata {
-			key.plCursor = m.plCursor
-			key.playingActive = m.playingTrackActive
-			if m.playingTrackActive {
-				key.playingPath = m.playingTrack.Path
-			}
-			key.isPlaying = m.isPlaying()
-			key.streamTitle = m.effectiveStreamTitle()
+			// The fields change without an edit of the playlist, for example when
+			// the player reports the ReplayGain of a track that starts.
+			key.metadata = fmt.Sprint(m.metadataFields())
 		}
 		if m.caches.settings.valid && m.caches.settings.key == key {
 			return m.caches.settings.value
