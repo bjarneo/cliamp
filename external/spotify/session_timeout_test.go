@@ -123,7 +123,8 @@ func TestChunkReadEndsWhenDownloadStalls(t *testing.T) {
 			stall:       time.Minute,
 			closeStream: true,
 			wantErr:     net.ErrClosed,
-			within:      900 * time.Millisecond,
+			// librespot waits 3 times for 1 s when it retries a request.
+			within: 2500 * time.Millisecond,
 		},
 	}
 	for _, tt := range tests {

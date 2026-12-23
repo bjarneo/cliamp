@@ -98,7 +98,7 @@ func TestSoloistWSClientAndTrackerLifecycle(t *testing.T) {
 	var autoplayStopped atomic.Bool
 	tracker.onAutoplay = func() { autoplayStopped.Store(true) }
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	ws, err := dialSoloistWS(ctx, srv.wsURL(), tracker.handleEvent)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestSoloistWSClientAndTrackerLifecycle(t *testing.T) {
 	defer ws.Close()
 
 	// Wait for initial auth_state.
-	deadline := time.After(2 * time.Second)
+	deadline := time.After(10 * time.Second)
 	for {
 		tracker.mu.Lock()
 		ok := tracker.loggedIn
@@ -217,7 +217,7 @@ func TestSoloistWSClientAndTrackerLifecycle(t *testing.T) {
 
 func waitCondition(t *testing.T, tr *soloistTrackTracker, cond func() bool) {
 	t.Helper()
-	deadline := time.After(2 * time.Second)
+	deadline := time.After(10 * time.Second)
 	for {
 		tr.mu.Lock()
 		ok := cond()

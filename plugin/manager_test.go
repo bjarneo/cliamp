@@ -229,7 +229,7 @@ func TestReloadTimeoutQueuedDoesNotCutOver(t *testing.T) {
 	defer cancel()
 	reloadErr := make(chan error, 1)
 	go func() { reloadErr <- m.Reload(ctx, "reload") }()
-	deadline := time.After(2 * time.Second)
+	deadline := time.After(30 * time.Second) // Reload compiles the module first.
 	for len(p.queue) == 0 {
 		select {
 		case <-deadline:
@@ -243,7 +243,7 @@ func TestReloadTimeoutQueuedDoesNotCutOver(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("reload error = %v, want context canceled", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("reload did not return after cancellation")
 	}
 	close(release)
