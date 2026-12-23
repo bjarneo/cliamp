@@ -132,7 +132,7 @@ func (m *Model) skipFailedTrack(track playlist.Track, err error) tea.Cmd {
 		next, ok = m.advanceToNext(false)
 	}
 	if !ok {
-		m.playlist.Restore(*run.before)
+		m.playlist.Rewind(*run.before)
 		m.normalizeQueueOverlay()
 		m.plCursor = m.playlist.Index()
 		m.adjustScroll()

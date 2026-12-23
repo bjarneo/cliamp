@@ -65,7 +65,8 @@ type PlaylistMeta struct {
 }
 
 // Snapshot preserves the playback state or just the play-next queue.
-// Its fields are intentionally private so callers can only return it to Restore.
+// Its fields are intentionally private so callers can only return it to Restore
+// or Rewind.
 type Snapshot struct {
 	tracks    []Track
 	order     []int
@@ -1048,8 +1049,26 @@ func (p *Playlist) Restore(snapshot Snapshot) {
 		p.edited()
 		return
 	}
+	if p.restore(snapshot) {
+		p.edited()
+	}
+}
+
+// Rewind takes playback back to a Snapshot of the same rows. It is no edit, so
+// Undo still takes back the last one.
+func (p *Playlist) Rewind(snapshot Snapshot) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.restore(snapshot) {
+		p.revision++
+	}
+}
+
+// restore sets the state of a full snapshot. It returns false when the playlist
+// is in that state already. The caller holds p.mu.
+func (p *Playlist) restore(snapshot Snapshot) bool {
 	if p.matches(snapshot) {
-		return
+		return false
 	}
 	p.tracks = cloneTracks(snapshot.tracks)
 	p.order = slices.Clone(snapshot.order)
@@ -1061,7 +1080,7 @@ func (p *Playlist) Restore(snapshot Snapshot) {
 	p.posWaits = snapshot.posWaits
 	p.rebuildOrderPos()
 	p.rebuildQueuePositions()
-	p.edited()
+	return true
 }
 
 // Undo takes back an edit after playback moved on. before is the state before

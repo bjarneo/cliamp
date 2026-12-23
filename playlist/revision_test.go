@@ -191,6 +191,7 @@ func TestListRevision(t *testing.T) {
 		{name: "next", run: func(p *Playlist) { p.Next() }},
 		{name: "previous", run: func(p *Playlist) { p.Next(); p.Next(); p.Next(); p.Prev() }},
 		{name: "set index", run: func(p *Playlist) { p.SetIndex(2) }},
+		{name: "rewind", run: func(p *Playlist) { before := p.Snapshot(); p.Next(); p.Rewind(before) }},
 		{name: "new details", run: func(p *Playlist) { p.SetTrack(0, Track{Title: "X"}) }},
 		{name: "shuffle", run: func(p *Playlist) { p.ToggleShuffle() }},
 		{name: "repeat", run: func(p *Playlist) { p.CycleRepeat() }},

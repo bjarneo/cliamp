@@ -619,6 +619,53 @@ func TestPlayNextUndoAfterATrackChange(t *testing.T) {
 	}
 }
 
+// When no track after the one that played starts, the queue goes back to the first
+// of them. That is no edit, so Ctrl+Z still undoes the edit before it.
+func TestUndoAfterTheQueueWentBack(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		playNext []int // the play-next tracks before the edit
+		row      int
+		key      string
+		current  int   // the track that is current after the undo
+		want     []int // the play-next tracks after the undo
+	}{
+		{name: "a removed track returns", row: 1, key: "x", current: 2},
+		{name: "a dequeued track returns", playNext: []int{1, 2}, row: 2, key: "a", current: 1, want: []int{2}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			missing := errors.New("no such file or directory")
+			engine := &flakyEngine{play: playsUnless(map[string]error{"/music/b.mp3": missing, "/music/c.mp3": missing, "/music/d.mp3": missing}, "/music/a.mp3")}
+			m := newHeadlessModel(t, engine, nil,
+				playlist.Track{Path: "/music/a.mp3"}, playlist.Track{Path: "/music/b.mp3"},
+				playlist.Track{Path: "/music/c.mp3"}, playlist.Track{Path: "/music/d.mp3"})
+			m.headless, m.focus = false, focusPlaylist
+			playFor(t, &m, 0)
+			for _, i := range tt.playNext {
+				m.playlist.Queue(i)
+			}
+			m.plCursor = tt.row
+			pressKeys(t, &m, tt.key)
+			tickFor(t, &m, 20)
+			if engine.playing || len(engine.playCalls) < 3 {
+				t.Fatalf("playing = %v, starts = %v, want a stop after each track failed", engine.playing, engine.playCalls)
+			}
+
+			pressKeys(t, &m, "ctrl+z")
+			if got := queueOpPaths(m.playlist.Tracks()); got != "a b c d" || m.playlist.Index() != tt.current || m.status.text != "Restored previous playlist state" {
+				t.Fatalf("queue = %q, current = %d, status = %q, want each track and track %d", got, m.playlist.Index(), m.status.text, tt.current)
+			}
+			var next []int
+			for _, entry := range m.playlist.QueueEntries() {
+				next = append(next, entry.TrackIndex)
+			}
+			if !slices.Equal(next, tt.want) {
+				t.Fatalf("play-next = %v, want %v", next, tt.want)
+			}
+		})
+	}
+}
+
 // The player and the playlist manager keep separate undo records. The status
 // line offers Ctrl+Z only while the key undoes the edit that it names.
 func TestUndoHintFollowsTheScreen(t *testing.T) {
