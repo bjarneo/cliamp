@@ -162,6 +162,7 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 				m.status.Errorf(statusTTLDefault, "Remove failed: %s", err)
 				return nil, err
 			}
+			m.refreshPlaylistManagerAfterWrite(loaded)
 		}
 	}
 	current := idx == m.playlist.Index()
@@ -372,6 +373,8 @@ func (m *Model) persistLoadedPlaylistOrder(queue []playlist.Track, rows []pathRo
 		m.status.Errorf(statusTTLDefault, "Save failed: %s", err)
 		return err
 	}
+	m.plMgrDropSortKey(name)
+	m.refreshPlaylistManagerAfterWrite(name)
 	if hasDirTracks {
 		m.status.Warningf(statusTTLDefault, "Reordered %q (directory-sourced tracks keep scan order)", name)
 		return nil

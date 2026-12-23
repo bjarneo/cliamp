@@ -339,7 +339,8 @@ func (m *Model) plMgrShowTracks(name string, tracks []playlist.Track, missing []
 }
 
 // plMgrDropSortKey forgets the sort key of the open playlist name. A new row
-// goes last or first, so the rows no longer have that order.
+// goes last or first, and a queue edit moves rows, so the rows no longer have
+// that order.
 func (m *Model) plMgrDropSortKey(name string) {
 	if m.plManager.selPlaylist == name {
 		m.plManager.sortMode = 0

@@ -76,3 +76,42 @@ func TestManagerTracksFollowARemoteRename(t *testing.T) {
 		t.Fatalf("playlists = %q, want no Mix", names)
 	}
 }
+
+// An IPC edit of the queue also saves the playlist that the queue mirrors. An
+// open manager then shows the new rows, so Enter does not bring a removed track
+// back.
+func TestManagerFollowsRemoteQueueEdits(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		params ipc.Params
+		want   string
+		sorted bool // the rows keep the order of the sort key
+	}{
+		{method: "queue.remove", params: ipc.Params{Index: new(1)}, want: "A C", sorted: true},
+		{method: "queue.move", params: ipc.Params{From: new(0), To: new(2)}, want: "B C A"},
+		{method: "queue.reverse", want: "C B A"},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			m, _ := managerTracksModel(t, "Mix")
+			m.SetLoadedPlaylist("Mix")
+			m.plManager.sortMode = 1
+			run(m, sendMsg(m, ipcCall(t, tc.method, tc.params)))
+			if got := plMgrTitles(m); got != tc.want {
+				t.Errorf("rows = %q, want %q", got, tc.want)
+			}
+			if got := m.plManager.sortMode != 0; got != tc.sorted {
+				t.Errorf("the header names a sort key = %v, want %v", got, tc.sorted)
+			}
+			count := len(m.playlist.Tracks())
+			for _, info := range m.plManager.playlists {
+				if info.Name == "Mix" && info.TrackCount != count {
+					t.Errorf("the list counts %d tracks, want %d", info.TrackCount, count)
+				}
+			}
+			press(t, m, "enter")
+			if got := m.playlist.Len(); got != count {
+				t.Errorf("Enter plays %d tracks, want %d", got, count)
+			}
+		})
+	}
+}
