@@ -61,6 +61,14 @@ func (e *changeEngine) Seek(d time.Duration) error {
 	return nil
 }
 
+func (e *changeEngine) SeekYTDL(d time.Duration) error {
+	if err := e.playbackFakeEngine.SeekYTDL(d); err != nil {
+		return err
+	}
+	e.position += d
+	return nil
+}
+
 // ipcUntilDone is a test message: send the call, then run its commands until
 // its job ends.
 type ipcUntilDone struct{ call IPCCallMsg }
@@ -369,13 +377,17 @@ func TestRewindStartsAReplayWhenItLands(t *testing.T) {
 // play lets the track play on for d.
 func (c *playbackChange) play(d time.Duration) { c.engine.position += d }
 
-// run runs the command of a seek and gives its result to the Model.
+// run runs the command of a seek and gives its result to the Model. A newer
+// target that waited for that seek lands too.
 func (c *playbackChange) run(cmd tea.Cmd) {
 	if cmd == nil {
 		return
 	}
-	next, _ := c.m.Update(cmd())
+	next, follow := c.m.Update(cmd())
 	c.m = next.(Model)
+	if c.m.seek.inFlight {
+		c.run(follow)
+	}
 }
 
 // restart breaks the stream and lets it start again where it broke.
@@ -418,6 +430,14 @@ func TestScrobbleCountsWhatPlayed(t *testing.T) {
 				c.play(100 * s)
 				c.run(c.m.prevTrack())
 				seek(c, 150*s)
+				c.play(5 * s)
+			}, want: 1},
+		{name: "a full play and a seek before the rewind lands",
+			steps: func(_ *testing.T, c *playbackChange) {
+				c.play(100 * s)
+				rewind := c.m.prevTrack()
+				seek(c, 150*s)
+				c.run(rewind)
 				c.play(5 * s)
 			}, want: 1},
 		{name: "a play with a seek and a full replay",

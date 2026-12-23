@@ -173,7 +173,9 @@ func (m *Model) finishSeek() {
 		m.seek.rewind = false
 		m.leaveTrack(m.seek.rewindAt, m.seek.rewindDur)
 		m.playingTrackLeft = false
-		m.ensureRuntime().jumped = 0
+		// The replay starts at 0:00. A newer seek can replace the target of the
+		// rewind, and it then skips the part before its own target.
+		m.ensureRuntime().jumped = m.player.Position()
 	}
 	m.ensureRuntime().rewound = m.player.Position() <= 0
 	if m.notice != nil {
