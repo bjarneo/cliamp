@@ -422,7 +422,10 @@ func (m *Model) handleStationRefreshed(msg stationRefreshedMsg) tea.Cmd {
 		m.replacePlaylistTrack(msg.path, msg.track)
 		m.err = nil
 		m.status.Activity("Station moved; reconnecting...", statusTTLLong)
-		return m.startTrack(msg.track)
+		detached := m.playbackDetached
+		cmd := m.startTrack(msg.track)
+		m.playbackDetached = detached // the same station, also outside the queue
+		return cmd
 	}
 	m.buffering = false
 	applog.Warn("play %q: %v", playlist.WithoutLogin(msg.path), msg.err)

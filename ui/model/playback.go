@@ -202,12 +202,7 @@ func (m *Model) prevTrack() tea.Cmd {
 		if idx < 0 {
 			return nil
 		}
-		detached := m.playbackDetached
-		cmd := m.playTrack(track)
-		if m.buffering {
-			m.playbackDetached = detached // the selected row did not play yet
-		}
-		return cmd
+		return m.playAgain(track)
 	}
 	track, ok := m.playlist.Prev()
 	if !ok {
@@ -504,6 +499,15 @@ func (m *Model) playTrack(track playlist.Track) tea.Cmd {
 	m.startPaused = false
 	m.failedRun = failedRun{}
 	return m.startTrack(track)
+}
+
+// playAgain is playTrack for the track that plays. A track that plays outside the
+// queue stays there, because the selected row did not play yet.
+func (m *Model) playAgain(track playlist.Track) tea.Cmd {
+	detached := m.playbackDetached
+	cmd := m.playTrack(track)
+	m.playbackDetached = detached
+	return cmd
 }
 
 // playFollowing plays the track that the queue moved on to by itself. When it
@@ -829,7 +833,7 @@ func (m *Model) togglePlayPause() tea.Cmd {
 			}
 			m.pausedAt = time.Time{}
 			m.player.Stop()
-			return m.playTrack(track)
+			return m.playAgain(track)
 		}
 	}
 	m.togglePlayerPause()

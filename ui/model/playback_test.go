@@ -1921,22 +1921,42 @@ func TestSkipNextMovesOnInRepeatOne(t *testing.T) {
 	}
 }
 
-// A station goes on when another list replaces the queue. Previous restarts
-// the station, and the next track is still the selected row of the new list.
+// A station goes on when another list replaces the queue. When the station starts
+// again, the next track is still the selected row of the new list.
 func TestNextAfterARestartOutsideTheQueue(t *testing.T) {
-	eng := &playbackFakeEngine{playing: true, position: 10 * time.Second}
-	pl := playlist.New()
-	pl.Add(playlist.Track{Path: "/music/a.mp3"}, playlist.Track{Path: "/music/b.mp3"})
-	m := Model{player: eng, playlist: pl}
-	m.setPlaybackTrack(playlist.Track{Path: "http://radio.test/live", Stream: true, Realtime: true})
-	m.playingTrackStarted, m.playbackDetached = true, true
+	station := playlist.Track{Path: "http://radio.test/live", Stream: true, Realtime: true}
+	moved := playlist.Track{Path: "http://radio.test/moved", Stream: true, Realtime: true}
+	for _, tt := range []struct {
+		name  string
+		again func(*Model) tea.Cmd
+		want  string
+	}{
+		{name: "previous", again: (*Model).prevTrack, want: station.Path},
+		{name: "a pause and a resume", again: func(m *Model) tea.Cmd {
+			m.togglePlayPause()
+			return m.togglePlayPause()
+		}, want: station.Path},
+		{name: "a new URL from the directory", again: func(m *Model) tea.Cmd {
+			m.buffering = true
+			return m.handleStationRefreshed(stationRefreshedMsg{path: station.Path, gen: m.requests.stream, track: moved, ok: true})
+		}, want: moved.Path},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			eng := &playbackFakeEngine{playing: true, position: 10 * time.Second}
+			pl := playlist.New()
+			pl.Add(playlist.Track{Path: "/music/a.mp3"}, playlist.Track{Path: "/music/b.mp3"})
+			m := Model{player: eng, playlist: pl}
+			m.setPlaybackTrack(station)
+			m.playingTrackStarted, m.playbackDetached = true, true
 
-	settlePlay(t, &m, m.prevTrack())
-	if m.playingTrack.Path != "http://radio.test/live" || !m.playbackDetached {
-		t.Fatalf("previous plays %q, detached %v, want the station outside the queue", m.playingTrack.Path, m.playbackDetached)
-	}
-	settlePlay(t, &m, m.nextTrack())
-	if m.playingTrack.Path != "/music/a.mp3" {
-		t.Errorf("next plays %q, want the selected row", m.playingTrack.Path)
+			settlePlay(t, &m, tt.again(&m))
+			if m.playingTrack.Path != tt.want || !m.playbackDetached || len(eng.playCalls) != 1 {
+				t.Fatalf("%q plays, detached %v, starts %v, want the station outside the queue", m.playingTrack.Path, m.playbackDetached, eng.playCalls)
+			}
+			settlePlay(t, &m, m.nextTrack())
+			if m.playingTrack.Path != "/music/a.mp3" {
+				t.Errorf("next plays %q, want the selected row", m.playingTrack.Path)
+			}
+		})
 	}
 }
