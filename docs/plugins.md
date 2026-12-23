@@ -392,7 +392,7 @@ Each optional feature enables the following methods with the `provider.` prefix:
 | `write`, `create`, `delete` | `add` with `id,track`, `create` with `name` returns an ID, `delete` with `id`, `remove` with `id,index` |
 | `rename`, `save` | `rename` with `id,name`, `save` with `id,tracks` |
 
-cliamp sends `provider.scrobble` under the same rule as the event `track.scrobble`. A provider with the `position` feature gets it as soon as the position passed half of the track, also after a seek.
+cliamp sends `provider.scrobble` when a track ends or the listener leaves it, under the same rule as the event `track.scrobble`. For a provider with the `position` feature, a position past half of the track also counts, for example after a seek.
 
 Track arguments from the provider bridge use the exported fields of `playlist.Track`. The original track ID is `ProviderMeta["plugin.track"]`.
 

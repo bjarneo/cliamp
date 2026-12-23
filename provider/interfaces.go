@@ -166,8 +166,8 @@ type PlaybackReporter interface {
 	ReportNowPlaying(track playlist.Track, position time.Duration, canSeek bool) error
 	// ReportScrobble gets the position elapsed where the track ended or the
 	// listener left it, after half of the track played. A part that a seek
-	// skipped did not play. A provider that is also a TrackPosition gets the
-	// report as soon as the position passed half of the track.
+	// skipped did not play. For a provider that is also a TrackPosition, a
+	// position past half of the track also counts.
 	ReportScrobble(track playlist.Track, elapsed, duration time.Duration, canSeek bool) error
 }
 
