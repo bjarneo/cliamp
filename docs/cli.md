@@ -346,8 +346,9 @@ URI format and what links cannot do.
 
 These commands control a running cliamp, the TUI or `cliamp --daemon`, from
 another terminal or a script. A command that reads or changes a value prints it
-in plain text. `play`, `pause`, `toggle`, `stop`, `next`, `prev` and the edits of
-the queue print nothing when they succeed.
+in plain text. `play` without a path, `pause`, `toggle`, `stop`, `next`, `prev`
+and `quit` print nothing when they succeed. `queue remove`, `queue move`,
+`queue clear`, `queue reverse` and the edits of `playnext` print nothing too.
 Positions on the command line count from 1.
 
 The text output has no escape codes and no control characters from titles, tags
