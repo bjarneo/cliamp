@@ -573,7 +573,7 @@ func TestUnusedArguments(t *testing.T) {
 		"queue list all", "queue play 1 2", "playnext ad 3", "playnext list all", "load Road trip",
 		"provider list all", "provider playlists local all", "provider tracks local Road trip",
 		"provider album navidrome 7 8", "provider artists navidrome all", "provider albums navidrome all",
-		"provider favorite radio a b", "provider catalog radio all",
+		"provider favorite radio a b", "provider catalog radio all", "provider refresh navidrome all",
 		"remote state all", "remote capabilities all", "remote methods player queue",
 		"remote job 1 2", "remote jobs all", "remote wait 1 2", "remote cancel 1 2",
 		"open cliamp://play?url=https://example.com/a.mp3 now",

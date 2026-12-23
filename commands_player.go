@@ -1218,7 +1218,7 @@ func providerCommand() *cli.Command {
 				Usage:     "read the library of a provider again after a change on the server",
 				ArgsUsage: "<provider>",
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := needArgs(c, 1); err != nil {
+					if err := checkArgs(c, 1, 1); err != nil {
 						return err
 					}
 					params := providerArg(c)
