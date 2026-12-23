@@ -190,6 +190,44 @@ func TestReadSkipsFLACPictures(t *testing.T) {
 	}
 }
 
+// atom returns an M4A atom.
+func atom(name string, parts ...[]byte) []byte {
+	data := slices.Concat(parts...)
+	return slices.Concat(binary.BigEndian.AppendUint32(nil, uint32(8+len(data))), []byte(name), data)
+}
+
+// dhowden/tag panics for a tag that holds a value of another type than its name
+// asks for. Read leaves such a tag out and keeps the others.
+func TestReadM4AWrongType(t *testing.T) {
+	const text, jpeg, png, number = 1, 13, 14, 21
+	value := func(name string, kind byte, data string) []byte {
+		return atom(name, atom("data", []byte{0, 0, 0, kind, 0, 0, 0, 0}, []byte(data)))
+	}
+	tests := map[string][]byte{
+		"number as the title":        value("\xa9nam", number, "\x05"),
+		"JPEG as the title":          value("\xa9nam", jpeg, "image"),
+		"PNG as the album":           value("\xa9alb", png, "image"),
+		"number as the album artist": value("aART", number, "\x05"),
+		"number as the lyrics":       value("\xa9lyr", number, "\x05"),
+		"text as the number of tracks": atom("----", atom("mean", []byte("\x00\x00\x00\x00com.apple.iTunes")),
+			atom("name", []byte("\x00\x00\x00\x00trkn_count")), atom("data", []byte("\x00\x00\x00\x01\x00\x00\x00\x0012"))),
+	}
+	for name, wrong := range tests {
+		t.Run(name, func(t *testing.T) {
+			list := atom("ilst", wrong, value("\xa9ART", text, "Artist"))
+			file := slices.Concat(atom("ftyp", []byte("M4A ")), atom("moov", atom("udta", atom("meta", make([]byte, 4), list))))
+			m, err := Read(bytes.NewReader(file), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, tracks := m.Track()
+			if others := m.Title() + m.Album() + m.AlbumArtist() + m.Lyrics(); m.Artist() != "Artist" || others != "" || tracks != 0 {
+				t.Errorf("artist = %q, other tags = %q, %d tracks, want only the artist", m.Artist(), others, tracks)
+			}
+		})
+	}
+}
+
 // Read gives other formats to dhowden/tag from their start.
 func TestReadOtherFormats(t *testing.T) {
 	r := bytes.NewReader([]byte("ID3\x03\x00\x00\x00\x00\x00\x0fTIT2\x00\x00\x00\x05\x00\x00\x00Song"))

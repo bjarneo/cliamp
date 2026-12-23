@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"io"
+	"maps"
 	"strings"
 
 	"github.com/dhowden/tag"
@@ -37,7 +38,22 @@ func Read(r io.ReadSeeker, pictures bool) (tag.Metadata, error) {
 	if magic == "OggS" {
 		return readOgg(r, pictures)
 	}
-	return tag.ReadFrom(r)
+	m, err := tag.ReadFrom(r)
+	if err == nil && m.Format() == tag.MP4 {
+		maps.DeleteFunc(m.Raw(), wrongType)
+	}
+	return m, err
+}
+
+// wrongType reports whether an M4A tag holds a value of another type than its
+// name asks for, such as a number as the title. dhowden/tag panics when it
+// returns such a tag.
+func wrongType(name string, value any) bool {
+	_, text := value.(string)
+	if name == "trkn_count" || name == "disk_count" {
+		return text // A custom tag can have this name.
+	}
+	return !text && (strings.HasPrefix(name, "\xa9") || name == "aART")
 }
 
 // flacReader reads the parts of a FLAC metadata block and keeps them in block.
