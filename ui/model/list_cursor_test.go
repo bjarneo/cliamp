@@ -1,9 +1,12 @@
 package model
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +121,33 @@ func TestStatusRowKeepsTheSelectedRow(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestPickerErrorKeepsTheSelectedRow checks that the playlist picker scrolls to
+// its selected row when the error of a write takes the last row of the list.
+func TestPickerErrorKeepsTheSelectedRow(t *testing.T) {
+	for _, key := range []string{"enter", "p"} {
+		m, _ := longListModel(t, 80, 24)
+		press(t, m, "w")
+		press(t, m, slices.Repeat([]string{"down"}, m.plPickerVisible()-1)...)
+		want := cursorLine(m)
+		m.localProvider = brokenListWriter{m.localProvider.(*local.Provider)}
+
+		press(t, m, key)
+		if view := ansi.Strip(m.View().Content); !strings.Contains(view, "Write failed: disk full") || cursorLine(m) != want {
+			t.Fatalf("after %s, the selected row = %q, want %q and an error:\n%s", key, cursorLine(m), want, view)
+		}
+	}
+}
+
+type brokenListWriter struct{ *local.Provider }
+
+func (brokenListWriter) AddTracksToPlaylist(context.Context, string, []playlist.Track) (int, int, error) {
+	return 0, 0, errors.New("disk full")
+}
+
+func (brokenListWriter) PrependTracksToPlaylist(context.Context, string, []playlist.Track) (int, int, int, error) {
+	return 0, 0, 0, errors.New("disk full")
 }
 
 // TestResizeBehindAScreenKeepsTheSelectedRow checks that a list shows its

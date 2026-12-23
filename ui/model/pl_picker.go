@@ -196,7 +196,10 @@ func (m *Model) handlePlaylistPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			if write(m.plPicker.playlists[idx].Name) {
 				m.closePlaylistPicker()
+				return nil
 			}
+			// The error takes a row of the list.
+			m.plPickerMaybeAdjustScroll(m.plPickerVisible())
 			return nil
 		}
 		m.plPicker.screen = plPickerNewName
