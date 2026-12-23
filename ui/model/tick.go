@@ -583,7 +583,8 @@ func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 }
 
 // brokeAtItsEnd reports whether a stream that broke gave all but its last
-// moment. It then counts as played, and tickDrain goes on with the queue.
+// moment. It then counts as played, and tickDrain goes on with the queue. The
+// length from a feed can be too short, so a break well after it does not count.
 func (m *Model) brokeAtItsEnd(track playlist.Track) bool {
 	if !m.player.Drained() || m.currentPlaybackIsLive(track) {
 		return false
@@ -592,7 +593,7 @@ func (m *Model) brokeAtItsEnd(track playlist.Track) bool {
 	if dur <= 0 {
 		dur = track.Duration()
 	}
-	return !player.FailedEarly(pos, dur)
+	return !player.FailedEarly(pos, dur) && pos <= dur+3*time.Second
 }
 
 // reconnects reports whether a track that fails while it plays connects again.

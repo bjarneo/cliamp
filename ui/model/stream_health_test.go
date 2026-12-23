@@ -172,7 +172,8 @@ func TestFailedTrackIsNotAFullPlay(t *testing.T) {
 }
 
 // A stream that breaks in its last 3 seconds counts as played to its end, as it
-// does at a gapless switch. An earlier break and a station get their restarts.
+// does at a gapless switch. A break at another place and a station get their
+// restarts.
 func TestStreamThatBreaksAtItsEndIsAFullPlay(t *testing.T) {
 	song := playlist.Track{Path: "https://music.example/song.mp3", Title: "Song", Stream: true, DurationSecs: 180}
 	station := playlist.Track{Path: "https://radio.example/live", Title: "Station", Stream: true, Realtime: true, DurationSecs: 180}
@@ -187,6 +188,7 @@ func TestStreamThatBreaksAtItsEndIsAFullPlay(t *testing.T) {
 		{name: "last seconds", track: song, until: 178 * time.Second, length: 3 * time.Minute},
 		{name: "last seconds of a length from the metadata", track: song, until: 178 * time.Second},
 		{name: "earlier", track: song, until: 170 * time.Second, length: 3 * time.Minute, restarts: true},
+		{name: "after a length that is too short", track: song, until: 190 * time.Second, restarts: true},
 		{name: "station", track: station, until: 178 * time.Second, restarts: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
