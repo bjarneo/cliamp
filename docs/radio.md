@@ -150,13 +150,12 @@ its name in its country, so another station with the same name does not replace
 it. This only helps after the directory entry itself is corrected: a station
 that moved but was not updated in Radio Browser still fails.
 
-On Linux and macOS, favorite mutations use the latest file contents under a
-shared file lock, preserving changes made by other cliamp instances. The action
-follows the marker displayed in this instance: an unmarked station is favorited,
-and a marked station is unfavorited. If another instance already made that change,
-it is not reversed. Already-open players pick up other instances' changes on their
-next favorite mutation or restart, not through live refresh. On Windows, use only
-one writer per config directory.
+Favorite mutations use the latest file contents under a shared file lock,
+preserving changes made by other cliamp instances. The action follows the marker
+displayed in this instance: an unmarked station is favorited, and a marked
+station is unfavorited. If another instance already made that change, it is not
+reversed. Already-open players pick up other instances' changes on their next
+favorite mutation or restart, not through live refresh.
 
 For IPC clients, favorite IDs are stable `f:<station URL>` values returned by
 `provider.playlists`. Use those IDs for subsequent operations; positional
@@ -189,10 +188,10 @@ name = "Oslo, Norway"
 state = "Oslo"
 ```
 
-On Linux and macOS, a pin or unpin uses the latest file contents under a shared
-file lock, so it keeps the pins of other cliamp instances. As with favorites,
-the action follows the marker in this instance. If cliamp cannot read the file
-or a section of it, `f` shows an error and does not change the file.
+A pin or unpin uses the latest file contents under a shared file lock, so it
+keeps the pins of other cliamp instances. As with favorites, the action follows
+the marker in this instance. If cliamp cannot read the file or a section of it,
+`f` shows an error and does not change the file.
 
 ## Using your location
 

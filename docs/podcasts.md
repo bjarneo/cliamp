@@ -133,10 +133,9 @@ Subscriptions are saved atomically in `podcast_subscriptions.json` in the
 directory is offline, but fetching feeds and playing episodes still requires
 access to the publisher. This provider has no offline episode download cache.
 
-On Linux and macOS, a change uses the latest file contents under a shared file
-lock, so it keeps the subscriptions of other cliamp instances. The action follows
-the marker in this instance. On Windows, use only one writer per config
-directory.
+A change uses the latest file contents under a shared file lock, so it keeps the
+subscriptions of other cliamp instances. The action follows the marker in this
+instance.
 
 If cliamp cannot read the file, the list of subscriptions is empty and a message
 shows the reason. `f` then shows the same error and does not change the file.
