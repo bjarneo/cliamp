@@ -127,7 +127,7 @@ Playlists, ♥ favorites and Recently Played keep the tracks of the moved provid
 | `cliamp qobuz reset`, `cliamp tidal reset`, `cliamp ytmusic reset` | Delete the credential store of the plugin. See [Clear the sign-in of a plugin](#clear-the-sign-in-of-a-plugin). |
 | `cliamp tidal probe`, `cliamp bandcamp probe` | No replacement. |
 
-cliamp 3.0 reads the words of a removed command as files to play. For example, `cliamp qobuz reset` fails with `stat audio path "qobuz"`.
+cliamp 3.0 and 3.1 read the words of a removed command as files to play. For example, `cliamp qobuz reset` fails with `stat audio path "qobuz"`. Later versions print `unknown command or file "qobuz"`.
 
 ### Files that cliamp 3.0 does not read
 
@@ -227,7 +227,7 @@ The commands also changed in these ways:
 | A script fails with `invalid_version`. | The script sends version 2 requests. Change it to version 3. |
 | A call fails with `unknown_method`. | The method has a new name. The error message gives the new name. |
 | A status bar module is empty. | Read `.player.state`, not `.state`. |
-| `cliamp qobuz reset` fails with `stat audio path`. | Clear the credential store of the plugin. See [Clear the sign-in of a plugin](#clear-the-sign-in-of-a-plugin). |
+| `cliamp qobuz reset` fails with `stat audio path` or `unknown command or file`. | Clear the credential store of the plugin. See [Clear the sign-in of a plugin](#clear-the-sign-in-of-a-plugin). |
 | A playlist edit fails with `invalid, duplicate or unsupported field`. | Run `cliamp playlist doctor` to find the line. Remove the field from the file. |
 
 ### Clear the sign-in of a plugin
