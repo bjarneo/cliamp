@@ -216,6 +216,12 @@ func (t *soloistTrackTracker) positionMsLocked(now time.Time) int64 {
 	return pos
 }
 
+// stopClockLocked stops the clock at the position that it shows.
+func (t *soloistTrackTracker) stopClockLocked(now time.Time) {
+	t.posAnchorMs, t.posAnchorAt = t.positionMsLocked(now), now
+	t.posSpeed = 0
+}
+
 func (t *soloistTrackTracker) positionAndDuration() (pos, dur time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -260,9 +266,7 @@ func (t *soloistTrackTracker) fail(err error) {
 	if t.lastErr == nil {
 		t.lastErr = err
 	}
-	now := time.Now()
-	t.posAnchorMs, t.posAnchorAt = t.positionMsLocked(now), now
-	t.posSpeed = 0
+	t.stopClockLocked(time.Now())
 	t.signalLocked()
 	t.mu.Unlock()
 }
@@ -279,7 +283,7 @@ func (t *soloistTrackTracker) handleEvent(ev soloistEvent) {
 		t.loggedIn = ev.LoggedIn
 		if !ev.LoggedIn && t.active {
 			t.lastErr = ErrSoloistNotPaired
-			t.posSpeed = 0
+			t.stopClockLocked(now)
 		}
 		t.signalLocked()
 
@@ -314,7 +318,7 @@ func (t *soloistTrackTracker) handleEvent(ev soloistEvent) {
 	case "ws_closed":
 		if t.active && !t.finished && t.lastErr == nil {
 			t.lastErr = fmt.Errorf("spotify: Soloist connection closed (%s)", ev.Message)
-			t.posSpeed = 0
+			t.stopClockLocked(now)
 			t.signalLocked()
 		}
 	}

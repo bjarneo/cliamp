@@ -236,14 +236,29 @@ func TestSoloistTrackEndsWithSoloist(t *testing.T) {
 }
 
 // The clock runs between 2 events of Soloist. A failure keeps the time that it
-// shows, because the queue decides with it what to do.
+// shows, because the queue decides with it what to do. When Soloist ends, its
+// connection closes first.
 func TestSoloistFailureKeepsThePosition(t *testing.T) {
-	tr := newSoloistTrackTracker()
-	tr.beginTrack("spotify:track:1", 3*time.Minute)
-	tr.posSpeed, tr.posAnchorAt = 1, time.Now().Add(-time.Minute)
-	tr.fail(errors.New("exit status 1"))
-	if pos, _ := tr.positionAndDuration(); pos < time.Minute || pos > 2*time.Minute {
-		t.Fatalf("position = %v after a failure at 1 minute", pos)
+	for _, tt := range []struct {
+		name string
+		end  func(*soloistTrackTracker)
+	}{
+		{"Soloist fails", func(tr *soloistTrackTracker) { tr.fail(errors.New("exit status 1")) }},
+		{"the connection closes", func(tr *soloistTrackTracker) {
+			tr.handleEvent(soloistEvent{Type: "ws_closed", Message: "EOF"})
+			tr.fail(errors.New("exit status 1"))
+		}},
+		{"the sign-in ends", func(tr *soloistTrackTracker) { tr.handleEvent(soloistEvent{Type: "auth_state"}) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tr := newSoloistTrackTracker()
+			tr.beginTrack("spotify:track:1", 3*time.Minute)
+			tr.posSpeed, tr.posAnchorAt = 1, time.Now().Add(-time.Minute)
+			tt.end(tr)
+			if pos, _ := tr.positionAndDuration(); tr.err() == nil || pos < time.Minute || pos > 2*time.Minute {
+				t.Fatalf("position = %v and error = %v after a failure at 1 minute", pos, tr.err())
+			}
+		})
 	}
 }
 
