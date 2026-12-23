@@ -415,6 +415,31 @@ func TestQueueListRefusesMixedRevisions(t *testing.T) {
 	}
 }
 
+// A listing with no rows names the reason: the list is empty, or the offset is
+// past the end of a list with tracks.
+func TestListWithoutRows(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		total   int
+		want    string
+	}{
+		{"queue", 0, "The queue is empty.\n"},
+		{"queue", 3, "The queue has only 3 tracks.\n"},
+		{"playnext", 0, "The play-next order is empty.\n"},
+		{"playnext", 1, "The play-next order has only 1 track.\n"},
+	} {
+		t.Run(fmt.Sprintf("%s of %d", tc.command, tc.total), func(t *testing.T) {
+			startFakeModel(t, false, func(ipc.Call) (any, *ipc.Error) {
+				return ipc.Page[ipc.Track]{Items: []ipc.Track{}, Total: &tc.total}, nil
+			})
+			stdout, _, err := runCLI(t, tc.command, "list", "--offset", "9")
+			if err != nil || stdout != tc.want {
+				t.Fatalf("stdout = %q, %v; want %q", stdout, err, tc.want)
+			}
+		})
+	}
+}
+
 // cliamp status prints the state, one line with --format, or the state as
 // JSON with --json. The JSON keeps zero values, so a script can read them.
 func TestStatusCommand(t *testing.T) {

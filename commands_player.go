@@ -949,10 +949,20 @@ func listQueue(ctx context.Context, c *cli.Command) error {
 		return printJSON(all)
 	}
 	if len(all.Items) == 0 {
-		fmt.Println("The queue is empty.")
+		printNoTracks("queue", all.Total)
 		return nil
 	}
 	return printTracks(all.Items, all.Index)
+}
+
+// printNoTracks prints why a listing has no rows: the list is empty, or the
+// offset is past its end.
+func printNoTracks(list string, total *int) {
+	if total == nil || *total == 0 {
+		fmt.Printf("The %s is empty.\n", list)
+		return
+	}
+	fmt.Printf("The %s has only %d %s.\n", list, *total, plural(*total, "track", "tracks"))
 }
 
 func playNextCommand() *cli.Command {
@@ -991,7 +1001,7 @@ func listPlayNext(ctx context.Context, c *cli.Command) error {
 		return printJSON(page)
 	}
 	if len(page.Items) == 0 {
-		fmt.Println("The play-next order is empty.")
+		printNoTracks("play-next order", page.Total)
 		return nil
 	}
 	w := newTable()
