@@ -212,6 +212,7 @@ func (m *Model) handlePlaylistPickerNewNameKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.Code {
 	case tea.KeyEscape:
 		m.plPicker.screen = plPickerChoose
+		m.plPicker.inputErr = ""
 		m.plPicker.cursor = m.plPickerCount() - 1
 		m.plPickerMaybeAdjustScroll(m.plPickerVisible())
 	case tea.KeyEnter:

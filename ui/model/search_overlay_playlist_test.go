@@ -62,6 +62,8 @@ func TestSearchOverlayAddsToAPlaylist(t *testing.T) {
 			wantErr:   "Add failed: offline", wantScreen: searchOverlayPlaylist, wantCursor: 2},
 		{name: "back from the name", keys: []string{"up", "enter", "M", "esc"},
 			wantScreen: searchOverlayPlaylist, wantCursor: 2},
+		{name: "back from a blank name", keys: []string{"up", "enter", "enter", "esc"},
+			wantScreen: searchOverlayPlaylist, wantCursor: 2},
 		{name: "back from the playlists", keys: []string{"down", "esc"}, wantScreen: searchOverlayResults},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

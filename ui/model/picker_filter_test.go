@@ -251,11 +251,16 @@ func TestPlaylistPickerCreatesAPlaylist(t *testing.T) {
 		})
 	}
 
-	// Esc goes back to the list, on the row that opened the prompt.
-	m, _, _ := queueOpModel(t, false, "", 0)
-	m.openPlaylistPicker(nil, "")
-	press(t, &m, "up", "enter", "R", "esc")
-	if !m.plPicker.visible || m.plPicker.screen != plPickerChoose || m.plPicker.cursor != m.plPickerCount()-1 {
-		t.Fatalf("after esc: visible %v, screen %v, cursor %d of %d", m.plPicker.visible, m.plPicker.screen, m.plPicker.cursor, m.plPickerCount())
+	// Esc goes back to the list, on the row that opened the prompt. The error
+	// of the prompt goes away.
+	for _, key := range []string{"R", "enter"} {
+		m, _ := longListModel(t, 80, 40)
+		press(t, m, "w", "up", "enter", key, "esc")
+		if !m.plPicker.visible || m.plPicker.screen != plPickerChoose || m.plPicker.cursor != m.plPickerCount()-1 || m.plPicker.inputErr != "" {
+			t.Fatalf("after %s and esc: visible %v, screen %v, cursor %d of %d, error %q", key, m.plPicker.visible, m.plPicker.screen, m.plPicker.cursor, m.plPickerCount(), m.plPicker.inputErr)
+		}
+		if view := ansi.Strip(m.View().Content); !strings.Contains(view, "List 00") {
+			t.Fatalf("after %s and esc: the window has room for all rows, but the first one is off the screen:\n%s", key, view)
+		}
 	}
 }

@@ -300,6 +300,7 @@ func (m *Model) handleSearchOverlayNewNameKey(msg tea.KeyPressMsg) tea.Cmd {
 		nextRequest(&m.requests.searchOverlayMutation)
 		m.searchOverlay.loading = false
 		m.searchOverlay.screen = searchOverlayPlaylist
+		m.searchOverlay.err = ""
 		m.searchOverlay.cursor = len(m.searchOverlay.playlists)
 		m.searchOverlayPlaylistMaybeAdjustScroll(m.effectivePlaylistVisible())
 	case tea.KeyEnter:
