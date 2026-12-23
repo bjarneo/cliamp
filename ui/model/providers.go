@@ -420,6 +420,15 @@ func (m Model) isActiveProvider(name string) bool {
 	return m.provider != nil && m.provider.Name() == name
 }
 
+// resetSourceControl makes the source control name the active provider again,
+// after the user chose another one but did not open it.
+func (m *Model) resetSourceControl() {
+	active := func(e provider.Entry) bool { return m.isActiveProvider(providerName(e.Provider)) }
+	if i := slices.IndexFunc(m.providers, active); i >= 0 && !active(m.providers[m.provPillIdx]) {
+		m.provPillIdx = i
+	}
+}
+
 // uriSource returns the name of the source that a track URI names, or "". The
 // URI starts with the key of its source, as spotify:track:1 does. A plugin URI
 // holds the key as its host, as plugin://qobuz/1 does. Unlike trackSource, it

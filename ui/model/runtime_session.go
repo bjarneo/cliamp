@@ -262,6 +262,7 @@ func (m *Model) handleRuntimeMsg(msg tea.Msg) (tea.Cmd, bool) {
 // uiUpdateSnapshot captures pre-Update TUI state needed by postUpdateUI to
 // detect visualizer, theme-color, spinner, and undo-hint transitions.
 type uiUpdateSnapshot struct {
+	focus             focusArea
 	screen            topLevelScreen
 	managerScreen     plMgrScreenType
 	undoScope         undoScope
@@ -277,6 +278,7 @@ type uiUpdateSnapshot struct {
 
 func (m Model) captureUISnapshot() uiUpdateSnapshot {
 	snap := uiUpdateSnapshot{
+		focus:             m.focus,
 		screen:            m.activeScreen(),
 		managerScreen:     m.plManager.screen,
 		undoScope:         m.undoScope(),
@@ -301,6 +303,9 @@ func (m Model) captureUISnapshot() uiUpdateSnapshot {
 // probes, terminal color queries, and spinner ticks) after a message runs.
 func (m *Model) postUpdateUI(msg tea.Msg, snap uiUpdateSnapshot, cmd tea.Cmd) tea.Cmd {
 	m.refreshSearch()
+	if snap.focus == focusProvPill && m.focus != focusProvPill {
+		m.resetSourceControl()
+	}
 	if m.plManager.refreshCounts {
 		cmd = tea.Batch(cmd, m.refreshLocalCounts())
 	}

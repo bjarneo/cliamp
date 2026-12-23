@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 func TestSettingsFocusCycle(t *testing.T) {
@@ -58,6 +59,34 @@ func TestSettingsFocusCycle(t *testing.T) {
 						t.Fatalf("%s step %d: focus = %s, want %s", key.String(), i, m.focus.label(), tt.want[idx].label())
 					}
 				}
+			}
+		})
+	}
+}
+
+// Enter opens the source that the user chose in the source control. When the user
+// leaves the control with another key, it names the active source again, and Esc
+// opens the pane of that source.
+func TestSourceControlNamesTheActiveSource(t *testing.T) {
+	for _, tt := range []struct{ key, want string }{
+		{"esc", "Radio"}, {"b", "Radio"}, {"tab", "Radio"}, {"shift+tab", "Radio"}, {"enter", "Local"},
+	} {
+		t.Run(tt.key, func(t *testing.T) {
+			m := newLayoutTestModel(80, 24)
+			m.localProvider = &localInlineFake{commandsTestProvider{name: "Local"}}
+			m.provider = &commandsTestProvider{name: "Radio"}
+			m.providers = []provider.Entry{{Key: "radio", Name: "Radio", Provider: m.provider}, {Key: "local", Name: "Local", Provider: m.localProvider}}
+			m.recomputeLayout()
+			press(t, &m, "tab", "right", tt.key)
+			if m.focus != focusPlaylist {
+				press(t, &m, "esc")
+			}
+			if view := ansi.Strip(m.View().Content); !strings.Contains(view, "SRC   "+tt.want) {
+				t.Fatalf("the control does not name %s:\n%s", tt.want, view)
+			}
+			press(t, &m, "esc")
+			if local := tt.want == "Local"; m.focus != focusProvider || m.plManager.visible != local {
+				t.Fatalf("focus %s, playlist manager %v, want the pane of %s", m.focus.label(), m.plManager.visible, tt.want)
 			}
 		})
 	}
