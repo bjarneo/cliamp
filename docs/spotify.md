@@ -235,7 +235,7 @@ An album in the <kbd>Ctrl+F</kbd> results is added to the end of the playlist wh
 
 ## Add tracks to a playlist
 
-In the <kbd>Ctrl+F</kbd> results, select a track and press `p`. The picker lists only the playlists that you own or collaborate on. Select `+ New Playlist...` to create a private playlist. If the add fails, the error shows on the picker.
+In the <kbd>Ctrl+F</kbd> results, select a track and press `w`. The picker lists only the playlists that you own or collaborate on. Select `+ New Playlist...` to create a private playlist. If the add fails, the error shows on the picker.
 
 ## Favorites and Liked Songs
 

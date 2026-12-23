@@ -353,7 +353,7 @@ var commandRegistry = []commandSpec{
 		return m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
 			m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < len(m.searchOverlay.results)
 	}},
-	{Mode: commandModeSearchOverlay, Keys: []string{"p"}, KeyLabel: "p", Label: "Save to playlist", Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
+	{Mode: commandModeSearchOverlay, Keys: []string{"w", "p"}, KeyLabel: "w", RunKey: "w", Label: "Save to playlist", Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
 		_, ok := provider.As[provider.PlaylistWriter](m.searchOverlay.prov)
 		return ok && m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
 			m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < len(m.searchOverlay.results)

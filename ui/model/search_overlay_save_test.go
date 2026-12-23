@@ -23,8 +23,8 @@ func savingSearchModel(prov playlist.Provider, results ...playlist.Track) Model 
 	return m
 }
 
-// p opens the playlist picker only for a provider that can add a track to a
-// playlist. The hint bar and the keymap list the key only then.
+// w opens the playlist picker only for a provider that can add a track to a
+// playlist, and p does the same. The hint bar and the keymap list w only then.
 func TestSearchResultsSaveOnlyWhereTheProviderCan(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -39,21 +39,22 @@ func TestSearchResultsSaveOnlyWhereTheProviderCan(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := savingSearchModel(tt.prov, tt.result)
-			const row = "p Save to playlist"
+			const row = "w Save to playlist"
 			if got := strings.Contains(stripAnsi(m.commandHelp(commandModeSearchOverlay)), row); got != tt.wantRow {
 				t.Errorf("%q in the hint bar = %v, want %v", row, got, tt.wantRow)
 			}
-			_, listed := m.findCommand(commandModeSearchOverlay, "p")
-			if listed != tt.wantRow {
-				t.Errorf("p in the keymap = %v, want %v", listed, tt.wantRow)
-			}
-
-			cmd := press(t, &m, "p")
-			if m.searchOverlay.err != tt.wantErr || m.searchOverlay.loading != (tt.wantErr == "") || (cmd != nil) != (tt.wantErr == "") {
-				t.Fatalf("p: error %q, loading %v, command %v, want the error %q", m.searchOverlay.err, m.searchOverlay.loading, cmd != nil, tt.wantErr)
-			}
-			if tt.wantErr != "" && !strings.Contains(stripAnsi(m.renderSearchOverlayBody()), tt.wantErr) {
-				t.Fatalf("the body does not show %q", tt.wantErr)
+			for _, key := range []string{"w", "p"} {
+				m := savingSearchModel(tt.prov, tt.result)
+				if _, listed := m.findCommand(commandModeSearchOverlay, key); listed != tt.wantRow {
+					t.Errorf("%s in the keymap = %v, want %v", key, listed, tt.wantRow)
+				}
+				cmd := press(t, &m, key)
+				if m.searchOverlay.err != tt.wantErr || m.searchOverlay.loading != (tt.wantErr == "") || (cmd != nil) != (tt.wantErr == "") {
+					t.Fatalf("%s: error %q, loading %v, command %v, want the error %q", key, m.searchOverlay.err, m.searchOverlay.loading, cmd != nil, tt.wantErr)
+				}
+				if tt.wantErr != "" && !strings.Contains(stripAnsi(m.renderSearchOverlayBody()), tt.wantErr) {
+					t.Fatalf("%s: the body does not show %q", key, tt.wantErr)
+				}
 			}
 		})
 	}
@@ -63,9 +64,9 @@ func TestSearchResultsSaveOnlyWhereTheProviderCan(t *testing.T) {
 // name.
 func TestSearchResultsNewPlaylistNeedsACreator(t *testing.T) {
 	m := savingSearchModel(&addOnlySearchProvider{stubSearchProvider{name: "Notes"}}, trackResult("Song"))
-	sendMsg(&m, runCmd(press(t, &m, "p"))[0])
+	sendMsg(&m, runCmd(press(t, &m, "w"))[0])
 	if m.searchOverlay.screen != searchOverlayPlaylist {
-		t.Fatalf("screen = %v after p, want the picker", m.searchOverlay.screen)
+		t.Fatalf("screen = %v after w, want the picker", m.searchOverlay.screen)
 	}
 	cmd := press(t, &m, "enter")
 	if cmd != nil || m.searchOverlay.screen != searchOverlayPlaylist || m.searchOverlay.err != "Notes cannot create a playlist. Select one from the list." {

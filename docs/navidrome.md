@@ -34,7 +34,7 @@ cliamp authenticates with the Navidrome server through the Subsonic API. When Na
 
 Use the arrow keys to browse playlists. Press `Enter` to load one. Its tracks replace the current playlist. Press `Space` to start playback. Navidrome streams the original file or a transcode, depending on its [transcoding settings](#transcoding).
 
-From the native search overlay (`Ctrl+F`) you can also add tracks to your server playlists or create new ones with the `p` key — changes are written back to Navidrome via the Subsonic `createPlaylist`/`updatePlaylist` endpoints.
+In the search results (`Ctrl+F`), press `w` to add the selected track to a playlist of the server or to a new playlist. cliamp saves the change on the server through the Subsonic endpoints `createPlaylist` and `updatePlaylist`.
 
 ## Controls
 
