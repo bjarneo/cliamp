@@ -113,12 +113,15 @@ func TestCleanQuery(t *testing.T) {
 		{"Song [Lyric Video]", "Song"},
 		{"Song - Official Audio", "Song"},
 		{"Song Official Music Video", "Song"},
+		{"Song Official MV", "Song"},
+		{"Song M/V", "Song"},
 		{"Clean Title", "Clean Title"},
 		// Label words inside a real title must survive (regression cases).
 		{"Videotape", "Videotape"},
 		{"Audioslave", "Audioslave"},
 		{"Video Games", "Video Games"},
 		{"No Lyric", "No Lyric"},
+		{"MV Song", "MV Song"},
 		{"", ""},
 	}
 	for _, tt := range tests {

@@ -10,9 +10,11 @@ When LRCLIB or NetEase fails and no step finds lyrics, cliamp shows the error, f
 
 ## Search on LRCLIB and NetEase
 
-cliamp shows a result only when it has the title and the artist of the track. Case, accents and punctuation do not count. Additions such as `(Official Video)`, `feat. Rihanna` or ` - Remastered 2011` do not count either. The artist `Cash, Johnny` is equal to `Johnny Cash`.
+cliamp shows a result only when it has the title and the artist of the track. Case, accents and punctuation do not count. Additions such as `(Official Video)`, `feat. Rihanna` or ` - Remastered 2011` do not count either.
 
-An artist can have a name in 2 scripts, such as `Кино` and `Kino`. For a title that is not in Latin letters, cliamp then also accepts a result whose length is within 3 seconds of the track.
+The words of an artist can have another order, so `Cash, Johnny` is equal to `Johnny Cash`. A part of the names is enough, so `Hall & Oates` is equal to `Daryl Hall & John Oates`.
+
+A title can be in 2 scripts, such as `밤편지 (Through the Night)`. Each of the 2 parts is then equal to the title. An artist can also have a name in 2 scripts, such as `Кино` and `Kino`. For a title that is not in Latin letters, cliamp then also accepts a result whose length is within 3 seconds of the track.
 
 Synced lyrics come before plain lyrics. After that, the result with the nearest length comes first. When LRCLIB lists the track as instrumental, cliamp does not show the lyrics of another version.
 
@@ -37,6 +39,6 @@ A remote song without an artist tag, such as an M3U playlist entry titled "Artis
 
 ## YouTube and SoundCloud
 
-The artist of these tracks is often only the uploader. cliamp reads titles such as "Artist - Song (Official Video)" as that artist and song.
+The artist of these tracks is often only the uploader. cliamp reads titles such as "Artist - Song (Official Video)" as that artist and song. It also reads titles with the song in quotes, such as "Artist 'Song' Official MV" and "Artist「Song」".
 
 In the tags of other tracks, the text after a dash is an addition to the title. For "Hurt - Live" by Johnny Cash, cliamp searches "Hurt" by Johnny Cash. When a search for a title such as "Toto - Africa" finds nothing, cliamp also searches "Africa" by Toto. A file that was saved from YouTube can have the uploader as its artist.

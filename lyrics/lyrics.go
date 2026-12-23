@@ -117,6 +117,7 @@ var noiseRegex = regexp.MustCompile(`(?i)(?:` +
 	`|\(.*?\)` + // (Lyric Video)
 	`|\s*-\s*(?:official|lyric|audio|video).*` + // - Official Video
 	`|\s+official(?:\s+music)?\s+(?:video|audio).*` + // Official Music Video
+	`|\s*\b(?:music\s+video|(?:official\s+)?m/?v)\s*$` + // Music Video / MV / M/V
 	`|\s+lyrics?\s+video.*` + // Lyric Video / Lyrics Video
 	`)`)
 
