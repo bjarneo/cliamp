@@ -332,8 +332,10 @@ even if a later URL resolves first. An explicit `"play": true` skips this wait.
 plays it. The default provider is `local`. `index` selects the first track to
 play. While shuffle is on, that track plays first and the others follow in
 shuffled order. An `index` past the last track fails with `invalid_params`,
-and the queue does not change. When a newer `queue.load` starts, an older one
-that still loads fails with `conflict`.
+and the queue does not change. Without `index`, a playlist continues at the
+position that the provider stored, for example in an audiobook. A playlist
+without a stored position starts with its first track. When a newer `queue.load`
+starts, an older one that still loads fails with `conflict`.
 
 The loaded list can be 1 station whose URL is an M3U or PLS file. When that file
 has more than 1 stream, the queue gets each channel of it. `l:0` of the provider

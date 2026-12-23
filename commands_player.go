@@ -1018,7 +1018,9 @@ func loadCommand() *cli.Command {
 		ArgsUsage: "<playlist>",
 		Description: "Loads a playlist of a provider into the queue and plays it. Without\n" +
 			"--provider, the playlist is a local playlist. --album loads an album\n" +
-			"by its ID. Run cliamp provider playlists <provider> for the IDs.\n\n" +
+			"by its ID. Run cliamp provider playlists <provider> for the IDs.\n" +
+			"A playlist with a stored position, such as an audiobook, continues\n" +
+			"there. With --track, it starts with that track instead.\n\n" +
 			"  cliamp load \"Road trip\"\n" +
 			"  cliamp load --provider navidrome --album a1b2c3\n" +
 			"  cliamp load --provider jellyfin --track 5 xyz789",

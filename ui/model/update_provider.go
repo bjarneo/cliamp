@@ -136,7 +136,7 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 	} else {
 		undo := m.replaceUndo()
 		m.retireTracksPaging()
-		m.replacePlayerPlaylist(msg.tracks)
+		m.replacePlayerPlaylistAt(msg.tracks, msg.resumeIdx)
 		m.activeProviderPlaylistID = msg.playlistID
 		if msg.playlistExact {
 			m.setLoadedLocalPlaylist(msg.providerName, msg.playlistID)

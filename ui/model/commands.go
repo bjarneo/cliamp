@@ -541,13 +541,20 @@ func fetchTracksCmd(ctx context.Context, prov playlist.Provider, playlistID stri
 		// player receives a direct audio stream instead of a playlist file.
 		tracks, expanded := resolveWrapperURLs(tracks)
 		msg := tracksLoadedMsg{tracks: tracks, playlistID: playlistID, providerName: prov.Name(), playlistExact: !expanded, gen: gen}
-		if rt, ok := provider.As[provider.ResumeTarget](prov); ok {
-			if idx, offset := rt.ResumeTarget(playlistID, tracks); offset > 0 && idx >= 0 && idx < len(tracks) {
-				msg.resumeIdx, msg.resumeOffset = idx, offset
-			}
-		}
+		msg.resumeIdx, msg.resumeOffset = resumeTarget(prov, playlistID, tracks)
 		return msg
 	}
+}
+
+// resumeTarget returns the track and the position where prov continues a list.
+// Both are 0 when it stored none.
+func resumeTarget(prov playlist.Provider, playlistID string, tracks []playlist.Track) (int, time.Duration) {
+	if rt, ok := provider.As[provider.ResumeTarget](prov); ok {
+		if idx, offset := rt.ResumeTarget(playlistID, tracks); offset > 0 && idx >= 0 && idx < len(tracks) {
+			return idx, offset
+		}
+	}
+	return 0, 0
 }
 
 // resolveWrapperURLs expands any PLS/M3U track paths into the actual stream

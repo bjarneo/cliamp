@@ -339,7 +339,8 @@ func (m *Model) ipcAddResult(tracks []playlist.Track, first int) ipc.AddResult {
 }
 
 // ipcQueueLoad replaces the queue with a playlist or an album of a provider
-// and plays it. A newer load makes an older one fail with conflict.
+// and plays it. Without an index, a playlist continues at the position that
+// the provider stored. A newer load makes an older one fail with conflict.
 func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 	entry, failure := m.ipcProvider(p.Provider)
 	if failure != nil {
@@ -365,7 +366,7 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 		loaded, source = "album:"+p.Album, entry.Key+":album:"+p.Album
 		fetch = func(ctx context.Context) ([]playlist.Track, error) { return loadAlbumTracks(ctx, loader, p.Album) }
 	}
-	expanded := false
+	expanded, resumeAt := false, time.Duration(0)
 	return ipcApply(j, func(ctx context.Context) ([]playlist.Track, error) {
 		tracks, err := fetch(ctx)
 		// A station is a list of 1 track. When its URL is a list of channels,
@@ -374,6 +375,9 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 			if channels, _ := resolveWrapperURLs(tracks); len(channels) > 1 {
 				tracks, expanded = channels, true
 			}
+		}
+		if err == nil && p.Index == nil && p.Album == "" {
+			start, resumeAt = resumeTarget(entry.Provider, p.Playlist, tracks)
 		}
 		return tracks, err
 	}, func(m *Model, tracks []playlist.Track, err error) tea.Cmd {
@@ -407,6 +411,9 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 		}
 		m.setHeaderStateFromTracks(tracks)
 		m.plCursor = start
+		if resumeAt > 0 {
+			m.SetResume(tracks[start].Path, int(resumeAt.Seconds()))
+		}
 		cmd := m.playCurrentTrack()
 		j.finish(m.ipcAddResult(tracks, 0), nil)
 		return cmd

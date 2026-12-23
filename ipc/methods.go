@@ -667,7 +667,7 @@ func catalog() []Method {
 			param("provider", TypeString, "Key of the provider. The default is local."),
 			param("playlist", TypeString, "ID of the playlist."),
 			param("album", TypeString, "ID of the album."),
-			atLeast(param("index", TypeInteger, "Index of the track to play first. The default is 0."), 0),
+			atLeast(param("index", TypeInteger, "Index of the track to play first. The default is the track where the provider continues the playlist, or 0."), 0),
 		}}))),
 		control(state(Method{Name: "queue.play", Description: "Play the track at an index of the queue.", Params: []Param{
 			required(atLeast(param("index", TypeInteger, "Index in the queue, from 0."), 0)), pIfRevision,

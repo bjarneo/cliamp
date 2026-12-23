@@ -392,6 +392,12 @@ func tracksContainPath(tracks []playlist.Track, path string) bool {
 // replacePlayerPlaylist installs a provider result in the main playlist while
 // preserving detached playback semantics used by provider-list selection.
 func (m *Model) replacePlayerPlaylist(tracks []playlist.Track) {
+	m.replacePlayerPlaylistAt(tracks, 0)
+}
+
+// replacePlayerPlaylistAt is replacePlayerPlaylist with the queue positioned on
+// track start.
+func (m *Model) replacePlayerPlaylistAt(tracks []playlist.Track, start int) {
 	if m.player.IsPlaying() || m.buffering {
 		m.detachPlaybackTrack()
 		m.clearPreload()
@@ -399,11 +405,11 @@ func (m *Model) replacePlayerPlaylist(tracks []playlist.Track) {
 		m.stopPlayback()
 		m.clearPreload()
 	}
-	m.replacePlaylist(tracks)
+	m.replacePlaylistAt(tracks, start)
 	m.listening.queueSource = providerName(m.provider)
 	m.setHeaderStateFromTracks(tracks)
 	m.clearLoadedPlaylist()
-	m.plCursor = 0
+	m.plCursor = start
 	m.plScroll = 0
 	m.focus = focusPlaylist
 	m.applyHeightMode()

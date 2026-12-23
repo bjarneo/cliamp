@@ -4,6 +4,9 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -165,6 +168,48 @@ func TestTracksLoadedResumeKeepsCursorVisible(t *testing.T) {
 	visible := got.effectivePlaylistVisible()
 	if got.plCursor != 30 || got.plScroll == 0 || got.plCursor-got.plScroll >= visible {
 		t.Fatalf("resume viewport = cursor:%d scroll:%d visible:%d", got.plCursor, got.plScroll, visible)
+	}
+}
+
+// Each start of a loaded list goes on where the listener stopped. A start of
+// the first track would replace the position that the server stored.
+func TestListStartsAtItsStoredPosition(t *testing.T) {
+	first, zero := 0, playlist.Track{Path: "https://abs/zero", Stream: true}
+	open := func(m *Model) { run(m, m.fetchProviderTracks("b:book-1")) }
+	load := func(t *testing.T, m *Model, index *int) tea.Cmd {
+		return run(m, sendMsg(m, ipcCall(t, "queue.load", ipc.Params{Provider: "abs", Playlist: "b:book-1", Index: index})))
+	}
+	for _, tc := range []struct {
+		name  string
+		start func(*testing.T, *Model) tea.Cmd
+		want  string
+		at    time.Duration
+	}{
+		{"Space after the load", func(t *testing.T, m *Model) tea.Cmd {
+			open(m)
+			return press(t, m, "space")
+		}, "https://abs/two", 90 * time.Second},
+		{"skip of an older track", func(t *testing.T, m *Model) tea.Cmd {
+			m.playlist.Add(zero)
+			settlePlay(t, m, m.playCurrentTrack())
+			open(m)
+			return m.skipNext()
+		}, "https://abs/two", 90 * time.Second},
+		{"queue.load", func(t *testing.T, m *Model) tea.Cmd { return load(t, m, nil) }, "https://abs/two", 90 * time.Second},
+		{"queue.load with an index", func(t *testing.T, m *Model) tea.Cmd { return load(t, m, &first) }, "https://abs/one", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine := &playbackFakeEngine{}
+			prov := &resumeProv{idx: 1, offset: 90 * time.Second, tracks: stubTracks()}
+			m := keybindingTestModel()
+			m.player, m.provider = engine, prov
+			m.providers = []provider.Entry{{Key: "abs", Name: "Stub", Provider: prov}}
+			settlePlay(t, &m, tc.start(t, &m))
+			last := len(engine.playCalls) - 1
+			if last < 0 || engine.playCalls[last] != tc.want || engine.playAtOffsets[last] != tc.at {
+				t.Errorf("played %q at %v, want %q at %v", engine.playCalls, engine.playAtOffsets, tc.want, tc.at)
+			}
+		})
 	}
 }
 

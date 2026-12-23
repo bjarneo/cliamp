@@ -429,6 +429,10 @@ stops the wait and prints `Loading` instead of `Playing`. `cliamp queue play`,
 the same. With `--json`, a command prints the result of its call and does not
 wait.
 
+`cliamp load` continues at the position that the provider stored for the
+playlist, for example in an audiobook. With `--track`, it starts with that track
+instead.
+
 `cliamp queue move` moves one track. The tracks between the two positions
 move by one place. While shuffle is on, a move fails.
 

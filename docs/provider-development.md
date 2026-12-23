@@ -457,7 +457,8 @@ provider implements to do the following:
   implemented, in the TUI and in headless mode. Log failures that the
   provider returns.
 - Run interactive authentication on first use when `Authenticator` is implemented
-- Put the cursor on the active track and start at its stored position when `ResumeTarget` is implemented
+- Put the cursor on the active track and start there at its stored position when `ResumeTarget` is implemented.
+  `queue.load` without an `index` does the same
 - Send the listening position every 15 seconds while a track plays when `ProgressReporter` is implemented
 - Set the browse overlay levels to your own nouns when `BrowseLabeler` is implemented
 - Copy a ♥ favorite to the service when `TrackFavoriter` is implemented
