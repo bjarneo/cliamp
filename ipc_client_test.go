@@ -824,8 +824,10 @@ func TestExitCodesAndCallErrors(t *testing.T) {
 	if got := exitCode(userIPCError(fmt.Errorf("dial: %w", ipc.ErrNotRunning))); got != exitNotRunning {
 		t.Errorf("exitCode(not running) = %d, want %d", got, exitNotRunning)
 	}
-	if _, _, err := runCLI(t, "playlist", "show", "a/b"); err == nil || exitCode(err) != exitFailed {
-		t.Errorf("exitCode(playlist show a/b) = %d for %v, want %d", exitCode(err), err, exitFailed)
+	for _, args := range [][]string{{"show", "a/b"}, {"copy", "a/b", "New"}} {
+		if _, _, err := runCLI(t, append([]string{"playlist"}, args...)...); err == nil || exitCode(err) != exitFailed {
+			t.Errorf("exitCode(playlist %v) = %d for %v, want %d", args, exitCode(err), err, exitFailed)
+		}
 	}
 	if got := exitCode(errors.New("other")); got != exitFailed {
 		t.Errorf("exitCode(other) = %d, want %d", got, exitFailed)

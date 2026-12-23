@@ -438,6 +438,11 @@ func TestPlaylistCopyKeepsSourcesOrFreezesTracks(t *testing.T) {
 			t.Fatalf("%s: %+v", name, tracks)
 		}
 	}
+	for _, name := range []string{"Nope", "a/b"} {
+		if err := PlaylistCopy(name, "New", false); err == nil || err.Error() != fmt.Sprintf("copy playlist: playlist %q not found", name) {
+			t.Errorf("copy of %q = %v, want not found", name, err)
+		}
+	}
 }
 
 func TestPlaylistDedupeAndSort(t *testing.T) {

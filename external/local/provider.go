@@ -1340,11 +1340,11 @@ func (p *Provider) DeletePlaylist(name string) error {
 func (p *Provider) PlaylistDocument(name string) ([]byte, error) {
 	path, err := p.safePath(name)
 	if err != nil {
-		return nil, err
+		return nil, lookupError(name, err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read playlist %q: %w", name, err)
+		return nil, lookupError(name, fmt.Errorf("read playlist %q: %w", name, err))
 	}
 	return data, nil
 }
