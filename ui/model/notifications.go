@@ -297,6 +297,7 @@ func pluginTrack(track playlist.Track) plugin.Track {
 		Path:     track.Path,
 		Year:     track.Year,
 		Number:   track.TrackNumber,
+		Disc:     track.DiscNumber,
 		Duration: track.KnownDurationSecs(),
 		ArtURL:   track.AlbumArtURL,
 		Stream:   track.Stream,

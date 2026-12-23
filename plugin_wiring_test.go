@@ -18,8 +18,8 @@ import (
 // every player change.
 func TestPluginControlProviderSendsMessages(t *testing.T) {
 	bands := [10]float64{1, 2}
-	station := plugin.Track{Path: "plugin://radio/7", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999, Number: 8, Duration: 60, Live: true, ArtURL: "https://example.com/a.jpg"}
-	queued := playlist.Track{Path: "plugin://radio/7", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999, TrackNumber: 8, DurationSecs: 60, Stream: true, Realtime: true, AlbumArtURL: "https://example.com/a.jpg"}
+	station := plugin.Track{Path: "plugin://radio/7", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999, Number: 8, Disc: 2, Duration: 60, Live: true, ArtURL: "https://example.com/a.jpg"}
+	queued := playlist.Track{Path: "plugin://radio/7", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999, TrackNumber: 8, DiscNumber: 2, DurationSecs: 60, Stream: true, Realtime: true, AlbumArtURL: "https://example.com/a.jpg"}
 	tests := []struct {
 		name string
 		call func(plugin.ControlProvider)

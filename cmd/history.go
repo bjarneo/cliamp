@@ -38,6 +38,7 @@ func writeHistory(w io.Writer, entries []history.Entry, jsonOutput bool, now tim
 			Genre        string            `json:"genre,omitempty"`
 			Year         int               `json:"year,omitempty"`
 			TrackNumber  int               `json:"track_number,omitempty"`
+			DiscNumber   int               `json:"disc_number,omitempty"`
 			DurationSecs int               `json:"duration_secs,omitempty"`
 			ProviderMeta map[string]string `json:"provider_meta,omitempty"`
 			Restricted   bool              `json:"restricted,omitempty"`
@@ -53,6 +54,7 @@ func writeHistory(w io.Writer, entries []history.Entry, jsonOutput bool, now tim
 				Genre:        e.Track.Genre,
 				Year:         e.Track.Year,
 				TrackNumber:  e.Track.TrackNumber,
+				DiscNumber:   e.Track.DiscNumber,
 				DurationSecs: e.Track.KnownDurationSecs(),
 				ProviderMeta: e.Track.ProviderMeta,
 				Restricted:   e.Track.Restricted,

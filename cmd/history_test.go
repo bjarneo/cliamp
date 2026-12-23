@@ -69,6 +69,21 @@ func TestWriteHistory(t *testing.T) {
 `,
 		},
 		{
+			name:       "json names the track and the disc",
+			entries:    []history.Entry{{Track: playlist.Track{Path: "/music/b.mp3", Title: "B", TrackNumber: 3, DiscNumber: 2}, PlayedAt: now}},
+			jsonOutput: true,
+			want: `[
+  {
+    "played_at": "2026-09-30T12:00:00Z",
+    "path": "/music/b.mp3",
+    "title": "B",
+    "track_number": 3,
+    "disc_number": 2
+  }
+]
+`,
+		},
+		{
 			name:       "json marks a restricted track",
 			entries:    []history.Entry{restricted},
 			jsonOutput: true,

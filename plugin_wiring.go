@@ -115,7 +115,7 @@ func pluginControlProvider(send func(tea.Msg), methods *ipc.Registry, state func
 func trackFromPlugin(t plugin.Track) playlist.Track {
 	return playlist.Track{
 		Path: t.Path, Title: t.Title, Artist: t.Artist, Album: t.Album, Genre: t.Genre, Year: t.Year,
-		TrackNumber: t.Number, DurationSecs: t.Duration, AlbumArtURL: t.ArtURL,
+		TrackNumber: t.Number, DiscNumber: t.Disc, DurationSecs: t.Duration, AlbumArtURL: t.ArtURL,
 		Stream:   t.Stream || playlist.IsURL(t.Path) || playlist.IsProviderURI(t.Path),
 		Realtime: t.Live,
 	}

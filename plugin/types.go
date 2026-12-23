@@ -43,6 +43,7 @@ type Track struct {
 	Path     string `json:"path"`
 	Year     int    `json:"year"`
 	Number   int    `json:"track_number"` // track number
+	Disc     int    `json:"disc_number"`  // set from the second disc on, else 0
 	Duration int    `json:"duration"`     // seconds
 	Stream   bool   `json:"stream"`
 	Live     bool   `json:"live"` // live stream with no track boundary

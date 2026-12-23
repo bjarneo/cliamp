@@ -238,10 +238,10 @@ The host queues player controls in order. Read the next event for the new state.
 | Method | Input or result | Permission |
 |---|---|---|
 | `player.get` | `status`, `position`, `duration`, `volume`, `speed`, `mono`, `shuffle`, `repeat`, `eq_bands`, `stream_title` | None |
-| `track.get` | Track plus `track_number` and `live` | None |
+| `track.get` | Track plus `track_number`, `disc_number` and `live`. `disc_number` is 0 on the first disc | None |
 | `theme.get` | Current theme with the keys `Name`, `BG`, `Accent`, `BrightFG`, `FG`, `Green`, `Yellow` and `Red`. The color values are hex strings. The default terminal theme has the name `Default - Terminal colors` and empty colors | None |
 | `audio.get` | Visible visualizer snapshot with `bands`, `peaks`, `stereo`, `loudness`, `beat` and `delta`. Returns `null` before the first analysis. While Spotify Soloist plays without PCM capture, the values come from a random signal, not from the audio | None |
-| `queue.get`, `queue.list` | `count`, `index`, `has_next` or an array of tracks with `track_number`, `live`, `index` and `queued` | None |
+| `queue.get`, `queue.list` | `count`, `index`, `has_next` or an array of tracks with `track_number`, `disc_number`, `live`, `index` and `queued` | None |
 | `player.next`, `player.prev`, `player.stop`, `player.play_pause`, `player.toggle_mono` | No input | `control` |
 | `player.set_volume`, `player.seek`, `player.set_speed` | `db`, `seconds` or `ratio` respectively | `control` |
 | `player.set_eq_preset`, `player.set_eq_band` | `name` and optional 10 `bands`, or `band` from 1 to 10 and `db` | `control` |

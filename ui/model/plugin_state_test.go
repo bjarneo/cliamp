@@ -187,12 +187,12 @@ func TestPluginStateRebuildsQueueOnPlaylistChange(t *testing.T) {
 func TestPluginQueueRowHoldsEachDetail(t *testing.T) {
 	m := newPluginStateModel(&playbackFakeEngine{}, playlist.Track{
 		Path: "https://radio.example.com/live", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999,
-		TrackNumber: 8, DurationSecs: 60, Stream: true, Realtime: true, AlbumArtURL: "https://example.com/a.jpg",
+		TrackNumber: 8, DiscNumber: 2, DurationSecs: 60, Stream: true, Realtime: true, AlbumArtURL: "https://example.com/a.jpg",
 	})
 	m.publishPluginState()
 	want := plugin.Track{
 		Path: "https://radio.example.com/live", Title: "A", Artist: "B", Album: "C", Genre: "D", Year: 1999,
-		Number: 8, Duration: 60, Stream: true, Live: true, ArtURL: "https://example.com/a.jpg",
+		Number: 8, Disc: 2, Duration: 60, Stream: true, Live: true, ArtURL: "https://example.com/a.jpg",
 	}
 	if got := m.PluginStateLoader()().Queue()[0].Track; got != want {
 		t.Errorf("queue row = %+v, want %+v", got, want)
