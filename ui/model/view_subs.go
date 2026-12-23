@@ -39,7 +39,9 @@ func (m Model) renderSubsBody() string {
 	if len(visible) == 0 {
 		body = bodyMessage("(no shows match)", budget)
 	} else {
-		body = m.windowListFunc(len(visible), m.subs.cursor, m.subs.scroll, budget, func(i int) string {
+		// The notice takes a row of the list, so fit the scroll to the rest.
+		scroll := clampedScroll(m.subs.scroll, m.subs.cursor, len(visible), budget)
+		body = m.windowListFunc(len(visible), m.subs.cursor, scroll, budget, func(i int) string {
 			show := m.subs.shows[visible[i]]
 			label := show.Name
 			if show.Author != "" {

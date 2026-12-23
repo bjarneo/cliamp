@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/ui"
@@ -572,6 +574,35 @@ func TestRenderSubsBodyOneRowWithNotice(t *testing.T) {
 	}
 	if !strings.Contains(body, "feed failed") {
 		t.Errorf("body = %q, want the notice", body)
+	}
+}
+
+// The notice takes the row of the last show. The selected show stays on the
+// screen, also when the notice goes away.
+func TestRenderSubsBodyKeepsTheSelectedShow(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		notice func(*Model)
+	}{
+		{name: "loading", notice: func(m *Model) { m.subs.loading, m.subs.status = true, "Loading feed" }},
+		{name: "error", notice: func(m *Model) { m.subs.err = "feed failed" }},
+		{name: "no notice", notice: func(*Model) {}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := stubSubsModel()
+			m.layout.panelWidth = 60
+			m.openSubsOverlay()
+			m.plVisible = 2
+			for _, want := range []string{"Wading Through AI", "Part Of The Problem", "Dead Drop"} {
+				m.subs.loading, m.subs.err = false, ""
+				m.subsMaybeAdjustScroll()
+				tt.notice(m)
+				if body := ansi.Strip(m.renderSubsBody()); !strings.Contains(body, cursorMarker+" "+want) {
+					t.Errorf("the selected show %q is not on the screen:\n%s", want, body)
+				}
+				m.subs.cursor++
+			}
+		})
 	}
 }
 
