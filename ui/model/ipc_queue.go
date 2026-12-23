@@ -398,6 +398,7 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 			m.stopPlayback()
 		}
 		m.replacePlaylistAt(tracks, start)
+		m.clearLoadedPlaylist()
 		if !expanded {
 			m.setLoadedLocalPlaylist(name, loaded)
 		}

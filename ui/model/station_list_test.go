@@ -79,8 +79,8 @@ func TestStationListPlaysItsStream(t *testing.T) {
 }
 
 // queue.load lists each channel of a station whose URL is a list. Such a queue
-// is no copy of a saved playlist. A list with more rows keeps them, and so does
-// a saved station whose URL names 1 stream.
+// is no copy of a saved playlist, also when the old queue was one. A list with
+// more rows keeps them, and so does a saved station whose URL names 1 stream.
 func TestIPCQueueLoadListsTheChannelsOfAStation(t *testing.T) {
 	server := stationListServer(t)
 	station := playlist.Track{Path: server + "/channels.m3u", Title: "Radio", Stream: true, Realtime: true}
@@ -107,7 +107,7 @@ func TestIPCQueueLoadListsTheChannelsOfAStation(t *testing.T) {
 			engine := &headlessEngine{}
 			local := remoteListProvider{commandsTestProvider{name: "Local"}, tc.tracks}
 			m := newHeadlessModel(t, engine, []provider.Entry{{Key: "local", Name: "Local", Provider: local}})
-			m.localProvider = local
+			m.localProvider, m.loadedPlaylist = local, "Old"
 			msg := ipcCall(t, "queue.load", ipc.Params{Playlist: "Mix", Index: tc.index})
 			for _, result := range runCmd(m.handleIPCCall(msg)) {
 				updated, cmd := m.Update(result)
