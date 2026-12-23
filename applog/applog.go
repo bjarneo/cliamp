@@ -54,47 +54,44 @@ const maxEntries = 4
 var (
 	logger atomic.Pointer[slog.Logger]
 
-	mu          sync.Mutex
-	entries     []Entry
-	currentFile io.Closer
+	mu      sync.Mutex
+	entries []Entry
 )
 
 func init() {
 	logger.Store(slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
-// Init opens path for append, installs a slog text handler at the given
-// level, and returns a close func. Calling Init twice closes the previous
-// file before swapping handlers.
+// logFile appends to the log at its path. A user can delete the log while
+// cliamp runs, so each line opens it again.
+type logFile string
+
+func (path logFile) Write(p []byte) (int, error) {
+	f, err := os.OpenFile(string(path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	return f.Write(p)
+}
+
+// Init sends the lines at the given level to the log at path and returns a
+// close func. A second Init moves the lines to its own log, and the close func
+// of the first one then does nothing.
 func Init(path string, level Level) (func() error, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create log dir: %w", err)
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
+	out := logFile(path)
+	if _, err := out.Write(nil); err != nil { // creates the log
 		return nil, fmt.Errorf("open log file: %w", err)
 	}
 
-	h := slog.NewTextHandler(f, &slog.HandlerOptions{Level: level})
-	logger.Store(slog.New(h))
-
-	mu.Lock()
-	prev := currentFile
-	currentFile = f
-	mu.Unlock()
-	if prev != nil {
-		_ = prev.Close()
-	}
-
+	lg := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level}))
+	logger.Store(lg)
 	return func() error {
-		mu.Lock()
-		defer mu.Unlock()
-		if currentFile != f {
-			return nil
-		}
-		currentFile = nil
-		logger.Store(slog.New(slog.NewTextHandler(io.Discard, nil)))
-		return f.Close()
+		logger.CompareAndSwap(lg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		return nil
 	}, nil
 }
 

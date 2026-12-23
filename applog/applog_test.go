@@ -18,10 +18,6 @@ func reset(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	entries = nil
-	if currentFile != nil {
-		_ = currentFile.Close()
-		currentFile = nil
-	}
 	logger.Store(slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
@@ -169,6 +165,26 @@ func TestInitStaleCloseDoesNotCloseNewerLogFile(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "still-open") {
 		t.Fatalf("two.log = %q, want entry written after stale close1()", data)
+	}
+}
+
+// A user can delete the log while cliamp runs. The next line starts a new one.
+func TestLogAfterADelete(t *testing.T) {
+	reset(t)
+	path := filepath.Join(t.TempDir(), "cliamp.log")
+	closeLog, err := Init(path, LevelInfo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLog()
+	Info("first")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	Info("second")
+	data, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(data), "first") || !strings.Contains(string(data), "second") {
+		t.Fatalf("log = %q (error %v), want only the line after the delete", data, err)
 	}
 }
 
