@@ -35,6 +35,8 @@ type Playlist struct {
 	mu             sync.RWMutex
 	revision       uint64
 	listRevision   uint64
+	detailsFrom    uint64 // only SetTrack raised revision from here to detailsTo
+	detailsTo      uint64
 	tracks         []Track
 	order          []int // indices into tracks, shuffled or sequential
 	orderPos       []int // inverse map from track index to position in order
@@ -375,6 +377,18 @@ func (p *Playlist) ListRevision() uint64 {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.listRevision
+}
+
+// ChangedSince reports whether the playlist changed after revision. New
+// details of a track do not count, because each track keeps its index.
+func (p *Playlist) ChangedSince(revision uint64) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	from := p.revision
+	if p.detailsTo == p.revision {
+		from = p.detailsFrom
+	}
+	return revision < from || revision > p.revision
 }
 
 // edited raises both revisions after an edit of the rows or of the play-next
@@ -1341,7 +1355,11 @@ func (p *Playlist) SetTrack(i int, t Track) {
 			return
 		}
 		p.tracks[i] = t
+		if p.detailsTo != p.revision {
+			p.detailsFrom = p.revision
+		}
 		p.revision++
+		p.detailsTo = p.revision
 	}
 }
 

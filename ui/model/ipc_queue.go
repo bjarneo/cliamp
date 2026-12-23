@@ -294,7 +294,7 @@ func (m *Model) ipcInsert(j ipcJob, tracks []playlist.Track, p ipc.Params) tea.C
 		j.fail(failure)
 		return nil
 	}
-	if p.IfRevision != nil && *p.IfRevision != m.playlist.Revision() {
+	if p.IfRevision != nil && m.playlist.ChangedSince(*p.IfRevision) {
 		j.fail(revisionConflict(m.playlist.Revision()))
 		return nil
 	}

@@ -88,8 +88,9 @@ type PlayerState struct {
 }
 
 // QueueState describes the queue. Index is -1 when the queue has no current
-// track. Revision changes with each change to the queue or to the play-next
-// order. Give it as if_revision to refuse an edit on a queue that changed.
+// track. Revision changes with each change to the queue, to the details of its
+// tracks or to the play-next order. Give it as if_revision to refuse an edit on
+// a queue whose tracks or order changed.
 // Current is the current track of the queue, which differs from the track
 // that plays while the player is detached.
 type QueueState struct {

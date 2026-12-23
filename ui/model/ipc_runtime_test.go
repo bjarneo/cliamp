@@ -181,6 +181,29 @@ func TestIPCRevisionConflictPreventsMutation(t *testing.T) {
 	}
 }
 
+// The length of a file arrives after its start and raises the queue revision.
+// An edit that names the revision from before the start then still runs, because
+// each track keeps its index. After that edit, the old revision is stale.
+func TestIPCRevisionAllowsNewTrackDetails(t *testing.T) {
+	engine := &headlessEngine{}
+	engine.duration = 3 * time.Minute
+	m := newHeadlessModel(t, engine, nil)
+	one, two := ipc.Track{Path: "/music/one.flac"}, ipc.Track{Path: "/music/two.flac"}
+	msg := ipcCall(t, "queue.add", ipc.Params{Tracks: []ipc.Track{one, two}, Play: true})
+	settleStarts(&m, m.handleIPCCall(msg))
+	job, _ := msg.Call.Jobs.Get(msg.Call.JobID)
+	before := ipcResult[ipc.AddResult](t, ipcOutcome{method: "queue.add", job: job}).State.Queue.Revision
+	if got := m.playlist.Tracks()[0].DurationSecs; got != 180 || m.playlist.Revision() == before {
+		t.Fatalf("length = %d at revision %d, want 180 at a revision above %d", got, m.playlist.Revision(), before)
+	}
+
+	runIPC(t, &m, "queue.add", ipc.Params{Tracks: []ipc.Track{two}, IfRevision: &before}).mustOK(t)
+	outcome := runIPC(t, &m, "queue.remove", ipc.Params{Index: new(1), IfRevision: &before})
+	if outcome.code() != ipc.CodeConflict || m.playlist.Len() != 3 {
+		t.Fatalf("queue.remove after the edit = %q with %d tracks, want %s with 3", outcome.code(), m.playlist.Len(), ipc.CodeConflict)
+	}
+}
+
 func TestIPCQueueRemoveStopsActivePlayback(t *testing.T) {
 	engine := &playbackFakeEngine{playing: true}
 	pl := playlist.New()

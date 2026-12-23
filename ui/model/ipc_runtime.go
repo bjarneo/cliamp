@@ -162,7 +162,7 @@ func (m *Model) handleIPCCall(msg IPCCallMsg) tea.Cmd {
 	}
 	j := ipcJob{call: call, ctx: ctx}
 	p := call.Params
-	if p.IfRevision != nil && m.playlist != nil && *p.IfRevision != m.playlist.Revision() {
+	if p.IfRevision != nil && m.playlist != nil && m.playlist.ChangedSince(*p.IfRevision) {
 		j.fail(revisionConflict(m.playlist.Revision()))
 		return nil
 	}

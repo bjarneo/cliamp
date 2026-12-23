@@ -586,7 +586,7 @@ func maxItems(p Param, n int) Param {
 var (
 	pOffset     = atLeast(param("offset", TypeInteger, "Index of the first item of the page. The default is 0."), 0)
 	pLimit      = between(param("limit", TypeInteger, "Most items on the page. The default depends on the method."), 1, 500)
-	pIfRevision = atLeast(param("if_revision", TypeInteger, "Refuse the edit with conflict when the queue revision is not this value."), 0)
+	pIfRevision = atLeast(param("if_revision", TypeInteger, "Refuse the edit with conflict when the queue changed after this revision. New details of a track do not count."), 0)
 	pProvider   = required(param("provider", TypeString, "Key of the provider, from provider.list."))
 	pSaved      = param("provider", TypeString, "Key of a provider that can save playlists. The default is local.")
 	pEnabled    = param("enabled", TypeBoolean, "true turns it on and false turns it off. Without it the method toggles.")

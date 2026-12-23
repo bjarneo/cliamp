@@ -211,6 +211,50 @@ func TestListRevision(t *testing.T) {
 	}
 }
 
+// New details of a track leave its index alone, so they do not count as a
+// change since an older revision. Each other change counts.
+func TestChangedSince(t *testing.T) {
+	details := func(p *Playlist) {
+		track, _ := p.Track(0)
+		track.DurationSecs++
+		p.SetTrack(0, track)
+	}
+	next := func(p *Playlist) { p.Next() }
+	remove := func(p *Playlist) { p.Remove(3) }
+	for _, tt := range []struct {
+		name  string
+		steps []func(*Playlist)
+		want  bool
+	}{
+		{name: "nothing"},
+		{name: "new details", steps: []func(*Playlist){details}},
+		{name: "new details twice", steps: []func(*Playlist){details, details}},
+		{name: "track change", steps: []func(*Playlist){next}, want: true},
+		{name: "edit", steps: []func(*Playlist){remove}, want: true},
+		{name: "edit before new details", steps: []func(*Playlist){remove, details}, want: true},
+		{name: "edit after new details", steps: []func(*Playlist){details, remove}, want: true},
+		{name: "edit between new details", steps: []func(*Playlist){details, remove, details}, want: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := makePlaylist(4, false)
+			details(p)
+			revision := p.Revision()
+			for _, step := range tt.steps {
+				step(p)
+			}
+			if got := p.ChangedSince(revision); got != tt.want {
+				t.Errorf("ChangedSince(%d) = %v at revision %d, want %v", revision, got, p.Revision(), tt.want)
+			}
+			if p.ChangedSince(p.Revision()) {
+				t.Error("the playlist changed since its own revision")
+			}
+			if !p.ChangedSince(p.Revision() + 1) {
+				t.Error("a revision that does not exist yet counts as the current one")
+			}
+		})
+	}
+}
+
 func TestRevisionUnchangedByNoopMutations(t *testing.T) {
 	tests := []struct {
 		name  string
