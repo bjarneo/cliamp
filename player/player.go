@@ -449,6 +449,8 @@ func (p *Player) playExternalForGeneration(ext ExternalPlayer, path string, know
 	p.paused.Store(false)
 	p.mu.Unlock()
 	p.lifecycleMu.Unlock()
+	// A volume change during Play did not reach ext, because it was not active.
+	p.syncExternalVolume(ext)
 	return nil
 }
 

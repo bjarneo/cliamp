@@ -199,6 +199,37 @@ func TestExternalPlayerLifecycle(t *testing.T) {
 	}
 }
 
+// The first start of an external player can take seconds. The player is not
+// active in that time, so a volume or mute change must reach it after the start.
+func TestExternalPlayerGetsAVolumeChangeDuringItsStart(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		change func(p *Player)
+		want   float64
+	}{
+		{"volume", func(p *Player) { p.SetVolume(-30) }, -30},
+		{"mute", func(p *Player) { p.SetMuted(true) }, -50},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newTestPlayer()
+			p.gapless = &gaplessStreamer{}
+			p.suspended = true
+			ext := &fakeExternalPlayer{playHook: func(context.Context, string) error {
+				tt.change(p)
+				return nil
+			}}
+			p.RegisterExternalPlayer("spotify:", ext)
+
+			if err := p.PlayAt("spotify:track:abc", 3*time.Minute, 0); err != nil {
+				t.Fatalf("PlayAt() error = %v", err)
+			}
+			if ext.volDB != tt.want {
+				t.Errorf("volume = %v, want %v", ext.volDB, tt.want)
+			}
+		})
+	}
+}
+
 func TestExternalPlayerCancelledByNewGeneration(t *testing.T) {
 	p := newTestPlayer()
 	p.gapless = &gaplessStreamer{}
