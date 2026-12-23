@@ -67,7 +67,7 @@ func TestPluginLogAfterADelete(t *testing.T) {
 	defer l.close()
 	l.log("hello", "info", "one")
 	if err := os.Remove(path); err != nil {
-		t.Skipf("the system keeps an open file: %v", err)
+		t.Fatal(err)
 	}
 	l.log("hello", "info", "two")
 	l.log("hello", "info", "three")

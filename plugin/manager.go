@@ -240,7 +240,7 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 			return fmt.Errorf("duplicate plugin name %q", i.Name)
 		}
 	}
-	p := &guest{Manifest: i, manager: m, instance: instance, config: cfg[i.ID], queue: make(chan func(), eventQueueSize), keys: maps.Clone(i.Keys), retained: make(map[string]bool), timers: make(map[string]context.CancelFunc), images: make(map[int]bool), hangs: make(map[string]int)}
+	p := &guest{Manifest: i, manager: m, instance: instance, config: cfg[i.ID], queue: make(chan func(), eventQueueSize), keys: maps.Clone(i.Keys), retained: make(map[string]bool), timers: make(map[string]context.CancelFunc), images: make(map[int]bool), hangs: make(map[string]int), needsInit: true}
 	if p.keys == nil {
 		p.keys = map[string]string{}
 	}

@@ -255,7 +255,8 @@ func (m *Manager) RenderVis(name string, bands [10]float64, rows, cols int, numb
 				p.restarted = time.Now()
 				p.needsInit = true
 			}
-			// A reload, an event or a command also starts an instance.
+			// A reload, an event or a command also starts an instance, and a
+			// pane of the layout draws without InitVis.
 			if p.needsInit {
 				p.needsInit = false // also when the host stopped the hook
 				_, _ = p.hook(m.ctx, "vis.init", map[string]int{"rows": rows, "cols": cols})

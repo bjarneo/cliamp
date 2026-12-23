@@ -98,7 +98,8 @@ func TestHostAndIsolation(t *testing.T) {
 
 // A frame that traps or hangs ends the instance. A later frame starts it again.
 // The visualizer reads its settings in vis.init, so each new instance gets it
-// before the first frame, also when a command or a reload started the instance.
+// before the first frame, also in a pane of the layout, which sends no vis.init,
+// and when a command or a reload started the instance.
 func TestDrawAfterFailedFrame(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
@@ -123,6 +124,7 @@ func TestDrawAfterFailedFrame(t *testing.T) {
 		band float64
 		then func() // runs before the next frame
 	}{
+		{"start", 0, func() {}},
 		{"trap", 8, func() {}},
 		{"loop", 9, func() {}},
 		{"trap and a command", 8, func() {
@@ -153,7 +155,7 @@ func TestDrawAfterFailedFrame(t *testing.T) {
 		}
 		restarts = append(restarts, m.plugins[0].restarted)
 	}
-	if wait := restarts[1].Sub(restarts[0]); wait < time.Second {
+	if wait := restarts[2].Sub(restarts[1]); wait < time.Second {
 		t.Errorf("the frames started 2 instances within %v, want at most 1 per second", wait)
 	}
 }
