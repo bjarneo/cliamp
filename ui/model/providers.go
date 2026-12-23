@@ -1051,7 +1051,8 @@ func (m *Model) openNavBrowserRoute(prov playlist.Provider, mode provider.Browse
 		}
 		m.navBrowser.mode = navBrowseModeByAlbum
 		m.navBrowser.albumLoading = true
-		return fetchNavAlbumListCmd(browser, m.navBrowser.sortType, 0, m.nextNavRequest())
+		b, gen := navRequest(m, browser)
+		return fetchNavAlbumListCmd(b, m.navBrowser.sortType, 0, gen)
 	case provider.BrowseArtists, provider.BrowseArtistAlbums:
 		browser, ok := provider.As[provider.ArtistBrowser](prov)
 		if !ok {
@@ -1064,7 +1065,7 @@ func (m *Model) openNavBrowserRoute(prov playlist.Provider, mode provider.Browse
 			m.navBrowser.mode = navBrowseModeByArtist
 		}
 		m.navBrowser.loading = true
-		return fetchNavArtistsCmd(browser, m.nextNavRequest())
+		return fetchNavArtistsCmd(navRequest(m, browser))
 	case provider.BrowseGenres:
 		browser := m.navBrowser.genreBrowser
 		if router, ok := provider.As[provider.GenreBrowseRouter](prov); ok && entryID != "" {
@@ -1077,7 +1078,7 @@ func (m *Model) openNavBrowserRoute(prov playlist.Provider, mode provider.Browse
 		m.navBrowser.genreBrowser = browser
 		m.navBrowser.mode = navBrowseModeByGenre
 		m.navBrowser.loading = true
-		return fetchNavGenresCmd(browser, m.nextNavRequest())
+		return fetchNavGenresCmd(navRequest(m, browser))
 	default:
 		m.navBrowser.visible = false
 		return nil
@@ -1140,7 +1141,8 @@ func (m *Model) openSelectedTrackArtistBrowser() (tea.Cmd, bool) {
 		m.navBrowser.openInPlaylist = entry.OpenInPlaylist
 	}
 	m.navBrowser.loading = true
-	return fetchNavArtistAlbumsCmd(target.browser, target.artist.ID, m.nextNavRequest()), true
+	b, gen := navRequest(m, target.browser)
+	return fetchNavArtistAlbumsCmd(b, target.artist.ID, gen), true
 }
 
 func (m *Model) newNavContext() (context.Context, context.CancelFunc) {
@@ -1162,6 +1164,15 @@ func (m *Model) cancelNavContext() {
 func (m *Model) nextNavRequest() uint64 {
 	m.cancelNavContext()
 	return nextRequest(&m.requests.nav)
+}
+
+// navRequest starts a request of the browser that calls b. The next request and
+// the end of the browser cancel the call, because a list of a plugin holds up
+// the next track.
+func navRequest[T any](m *Model, b T) (T, uint64) {
+	gen := m.nextNavRequest()
+	ctx, _ := m.newNavContext()
+	return bound(ctx, b), gen
 }
 
 func (m *Model) cancelNavRequests() {
@@ -1227,6 +1238,7 @@ func (m *Model) fetchNavArtistAllTracksCmd(ab provider.ArtistBrowser, artistID s
 	gen := m.nextNavRequest()
 	ctx, cancel := m.newNavContext()
 	loader, _ := provider.As[provider.AlbumTrackLoader](m.navBrowser.prov)
+	ab, loader = bound(ctx, ab), bound(ctx, loader)
 	return func() tea.Msg {
 		defer cancel()
 		if err := ctx.Err(); err != nil {

@@ -424,7 +424,7 @@ func TestNewSignInEndsTheOldOne(t *testing.T) {
 		case <-r.Context().Done():
 		}
 	})
-	p := features{&Source{guest: m.plugins[0]}}
+	p := features{Source: &Source{guest: m.plugins[0]}}
 	wait := func(what string, c <-chan error) error {
 		t.Helper()
 		select {

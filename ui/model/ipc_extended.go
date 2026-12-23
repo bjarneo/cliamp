@@ -195,16 +195,16 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			return nil
 		}
 		if method == "provider.artist_albums" {
-			return ipcWork(j, func(context.Context) (any, *ipc.Error) {
-				albums, err := browser.ArtistAlbums(p.Artist)
+			return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+				albums, err := bound(ctx, browser).ArtistAlbums(p.Artist)
 				if err != nil {
 					return nil, refused(err)
 				}
 				return pageSlice(albums, p.Offset, p.Limit, defaultPageLimit, albumInfo), nil
 			})
 		}
-		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
-			artists, err := browser.Artists()
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			artists, err := bound(ctx, browser).Artists()
 			if err != nil {
 				return nil, failed(err)
 			}
@@ -218,7 +218,8 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			j.fail(unsupported(entry, "albums"))
 			return nil
 		}
-		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			browser := bound(ctx, browser)
 			sort := p.Sort
 			if sort == "" {
 				sort = browser.DefaultAlbumSort()

@@ -167,8 +167,99 @@ func (p longWindowProvider) TracksWindow(ctx context.Context, id string, _, _ in
 	return tracks, false, err
 }
 
+// longBrowser also loads each list of the browser until its context ends. It
+// returns albums at once.
+type longBrowser struct {
+	longListProvider
+	ctx    context.Context
+	albums []provider.AlbumInfo
+}
+
+func (p longBrowser) WithContext(ctx context.Context) any {
+	p.ctx = ctx
+	return p
+}
+
+func (p longBrowser) wait() error {
+	_, err := p.TracksContext(p.ctx, "")
+	return err
+}
+
+func (p longBrowser) Artists() ([]provider.ArtistInfo, error) { return nil, p.wait() }
+
+func (p longBrowser) ArtistAlbums(string) ([]provider.AlbumInfo, error) {
+	if p.albums != nil {
+		return p.albums, nil
+	}
+	return nil, p.wait()
+}
+
+func (p longBrowser) AlbumList(string, int, int) ([]provider.AlbumInfo, error) { return nil, p.wait() }
+
+func (longBrowser) AlbumSortTypes() []provider.SortType { return []provider.SortType{{ID: "name"}} }
+
+func (longBrowser) DefaultAlbumSort() string { return "name" }
+
+func (p longBrowser) AlbumTracks(string) ([]playlist.Track, error) { return nil, p.wait() }
+
+func (p longBrowser) Genres() ([]provider.GenreInfo, error) { return nil, p.wait() }
+
+func (longBrowser) GenreSortTypes() []provider.SortType { return []provider.SortType{{ID: "name"}} }
+
+func (p longBrowser) GenreTracks(string, string) ([]playlist.Track, error) { return nil, p.wait() }
+
+// A list that the user leaves in the browser holds up the next track of the
+// same plugin, as a list of the source pane does.
+func TestLeavingTheBrowserStopsItsLoad(t *testing.T) {
+	open := func(mode provider.BrowseMode) func(*Model, longBrowser) tea.Cmd {
+		return func(m *Model, p longBrowser) tea.Cmd { return m.openNavBrowserAt(p, mode) }
+	}
+	at := func(key string, mode navBrowseModeType, screen navBrowseScreenType) func(*Model, longBrowser) tea.Cmd {
+		return func(m *Model, p longBrowser) tea.Cmd {
+			m.openNavBrowserWith(p)
+			nav := &m.navBrowser
+			nav.mode, nav.screen = mode, screen
+			nav.artists, nav.albums = []provider.ArtistInfo{{ID: "1"}}, []provider.AlbumInfo{{ID: "1"}, {ID: "2"}}
+			nav.genreSorts = p.GenreSortTypes()
+			return press(t, m, key)
+		}
+	}
+	const list, sorts = navBrowseScreenList, navBrowseScreenAlbums
+	for _, tc := range []struct {
+		name   string
+		albums []provider.AlbumInfo
+		load   func(*Model, longBrowser) tea.Cmd
+	}{
+		{"artists", nil, open(provider.BrowseArtists)},
+		{"albums", nil, open(provider.BrowseAlbums)},
+		{"genres", nil, open(provider.BrowseGenres)},
+		{"albums of an artist", nil, at("enter", navBrowseModeByArtistAlbum, list)},
+		{"albums for the tracks of an artist", nil, at("enter", navBrowseModeByArtist, list)},
+		{"tracks of an artist", []provider.AlbumInfo{{ID: "1"}}, at("enter", navBrowseModeByArtist, list)},
+		{"tracks of an album", nil, at("enter", navBrowseModeByAlbum, list)},
+		{"tracks of a genre", nil, at("enter", navBrowseModeByGenre, sorts)},
+		{"more albums", nil, at("down", navBrowseModeByAlbum, list)},
+		{"albums in another order", nil, at("s", navBrowseModeByAlbum, list)},
+		{"all albums for a filter", nil, at("/", navBrowseModeByAlbum, list)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prov := longBrowser{newLongListProvider(), context.Background(), tc.albums}
+			m := keybindingTestModel()
+			load := tc.load(&m, prov)
+			if load == nil {
+				t.Fatal("no load started")
+			}
+			go runCmd(load)
+			waitClosed(t, prov.started, "the provider call did not start")
+			press(t, &m, "esc", "esc") // the first one can close the filter
+			waitClosed(t, prov.stopped, "the load did not stop")
+		})
+	}
+}
+
 func TestIPCCancelStopsATracksLoad(t *testing.T) {
 	album := func(p longListProvider) playlist.Provider { return longAlbumProvider{p} }
+	browser := func(p longListProvider) playlist.Provider { return longBrowser{p, context.Background(), nil} }
 	window := func(p longListProvider) playlist.Provider { return longWindowProvider{p} }
 	for _, tc := range []struct {
 		name, method string
@@ -178,6 +269,9 @@ func TestIPCCancelStopsATracksLoad(t *testing.T) {
 		{"tracks", "provider.tracks", ipc.Params{Provider: "long", Playlist: "1"}, album},
 		{"window of the tracks", "provider.tracks", ipc.Params{Provider: "long", Playlist: "1"}, window},
 		{"album tracks", "provider.album_tracks", ipc.Params{Provider: "long", Album: "1"}, album},
+		{"artists", "provider.artists", ipc.Params{Provider: "long"}, browser},
+		{"albums of an artist", "provider.artist_albums", ipc.Params{Provider: "long", Artist: "1"}, browser},
+		{"albums", "provider.albums", ipc.Params{Provider: "long"}, browser},
 		{"queue from a list", "queue.load", ipc.Params{Provider: "long", Playlist: "1"}, album},
 		{"queue from an album", "queue.load", ipc.Params{Provider: "long", Album: "1"}, album},
 	} {

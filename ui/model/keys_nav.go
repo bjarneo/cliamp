@@ -263,7 +263,8 @@ func (m *Model) handleNavGenreSortKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.navBrowser.selGenreSort = m.navBrowser.genreSorts[rawIdx]
 		m.navBrowser.loading = true
 		m.navClearSearchKeepingCursor(rawIdx)
-		return fetchNavGenreTracksCmd(browser, m.navBrowser.selGenre.ID, m.navBrowser.selGenreSort.ID, m.nextNavRequest())
+		b, gen := navRequest(m, browser)
+		return fetchNavGenreTracksCmd(b, m.navBrowser.selGenre.ID, m.navBrowser.selGenreSort.ID, gen)
 	case "esc", "b", "h", "left", "backspace":
 		m.cancelNavRequests()
 		m.restoreNavPlace(navBrowseScreenList)
@@ -330,7 +331,8 @@ func (m *Model) handleNavArtistListKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.navBrowser.cursor = 0
 			m.navBrowser.scroll = 0
 			m.navClearSearch()
-			return fetchNavArtistAlbumsCmd(ab, artist.ID, m.nextNavRequest())
+			b, gen := navRequest(m, ab)
+			return fetchNavArtistAlbumsCmd(b, artist.ID, gen)
 		}
 		m.navClearSearchKeepingCursor(rawIdx)
 		return m.fetchNavArtistAllTracksCmd(ab, artist.ID)
@@ -356,7 +358,8 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 			m.navBrowser.search == "" && !m.navBrowser.albumLoading && !m.navBrowser.albumDone {
 			if ab, ok := provider.As[provider.AlbumBrowser](m.navBrowser.prov); ok {
 				m.navBrowser.albumLoading = true
-				return fetchNavAlbumListCmd(ab, m.navBrowser.sortType, listLen, m.nextNavRequest())
+				b, gen := navRequest(m, ab)
+				return fetchNavAlbumListCmd(b, m.navBrowser.sortType, listLen, gen)
 			}
 		}
 		return nil
@@ -380,7 +383,8 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 		m.navBrowser.selAlbum = album
 		m.navBrowser.loading = true
 		m.navClearSearchKeepingCursor(rawIdx)
-		return fetchNavAlbumTracksCmd(l, album.ID, m.nextNavRequest())
+		b, gen := navRequest(m, l)
+		return fetchNavAlbumTracksCmd(b, album.ID, gen)
 	case "f":
 		if m.navBrowser.loading || m.navBrowser.albumLoading {
 			return nil
@@ -409,7 +413,8 @@ func (m *Model) handleNavAlbumListKey(msg tea.KeyPressMsg, artistAlbums bool) te
 				m.status.Errorf(statusTTLDefault, "Sort save failed: %s", err)
 			}
 		}
-		return fetchNavAlbumListCmd(ab, m.navBrowser.sortType, 0, m.nextNavRequest())
+		b, gen := navRequest(m, ab)
+		return fetchNavAlbumListCmd(b, m.navBrowser.sortType, 0, gen)
 	case "esc", "b", "h", "left", "backspace":
 		if artistAlbums {
 			m.cancelNavRequests()

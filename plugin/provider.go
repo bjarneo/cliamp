@@ -68,7 +68,17 @@ type Source struct {
 	artWait         time.Duration // the wait before that lookup
 }
 
-type features struct{ *Source }
+type features struct {
+	*Source
+	ctx context.Context // ends the lists of the browser
+}
+
+// WithContext returns f with these lists bound to ctx. A list holds the worker,
+// so the caller ends a list that nobody waits for.
+func (f features) WithContext(ctx context.Context) any {
+	f.ctx = ctx
+	return f
+}
 
 func (m *Manager) Providers() []provider.Entry {
 	var entries []provider.Entry
@@ -78,7 +88,7 @@ func (m *Manager) Providers() []provider.Entry {
 		}
 		for _, v := range append([]wasm.View{{ID: g.ID, Name: g.Name}}, g.Provider.Views...) {
 			s := &Source{guest: g, view: v, caps: make(map[reflect.Type]any)}
-			f := features{s}
+			f := features{s, context.Background()}
 			if len(g.Provider.Labels) == 2 {
 				expose[provider.BrowseLabeler](f)
 			}
@@ -209,8 +219,11 @@ func (a codeAuth) Authenticate(code string) error {
 }
 
 func fetch[T any](s *Source, op string, in args) (T, error) {
+	return fetchContext[T](context.Background(), s, op, in)
+}
+func fetchContext[T any](ctx context.Context, s *Source, op string, in args) (T, error) {
 	var out T
-	err := s.call(context.Background(), op, in, &out)
+	err := s.call(ctx, op, in, &out)
 	return out, err
 }
 func (s *Source) Playlists() ([]playlist.PlaylistInfo, error) {
@@ -436,13 +449,13 @@ func (f features) TracksWindow(ctx context.Context, id string, offset, limit int
 	return tracks, page.More, err
 }
 func (f features) Artists() ([]provider.ArtistInfo, error) {
-	return fetch[[]provider.ArtistInfo](f.Source, "artists", nil)
+	return fetchContext[[]provider.ArtistInfo](f.ctx, f.Source, "artists", nil)
 }
 func (f features) ArtistAlbums(id string) ([]provider.AlbumInfo, error) {
-	return fetch[[]provider.AlbumInfo](f.Source, "artist_albums", args{"id": id})
+	return fetchContext[[]provider.AlbumInfo](f.ctx, f.Source, "artist_albums", args{"id": id})
 }
 func (f features) AlbumList(sort string, offset, size int) ([]provider.AlbumInfo, error) {
-	return fetch[[]provider.AlbumInfo](f.Source, "albums", args{"sort": sort, "offset": offset, "limit": size})
+	return fetchContext[[]provider.AlbumInfo](f.ctx, f.Source, "albums", args{"sort": sort, "offset": offset, "limit": size})
 }
 func (f features) DefaultAlbumSort() string {
 	if values := f.guest.Provider.AlbumSort; len(values) > 0 {
@@ -464,13 +477,13 @@ func (f features) AlbumSortTypes() []provider.SortType {
 	return []provider.SortType{{ID: "name", Label: "Name"}, {ID: "newest", Label: "Newest"}}
 }
 func (f features) AlbumTracks(id string) ([]playlist.Track, error) {
-	return f.AlbumTracksContext(context.Background(), id)
+	return f.AlbumTracksContext(f.ctx, id)
 }
 func (f features) AlbumTracksContext(ctx context.Context, id string) ([]playlist.Track, error) {
 	return f.tracks(ctx, "album_tracks", args{"id": id})
 }
 func (f features) Genres() ([]provider.GenreInfo, error) {
-	return fetch[[]provider.GenreInfo](f.Source, "genres", nil)
+	return fetchContext[[]provider.GenreInfo](f.ctx, f.Source, "genres", nil)
 }
 func (f features) GenreSortTypes() []provider.SortType {
 	if len(f.guest.Provider.GenreSort) > 0 {
@@ -495,7 +508,7 @@ func (f features) SetChats(ids []string) error {
 	return f.call(context.Background(), "set_chats", args{"ids": ids}, nil)
 }
 func (f features) GenreTracks(id, sort string) ([]playlist.Track, error) {
-	return f.tracks(context.Background(), "genre_tracks", args{"id": id, "sort": sort})
+	return f.tracks(f.ctx, "genre_tracks", args{"id": id, "sort": sort})
 }
 func (f features) CanRelate(t playlist.Track) bool { return f.Owns(t) }
 func (f features) RelatedTracks(ctx context.Context, t playlist.Track, n int) ([]playlist.Track, error) {

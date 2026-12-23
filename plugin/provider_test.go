@@ -1,6 +1,8 @@
 package plugin
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +41,29 @@ func TestInstalledProviderDoesNotCompile(t *testing.T) {
 	if !InstalledProvider("p") {
 		t.Error("refused the approved provider")
 	}
+}
+
+// The browser binds the lists of a provider to a context. The worker of this
+// plugin is busy, so only the end of the context ends a list.
+func TestListsEndWithTheirContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		g := &guest{Manifest: wasm.Manifest{ID: "p", Name: "P"}, manager: &Manager{requests: context.Background()}, queue: make(chan func(), eventQueueSize)}
+		f := features{Source: &Source{guest: g}}.WithContext(ctx).(features)
+		for name, list := range map[string]func() error{
+			"artists":       func() error { _, err := f.Artists(); return err },
+			"artist albums": func() error { _, err := f.ArtistAlbums("1"); return err },
+			"albums":        func() error { _, err := f.AlbumList("name", 0, 10); return err },
+			"album tracks":  func() error { _, err := f.AlbumTracks("1"); return err },
+			"genres":        func() error { _, err := f.Genres(); return err },
+			"genre tracks":  func() error { _, err := f.GenreTracks("1", "name"); return err },
+		} {
+			if err := list(); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("%s: %v, want the end of the context", name, err)
+			}
+		}
+	})
 }
 
 func TestSourceConvert(t *testing.T) {

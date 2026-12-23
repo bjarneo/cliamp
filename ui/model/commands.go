@@ -501,6 +501,16 @@ func loadAlbumTracks(ctx context.Context, loader provider.AlbumTrackLoader, albu
 	return loader.AlbumTracks(albumID)
 }
 
+// bound returns b with its lists bound to ctx, when b belongs to a plugin.
+func bound[T any](ctx context.Context, b T) T {
+	if p, ok := any(b).(interface{ WithContext(context.Context) any }); ok {
+		if c, ok := p.WithContext(ctx).(T); ok {
+			return c
+		}
+	}
+	return b
+}
+
 func fetchTracksCmd(ctx context.Context, prov playlist.Provider, playlistID string, gen uint64) tea.Cmd {
 	return func() tea.Msg {
 		tracks, err := loadTracks(ctx, prov, playlistID)
@@ -596,6 +606,7 @@ func fetchNavAlbumListCmd(b provider.AlbumBrowser, sortType string, offset int, 
 // page.
 func fetchNavRemainingAlbumsCmd(ctx context.Context, cancel context.CancelFunc, b provider.AlbumBrowser, sortType string, loaded []provider.AlbumInfo, gen uint64) tea.Cmd {
 	ctx = requestContext(ctx)
+	b = bound(ctx, b)
 	return func() tea.Msg {
 		if cancel != nil {
 			defer cancel()
