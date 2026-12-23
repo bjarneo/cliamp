@@ -607,10 +607,12 @@ func TestLeftPositionReachesALocalStore(t *testing.T) {
 		{name: "quit after previous went to the start", position: over,
 			setup: func(c *playbackChange) { c.engine.seekable = true; c.run(c.m.prevTrack()) }, msg: playback.QuitMsg{},
 			local: []string{"a.mp3 2m30s of 3m0s", "a.mp3 0s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
-		{name: "quit after a missed start", position: under, setup: missStart(100 * time.Second),
-			msg: playback.QuitMsg{}, local: []string{"a.mp3 1m40s of 3m0s"}},
+		{name: "quit after a missed start", position: under, setup: missStart(100 * time.Second), msg: playback.QuitMsg{}},
 		{name: "stop past half after a missed start", position: over, setup: missStart(170 * time.Second),
-			msg: playback.StopMsg{}, local: []string{"a.mp3 2m50s of 3m0s"}, server: []string{"a.mp3 2m50s of 3m0s"}},
+			msg: playback.StopMsg{}, server: []string{"a.mp3 2m50s of 3m0s"}},
+		{name: "natural end before the position that the start missed", position: 180 * time.Second,
+			setup: func(c *playbackChange) { missStart(200 * time.Second)(c); c.engine.drained = true },
+			msg:   tickMsg(time.Now()), local: []string{"a.mp3 3m0s of 3m0s"}, server: []string{"a.mp3 3m0s of 3m0s"}},
 		{name: "next past the position that the start missed", position: over, setup: missStart(100 * time.Second),
 			msg: playback.NextMsg{}, local: []string{"a.mp3 2m30s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
 		{name: "quit after a missed start and before a seek lands", position: under,
@@ -710,6 +712,9 @@ func TestBrokenStreamIsLeftWhereItBroke(t *testing.T) {
 			listens := report
 			if tt.left < length/2 {
 				listens = nil
+			}
+			if tt.missed > 0 {
+				report = nil // the store keeps the position that the start missed
 			}
 			for _, side := range []struct {
 				name string

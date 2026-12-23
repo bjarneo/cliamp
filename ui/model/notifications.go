@@ -463,8 +463,10 @@ func (m *Model) reportLeftPosition(track playlist.Track, position, duration time
 		// too. A report of 0 would replace the position that the provider
 		// stored for the track, so it needs a seek to the start.
 		return
-	default:
-		position = m.savedPosition(position)
+	case position < m.missedStart:
+		// The track could not start at its stored position. That position
+		// stays until playback passes it.
+		return
 	}
 	m.queueScrobble(reporter, track, position, duration)
 }
@@ -531,6 +533,9 @@ func (m *Model) leaveTrack(elapsed, dur time.Duration) {
 		return
 	}
 	m.playingTrackLeft = true
+	if dur > 0 && elapsed == dur {
+		m.missedStart = 0 // the track played to its end
+	}
 	m.rememberSource(elapsed, dur)
 	m.maybeScrobble(m.playingTrack, elapsed, dur)
 	m.reportLeftPosition(m.playingTrack, elapsed, dur)
