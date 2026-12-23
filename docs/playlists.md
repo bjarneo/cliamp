@@ -343,8 +343,8 @@ need `feed = true` for these URLs. cliamp does not support Atom feeds.
 Run `cliamp` without arguments to open the provider browser of your default provider. The default provider, `cliamp`, lists the cliamp radio channels. See [radio.md](radio.md#cliamp-radio).
 
 To browse local playlists, press `L`. Use `Up`/`Down` or `j`/`k` to navigate.
-Press `Enter` to open a playlist. Press `Esc` or `b` to return to the
-now-playing playlist without loading it again.
+Press `Enter` to open a playlist. Press `Esc` to return to the now-playing
+playlist without loading it again.
 
 The provider pane shows one source at a time. To browse another source, press
 its key, such as `J` for Jellyfin, or select it with `SRC` in Settings.
