@@ -1239,8 +1239,7 @@ func historyCommand() *cli.Command {
 		Name:  "history",
 		Usage: "show recently played tracks",
 		Description: "Lists recently played tracks. A track is recorded when it starts to play.\n" +
-			"Browse the same data inside the TUI under Local Playlists →\n" +
-			"\"Recently Played\".",
+			"Browse the same data inside the TUI under Local → \"Recently Played\".",
 		Flags: []cli.Flag{
 			&cli.IntFlag{Name: "limit", Usage: "max entries to show (0 = all)", Value: 50},
 			&cli.BoolFlag{Name: "json", Usage: "machine-readable JSON output"},

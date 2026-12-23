@@ -408,7 +408,7 @@ Then `Enter` plays an episode and `a` toggles its play-next queue entry.
 ## Provider playlist list
 
 The playlists pane appears when the focus is on a provider, such as Spotify,
-Navidrome, Podcasts, or Local Playlists:
+Navidrome, Podcasts, or Local:
 
 | Key | Action |
 |---|---|

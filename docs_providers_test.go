@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/external/local"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
@@ -162,6 +163,28 @@ func TestRateHelpNamesProviders(t *testing.T) {
 		_, rates := provider.As[provider.TrackRater](e.Provider)
 		if named := strings.Contains(help, e.Name); named != rates {
 			t.Errorf("the help names %s: %v, want %v\n%s", e.Name, named, rates, help)
+		}
+	}
+}
+
+// TestDocsNameLocalProvider checks that the guides and the help of cliamp
+// history name the local provider as the player does.
+func TestDocsNameLocalProvider(t *testing.T) {
+	read := func(file string) string {
+		data, err := os.ReadFile(filepath.Join("docs", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	name := local.New(nil, nil).Name()
+	for _, tt := range []struct{ where, text, want string }{
+		{"docs/history.md", read("history.md"), "Open the **" + name + "** provider."},
+		{"docs/keybindings.md", read("keybindings.md"), "Navidrome, Podcasts, or " + name + ":"},
+		{"the help of cliamp history", historyCommand().Description, "inside the TUI under " + name + " →"},
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(tt.text), " "), tt.want) {
+			t.Errorf("%s does not say %q", tt.where, tt.want)
 		}
 	}
 }
