@@ -173,7 +173,8 @@ Both depend on `ffmpeg`: the buffered pipeline decodes through it, and the
 length is read with `ffprobe`. Without it, episodes play on the live path,
 unseekable, with the feed's duration. If the probe fails, the feed's duration
 stays. An enclosure served without a `Content-Length`, or with ICY headers, is
-treated as a live stream.
+treated as a live stream. An episode that cannot seek starts at 0:00, and its
+stored position stays until playback passes it.
 
 ## Chart Country
 

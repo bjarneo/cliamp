@@ -346,8 +346,8 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 	// send no audio. scheduleReconnect resets them after streamRecovery.
 	m.reconnect.ytdlLiveDrain = false
 	resumeCmd := m.applyResume()
-	if resumeCmd == nil && m.reconnect.attempts == 0 {
-		m.noteResumed(msg.start)
+	if resumeCmd == nil {
+		m.noteStart(track, msg.start)
 	}
 	historyCmd := m.nowPlaying(track)
 	// A local ffmpeg format starts here too, and its decoded duration can

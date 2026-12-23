@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -953,12 +954,29 @@ func (m *Model) savedPosition(pos time.Duration) time.Duration {
 	return max(pos, m.missedStart)
 }
 
-// noteResumed says that the track plays from its saved position start. It says
-// nothing when the player did not start there.
-func (m *Model) noteResumed(start time.Duration) {
-	if start >= time.Second && m.player.Position() >= start-time.Second {
-		m.status.Showf(statusTTLDefault, "Resumed at %s", formatClock(start))
+// noteStart says that the track plays from its saved position start. A stream
+// that cannot seek plays from the beginning instead, and noteStart then keeps
+// the position that a provider stored. A station has no position, and one
+// without a live flag can have a resume hint, so the hint does not count.
+func (m *Model) noteStart(track playlist.Track, start time.Duration) {
+	switch {
+	case start < time.Second:
+	case m.player.Position() >= start-time.Second:
+		// A restart goes on with the same play.
+		if m.reconnect.attempts == 0 {
+			m.status.Showf(statusTTLDefault, "Resumed at %s", formatClock(start))
+		}
+	case !m.player.Seekable() && !track.IsLive() && m.findTrackPosition(track) != nil:
+		m.missStart(track, start, errors.New("the stream cannot seek"))
 	}
+}
+
+// missStart keeps the saved position start of a track that plays from the
+// beginning, and tells the listener why.
+func (m *Model) missStart(track playlist.Track, start time.Duration, err error) {
+	m.missedStart = start
+	applog.Warn("resume %q at %s: %v", playlist.WithoutLogin(track.Path), formatClock(start), err)
+	m.status.Warningf(statusTTLLong, "Couldn't resume at %s; playing from the start: %s", formatClock(start), err)
 }
 
 // applyResume seeks to the saved resume position if the current track matches
@@ -971,9 +989,7 @@ func (m *Model) applyResume() tea.Cmd {
 	// fail again, so spend the hint and tell the listener.
 	if start, err := m.player.MissedStart(); err != nil {
 		m.clearResume(track)
-		m.missedStart = start
-		applog.Warn("resume %q at %s: %v", playlist.WithoutLogin(track.Path), formatClock(start), err)
-		m.status.Warningf(statusTTLLong, "Couldn't resume at %s; playing from the start: %s", formatClock(start), err)
+		m.missStart(track, start, err)
 		return nil
 	}
 	// secs == 0 is indistinguishable from "never played"; skip resume.

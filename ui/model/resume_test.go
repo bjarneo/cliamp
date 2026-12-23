@@ -132,27 +132,35 @@ func (p *savedPositionProv) CanTrackPosition(track playlist.Track) bool {
 }
 func (p *savedPositionProv) TrackPosition(playlist.Track) time.Duration { return 12 * time.Minute }
 
-// A track that does not start at its beginning says where it starts.
+// A track that does not start at its beginning says where it starts. When the
+// stream of an episode cannot seek, the track says so and the position stays.
 func TestResumedTrackShowsItsPosition(t *testing.T) {
+	const cannotSeek = "Couldn't resume at 12:00; playing from the start: the stream cannot seek"
 	for _, tt := range []struct {
 		name    string
 		path    string
 		hint    int  // seconds
 		ignored bool // the player starts at 0 and cannot seek
+		live    bool
 		restart bool
 		want    string
+		missed  time.Duration // the position that stays
 	}{
 		{name: "local file", path: "/music/mix.flac", hint: 163, want: "Resumed at 02:43"},
 		{name: "position of a provider", path: "http://example/episode.mp3", want: "Resumed at 12:00"},
+		{name: "position of a provider, no seek", path: "http://example/episode.mp3", ignored: true, want: cannotSeek, missed: 12 * time.Minute},
+		{name: "restart, no seek", path: "http://example/episode.mp3", ignored: true, restart: true, want: cannotSeek, missed: 12 * time.Minute},
 		{name: "no saved position", path: "/music/mix.flac"},
 		{name: "start at 0", path: "/music/mix.flac", hint: 163, ignored: true},
+		{name: "station of a provider", path: "http://example/radio", ignored: true, live: true},
+		{name: "station with a hint", path: "http://other/radio", hint: 163, ignored: true},
 		{name: "restart of a broken stream", path: "http://other/song.mp3", hint: 163, restart: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			engine := &playbackFakeEngine{seekable: !tt.ignored, startsAtOffset: !tt.ignored, duration: time.Hour}
 			prov := &savedPositionProv{}
 			pl := playlist.New()
-			pl.Add(playlist.Track{Path: tt.path, Title: "Mix", Stream: playlist.IsURL(tt.path), DurationSecs: 3600})
+			pl.Add(playlist.Track{Path: tt.path, Title: "Mix", Stream: playlist.IsURL(tt.path), Realtime: tt.live, DurationSecs: 3600})
 			m := Model{
 				player: engine, playlist: pl, vis: ui.NewVisualizer(44100), provider: prov,
 				providers: []provider.Entry{{Key: "stub", Name: "Plain", Provider: prov}},
@@ -165,6 +173,9 @@ func TestResumedTrackShowsItsPosition(t *testing.T) {
 			settlePlay(t, &m, start)
 			if m.status.text != tt.want {
 				t.Errorf("status = %q, want %q", m.status.text, tt.want)
+			}
+			if m.missedStart != tt.missed {
+				t.Errorf("missed start = %v, want %v", m.missedStart, tt.missed)
 			}
 		})
 	}
