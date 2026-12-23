@@ -226,11 +226,11 @@ func (m *Model) handleNavGenreListKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		prov, labels := m.navBrowser.prov, m.navLabels()
 		m.status.Activityf(statusTTLLong, "%s: waiting for %s…", labels.genreFavoriteAction(genre.Favorite), prov.Name())
-		rt := m.ensureRuntime()
-		if rt.genreToggle == prov {
+		rt, toggle := m.ensureRuntime(), genreToggle{prov, genre.ID}
+		if rt.genreToggles[toggle] {
 			return nil // The star shows the result of the toggle that still runs.
 		}
-		rt.genreToggle = prov
+		rt.genreToggles[toggle] = true
 		return toggleGenreFavoriteCmd(browser, genreFavoriteMsg{prov: prov, labels: labels, genre: genre})
 	case "esc", "b", "h", "left", "backspace":
 		m.navBackFromRoot()

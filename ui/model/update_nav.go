@@ -78,9 +78,7 @@ func (m *Model) handleNavGenresLoaded(msg navGenresLoadedMsg) {
 // handleGenreFavorite shows the result of a genre favorite toggle. The list can
 // change while the toggle runs, so the ID finds the row.
 func (m *Model) handleGenreFavorite(msg genreFavoriteMsg) tea.Cmd {
-	if rt := m.ensureRuntime(); rt.genreToggle == msg.prov {
-		rt.genreToggle = nil
-	}
+	delete(m.ensureRuntime().genreToggles, genreToggle{msg.prov, msg.genre.ID})
 	if msg.err != nil {
 		m.status.Errorf(statusTTLDefault, "%s failed: %s", msg.labels.genreFavoriteAction(msg.genre.Favorite), msg.err)
 		return nil

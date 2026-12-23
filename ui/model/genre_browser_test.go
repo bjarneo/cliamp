@@ -197,6 +197,24 @@ func TestGenreFavoriteWaitsOutsideUpdate(t *testing.T) {
 	check("★ Added Techno to Genres favorites", 3, true, true)
 }
 
+// A press on a second genre is not lost while the first toggle still runs.
+func TestGenreFavoriteOfASecondGenre(t *testing.T) {
+	genres := []provider.GenreInfo{{ID: "house", Name: "House"}, {ID: "techno", Name: "Techno"}}
+	p := &busyGenreProvider{genreBrowserProvider: &genreBrowserProvider{genres: slices.Clone(genres)}, release: make(chan struct{})}
+	m := newLayoutTestModel(80, 24)
+	m.navBrowser = navBrowserState{
+		prov: p, visible: true, mode: navBrowseModeByGenre, screen: navBrowseScreenList, genres: genres,
+	}
+	toggles := tea.Batch(press(t, &m, "f"), press(t, &m, "down", "f"))
+	close(p.release)
+	run(&m, toggles)
+	for _, genre := range m.navBrowser.genres {
+		if !genre.Favorite {
+			t.Errorf("%s got no star", genre.Name)
+		}
+	}
+}
+
 func TestGenreBrowserDrillsIntoLatestAndPopular(t *testing.T) {
 	p := &genreBrowserProvider{
 		genres: []provider.GenreInfo{{ID: "deep-house", Name: "Deep House", Favorite: true}},
