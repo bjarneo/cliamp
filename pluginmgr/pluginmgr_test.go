@@ -201,8 +201,14 @@ func TestTrustUsesPluginEntryName(t *testing.T) {
 			output = &out
 			t.Cleanup(func() { output = oldOutput })
 
-			if err := Trust("hello", true); err != nil {
-				t.Fatalf("Trust: %v", err)
+			for _, want := range []string{"restart it to load the plugin.", "load the new code with: cliamp plugins reload hello"} {
+				out.Reset()
+				if err := Trust("hello", true); err != nil {
+					t.Fatalf("Trust: %v", err)
+				}
+				if want = "\nApproved hello\nIf cliamp runs, " + want + "\n"; !strings.HasSuffix(out.String(), want) {
+					t.Errorf("Trust output = %q, want %q at the end", out.String(), want)
+				}
 			}
 			out.Reset()
 			if err := List(); err != nil {

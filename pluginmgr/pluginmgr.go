@@ -337,16 +337,22 @@ func install(source, updateID string, yes, check bool) error {
 	}
 	fmt.Fprintf(output, "Installed %s → %s\n", printable(name), printable(dest))
 	fmt.Fprintf(output, "Open setup: cliamp setup plugins.%s\n", name)
+	fmt.Fprintln(output, loadStep(name, updateID != ""))
+	return nil
+}
+
+// loadStep names the step that makes a running cliamp load an approved plugin.
+// changed reports new code for a plugin that had an approval.
+func loadStep(name string, changed bool) string {
 	step := "If cliamp runs, restart it to load the plugin."
-	if updateID != "" {
+	if changed {
 		step = "If cliamp runs, load the new code with: cliamp plugins reload " + name
 	}
 	// The switch in config.toml stays after a removal.
 	if cfg, err := config.Load(); err == nil {
 		step = cmp.Or(disabledHint(cfg, name), step)
 	}
-	fmt.Fprintln(output, step)
-	return nil
+	return step
 }
 
 // Trust approves the current contents of an installed plugin.
@@ -407,6 +413,8 @@ func Trust(name string, assumeYes bool) error {
 		}
 		return err
 	}
+	_, changed := trust.Plugins[name]
+	fmt.Fprintf(output, "Approved %s\n%s\n", printable(name), loadStep(name, changed))
 	return nil
 }
 
