@@ -186,9 +186,8 @@ func TestSoloistWSClientAndTrackerLifecycle(t *testing.T) {
 		"item": map[string]any{"uri": "spotify:track:autoplay999", "entity_type": "track"},
 	})
 	waitCondition(t, tracker, func() bool { return tracker.finished })
-	if !autoplayStopped.Load() {
-		t.Fatal("onAutoplay hook was not invoked when Soloist switched tracks")
-	}
+	// The hook runs after the tracker releases its lock.
+	waitFor(t, "the onAutoplay hook", autoplayStopped.Load)
 
 	// Spotify track relinking: requested URI appears in context while item carries
 	// the relinked market URI. It must start cleanly and NOT trigger autoplay EOF.
