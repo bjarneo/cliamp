@@ -183,7 +183,7 @@ of its result.
 ```json
 {
   "revision": 42,
-  "player": {"state":"playing","position":42.5,"duration":183,"seekable":true,"buffering":false,"detached":false},
+  "player": {"state":"playing","position":42.5,"duration":183,"speed":1,"seekable":true,"buffering":false,"detached":false},
   "track": {"path":"/music/song.flac","title":"Song","artist":"Artist","index":3},
   "queue": {"revision":7,"index":3,"length":12,"play_next":1,"shuffle":false,"repeat":"off","source":"navidrome:42"},
   "settings": {"volume":-6,"muted":false,"speed":1,"mono":false,"eq":{"preset":"Flat","bands":[0,0,0,0,0,0,0,0,0,0]},"visualizer":"Bars","theme":{"name":"Nord"}},
@@ -196,6 +196,7 @@ of its result.
 | `revision` | Increases each time the state changes. A change of the position alone does not count. |
 | `player.state` | `playing`, `paused` or `stopped`. After a pause, a track that loads or that waits for a restart is also `paused`. |
 | `player.position`, `player.duration` | Seconds. `duration` is 0 for a live stream. |
+| `player.speed` | The speed of the track that plays. It stays 1 for a Spotify track that Soloist plays. `settings.speed` is the speed for the other tracks. |
 | `player.seekable` | `false` for a stream that cannot seek. |
 | `player.buffering` | `true` while a stream fills its buffer. |
 | `player.detached` | `true` when the track that plays is not the current track of the queue, for example after a `queue.load` while the old track plays. |
@@ -546,7 +547,7 @@ and then each change.
 | `plugin.<id>.<event>` | A Wasm plugin publishes an event | The data of the plugin |
 
 A change of the position alone sends no event. While `player.state` is
-`playing`, a GUI moves its clock from the last `player` event.
+`playing`, a GUI moves its clock from the last `player` event at `player.speed`.
 
 A `job` event larger than 64 KiB has no `result` and no `error`, and
 `truncated` is `true`. Read the job with `job.get`.

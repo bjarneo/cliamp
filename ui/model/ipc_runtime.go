@@ -46,6 +46,7 @@ type ipcRuntimeFingerprint struct {
 	repeat           string
 	mono             bool
 	speed            float64
+	trackSpeed       float64
 	eq               [10]float64
 	eqPreset         string
 	device           string
@@ -565,6 +566,7 @@ func (m *Model) ipcStateSnapshot() ipc.State {
 	position, duration := m.playbackClock()
 	state.Player.Position = position.Seconds()
 	state.Player.Duration = playlist.KnownDuration(duration).Seconds()
+	state.Player.Speed = m.player.TrackSpeed()
 	state.Player.Seekable = !m.buffering && m.player.Seekable()
 	state.Player.Buffering = m.buffering
 	state.Player.Detached = m.playbackDetached
@@ -664,6 +666,7 @@ func playbackFingerprintChanged(a, b ipcRuntimeFingerprint) bool {
 		a.streamTitle != b.streamTitle ||
 		a.streamError != b.streamError ||
 		a.buffering != b.buffering ||
+		a.trackSpeed != b.trackSpeed ||
 		a.durationSecs != b.durationSecs ||
 		a.seekable != b.seekable
 }
@@ -711,6 +714,7 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 	fingerprint.muted = m.player.Muted()
 	fingerprint.mono = m.player.Mono()
 	fingerprint.speed = m.player.Speed()
+	fingerprint.trackSpeed = m.player.TrackSpeed()
 	fingerprint.eq = m.player.EQBands()
 	fingerprint.eqPreset = m.EQPresetName()
 	fingerprint.detached = m.playbackDetached

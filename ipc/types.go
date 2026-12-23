@@ -75,12 +75,15 @@ type Keymap struct {
 
 // PlayerState describes the playback. State is playing, paused or stopped.
 // Position and Duration are in seconds. Duration is 0 for a live stream.
+// Speed is the speed of the track that plays. It stays 1 for a track that
+// plays only in real time, whatever the speed setting is.
 // Detached is true when the track that plays is not the current track of
 // the queue, for example after a queue.load while the old track plays.
 type PlayerState struct {
 	State       string  `json:"state"`
 	Position    float64 `json:"position"`
 	Duration    float64 `json:"duration"`
+	Speed       float64 `json:"speed"`
 	Seekable    bool    `json:"seekable"`
 	Buffering   bool    `json:"buffering"`
 	Detached    bool    `json:"detached"`

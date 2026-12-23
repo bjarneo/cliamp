@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -661,10 +662,8 @@ func advanceClock(state ipc.State, at, now time.Time) ipc.State {
 	if state.Player.State != "playing" || state.Player.Buffering {
 		return state
 	}
-	speed := state.Settings.Speed
-	if speed <= 0 {
-		speed = 1
-	}
+	// An older cliamp sends only the setting.
+	speed := cmp.Or(state.Player.Speed, state.Settings.Speed, 1)
 	state.Player.Position += now.Sub(at).Seconds() * speed
 	if state.Player.Duration > 0 && state.Player.Position > state.Player.Duration {
 		state.Player.Position = state.Player.Duration

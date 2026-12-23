@@ -801,6 +801,7 @@ func TestAdvanceClock(t *testing.T) {
 	}{
 		{name: "playing", after: 2 * time.Second, want: 32},
 		{name: "double speed", state: func(s *ipc.State) { s.Settings.Speed = 2 }, after: 2 * time.Second, want: 34},
+		{name: "track that keeps normal speed", state: func(s *ipc.State) { s.Settings.Speed, s.Player.Speed = 2, 1 }, after: 2 * time.Second, want: 32},
 		{name: "paused", state: func(s *ipc.State) { s.Player.State = "paused" }, after: 2 * time.Second, want: 30},
 		{name: "buffering", state: func(s *ipc.State) { s.Player.Buffering = true }, after: 2 * time.Second, want: 30},
 		{name: "end of the track", after: time.Hour, want: 180},

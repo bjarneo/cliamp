@@ -292,6 +292,46 @@ func TestIPCSettingsMethods(t *testing.T) {
 	}
 }
 
+// player.speed is the speed of the track that plays, so a clock can follow it. A
+// track that plays only in real time keeps 1. A client that reads only the
+// player topic gets each change.
+func TestIPCStateHasTheSpeedOfTheTrack(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		realTime bool
+		want     float64
+	}{
+		{name: "file", want: 1.5},
+		{name: "real-time track", realTime: true, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pl := playlist.New()
+			pl.Add(playlist.Track{Path: "/music/one.flac", Title: "One"})
+			m := Model{player: &playbackFakeEngine{playing: true, realTime: tc.realTime}, playlist: pl, configSaver: &recordingSaver{}, vis: ui.NewVisualizer(44100)}
+			broker := ipc.NewBroker()
+			m.SetIPCBroker(broker)
+			m.publishIPCRuntimeState()
+
+			state := ipcResult[ipc.StateResult](t, runIPC(t, &m, "player.speed", ipc.Params{Ratio: new(1.5)})).State
+			if state.Player.Speed != tc.want || state.Settings.Speed != 1.5 {
+				t.Fatalf("player.speed = %v and settings.speed = %v, want %v and 1.5", state.Player.Speed, state.Settings.Speed, tc.want)
+			}
+			sub, err := broker.Subscribe([]string{ipc.TopicPlayer})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sub.Close()
+			var last ipc.State
+			if err := json.Unmarshal((<-sub.Events()).Data, &last); err != nil {
+				t.Fatal(err)
+			}
+			if last.Player.Speed != tc.want {
+				t.Fatalf("player.speed of the last player event = %v, want %v", last.Player.Speed, tc.want)
+			}
+		})
+	}
+}
+
 // The registry refuses the settings values that the Model cannot use, so
 // they never reach the Model.
 func TestIPCRegistryRefusesBadSettings(t *testing.T) {
