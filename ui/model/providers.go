@@ -349,9 +349,9 @@ func (m *Model) ipcRefreshProvider(j ipcJob, entry provider.Entry) tea.Cmd {
 		return len(lists), err
 	}, func(m *Model, total int, err error) tea.Cmd {
 		var cmd tea.Cmd
-		// The pane shows the new rows. As with Ctrl+R, a pane that loads or
-		// waits for a sign-in goes on.
-		if !m.headless && !m.provPane.loading && m.isActiveProvider(entry.Provider.Name()) {
+		// The pane shows the new rows. As with Ctrl+R, a pane that loads, waits
+		// for a sign-in or shows the chat picker goes on.
+		if !m.headless && !m.provPane.loading && !m.provPane.picking && m.isActiveProvider(entry.Provider.Name()) {
 			m.resetPaneCaches()
 			cmd = m.fetchProviderPlaylists()
 		}

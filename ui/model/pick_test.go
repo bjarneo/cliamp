@@ -8,7 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 // chatFilterProvider is a provider whose list can be narrowed to some ids.
@@ -185,6 +187,39 @@ func TestChatPickerWaitsForTheSave(t *testing.T) {
 				t.Errorf("status %q, rows %v, picking %v, loading %v, want %q and %v", m.status.text, m.provPane.lists, m.provPane.picking, m.provPane.loading, tt.status, tt.rows)
 			}
 		})
+	}
+}
+
+// refreshableChats is a chat provider that provider.refresh can read again.
+type refreshableChats struct{ chatFilterProvider }
+
+func (*refreshableChats) Refresh() {}
+
+// provider.refresh loads the rows of the filter again. The open picker keeps
+// every chat, so Enter saves the chats that the user marked.
+func TestChatPickerKeepsItsRowsDuringARefresh(t *testing.T) {
+	p := &refreshableChats{chatFilterProvider{
+		dialogs: []playlist.PlaylistInfo{{ID: "u:1:1", Name: "A"}, {ID: "u:2:2", Name: "B"}, {ID: "c:3", Name: "C"}},
+		chats:   []string{"u:1:1"},
+	}}
+	m := newLayoutTestModel(80, 24)
+	m.provider, m.focus = p, focusProvider
+	m.providers = []provider.Entry{{Key: "telegram", Name: "Telegram", Provider: p}}
+	run(&m, press(t, &m, "ctrl+p"))
+	press(t, &m, "down", "space")
+
+	call := ipcCall(t, "provider.refresh", ipc.Params{Provider: "telegram"})
+	run(&m, run(&m, sendMsg(&m, call)))
+	if job, _ := call.Call.Jobs.Get(call.Call.JobID); job.State != ipc.JobSucceeded {
+		t.Fatalf("job = %+v, want a refresh", job)
+	}
+	if !slices.Equal(m.provPane.lists, p.dialogs) {
+		t.Fatalf("rows = %+v, want every chat", m.provPane.lists)
+	}
+
+	run(&m, press(t, &m, "enter"))
+	if want := []string{"u:1:1", "u:2:2"}; !slices.Equal(p.saved, want) {
+		t.Fatalf("saved = %q, want the marked chats %q", p.saved, want)
 	}
 }
 
