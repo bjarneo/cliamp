@@ -65,6 +65,7 @@ func (m *Model) handleNavBrowserKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		if key == "/" {
 			m.navBrowser.searching = true
+			m.textInput = textEditor{}
 			if m.navBrowser.mode == navBrowseModeByAlbum &&
 				m.navBrowser.screen == navBrowseScreenList && !m.navBrowser.albumDone {
 				if ab, ok := provider.As[provider.AlbumBrowser](m.navBrowser.prov); ok {

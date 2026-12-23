@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/provider"
 )
 
 func TestTextEditorEditsAtRuneBoundaries(t *testing.T) {
@@ -63,5 +65,29 @@ func TestNameFieldsOpenAtTheEnd(t *testing.T) {
 				t.Fatalf("name = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// The provider browser keeps a filter for each level. The filter of a level
+// opens with the cursor at the end, also after a filter of another level.
+func TestBrowserFilterOpensAtTheEnd(t *testing.T) {
+	m := newLayoutTestModel(80, 24)
+	m.navBrowser = navBrowserState{
+		visible: true, prov: commandsTestProvider{name: "Browse"},
+		mode: navBrowseModeByArtistAlbum, screen: navBrowseScreenList,
+		artists: []provider.ArtistInfo{{Name: "Pink Floyd"}, {Name: "Yes"}},
+	}
+	press(t, &m, "/", "p", "i", "n", "k", "enter")
+	m.saveNavPlace()
+	m.navBrowser.screen, m.navBrowser.albums = navBrowseScreenAlbums, []provider.AlbumInfo{{Name: "Animals"}}
+	m.navClearSearch()
+	press(t, &m, "/", "a", "esc", "esc")
+	if m.navBrowser.screen != navBrowseScreenList || m.navBrowser.search != "pink" {
+		t.Fatalf("level %v with the filter %q, want the artists with pink", m.navBrowser.screen, m.navBrowser.search)
+	}
+
+	press(t, &m, "/", "X")
+	if got := m.navBrowser.search; got != "pinkX" {
+		t.Fatalf("filter = %q, want pinkX", got)
 	}
 }
