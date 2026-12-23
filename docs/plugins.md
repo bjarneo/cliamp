@@ -393,6 +393,7 @@ Each optional feature enables the following methods with the `provider.` prefix:
 | `rename`, `save` | `rename` with `id,name`, `save` with `id,tracks` |
 
 cliamp sends `provider.scrobble` when a track ends or the listener leaves it, under the same rule as the event `track.scrobble`. For a provider with the `position` feature, a position past half of the track also counts, for example after a seek.
+cliamp sends `provider.progress` every 15 seconds while a track plays. A provider with the `position` feature also gets it when the listener leaves a track and cliamp sends no `provider.scrobble`.
 
 Track arguments from the provider bridge use the exported fields of `playlist.Track`. The original track ID is `ProviderMeta["plugin.track"]`.
 

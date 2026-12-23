@@ -414,14 +414,15 @@ func (m *Model) refreshHistoryViews() tea.Cmd {
 // is left (skip, stop, natural end) and at least 50% of its known duration
 // played, matching Last.fm-style play-count conventions. A part that a seek
 // skipped did not play. The part before a resume position counts. Local history
-// is recorded separately at track start via recordListenedTrack.
-func (m *Model) maybeScrobble(track playlist.Track, elapsed, duration time.Duration) {
+// is recorded separately at track start via recordListenedTrack. It returns
+// true when a provider gets the report.
+func (m *Model) maybeScrobble(track playlist.Track, elapsed, duration time.Duration) bool {
 	if duration <= 0 {
 		// Unknown duration: use DurationSecs metadata as fallback.
 		duration = track.Duration()
 	}
 	if duration <= 0 {
-		return
+		return false
 	}
 	played := elapsed - m.ensureRuntime().jumped
 	counts := played >= duration/2
@@ -435,23 +436,29 @@ func (m *Model) maybeScrobble(track playlist.Track, elapsed, duration time.Durat
 
 	reporter := m.findPlaybackReporter(track)
 	if reporter == nil || keepsPlaybackState(reporter) {
-		return
+		return false
 	}
 	// A provider that starts a track at its stored position takes the position
 	// and the end of the track from this report, so a seek counts there.
-	if counts || elapsed >= duration/2 && m.findTrackPosition(track) != nil {
-		m.queueScrobble(reporter, track, m.savedPosition(elapsed), duration)
+	if !counts && (elapsed < duration/2 || m.findTrackPosition(track) == nil) {
+		return false
 	}
+	m.queueScrobble(reporter, track, m.savedPosition(elapsed), duration)
+	return true
 }
 
 // reportLeftPosition gives the position where the listener left track to a
-// provider that keeps the listening state on this computer. The last interim
-// report can be progressReportInterval old, so a seek since then would be lost.
-// The 50% rule of a scrobble does not apply, because the listener can leave a
-// track anywhere.
-func (m *Model) reportLeftPosition(track playlist.Track, position, duration time.Duration) {
+// provider that starts the track there again. The last interim report can be
+// progressReportInterval old, so a seek since then would be lost. The 50% rule
+// of a scrobble does not apply, because the listener can leave a track anywhere.
+// A provider that keeps the listening state on this computer takes the position
+// from a scrobble report. A server takes it from a progress report, unless it
+// has the scrobble report of this play.
+func (m *Model) reportLeftPosition(track playlist.Track, position, duration time.Duration, scrobbled bool) {
 	reporter := m.findPlaybackReporter(track)
-	if !keepsPlaybackState(reporter) {
+	local := keepsPlaybackState(reporter)
+	server, ok := provider.As[provider.ProgressReporter](reporter)
+	if !local && (!ok || scrobbled || m.findTrackPosition(track) == nil) {
 		return
 	}
 	switch {
@@ -468,7 +475,11 @@ func (m *Model) reportLeftPosition(track playlist.Track, position, duration time
 		// stays until playback passes it.
 		return
 	}
-	m.queueScrobble(reporter, track, position, duration)
+	if local {
+		m.queueScrobble(reporter, track, position, duration)
+	} else {
+		m.queueProgress(server, track, position)
+	}
 }
 
 // keepsPlaybackState reports whether the provider p keeps the listening state on
@@ -483,6 +494,14 @@ func (m *Model) queueScrobble(reporter provider.PlaybackReporter, track playlist
 	m.queueReport(reporter, "", func() {
 		if err := reporter.ReportScrobble(track, elapsed, duration, canSeek); err != nil {
 			applog.Warn("scrobble failed for %q: %v", track.Title, err)
+		}
+	})
+}
+
+func (m *Model) queueProgress(reporter provider.ProgressReporter, track playlist.Track, position time.Duration) {
+	m.queueReport(reporter, track.Path, func() {
+		if err := reporter.ReportProgress(track, position); err != nil {
+			applog.Warn("progress report failed for %q: %v", track.Title, err)
 		}
 	})
 }
@@ -537,8 +556,8 @@ func (m *Model) leaveTrack(elapsed, dur time.Duration) {
 		m.missedStart = 0 // the track played to its end
 	}
 	m.rememberSource(elapsed, dur)
-	m.maybeScrobble(m.playingTrack, elapsed, dur)
-	m.reportLeftPosition(m.playingTrack, elapsed, dur)
+	scrobbled := m.maybeScrobble(m.playingTrack, elapsed, dur)
+	m.reportLeftPosition(m.playingTrack, elapsed, dur, scrobbled)
 }
 
 // findTrackPosition returns the provider that can report track's saved
@@ -584,11 +603,7 @@ func (m *Model) tickProgressReport(now time.Time) {
 		return
 	}
 	m.lastProgressReport = now
-	m.queueReport(reporter, track.Path, func() {
-		if err := reporter.ReportProgress(track, position); err != nil {
-			applog.Warn("progress report failed for %q: %v", track.Title, err)
-		}
-	})
+	m.queueProgress(reporter, track, position)
 }
 
 // hasPlaybackStateFrom reports whether any reporter in reporters stores local

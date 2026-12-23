@@ -179,7 +179,7 @@ are in `provider/interfaces.go`.
 | `AlbumSortSaver` | Save the album sort that the user picks | `SaveAlbumSort(sort)` |
 | `AlbumTrackLoader` | Album track listing | `AlbumTracks(albumID)` |
 | `PlaybackReporter` | Playback reporting at track start and finish. `ReportScrobble` runs when a track ends or is left after half of it played. A part that a seek skips did not play. For a provider with `TrackPosition`, a position past half of the track also counts, for example after a seek. A provider with `PlaybackStateReporter` gets it each time the listener leaves a track, also before half of the track played | `CanReportPlayback(track)`, `ReportNowPlaying(track, position, canSeek) error`, `ReportScrobble(track, elapsed, duration, canSeek) error` |
-| `ProgressReporter` | Interim position updates while playing, in addition to the start and finish reports of `PlaybackReporter` | `ReportProgress(track, position) error` |
+| `ProgressReporter` | Interim position updates while playing, in addition to the start and finish reports of `PlaybackReporter`. A provider with `TrackPosition` also gets the position where the listener leaves a track, unless `ReportScrobble` runs | `ReportProgress(track, position) error` |
 | `TrackPosition` | Server-side position for one track, read on every play and before a gapless preload. A track with a position above 0 does not preload | `CanTrackPosition(track)`, `TrackPosition(track)` |
 | `ResumeTarget` | Server-side resume position of a playlist | `ResumeTarget(playlistID, tracks)` |
 | `PlaybackStateReporter` | Played and in-progress markers from local state. It must do no I/O | `HasPlaybackState()`, `PlaybackState(track)` |

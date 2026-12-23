@@ -176,7 +176,9 @@ type PlaybackReporter interface {
 // start and end.
 type ProgressReporter interface {
 	PlaybackReporter
-	// ReportProgress sends an interim position update for a playing track.
+	// ReportProgress sends an interim position update for a playing track. A
+	// provider that is also a TrackPosition gets a last one when the listener
+	// leaves the track and ReportScrobble does not run.
 	ReportProgress(track playlist.Track, position time.Duration) error
 }
 

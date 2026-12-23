@@ -524,19 +524,83 @@ func TestASeekReachesAStoredPosition(t *testing.T) {
 	}
 }
 
+// Before half of the track, that server gets no scrobble. The last progress
+// report then gives it the position.
+func TestLeftPositionReachesItsServer(t *testing.T) {
+	const under, over = 65 * time.Second, 150 * time.Second
+	for _, tt := range []struct {
+		name     string
+		position time.Duration
+		setup    func(c *playbackChange)
+		msg      tea.Msg
+		want     string // the last progress report, empty for none
+	}{
+		{name: "quit", position: under, msg: playback.QuitMsg{}, want: "a.mp3 at 1m5s"},
+		{name: "next", position: under, msg: playback.NextMsg{}, want: "a.mp3 at 1m5s"},
+		{name: "stop", position: under, msg: playback.StopMsg{}, want: "a.mp3 at 1m5s"},
+		{name: "quit while paused", position: under, setup: func(c *playbackChange) { c.engine.paused = true },
+			msg: playback.QuitMsg{}, want: "a.mp3 at 1m5s"},
+		{name: "quit before a seek lands", position: under, setup: func(c *playbackChange) {
+			c.m.playingTrack.Stream, c.engine.seekable = true, true
+			c.m.seekRelative(35*time.Second, seekDebounceTicks)
+		}, msg: playback.QuitMsg{}, want: "a.mp3 at 1m40s"},
+		{name: "quit after previous went to the start", position: under, setup: func(c *playbackChange) {
+			c.engine.seekable = true
+			c.run(c.m.prevTrack())
+		}, msg: playback.QuitMsg{}, want: "a.mp3 at 0s"},
+		{name: "quit past half", position: over, msg: playback.QuitMsg{}},
+		{name: "a stream without audio yet", position: 0, msg: playback.QuitMsg{}},
+		{name: "a start that missed the stored position", position: under,
+			setup: func(c *playbackChange) { c.m.missedStart = 100 * time.Second }, msg: playback.QuitMsg{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			stored, server := &positionReporter{}, &serverReporter{}
+			for _, side := range []struct {
+				name string
+				prov playlist.Provider
+				got  *serverReporter
+				want string
+			}{
+				{"with a stored position", stored, &stored.serverReporter, tt.want},
+				{"without a stored position", server, server, ""},
+			} {
+				c := newPlaybackChange()
+				c.m.providers = []provider.Entry{{Key: "p", Name: "P", Provider: side.prov}}
+				c.engine.position = tt.position
+				if tt.setup != nil {
+					tt.setup(&c)
+				}
+				next, _ := c.m.Update(tt.msg)
+				if !next.(Model).WaitReports(5 * time.Second) {
+					t.Fatal("the reports did not run")
+				}
+				if side.got.progress != side.want {
+					t.Errorf("server %s: last progress = %q, want %q", side.name, side.got.progress, side.want)
+				}
+			}
+		})
+	}
+}
+
 // serverReporter records the reports of a provider that keeps the listening
 // position on a server.
 type serverReporter struct {
 	plainProv
-	mu      sync.Mutex
-	reports []string
+	mu       sync.Mutex
+	reports  []string
+	progress string // the last progress report
 }
 
 func (r *serverReporter) CanReportPlayback(playlist.Track) bool { return true }
 
 func (r *serverReporter) ReportNowPlaying(playlist.Track, time.Duration, bool) error { return nil }
 
-func (r *serverReporter) ReportProgress(playlist.Track, time.Duration) error { return nil }
+func (r *serverReporter) ReportProgress(track playlist.Track, position time.Duration) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.progress = fmt.Sprintf("%s at %v", track.Path, position)
+	return nil
+}
 
 func (r *serverReporter) ReportScrobble(track playlist.Track, elapsed, duration time.Duration, _ bool) error {
 	r.mu.Lock()
