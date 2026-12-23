@@ -242,6 +242,7 @@ A pause holds the next restart. When you resume, cliamp restarts the stream at o
 A podcast feed that you play also holds it, because its first episode plays next. When the feed does not load, cliamp restarts the stream.
 
 A local file gets no restart. If it fails in the middle, cliamp shows the reason and plays the next track.
+A song or an episode that breaks in its last 3 seconds counts as played, so it also gets no restart.
 When a track ends and the next one does not start, cliamp skips it. A sign-in error or a yt-dlp error that can hit each video stops playback instead. cliamp also skips an unavailable video that you start yourself. Such a video is, for example, private, removed, blocked in your country or for members only.
 When no track of the queue starts, playback stops on the first one that failed and shows its error. Any other track that you start yourself also stops with its error.
 

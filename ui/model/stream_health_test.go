@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/ui"
 )
 
@@ -164,6 +166,52 @@ func TestFailedTrackIsNotAFullPlay(t *testing.T) {
 			}
 			if got := c.reporter.scrobbled(); (len(got) > 0) != tt.wantScrobble {
 				t.Errorf("scrobbles = %v, want one: %v", got, tt.wantScrobble)
+			}
+		})
+	}
+}
+
+// A stream that breaks in its last 3 seconds counts as played to its end, as it
+// does at a gapless switch. An earlier break and a station get their restarts.
+func TestStreamThatBreaksAtItsEndIsAFullPlay(t *testing.T) {
+	song := playlist.Track{Path: "https://music.example/song.mp3", Title: "Song", Stream: true, DurationSecs: 180}
+	station := playlist.Track{Path: "https://radio.example/live", Title: "Station", Stream: true, Realtime: true, DurationSecs: 180}
+	next := playlist.Track{Path: "/music/next.flac", Title: "Next"}
+	for _, tt := range []struct {
+		name     string
+		track    playlist.Track
+		until    time.Duration
+		length   time.Duration // the length that the engine knows
+		restarts bool
+	}{
+		{name: "last seconds", track: song, until: 178 * time.Second, length: 3 * time.Minute},
+		{name: "last seconds of a length from the metadata", track: song, until: 178 * time.Second},
+		{name: "earlier", track: song, until: 170 * time.Second, length: 3 * time.Minute, restarts: true},
+		{name: "station", track: station, until: 178 * time.Second, restarts: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			reporter := &countingReporter{}
+			engine := &flakyEngine{}
+			engine.seekable, engine.duration = true, tt.length
+			engine.play = func(string, time.Duration) flakyPlay {
+				if len(engine.playCalls) > 0 {
+					return flakyPlay{}
+				}
+				return flakyPlay{until: tt.until, err: errors.New("unexpected EOF"), ends: true}
+			}
+			m := newHeadlessModel(t, engine, []provider.Entry{{Key: "p", Name: "P", Provider: reporter}}, tt.track, next)
+			playFor(t, &m, 40)
+			m.rt.reports.waitIdle(t)
+
+			starts, scrobbles := []string{tt.track.Path, next.Path}, 1
+			if tt.restarts {
+				starts, scrobbles = []string{tt.track.Path, tt.track.Path}, 0
+			}
+			if !slices.Equal(engine.playCalls, starts) {
+				t.Errorf("starts = %v, want %v", engine.playCalls, starts)
+			}
+			if got := reporter.scrobbled(); len(got) != scrobbles {
+				t.Errorf("scrobbles = %v, want %d", got, scrobbles)
 			}
 		})
 	}
