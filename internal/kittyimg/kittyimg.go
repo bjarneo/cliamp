@@ -142,13 +142,16 @@ func deletePlacedLocked(id int) {
 	}
 }
 
-// checkTerminal returns an error for a terminal type that never shows an image.
-// tmux and screen drop the image, and the Linux console does not know the
-// protocol. cliamp does not query the terminal, so another terminal without
-// Kitty graphics gives no error.
+// checkTerminal returns an error for a terminal that never shows an image. tmux
+// and screen drop the image, and the Linux console does not know the protocol.
+// tmux and screen can have the type of another terminal, but they set TMUX or
+// STY. A kitty or a Ghostty that starts there keeps this variable. cliamp does
+// not query the terminal, so another terminal without Kitty graphics gives no
+// error.
 func checkTerminal(name string) error {
-	if name == "linux" || strings.HasPrefix(name, "tmux") || strings.HasPrefix(name, "screen") {
-		return fmt.Errorf("kittyimg: a terminal of the type %s shows no images. Use image.blocks", name)
+	inside := os.Getenv("TMUX")+os.Getenv("STY") != "" && name != "xterm-kitty" && name != "xterm-ghostty"
+	if inside || name == "linux" || strings.HasPrefix(name, "tmux") || strings.HasPrefix(name, "screen") {
+		return errors.New("kittyimg: tmux, screen and the Linux console show no images. Use image.blocks")
 	}
 	return nil
 }

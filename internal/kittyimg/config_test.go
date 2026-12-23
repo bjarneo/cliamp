@@ -229,18 +229,28 @@ func TestShowContextCancellationAndTTYDisabled(t *testing.T) {
 // error there and not an ID.
 func TestShowContextRefusesTerminalWithoutImages(t *testing.T) {
 	for _, tt := range []struct {
-		term string
-		ok   bool
+		term, inside string // inside is the variable that tmux or screen sets
+		ok           bool
 	}{
-		{"xterm-kitty", true},
-		{"xterm-256color", true},
-		{"tmux-256color", false},
-		{"screen", false},
-		{"linux", false},
+		{"xterm-kitty", "", true},
+		{"xterm-256color", "", true},
+		{"tmux-256color", "TMUX", false},
+		{"screen", "STY", false},
+		{"linux", "", false},
+		{"xterm-256color", "TMUX", false},
+		{"xterm-256color", "STY", false},
+		{"screen.xterm-kitty", "STY", false},
+		{"xterm-kitty", "TMUX", true}, // a kitty that starts in tmux
 	} {
-		t.Run(tt.term, func(t *testing.T) {
+		t.Run(tt.term+" "+tt.inside, func(t *testing.T) {
 			resetKittyTestState(t, &syncBufCloser{}, nil)
 			t.Setenv("TERM", tt.term)
+			for _, name := range []string{"TMUX", "STY"} {
+				t.Setenv(name, "")
+				if name == tt.inside {
+					t.Setenv(name, "1")
+				}
+			}
 			p, err := ShowContext(context.Background(), smallPNGDataURL(t), 2, 2, 0)
 			if (err == nil) != tt.ok || (p.ID != 0) != tt.ok {
 				t.Errorf("ShowContext = %+v, %v, want an image: %v", p, err, tt.ok)
