@@ -1259,7 +1259,7 @@ func (m Model) renderProviderList() string {
 	if m.provPane.signIn {
 		return dimStyle.Render(fmt.Sprintf("  Sign in to %s. Press Enter to continue.", m.provider.Name()))
 	}
-	if m.provPane.loading && (len(m.provPane.lists) == 0 || m.provSearch.loading) && !m.provSearch.active {
+	if m.provPane.loading && (len(m.provPane.lists) == 0 || m.provSearch.loading || m.provPane.authURL != "") && !m.provSearch.active {
 		label := fmt.Sprintf("Loading %s…", m.provider.Name())
 		if m.provSearch.loading {
 			label = fmt.Sprintf("Searching %s…", m.provider.Name())

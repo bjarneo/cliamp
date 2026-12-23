@@ -8,6 +8,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 // testAuthURL returns a sign-in URL of n characters. The counter in the URL
@@ -139,4 +141,37 @@ func TestSignInURLViewFitsTerminal(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The pane keeps its rows when the sign-in expires. The URL of the new sign-in
+// shows in their place, as it does at the first sign-in.
+func TestSignInURLShowsOverOldRows(t *testing.T) {
+	url := testAuthURL(200)
+	m := newLayoutTestModel(80, 24)
+	m.provider = customStreamTestProvider{commandsTestProvider{name: "Spotify"}}
+	m.focus = focusProvider
+	m.provPane.setLists([]playlist.PlaylistInfo{{ID: "1", Name: "Old list"}})
+	check := func(step string, want, none []string) {
+		t.Helper()
+		body := ansi.Strip(m.renderProviderList())
+		compact := strings.Join(strings.Fields(body), "")
+		for _, text := range want {
+			if !strings.Contains(compact, text) {
+				t.Errorf("%s: the pane does not show %q:\n%s", step, text, body)
+			}
+		}
+		for _, text := range none {
+			if strings.Contains(compact, text) {
+				t.Errorf("%s: the pane shows %q:\n%s", step, text, body)
+			}
+		}
+	}
+
+	sendMsg(&m, playlistsLoadedMsg{providerName: "Spotify", gen: m.requests.provider, err: playlist.ErrNeedsAuth})
+	check("expired", []string{"SignintoSpotify."}, []string{"Oldlist"})
+	pressKey(t, &m, "enter")
+	sendMsg(&m, ProvAuthURLMsg{ProviderName: "Spotify", URL: url})
+	check("sign-in", []string{"LoadingSpotify…", url}, []string{"Oldlist"})
+	sendMsg(&m, provAuthDoneMsg{providerName: "Spotify", gen: m.requests.auth})
+	check("signed in", []string{"Oldlist"}, []string{url})
 }
