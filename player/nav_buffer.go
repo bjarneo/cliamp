@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,6 +30,9 @@ var (
 )
 
 const navBufferChunkSize = 32 * 1024
+
+// bufferFilePrefix starts the name of each file that holds a download.
+const bufferFilePrefix = "cliamp-nav-"
 
 // BufferError reports that cliamp cannot write the audio of a stream to Dir,
 // for example because the disk is full. A restart of the stream fails too.
@@ -202,6 +206,9 @@ func newNavBufferFor(body io.ReadCloser, size int64, cancel context.CancelFunc) 
 		cancel()
 		return nil, bufferError(os.TempDir(), err)
 	}
+	// Without a lock, another cliamp can take the file for a leftover.
+	_ = lockBufferFile(file)
+	removeLeftoverBuffers(filepath.Dir(file.Name()))
 
 	return &navBuffer{
 		total:        size, // -1 if unknown
@@ -218,13 +225,36 @@ func newNavBufferFor(body io.ReadCloser, size int64, cancel context.CancelFunc) 
 // on Linux /tmp is often in memory, so the file goes to /var/tmp there. TMPDIR
 // overrides both.
 func createBufferFile() (*os.File, error) {
-	const pattern = "cliamp-nav-*"
 	if runtime.GOOS == "linux" && os.Getenv("TMPDIR") == "" {
-		if file, err := os.CreateTemp("/var/tmp", pattern); err == nil {
+		if file, err := os.CreateTemp("/var/tmp", bufferFilePrefix); err == nil {
 			return file, nil
 		}
 	}
-	return os.CreateTemp("", pattern)
+	return os.CreateTemp("", bufferFilePrefix)
+}
+
+// removeLeftoverBuffers deletes the downloads in dir that a crash left. A
+// cliamp that runs holds a lock on its files. A file of the last minute stays,
+// because its cliamp can still be about to lock it.
+func removeLeftoverBuffers(dir string) {
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), bufferFilePrefix) || !entry.Type().IsRegular() {
+			continue
+		}
+		if info, err := entry.Info(); err != nil || time.Since(info.ModTime()) < time.Minute {
+			continue
+		}
+		file, err := os.OpenFile(filepath.Join(dir, entry.Name()), os.O_RDWR, 0)
+		if err != nil {
+			continue
+		}
+		unused := lockBufferFile(file) == nil
+		_ = file.Close()
+		if unused {
+			_ = os.Remove(file.Name())
+		}
+	}
 }
 
 // download reads the HTTP response body in bounded chunks and appends them to

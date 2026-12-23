@@ -342,16 +342,60 @@ func TestNavBufferDirectory(t *testing.T) {
 	for tmpdir, want := range want {
 		t.Setenv("TMPDIR", tmpdir)
 		t.Setenv("TMP", tmpdir)
+		file, err := createBufferFile()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := filepath.Dir(file.Name()); got != want {
+			t.Errorf("directory with TMPDIR %q = %q, want %q", tmpdir, got, want)
+		}
+		if err := errors.Join(file.Close(), os.Remove(file.Name())); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// A crash leaves the file of a download, and the next download deletes it. The
+// files of a cliamp that runs stay.
+func TestDownloadDeletesLeftoverFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMP", dir)
+	download := func() string {
 		b, err := newNavBufferFor(io.NopCloser(strings.NewReader("")), 0, func() {})
 		if err != nil {
 			t.Fatal(err)
 		}
 		close(b.downloadDone)
-		if got := filepath.Dir(b.path); got != want {
-			t.Errorf("directory with TMPDIR %q = %q, want %q", tmpdir, got, want)
+		t.Cleanup(func() { _ = b.Close() })
+		return filepath.Base(b.path)
+	}
+
+	files := []struct {
+		name, file string
+		age        time.Duration
+		stays      bool
+	}{
+		{"after a crash", "cliamp-nav-1", time.Hour, false},
+		{"in use", download(), time.Hour, true},
+		{"not locked yet", "cliamp-nav-2", 0, true},
+		{"of another program", "other-nav-1", time.Hour, true},
+	}
+	for _, f := range files {
+		file, err := os.OpenFile(filepath.Join(dir, f.file), os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if err := b.Close(); err != nil {
-			t.Error(err)
+		_ = file.Close()
+		written := time.Now().Add(-f.age)
+		if err := os.Chtimes(file.Name(), written, written); err != nil {
+			t.Fatal(err)
+		}
+	}
+	download()
+	for _, f := range files {
+		if _, err := os.Stat(filepath.Join(dir, f.file)); (err == nil) != f.stays {
+			t.Errorf("file %s: stays = %v, want %v", f.name, err == nil, f.stays)
 		}
 	}
 }
