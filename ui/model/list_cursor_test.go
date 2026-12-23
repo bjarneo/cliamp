@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/external/local"
@@ -115,6 +116,46 @@ func TestStatusRowKeepsTheSelectedRow(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// TestResizeBehindAScreenKeepsTheSelectedRow checks that a list shows its
+// selected row after the window got smaller while a filter, a name field or
+// another screen covered the list.
+func TestResizeBehindAScreenKeepsTheSelectedRow(t *testing.T) {
+	filters := [][2]string{{"/", "esc"}, {"/", "enter"}, {"/", "backspace"}}
+	keymap := [][2]string{{"ctrl+k", "esc"}}
+	for _, list := range longLists {
+		covers := append(filters[:3:3], keymap...) // the keys that cover the list and show it again
+		switch list.name {
+		case "keymap":
+			covers = filters
+		case "devices":
+			covers = keymap
+		case "playlists":
+			covers = append(covers, [][2]string{{"a", "esc"}, {"r", "esc"}, {"r", "enter"}, {"d", "esc"}, {"w", "esc"}, {"enter", "esc"}}...)
+		}
+		for _, cover := range covers {
+			t.Run(fmt.Sprintf("%s %s %s", list.name, cover[0], cover[1]), func(t *testing.T) {
+				m, _ := longListModel(t, 80, 40)
+				list.open(t, m)
+				press(t, m, "end", "up")
+				want, rows := cursorLine(m), m.effectivePlaylistVisible()
+
+				cmd := press(t, m, cover[0])
+				if cover[0] == "enter" {
+					run(m, cmd) // opens the playlist
+				}
+				sendMsg(m, tea.WindowSizeMsg{Width: 80, Height: 12})
+				press(t, m, cover[1])
+				if got := m.effectivePlaylistVisible(); got >= rows {
+					t.Fatalf("list rows = %d, want fewer than %d", got, rows)
+				}
+				if got := cursorLine(m); got != want {
+					t.Fatalf("selected row = %q, want %q:\n%s", got, want, ansi.Strip(m.View().Content))
+				}
+			})
 		}
 	}
 }

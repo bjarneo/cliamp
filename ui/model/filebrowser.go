@@ -255,9 +255,8 @@ func (m *Model) fbUpdateFilter() {
 }
 
 func (m *Model) handleFileBrowserSearchKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.filterKey(&m.fileBrowser.filterList, "file-browser-search", msg, len(m.fileBrowser.entries), m.fbUpdateFilter) {
-		m.fbMaybeAdjustScroll(m.fbVisible())
-	}
+	m.filterKey(&m.fileBrowser.filterList, "file-browser-search", msg, len(m.fileBrowser.entries), m.fbUpdateFilter)
+	m.fbMaybeAdjustScroll(m.fbVisible())
 	return nil
 }
 

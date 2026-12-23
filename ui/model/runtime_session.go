@@ -261,6 +261,7 @@ func (m *Model) handleRuntimeMsg(msg tea.Msg) (tea.Cmd, bool) {
 // detect visualizer, theme-color, spinner, and undo-hint transitions.
 type uiUpdateSnapshot struct {
 	screen            topLevelScreen
+	managerScreen     plMgrScreenType
 	undoScope         undoScope
 	status            statusMsg
 	terminalColors    bool
@@ -275,6 +276,7 @@ type uiUpdateSnapshot struct {
 func (m Model) captureUISnapshot() uiUpdateSnapshot {
 	snap := uiUpdateSnapshot{
 		screen:            m.activeScreen(),
+		managerScreen:     m.plManager.screen,
 		undoScope:         m.undoScope(),
 		status:            m.status,
 		terminalColors:    m.usesTerminalColors(),
@@ -319,8 +321,9 @@ func (m *Model) postUpdateUI(msg tea.Msg, snap uiUpdateSnapshot, cmd tea.Cmd) te
 	}
 	m.recomputeLayout()
 	// The status line takes a row of the list while it shows a stream or a
-	// changed speed. The selected row must stay on the screen.
-	if m.effectivePlaylistVisible() != snap.listRows {
+	// changed speed. The window can also get smaller while another screen covers
+	// the list. The selected row must stay on the screen.
+	if m.effectivePlaylistVisible() != snap.listRows || m.activeScreen() != snap.screen || m.plManager.screen != snap.managerScreen {
 		m.clampActiveScrollState()
 	}
 	m.maybeRequestVisualizerRefresh(msg, snap.screen, snap.visualizerVisible, snap.visMode, snap.playing, snap.paused)

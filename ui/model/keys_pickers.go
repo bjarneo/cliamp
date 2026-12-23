@@ -11,8 +11,8 @@ import (
 func (m *Model) handleThemeFilterKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.filterKey(&m.themePicker.filterList, "theme-picker-filter", msg, m.themeCount(), m.themePickerRecomputeFilter) {
 		m.themePickerApply()
-		m.themePickerMaybeAdjustScroll(m.effectivePlaylistVisible())
 	}
+	m.themePickerMaybeAdjustScroll(m.effectivePlaylistVisible())
 	return nil
 }
 
@@ -56,8 +56,8 @@ func (m *Model) handleThemeKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *Model) handleVisPickerFilterKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.filterKey(&m.visPicker.filterList, "visualizer-picker-filter", msg, len(m.visPicker.modes), m.visPickerRecomputeFilter) {
 		m.visPickerApply()
-		m.visPickerMaybeAdjustScroll(m.effectivePlaylistVisible())
 	}
+	m.visPickerMaybeAdjustScroll(m.effectivePlaylistVisible())
 	return nil
 }
 

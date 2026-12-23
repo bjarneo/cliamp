@@ -247,8 +247,7 @@ func (m *Model) handlePlMgrFilterKey(msg tea.KeyPressMsg) tea.Cmd {
 		// Commit filter; leave query in place but stop intercepting keys.
 		m.plManager.filtering = false
 		if m.plManager.filter == "" {
-			m.plManager.cursor = m.plManager.savedCursor
-			m.plManager.scroll = m.plManager.savedScroll
+			m.plMgrCancelFilter()
 		}
 		return nil
 	case "down":
@@ -273,9 +272,7 @@ func (m *Model) handlePlMgrFilterKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.plManager.cursor = 0
 			m.plMgrRecomputeFilter()
 		} else {
-			m.plManager.filtering = false
-			m.plManager.cursor = m.plManager.savedCursor
-			m.plManager.scroll = m.plManager.savedScroll
+			m.plMgrCancelFilter()
 		}
 		return nil
 	}
