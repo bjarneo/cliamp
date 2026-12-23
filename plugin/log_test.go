@@ -59,6 +59,27 @@ func TestPluginLogRotates(t *testing.T) {
 	}
 }
 
+// A user can delete the log while cliamp runs. Nobody sees a line in the deleted
+// file, so the next line starts a new file.
+func TestPluginLogAfterADelete(t *testing.T) {
+	path := filepath.Join(t.TempDir(), pluginLogName)
+	l := newPluginLogger(path)
+	defer l.close()
+	l.log("hello", "info", "one")
+	if err := os.Remove(path); err != nil {
+		t.Skipf("the system keeps an open file: %v", err)
+	}
+	l.log("hello", "info", "two")
+	l.log("hello", "info", "three")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(data); strings.Count(got, "\n") != 2 || !strings.HasSuffix(got, " [hello] info: three\n") {
+		t.Errorf("log = %q, want the lines after the delete", got)
+	}
+}
+
 // The log keeps its lines when they cannot move, and it tries that only once.
 func TestPluginLogKeepsLinesThatCannotMove(t *testing.T) {
 	path := filepath.Join(t.TempDir(), pluginLogName)
