@@ -208,6 +208,37 @@ func TestSSHFailureNamesTheReason(t *testing.T) {
 	}
 }
 
+// The pipe of ssh ends in the same way after a dropped connection and after the
+// last byte of the file. Only the exit code of ssh tells the difference.
+func TestSSHDropNamesTheReason(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixture")
+	}
+	song, wav := testMP3(t), testWAV(t)
+	const drop, reason = `echo 'client_loop: send disconnect: Broken pipe' >&2; exit 255`, "ssh nas: client_loop: send disconnect: Broken pipe"
+	for _, tt := range []struct {
+		name, ext string
+		data      []byte
+		end, want string
+	}{
+		{"dropped MP3", ".mp3", song[:len(song)/2], drop, reason},
+		{"dropped WAV", ".wav", wav[:len(wav)/2], drop, reason},
+		{"complete MP3", ".mp3", song, `echo 'a warning' >&2`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			payload := filepath.Join(dir, "payload")
+			if err := os.WriteFile(payload, tt.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			writeExecutable(t, filepath.Join(dir, "ssh"), "#!/bin/sh\ncat \"$TEST_SSH_PAYLOAD\"\n"+tt.end+"\n")
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("TEST_SSH_PAYLOAD", payload)
+			checkTrackEnd(t, "ssh://nas/music/song"+tt.ext, tt.want)
+		})
+	}
+}
+
 // A shared connection of ssh, as ControlPersist opens it, can keep stderr open
 // after the ssh of the track ended. Neither a failure nor a stop waits for it.
 func TestSSHDoesNotWaitForSharedConnection(t *testing.T) {

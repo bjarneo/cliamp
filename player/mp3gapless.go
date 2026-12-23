@@ -78,10 +78,31 @@ func probeMP3(rc io.ReadCloser) (io.ReadCloser, mp3Probe) {
 		return rc, p
 	}
 	// No decoder needs the tag, and a cover can make it megabytes long.
-	src := skipID3v2(rc)
+	src := skipID3v2(&mp3Source{Reader: rc})
 	var prefix bytes.Buffer
 	p := parseMP3Probe(io.TeeReader(src, &prefix))
 	return replayReadCloser{Reader: io.MultiReader(&prefix, src), Closer: rc}, p
+}
+
+// mp3Source reads a source that cannot seek. go-mp3 takes the plain
+// io.ErrUnexpectedEOF of a broken connection for the end of the file, so
+// mp3Source wraps it. An HTTP body returns that error 1 time, and the probe can
+// be the reader that gets it, so mp3Source also keeps it.
+type mp3Source struct {
+	io.Reader
+	err error
+}
+
+func (s *mp3Source) Read(p []byte) (int, error) {
+	if s.err != nil {
+		return 0, s.err
+	}
+	n, err := s.Reader.Read(p)
+	if err == io.ErrUnexpectedEOF {
+		err = fmt.Errorf("%w", err)
+	}
+	s.err = err
+	return n, err
 }
 
 // replayReadCloser reads a replayed prefix and then the rest of the source.

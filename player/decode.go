@@ -2,6 +2,7 @@ package player
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -50,12 +51,25 @@ type sshReadCloser struct {
 	host      string
 	stderr    limitedBuffer
 	drained   chan struct{} // closed when stderr holds the last message of ssh
+	end       error         // what each read returns after the last byte
 	closeOnce sync.Once
 	closeErr  error
 }
 
+// Read reads the remote file. The pipe also ends when the connection drops, so
+// the end is io.EOF only when ssh exits without an error.
 func (s *sshReadCloser) Read(p []byte) (int, error) {
-	return s.reader.Read(p)
+	if s.end != nil {
+		return 0, s.end
+	}
+	n, err := s.reader.Read(p)
+	if err == io.EOF {
+		if reason, exitErr := s.exit(); exitErr != nil {
+			err = cmp.Or(reason, exitErr)
+		}
+		s.end = err
+	}
+	return n, err
 }
 
 // awaitData waits for the first byte of the remote file. When ssh ends without
@@ -67,19 +81,22 @@ func (s *sshReadCloser) awaitData(ctx context.Context) error {
 	if _, err := s.reader.Peek(1); err == nil {
 		return nil
 	}
+	reason, exitErr := s.exit()
+	return cmp.Or(reason, exitErr, fmt.Errorf("ssh %s: the remote file is empty", s.host))
+}
+
+// exit waits for the end of ssh after the end of its output. It closes s and
+// returns the last message of ssh, or nil without one, and the exit error.
+func (s *sshReadCloser) exit() (reason, exitErr error) {
 	select {
 	case <-s.drained:
 	case <-time.After(sshStderrWait):
 	}
-	exitErr := s.Close()
-	reason := sshurl.LastMessage(s.stderr.String())
-	switch {
-	case reason != "":
-		return fmt.Errorf("ssh %s: %s", s.host, strings.TrimPrefix(reason, "ssh: "))
-	case exitErr != nil:
-		return exitErr
+	exitErr = s.Close()
+	if msg := sshurl.LastMessage(s.stderr.String()); msg != "" {
+		reason = fmt.Errorf("ssh %s: %s", s.host, strings.TrimPrefix(msg, "ssh: "))
 	}
-	return fmt.Errorf("ssh %s: the remote file is empty", s.host)
+	return reason, exitErr
 }
 
 // interrupt stops the SSH child and closes its pipe without waiting for exit.

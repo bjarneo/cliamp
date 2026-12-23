@@ -86,7 +86,7 @@ The other formats, such as `.m4a`, `.opus` and `.wma`, do not play over SSH, bec
 | Host unreachable | The track does not start. The error holds the message of `ssh`, such as `Connection refused`. |
 | Auth failure | The track does not start. SSH uses `BatchMode=yes` and does not wait for password prompts. |
 | Missing remote file | The track does not start. The error holds the message of `cat`. |
-| Connection drops mid-stream | The player detects EOF and advances to the next track. |
+| Connection drops mid-stream | The next track starts. The status line and `~/.config/cliamp/cliamp.log` hold the message of `ssh`. |
 | Unknown host key | The connection is rejected. Add the host to `~/.ssh/known_hosts` first, or configure it in `~/.ssh/config`. |
 
 When a track ends and the next one does not start, cliamp skips it. A track that you start yourself stops playback and shows the error. `cliamp status` prints the error too, and `~/.config/cliamp/cliamp.log` holds each failed start.

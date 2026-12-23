@@ -3,9 +3,13 @@ package player
 import (
 	"bytes"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // mp3TestFrame builds the start of a first frame. hdr is the 4-byte frame
@@ -131,6 +135,65 @@ func TestDecodeMP3TrimsGaplessSamples(t *testing.T) {
 		if piped[i] != seekable[i] {
 			t.Fatalf("non-seekable sample %d = %v, seekable %v", i, piped[i], seekable[i])
 		}
+	}
+}
+
+// go-mp3 takes a connection that breaks for the end of the file.
+func TestBrokenMP3ConnectionIsAnError(t *testing.T) {
+	song := testMP3(t)
+	for _, tt := range []struct {
+		name string
+		size int // the bytes before the connection breaks
+		want string
+	}{
+		{"in the middle", len(song) / 2, "unexpected EOF"},
+		{"in the first frames", 3000, "unexpected EOF"},
+		{"never", len(song), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write(song[:tt.size])
+				w.(http.Flusher).Flush() // The response then has no Content-Length.
+				if tt.size < len(song) {
+					panic(http.ErrAbortHandler)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			checkTrackEnd(t, srv.URL+"/song.mp3", tt.want)
+		})
+	}
+}
+
+func testMP3(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "cliamp_whips_terminal_ass.mp3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// checkTrackEnd plays the track at path to its end. want is a part of the error
+// that ends it, or "" for a clean end.
+func checkTrackEnd(t *testing.T, path, want string) {
+	t.Helper()
+	p := &Player{sr: 44100, bitDepth: 16, resampleQuality: 1}
+	tp, err := p.buildSource(path, 0, 0, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tp.close()
+	samples := make([][2]float64, 4096)
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, ok := tp.stream.Stream(samples); !ok {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the track does not end")
+		}
+	}
+	if err := tp.streamErr(); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+		t.Errorf("the track ends with the error %v, want %q", err, want)
 	}
 }
 
