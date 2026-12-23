@@ -130,20 +130,26 @@ func requestHeaders(headers map[string]string) http.Header {
 	return h
 }
 
+type httpParams struct {
+	Method         string
+	Binary         bool
+	URL            string
+	Headers        map[string]string
+	Body           *string
+	JSON           json.RawMessage
+	BrowserCookies bool `json:"browser_cookies"`
+}
+
 func (s *Service) httpCall(ctx context.Context, op string, params json.RawMessage) (any, error) {
 	if op != "get" && op != "post" && op != "request" {
 		return nil, fmt.Errorf("unknown http method %q", op)
 	}
-	var p struct {
-		Method  string
-		Binary  bool
-		URL     string
-		Headers map[string]string
-		Body    *string
-		JSON    json.RawMessage
-	}
+	var p httpParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
+	}
+	if p.BrowserCookies {
+		return s.browserHTTPCall(ctx, op, params)
 	}
 	if op == "request" {
 		op = strings.ToLower(p.Method)
@@ -170,17 +176,28 @@ func (s *Service) httpCall(ctx context.Context, op string, params json.RawMessag
 	if p.JSON != nil && req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := s.client.Do(req)
+	resp, data, err := doHTTP(s.client, req, s.maxBody)
 	if err != nil {
 		return nil, err
+	}
+	return httpResult(resp.StatusCode, data, resp.Header, p.Binary), nil
+}
+
+// A non-nil response distinguishes a body-read failure from a request failure.
+func doHTTP(client *http.Client, req *http.Request, maxBody int64) (*http.Response, []byte, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
-	data, err := httpclient.ReadBody(resp.Body, s.maxBody)
-	if err != nil {
-		return nil, err
+	data, err := httpclient.ReadBody(resp.Body, maxBody)
+	return resp, data, err
+}
+
+func httpResult(status int, data []byte, headers http.Header, binary bool) map[string]any {
+	var body any = data
+	if !binary {
+		body = string(data)
 	}
-	if p.Binary {
-		return map[string]any{"status": resp.StatusCode, "body": data, "headers": resp.Header}, nil
-	}
-	return map[string]any{"status": resp.StatusCode, "body": string(data), "headers": resp.Header}, nil
+	return map[string]any{"status": status, "body": body, "headers": headers}
 }

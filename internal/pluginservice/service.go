@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bjarneo/cliamp/internal/ytdlcookies"
 	"github.com/coder/websocket"
 )
 
@@ -26,7 +27,9 @@ type Service struct {
 	allowed            []string
 	store, credentials *pluginStore
 
-	ipc ipcConfig
+	ipc         ipcConfig
+	browser     string
+	loadCookies func(context.Context, string) (http.CookieJar, error)
 
 	mu        sync.Mutex
 	wg        sync.WaitGroup
@@ -36,6 +39,7 @@ type Service struct {
 	sockets   map[int64]*websocket.Conn
 	dc        map[int64]net.Conn
 	ipcs      map[int64]ipcConn
+	sessions  map[string]*browserSession
 }
 
 // New captures the host policy and approved manifest permissions before the
@@ -52,6 +56,9 @@ func New(id string, cfg map[string]map[string]string, emit func(ctx context.Cont
 		timeout, maxBody = providerRequestTimeout, maxProviderResponseBody
 	}
 	return &Service{
+		browser:     cfg[id]["cookies_from"],
+		loadCookies: ytdlcookies.FromBrowser,
+		sessions:    make(map[string]*browserSession),
 		ctx:         ctx,
 		cancel:      cancel,
 		emit:        emit,
@@ -72,7 +79,12 @@ func New(id string, cfg map[string]map[string]string, emit func(ctx context.Cont
 // The call context bounds synchronous work. The service owns async handles.
 func (s *Service) Call(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		// An opted-in browser GET must also clear its cached session when the
+		// caller canceled before dispatch. Ordinary calls keep their fast path.
+		var p httpParams
+		if json.Unmarshal(params, &p) != nil || !p.BrowserCookies || (method != "http.get" && !(method == "http.request" && strings.EqualFold(p.Method, "GET"))) {
+			return nil, err
+		}
 	}
 	s.mu.Lock()
 	if s.ctx.Err() != nil {
@@ -116,8 +128,9 @@ func (s *Service) Call(ctx context.Context, method string, params json.RawMessag
 	return nil, fmt.Errorf("unknown plugin method %q", method)
 }
 
-// ReleaseConnections closes the Telegram, WebSocket and IPC connections of a
-// guest instance that ended. The next instance does not know their IDs.
+// ReleaseConnections clears browser sessions and closes the Telegram, WebSocket
+// and IPC connections of a guest instance that ended. The next instance does
+// not know their IDs.
 func (s *Service) ReleaseConnections() {
 	s.mu.Lock()
 	s.ipcEpoch++
@@ -125,6 +138,7 @@ func (s *Service) ReleaseConnections() {
 	s.dc = nil
 	s.sockets = make(map[int64]*websocket.Conn)
 	s.ipcs = make(map[int64]ipcConn)
+	s.sessions = make(map[string]*browserSession)
 	s.mu.Unlock()
 	for _, conn := range dc {
 		conn.Close()
