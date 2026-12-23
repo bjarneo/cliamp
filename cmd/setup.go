@@ -322,6 +322,9 @@ func (m *setupModel) openTarget(target string) error {
 		if m.pluginErr != nil {
 			return m.pluginErr
 		}
+		if slices.ContainsFunc(m.provs, func(s providerSpec) bool { return s.key == p.ID }) {
+			return m.openTarget(p.ID) // The target is another name, such as plugins.yt.
+		}
 		return fmt.Errorf("%s is a plugin. %s Then run `cliamp setup %s`", p.Name, p.InstallHint(), p.ID)
 	}
 	var names []string

@@ -362,29 +362,37 @@ func TestSetupKeepsThePluginError(t *testing.T) {
 	}
 }
 
-// cliamp does not read the manifest of a file without approval. Each name of the
-// plugin still finds it, and the wizard names the trust command.
+// Each name of an installed plugin finds it. cliamp does not read the manifest of
+// a file without approval, and the wizard then names the trust command.
 func TestSetupFindsAPluginWithoutApproval(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
 	for _, id := range []string{"ytmusic", "audiobookshelf"} {
 		wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{ID: id, Provider: &wasm.Provider{}, Permissions: []string{"provider"}})
 	}
+	m := newSetupModel()
+	if err := m.openTarget("plugins.yt"); err != nil || m.provs[m.pidx].key != "ytmusic" {
+		t.Errorf("openTarget(plugins.yt) of an approved plugin = %v", err)
+	}
 	if err := os.Remove(plugintrust.ManifestPath(filepath.Join(dir, "plugins"))); err != nil {
 		t.Fatal(err)
 	}
 	for target, id := range map[string]string{
-		"ytmusic": "ytmusic", "yt": "ytmusic", "youtube": "ytmusic", "audiobookshelf": "audiobookshelf", "abs": "audiobookshelf",
+		"ytmusic": "ytmusic", "yt": "ytmusic", "youtube": "ytmusic", "plugins.yt": "ytmusic", "audiobookshelf": "audiobookshelf", "abs": "audiobookshelf",
 	} {
 		m := newSetupModel()
 		if err := m.openTarget(target); err != nil || m.resultErr == nil || !strings.HasSuffix(m.resultErr.Error(), "Run cliamp plugins trust "+id) {
 			t.Errorf("openTarget(%q) = %v and shows %v", target, err, m.resultErr)
 		}
-		m = newSetupModel()
+	}
+	for filter, id := range map[string]string{
+		"ytmusic": "ytmusic", "youtube": "ytmusic", "YouTube Music": "ytmusic", "Audiobookshelf": "audiobookshelf", "abs": "audiobookshelf",
+	} {
+		m := newSetupModel()
 		m.handleKey(keyPress('/', "/"))
-		m.handlePaste(target)
+		m.handlePaste(filter)
 		if !slices.ContainsFunc(m.visibleMenuEntries(), func(e menuEntry) bool { return e.id == id }) {
-			t.Errorf("the filter %q does not find %s", target, id)
+			t.Errorf("the filter %q does not find %s", filter, id)
 		}
 	}
 }

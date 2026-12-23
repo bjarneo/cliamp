@@ -90,9 +90,9 @@ func pluginSpec(p *pluginmgr.SetupPlugin) providerSpec {
 	}
 	if p.Issue != nil {
 		spec.summaryLine = p.Issue.Error()
-		// The manifest of this file does not count, so take the known views.
+		// The manifest of this file does not count, so take the known names.
 		if known, ok := plugin.FindProviderPlugin(p.ID); ok && known.ID == p.ID {
-			spec.aliases = append(spec.aliases, known.Views...)
+			spec.name, spec.aliases = known.Name, append(spec.aliases, known.Views...)
 		}
 		return spec
 	}

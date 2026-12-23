@@ -307,7 +307,7 @@ Press `Tab` to change focus. Type to filter rows. Use the arrow keys to select a
 `Enter` sends `ui.result` with `token`, `action`, original row `index` and field `values`. `Esc` cancels with an empty action and no values.
 `ui.confirm` supplies `Cancel` and `Confirm`. Headless mode rejects interactive requests.
 
-The host cuts a text of `ui.message`, `ui.select` or a screen after 4 KiB, and the `text` of a screen after 64 KiB. A screen with a field `value` longer than 64 KiB returns an error.
+The host cuts a text of `ui.message`, `ui.select` or a screen after 4 KiB, and the `text` of a screen after 64 KiB. A screen with a field `value` longer than 64 KiB returns an error. cliamp shows these texts without colors, and it keeps the line breaks only in the `text` of a screen.
 
 ## Standalone extensions
 
