@@ -334,10 +334,12 @@ func (m *Model) handleStreamPlayed(msg streamPlayedMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if m.startPaused {
-		m.startPaused = false
+	// The engine can start before this message, so a pause or a resume in that
+	// time already changed it.
+	if m.startPaused != m.player.IsPaused() {
 		m.togglePlayerPause()
 	}
+	m.startPaused = false
 	m.err = nil
 	// The restarts still count, because a server can accept a start and then
 	// send no audio. scheduleReconnect resets them after streamRecovery.

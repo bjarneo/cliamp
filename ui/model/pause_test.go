@@ -255,6 +255,36 @@ func TestPauseWhileATrackLoadsStartsItPaused(t *testing.T) {
 	}
 }
 
+// The engine can start a track before its result reaches Update. A pause in that
+// moment stays, and a resume after it ends the pause.
+func TestPauseBeforeTheResultOfAStart(t *testing.T) {
+	song := playlist.Track{Path: "https://music.example/song.mp3", Title: "Song", Stream: true, DurationSecs: 180}
+	for _, input := range pauseInputs {
+		for _, resume := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/resume %v", input.name, resume), func(t *testing.T) {
+				engine := &headlessEngine{}
+				m := newHeadlessModel(t, engine, nil, song)
+				m.headless = false
+				result, ok := takeStreamPlayed(m.playCurrentTrack())
+				if !ok || !engine.playing {
+					t.Fatal("the engine did not start the song")
+				}
+
+				want := "paused"
+				sendMsg(&m, input.pause(t))
+				if resume {
+					want = "playing"
+					sendMsg(&m, input.resume(t))
+				}
+				settleStarts(&m, sendMsg(&m, result))
+				if state := m.ipcState().Player.State; engine.paused == resume || state != want {
+					t.Fatalf("engine paused = %v, state = %q, want %q", engine.paused, state, want)
+				}
+			})
+		}
+	}
+}
+
 // A resume, a start and a stop by the user each end the hold.
 func TestPausedStartEndsWithTheNextAction(t *testing.T) {
 	song := playlist.Track{Path: "https://music.example/song.mp3", Title: "Song", Stream: true, DurationSecs: 180}
