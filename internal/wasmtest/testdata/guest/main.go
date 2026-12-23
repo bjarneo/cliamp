@@ -35,6 +35,7 @@ var (
 	streams  int // the byte streams that are open
 	lines    int // the numbers from seq that came in order
 	exits    int
+	inits    int // the vis.init calls of this instance
 )
 
 //go:wasmimport wasi_snapshot_preview1 poll_oneoff
@@ -220,6 +221,11 @@ func handle(method string, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return "said " + args[0], nil
+	case "vis.init":
+		inits++
+		return nil, nil
+	case "command.inits":
+		return inits, nil
 	case "trap":
 		trap()
 		return nil, nil

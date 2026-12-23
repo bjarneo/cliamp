@@ -97,24 +97,50 @@ func TestHostAndIsolation(t *testing.T) {
 }
 
 // A frame that traps or hangs ends the instance. A later frame starts it again.
+// The visualizer reads its settings in vis.init, so each new instance gets it
+// before the first frame, also when a command or a reload started the instance.
 func TestDrawAfterFailedFrame(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
 	t.Setenv("HOME", dir)
-	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{ID: "vis", Name: "vis", Visualizer: true})
+	wasmtest.Install(t, filepath.Join(dir, "plugins"), wasm.Manifest{ID: "vis", Name: "vis", Visualizer: true, Commands: []string{"inits"}})
 	m, err := New(nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer m.Close()
+	inits := func() string {
+		t.Helper()
+		out, err := m.EmitCommand(t.Context(), "vis", "inits", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	var restarts []time.Time
 	for i, tc := range []struct {
 		name string
 		band float64
-	}{{"trap", 8}, {"loop", 9}} {
+		then func() // runs before the next frame
+	}{
+		{"trap", 8, func() {}},
+		{"loop", 9, func() {}},
+		{"trap and a command", 8, func() {
+			if got := inits(); got != "0" {
+				t.Fatalf("the instance is still open: %s vis.init calls", got)
+			}
+		}},
+		{"reload", 0, func() {
+			if err := m.Reload(t.Context(), "vis"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		m.RenderVis("vis", [10]float64{tc.band}, 5, 80, 1)
 		for m.plugins[0].rendering.Load() {
 			time.Sleep(time.Millisecond)
 		}
-		m.RenderVis("vis", [10]float64{tc.band}, 5, 80, 1)
+		tc.then()
 		level := float64(i + 1)
 		want := fmt.Sprintf("80x5:%.1f", level)
 		for start := time.Now(); m.RenderVis("vis", [10]float64{level}, 5, 80, 2) != want; time.Sleep(10 * time.Millisecond) {
@@ -122,6 +148,13 @@ func TestDrawAfterFailedFrame(t *testing.T) {
 				t.Fatalf("no frame after a %s", tc.name)
 			}
 		}
+		if got := inits(); got != "1" {
+			t.Errorf("%s: the new instance got %s vis.init calls before its frame, want 1", tc.name, got)
+		}
+		restarts = append(restarts, m.plugins[0].restarted)
+	}
+	if wait := restarts[1].Sub(restarts[0]); wait < time.Second {
+		t.Errorf("the frames started 2 instances within %v, want at most 1 per second", wait)
 	}
 }
 

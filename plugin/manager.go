@@ -105,6 +105,7 @@ type guest struct {
 	frame     atomic.Pointer[frame]
 	rendering atomic.Bool
 	restarted time.Time // when a frame started the instance again
+	needsInit bool      // the instance is new and did not get vis.init
 	enriched  atomic.Pointer[Track]
 	signIn    atomic.Pointer[context.CancelFunc] // ends the browser sign-in that runs
 }
@@ -376,6 +377,7 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		p.enriched.Store(nil)
 		p.lastErr = ""
 		p.instance = i
+		p.needsInit = true
 		p.deferred = nil
 		p.service = pluginservice.New(p.ID, p.manager.settings, p.serviceEvent, p.Permissions)
 		if slices.Contains(p.Events, EventAppStart) {
@@ -546,6 +548,10 @@ func (p *guest) invoke(ctx context.Context, method string, data any) (json.RawMe
 		if err := p.instance.Start(ctx, p.host); err != nil {
 			return nil, err
 		}
+		p.needsInit = true
+	}
+	if method == "vis.init" {
+		p.needsInit = false
 	}
 	out, err := p.instance.Invoke(ctx, method, data)
 	p.releaseConnections()
