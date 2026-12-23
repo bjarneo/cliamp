@@ -138,7 +138,11 @@ func (m *Model) finishLocalReload(msg localReloadMsg) {
 		return
 	}
 	pm.reloading = false
-	if pm.reload || msg.err != nil || !pm.visible || pm.screen != plMgrScreenTracks {
+	if pm.reload || !pm.visible || pm.screen != plMgrScreenTracks {
+		return
+	}
+	if msg.err != nil {
+		m.status.Errorf(statusTTLDefault, "Reload failed: %s", msg.err)
 		return
 	}
 	rows := make(map[pathRow]int, len(msg.tracks))

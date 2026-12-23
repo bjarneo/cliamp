@@ -329,6 +329,23 @@ func TestManagerUndoWhileTheTracksLoad(t *testing.T) {
 	}
 }
 
+// Another process can delete the playlist that the manager shows. The next read
+// then says so, and the old rows stay.
+func TestManagerShowsTheErrorOfAReload(t *testing.T) {
+	m, prov := managerTracksModel(t, "Mix")
+	cmd := press(t, m, "x", "u")
+	if err := prov.DeletePlaylist("Mix"); err != nil {
+		t.Fatal(err)
+	}
+	run(m, cmd)
+	if got := messageLine(m); !strings.Contains(got, `Reload failed: playlist "Mix" not found`) {
+		t.Errorf("message = %q, want the error of the read", got)
+	}
+	if got := plMgrTitles(m); got != "B C" {
+		t.Errorf("rows = %q, want the old rows", got)
+	}
+}
+
 // The list counts the tracks of a folder as soon as the playlist holds it.
 func TestManagerListCountsAnAddedFolder(t *testing.T) {
 	for _, tt := range []struct {
