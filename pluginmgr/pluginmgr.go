@@ -289,6 +289,10 @@ func install(source, updateID string, yes, check bool) error {
 				version = versionText(m.Version) + " → " + version
 			}
 		}
+		if check && bytes.Equal(old, body) {
+			fmt.Fprintf(output, "%s is up to date, but it is not trusted. To approve it, run: cliamp plugins trust %s\n", name, name)
+			return nil
+		}
 		if check {
 			fmt.Fprintf(output, "%s has an update. Version: %s. To install it, run: cliamp plugins update %s\n", name, version, name)
 			return nil

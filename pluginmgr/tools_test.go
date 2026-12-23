@@ -582,6 +582,16 @@ func TestCheckUpdates(t *testing.T) {
 	if after, err := os.ReadFile(installed); err != nil || !slices.Equal(after, before) {
 		t.Errorf("the check changed the installed plugin (%v)", err)
 	}
+
+	// A plugin without an approval still has the file of its source.
+	if err := plugintrust.Revoke(filepath.Dir(installed), "a"); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	want := "a is up to date, but it is not trusted. To approve it, run: cliamp plugins trust a\n"
+	if err := CheckUpdates("a", false); err != nil || out.String() != want {
+		t.Errorf("CheckUpdates of a plugin without approval = %v, output %q, want %q", err, out, want)
+	}
 }
 
 // Each prompt of update --all takes 1 line of the piped input and leaves the
