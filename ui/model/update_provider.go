@@ -162,7 +162,8 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 // The page goes to the end of the queue.
 func (m *Model) fetchLaterTracks(msg tracksLoadedMsg, offset int) tea.Cmd {
 	m.tracksPaging = true
-	return fetchTracksPageCmd(msg.pager, msg.providerName, msg.playlistID, offset, m.requests.pages)
+	ctx := m.ensureRuntime().pagesCancel.newContext()
+	return fetchTracksPageCmd(ctx, msg.pager, msg.providerName, msg.playlistID, offset, m.requests.pages)
 }
 
 // showFeedLimit tells the listener why the list of a show ends before the

@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -190,6 +191,10 @@ func (p longEditor) RemoveTrack(string, int) error { return p.wait(p.ctx) }
 
 func (p longEditor) SavePlaylist(string, []playlist.Track) error { return p.wait(p.ctx) }
 
+func (p longEditor) AddTrackToPlaylist(ctx context.Context, _ string, _ playlist.Track) error {
+	return p.wait(ctx)
+}
+
 func (longEditor) CanRateTrack(playlist.Track) bool { return true }
 
 func (p longEditor) SetTrackRating(ctx context.Context, _ playlist.Track, _ int) error {
@@ -216,6 +221,114 @@ func TestLeavingASourceStopsItsLists(t *testing.T) {
 			waitClosed(t, prov.started, "the provider call did not start")
 			m.switchProvider(0)
 			waitClosed(t, prov.stopped, "the lists still load")
+		})
+	}
+}
+
+// longChats loads its chats until its context ends. With a filter set, only the
+// rows of that filter load until then.
+type longChats struct {
+	longEditor
+	filter []string
+}
+
+func (p longChats) WithContext(ctx context.Context) any {
+	p.ctx = ctx
+	return p
+}
+
+func (p longChats) Dialogs() ([]playlist.PlaylistInfo, error) {
+	if p.filter != nil {
+		return nil, nil
+	}
+	return nil, p.wait(p.ctx)
+}
+
+func (p longChats) Chats() ([]string, error) { return p.filter, nil }
+
+func (longChats) SetChats([]string) error { return nil }
+
+// The chat picker loads each chat of an account, which holds up the next call of
+// the plugin.
+func TestLeavingTheChatPickerStopsItsLoad(t *testing.T) {
+	for _, filter := range [][]string{nil, {"c:1"}} {
+		for name, leave := range map[string]func(*testing.T, *Model){
+			"esc":            func(t *testing.T, m *Model) { press(t, m, "esc") },
+			"another source": func(_ *testing.T, m *Model) { m.switchProvider(0) },
+		} {
+			t.Run(fmt.Sprintf("%s with filter %v", name, filter), func(t *testing.T) {
+				prov := longChats{longEditor{newLongListProvider(), context.Background()}, filter}
+				m := keybindingTestModel()
+				m.provider = prov
+				m.focus = focusProvider
+				load := m.startChatPicker()
+				loaded := make(chan tea.Msg, 1)
+				go func() { loaded <- load() }()
+				waitClosed(t, prov.started, "the provider call did not start")
+				leave(t, &m)
+				waitClosed(t, prov.stopped, "the chats still load")
+				sendMsg(&m, <-loaded)
+				if m.err != nil || m.provPane.picking {
+					t.Fatalf("error = %v, picker open = %v, want neither after the user left", m.err, m.provPane.picking)
+				}
+			})
+		}
+	}
+}
+
+// longPager loads the page at offset end until its context ends, and each page
+// before it at once.
+type longPager struct {
+	longListProvider
+	ctx context.Context
+	end int
+}
+
+func (p longPager) WithContext(ctx context.Context) any {
+	p.ctx = ctx
+	return p
+}
+
+func (p longPager) TracksPage(_ string, offset int) ([]playlist.Track, int, error) {
+	if offset < p.end {
+		return []playlist.Track{{Path: "https://example.org/1.mp3", Stream: true}}, offset + 1, nil
+	}
+	_, err := p.TracksContext(p.ctx, "")
+	return nil, 0, err
+}
+
+// The first page of a list goes to the pane, and the later pages to the queue.
+func TestLeavingAPagedListStopsItsLoad(t *testing.T) {
+	replace := func(m *Model) { m.replaceQueue([]playlist.Track{{Path: "/new.mp3"}}) }
+	for _, tc := range []struct {
+		name  string
+		end   int
+		leave func(*Model)
+	}{
+		{"first page", 0, func(m *Model) { m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape}) }},
+		{"later page", 1, replace},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prov := longPager{newLongListProvider(), context.Background(), tc.end}
+			m := keybindingTestModel()
+			m.provider = prov
+			m.focus = focusProvider
+			m.provPane.setLists([]playlist.PlaylistInfo{{ID: "1", Name: "First"}})
+			load := m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+			for range tc.end {
+				load = run(&m, load)
+			}
+			loaded := make(chan []tea.Msg, 1)
+			go func() { loaded <- runCmd(load) }()
+			waitClosed(t, prov.started, "the provider call did not start")
+			tc.leave(&m)
+			waitClosed(t, prov.stopped, "the page still loads")
+			for _, msg := range <-loaded {
+				sendMsg(&m, msg)
+			}
+			if m.err != nil || m.tracksPaging {
+				t.Fatalf("error = %v, paging = %v, want none after the user left", m.err, m.tracksPaging)
+			}
 		})
 	}
 }

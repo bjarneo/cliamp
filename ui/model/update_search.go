@@ -93,6 +93,7 @@ func (m *Model) handleSearchOverlayPlaylists(msg searchOverlayPlaylistsMsg) {
 	if !m.isCurrentSearchOverlayListRequest(msg.gen, msg.providerName) {
 		return
 	}
+	m.cancelSearchOverlayRequest()
 	m.searchOverlay.loading = false
 	m.searchOverlay.cursor = 0
 	m.searchOverlay.scroll = 0

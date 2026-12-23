@@ -473,10 +473,10 @@ func isStationList(path string) bool {
 // driven from the message loop rather than from a goroutine: the handler for the
 // resulting message issues the command for the next offset, so pages stay
 // strictly sequential and a superseded load stops as soon as one of its messages
-// is dropped by the generation guard.
-func fetchTracksPageCmd(pager provider.TrackPager, name, playlistID string, offset int, gen uint64) tea.Cmd {
+// is dropped by the generation guard. The end of ctx ends the page of a plugin.
+func fetchTracksPageCmd(ctx context.Context, pager provider.TrackPager, name, playlistID string, offset int, gen uint64) tea.Cmd {
 	return func() tea.Msg {
-		tracks, next, err := pager.TracksPage(playlistID, offset)
+		tracks, next, err := bound(ctx, pager).TracksPage(playlistID, offset)
 		return tracksLoadedMsg{tracks: tracks, playlistID: playlistID, providerName: name, offset: offset, next: next, pager: pager, gen: gen, err: err}
 	}
 }
@@ -812,9 +812,9 @@ func fetchSearchOverlayCmd(ctx context.Context, s provider.Searcher, providerNam
 	}
 }
 
-func fetchSearchOverlayPlaylistsCmd(prov playlist.Provider, gen uint64) tea.Cmd {
+func fetchSearchOverlayPlaylistsCmd(ctx context.Context, prov playlist.Provider, gen uint64) tea.Cmd {
 	return func() tea.Msg {
-		playlists, err := prov.Playlists()
+		playlists, err := loadPlaylists(ctx, prov)
 		if err != nil && len(playlists) > 0 {
 			// A partial list, such as playlists without saved albums, still
 			// holds every target the picker needs.

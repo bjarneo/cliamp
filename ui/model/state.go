@@ -42,6 +42,14 @@ func (s *cancelSlot) cancelActive() {
 	s.replace(nil)
 }
 
+// newContext returns the context of a new request. It ends the request before
+// it.
+func (s *cancelSlot) newContext() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.replace(cancel)
+	return ctx
+}
+
 // searchState holds state for the playlist search overlay.
 type searchState struct {
 	active   bool

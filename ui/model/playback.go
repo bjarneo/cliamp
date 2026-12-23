@@ -399,6 +399,15 @@ func (m *Model) newSearchOverlayRequestContext(timeout time.Duration) context.Co
 	return ctx
 }
 
+// newSearchOverlayListsContext returns the context for a load of the playlists.
+// It has no time limit, because a plugin can have a long list of them.
+func (m *Model) newSearchOverlayListsContext() context.Context {
+	m.cancelSearchOverlayRequest()
+	ctx, cancel := context.WithCancel(context.Background())
+	m.searchOverlay.cancel = cancel
+	return ctx
+}
+
 func (m *Model) cancelSearchOverlayRequest() {
 	if m.searchOverlay.cancel != nil {
 		m.searchOverlay.cancel()

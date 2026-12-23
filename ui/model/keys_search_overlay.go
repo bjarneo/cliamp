@@ -148,7 +148,7 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.searchOverlay.selTrack = &track
 			m.searchOverlay.loading = true
 			m.searchOverlay.err = ""
-			return fetchSearchOverlayPlaylistsCmd(m.searchOverlay.prov, nextRequest(&m.requests.searchOverlayLists))
+			return fetchSearchOverlayPlaylistsCmd(m.newSearchOverlayListsContext(), m.searchOverlay.prov, nextRequest(&m.requests.searchOverlayLists))
 		}
 	case "f":
 		if !m.searchOverlayBusy() && m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < count {

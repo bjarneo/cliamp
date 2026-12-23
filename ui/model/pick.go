@@ -46,6 +46,8 @@ func (m *Model) startChatPicker() tea.Cmd {
 	m.status.Show("Pick chats: space marks, enter saves, esc cancels.", statusTTLShort)
 
 	p := m.provider
+	ctx := m.ensureRuntime().pickCancel.newContext()
+	cf = bound(ctx, cf)
 	gen := nextRequest(&m.requests.pick)
 	return func() tea.Msg {
 		dialogs, err := cf.Dialogs()
@@ -56,7 +58,7 @@ func (m *Model) startChatPicker() tea.Cmd {
 		var selected []playlist.PlaylistInfo
 		chats, err := cf.Chats()
 		if err == nil && len(chats) > 0 {
-			selected, err = p.Playlists()
+			selected, err = loadPlaylists(ctx, p)
 		}
 		return providerPickLoadedMsg{dialogs: dialogs, selected: selected, gen: gen, err: err}
 	}
@@ -134,12 +136,19 @@ func (m *Model) handleChatPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // cancelChatPicker restores the rows the pane had before picking.
 func (m *Model) cancelChatPicker() {
-	m.provPane.picking = false
-	m.provPane.pickLoad = false
-	m.provPane.loading = false
 	m.provPane.setLists(m.provPane.pickPrev)
 	m.provPane.cursor = m.provPane.pickCur
 	m.provPane.scroll = m.provPane.pickScr
+	m.closeChatPicker()
+}
+
+// closeChatPicker ends the picker and the load of its chats. That load holds up
+// the next call of a plugin.
+func (m *Model) closeChatPicker() {
+	m.ensureRuntime().pickCancel.cancelActive()
+	m.provPane.picking = false
+	m.provPane.pickLoad = false
+	m.provPane.loading = false
 	m.provPane.picked = nil
 	m.provPane.pickPrev = nil
 }
@@ -192,11 +201,7 @@ func (m *Model) handleChatPickerSaved(msg providerPickSavedMsg) {
 		return
 	}
 	if m.provPane.picking {
-		m.provPane.picking = false
-		m.provPane.pickLoad = false
-		m.provPane.loading = false
-		m.provPane.picked = nil
-		m.provPane.pickPrev = nil
+		m.closeChatPicker()
 	}
 	m.replaceProviderLists(msg.rows)
 	if msg.chats == 0 {

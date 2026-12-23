@@ -70,7 +70,7 @@ type Source struct {
 
 type features struct {
 	*Source
-	ctx context.Context // ends the lists of the browser
+	ctx context.Context // ends the lists of the UI
 }
 
 // WithContext returns f with these lists bound to ctx. A list holds the worker,
@@ -506,9 +506,11 @@ func (f features) ToggleGenreFavorite(id string) (bool, error) {
 	return fetch[bool](f.Source, "genre_favorite", args{"id": id})
 }
 func (f features) Dialogs() ([]playlist.PlaylistInfo, error) {
-	return fetch[[]playlist.PlaylistInfo](f.Source, "dialogs", nil)
+	return fetchContext[[]playlist.PlaylistInfo](f.ctx, f.Source, "dialogs", nil)
 }
-func (f features) Chats() ([]string, error) { return fetch[[]string](f.Source, "chats", nil) }
+func (f features) Chats() ([]string, error) {
+	return fetchContext[[]string](f.ctx, f.Source, "chats", nil)
+}
 func (f features) SetChats(ids []string) error {
 	return f.call(context.Background(), "set_chats", args{"ids": ids}, nil)
 }
@@ -524,7 +526,7 @@ func (f features) TracksPage(id string, offset int) ([]playlist.Track, int, erro
 		Tracks rows
 		Next   int
 	}
-	if err := f.call(context.Background(), "page", args{"id": id, "offset": offset}, &page); err != nil {
+	if err := f.call(f.ctx, "page", args{"id": id, "offset": offset}, &page); err != nil {
 		return nil, 0, err
 	}
 	if page.Next < 0 || page.Next != 0 && page.Next == offset {

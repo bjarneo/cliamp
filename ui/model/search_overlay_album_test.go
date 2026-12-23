@@ -94,26 +94,28 @@ func TestFetchSearchOverlayAlbumTracksCmdUsesContextLoader(t *testing.T) {
 	}
 }
 
+// The playlists of a plugin can load for minutes. Esc in the results ends the
+// load, and a late answer changes nothing.
 func TestLeavingSearchOverlayResultsCancelsPlaylistLookup(t *testing.T) {
-	canceled := make(chan struct{})
-	m := Model{
-		searchOverlay: searchOverlayState{
-			visible: true,
-			screen:  searchOverlayResults,
-			loading: true,
-			prov:    commandsTestProvider{name: "Spotify"},
-			cancel:  func() { close(canceled) },
-		},
+	prov := longEditor{newLongListProvider(), context.Background()}
+	m := keybindingTestModel()
+	m.searchOverlay = searchOverlayState{
+		visible: true,
+		screen:  searchOverlayResults,
+		prov:    prov,
+		results: []playlist.Track{{Path: "https://example.org/1.mp3", Title: "One"}},
 	}
-	const gen = 7
-	m.requests.searchOverlayLists = gen
+	load := press(t, &m, "p")
+	if load == nil {
+		t.Fatal("p did not load the playlists")
+	}
+	gen := m.requests.searchOverlayLists
+	loaded := make(chan []tea.Msg, 1)
+	go func() { loaded <- runCmd(load) }()
+	waitClosed(t, prov.started, "the provider call did not start")
 
-	m.handleSearchOverlayResultsKey(tea.KeyPressMsg{Code: tea.KeyEscape})
-	select {
-	case <-canceled:
-	default:
-		t.Fatal("playlist lookup context was not canceled")
-	}
+	press(t, &m, "esc")
+	waitClosed(t, prov.stopped, "the playlists still load")
 	if m.requests.searchOverlayLists == gen {
 		t.Fatal("playlist request generation was not invalidated")
 	}
@@ -121,16 +123,11 @@ func TestLeavingSearchOverlayResultsCancelsPlaylistLookup(t *testing.T) {
 		t.Fatal("playlist lookup remained loading")
 	}
 
-	updated, cmd := m.Update(searchOverlayPlaylistsMsg{
-		gen:          gen,
-		providerName: "Spotify",
-		playlists:    []playlist.PlaylistInfo{{ID: "late", Name: "Late"}},
-	})
-	m = updated.(Model)
-	if cmd != nil {
-		t.Fatal("stale playlist response returned a command")
+	late := searchOverlayPlaylistsMsg{gen: gen, providerName: prov.Name(), playlists: []playlist.PlaylistInfo{{ID: "late", Name: "Late"}}}
+	for _, msg := range append(<-loaded, late) {
+		sendMsg(&m, msg)
 	}
-	if m.searchOverlay.screen != searchOverlayInput || m.searchOverlay.playlists != nil {
+	if m.searchOverlay.screen != searchOverlayInput || m.searchOverlay.playlists != nil || m.searchOverlay.err != "" {
 		t.Fatalf("stale playlist response changed search state: %+v", m.searchOverlay)
 	}
 }

@@ -25,6 +25,7 @@ const radioListenersTTL = 5 * time.Minute
 // resetProviderNav resets provider navigation and search state to the top.
 func (m *Model) resetProviderNav() {
 	nextRequest(&m.requests.provider)
+	m.closeChatPicker()
 	m.nextTracksRequest()
 	nextRequest(&m.requests.auth)
 	nextRequest(&m.requests.catalog)
@@ -102,9 +103,7 @@ func (m *Model) fetchProviderPlaylists() tea.Cmd {
 // listsContext returns the context for a load of the rows of the pane. It ends
 // the load before it, because a list of a plugin holds up the next track.
 func (m *Model) listsContext() context.Context {
-	ctx, cancel := context.WithCancel(context.Background())
-	m.ensureRuntime().listsCancel.replace(cancel)
-	return ctx
+	return m.ensureRuntime().listsCancel.newContext()
 }
 
 // maybeFetchRadioListeners starts one listener-counts fetch for the cliamp
@@ -215,6 +214,7 @@ func (m *Model) refreshPaneAfterLocalWrite() tea.Cmd {
 // of a failed load belongs to the replaced queue.
 func (m *Model) retireTracksPaging() {
 	nextRequest(&m.requests.pages)
+	m.ensureRuntime().pagesCancel.cancelActive()
 	m.tracksPaging = false
 	m.clearLoadError()
 	if _, paged := provider.As[provider.TrackPager](m.provider); paged && m.provPane.opening != "" {
@@ -264,11 +264,10 @@ func (m *Model) fetchProviderTracks(playlistID string) tea.Cmd {
 	}
 	gen := m.nextTracksRequest()
 	m.provPane.opening, m.activeProviderPlaylistID = playlistID, playlistID
+	ctx := m.ensureRuntime().tracksCancel.newContext()
 	if pager, ok := provider.As[provider.TrackPager](m.provider); ok {
-		return fetchTracksPageCmd(pager, m.provider.Name(), playlistID, 0, gen)
+		return fetchTracksPageCmd(ctx, pager, m.provider.Name(), playlistID, 0, gen)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	m.ensureRuntime().tracksCancel.replace(cancel)
 	return fetchTracksCmd(ctx, m.provider, playlistID, gen)
 }
 

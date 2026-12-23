@@ -43,8 +43,8 @@ func TestInstalledProviderDoesNotCompile(t *testing.T) {
 	}
 }
 
-// The browser binds the lists of a provider to a context. The worker of this
-// plugin is busy, so only the end of the context ends a list.
+// The UI binds the lists of a provider to a context. The worker of this plugin
+// is busy, so only the end of the context ends a list.
 func TestListsEndWithTheirContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -58,6 +58,9 @@ func TestListsEndWithTheirContext(t *testing.T) {
 			"album tracks":  func() error { _, err := f.AlbumTracks("1"); return err },
 			"genres":        func() error { _, err := f.Genres(); return err },
 			"genre tracks":  func() error { _, err := f.GenreTracks("1", "name"); return err },
+			"page":          func() error { _, _, err := f.TracksPage("1", 0); return err },
+			"dialogs":       func() error { _, err := f.Dialogs(); return err },
+			"chats":         func() error { _, err := f.Chats(); return err },
 		} {
 			if err := list(); !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("%s: %v, want the end of the context", name, err)

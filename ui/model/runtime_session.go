@@ -32,6 +32,8 @@ type runtimeServices struct {
 	navCancel    *cancelSlot
 	tracksCancel *cancelSlot
 	listsCancel  *cancelSlot
+	pagesCancel  *cancelSlot
+	pickCancel   *cancelSlot
 	quitGuard    time.Time // q in the player asks before it quits until this time
 	resumeSaved  resumePoint
 	drainedAt    time.Time            // when the queue began to wait for a preload after the end of a track
@@ -71,6 +73,8 @@ func newRuntimeServices() *runtimeServices {
 		navCancel:    &cancelSlot{},
 		tracksCancel: &cancelSlot{},
 		listsCancel:  &cancelSlot{},
+		pagesCancel:  &cancelSlot{},
+		pickCancel:   &cancelSlot{},
 	}
 }
 

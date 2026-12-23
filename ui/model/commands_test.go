@@ -82,7 +82,7 @@ func TestPlaylistPickersOfferOnlyAddTargets(t *testing.T) {
 			{name: "local", prov: local, want: []string{"mix"}},
 			{name: "no filter", prov: commandsTestProvider{name: "Local", lists: lists}, want: ids(lists)},
 		} {
-			msg := fetchSearchOverlayPlaylistsCmd(tc.prov, 1)().(searchOverlayPlaylistsMsg)
+			msg := fetchSearchOverlayPlaylistsCmd(t.Context(), tc.prov, 1)().(searchOverlayPlaylistsMsg)
 			if got := ids(msg.playlists); !slices.Equal(got, tc.want) {
 				t.Errorf("%s: targets = %v, want %v", tc.name, got, tc.want)
 			}
@@ -248,7 +248,7 @@ func TestFetchSearchOverlayPlaylistsOffersOnlyWritableTargets(t *testing.T) {
 				writable:             map[string]bool{"mine": true},
 				err:                  tt.err,
 			}
-			msg := fetchSearchOverlayPlaylistsCmd(prov, 1)().(searchOverlayPlaylistsMsg)
+			msg := fetchSearchOverlayPlaylistsCmd(t.Context(), prov, 1)().(searchOverlayPlaylistsMsg)
 			if (msg.err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, want error %v", msg.err, tt.wantErr)
 			}
