@@ -606,6 +606,15 @@ func TestLeftPositionReachesALocalStore(t *testing.T) {
 		{name: "quit after previous went to the start", position: over,
 			setup: func(c *playbackChange) { c.engine.seekable = true; c.run(c.m.prevTrack()) }, msg: playback.QuitMsg{},
 			local: []string{"a.mp3 2m30s of 3m0s", "a.mp3 0s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
+		{name: "quit after a missed start", position: under, setup: missStart(100 * time.Second),
+			msg: playback.QuitMsg{}, local: []string{"a.mp3 1m40s of 3m0s"}},
+		{name: "stop past half after a missed start", position: over, setup: missStart(170 * time.Second),
+			msg: playback.StopMsg{}, local: []string{"a.mp3 2m50s of 3m0s"}, server: []string{"a.mp3 2m50s of 3m0s"}},
+		{name: "next past the position that the start missed", position: over, setup: missStart(100 * time.Second),
+			msg: playback.NextMsg{}, local: []string{"a.mp3 2m30s of 3m0s"}, server: []string{"a.mp3 2m30s of 3m0s"}},
+		{name: "quit after a missed start and before a seek lands", position: under,
+			setup: func(c *playbackChange) { missStart(100 * time.Second)(c); seek(20 * time.Second)(c) },
+			msg:   playback.QuitMsg{}, local: []string{"a.mp3 20s of 3m0s"}},
 		{name: "quit before the engine knows the length", position: under, setup: func(c *playbackChange) { c.engine.duration = 0 },
 			msg: playback.QuitMsg{}, local: []string{"a.mp3 1m5s of 0s"}},
 		{name: "a stream without audio yet", position: 0, msg: playback.QuitMsg{}},
@@ -639,6 +648,12 @@ func TestLeftPositionReachesALocalStore(t *testing.T) {
 			}
 		})
 	}
+}
+
+// missStart lets the track play from its beginning, because the engine could not
+// start it at its stored position.
+func missStart(stored time.Duration) func(*playbackChange) {
+	return func(c *playbackChange) { c.m.missedStart = stored }
 }
 
 // The engine is at 0 while a broken stream starts again, also in a play that

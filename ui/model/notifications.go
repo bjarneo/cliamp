@@ -430,7 +430,7 @@ func (m *Model) maybeScrobble(track playlist.Track, elapsed, duration time.Durat
 	// A provider that starts a track at its stored position takes the position
 	// and the end of the track from this report, so a seek counts there.
 	if counts || elapsed >= duration/2 && m.findTrackPosition(track) != nil {
-		m.queueScrobble(reporter, track, elapsed, duration)
+		m.queueScrobble(reporter, track, m.savedPosition(elapsed), duration)
 	}
 }
 
@@ -453,6 +453,8 @@ func (m *Model) reportLeftPosition(track playlist.Track, position, duration time
 		// too. A report of 0 would replace the position that the provider
 		// stored for the track, so it needs a seek to the start.
 		return
+	default:
+		position = m.savedPosition(position)
 	}
 	m.queueScrobble(reporter, track, position, duration)
 }
