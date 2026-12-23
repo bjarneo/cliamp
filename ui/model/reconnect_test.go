@@ -357,9 +357,11 @@ func TestDetachedStreamKeepsItsRestarts(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		restart flakyPlay
+		before  int // the restarts before the replace
 	}{
 		{name: "each restart breaks", restart: flakyPlay{until: 30 * time.Second, err: errors.New("connection reset"), ends: true}},
 		{name: "each restart fails", restart: flakyPlay{refused: errors.New("connection refused")}},
+		{name: "a restart failed before the replace", restart: flakyPlay{refused: errors.New("connection refused")}, before: 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			engine := &flakyEngine{}
@@ -374,6 +376,9 @@ func TestDetachedStreamKeepsItsRestarts(t *testing.T) {
 			}
 			m := newHeadlessModel(t, engine, nil, song)
 			playFor(t, &m, 0)
+			if tt.before > 0 {
+				tickUntil(t, &m, 100, func() bool { return len(engine.playCalls) > tt.before && m.startPending() })
+			}
 			m.replacePlayerPlaylist([]playlist.Track{
 				{Path: "/music/one.flac", Title: "One"},
 				{Path: "/music/two.flac", Title: "Two"},
@@ -385,6 +390,39 @@ func TestDetachedStreamKeepsItsRestarts(t *testing.T) {
 				t.Fatalf("starts = %v, want %v", engine.playCalls, want)
 			}
 		})
+	}
+}
+
+// A stream that waits for a restart still plays, also after a failed restart,
+// when the engine has no stream.
+func TestStreamThatRestartsCountsAsPlaying(t *testing.T) {
+	engine := &flakyEngine{}
+	engine.play = func(string, time.Duration) flakyPlay {
+		if len(engine.playCalls) == 0 {
+			return flakyPlay{until: time.Minute, err: errors.New("connection reset"), ends: true}
+		}
+		return flakyPlay{refused: errors.New("connection refused")}
+	}
+	m := newHeadlessModel(t, engine, nil,
+		playlist.Track{Path: "https://radio.example/1", Title: "One", Stream: true, Realtime: true},
+		playlist.Track{Path: "https://radio.example/2", Title: "Two", Stream: true, Realtime: true})
+	playFor(t, &m, 0)
+	tickUntil(t, &m, 100, func() bool { return len(engine.playCalls) == 2 && m.startPending() })
+	if engine.playing || !m.startPending() {
+		t.Fatalf("playing = %v, waits = %v, want a failed restart and a wait", engine.playing, m.startPending())
+	}
+
+	m.activeProviderPlaylistID = "one"
+	if !m.radioPlayingHere("one") {
+		t.Error("the channel does not play in the list of the stations")
+	}
+	m.plCursor = 1
+	m.jumpToPlaying()
+	if m.plCursor != 0 {
+		t.Errorf("cursor = %d after the jump to the playing track, status %q", m.plCursor, m.status.text)
+	}
+	if _, err := m.removeTrack(0, true); err != nil || !strings.Contains(m.status.text, "Playback stopped.") {
+		t.Errorf("status = %q, error %v, want the stop of the playback", m.status.text, err)
 	}
 }
 

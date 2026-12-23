@@ -178,7 +178,7 @@ func (m *Model) probeLengths() tea.Cmd {
 }
 
 func (m *Model) jumpToPlaying() {
-	if !m.isPlaying() && !m.buffering {
+	if !m.isPlaying() && !m.startPending() {
 		m.status.Warning("No track is playing.", statusTTLShort)
 		return
 	}

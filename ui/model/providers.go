@@ -398,7 +398,7 @@ func (m *Model) replacePlayerPlaylist(tracks []playlist.Track) {
 // replacePlayerPlaylistAt is replacePlayerPlaylist with the queue positioned on
 // track start.
 func (m *Model) replacePlayerPlaylistAt(tracks []playlist.Track, start int) {
-	if m.player.IsPlaying() || m.buffering {
+	if m.player.IsPlaying() || m.playingTrackActive && m.startPending() {
 		m.detachPlaybackTrack()
 		m.clearPreload()
 	} else {

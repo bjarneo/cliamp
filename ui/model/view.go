@@ -201,7 +201,7 @@ func (m Model) radioPlayingHere(id string) bool {
 	if m.player == nil {
 		return false
 	}
-	return m.player.IsPlaying() || m.buffering
+	return m.player.IsPlaying() || m.startPending()
 }
 
 // playlistLabel formats a playlist entry, omitting fields the provider didn't

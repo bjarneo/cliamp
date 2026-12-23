@@ -179,7 +179,7 @@ func (m *Model) removeTrack(idx int, recordUndo bool) (tea.Cmd, error) {
 		note = undoKeyHint + " "
 	}
 	if wasActive {
-		if m.buffering || m.isPlaying() {
+		if m.startPending() || m.isPlaying() {
 			note += "Playback stopped. "
 		}
 		m.stopPlayback()
