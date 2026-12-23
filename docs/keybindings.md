@@ -498,11 +498,13 @@ This applies to:
 - `/` file browser filter
 - `/` provider playlist list filter, such as `metallica reload` for the
   album "Metallica — Reload"
+- `/` provider browser filter, such as `floyd wall` for the album "The Wall"
+  by Pink Floyd
 - `/` subscribed shows filter, which matches the title or the author
 - `Ctrl+F` when the active provider is Local (your saved playlists)
 
-The other `/` filters, such as those of the provider browser and the playlist
-manager, show each name that contains the query. They ignore case and accents too.
+The other `/` filters, such as those of the playlist manager and the theme
+picker, show each name that contains the query. They ignore case and accents too.
 
 Other `Ctrl+F` providers, including Spotify, Navidrome, Jellyfin, Emby, Plex and Podcasts, send the query to their
 search API. Their services control matching rules.

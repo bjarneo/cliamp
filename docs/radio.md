@@ -80,7 +80,7 @@ A search shows up to 200 stations, most voted first. If a station is missing, ty
 
 Regions of your own country come first, grouped under its name. Only about 44% of stations record a region at all, so cliamp fetches them for your home country only, where they are worth the request.
 
-`/` filters the list on both the name and the region, so `asia` narrows to Asian countries and `oslo` finds one Norwegian region.
+`/` filters the list on both the name and the region with [fuzzy matching](keybindings.md#fuzzy-search). `asia` puts the Asian countries first, and `oslo` finds one Norwegian region.
 
 Pick a country and choose how to order its stations:
 
