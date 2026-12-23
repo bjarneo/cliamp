@@ -20,11 +20,16 @@ type chatFilterProvider struct {
 	saved   []string
 	err     error
 	release chan struct{} // SetChats waits for it
+
+	chatsErr, listErr error // the errors of Chats and Playlists
 }
 
 func (p *chatFilterProvider) Name() string { return "Telegram" }
 
 func (p *chatFilterProvider) Playlists() ([]playlist.PlaylistInfo, error) {
+	if p.listErr != nil {
+		return nil, p.listErr
+	}
 	if len(p.chats) == 0 {
 		return p.dialogs, nil
 	}
@@ -41,7 +46,7 @@ func (p *chatFilterProvider) Tracks(string) ([]playlist.Track, error) { return n
 
 func (p *chatFilterProvider) Dialogs() ([]playlist.PlaylistInfo, error) { return p.dialogs, nil }
 
-func (p *chatFilterProvider) Chats() []string { return p.chats }
+func (p *chatFilterProvider) Chats() ([]string, error) { return p.chats, p.chatsErr }
 
 func (p *chatFilterProvider) SetChats(chats []string) error {
 	if p.release != nil {
@@ -118,6 +123,37 @@ func TestChatPickerCancelRestoresRows(t *testing.T) {
 	}
 	if p.saved != nil {
 		t.Fatalf("cancel should not save: %v", p.saved)
+	}
+}
+
+// A picker without the marks of the saved filter would replace that filter with
+// an empty one on enter, so it does not open.
+func TestChatPickerNeedsTheSavedFilter(t *testing.T) {
+	flood := errors.New("flood wait")
+	for _, tt := range []struct {
+		name              string
+		chatsErr, listErr error
+	}{
+		{"the filter fails", flood, nil},
+		{"the chats of the filter fail", nil, flood},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rows := []playlist.PlaylistInfo{{ID: "u:2:2", Name: "B"}}
+			p := &chatFilterProvider{
+				dialogs:  []playlist.PlaylistInfo{{ID: "u:1:1", Name: "A"}, rows[0]},
+				chats:    []string{"u:2:2"},
+				chatsErr: tt.chatsErr,
+				listErr:  tt.listErr,
+			}
+			m := &Model{player: &playbackFakeEngine{}, provider: p, playlist: playlist.New(), provPane: providerPane{lists: rows}}
+			run(m, m.startChatPicker())
+			if m.provPane.picking || !errors.Is(m.err, flood) {
+				t.Errorf("picker open = %t with the error %v, want it closed with %v", m.provPane.picking, m.err, flood)
+			}
+			if !slices.Equal(m.provPane.lists, rows) {
+				t.Errorf("rows = %+v, want the original list", m.provPane.lists)
+			}
+		})
 	}
 }
 

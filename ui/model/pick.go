@@ -52,11 +52,13 @@ func (m *Model) startChatPicker() tea.Cmd {
 		if err != nil {
 			return providerPickLoadedMsg{gen: gen, err: err}
 		}
+		// Without the marks of the current filter, enter would delete it.
 		var selected []playlist.PlaylistInfo
-		if len(cf.Chats()) > 0 {
-			selected, _ = p.Playlists()
+		chats, err := cf.Chats()
+		if err == nil && len(chats) > 0 {
+			selected, err = p.Playlists()
 		}
-		return providerPickLoadedMsg{dialogs: dialogs, selected: selected, gen: gen}
+		return providerPickLoadedMsg{dialogs: dialogs, selected: selected, gen: gen, err: err}
 	}
 }
 

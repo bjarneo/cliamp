@@ -533,7 +533,7 @@ type CodeAuthenticator interface {
 // makes it off the event loop.
 type ChatFilter interface {
 	Dialogs() ([]playlist.PlaylistInfo, error)
-	Chats() []string
+	Chats() ([]string, error)
 	SetChats(chats []string) error
 }
 

@@ -508,7 +508,7 @@ func (f features) ToggleGenreFavorite(id string) (bool, error) {
 func (f features) Dialogs() ([]playlist.PlaylistInfo, error) {
 	return fetch[[]playlist.PlaylistInfo](f.Source, "dialogs", nil)
 }
-func (f features) Chats() []string { chats, _ := fetch[[]string](f.Source, "chats", nil); return chats }
+func (f features) Chats() ([]string, error) { return fetch[[]string](f.Source, "chats", nil) }
 func (f features) SetChats(ids []string) error {
 	return f.call(context.Background(), "set_chats", args{"ids": ids}, nil)
 }
