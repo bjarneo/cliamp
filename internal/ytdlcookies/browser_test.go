@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 )
 
 const browserCookieFixture = "# Netscape HTTP Cookie File\n" +
@@ -28,14 +30,16 @@ func fakeCookieExporter(t *testing.T, script string) string {
 		t.Skip("shell-based fake yt-dlp")
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte("#!/bin/sh\n"+script), 0700); err != nil {
+	path := filepath.Join(dir, "yt-dlp")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(ytdlbin.EnvVar, path)
 	return dir
 }
 
 func TestFromBrowserExportsOfflineAndCleansUp(t *testing.T) {
+	t.Setenv(ytdlbin.EnvVar, filepath.Join(t.TempDir(), "missing-yt-dlp"))
 	dir := fakeCookieExporter(t, `printf '%s\n' "$@" > "$FAKE_ARGS"
 cat > "$FAKE_STDIN"
 while [ "$#" -gt 0 ]; do
