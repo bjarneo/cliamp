@@ -133,24 +133,34 @@ function start(withSpectrum = true, retry = true) {
   // A server can accept a request and then send no data. The clock then stands still.
   // The timer also reads the clock, so a late `timeupdate` does not end a stream that plays.
   let timer = 0;
+  let quiet = 0;
   function watch() {
     const from = stream.currentTime;
     clearTimeout(timer);
+    clearTimeout(quiet);
     timer = window.setTimeout(() => (stream.currentTime < from + 1 ? fail() : watch()), 15000);
+    quiet = window.setTimeout(buffering, 2000);
+  }
+  // The label follows the clock. Firefox sends no `waiting` when the data stops, and WebKit
+  // also sends it during sound.
+  let held = 0;
+  function buffering() {
+    if (stream !== audio || player.dataset.state === 'loading') return;
+    held = stream.currentTime;
+    playbackState('loading');
   }
   stream.onplay = watch;
   // A phone pauses the stream for a call and can resume it.
   stream.onpause = () => {
     if (stream !== audio || stream.ended) return;
     clearTimeout(timer);
+    clearTimeout(quiet);
     playbackState('idle');
     get('elapsed').textContent = '00:00';
     spectrum(null);
     if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused';
   };
-  stream.onwaiting = () => {
-    if (stream === audio) playbackState('loading');
-  };
+  stream.onwaiting = buffering;
   stream.onplaying = () => {
     if (stream !== audio) return;
     playbackState('playing');
@@ -167,6 +177,7 @@ function start(withSpectrum = true, retry = true) {
   stream.ontimeupdate = () => {
     if (stream !== audio || !on) return;
     watch();
+    if (player.dataset.state === 'loading' && stream.currentTime > held + 0.5) playbackState('playing');
     const seconds = Math.floor(stream.currentTime);
     get('elapsed').textContent = [Math.floor(seconds / 60), seconds % 60]
       .map((v) => String(v).padStart(2, '0'))
