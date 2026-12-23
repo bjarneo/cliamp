@@ -516,6 +516,43 @@ func TestFullDiskGetsNoRestart(t *testing.T) {
 	}
 }
 
+// A track that played ends the run of the tracks that failed before it. When the
+// disk gets full later and nothing follows, playback stops on that track and
+// shows the full disk.
+func TestFullDiskAfterASkippedTrack(t *testing.T) {
+	song := playlist.Track{Path: "/music/song.flac", Title: "Song"}
+	dead := playlist.Track{Path: "/music/dead.flac", Title: "Dead"}
+	mix := playlist.Track{Path: "https://music.example/mix.mp3", Title: "Mix", Stream: true, DurationSecs: 3600}
+	missing := errors.New("no such file or directory")
+	full := &player.BufferError{Dir: "/var/tmp", Err: errors.New("no space left on device")}
+	for _, tt := range []struct {
+		name   string
+		played time.Duration
+		index  int
+		err    error
+	}{
+		{name: "the mix played", played: 20 * time.Minute, index: 2, err: full},
+		{name: "the mix gave almost no audio", played: 2 * time.Second, index: 1, err: missing},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &flakyEngine{play: func(path string, _ time.Duration) flakyPlay {
+				switch path {
+				case dead.Path:
+					return flakyPlay{refused: missing}
+				case mix.Path:
+					return flakyPlay{until: tt.played, err: full, ends: true}
+				}
+				return flakyPlay{until: 3 * time.Minute, ends: true}
+			}}
+			m := newHeadlessModel(t, engine, nil, song, dead, mix)
+			playFor(t, &m, 10)
+			if state := m.ipcState(); engine.playing || state.Queue.Index != tt.index || state.Player.StreamError != tt.err.Error() {
+				t.Fatalf("playing = %v, index = %d, stream_error = %q, want a stop at index %d with %q", engine.playing, state.Queue.Index, state.Player.StreamError, tt.index, tt.err)
+			}
+		})
+	}
+}
+
 // A start without audio reports no progress, so the position that the provider
 // stored for an episode stays.
 func TestStreamWithoutAudioKeepsTheStoredPosition(t *testing.T) {

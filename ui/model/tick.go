@@ -570,6 +570,10 @@ func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 	}
 	if _, ok := errors.AsType[*player.BufferError](err); ok {
 		applog.Warn("play %q: %v", playlist.WithoutLogin(track.Path), err)
+		if m.player.Position() >= m.reconnect.failedAt+streamRecovery {
+			// The track played, so the tracks that failed before it do not count.
+			m.failedRun = failedRun{}
+		}
 		return m.skipFailedTrack(track, err)
 	}
 	if m.scheduleReconnect(now) {
