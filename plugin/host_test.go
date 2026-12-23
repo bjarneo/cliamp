@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -119,5 +120,38 @@ func TestProgramOutput(t *testing.T) {
 	m.Close()
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Errorf("Close took %v", elapsed)
+	}
+}
+
+// After a reload, the connection IDs start at 1 again. The new instance would
+// take the end of an old connection for the end of its own connection.
+func TestReloadDropsTheEventsOfOldConnections(t *testing.T) {
+	m, dir, url := limitManager(t, func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.CloseNow()
+		conn.Read(r.Context())
+	})
+	for _, step := range []string{"before", "after"} {
+		if step == "after" {
+			if err := m.Reload(t.Context(), "library"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := m.EmitCommand(t.Context(), "library", "host", []string{"websocket.connect", `{"url":"ws` + strings.TrimPrefix(url, "http") + `"}`}); err != nil {
+			t.Fatalf("connect %s the reload: %v", step, err)
+		}
+	}
+	// The guest fails on an event that it does not know. Without an error, there
+	// is no log file.
+	log, err := os.ReadFile(filepath.Join(dir, pluginLogName))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(log), "websocket.close") {
+		t.Errorf("the new instance got the end of the old connection: %s", log)
 	}
 }

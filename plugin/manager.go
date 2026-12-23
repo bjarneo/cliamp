@@ -267,7 +267,7 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 		instance.Close()
 		return err
 	}
-	p.service = pluginservice.New(i.ID, cfg, p.serviceEvent, i.Permissions)
+	p.startService()
 	if i.Provider != nil && slices.Contains(i.Permissions, "catalog") && p.config["cookies_from"] != "" {
 		for _, domain := range map[string][]string{"ytmusic": {"youtube.com", "youtu.be", "music.youtube.com"}, "soundcloud": {"soundcloud.com"}, "mixcloud": {"mixcloud.com"}, "netease": {"music.163.com"}}[i.ID] {
 			resolve.SetYTDLCookiesForHost(domain, p.config["cookies_from"])
@@ -276,6 +276,20 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 	m.plugins = append(m.plugins, p)
 	m.workers.Go(p.run)
 	return nil
+}
+
+// startService gives the guest a new service. It drops the events that still wait
+// from the service before, because the new one gives the same IDs again.
+func (p *guest) startService() {
+	var s *pluginservice.Service
+	s = pluginservice.New(p.ID, p.manager.settings, func(ctx context.Context, method string, data any) {
+		p.serviceEvent(ctx, method, func() {
+			if p.service == s {
+				p.event(p.manager.ctx, method, data)
+			}
+		})
+	}, p.Permissions)
+	p.service = s
 }
 
 func (p *guest) run() {
@@ -366,9 +380,6 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 			return
 		}
 		p.release()
-		for len(p.output) > 0 {
-			<-p.output // the new service gives the ID of this program again
-		}
 		clear(p.timers)
 		clear(p.images)
 		clear(p.retained)
@@ -379,7 +390,7 @@ func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Mani
 		p.instance = i
 		p.needsInit = true
 		p.deferred = nil
-		p.service = pluginservice.New(p.ID, p.manager.settings, p.serviceEvent, p.Permissions)
+		p.startService()
 		if slices.Contains(p.Events, EventAppStart) {
 			p.event(p.manager.ctx, EventAppStart, struct{}{})
 		}
@@ -620,17 +631,17 @@ func (p *guest) emit(method string, data any) {
 	p.enqueue(func() { p.event(p.manager.ctx, method, data) })
 }
 
-// serviceEvent queues an event of the services. A program waits until the
-// plugin takes its output, so no line and no exec.exit is lost. A WebSocket
-// does not wait, because it must answer its server.
-func (p *guest) serviceEvent(ctx context.Context, method string, data any) {
+// serviceEvent queues the job that sends an event of the services. A program
+// waits until the plugin takes its output, so no line and no exec.exit is lost.
+// A WebSocket does not wait, because it must answer its server.
+func (p *guest) serviceEvent(ctx context.Context, method string, send func()) {
 	if !strings.HasPrefix(method, "exec.") {
-		p.emit(method, data)
+		p.enqueue(send)
 		return
 	}
 	job := func() {
 		if p.manager.requests.Err() == nil {
-			p.event(p.manager.ctx, method, data)
+			send()
 		}
 	}
 	select {
