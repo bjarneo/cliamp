@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/resolve"
 )
 
@@ -139,6 +140,35 @@ func TestFailedListLosesTheMark(t *testing.T) {
 	feed.up.Store(true)
 	run(&m, cmd)
 	marked("after the load", "Show")
+}
+
+// The error of a list that did not open goes away when the user opens another
+// source. The error of a track stays, because it does not belong to the source.
+func TestProviderSwitchDropsTheErrorOfAList(t *testing.T) {
+	refused := errors.New("connection refused")
+	for _, tt := range []struct {
+		name string
+		err  error
+		want error
+	}{
+		{"a list of the old source", &loadError{error: refused, provider: "A"}, nil},
+		{"a feed", &loadError{error: refused}, refused},
+		{"a track", refused, refused},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := keybindingTestModel()
+			m.providers = []provider.Entry{
+				{Key: "a", Name: "A", Provider: commandsTestProvider{name: "A"}},
+				{Key: "b", Name: "B", Provider: commandsTestProvider{name: "B"}},
+			}
+			m.provider = m.providers[0].Provider
+			m.err = tt.err
+			run(&m, m.switchProvider(1))
+			if !errors.Is(m.err, tt.want) {
+				t.Errorf("error after the switch = %v, want %v", m.err, tt.want)
+			}
+		})
+	}
 }
 
 // The files that the file browser picked go to the same place after a retry.

@@ -65,6 +65,9 @@ func (m *Model) switchProvider(idx int) tea.Cmd {
 	}
 	m.provPillIdx = idx
 	m.provider = m.providers[idx].Provider
+	if failed, ok := m.err.(*loadError); ok && failed.provider != "" {
+		m.err = nil // The list that did not open is not on screen now.
+	}
 	pane.returnID = pane.places[providerName(m.provider)]
 	m.provPane.setLists(nil)
 	m.provPane.signIn = false
