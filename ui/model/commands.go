@@ -325,12 +325,12 @@ func authenticateCodeCmd(ca provider.CodeAuthenticator, code, providerName strin
 // Unlike remote provider results it never carries a potentially stale row snapshot.
 type radioListsRefreshMsg struct{ gen uint64 }
 
-func fetchPlaylistsCmd(prov playlist.Provider, gen uint64) tea.Cmd {
+func fetchPlaylistsCmd(ctx context.Context, prov playlist.Provider, gen uint64) tea.Cmd {
 	if _, ok := provider.As[provider.LocalPlaylistProjector](prov); ok {
 		return func() tea.Msg { return radioListsRefreshMsg{gen: gen} }
 	}
 	return func() tea.Msg {
-		pls, err := prov.Playlists()
+		pls, err := loadPlaylists(ctx, prov)
 		return playlistsLoadedMsg{playlists: pls, providerName: prov.Name(), gen: gen, err: err}
 	}
 }
@@ -479,6 +479,16 @@ func fetchTracksPageCmd(pager provider.TrackPager, name, playlistID string, offs
 		tracks, next, err := pager.TracksPage(playlistID, offset)
 		return tracksLoadedMsg{tracks: tracks, playlistID: playlistID, providerName: name, offset: offset, next: next, pager: pager, gen: gen, err: err}
 	}
+}
+
+// loadPlaylists loads the lists of a source. A plugin ends the load with ctx.
+func loadPlaylists(ctx context.Context, prov playlist.Provider) ([]playlist.PlaylistInfo, error) {
+	if p, ok := prov.(interface {
+		PlaylistsContext(context.Context) ([]playlist.PlaylistInfo, error)
+	}); ok {
+		return p.PlaylistsContext(ctx)
+	}
+	return prov.Playlists()
 }
 
 // loadTracks loads the tracks of a list. A plugin ends the load with ctx.

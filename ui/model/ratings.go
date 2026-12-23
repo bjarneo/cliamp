@@ -71,12 +71,16 @@ func (m *Model) rateTrack(track playlist.Track, rating int, job *ipcJob) tea.Cmd
 	m.ratingRequest++
 	request := m.ratingRequest
 	m.ratingLatest[syncKey] = request
+	base := context.Background()
+	if job != nil {
+		base = job.ctx
+	}
 	run := rt.ratingSync.Enqueue(syncKey, func() error {
 		// A canceled call can still have waited behind another write.
 		if job != nil && !job.active() {
 			return context.Canceled
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), trackRatingTimeout)
+		ctx, cancel := context.WithTimeout(base, trackRatingTimeout)
 		defer cancel()
 		return rater.SetTrackRating(ctx, track, rating)
 	})

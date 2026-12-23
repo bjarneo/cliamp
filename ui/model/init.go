@@ -360,7 +360,7 @@ func (m Model) Init() tea.Cmd {
 			// Init has a value receiver, so it must not advance a request generation
 			// on its private model copy. The initial zero generation is current until
 			// the user starts another provider request.
-			cmds = append(cmds, fetchPlaylistsCmd(m.provider, m.requests.provider))
+			cmds = append(cmds, fetchPlaylistsCmd(m.listsContext(), m.provider, m.requests.provider))
 		}
 		if m.openDefaultProviderOnce {
 			cmds = append(cmds, func() tea.Msg { return openDefaultProviderBrowserMsg{} })

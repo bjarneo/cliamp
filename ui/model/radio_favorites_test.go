@@ -409,7 +409,7 @@ func TestProviderListRefreshPreservesLatestSelection(t *testing.T) {
 	lists, _ := p.Playlists()
 	m.replaceProviderLists(lists)
 	m.handleKey(tea.KeyPressMsg{Text: "f"})
-	cmd := fetchPlaylistsCmd(p, m.requests.provider)
+	cmd := fetchPlaylistsCmd(t.Context(), p, m.requests.provider)
 	// The user can move the provider cursor while an initialization notification is pending.
 	for i, list := range m.provPane.lists {
 		if list.ID == "c:"+tracks[1].Path {
@@ -490,7 +490,7 @@ func TestRadioProviderToggleRejectsDelayedPlaybackRefresh(t *testing.T) {
 	m.plCursor = 1
 	m.handleKey(tea.KeyPressMsg{Text: "f"})
 	// A pending notification must not undo a newer provider-pane mutation.
-	delayed := fetchPlaylistsCmd(p, m.requests.provider)()
+	delayed := fetchPlaylistsCmd(t.Context(), p, m.requests.provider)()
 	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 	found := false
 	for i, list := range m.provPane.lists {
@@ -558,7 +558,7 @@ func TestRadioRefreshDuringCatalogLoading(t *testing.T) {
 				}
 				// Initialization can still have a queued notification. Capture it
 				// BEFORE the catalog append: it must never contain stale rows.
-				refresh := fetchPlaylistsCmd(p, m.requests.provider)()
+				refresh := fetchPlaylistsCmd(t.Context(), p, m.requests.provider)()
 				if _, ok := refresh.(radioListsRefreshMsg); !ok {
 					t.Fatalf("Radio refresh carries a snapshot: %T", refresh)
 				}

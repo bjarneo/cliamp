@@ -159,6 +159,67 @@ func (p longAlbumProvider) AlbumTracksContext(ctx context.Context, id string) ([
 	return p.TracksContext(ctx, id)
 }
 
+// longEditor also loads its playlists and runs each edit until its context ends,
+// as a plugin does whose worker loads a long list.
+type longEditor struct {
+	longListProvider
+	ctx context.Context
+}
+
+func (p longEditor) WithContext(ctx context.Context) any {
+	p.ctx = ctx
+	return p
+}
+
+func (p longEditor) wait(ctx context.Context) error {
+	_, err := p.TracksContext(ctx, "")
+	return err
+}
+
+func (p longEditor) PlaylistsContext(ctx context.Context) ([]playlist.PlaylistInfo, error) {
+	return nil, p.wait(ctx)
+}
+
+func (longEditor) Refresh() {}
+
+func (p longEditor) RenamePlaylist(string, string) error { return p.wait(p.ctx) }
+
+func (p longEditor) DeletePlaylist(string) error { return p.wait(p.ctx) }
+
+func (p longEditor) RemoveTrack(string, int) error { return p.wait(p.ctx) }
+
+func (p longEditor) SavePlaylist(string, []playlist.Track) error { return p.wait(p.ctx) }
+
+func (longEditor) CanRateTrack(playlist.Track) bool { return true }
+
+func (p longEditor) SetTrackRating(ctx context.Context, _ playlist.Track, _ int) error {
+	return p.wait(ctx)
+}
+
+// The lists of a source that the user left hold up the next call of its plugin.
+func TestLeavingASourceStopsItsLists(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		load func(m *Model) tea.Cmd
+	}{
+		{"first load", func(m *Model) tea.Cmd { return m.Init() }},
+		{"load after a switch", func(m *Model) tea.Cmd { return m.switchProvider(m.provPillIdx) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prov := longEditor{newLongListProvider(), context.Background()}
+			m := keybindingTestModel()
+			m.ensureRuntime() // Init gets a copy of the Model
+			m.provider = prov
+			m.providers = append(m.providers, provider.Entry{Key: "long", Name: "Long", Provider: prov})
+			m.provPillIdx = len(m.providers) - 1
+			go runCmd(tc.load(&m))
+			waitClosed(t, prov.started, "the provider call did not start")
+			m.switchProvider(0)
+			waitClosed(t, prov.stopped, "the lists still load")
+		})
+	}
+}
+
 // longWindowProvider also loads each window until its context ends.
 type longWindowProvider struct{ longListProvider }
 
@@ -261,6 +322,8 @@ func TestIPCCancelStopsATracksLoad(t *testing.T) {
 	album := func(p longListProvider) playlist.Provider { return longAlbumProvider{p} }
 	browser := func(p longListProvider) playlist.Provider { return longBrowser{p, context.Background(), nil} }
 	window := func(p longListProvider) playlist.Provider { return longWindowProvider{p} }
+	editor := func(p longListProvider) playlist.Provider { return longEditor{p, context.Background()} }
+	track := ipc.Track{Path: "https://example.org/1.mp3"}
 	for _, tc := range []struct {
 		name, method string
 		params       ipc.Params
@@ -274,6 +337,13 @@ func TestIPCCancelStopsATracksLoad(t *testing.T) {
 		{"albums", "provider.albums", ipc.Params{Provider: "long"}, browser},
 		{"queue from a list", "queue.load", ipc.Params{Provider: "long", Playlist: "1"}, album},
 		{"queue from an album", "queue.load", ipc.Params{Provider: "long", Album: "1"}, album},
+		{"playlists", "provider.playlists", ipc.Params{Provider: "long"}, editor},
+		{"refresh", "provider.refresh", ipc.Params{Provider: "long"}, editor},
+		{"rename", "playlist.rename", ipc.Params{Provider: "long", Playlist: "1", Name: "New"}, editor},
+		{"delete", "playlist.delete", ipc.Params{Provider: "long", Playlist: "1"}, editor},
+		{"remove a track", "playlist.remove", ipc.Params{Provider: "long", Playlist: "1", Index: new(0)}, editor},
+		{"replace the tracks", "playlist.replace", ipc.Params{Provider: "long", Playlist: "1", Tracks: []ipc.Track{track}}, editor},
+		{"rating", "track.rate", ipc.Params{Track: &track, Rating: new(3)}, editor},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prov := newLongListProvider()

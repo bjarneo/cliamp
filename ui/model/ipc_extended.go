@@ -93,8 +93,8 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 	favorite := m.trackFavoriteLookup(false)
 	switch method {
 	case "provider.playlists":
-		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
-			items, err := providerPlaylists(entry)
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
+			items, err := providerPlaylists(ctx, entry)
 			if err != nil && len(items) == 0 {
 				return nil, failed(err)
 			}
@@ -114,7 +114,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			j.fail(unsupported(entry, "a catalog"))
 			return nil
 		}
-		return ipcWork(j, func(context.Context) (any, *ipc.Error) {
+		return ipcWork(j, func(ctx context.Context) (any, *ipc.Error) {
 			limit := p.Limit
 			if limit <= 0 {
 				limit = 50
@@ -123,7 +123,7 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			if err != nil {
 				return nil, failed(err)
 			}
-			items, err := providerPlaylists(entry)
+			items, err := providerPlaylists(ctx, entry)
 			if err != nil && len(items) == 0 {
 				return nil, failed(err)
 			}
@@ -320,8 +320,8 @@ func providerInfo(entry provider.Entry) ipc.Provider {
 // providerPlaylists lists the playlists of a provider. A provider can return
 // part of its list and an error, as Bandcamp does when only its library
 // loads. Then both come back, and the caller sends the rows with a warning.
-func providerPlaylists(entry provider.Entry) ([]ipc.Playlist, error) {
-	lists, err := entry.Provider.Playlists()
+func providerPlaylists(ctx context.Context, entry provider.Entry) ([]ipc.Playlist, error) {
+	lists, err := loadPlaylists(ctx, entry.Provider)
 	if err != nil && len(lists) == 0 {
 		return nil, err
 	}
@@ -407,8 +407,8 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 			return nil
 		}
 		name := entry.Provider.Name()
-		return ipcApply(j, func(context.Context) (struct{}, error) {
-			return struct{}{}, renamer.RenamePlaylist(p.Playlist, p.Name)
+		return ipcApply(j, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, bound(ctx, renamer).RenamePlaylist(p.Playlist, p.Name)
 		}, func(m *Model, _ struct{}, err error) tea.Cmd {
 			if err != nil {
 				j.fail(refused(err))
@@ -426,7 +426,8 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 			j.fail(unsupported(entry, "deleting playlists and tracks"))
 			return nil
 		}
-		return ipcApply(j, func(context.Context) (any, error) {
+		return ipcApply(j, func(ctx context.Context) (any, error) {
+			deleter := bound(ctx, deleter)
 			if method == "playlist.delete" {
 				return struct{}{}, deleter.DeletePlaylist(p.Playlist)
 			}
@@ -449,7 +450,7 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 			return nil
 		}
 		updater, local := entry.Provider.(playlistUpdater)
-		return ipcApply(j, func(context.Context) (any, error) {
+		return ipcApply(j, func(ctx context.Context) (any, error) {
 			if local {
 				err := updater.UpdatePlaylist(p.Playlist, func(saved []playlist.Track) ([]playlist.Track, error) {
 					return withSavedFields(tracks, saved), nil
@@ -458,7 +459,7 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 					return struct{}{}, err
 				}
 			}
-			return struct{}{}, saver.SavePlaylist(p.Playlist, tracks)
+			return struct{}{}, bound(ctx, saver).SavePlaylist(p.Playlist, tracks)
 		}, written)
 	}
 	j.fail(unserved(method))

@@ -66,6 +66,31 @@ func TestListsEndWithTheirContext(t *testing.T) {
 	})
 }
 
+// Each list of the library and each edit keeps the context of its call. The host
+// then refuses the call of a plugin to its own provider, which could never run.
+func TestLibraryCallsKeepTheirContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := &guest{Manifest: wasm.Manifest{ID: "p", Name: "P"}, manager: &Manager{requests: context.Background()}, queue: make(chan func(), eventQueueSize)}
+		ctx := context.WithValue(t.Context(), workerKey{}, g)
+		s := &Source{guest: g}
+		f := features{Source: s}.WithContext(ctx).(features)
+		for name, call := range map[string]func() error{
+			"playlists":     func() error { _, err := s.PlaylistsContext(ctx); return err },
+			"artists":       func() error { _, err := f.Artists(); return err },
+			"artist albums": func() error { _, err := f.ArtistAlbums("1"); return err },
+			"albums":        func() error { _, err := f.AlbumList("name", 0, 10); return err },
+			"rename":        func() error { return f.RenamePlaylist("1", "New") },
+			"delete":        func() error { return f.DeletePlaylist("1") },
+			"remove":        func() error { return f.RemoveTrack("1", 0) },
+			"save":          func() error { return f.SavePlaylist("1", nil) },
+		} {
+			if err := call(); !errors.Is(err, errOwnCall) {
+				t.Errorf("%s: %v, want %v", name, err, errOwnCall)
+			}
+		}
+	})
+}
+
 func TestSourceConvert(t *testing.T) {
 	newSource := func(features ...string) *Source {
 		return &Source{

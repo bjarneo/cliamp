@@ -92,11 +92,19 @@ func (m *Model) fetchProviderPlaylists() tea.Cmd {
 	if m.provider == nil || m.headless {
 		return nil
 	}
-	gen := nextRequest(&m.requests.provider)
+	gen, ctx := nextRequest(&m.requests.provider), m.listsContext()
 	if _, ok := provider.As[provider.LocalPlaylistProjector](m.provider); ok {
 		return m.refreshRadioLists()
 	}
-	return fetchPlaylistsCmd(m.provider, gen)
+	return fetchPlaylistsCmd(ctx, m.provider, gen)
+}
+
+// listsContext returns the context for a load of the rows of the pane. It ends
+// the load before it, because a list of a plugin holds up the next track.
+func (m *Model) listsContext() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	m.ensureRuntime().listsCancel.replace(cancel)
+	return ctx
 }
 
 // maybeFetchRadioListeners starts one listener-counts fetch for the cliamp
@@ -330,9 +338,9 @@ func (m *Model) ipcRefreshProvider(j ipcJob, entry provider.Entry) tea.Cmd {
 		j.fail(unsupported(entry, "a refresh"))
 		return nil
 	}
-	return ipcApply(j, func(context.Context) (int, error) {
+	return ipcApply(j, func(ctx context.Context) (int, error) {
 		refresher.Refresh()
-		lists, err := entry.Provider.Playlists()
+		lists, err := loadPlaylists(ctx, entry.Provider)
 		if len(lists) > 0 {
 			// The provider listed a part of its playlists. The warning of
 			// provider.playlists has the reason.

@@ -227,7 +227,12 @@ func fetchContext[T any](ctx context.Context, s *Source, op string, in args) (T,
 	return out, err
 }
 func (s *Source) Playlists() ([]playlist.PlaylistInfo, error) {
-	return fetch[[]playlist.PlaylistInfo](s, "playlists", nil)
+	return s.PlaylistsContext(context.Background())
+}
+
+// PlaylistsContext is Playlists bound to ctx, as TracksContext is Tracks.
+func (s *Source) PlaylistsContext(ctx context.Context) ([]playlist.PlaylistInfo, error) {
+	return fetchContext[[]playlist.PlaylistInfo](ctx, s, "playlists", nil)
 }
 func (s *Source) Tracks(id string) ([]playlist.Track, error) {
 	return s.TracksContext(context.Background(), id)
@@ -579,17 +584,20 @@ func (f features) CreatePlaylist(ctx context.Context, name string) (string, erro
 	err := f.call(ctx, "create", args{"name": name}, &id)
 	return id, err
 }
+
+// The next 4 edits end with f.ctx too. An edit that waits for a long list then
+// never runs after its client reported a failure.
 func (f features) DeletePlaylist(id string) error {
-	return f.call(context.Background(), "delete", args{"id": id}, nil)
+	return f.call(f.ctx, "delete", args{"id": id}, nil)
 }
 func (f features) RemoveTrack(id string, idx int) error {
-	return f.call(context.Background(), "remove", args{"id": id, "index": idx}, nil)
+	return f.call(f.ctx, "remove", args{"id": id, "index": idx}, nil)
 }
 func (f features) RenamePlaylist(old, name string) error {
-	return f.call(context.Background(), "rename", args{"id": old, "name": name}, nil)
+	return f.call(f.ctx, "rename", args{"id": old, "name": name}, nil)
 }
 func (f features) SavePlaylist(id string, tracks []playlist.Track) error {
-	return f.call(context.Background(), "save", args{"id": id, "tracks": tracks}, nil)
+	return f.call(f.ctx, "save", args{"id": id, "tracks": tracks}, nil)
 }
 
 func (s *Source) TrackLyrics(ctx context.Context, t playlist.Track) ([]lyrics.Line, error) {
