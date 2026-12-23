@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -362,7 +363,7 @@ func TestSwitchCommandsPrintTheNewState(t *testing.T) {
 func TestProviderPlaylistWarningAcrossPages(t *testing.T) {
 	startFakeModel(t, false, func(call ipc.Call) (any, *ipc.Error) {
 		page := ipc.PlaylistPage{}
-		page.Items = []ipc.Playlist{{Name: "Mix"}}
+		page.Items = []ipc.Playlist{{ID: strconv.Itoa(call.Params.Offset), Name: "Mix"}}
 		if call.Params.Offset == 0 {
 			page.NextOffset, page.Warning = new(1), "partial library"
 		}
@@ -415,6 +416,23 @@ func TestQueueListRefusesMixedRevisions(t *testing.T) {
 	out, _, err := runCLI(t, "queue", "list", "--json")
 	if out != "" || err == nil || !strings.Contains(err.Error(), "queue changed") {
 		t.Fatalf("queue list = %q, %v", out, err)
+	}
+}
+
+// A plugin can ignore the offset and send the same page for each call.
+func TestListEndsAtARepeatedPage(t *testing.T) {
+	fake := startFakeModel(t, false, func(call ipc.Call) (any, *ipc.Error) {
+		page := ipc.AlbumPage{}
+		page.Items, page.NextOffset = []ipc.Album{{ID: "1", Name: "Album"}}, new(call.Params.Offset+1)
+		return page, nil
+	})
+	out, _, err := runCLI(t, "provider", "albums", "plugin", "--limit", "0", "--json")
+	var page ipc.AlbumPage
+	if err != nil || json.Unmarshal([]byte(out), &page) != nil || len(page.Items) != 1 || page.NextOffset != nil {
+		t.Fatalf("albums = %q, %v, want 1 album", out, err)
+	}
+	if calls := fake.methods(t); len(calls) != 2 {
+		t.Errorf("calls = %q, want 2", calls)
 	}
 }
 

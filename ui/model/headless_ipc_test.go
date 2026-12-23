@@ -837,6 +837,29 @@ func TestIPCAlbumsAtProviderLimit(t *testing.T) {
 	}
 }
 
+type allAlbums struct{ libraryTestProvider }
+
+func (allAlbums) AlbumList(string, int, int) ([]provider.AlbumInfo, error) {
+	return make([]provider.AlbumInfo, 25), nil
+}
+
+// A provider without pages returns all its albums for each call.
+func TestIPCAlbumsOfProviderWithoutPages(t *testing.T) {
+	m := newHeadlessModel(t, &headlessEngine{}, []provider.Entry{{Key: "test", Provider: allAlbums{}}})
+	var got []int
+	for offset := 0; len(got) < 9; {
+		page := ipcResult[ipc.AlbumPage](t, runIPC(t, &m, "provider.albums", ipc.Params{Provider: "test", Offset: offset, Limit: 10}))
+		got = append(got, len(page.Items))
+		if page.NextOffset == nil {
+			break
+		}
+		offset = *page.NextOffset
+	}
+	if want := []int{10, 10, 5}; !slices.Equal(got, want) {
+		t.Fatalf("albums on each page = %v, want %v", got, want)
+	}
+}
+
 func TestHeadlessProviderFavoriteAndCatalog(t *testing.T) {
 	prov := &stationCatalogProvider{commandsTestProvider: commandsTestProvider{name: "Catalog"}}
 	m := newHeadlessModel(t, &headlessEngine{}, []provider.Entry{{Key: "radio", Name: "Radio", Provider: prov}})

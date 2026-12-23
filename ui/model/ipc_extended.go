@@ -231,9 +231,14 @@ func (m *Model) ipcLibrary(j ipcJob, method string, p ipc.Params) tea.Cmd {
 			// Subsonic caps each request at 500. Probe the next offset when
 			// the extra album does not fit in the same request.
 			const maxAlbums = 500
-			albums, err := browser.AlbumList(sort, p.Offset, min(limit+1, maxAlbums))
+			size := min(limit+1, maxAlbums)
+			albums, err := browser.AlbumList(sort, p.Offset, size)
 			if err != nil {
 				return nil, failed(err)
+			}
+			if len(albums) > size {
+				// The provider has no pages and returned all its albums.
+				albums = albums[min(p.Offset, len(albums)):]
 			}
 			more := len(albums) > limit
 			if limit == maxAlbums && len(albums) == limit && p.Offset <= math.MaxInt-limit {

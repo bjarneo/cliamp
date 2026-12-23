@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -473,6 +474,9 @@ func fetchPages[R, T any](ctx context.Context, method string, params ipc.Params,
 			}
 		}
 		got := page(&response)
+		if len(items) > 0 && reflect.DeepEqual(got.Items, page(&last).Items) {
+			break // the provider ignores the offset and sends the same page again
+		}
 		items = append(items, got.Items...)
 		last = response
 		if limit > 0 || got.NextOffset == nil || len(got.Items) == 0 {
