@@ -236,6 +236,22 @@ func TestManagerRemovesFavoriteRowsAtOnce(t *testing.T) {
 	}
 }
 
+// Another cliamp process can remove a favorite that the Favorites screen still
+// lists. f then drops the row and does not make the track a favorite again.
+func TestManagerDropsRowOfRemovedFavorite(t *testing.T) {
+	m, _ := managerTracksModel(t, favorites.PlaylistName)
+	m.refreshFavSet()
+	removed := m.plManager.tracks[0]
+	want := strings.Join(strings.Fields(plMgrTitles(m))[1:], " ")
+	if _, err := favorites.NewAt(m.favStore.Path()).Toggle(removed); err != nil {
+		t.Fatal(err)
+	}
+	run(m, press(t, m, "f"))
+	if got := plMgrTitles(m); got != want || m.favStore.Count() != 2 {
+		t.Fatalf("rows = %q with %d favorites, want %q (%s)", got, m.favStore.Count(), want, m.status.text)
+	}
+}
+
 func TestManagerSaysThatTheFirstTracksLoad(t *testing.T) {
 	m, prov := managerTracksModel(t, "Mix")
 	if err := prov.SavePlaylist("Fresh", nil); err != nil {

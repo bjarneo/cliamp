@@ -70,6 +70,19 @@ func (s *Store) Path() string { return s.path }
 // (unfavorited). Returns true when the track is now favorited after the call.
 // Empty paths are ignored and return false.
 func (s *Store) Toggle(track playlist.Track) (bool, error) {
+	return s.change(track, func(favorite bool) bool { return !favorite })
+}
+
+// Set favorites or unfavorites a track. It writes nothing when the file already
+// has that state, for example after the same change in another cliamp process.
+// Returns true when the track is now favorited after the call. Empty paths are
+// ignored and return false.
+func (s *Store) Set(track playlist.Track, favorite bool) (bool, error) {
+	return s.change(track, func(bool) bool { return favorite })
+}
+
+// change gives track the state that want returns for its state in the file.
+func (s *Store) change(track playlist.Track, want func(favorite bool) bool) (bool, error) {
 	if s == nil || strings.TrimSpace(track.Path) == "" {
 		return false, nil
 	}
@@ -89,8 +102,12 @@ func (s *Store) Toggle(track playlist.Track) (bool, error) {
 	idx := slices.IndexFunc(entries, func(e Entry) bool {
 		return e.Track.Path == track.Path
 	})
+	favorite := want(idx >= 0)
+	if favorite == (idx >= 0) {
+		return favorite, nil
+	}
 
-	if idx >= 0 {
+	if !favorite {
 		// Already favorited — remove it.
 		entries = slices.Delete(entries, idx, idx+1)
 		return false, s.saveLocked(entries)

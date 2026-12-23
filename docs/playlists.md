@@ -539,6 +539,12 @@ names the line. Correct the line to use `f` again.
 Favorite tracks show a small red `♥` marker in the track list. The marker
 column is always reserved, so a toggle does not move the titles.
 
+`f` follows the marker: a track without a marker becomes a favorite, and a track
+with a marker leaves the favorites. Another cliamp process can change the
+favorites too, for example `cliamp playlist favorite`. When it already made the
+same change, `f` does not reverse it. A running cliamp shows the changes of
+another process after its own next change of a favorite, or after a restart.
+
 When the track comes from Spotify, Navidrome, or Yandex Music, cliamp also saves
 the favorite on that service. Spotify adds the track to Liked Songs. Navidrome
 stars the song. Yandex Music adds the track to Liked Tracks. The local file

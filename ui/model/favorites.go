@@ -39,14 +39,21 @@ func (m *Model) favoriteTrackKey(track playlist.Track) tea.Cmd {
 	return cmd
 }
 
-// toggleTrackFavorite toggles the ♥ favorite for track in the local store,
-// which stays the source of truth. The returned command copies the change to
-// the provider that owns the track and refreshes the provider pane counts.
+// toggleTrackFavorite gives track the opposite of the ♥ that this process shows.
+// When another cliamp process already made that change, it stays.
 func (m *Model) toggleTrackFavorite(track playlist.Track) (tea.Cmd, error) {
+	_, shown := m.favSet[track.Path]
+	return m.setTrackFavorite(track, !shown)
+}
+
+// setTrackFavorite sets the ♥ favorite for track in the local store, which
+// stays the source of truth. The returned command copies the change to the
+// provider that owns the track and refreshes the provider pane counts.
+func (m *Model) setTrackFavorite(track playlist.Track, favorite bool) (tea.Cmd, error) {
 	if m.favStore == nil {
 		return nil, errFavoritesUnavailable
 	}
-	favorite, err := m.favStore.Toggle(track)
+	favorite, err := m.favStore.Set(track, favorite)
 	if err != nil {
 		return nil, err
 	}

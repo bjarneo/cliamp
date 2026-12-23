@@ -487,6 +487,11 @@ func (m *Model) ipcTrackCall(j ipcJob, method string, p ipc.Params) tea.Cmd {
 	}
 	switch method {
 	case "track.favorite":
+		if p.Enabled != nil {
+			// The call names a state, so compare it with the file. Another
+			// cliamp process can have changed the file.
+			m.refreshFavSet()
+		}
 		saved := m.savedPlaylistRow(track)
 		favorite := trackFavorited(track, m.favSet, m.radioFavorites, saved)
 		var cmd tea.Cmd

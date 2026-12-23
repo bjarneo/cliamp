@@ -367,7 +367,11 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 			if realIdx >= 0 && realIdx < len(m.plManager.tracks) {
 				track := m.plManager.tracks[realIdx]
 				restore := m.favStore.RestoreFunc(track.Path)
-				cmd, err := m.toggleTrackFavorite(track)
+				// f removes each row of the Favorites screen, also when another
+				// cliamp process added or removed the favorite.
+				_, shown := m.favSet[track.Path]
+				inFavorites := m.plManager.selPlaylist == favorites.PlaylistName
+				cmd, err := m.setTrackFavorite(track, !shown && !inFavorites)
 				if err != nil {
 					m.status.Errorf(statusTTLDefault, "Favorite failed: %s", err)
 					return nil
@@ -375,7 +379,7 @@ func (m *Model) handlePlMgrTracksKey(msg tea.KeyPressMsg) tea.Cmd {
 				// Inside the Favorites screen an unfavorite drops the row at
 				// once, so the next f gets the next track. The rows then
 				// mirror the store.
-				if m.plManager.selPlaylist == favorites.PlaylistName {
+				if inFavorites {
 					if !m.favStore.IsFavorited(track.Path) {
 						m.plMgrDropRows([]int{realIdx})
 						if restore != nil {

@@ -182,6 +182,61 @@ func TestToggleIgnoresEmptyPath(t *testing.T) {
 	}
 }
 
+// Another cliamp process can make the same change first. Set then writes nothing
+// and does not reverse that change.
+func TestSet(t *testing.T) {
+	// A write drops the comment.
+	const file = `# from another process
+[[entry]]
+favorited_at = "2026-05-06T22:09:11Z"
+path = "/a.mp3"
+title = "Saved"
+`
+	tests := []struct {
+		name     string
+		path     string
+		favorite bool
+		want     []string // the favorites after Set
+		noWrite  bool
+	}{
+		{name: "add", path: "/b.mp3", favorite: true, want: []string{"/b.mp3", "/a.mp3"}},
+		{name: "remove", path: "/a.mp3", want: []string{}},
+		{name: "add a favorite", path: "/a.mp3", favorite: true, want: []string{"/a.mp3"}, noWrite: true},
+		{name: "remove no favorite", path: "/b.mp3", want: []string{"/a.mp3"}, noWrite: true},
+		{name: "no path", favorite: true, want: []string{"/a.mp3"}, noWrite: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStore(t)
+			if err := os.WriteFile(s.Path(), []byte(file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.Set(playlist.Track{Path: tt.path, Title: "New"}, tt.favorite)
+			if want := slices.Contains(tt.want, tt.path); err != nil || got != want {
+				t.Fatalf("Set = %v, %v, want %v", got, err, want)
+			}
+			tracks, err := s.Tracks()
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths := []string{}
+			for _, track := range tracks {
+				paths = append(paths, track.Path)
+			}
+			if !slices.Equal(paths, tt.want) {
+				t.Errorf("favorites = %q, want %q", paths, tt.want)
+			}
+			data, err := os.ReadFile(s.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if noWrite := string(data) == file; noWrite != tt.noWrite {
+				t.Errorf("no write = %v, want %v:\n%s", noWrite, tt.noWrite, data)
+			}
+		})
+	}
+}
+
 func TestTracksEmpty(t *testing.T) {
 	s := newTestStore(t)
 	tracks, err := s.Tracks()

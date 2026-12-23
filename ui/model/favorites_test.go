@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -451,6 +452,64 @@ func TestIPCTrackFavorite(t *testing.T) {
 				if result.State == nil {
 					t.Fatal("the result has no state")
 				}
+			}
+		})
+	}
+}
+
+// Another cliamp process can change favorites.toml while this one runs, so the ♥
+// that this one shows can be old. f gives the track the opposite of that ♥, so
+// it does not reverse the same change of the other process. enabled gives the
+// track the state that it names.
+func TestFavoriteKeepsTheChangeOfAnotherProcess(t *testing.T) {
+	song := playlist.Track{Path: "/playlist.mp3", Title: "Song"}
+	enabled := map[string]*bool{"on": ptr(true), "off": ptr(false)}
+	for _, tc := range []struct {
+		shown    bool // the ♥ of this process. The file has the opposite.
+		action   string
+		want     bool
+		wantSync string // the call that the service of the track gets
+	}{
+		{shown: false, action: "f", want: true, wantSync: "add"},
+		{shown: true, action: "f", want: false, wantSync: "remove"},
+		{shown: false, action: "toggle", want: true, wantSync: "add"},
+		{shown: true, action: "toggle", want: false, wantSync: "remove"},
+		{shown: false, action: "on", want: true},
+		{shown: true, action: "on", want: true, wantSync: "add"},
+		{shown: false, action: "off", want: false, wantSync: "remove"},
+		{shown: true, action: "off", want: false},
+	} {
+		t.Run(fmt.Sprintf("%s with the heart %v", tc.action, tc.shown), func(t *testing.T) {
+			m, store := favoriteKeyTestModel(t)
+			fake := &fakeTrackFavoriter{commandsTestProvider: commandsTestProvider{name: "Fake"}, prefix: song.Path}
+			m.providers = append(m.providers, provider.Entry{Key: "fake", Name: "Fake", Provider: fake})
+			if tc.shown {
+				if _, err := store.Toggle(song); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.refreshFavSet()
+			other := favorites.NewAt(store.Path())
+			if on, err := other.Toggle(song); err != nil || on == tc.shown {
+				t.Fatalf("Toggle of the other process = %v, %v", on, err)
+			}
+
+			if tc.action == "f" {
+				runCmd(m.handleKey(tea.KeyPressMsg{Text: "f"}))
+			} else {
+				outcome := handleIPC(t, &m, "track.favorite", ipc.Params{Track: &ipc.Track{Path: song.Path, Title: song.Title}, Enabled: enabled[tc.action]})
+				if got := ipcResult[ipc.FavoriteResult](t, outcome).Favorite; got != tc.want {
+					t.Errorf("the call reports favorite %v, want %v", got, tc.want)
+				}
+			}
+			if got := other.IsFavorited(song.Path); got != tc.want {
+				t.Errorf("the file holds the favorite: %v, want %v (status %q)", got, tc.want, m.status.text)
+			}
+			if _, got := m.favSet[song.Path]; got != tc.want {
+				t.Errorf("the row shows the heart: %v, want %v", got, tc.want)
+			}
+			if got := strings.TrimSuffix(strings.Join(fake.recorded(), ","), " "+song.Path); got != tc.wantSync {
+				t.Errorf("the service got %q, want %q", got, tc.wantSync)
 			}
 		})
 	}
