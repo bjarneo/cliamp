@@ -28,7 +28,7 @@ There are two verbs:
 | Verb | Meaning |
 | --- | --- |
 | `play` | Make the target the thing that is playing now |
-| `queue` | Add the target to play next. Start the first track only if the player is stopped and no track is loading. |
+| `queue` | Add the target to play next. Start the first track only if the player is stopped, no track or feed is loading and no stream waits for a restart. |
 
 And four targets. Give exactly one:
 

@@ -266,11 +266,11 @@ func (m *Model) playTrackImmediate(track playlist.Track) tea.Cmd {
 }
 
 // idleForNewTrack reports whether a track that is added now should start
-// playing: nothing plays or is paused, and no track is still starting. While a
-// track buffers, the player does not play yet. The added track must not replace
-// the one that the user asked for first.
+// playing: nothing plays or is paused, no track or feed row loads, and no stream
+// waits for a restart. The added track must not replace what the user asked for
+// first.
 func (m *Model) idleForNewTrack() bool {
-	return !m.player.IsPlaying() && !m.buffering && !m.startHeld()
+	return !m.player.IsPlaying() && !m.startPending() && !m.feedRowLoads()
 }
 
 // appendTrack appends a track to the playlist; auto-plays if nothing is playing.
