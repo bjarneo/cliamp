@@ -45,12 +45,14 @@ type pluginSelectState struct {
 
 func newPluginSelectState(msg PluginSelectMsg, cursor int) *pluginSelectState {
 	maxOptionWidth := 0
-	for _, option := range msg.Options {
-		maxOptionWidth = max(maxOptionWidth, lipgloss.Width(option))
+	options := make([]string, len(msg.Options))
+	for i, option := range msg.Options {
+		options[i] = terminalText(option)
+		maxOptionWidth = max(maxOptionWidth, lipgloss.Width(options[i]))
 	}
 	return &pluginSelectState{
-		title:          msg.Title,
-		options:        msg.Options,
+		title:          terminalText(msg.Title),
+		options:        options,
 		cursor:         cursor,
 		maxOptionWidth: maxOptionWidth,
 		widthComputed:  true,
@@ -107,7 +109,10 @@ func (m Model) renderPluginSelect() string {
 			optWidth = max(optWidth, lipgloss.Width(option))
 		}
 	}
-	width := min(max(optWidth+6, 24), max(20, m.layout.frameWidth-4))
+	// width counts the padding of the box and not its border. A line that is
+	// too long wraps, and the list then does not fit on the screen.
+	const keys = "  ↑/↓ move   enter select   esc cancel"
+	width := min(max(optWidth+6, lipgloss.Width(sel.title)+2, lipgloss.Width(keys)+2), max(20, m.layout.frameWidth-4))
 
 	title := truncate(sel.title, width-2)
 	// The list can be longer than the screen (the visualizer picker lists every
@@ -150,13 +155,14 @@ func (m Model) renderPluginSelect() string {
 		b.WriteString(dimStyle.Render("  ↓ ") + truncate(fmt.Sprintf("%d more", len(sel.options)-end), width-6))
 	}
 	b.WriteString("\n\n")
-	b.WriteString(dimStyle.Render("  ↑/↓ move   enter select   esc cancel"))
+	b.WriteString(dimStyle.Render(truncate(keys, width-2)))
 
-	return pluginSelectBoxStyle.Width(width).Render(b.String())
+	return pluginSelectBoxStyle.Width(width + 2).Render(b.String())
 }
 
 // overlayCentered places box over frame, centered. Whole frame lines are
 // replaced inside the box's band, so the underlay styling cannot leak into it.
+// The frame can have fewer lines than height, and the box can use them all.
 func overlayCentered(frame, box string, width, height int) string {
 	boxLines := strings.Split(box, "\n")
 	boxWidth := 0
@@ -168,8 +174,11 @@ func overlayCentered(frame, box string, width, height int) string {
 	left := max(0, (width-boxWidth)/2)
 	for i, line := range boxLines {
 		row := top + i
-		if row >= len(frameLines) {
+		if row >= height {
 			break
+		}
+		for row >= len(frameLines) {
+			frameLines = append(frameLines, "")
 		}
 		pad := left
 		if pad > 0 {
