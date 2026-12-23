@@ -547,8 +547,9 @@ func (m *Model) tickExpire(now time.Time, dt time.Duration) {
 // command that starts the next track. It stays quiet during a yt-dlp seek and
 // its grace period, because killing the old pipeline triggers a transient
 // error that can persist for a few ticks. It also stays quiet in a pause,
-// because a restart plays. A lost audio output stops playback, and a stream
-// that does not fit on the disk gets no restart.
+// because a restart plays, and while a feed row loads, because its episode plays
+// next. A lost audio output stops playback, and a stream that does not fit on
+// the disk gets no restart.
 func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 	err := m.playerStreamErr()
 	if errors.Is(err, player.ErrOutputLost) {
@@ -559,7 +560,7 @@ func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 		}
 		return nil
 	}
-	if err == nil || m.player.IsPaused() || m.seek.active || m.seek.grace != 0 || m.startPending() {
+	if err == nil || m.player.IsPaused() || m.seek.active || m.seek.grace != 0 || m.startPending() || m.feedRowLoads() {
 		return nil
 	}
 	track, idx := m.currentPlaybackTrack()
@@ -743,9 +744,10 @@ func (m *Model) followGapless() (tea.Cmd, bool) {
 // tickDrain handles a track that played to its end with no preloaded next
 // track. A live stream reconnects, and any other track advances. It skips
 // while a yt-dlp download still buffers, so that the playlist does not
-// advance on every tick while the resolve runs.
+// advance on every tick while the resolve runs. It also skips while a feed row
+// loads, because the start of another track drops the feed.
 func (m *Model) tickDrain(now time.Time) tea.Cmd {
-	if !m.player.IsPlaying() || m.player.IsPaused() || !m.player.Drained() || m.startPending() {
+	if !m.player.IsPlaying() || m.player.IsPaused() || !m.player.Drained() || m.startPending() || m.feedRowLoads() {
 		m.ensureRuntime().drainedAt = time.Time{}
 		return nil
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/ipc"
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -320,6 +321,54 @@ func TestQueueSkipsAFeedThatDoesNotLoad(t *testing.T) {
 
 			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != tt.plays || !strings.Contains(m.status.text, tt.want) {
 				t.Fatalf("playing = %v, track = %q, status = %q, want %q", engine.playing, got.Path, m.status.text, tt.plays)
+			}
+		})
+	}
+}
+
+// A song can end while the feed that the user chose still loads. The queue then
+// waits, because the start of another track drops the episodes. It moves past the
+// feed only when the feed does not load.
+func TestQueueWaitsWhileAFeedLoads(t *testing.T) {
+	song := playlist.Track{Path: "https://music.example/song.mp3", Title: "Song", Stream: true, DurationSecs: 180}
+	feed := playlist.Track{Path: "https://pod.example/feed.xml", Title: "Show", Feed: true}
+	last := playlist.Track{Path: "/music/last.flac", Title: "Last"}
+	episode := playlist.Track{Path: "https://pod.example/1.mp3", Title: "One", Stream: true, DurationSecs: 3600}
+	full := &player.BufferError{Dir: "/var/tmp", Err: errors.New("no space left on device")}
+	for _, tt := range []struct {
+		name string
+		song flakyPlay
+		err  error // the feed does not load
+		want string
+	}{
+		{name: "the song plays on", song: flakyPlay{until: time.Minute}, want: episode.Path},
+		{name: "the song ends", song: flakyPlay{until: 3 * time.Minute, ends: true}, want: episode.Path},
+		{name: "the disk is full", song: flakyPlay{until: time.Minute, err: full, ends: true}, want: episode.Path},
+		{name: "the feed does not load", song: flakyPlay{until: 3 * time.Minute, ends: true}, err: errors.New("http status 503"), want: last.Path},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &flakyEngine{play: func(path string, _ time.Duration) flakyPlay {
+				if path == song.Path {
+					return tt.song
+				}
+				return flakyPlay{}
+			}}
+			m := newHeadlessModel(t, engine, nil, song, feed, last)
+			playFor(t, &m, 0)
+			// The test gives the answer of the feed, so nothing sends the request.
+			m.playIndex(1)
+			answer := feedTrackResolvedMsg{err: tt.err, gen: m.requests.stream, queue: m.feedRequest}
+			if tt.err == nil {
+				answer.tracks = []playlist.Track{episode}
+			}
+			tickFor(t, &m, 20)
+			if len(engine.playCalls) != 1 || len(engine.preloadCalls) != 0 || m.playlist.Index() != 1 {
+				t.Fatalf("starts = %v, preloads = %v, index = %d while the feed loads, want no other track", engine.playCalls, engine.preloadCalls, m.playlist.Index())
+			}
+			settleStarts(&m, sendMsg(&m, answer))
+			tickFor(t, &m, 5)
+			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != tt.want {
+				t.Fatalf("playing = %v, track = %q, starts = %v, want %q", engine.playing, got.Path, engine.playCalls, tt.want)
 			}
 		})
 	}

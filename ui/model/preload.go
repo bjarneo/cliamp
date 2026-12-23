@@ -109,10 +109,13 @@ func (m *Model) playTime(d time.Duration) time.Duration {
 }
 
 // preloadTarget returns the track the gapless pipeline should hold next. It is
-// false when nothing should be armed: a live stream is playing, the queue ends
-// here, the next row is a feed, or the next yt-dlp track is the one already
-// playing.
+// false when nothing should be armed: a live stream is playing, a feed row
+// loads, the queue ends here, the next row is a feed, or the next yt-dlp track
+// is the one already playing.
 func (m *Model) preloadTarget() (playlist.Track, bool) {
+	if m.feedRowLoads() {
+		return playlist.Track{}, false // Its first episode plays next.
+	}
 	// Live streams do not have a track boundary. Preloading another station
 	// would turn a transient EOF into a gapless switch instead of reconnecting
 	// the station the user selected.

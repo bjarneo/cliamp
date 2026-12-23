@@ -333,7 +333,8 @@ Each `[[track]]` with `feed = true` supports these keys:
 
 When you select a feed entry, cliamp fetches the RSS feed. It extracts episodes
 with audio enclosures and loads them into the playlist. It keeps episode titles
-and durations from `<itunes:duration>`.
+and durations from `<itunes:duration>`. The track that plays goes on until the
+first episode starts. When that track ends first, the queue waits for the feed.
 
 cliamp also detects URLs with `.xml` or `.rss` extensions as feeds. You do not
 need `feed = true` for these URLs. cliamp does not support Atom feeds.
