@@ -666,8 +666,12 @@ func (m *Model) tickReconnect(now time.Time) (tea.Cmd, bool) {
 }
 
 // restartStream runs the scheduled reconnect. It returns true when it
-// restarted a track.
+// restarted a track. While a feed row loads, the reconnect waits, because a
+// start drops the feed.
 func (m *Model) restartStream() (tea.Cmd, bool) {
+	if m.feedRowLoads() {
+		return nil, false
+	}
 	track, idx := m.currentPlaybackTrack()
 	m.reconnect.at = time.Time{}
 	m.player.Stop()

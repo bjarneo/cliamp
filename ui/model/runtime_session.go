@@ -37,6 +37,7 @@ type runtimeServices struct {
 	rewound      bool                 // the last seek of the listener in this play landed at 0:00
 	genreToggles map[genreToggle]bool // the genre favorites that a provider still toggles
 	openList     string               // activeProviderPlaylistID before the load of the list that opens
+	feedRow      feedLoad             // the last load of a feed row
 }
 
 // resumePoint is the track and the position that the resume saver got last.
@@ -49,6 +50,11 @@ type resumePoint struct {
 type genreToggle struct {
 	prov playlist.Provider
 	id   string
+}
+
+// feedLoad is the stream request and the queue request at the start of a load.
+type feedLoad struct {
+	stream, queue uint64
 }
 
 func newRuntimeServices() *runtimeServices {

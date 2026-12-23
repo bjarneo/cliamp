@@ -61,6 +61,17 @@ func (m *Model) startFeedLoad(text string) uint64 {
 	return m.feedRequest
 }
 
+// feedRowLoads reports that a feed row loads and that its first episode plays
+// next. A start, a stop and a queue replace drop the answer of the feed, as in
+// handleFeedTrackResolved.
+func (m *Model) feedRowLoads() bool {
+	if !m.feedLoading || m.rt == nil {
+		return false
+	}
+	row := m.rt.feedRow
+	return row.queue > 0 && row == feedLoad{stream: m.requests.stream, queue: m.requests.queue}
+}
+
 // handleYTDLBatch appends a batch of a YouTube radio playlist to the queue
 // and asks for the next batch.
 func (m *Model) handleYTDLBatch(msg ytdlBatchMsg) tea.Cmd {

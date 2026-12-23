@@ -239,6 +239,7 @@ When a restart gives 10 seconds of new audio, the count starts again. After the 
 A live station stops instead. A yt-dlp track that fails to start again also stops, unless the video is unavailable. Press `Space` to retry.
 For a drained live yt-dlp stream, cliamp tries three restarts before it advances. Press `s` in the playlist to stop retries.
 A pause holds the next restart. When you resume, cliamp restarts the stream at once.
+A podcast feed that you play also holds it, because its first episode plays next. When the feed does not load, cliamp restarts the stream.
 
 A local file gets no restart. If it fails in the middle, cliamp shows the reason and plays the next track.
 When a track ends and the next one does not start, cliamp skips it. A sign-in error or a yt-dlp error that can hit each video stops playback instead. cliamp also skips an unavailable video that you start yourself. Such a video is, for example, private, removed, blocked in your country or for members only.

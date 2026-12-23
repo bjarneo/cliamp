@@ -21,6 +21,9 @@ import (
 )
 
 func (m *Model) reconnectLabel() string {
+	if m.feedRowLoads() {
+		return "Loading feed..."
+	}
 	if m.startPaused {
 		return "Reconnects on resume"
 	}
@@ -88,8 +91,12 @@ func (m *Model) lengthUnknown(track playlist.Track) bool {
 // streamLost ends the restarts of a stream that gives no more audio. A live
 // station stays, so that Space can retry it. A video also stays when it fails
 // to start with an error that the next video can hit too. The queue moves past
-// any other track, and past a yt-dlp live stream that drained.
+// any other track, and past a yt-dlp live stream that drained. While a feed row
+// loads, it does none of this, because a stop and a skip drop the feed.
 func (m *Model) streamLost(track playlist.Track, cause error) tea.Cmd {
+	if m.feedRowLoads() {
+		return nil
+	}
 	err := errors.New("stream lost")
 	if cause != nil {
 		err = fmt.Errorf("stream lost: %w", cause)

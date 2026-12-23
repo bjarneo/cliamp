@@ -530,7 +530,9 @@ func (m *Model) startTrackAt(track playlist.Track, at time.Duration) tea.Cmd {
 		// must not start another track in the meantime.
 		m.cancelQueueResume()
 		m.startErr = nil
-		return resolveFeedTrackCmd(track.Path, m.requests.stream, m.startFeedLoad("Loading feed..."))
+		load := feedLoad{stream: m.requests.stream, queue: m.startFeedLoad("Loading feed...")}
+		m.ensureRuntime().feedRow = load
+		return resolveFeedTrackCmd(track.Path, load.stream, load.queue)
 	}
 	// The track that plays now is left, so it can scrobble before the
 	// engine moves on.

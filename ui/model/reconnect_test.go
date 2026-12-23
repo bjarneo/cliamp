@@ -368,6 +368,83 @@ func TestDetachedStreamKeepsItsRestarts(t *testing.T) {
 	}
 }
 
+// The first episode of a feed that the user plays takes the place of a broken
+// stream. That stream does not drop the feed while it loads. It goes on when
+// the feed fails.
+func TestBrokenStreamWaitsWhileAFeedLoads(t *testing.T) {
+	station := playlist.Track{Path: "https://radio.example/live", Title: "Radio", Stream: true, Realtime: true}
+	feed := playlist.Track{Path: "https://shows.example/feed.xml", Title: "Show", Stream: true, Feed: true}
+	episode := playlist.Track{Path: "https://shows.example/1.mp3", Title: "Episode", Stream: true, DurationSecs: 3600}
+	reset := errors.New("connection reset")
+	for _, tt := range []struct {
+		name     string
+		attempts int   // the restarts that cliamp planned before the user plays the feed
+		running  bool  // the last of them still runs then, and it fails
+		resume   bool  // the user pauses and resumes while the feed loads
+		err      error // the feed does not load
+		want     string
+	}{
+		{name: "the stream breaks while the feed loads", want: episode.Path},
+		{name: "before the first restart", attempts: 1, want: episode.Path},
+		{name: "after a failed restart", attempts: 2, want: episode.Path},
+		{name: "a pause and a resume", attempts: 2, resume: true, want: episode.Path},
+		{name: "the last restart fails", attempts: streamRestarts, running: true, want: episode.Path},
+		{name: "the feed does not load", attempts: 2, err: errors.New("http status 503"), want: station.Path},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			down := false
+			engine := &flakyEngine{play: func(path string, _ time.Duration) flakyPlay {
+				if down && path == station.Path {
+					return flakyPlay{refused: reset}
+				}
+				return flakyPlay{until: time.Minute}
+			}}
+			m := newHeadlessModel(t, engine, nil, station, feed)
+			playFor(t, &m, 0)
+			down = true
+			breakStream := func() { engine.streamErr, engine.drained = reset, true }
+			if tt.attempts > 0 {
+				breakStream()
+				tickUntil(t, &m, 100, func() bool { return m.reconnect.attempts == tt.attempts && !m.reconnect.at.IsZero() })
+			}
+			var restart tea.Cmd
+			if tt.running {
+				restart = sendMsg(&m, tickMsg(time.Now().Add(time.Hour)))
+			}
+
+			// The test gives the answer of the feed, so nothing sends the request.
+			m.playIndex(1)
+			answer := feedTrackResolvedMsg{err: tt.err, gen: m.requests.stream, queue: m.feedRequest}
+			if tt.err == nil {
+				answer.tracks = []playlist.Track{episode}
+			}
+			if tt.attempts == 0 {
+				breakStream()
+			}
+			if tt.resume {
+				m.togglePlayPause()
+				settleStarts(&m, m.togglePlayPause())
+			}
+			settleStarts(&m, restart)
+			starts := len(engine.playCalls)
+			tickFor(t, &m, 40)
+			if len(engine.playCalls) != starts {
+				t.Fatalf("starts while the feed loads = %v, want none", engine.playCalls[starts:])
+			}
+			if got := m.reconnectLabel(); got != "Loading feed..." {
+				t.Fatalf("label = %q, want no countdown", got)
+			}
+
+			down = false
+			settleStarts(&m, sendMsg(&m, answer))
+			tickFor(t, &m, 5)
+			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != tt.want {
+				t.Fatalf("playing = %v, track = %q, want %q", engine.playing, got.Path, tt.want)
+			}
+		})
+	}
+}
+
 // When the queue gives up on a stream, the status and the log name the track
 // and the error. The track scrobbles only when enough of it played.
 func TestLostStreamReportsAndScrobblesWhatPlayed(t *testing.T) {
