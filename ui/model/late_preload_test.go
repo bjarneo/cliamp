@@ -88,3 +88,22 @@ func TestQueueWaitsForALatePreload(t *testing.T) {
 		})
 	}
 }
+
+// The connection of the track that ends can break in its last moment. The queue
+// then also waits for the next track.
+func TestQueueWaitsForALatePreloadAfterABreak(t *testing.T) {
+	const next = "https://music.example/next.mp3"
+	fireTicksAtOnce(t)
+	m, engine, _ := endingModel(t, otherSong, next)
+	preload := sendMsg(m, tickMsg(time.Now()))
+	if !m.preloading {
+		t.Fatal("no preload is in flight")
+	}
+	engine.position, engine.drained, engine.streamErr = 179*time.Second, true, errors.New("unexpected EOF")
+	settleStarts(m, sendMsg(m, tickMsg(time.Now())))
+	settleStarts(m, preload)
+	settleStarts(m, sendMsg(m, tickMsg(time.Now())))
+	if len(engine.playCalls) != 0 || engine.stopCalls != 0 || !engine.hasPreload {
+		t.Fatalf("starts = %q, preloaded = %v, want the queue to wait", engine.playCalls, engine.hasPreload)
+	}
+}

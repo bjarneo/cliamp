@@ -20,6 +20,13 @@ func FailedEarly(pos, dur time.Duration) bool {
 	return dur <= 0 || pos <= 0 || pos < dur-trackEndSlack
 }
 
+// FailedAtEnd reports whether a track of length dur failed at its end. The
+// length from a feed can be too short, so a failure far past it has more to
+// play.
+func FailedAtEnd(pos, dur time.Duration) bool {
+	return !FailedEarly(pos, dur) && pos <= dur+trackEndSlack
+}
+
 // gaplessStreamer is a beep.Streamer that sequences tracks with zero-gap
 // transitions. It sits at the bottom of the audio pipeline and manages
 // track sources while the speed/EQ/tap/volume/ctrl chain above it lives forever.

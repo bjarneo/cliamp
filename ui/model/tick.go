@@ -583,8 +583,7 @@ func (m *Model) tickStreamHealth(now time.Time) tea.Cmd {
 }
 
 // brokeAtItsEnd reports whether a stream that broke gave all but its last
-// moment. It then counts as played, and tickDrain goes on with the queue. The
-// length from a feed can be too short, so a break well after it does not count.
+// moment. It then counts as played, and tickDrain goes on with the queue.
 func (m *Model) brokeAtItsEnd(track playlist.Track) bool {
 	if !m.player.Drained() || m.currentPlaybackIsLive(track) {
 		return false
@@ -593,7 +592,7 @@ func (m *Model) brokeAtItsEnd(track playlist.Track) bool {
 	if dur <= 0 {
 		dur = track.Duration()
 	}
-	return !player.FailedEarly(pos, dur) && pos <= dur+3*time.Second
+	return player.FailedAtEnd(pos, dur)
 }
 
 // reconnects reports whether a track that fails while it plays connects again.
@@ -783,14 +782,15 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 	// here, so its live duration is authoritative even when playlist
 	// metadata (DurationSecs) is unknown.
 	pos, drainDur := m.player.PositionAndDuration()
+	err := m.player.StreamErr()
+	// The player starts no late preload after a track that failed early.
+	if (err == nil || !player.FailedEarly(pos, drainDur)) && m.awaitPreload(now) {
+		return nil
+	}
 	if drainDur <= 0 {
 		drainDur = finishedTrack.Duration()
 	}
 	elapsed := drainDur
-	err := m.player.StreamErr()
-	if err == nil && m.awaitPreload(now) {
-		return nil
-	}
 	if err != nil && player.FailedEarly(pos, drainDur) {
 		if idx >= 0 && reconnects(finishedTrack) {
 			// The error is newer than tickStreamHealth in this tick, or it
