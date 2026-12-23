@@ -25,8 +25,8 @@ type runtimeServices struct {
 	reports      *reportQueue
 	localReports *reportQueue // for the providers that keep the listening state on this computer
 	saves        tracksave.Saver
-	favSync      *favorites.SyncQueue
-	ratingSync   *favorites.SyncQueue
+	favSync      map[string]*favorites.SyncQueue // by provider
+	ratingSync   map[string]*favorites.SyncQueue // by provider
 	lengths      audioinfo.Cache
 	lyricsCancel *cancelSlot
 	navCancel    *cancelSlot
@@ -65,6 +65,8 @@ func newRuntimeServices() *runtimeServices {
 		genreToggles: map[genreToggle]bool{},
 		reports:      &reportQueue{},
 		localReports: &reportQueue{},
+		favSync:      map[string]*favorites.SyncQueue{},
+		ratingSync:   map[string]*favorites.SyncQueue{},
 		lyricsCancel: &cancelSlot{},
 		navCancel:    &cancelSlot{},
 		tracksCancel: &cancelSlot{},

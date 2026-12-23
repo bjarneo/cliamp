@@ -521,6 +521,16 @@ func bound[T any](ctx context.Context, b T) T {
 	return b
 }
 
+// saveContext returns the context of a call of p that saves a favorite or a
+// rating. The host of a plugin limits each call. Its limit starts after the
+// calls before it, so a save can wait for a long list to load.
+func saveContext(ctx context.Context, p any, limit time.Duration) (context.Context, context.CancelFunc) {
+	if _, ok := p.(interface{ WithContext(context.Context) any }); ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, limit)
+}
+
 func fetchTracksCmd(ctx context.Context, prov playlist.Provider, playlistID string, gen uint64) tea.Cmd {
 	return func() tea.Msg {
 		tracks, err := loadTracks(ctx, prov, playlistID)

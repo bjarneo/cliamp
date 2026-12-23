@@ -7,12 +7,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
 
-// trackFavoriteSyncTimeout limits one provider favorite call.
+// trackFavoriteSyncTimeout limits one favorite call of a native provider.
 const trackFavoriteSyncTimeout = 30 * time.Second
 
 // errFavoritesUnavailable is returned when no local favorites store exists.
@@ -83,12 +84,8 @@ func (m *Model) syncTrackFavoriteCmd(track playlist.Track, favorite bool) tea.Cm
 	if fav == nil {
 		return nil
 	}
-	rt := m.ensureRuntime()
-	if rt.favSync == nil {
-		rt.favSync = &favorites.SyncQueue{}
-	}
-	run := rt.favSync.Enqueue(track.Path, func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), trackFavoriteSyncTimeout)
+	run := syncQueue(m.ensureRuntime().favSync, name).Enqueue(track.Path, func() error {
+		ctx, cancel := saveContext(context.Background(), fav, trackFavoriteSyncTimeout)
 		defer cancel()
 		return fav.SetTrackFavorite(ctx, track, favorite)
 	})
@@ -97,8 +94,20 @@ func (m *Model) syncTrackFavoriteCmd(track playlist.Track, favorite bool) tea.Cm
 		if !ran {
 			return nil
 		}
+		if err != nil {
+			applog.Warn("favorite failed for %q: %v", track.Title, err) // headless mode has no status line
+		}
 		return trackFavoriteSyncedMsg{provider: name, err: err}
 	}
+}
+
+// syncQueue returns the queue of one provider. A plugin can hold up a save for
+// minutes, and the saves of the other providers do not wait for it.
+func syncQueue(queues map[string]*favorites.SyncQueue, name string) *favorites.SyncQueue {
+	if queues[name] == nil {
+		queues[name] = &favorites.SyncQueue{}
+	}
+	return queues[name]
 }
 
 // handleTrackFavoriteSynced keeps the local favorite when the provider call

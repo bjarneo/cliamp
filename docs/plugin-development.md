@@ -453,7 +453,7 @@ Restart cliamp after you add a plugin, change its manifest or change its configu
 - To write a log line, call `log` with a `level` and a `message`.
 - In a Rust project, run `cargo test --manifest-path hello/Cargo.toml` to test the logic without the player. A host call returns an error in a native test.
 - The first build of a Rust project compiles the SDK and its crates. cliamp keeps them in its cache directory for the next builds. [Plugin commands](plugins.md#plugin-commands) gives the place and the size.
-- The host allows 5 seconds for a hook, 50 ms for a frame and 5 minutes for a command. A provider request can run for 20 minutes, but it ends after 90 seconds without new data. The compile of a provider at its first call does not count.
+- The host allows 5 seconds for a hook, 50 ms for a frame and 5 minutes for a command. A provider request can run for 20 minutes, but it ends after 90 seconds without new data. The compile of a provider at its first call does not count. A search ends after 30 seconds, and there the compile counts.
 - The host allows 5 seconds and a body of 1 MiB for an HTTP request. With the `provider` permission, it allows 30 seconds and 6 MB. A longer body returns an error, so load a long list in pages.
 - When a skip, an edit of a search or a list that the user leaves cancels a provider request, return within 10 seconds to keep the instance. The host ends the waits of the plugin and refuses new HTTP requests.
 - A new sign-in in the browser cancels the one that runs. Until the sign-in ends, the guest gets no other provider call, and cliamp handles such a call as `auth_required`.

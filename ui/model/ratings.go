@@ -6,12 +6,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 )
 
+// trackRatingTimeout limits one rating call of a native provider.
 const trackRatingTimeout = 30 * time.Second
 
 type trackRatingSyncedMsg struct {
@@ -59,10 +59,6 @@ func (m *Model) rateTrack(track playlist.Track, rating int, job *ipcJob) tea.Cmd
 		m.status.Warningf(statusTTLMedium, "Rating is not available for %s", track.DisplayName())
 		return nil
 	}
-	rt := m.ensureRuntime()
-	if rt.ratingSync == nil {
-		rt.ratingSync = &favorites.SyncQueue{}
-	}
 	identity := ratingTrackIdentity(track)
 	syncKey := name + "\x00" + identity
 	if m.ratingLatest == nil {
@@ -75,12 +71,12 @@ func (m *Model) rateTrack(track playlist.Track, rating int, job *ipcJob) tea.Cmd
 	if job != nil {
 		base = job.ctx
 	}
-	run := rt.ratingSync.Enqueue(syncKey, func() error {
+	run := syncQueue(m.ensureRuntime().ratingSync, name).Enqueue(syncKey, func() error {
 		// A canceled call can still have waited behind another write.
 		if job != nil && !job.active() {
 			return context.Canceled
 		}
-		ctx, cancel := context.WithTimeout(base, trackRatingTimeout)
+		ctx, cancel := saveContext(base, rater, trackRatingTimeout)
 		defer cancel()
 		return rater.SetTrackRating(ctx, track, rating)
 	})

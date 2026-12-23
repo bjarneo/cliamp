@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/ipc"
@@ -269,6 +274,12 @@ func TestTrackFavoriteSyncRouting(t *testing.T) {
 				m.provider = fake
 			}
 			track := playlist.Track{Path: tc.path, Title: "Song"}
+			logPath := filepath.Join(t.TempDir(), "cliamp.log")
+			closeLog, err := applog.Init(logPath, applog.LevelWarn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = closeLog() })
 
 			for _, want := range []bool{true, false} {
 				cmd, err := m.toggleTrackFavorite(track)
@@ -292,15 +303,102 @@ func TestTrackFavoriteSyncRouting(t *testing.T) {
 			if got := fake.recorded(); strings.Join(got, ",") != strings.Join(tc.wantCalls, ",") {
 				t.Fatalf("provider calls = %v, want %v", got, tc.wantCalls)
 			}
+			log, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if tc.wantWarning == "" {
-				if m.status.kind == feedbackWarning {
-					t.Fatalf("unexpected warning: %s", m.status.text)
+				if m.status.kind == feedbackWarning || len(log) > 0 {
+					t.Fatalf("unexpected warning: %s, log %q", m.status.text, log)
 				}
 				return
 			}
 			if m.status.kind != feedbackWarning || m.status.text != tc.wantWarning {
 				t.Fatalf("status = %v %q, want warning %q", m.status.kind, m.status.text, tc.wantWarning)
 			}
+			// Headless mode has no status line.
+			if !strings.Contains(string(log), "favorite failed for") || !strings.Contains(string(log), tc.err.Error()) {
+				t.Fatalf("log = %q, want the failed favorite", log)
+			}
+		})
+	}
+}
+
+// slowSaver saves a favorite or a rating after release closes, as a provider
+// does that still loads a long list.
+type slowSaver struct {
+	commandsTestProvider
+	started, release chan struct{}
+	saved            bool
+}
+
+func newSlowSaver(name string) *slowSaver {
+	return &slowSaver{commandsTestProvider: commandsTestProvider{name: name}, started: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (p *slowSaver) CanFavoriteTrack(track playlist.Track) bool {
+	return strings.HasPrefix(track.Path, p.name+":")
+}
+
+func (p *slowSaver) CanRateTrack(track playlist.Track) bool { return p.CanFavoriteTrack(track) }
+
+func (p *slowSaver) SetTrackFavorite(ctx context.Context, _ playlist.Track, _ bool) error {
+	close(p.started)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.release:
+		p.saved = true
+		return nil
+	}
+}
+
+func (p *slowSaver) SetTrackRating(ctx context.Context, track playlist.Track, _ int) error {
+	return p.SetTrackFavorite(ctx, track, true)
+}
+
+// slowPluginSaver is a slowSaver of a plugin.
+type slowPluginSaver struct{ *slowSaver }
+
+func (p slowPluginSaver) WithContext(context.Context) any { return p }
+
+// A list of a plugin can hold up its next call for minutes. The plugin host
+// limits each call of a plugin, so the Model limits only the other providers.
+func TestSaveWaitsForTheListOfAPlugin(t *testing.T) {
+	for name, save := range map[string]func(m *Model, track playlist.Track) tea.Cmd{
+		"favorite": func(m *Model, track playlist.Track) tea.Cmd { return m.syncTrackFavoriteCmd(track, true) },
+		"rating":   func(m *Model, track playlist.Track) tea.Cmd { return m.rateTrack(track, 4, nil) },
+	} {
+		models := func() (m Model, native, plugin *slowSaver) {
+			native, plugin = newSlowSaver("native"), newSlowSaver("plugin")
+			return Model{playlist: playlist.New(), providers: []provider.Entry{
+				{Key: "native", Name: "Native", Provider: native},
+				{Key: "plugin", Name: "Plugin", Provider: slowPluginSaver{plugin}},
+			}}, native, plugin
+		}
+		t.Run(name+" after a long list", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m, native, plugin := models()
+				time.AfterFunc(5*time.Minute, func() { close(plugin.release) })
+				runCmd(save(&m, playlist.Track{Path: "plugin:1"}))
+				if !plugin.saved {
+					t.Error("the plugin did not save the change")
+				}
+				time.AfterFunc(5*time.Minute, func() { close(native.release) })
+				runCmd(save(&m, playlist.Track{Path: "native:1"}))
+				if native.saved {
+					t.Error("the call of a native provider has no limit")
+				}
+			})
+		})
+		t.Run(name+" of another provider", func(t *testing.T) {
+			m, native, plugin := models()
+			defer close(plugin.release)
+			defer close(native.release)
+			go runCmd(save(&m, playlist.Track{Path: "plugin:1"}))
+			waitClosed(t, plugin.started, "the plugin got no call")
+			go runCmd(save(&m, playlist.Track{Path: "native:1"}))
+			waitClosed(t, native.started, "the change waits for the plugin")
 		})
 	}
 }
