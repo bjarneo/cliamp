@@ -306,6 +306,8 @@ func TestServerTrackWithoutItsServer(t *testing.T) {
 		"plex:track:server:1": "Plex is not configured",
 		"jellyfin:track:s1":   "Jellyfin is not configured",
 		"emby:track:s1":       "Emby is not configured",
+		"spotify:track:s1":    "Spotify is not configured",
+		"spotify:episode:s1":  "Spotify is not configured",
 	} {
 		if err := engine.PlayAtForGeneration(path, time.Minute, 0, 1); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("play %s = %v, want %q", path, err, want)

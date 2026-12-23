@@ -209,7 +209,7 @@ func trackFromItem(t *spotifyItem) playlist.Track {
 		Album:        album,
 		AlbumArtURL:  art,
 		Year:         provider.YearFromDate(releaseDate),
-		Stream:       false, // must be false: true causes togglePlayPause to stop+restart instead of pause/resume
+		Stream:       false, // a stream gets no synced lyrics from its title and artist
 		DurationSecs: t.DurationMs / 1000,
 		TrackNumber:  t.TrackNumber,
 		Unplayable:   (t.IsPlayable != nil && !*t.IsPlayable) || t.Restrictions.Reason != "",

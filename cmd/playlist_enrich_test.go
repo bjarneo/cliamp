@@ -61,6 +61,11 @@ func TestPlaylistEnrich(t *testing.T) {
 			want:   []playlist.Track{{Path: "/music/Blue Album/a.mp3", Title: "A", Album: "Blue Album", DurationSecs: 200}},
 		},
 		{
+			name:   "gives a provider track no album",
+			tracks: []playlist.Track{{Path: "plugin://yandex/123", Title: "A", Stream: true, DurationSecs: 9}, {Path: "qobuz://track/42", Title: "B", Stream: true, DurationSecs: 9}},
+			want:   []playlist.Track{{Path: "plugin://yandex/123", DurationSecs: 9}, {Path: "qobuz://track/42", DurationSecs: 9}},
+		},
+		{
 			name:       "keeps an album that another writer set",
 			tracks:     []playlist.Track{{Path: "/music/Blue Album/a.mp3", Title: "A"}},
 			other:      []playlist.Track{{Path: "/music/Blue Album/a.mp3", Title: "A", Album: "Other"}},

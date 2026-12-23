@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -280,10 +281,17 @@ func (s *providerSet) resumeServer(key string) *embyapi.Provider {
 func (s *providerSet) registerPlayerHooks(p *player.Player) {
 	// A saved track of a server that is not configured gets a clear error. A
 	// configured server replaces its resolver below.
-	for _, key := range []string{"navidrome", "plex", "jellyfin", "emby"} {
-		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), func(context.Context, string) (player.ResolvedSource, error) {
+	notConfigured := func(key string) player.SourceResolver {
+		return func(context.Context, string) (player.ResolvedSource, error) {
 			return player.ResolvedSource{}, fmt.Errorf("%s is not configured", providerName(key))
-		})
+		}
+	}
+	for _, key := range []string{"navidrome", "plex", "jellyfin", "emby"} {
+		p.RegisterSourceResolver(playlist.ServerTrackURI(key, ""), notConfigured(key))
+	}
+	// Spotify plays without a resolver, so nothing replaces this one.
+	if !slices.ContainsFunc(s.entries, func(e provider.Entry) bool { return e.Key == "spotify" }) {
+		p.RegisterSourceResolver("spotify:", notConfigured("spotify"))
 	}
 	// So does a saved track of a plugin that does not run. A plugin that runs
 	// replaces the resolver, or its longer prefix wins.

@@ -1204,15 +1204,15 @@ func TestPlaylistDoctorKeepsUnresolvedSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.RestorePlaylistDocument("old", []byte("[[dir]]\npath = \"~/absent\"\n[[track]]\npath = \"song.mp3\"\n")); err != nil {
+	if err := p.RestorePlaylistDocument("old", []byte("[[dir]]\npath = \"~/absent\"\n[[track]]\npath = \"song.mp3\"\n[[track]]\npath = \"spotify:track:42\"\n")); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(home)
 	out, err := captureStdout(t, func() error { return PlaylistDoctor("old", true) })
-	if err != nil || !strings.Contains(out, "unavailable directory") || !strings.Contains(out, "kept unresolved") {
+	if err != nil || !strings.Contains(out, "unavailable directory") || !strings.Contains(out, "kept unresolved") || strings.Contains(out, "spotify:") {
 		t.Fatalf("doctor: %s, %v", out, err)
 	}
-	if tracks, err := p.Tracks("old"); err != nil || len(tracks) != 1 {
+	if tracks, err := p.Tracks("old"); err != nil || len(tracks) != 2 {
 		t.Fatalf("tracks: %v, %v", tracks, err)
 	}
 }

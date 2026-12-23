@@ -909,7 +909,7 @@ func probeAlbum(path string) string {
 }
 
 func albumFromPath(path string) string {
-	if path == "" || playlist.IsURL(path) {
+	if path == "" || playlist.IsURL(path) || playlist.IsProviderURI(path) {
 		return ""
 	}
 	if strings.HasPrefix(path, "ssh://") {
@@ -1030,7 +1030,7 @@ func sortTracks(tracks []playlist.Track, by string) error {
 }
 
 func missingLocalFile(t playlist.Track) bool {
-	if t.Path == "" || t.Stream || playlist.IsURL(t.Path) || strings.HasPrefix(t.Path, "ssh://") {
+	if t.Path == "" || t.Stream || playlist.IsURL(t.Path) || playlist.IsProviderURI(t.Path) || strings.HasPrefix(t.Path, "ssh://") {
 		return false
 	}
 	_, err := os.Stat(t.Path)
