@@ -702,6 +702,27 @@ func TestModeChangeWithoutSound(t *testing.T) {
 	}
 }
 
+// A scene starts again at a new size. Without sound it must draw its first
+// picture at once, because the next tick can come 1.5 seconds later.
+func TestNewSizeWithoutSound(t *testing.T) {
+	for _, mode := range []ui.VisMode{ui.VisBars, ui.VisFlame, ui.VisDreamWarp, ui.VisEmberScope} {
+		for name, resize := range map[string]func(*Model){
+			"window":      func(m *Model) { sendMsg(m, tea.WindowSizeMsg{Width: 120, Height: 50}) },
+			"full screen": func(m *Model) { press(t, m, "V") },
+		} {
+			m := newLayoutTestModel(100, 40)
+			m.ensureCaches()
+			m.vis.Mode = mode
+			m.View()
+			resize(&m)
+			m.View()
+			if strings.Trim(ansi.Strip(m.renderSpectrum()), " \n\u2800") == "" {
+				t.Errorf("%s after a new %s size: the picture is empty", m.vis.ModeName(), name)
+			}
+		}
+	}
+}
+
 // The rate must fall when a download stalls and end when it is complete. Each
 // step is 1 second.
 func TestNetworkSpeed(t *testing.T) {

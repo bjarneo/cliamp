@@ -44,6 +44,8 @@ type Visualizer struct {
 	activeMode        VisMode
 	activeModeSet     bool
 	modeEntered       bool // the active mode had no tick yet
+	tickedCols        int  // the size at the last tick
+	tickedRows        int
 	refreshPending    bool
 	pluginVisNames    []string
 	pluginHost        PluginVisHost
@@ -202,12 +204,19 @@ func (v *Visualizer) RequestRefresh() {
 	}
 }
 
+// ConsumeRefresh reports whether the visualizer needs a tick before it draws,
+// because a caller asked for it or the size changed. It ends the request.
 func (v *Visualizer) ConsumeRefresh() bool {
-	if v == nil || !v.refreshPending {
+	if v == nil || !v.refreshPending && !v.resized() {
 		return false
 	}
 	v.refreshPending = false
 	return true
+}
+
+// resized reports whether the size changed since the last tick.
+func (v *Visualizer) resized() bool {
+	return v.columns() != v.tickedCols || v.Rows != v.tickedRows
 }
 
 // SmoothedBands returns the eased per-frame band values used by spectrum
@@ -288,13 +297,15 @@ func (v *Visualizer) Tick(ctx VisTickContext) {
 		return
 	}
 	v.refreshPending = false
-	entered := v.modeEntered
+	started := v.modeEntered || v.resized()
 	v.modeEntered = false
+	v.tickedCols, v.tickedRows = v.columns(), v.Rows
 	if ctx.Paused && NormalizeAnalysisSpec(driver.AnalysisSpec(v)).BandCount == 0 {
 		v.waveBuf = v.waveBuf[:0]
 	}
-	// A scene builds its first picture in its first tick, also without sound.
-	if ctx.Paused && !entered {
+	// A scene builds its first picture in its first tick, also without sound. It
+	// starts again at a new size.
+	if ctx.Paused && !started {
 		// Keep easing the visual down to rest instead of freezing mid-frame.
 		// Drivers already know how to decay when not playing (silent band
 		// analysis, target-zero physics); we just keep ticking until settled.
