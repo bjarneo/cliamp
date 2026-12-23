@@ -61,8 +61,21 @@ func (e *flakyEngine) StreamErr() error { return e.streamErr }
 
 func (e *flakyEngine) StreamBytes() (downloaded, total int64) { return 0, e.size }
 
-// IsLiveStream knows the stream only while the engine has it.
+// The engine knows the stream only while it has it.
 func (e *flakyEngine) IsLiveStream() bool { return e.live && e.playing }
+
+func (e *flakyEngine) Seekable() bool { return e.seekable && e.playing }
+
+func (e *flakyEngine) Duration() time.Duration {
+	if !e.playing {
+		return 0
+	}
+	return e.duration
+}
+
+func (e *flakyEngine) PositionAndDuration() (time.Duration, time.Duration) {
+	return e.position, e.Duration()
+}
 
 // playFor starts the current track and runs tickFor.
 func playFor(t *testing.T, m *Model, seconds int) {

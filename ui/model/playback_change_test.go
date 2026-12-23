@@ -12,6 +12,7 @@ import (
 
 	"github.com/bjarneo/cliamp/internal/playback"
 	"github.com/bjarneo/cliamp/ipc"
+	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/plugin"
 	"github.com/bjarneo/cliamp/provider"
@@ -672,6 +673,97 @@ func TestRestartAfterARewindReportsNoStart(t *testing.T) {
 	}
 	if want := []string{"a.mp3 1m5s of 3m0s"}; !slices.Equal(local.reports, want) {
 		t.Errorf("reports = %q, want %q", local.reports, want)
+	}
+}
+
+// The engine is stopped while a broken stream restarts and after a restart that
+// failed. The listener still left the track where it broke, and a restart that
+// works goes on with the same play.
+func TestBrokenStreamIsLeftWhereItBroke(t *testing.T) {
+	song := playlist.Track{Path: "https://music.example/song.mp3", Title: "Song", Stream: true}
+	failed := flakyPlay{refused: errors.New("connection refused")}
+	const length, broke, early = 3 * time.Minute, 2 * time.Minute, 5 * time.Second
+	for _, tt := range []struct {
+		name    string
+		broke   time.Duration
+		missed  time.Duration // the saved position that the first start missed
+		restart flakyPlay
+		loads   bool    // the listener leaves while the first restart loads
+		leave   tea.Msg // nil waits until no restart is left
+		left    time.Duration
+	}{
+		{name: "next while a restart loads", broke: broke, loads: true, leave: playback.NextMsg{}, left: broke},
+		{name: "quit while a restart loads", broke: broke, loads: true, leave: playback.QuitMsg{}, left: broke},
+		{name: "next after a failed restart", broke: broke, restart: failed, leave: playback.NextMsg{}, left: broke},
+		{name: "stop after a failed restart", broke: broke, restart: failed, leave: playback.StopMsg{}, left: broke},
+		{name: "quit after a failed restart", broke: broke, restart: failed, leave: playback.QuitMsg{}, left: broke},
+		{name: "quit near the start", broke: early, restart: failed, leave: playback.QuitMsg{}, left: early},
+		{name: "quit before the saved position", broke: early, missed: time.Minute, restart: failed, leave: playback.QuitMsg{}, left: time.Minute},
+		{name: "quit when the restart needs a sign-in", broke: broke, restart: flakyPlay{refused: playlist.ErrNeedsAuth}, leave: playback.QuitMsg{}, left: broke},
+		{name: "quit when the restart has no output", broke: broke, restart: flakyPlay{refused: player.ErrOutputLost}, leave: playback.QuitMsg{}, left: broke},
+		{name: "no restart is left", broke: broke, restart: failed, left: broke},
+		{name: "quit after a restart that works", broke: broke, restart: flakyPlay{until: 150 * time.Second}, leave: playback.QuitMsg{}, left: 150 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			local, server := &localReporter{}, &serverReporter{}
+			report := []string{fmt.Sprintf("%s %v of %v", song.Path, tt.left, length)}
+			listens := report
+			if tt.left < length/2 {
+				listens = nil
+			}
+			for _, side := range []struct {
+				name string
+				prov playlist.Provider
+				got  *[]string
+				want []string
+			}{
+				{"local", local, &local.reports, report},
+				{"server", server, &server.reports, listens},
+			} {
+				engine := &flakyEngine{}
+				engine.seekable, engine.duration = true, length
+				engine.play = func(path string, _ time.Duration) flakyPlay {
+					switch {
+					case path != song.Path:
+						return flakyPlay{}
+					case len(engine.playCalls) == 0:
+						return flakyPlay{until: tt.broke, err: errors.New("connection reset"), ends: true}
+					}
+					return tt.restart
+				}
+				m := newHeadlessModel(t, engine, []provider.Entry{{Key: "p", Name: "P", Provider: side.prov}}, song, playlist.Track{Path: "/music/next.flac", Title: "Next"})
+				m.headless = false
+				if tt.missed > 0 {
+					m.SetResume(song.Path, int(tt.missed.Seconds()))
+					engine.missedStartErr = errors.New("read stalled")
+				}
+				playFor(t, &m, 1)
+				if tt.loads {
+					sendMsg(&m, tickMsg(time.Now().Add(time.Minute)))
+				} else {
+					tickUntil(t, &m, 100, func() bool { return tt.leave != nil && len(engine.playCalls) == 2 })
+				}
+				if tt.leave != nil {
+					sendMsg(&m, tt.leave)
+				}
+				if !m.WaitReports(5 * time.Second) {
+					t.Fatal("the reports did not run")
+				}
+				if !slices.Equal(*side.got, side.want) {
+					t.Errorf("%s reports = %q, want %q", side.name, *side.got, side.want)
+				}
+				left := int(tt.left.Seconds())
+				if b := m.listening.bookmarks[side.prov.Name()]; b.index != 0 || b.seconds != left {
+					t.Errorf("the source goes on at row %d, %d s, want %d s of the song", b.index, b.seconds, left)
+				}
+				if _, quit := tt.leave.(playback.QuitMsg); !quit {
+					continue
+				}
+				if path, secs := m.ResumeState(); path != song.Path || secs != left {
+					t.Errorf("the exit keeps %q at %d s, want %d s of the song", path, secs, left)
+				}
+			}
+		})
 	}
 }
 

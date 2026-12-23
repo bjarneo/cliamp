@@ -702,17 +702,17 @@ func (m *Model) restartStream() (tea.Cmd, bool) {
 	if retry.position > 0 {
 		m.SetResume(track.Path, retry.position)
 	}
-	// The same play goes on, so its seeks still count. startTrack reads the
-	// position 0 of the stopped engine, and that must not count with them.
+	// The same play goes on, so its seeks still count, and the listener does not
+	// leave the track here.
 	rt := m.ensureRuntime()
-	jumped := rt.jumped
-	rt.jumped = 0
+	jumped, missed, started := rt.jumped, m.missedStart, m.playingTrackStarted
+	m.playingTrackStarted = false
 	// A provider knows only the position of its last report, so the restart
 	// does not ask it.
 	playCmd := m.startTrackAt(track, time.Duration(retry.position)*time.Second)
-	rt.jumped = jumped
+	rt.jumped, m.missedStart = jumped, missed
 	if m.buffering {
-		m.reconnect, m.playbackDetached = retry, detached
+		m.reconnect, m.playbackDetached, m.playingTrackStarted = retry, detached, started
 	}
 	return playCmd, true
 }

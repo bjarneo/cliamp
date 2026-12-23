@@ -494,8 +494,18 @@ func (m *Model) leaveAtClock() (ended bool) {
 		m.leaveAtEnd()
 		return true
 	}
-	m.leaveTrack(m.player.PositionAndDuration())
+	m.leaveTrack(m.leaveClock())
 	return false
+}
+
+// leaveClock returns the position and the length of the track that plays. The
+// engine is stopped while a broken stream restarts, so the track is then where it
+// broke.
+func (m *Model) leaveClock() (pos, dur time.Duration) {
+	if m.playingTrackStarted && !m.player.IsPlaying() {
+		return m.reconnect.failedAt, m.ensureRuntime().failedLength
+	}
+	return m.player.PositionAndDuration()
 }
 
 // leaveAtEnd leaves a track that a gapless switch ended. The track played

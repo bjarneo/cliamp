@@ -58,11 +58,17 @@ func (m *Model) keepExitResume() {
 	// - finite Mixcloud shows (yt-dlp tracks with a counted PCM position)
 	// Other yt-dlp sites and live streams remain excluded. The live check
 	// is currentPlaybackIsLive, so a stream the player finds live counts.
-	if track, _ := m.currentPlaybackTrack(); track.Path != "" &&
+	track, _ := m.currentPlaybackTrack()
+	playing := m.player.IsPlaying() && !m.buffering
+	if m.playingTrackActive && m.playingTrackStarted {
+		// The engine is stopped while a broken stream restarts.
+		track, playing = m.playingTrack, true
+	}
+	if playing && track.Path != "" &&
 		(!playlist.IsYTDL(track.Path) || playlist.IsMixcloudURL(track.Path)) &&
-		!m.currentPlaybackIsLive(track) &&
-		m.player.IsPlaying() && !m.buffering && !m.player.GaplessAdvanced() {
-		if secs := int(m.savedPosition(m.player.Position()).Seconds()); secs > 0 {
+		!m.currentPlaybackIsLive(track) && !m.player.GaplessAdvanced() {
+		pos, _ := m.leaveClock()
+		if secs := int(m.savedPosition(pos).Seconds()); secs > 0 {
 			context, contextIndex := m.playbackContextFor(track)
 			m.exitResume = &exitResumeState{
 				path:         track.Path,

@@ -40,7 +40,8 @@ func (m *Model) scheduleReconnect(now time.Time) bool {
 	// A failed restart stops the engine, so it says nothing new about the
 	// position.
 	if m.player.IsPlaying() {
-		pos := m.player.Position()
+		pos, length := m.player.PositionAndDuration()
+		m.ensureRuntime().failedLength = length
 		if pos >= m.reconnect.failedAt+streamRecovery {
 			m.reconnect.attempts = 0
 			m.failedRun = failedRun{}

@@ -419,7 +419,9 @@ func (m *Model) rememberSource(elapsed, duration time.Duration) {
 		m.listening.bookmarks = make(map[string]sourceBookmark)
 	}
 	b := sourceBookmark{tracks: m.playbackContext, index: idx}
-	if !m.playingTrack.IsLive() && m.player.Seekable() && (duration <= 0 || elapsed < duration-time.Second) {
+	// The engine is stopped while a broken stream restarts.
+	seekable := m.player.Seekable() || m.reconnect.position > 0
+	if !m.playingTrack.IsLive() && seekable && (duration <= 0 || elapsed < duration-time.Second) {
 		b.seconds = max(0, int(m.savedPosition(elapsed).Seconds()))
 	}
 	m.listening.bookmarks[m.playingProvider] = b

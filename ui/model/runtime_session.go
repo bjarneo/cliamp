@@ -39,6 +39,7 @@ type runtimeServices struct {
 	genreToggles map[genreToggle]bool // the genre favorites that a provider still toggles
 	openList     string               // activeProviderPlaylistID before the load of the list that opens
 	feedRow      feedLoad             // the last load of a feed row
+	failedLength time.Duration        // the length of the stream that broke last
 }
 
 // resumePoint is the track and the position that the resume saver got last.

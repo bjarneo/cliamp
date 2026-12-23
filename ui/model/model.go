@@ -519,7 +519,8 @@ type Model struct {
 	playingTrackActive bool
 	// playingTrackStarted is set once the engine has started playingTrack and
 	// track.change has fired. It stays false while a stream buffers or after a
-	// start failed, so those never count as a finished track.
+	// start failed, so those never count as a finished track. It stays true while
+	// a broken stream restarts, because the same play goes on.
 	playingTrackStarted bool
 	// playingTrackLeft is set once leaveTrack has reported playingTrack, so
 	// a stop or a start that follows does not report it again.
