@@ -647,8 +647,9 @@ func PlaylistImport(path, name string) error {
 		return err
 	}
 	if name == "" {
+		// The command line cannot name a playlist that starts with a space.
 		base := filepath.Base(path)
-		name = strings.TrimSuffix(base, filepath.Ext(base))
+		name = strings.TrimSpace(strings.TrimSuffix(base, filepath.Ext(base)))
 	}
 	if prov.Exists(name) {
 		return fmt.Errorf("playlist %q already exists", name)

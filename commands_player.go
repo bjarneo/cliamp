@@ -90,7 +90,7 @@ func playCommand() *cli.Command {
 			if c.Args().Len() == 0 {
 				return callIPC(ctx, "player.play", nil, nil)
 			}
-			return addToQueue(ctx, c.Args().Slice(), false, true, false)
+			return addToQueue(ctx, fileArgs(c), false, true, false)
 		},
 	}
 }
@@ -826,7 +826,7 @@ func queueCommand() *cli.Command {
 		Flags: pageFlags(),
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() > 0 {
-				return addToQueue(ctx, c.Args().Slice(), false, false, c.Bool("json"))
+				return addToQueue(ctx, fileArgs(c), false, false, c.Bool("json"))
 			}
 			return listQueue(ctx, c)
 		},
@@ -850,7 +850,7 @@ func queueCommand() *cli.Command {
 					if err := needArgs(c, 1); err != nil {
 						return err
 					}
-					return addToQueue(ctx, c.Args().Slice(), c.Bool("next"), c.Bool("play"), c.Bool("json"))
+					return addToQueue(ctx, fileArgs(c), c.Bool("next"), c.Bool("play"), c.Bool("json"))
 				},
 			},
 			{

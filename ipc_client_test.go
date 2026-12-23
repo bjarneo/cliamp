@@ -182,8 +182,11 @@ func startFakeModel(t *testing.T, headless bool, answer func(ipc.Call) (any, *ip
 // runCLI runs cliamp with args and returns what it printed and its error.
 func runCLI(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+	testArgs := os.Args
+	defer func() { os.Args = testArgs }()
+	os.Args = append([]string{"cliamp"}, args...)
 	stdout, stderr = captureOutput(t, func() {
-		err = buildApp().Run(t.Context(), append([]string{"cliamp"}, args...))
+		err = buildApp().Run(t.Context(), os.Args)
 	})
 	return stdout, stderr, err
 }

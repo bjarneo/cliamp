@@ -609,6 +609,66 @@ func TestUnusedArguments(t *testing.T) {
 	}
 }
 
+// The library trims each argument. A file name that starts with a space still
+// reaches each command that takes files, also next to the name without the space.
+func TestFileNamesThatStartWithASpace(t *testing.T) {
+	fake := startFakeModel(t, false, nil)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for name, data := range map[string]string{"a.mp3": "", " a.mp3": "", " b.mp3": "", " list.m3u": "a.mp3\n"} {
+		if err := os.WriteFile(name, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(" album", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want []string // the files that the call names
+	}{
+		{[]string{"play", " a.mp3"}, []string{" a.mp3"}},
+		{[]string{"queue", " a.mp3", " b.mp3", "a.mp3"}, []string{" a.mp3", " b.mp3", "a.mp3"}},
+		{[]string{"queue", "add", "a.mp3", " a.mp3"}, []string{"a.mp3", " a.mp3"}},
+		{[]string{"queue", "add", "--next", "--", " a.mp3"}, []string{" a.mp3"}},
+	} {
+		want := make([]string, len(tc.want))
+		for i, name := range tc.want {
+			want[i] = filepath.Join(dir, name)
+		}
+		paths, err := json.Marshal(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fake.reset()
+		if _, _, err := runCLI(t, tc.args...); err != nil {
+			t.Errorf("cliamp %q: %v", tc.args, err)
+		} else if got := fake.methods(t); len(got) != 1 || !strings.Contains(got[0], string(paths)) {
+			t.Errorf("cliamp %q sent %q, want the paths %s", tc.args, got, paths)
+		}
+	}
+
+	for _, args := range [][]string{
+		{"playlist", "create", "Mix", " a.mp3"},
+		{"playlist", "add", "Mix", " b.mp3"},
+		{"playlist", "import", " list.m3u"},
+		{"playlist", "show", "list"},
+	} {
+		if _, _, err := runCLI(t, args...); err != nil {
+			t.Errorf("cliamp %q: %v", args, err)
+		}
+	}
+	stdout, _, err := runCLI(t, "playlist", "show", "--json", "Mix")
+	if err != nil || !strings.Contains(stdout, ` a.mp3"`) || !strings.Contains(stdout, ` b.mp3"`) {
+		t.Errorf("playlist Mix = %q, %v, want both files", stdout, err)
+	}
+
+	// The player takes the folder and then needs a terminal.
+	if _, _, err := runCLI(t, " album"); err == nil || !strings.Contains(err.Error(), "stdout is not a terminal") {
+		t.Errorf("cliamp with a folder = %v, want an error for the terminal", err)
+	}
+}
+
 // A mistyped command names the nearest command, also in a script. The other
 // words are files and searches, so they go to the player, which needs a
 // terminal.

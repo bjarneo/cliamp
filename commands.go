@@ -108,10 +108,11 @@ func buildApp() *cli.Command {
 			if err != nil {
 				return err
 			}
-			if err := checkFirstWord(c); err != nil {
+			args := fileArgs(c)
+			if err := checkFirstWord(c, args); err != nil {
 				return err
 			}
-			return run(ov, c.Args().Slice(), c.Bool("daemon"))
+			return run(ov, args, c.Bool("daemon"))
 		},
 		Commands: []*cli.Command{
 			playCommand(),
@@ -241,11 +242,36 @@ func configureHelp(c *cli.Command) {
 	}
 }
 
+// fileArgs returns the arguments of a command that takes files. The library
+// trims each argument, so a file name that starts with a space names no file.
+// fileArgs puts the word of the command line back when that word names one. The
+// arguments and the words have the same order, so " a.mp3" and "a.mp3" stay
+// apart.
+func fileArgs(c *cli.Command) []string {
+	args, words := c.Args().Slice(), os.Args
+	for i, arg := range args {
+		n := slices.IndexFunc(words, func(word string) bool { return strings.TrimSpace(word) == arg })
+		if n < 0 {
+			continue
+		}
+		if word := words[n]; word != arg {
+			if _, err := os.Lstat(word); err == nil {
+				args[i] = word
+			}
+		}
+		words = words[n+1:]
+	}
+	return args
+}
+
 // checkFirstWord refuses a first argument that can only be a mistyped command:
 // a word without a dot, a path separator or a pattern that names no file. The
 // player would report a failed scan, or a missing terminal in a script.
-func checkFirstWord(root *cli.Command) error {
-	word := root.Args().First()
+func checkFirstWord(root *cli.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	word := args[0]
 	if word == "" || word == "search" || word == "search-sc" || strings.ContainsAny(word, `.:/\*?[`) {
 		return nil
 	}
@@ -1028,7 +1054,7 @@ func playlistCommand() *cli.Command {
 						return usageErrorf("playlist name is required")
 					}
 					name := c.Args().First()
-					paths := c.Args().Slice()[1:]
+					paths := fileArgs(c)[1:]
 					return cmd.PlaylistCreate(name, paths, c.String("ssh"), c.StringSlice("dir"))
 				},
 			},
@@ -1071,7 +1097,7 @@ func playlistCommand() *cli.Command {
 						return usageErrorf("usage: cliamp playlist add \"Name\" file1 [file2 ...] [--dir dir]")
 					}
 					name := c.Args().First()
-					paths := c.Args().Slice()[1:]
+					paths := fileArgs(c)[1:]
 					return cmd.PlaylistAdd(name, paths, c.StringSlice("dir"))
 				},
 			},
@@ -1190,7 +1216,7 @@ func playlistCommand() *cli.Command {
 					if c.Args().Len() != 1 {
 						return usageErrorf("usage: cliamp playlist import file.m3u [--name Name]")
 					}
-					return cmd.PlaylistImport(c.Args().First(), c.String("name"))
+					return cmd.PlaylistImport(fileArgs(c)[0], c.String("name"))
 				},
 			},
 			{
