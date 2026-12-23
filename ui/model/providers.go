@@ -250,7 +250,8 @@ func (m *Model) fetchProviderTracks(playlistID string) tea.Cmd {
 		return nil
 	}
 	m.clearLoadError()
-	if m.provPane.opening == "" {
+	if m.provPane.opening == "" || m.provPane.opening != m.activeProviderPlaylistID {
+		// No list opens, or a new queue replaced the old list since then.
 		m.ensureRuntime().openList = m.activeProviderPlaylistID
 	}
 	gen := m.nextTracksRequest()

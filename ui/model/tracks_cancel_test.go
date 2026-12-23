@@ -79,6 +79,19 @@ func TestEscStopsTheLoadOfAList(t *testing.T) {
 	}
 }
 
+// A new queue can replace the old list while a list loads. No list then has the
+// mark after the next load stops.
+func TestEscAfterANewQueueSetsNoMark(t *testing.T) {
+	m, _, _ := openLongList(t)
+	m.replacePlaylist([]playlist.Track{{Path: "/new.mp3"}})
+	m.provPane.cursor = 1
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.activeProviderPlaylistID != "" {
+		t.Errorf("open list = %q, but the queue holds no list of the pane", m.activeProviderPlaylistID)
+	}
+}
+
 func TestLeavingAListStopsItsLoad(t *testing.T) {
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	for _, tc := range []struct {
