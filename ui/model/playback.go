@@ -832,9 +832,13 @@ func (m *Model) togglePlayPause() tea.Cmd {
 			if playlist.IsYTDL(track.Path) && m.player.IsYTDLSeek() {
 				return m.reconnectYTDLOnUnpause()
 			}
-			m.pausedAt = time.Time{}
-			m.player.Stop()
-			return m.playAgain(track)
+			// The first episode of a feed that loads plays next. A start drops
+			// the feed.
+			if !m.feedRowLoads() {
+				m.pausedAt = time.Time{}
+				m.player.Stop()
+				return m.playAgain(track)
+			}
 		}
 	}
 	m.togglePlayerPause()

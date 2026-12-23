@@ -11,6 +11,7 @@ import (
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 // playsUnless returns the play func of a flakyEngine. A path in refused fails
@@ -369,6 +370,66 @@ func TestQueueWaitsWhileAFeedLoads(t *testing.T) {
 			tickFor(t, &m, 5)
 			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != tt.want {
 				t.Fatalf("playing = %v, track = %q, starts = %v, want %q", engine.playing, got.Path, engine.playCalls, tt.want)
+			}
+		})
+	}
+}
+
+// A track can still start when the user plays a feed. Its failure does not drop
+// the feed, and neither does a resume of a station.
+func TestFeedOutlastsTheTrackBeforeIt(t *testing.T) {
+	video := playlist.Track{Path: "https://www.youtube.com/watch?v=dead", Title: "Video", Stream: true, DurationSecs: 180}
+	station := playlist.Track{
+		Path: "https://old.example/live", Title: "Station", Stream: true, Realtime: true,
+		ProviderMeta: map[string]string{"radio.name": "Station"},
+	}
+	moved := station
+	moved.Path = "https://new.example/live"
+	feed := playlist.Track{Path: "https://pod.example/feed.xml", Title: "Show", Feed: true}
+	last := playlist.Track{Path: "/music/last.flac", Title: "Last"}
+	episode := playlist.Track{Path: "https://pod.example/1.mp3", Title: "One", Stream: true, DurationSecs: 3600}
+	refused := map[string]error{video.Path: errors.New("yt-dlp: Video unavailable"), station.Path: errors.New("http status 404")}
+	for _, tt := range []struct {
+		name   string
+		first  playlist.Track
+		plays  bool // the first track plays when the user plays the feed
+		row    string
+		starts []string
+	}{
+		{name: "an unavailable video", first: video, row: video.Path, starts: []string{video.Path}},
+		{name: "a station that moved", first: station, row: moved.Path, starts: []string{station.Path}},
+		{name: "a pause and a resume of a station", first: moved, plays: true, row: moved.Path, starts: []string{moved.Path}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &flakyEngine{play: playsUnless(refused)}
+			directory := &stationRefreshTestProvider{commandsTestProvider: commandsTestProvider{name: "Radio"}, next: moved}
+			m := newHeadlessModel(t, engine, []provider.Entry{{Key: "radio", Name: "Radio", Provider: directory}}, tt.first, feed, last)
+			fireTicksAtOnce(t)
+			start := m.playCurrentTrack()
+			if tt.plays {
+				settleStarts(&m, start)
+				start = nil
+			}
+			// The test gives the answer of the feed, so nothing sends the request.
+			m.playIndex(1)
+			answer := feedTrackResolvedMsg{tracks: []playlist.Track{episode}, gen: m.requests.stream, queue: m.feedRequest}
+			if tt.plays {
+				m.togglePlayPause()
+				start = m.togglePlayPause()
+			}
+			for range 3 { // the start, the lookup of the station and its answer
+				start = run(&m, start)
+			}
+			if m.playlist.Index() != 1 || !m.feedRowLoads() || !slices.Equal(engine.playCalls, tt.starts) {
+				t.Fatalf("index = %d, feed loads = %v, starts = %v, want the feed to load after %v", m.playlist.Index(), m.feedRowLoads(), engine.playCalls, tt.starts)
+			}
+			if first, _ := m.playlist.Track(0); first.Path != tt.row || engine.playing != tt.plays || engine.paused {
+				t.Fatalf("first row = %q, playing = %v, paused = %v", first.Path, engine.playing, engine.paused)
+			}
+
+			settleStarts(&m, sendMsg(&m, answer))
+			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != episode.Path {
+				t.Fatalf("playing = %v, track = %q, want the episode", engine.playing, got.Path)
 			}
 		})
 	}

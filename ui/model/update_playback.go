@@ -115,8 +115,12 @@ func (m *Model) streamLost(track playlist.Track, cause error) tea.Cmd {
 
 // skipFailedTrack moves the queue past a track that does not play. When
 // nothing else in the queue plays, playback stops and the queue goes back to
-// the track that failed first.
+// the track that failed first. The queue stays while a feed row loads, because
+// it already moved to the feed.
 func (m *Model) skipFailedTrack(track playlist.Track, err error) tea.Cmd {
+	if m.feedRowLoads() {
+		return nil
+	}
 	run := m.failedRun
 	run.auto = true
 	if run.err == nil || run.revision != m.playlist.Revision() {
@@ -421,8 +425,15 @@ func (m *Model) handleStationRefreshed(msg stationRefreshedMsg) tea.Cmd {
 	if msg.gen != m.requests.stream || msg.path != track.Path {
 		return nil
 	}
-	if msg.ok && msg.track.Path != "" && msg.track.Path != msg.path {
+	moved := msg.ok && msg.track.Path != "" && msg.track.Path != msg.path
+	if moved {
 		m.replacePlaylistTrack(msg.path, msg.track)
+	}
+	if m.feedRowLoads() {
+		m.buffering = false // The feed plays next, and a start drops it.
+		return nil
+	}
+	if moved {
 		m.err = nil
 		m.status.Activity("Station moved; reconnecting...", statusTTLLong)
 		detached := m.playbackDetached
