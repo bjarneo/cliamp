@@ -566,8 +566,8 @@ func (f *ffmpegPipe) bitDepth() int {
 // waitForInitialAudio waits until ffmpeg has produced at least one PCM byte.
 // This runs before a URL stream is handed to the speaker, so an idle or broken
 // live stream cannot park the audio goroutine in Read and block future swaps.
-func (f *ffmpegPipe) waitForInitialAudio(timeout time.Duration) error {
-	return f.waitForAudioBytes(1, timeout)
+func (f *ffmpegPipe) waitForInitialAudio(ctx context.Context, timeout time.Duration) error {
+	return f.waitForAudioBytesContext(ctx, 1, timeout)
 }
 
 func (f *ffmpegPipe) waitForAudioBytes(n int, timeout time.Duration) error {

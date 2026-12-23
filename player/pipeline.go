@@ -277,13 +277,14 @@ func (p *Player) bufferedPipeline(path string, nb *navBuffer, contentLen int64, 
 }
 
 // ffmpegURLPipeline lets ffmpeg open path by URL and waits for the first PCM.
-// The pipeline cannot seek. live marks an ICY radio response.
-func (p *Player) ffmpegURLPipeline(path string, live bool) (*trackPipeline, error) {
+// The pipeline cannot seek. live marks an ICY radio response. The end of ctx
+// ends the wait.
+func (p *Player) ffmpegURLPipeline(ctx context.Context, path string, live bool) (*trackPipeline, error) {
 	decoder, format, err := decodeFFmpegStream(path, p.sr, p.bitDepth)
 	if err != nil {
 		return nil, err
 	}
-	if err := decoder.waitForInitialAudio(ffmpegPipeTimeout); err != nil {
+	if err := decoder.waitForInitialAudio(ctx, ffmpegPipeTimeout); err != nil {
 		return nil, err
 	}
 	return p.prefetchNetworkPipeline(&trackPipeline{
@@ -412,10 +413,10 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// takes the buffered route there without a URL matcher.
 	buffered := false
 	var refused, missing func(error) (string, error)
+	ctx, stop := staleContext(stale)
+	defer stop()
 	if resolver := p.matchSourceResolver(path); resolver != nil {
-		ctx, stop := staleContext(stale)
 		src, err := resolver(ctx, path)
-		stop()
 		if err != nil && stale != nil && stale() {
 			return nil, errSourceSuperseded
 		}
@@ -423,14 +424,14 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 			return nil, fmt.Errorf("resolve source: %w", err)
 		}
 		if src.Open != nil {
-			nb, size, err := openNavBuffer(src.Open)
+			nb, size, err := openNavBuffer(ctx, src.Open)
 			if err != nil {
 				return nil, fmt.Errorf("open provider stream: %w", err)
 			}
 			return p.bufferedPipeline(path, nb, size, stale)
 		}
 		if len(src.Segments) > 0 {
-			nb, contentLen, err := newNavBufferSegments(src.Segments)
+			nb, contentLen, err := newNavBufferSegments(ctx, src.Segments)
 			if err != nil {
 				return nil, fmt.Errorf("segment buffer: %w", err)
 			}
@@ -452,7 +453,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// gets the URL. Other URLs on that server keep their usual route.
 	client, useBuffer := p.bufferedRoute(path, buffered)
 	if remote && useBuffer {
-		nb, contentLen, err := newNavBufferWith(client, path)
+		nb, contentLen, err := newNavBufferWith(ctx, client, path)
 		var replace func(error) (string, error)
 		switch downloadStatus(err) {
 		case http.StatusUnauthorized, http.StatusForbidden:
@@ -462,7 +463,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		}
 		if replace != nil {
 			if path, err = replace(err); err == nil {
-				nb, contentLen, err = newNavBufferWith(client, path)
+				nb, contentLen, err = newNavBufferWith(ctx, client, path)
 			}
 		}
 		if err != nil {
@@ -478,7 +479,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	// window. Feeding the playlist bytes via stdin (the needsFFmpeg path below)
 	// would strip the base URL and break relative segment resolution.
 	if remote && isHLS(ext) {
-		tp, err := p.ffmpegURLPipeline(path, false)
+		tp, err := p.ffmpegURLPipeline(ctx, path, false)
 		if err != nil {
 			return nil, fmt.Errorf("open hls: %w", err)
 		}
@@ -505,15 +506,13 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 			onTitle(title)
 		}
 	}
-	ctx, stop := staleContext(stale)
-	defer stop()
 	src, err := openSource(ctx, path, onMeta)
 	if err != nil {
 		return nil, fmt.Errorf("open source: %w", err)
 	}
-	if ssh, ok := src.body.(*sshReadCloser); ok {
-		// The remote host can also hang in the tag or the header of the file.
-		defer context.AfterFunc(ctx, ssh.interrupt)()
+	if src.cancel != nil {
+		// The server can also hang in the tag or the header of the file.
+		defer context.AfterFunc(ctx, src.cancel)()
 	}
 
 	// A finite HTTP source is a file, not a broadcast, so it belongs on the
@@ -570,7 +569,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 			if local {
 				return p.localFFmpegPipeline(path)
 			}
-			tp, err := p.ffmpegURLPipeline(path, src.live)
+			tp, err := p.ffmpegURLPipeline(ctx, path, src.live)
 			if err != nil {
 				return nil, fmt.Errorf("decode: %w", err)
 			}
@@ -616,7 +615,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 			rc.Close()
 			return nil, fmt.Errorf("decode: %w", err)
 		}
-		if err := decoder.waitForInitialAudio(ffmpegPipeTimeout); err != nil {
+		if err := decoder.waitForInitialAudio(ctx, ffmpegPipeTimeout); err != nil {
 			return nil, fmt.Errorf("decode: %w", err)
 		}
 		return p.prefetchNetworkPipeline(&trackPipeline{
@@ -639,7 +638,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 				rc.Close()
 				return nil, fmt.Errorf("decode ssh: %w", err)
 			}
-			if err := decoder.waitForInitialAudio(ffmpegPipeTimeout); err != nil {
+			if err := decoder.waitForInitialAudio(ctx, ffmpegPipeTimeout); err != nil {
 				return nil, fmt.Errorf("decode ssh: %w", err)
 			}
 			return p.prefetchNetworkPipeline(&trackPipeline{
@@ -666,7 +665,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	if err != nil {
 		rc.Close()
 		if remote {
-			tp, err := p.ffmpegURLPipeline(path, src.live)
+			tp, err := p.ffmpegURLPipeline(ctx, path, src.live)
 			if err != nil {
 				return nil, fmt.Errorf("decode: %w", err)
 			}
@@ -687,7 +686,7 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 	if format.NumChannels > 2 && !isSSH(path) {
 		var tp *trackPipeline
 		if remote {
-			tp, err = p.ffmpegURLPipeline(path, src.live)
+			tp, err = p.ffmpegURLPipeline(ctx, path, src.live)
 		} else {
 			tp, err = p.localFFmpegPipeline(path)
 		}

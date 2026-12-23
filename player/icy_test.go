@@ -181,7 +181,7 @@ func TestFFmpegPipeStreamInitialAudioTimeoutCloses(t *testing.T) {
 		t.Fatalf("decodeFFmpegPipeStream: %v", err)
 	}
 
-	err = dec.waitForInitialAudio(100 * time.Millisecond)
+	err = dec.waitForInitialAudio(t.Context(), 100*time.Millisecond)
 	if err == nil {
 		t.Fatal("waitForInitialAudio returned nil, want timeout")
 	}

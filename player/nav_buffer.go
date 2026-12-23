@@ -75,12 +75,13 @@ type navBuffer struct {
 
 // newNavBufferWith sends an HTTP GET request for rawURL with client, starts
 // downloading in a background goroutine, and returns immediately. The caller
-// may begin reading from the buffer before the download completes.
+// may begin reading from the buffer before the download completes. The end of
+// start ends the wait for the server, but not the download.
 //
 // Returns (buffer, contentLength, error). contentLength is -1 when the server
 // does not send a Content-Length header (e.g. chunked transfer encoding).
-func newNavBufferWith(client *http.Client, rawURL string) (*navBuffer, int64, error) {
-	return openNavBuffer(func(ctx context.Context) (io.ReadCloser, int64, error) {
+func newNavBufferWith(start context.Context, client *http.Client, rawURL string) (*navBuffer, int64, error) {
+	return openNavBuffer(start, func(ctx context.Context) (io.ReadCloser, int64, error) {
 		resp, err := navBufferGetWith(ctx, client, rawURL)
 		if err != nil {
 			return nil, 0, err
@@ -93,9 +94,18 @@ func newNavBufferWith(client *http.Client, rawURL string) (*navBuffer, int64, er
 	})
 }
 
-func openNavBuffer(open func(context.Context) (io.ReadCloser, int64, error)) (*navBuffer, int64, error) {
-	ctx, cancel := context.WithCancel(context.Background())
+// requestContext returns the context of a request that can outlive the start of
+// its track. Until answered runs, the end of start also ends the request, so a
+// skipped track does not wait for a server that sends no answer.
+func requestContext(start context.Context) (ctx context.Context, cancel context.CancelFunc, answered func() bool) {
+	ctx, cancel = context.WithCancel(context.Background())
+	return ctx, cancel, context.AfterFunc(start, cancel)
+}
+
+func openNavBuffer(start context.Context, open func(context.Context) (io.ReadCloser, int64, error)) (*navBuffer, int64, error) {
+	ctx, cancel, answered := requestContext(start)
 	body, size, err := open(ctx)
+	answered()
 	if err != nil {
 		cancel()
 		return nil, 0, err
@@ -120,12 +130,13 @@ func downloadNavBuffer(body io.ReadCloser, size int64, cancel context.CancelFunc
 // URLs whose concatenated bytes form one progressive stream (e.g. an fMP4
 // init segment followed by unencrypted media segments). The total length is
 // unknown up front, so the returned contentLength is always -1.
-func newNavBufferSegments(urls []string) (*navBuffer, int64, error) {
+func newNavBufferSegments(start context.Context, urls []string) (*navBuffer, int64, error) {
 	if len(urls) == 0 {
 		return nil, 0, fmt.Errorf("nav buffer: no segment urls")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel, answered := requestContext(start)
 	resp, err := navBufferGet(ctx, urls[0])
+	answered()
 	if err != nil {
 		cancel()
 		return nil, 0, err

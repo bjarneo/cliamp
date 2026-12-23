@@ -2,6 +2,7 @@ package player
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -22,7 +23,7 @@ import (
 
 // newNavBuffer is newNavBufferWith with the client that most requests use.
 func newNavBuffer(rawURL string) (*navBuffer, int64, error) {
-	return newNavBufferWith(httpClient, rawURL)
+	return newNavBufferWith(context.Background(), httpClient, rawURL)
 }
 
 // startNavRead reads n bytes from r in a goroutine. started closes before the
@@ -418,7 +419,7 @@ func TestNavBufferSegmentsConcatenatesInOrder(t *testing.T) {
 	}))
 	defer server.Close()
 
-	nb, contentLen, err := newNavBufferSegments([]string{
+	nb, contentLen, err := newNavBufferSegments(t.Context(), []string{
 		server.URL + "/init.mp4",
 		server.URL + "/seg1.m4s",
 		server.URL + "/seg2.m4s",
@@ -451,7 +452,7 @@ func TestNavBufferSegmentsSurfacesMidStreamError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	nb, _, err := newNavBufferSegments([]string{server.URL + "/init.mp4", server.URL + "/gone.m4s"})
+	nb, _, err := newNavBufferSegments(t.Context(), []string{server.URL + "/init.mp4", server.URL + "/gone.m4s"})
 	if err != nil {
 		t.Fatalf("newNavBufferSegments: %v", err)
 	}
@@ -463,7 +464,7 @@ func TestNavBufferSegmentsSurfacesMidStreamError(t *testing.T) {
 }
 
 func TestNavBufferSegmentsRejectsEmptyList(t *testing.T) {
-	if _, _, err := newNavBufferSegments(nil); err == nil {
+	if _, _, err := newNavBufferSegments(t.Context(), nil); err == nil {
 		t.Fatal("expected error for empty segment list")
 	}
 }
@@ -477,9 +478,9 @@ func TestSourceErrorsHideTheQuery(t *testing.T) {
 
 	p := &Player{sr: 44100, bitDepth: 16}
 	open := map[string]func(rawURL string) error{
-		"ffmpeg":   func(u string) error { _, err := p.ffmpegURLPipeline(u, false); return err },
+		"ffmpeg":   func(u string) error { _, err := p.ffmpegURLPipeline(t.Context(), u, false); return err },
 		"buffered": func(u string) error { _, _, err := newNavBuffer(u); return err },
-		"segments": func(u string) error { _, _, err := newNavBufferSegments([]string{u}); return err },
+		"segments": func(u string) error { _, _, err := newNavBufferSegments(t.Context(), []string{u}); return err },
 		"direct":   func(u string) error { _, err := openSource(t.Context(), u, nil); return err },
 	}
 	urls := map[string]string{
@@ -539,7 +540,7 @@ func TestHostHeadersOnStreamRequests(t *testing.T) {
 
 	read := func(path string) {
 		t.Helper()
-		b, size, err := newNavBufferWith(client, srv.URL+path)
+		b, size, err := newNavBufferWith(t.Context(), client, srv.URL+path)
 		if err != nil {
 			t.Fatalf("newNavBufferWith(%s): %v", path, err)
 		}

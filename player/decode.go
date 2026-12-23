@@ -150,7 +150,7 @@ func openSSHSource(path string) (sourceResult, error) {
 		defer close(rc.drained)
 		_, _ = io.Copy(&rc.stderr, stderr)
 	}()
-	return sourceResult{body: rc, contentLength: -1}, nil
+	return sourceResult{body: rc, contentLength: -1, cancel: rc.interrupt}, nil
 }
 
 // matchCustomURI returns the StreamerFactory for the given path if it matches
@@ -213,6 +213,7 @@ type sourceResult struct {
 	contentType   string // e.g. "audio/aacp"; empty for local files
 	contentLength int64  // -1 if unknown; from Content-Length header for HTTP
 	live          bool   // true when ICY headers identify a live radio response
+	cancel        func() // ends a read of body that waits; nil for local files
 }
 
 // streamStallTimeout bounds how long a single Read on a live HTTP stream may
@@ -291,14 +292,15 @@ func (s *stallReader) Close() error {
 }
 
 // openSource opens a ReadCloser for the given path, handling local files,
-// HTTP URLs, and SSH paths. The end of ctx ends the wait for data over SSH.
-func openSource(ctx context.Context, path string, onMeta func(string)) (sourceResult, error) {
+// HTTP URLs, and SSH paths. The end of start ends the wait for an HTTP server
+// and for data over SSH.
+func openSource(start context.Context, path string, onMeta func(string)) (sourceResult, error) {
 	if isSSH(path) {
 		src, err := openSSHSource(path)
 		if err != nil {
 			return src, err
 		}
-		return src, src.body.(*sshReadCloser).awaitData(ctx)
+		return src, src.body.(*sshReadCloser).awaitData(start)
 	}
 	if !isURL(path) {
 		f, err := os.Open(path)
@@ -306,7 +308,8 @@ func openSource(ctx context.Context, path string, onMeta func(string)) (sourceRe
 	}
 	// A cancellable request context lets the stallReader below abort a
 	// half-open live connection whose Read has hung (see streamStallTimeout).
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel, answered := requestContext(start)
+	defer answered()
 	req, err := http.NewRequestWithContext(ctx, "GET", path, nil)
 	if err != nil {
 		cancel()
@@ -354,6 +357,7 @@ func openSource(ctx context.Context, path string, onMeta func(string)) (sourceRe
 		contentType:   resp.Header.Get("Content-Type"),
 		contentLength: resp.ContentLength,
 		live:          live,
+		cancel:        cancel,
 	}, nil
 }
 

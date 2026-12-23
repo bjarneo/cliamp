@@ -55,7 +55,7 @@ func TestSubsonicErrorDocument(t *testing.T) {
 			}))
 			defer server.Close()
 
-			b, size, err := newNavBufferWith(httpClient, server.URL+tt.path+"?"+login)
+			b, size, err := newNavBufferWith(t.Context(), httpClient, server.URL+tt.path+"?"+login)
 			if tt.want != "" {
 				if err == nil {
 					_ = b.Close()

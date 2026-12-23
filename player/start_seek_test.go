@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -203,6 +204,68 @@ func TestResolveEndsWhenSuperseded(t *testing.T) {
 			}()
 			if err := tt.run(); !errors.Is(err, tt.want) {
 				t.Fatalf("error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+// A server can take 30 seconds to answer a request, and it can hang after the
+// answer too. A newer request ends the wait of the start that it replaces.
+func TestHTTPStartEndsWhenSuperseded(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell fixture")
+	}
+	writeExecutable(t, filepath.Join(installPipelineRouteFixtures(t), "ffmpeg"), "#!/bin/sh\nexec sleep 30\n")
+	dropped := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if name, ok := strings.CutPrefix(r.URL.Path, "/station/"); ok {
+			w.Header().Set("Icy-Name", name)
+			_, _ = io.WriteString(w, "ID3\x04\x00\x00\x00\x7f\x7f\x7f") // part of a tag
+			w.(http.Flusher).Flush()
+		}
+		<-r.Context().Done()
+		dropped <- struct{}{}
+	}))
+	t.Cleanup(srv.Close)
+	p := newTestPlayer()
+	sources := map[string]ResolvedSource{
+		"test://buffered": {URL: srv.URL, Buffered: true},
+		"test://segments": {Segments: []string{srv.URL}},
+		"test://opened": {Open: func(ctx context.Context) (io.ReadCloser, int64, error) {
+			resp, err := navBufferGet(ctx, srv.URL)
+			if err != nil {
+				return nil, 0, err
+			}
+			return resp.Body, resp.ContentLength, nil
+		}},
+	}
+	p.RegisterSourceResolver("test://", func(_ context.Context, uri string) (ResolvedSource, error) { return sources[uri], nil })
+	for _, tt := range []struct{ name, path string }{
+		{"no answer", srv.URL + "/song.mp3"},
+		{"no answer to a buffered download", "test://buffered"},
+		{"no answer to the first segment", "test://segments"},
+		{"no answer to a provider", "test://opened"},
+		{"part of the audio for the decoder", srv.URL + "/station/a.mp3"},
+		{"part of the audio for ffmpeg", srv.URL + "/station/a.aac"},
+		{"an HLS list", srv.URL + "/live.m3u8"}, // ffmpeg sends the request
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p.playGen.Store(1)
+			time.AfterFunc(200*time.Millisecond, func() { p.playGen.Store(2) })
+			start := time.Now()
+			if _, err := p.buildSource(tt.path, 0, 0, false, staleFor(&p.playGen, 1)); !errors.Is(err, errSourceSuperseded) {
+				t.Errorf("buildSource() error = %v, want %v", err, errSourceSuperseded)
+			}
+			if elapsed := time.Since(start); elapsed > 5*time.Second {
+				t.Errorf("the wait ended after %v, want it to end with the start", elapsed)
+			}
+			if strings.HasSuffix(tt.path, ".m3u8") {
+				return
+			}
+			select {
+			case <-dropped:
+			case <-time.After(5 * time.Second):
+				t.Error("the request goes on")
 			}
 		})
 	}

@@ -949,7 +949,7 @@ printf '\000\100\000\300'
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	if err := s.waitForInitialAudio(5 * time.Second); err != nil {
+	if err := s.waitForInitialAudio(t.Context(), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	args, err := os.ReadFile(argsPath)
@@ -990,7 +990,7 @@ exec sleep "$TEST_FFMPEG_WAIT"
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = s.Close() })
-			if err := s.waitForInitialAudio(5 * time.Second); err != nil {
+			if err := s.waitForInitialAudio(t.Context(), 5*time.Second); err != nil {
 				t.Fatal(err)
 			}
 			s.readLimit = tt.limit

@@ -1656,7 +1656,7 @@ func (p *Player) resumeSpeaker(drop bool) {
 }
 
 // closeBuildLimit limits the wait of Close for the starts in flight. A start
-// that connects to a server does not check whether it is stale. A quit calls
+// through a StreamerFactory does not check whether it is stale. A quit calls
 // Close 2 times, and both calls share the limit.
 const closeBuildLimit = 500 * time.Millisecond
 
