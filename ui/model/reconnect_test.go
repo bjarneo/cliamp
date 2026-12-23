@@ -161,6 +161,7 @@ func TestStreamWithoutAudioGetsBoundedRestarts(t *testing.T) {
 		err      error
 		seekable bool
 		size     int64
+		stored   time.Duration // the position that a provider keeps for each track
 		starts   int
 		want     string // the path that plays at the end, "" when playback stops
 	}{
@@ -173,6 +174,7 @@ func TestStreamWithoutAudioGetsBoundedRestarts(t *testing.T) {
 		{name: "single track with repeat all", tracks: []playlist.Track{song}, repeat: playlist.RepeatAll, err: broken, seekable: true, starts: 1 + streamRestarts},
 		{name: "repeat one", tracks: []playlist.Track{song, next}, repeat: playlist.RepeatOne, err: broken, seekable: true, starts: 1 + streamRestarts},
 		{name: "each track with repeat all", tracks: []playlist.Track{song, other}, repeat: playlist.RepeatAll, err: broken, seekable: true, starts: 1 + streamRestarts},
+		{name: "stored positions with repeat all", tracks: []playlist.Track{song, other}, repeat: playlist.RepeatAll, err: broken, seekable: true, stored: time.Minute, starts: 1 + streamRestarts},
 		{name: "station", tracks: []playlist.Track{station, next}, err: broken, starts: 1 + streamRestarts},
 		{name: "station that closes each connection", tracks: []playlist.Track{station, next}, starts: 1 + streamRestarts},
 		{name: "yt-dlp live stream that ends at once", tracks: []playlist.Track{broadcast, next}, starts: 1 + ytdlLiveDrainRestarts, want: next.Path},
@@ -181,13 +183,18 @@ func TestStreamWithoutAudioGetsBoundedRestarts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			engine := &flakyEngine{size: tt.size}
 			engine.seekable = tt.seekable
-			engine.play = func(path string, _ time.Duration) flakyPlay {
+			engine.play = func(path string, offset time.Duration) flakyPlay {
 				if path == next.Path {
 					return flakyPlay{}
 				}
-				return flakyPlay{until: tt.until, err: tt.err, ends: true}
+				return flakyPlay{until: max(tt.until, offset), err: tt.err, ends: true}
 			}
-			m := newHeadlessModel(t, engine, nil, tt.tracks...)
+			var providers []provider.Entry
+			if tt.stored > 0 {
+				store := &positionStore{at: map[string]time.Duration{song.Path: tt.stored, other.Path: tt.stored}}
+				providers = []provider.Entry{{Key: "shows", Name: "Shows", Provider: store}}
+			}
+			m := newHeadlessModel(t, engine, providers, tt.tracks...)
 			m.playlist.SetRepeat(tt.repeat)
 			playFor(t, &m, 200)
 

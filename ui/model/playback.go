@@ -964,6 +964,7 @@ func (m *Model) noteStart(track playlist.Track, start time.Duration) {
 	case m.player.Position() >= start-time.Second:
 		// A restart goes on with the same play.
 		if m.reconnect.attempts == 0 {
+			m.reconnect.failedAt = start
 			m.status.Showf(statusTTLDefault, "Resumed at %s", formatClock(start))
 		}
 	case !m.player.Seekable() && !track.IsLive() && m.findTrackPosition(track) != nil:

@@ -527,8 +527,9 @@ type reconnectState struct {
 	attempts int
 	at       time.Time
 	position int
-	// failedAt is the engine position of the last failure. It is 0 for a live
-	// stream, whose clock starts again with each connection.
+	// failedAt is the engine position of the last failure, or the stored position
+	// where the stream started. It is 0 for a live stream, whose clock starts
+	// again with each connection.
 	failedAt time.Duration
 	// live marks a stream with no end. Its last failed restart stops playback
 	// instead of moving the queue on.
