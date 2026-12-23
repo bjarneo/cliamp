@@ -110,12 +110,12 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 	if msg.gen != m.requests.stream || msg.queue != m.requests.queue {
 		return nil
 	}
+	track, _ := m.playlist.Current()
 	if len(msg.tracks) == 0 {
 		err := msg.err
 		if err == nil {
 			err = errors.New("no episodes found in feed")
 		}
-		track, _ := m.playlist.Current()
 		applog.Warn("play %q: %v", playlist.WithoutLogin(track.Path), err)
 		if m.failedRun.auto {
 			return m.skipFailedTrack(track, err)
@@ -128,6 +128,11 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 		m.failLoad(&loadError{error: msg.err, retry: func(m *Model) tea.Cmd {
 			return m.playTrack(playlist.Track{Path: msg.url, Feed: true})
 		}})
+		if m.startPending() || m.player.IsPlaying() && m.player.Drained() {
+			// The song before the feed ended or broke, so a start follows, and it
+			// clears the load error.
+			m.status.Error(m.failureText("Couldn't play %s — %s.", track, streamFailure(msg.err)), statusTTLLong)
+		}
 		return nil
 	}
 	if len(msg.tracks) == 0 {

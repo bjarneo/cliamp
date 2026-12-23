@@ -371,6 +371,9 @@ func TestQueueWaitsWhileAFeedLoads(t *testing.T) {
 			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != tt.want {
 				t.Fatalf("playing = %v, track = %q, starts = %v, want %q", engine.playing, got.Path, engine.playCalls, tt.want)
 			}
+			if tt.err != nil && !strings.Contains(m.status.text, "Couldn't play Show — "+tt.err.Error()) {
+				t.Fatalf("status = %q, want the error of the feed", m.status.text)
+			}
 		})
 	}
 }
