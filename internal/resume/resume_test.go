@@ -148,6 +148,35 @@ func TestSaverWritesTheListOnce(t *testing.T) {
 	}
 }
 
+// Each cliamp process has its own Saver, and all of them write the same files.
+// Load returns the last save, also when another process saved between 2 saves.
+func TestSaversShareTheFiles(t *testing.T) {
+	withTempHome(t)
+	album := func(path string, sec int) State {
+		return State{Path: path, PositionSec: sec, Context: []playlist.Track{{Path: "first"}, {Path: path}}, ContextIndex: 1}
+	}
+	var one, two Saver
+	for _, step := range []struct {
+		name  string
+		save  func(State)
+		state State
+	}{
+		{"one starts", one.Save, album("a", 0)},
+		{"one plays on", one.Save, album("a", 2)},
+		{"another process quits", SaveState, State{Path: "/file.mp3", PositionSec: 30}},
+		{"one plays on after the exit", one.Save, album("a", 4)},
+		{"one plays on again", one.Save, album("a", 6)},
+		{"two starts another album", two.Save, album("other", 0)},
+		{"one plays on after two", one.Save, album("a", 8)},
+		{"two plays on after one", two.Save, album("other", 2)},
+	} {
+		step.save(step.state)
+		if got := Load(); !reflect.DeepEqual(got, step.state) {
+			t.Errorf("%s: Load() = %+v, want %+v", step.name, got, step.state)
+		}
+	}
+}
+
 // A position counts only for the track in resume.json.
 func TestLoadIgnoresThePositionOfAnotherTrack(t *testing.T) {
 	withTempHome(t)

@@ -38,22 +38,43 @@ func file(name string) (string, error) {
 
 // Saver saves the state of a session that plays. A context can hold thousands
 // of tracks, so Save writes the complete state only when the track or the
-// context changes. Between 2 changes it writes only the position.
+// context changes. Between 2 changes it writes only the position. Another cliamp
+// process can write the same files. Save then writes the complete state again.
 type Saver struct {
-	saved State // the state in stateFile, or zero
+	saved State       // the state in stateFile, or zero
+	file  os.FileInfo // stateFile after the write of saved
 }
 
 // Save saves state. Load then returns it.
 func (s *Saver) Save(state State) {
-	if state.Path != "" && state.Path == s.saved.Path && state.ContextIndex == s.saved.ContextIndex && reflect.DeepEqual(state.Context, s.saved.Context) {
+	if state.Path != "" && state.Path == s.saved.Path && state.ContextIndex == s.saved.ContextIndex && reflect.DeepEqual(state.Context, s.saved.Context) && s.ownsFile() {
 		state.Context = nil
 		_ = write(positionFile, state)
 		return
 	}
-	s.saved = State{}
+	s.saved, s.file = State{}, nil
 	if saveState(state) {
-		s.saved = state
+		s.saved, s.file = state, statState()
 	}
+}
+
+// ownsFile reports whether stateFile is still the file that s wrote.
+func (s *Saver) ownsFile() bool {
+	info := statState()
+	return s.file != nil && info != nil && info.Size() == s.file.Size() && info.ModTime().Equal(s.file.ModTime())
+}
+
+// statState returns the size and the time of stateFile, or nil.
+func statState() os.FileInfo {
+	f, err := file(stateFile)
+	if err != nil {
+		return nil
+	}
+	info, err := os.Stat(f)
+	if err != nil {
+		return nil
+	}
+	return info
 }
 
 // Save writes the resume state to disk. No-ops for empty path or zero/negative
