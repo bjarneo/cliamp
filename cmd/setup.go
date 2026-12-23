@@ -128,6 +128,7 @@ type setupModel struct {
 	menuFilter       string
 	menuNotice       string
 	menuError        error
+	pluginErr        error // why the wizard could not read the installed plugins
 	menuBeforeFilter int
 
 	// general onboarding screens
@@ -188,7 +189,7 @@ func newSetupModelWithTheme(themeName string) *setupModel {
 		values:    map[string]string{},
 		rawCache:  map[string]map[string]string{},
 		cfgPath:   cfgPath,
-		menuError: err,
+		pluginErr: err,
 	}
 	m.menuEntries = buildMenuEntries(provs)
 	m.reloadSnapshot()
@@ -284,7 +285,7 @@ func (m *setupModel) openTarget(target string) error {
 				return nil
 			}
 		}
-		if m.menuError == nil {
+		if m.pluginErr == nil {
 			// No plugin is installed. This filter names the provider plugins.
 			m.menuFiltering, m.menuFilter = true, "plugin"
 			m.rebuildMenuFilter()
@@ -318,8 +319,8 @@ func (m *setupModel) openTarget(target string) error {
 		}
 	}
 	if p, ok := findProviderPlugin(key); ok {
-		if m.menuError != nil {
-			return m.menuError // cliamp could not read the installed plugins.
+		if m.pluginErr != nil {
+			return m.pluginErr
 		}
 		return fmt.Errorf("%s is a plugin. %s Then run `cliamp setup %s`", p.Name, p.InstallHint(), p.ID)
 	}

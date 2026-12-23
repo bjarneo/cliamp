@@ -66,6 +66,10 @@ func (m *setupModel) missingPluginRows(width int) []string {
 	if len(found) == 0 {
 		return nil
 	}
+	if m.pluginErr != nil {
+		// The wizard cannot know which plugins are installed.
+		return wrapPlain(m.styles.err, m.pluginErr.Error(), width)
+	}
 	command := found[0].InstallCommand()
 	if len(command) > width {
 		// A wrap at the width can break the name of the repository.
@@ -81,17 +85,21 @@ func (m *setupModel) missingPluginRows(width int) []string {
 
 func pluginSpec(p *pluginmgr.SetupPlugin) providerSpec {
 	spec := providerSpec{key: p.ID, section: "plugins." + p.ID, name: p.Name, category: catPlugins, plugin: p, configured: p.Ready, canDisable: p.Issue == nil, shortcut: p.Setup.Shortcut, summaryLine: p.Description, needs: p.Setup.Needs, nextStep: p.Setup.Next}
+	if p.ID == "audiobookshelf" {
+		spec.aliases = []string{"abs"}
+	}
 	if p.Issue != nil {
 		spec.summaryLine = p.Issue.Error()
+		// The manifest of this file does not count, so take the known views.
+		if known, ok := plugin.FindProviderPlugin(p.ID); ok && known.ID == p.ID {
+			spec.aliases = append(spec.aliases, known.Views...)
+		}
 		return spec
 	}
 	if p.Provider != nil {
 		spec.category = catProviderPlugins
 		for _, view := range p.Provider.Views {
 			spec.aliases = append(spec.aliases, view.ID)
-		}
-		if p.ID == "audiobookshelf" {
-			spec.aliases = append(spec.aliases, "abs")
 		}
 		if spec.nextStep == "" {
 			spec.nextStep = "Open this source with cliamp --provider " + p.ID + "."

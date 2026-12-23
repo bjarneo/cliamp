@@ -433,9 +433,10 @@ func (m *setupModel) openStartup() {
 	if specs, err := setupProviders(); err == nil {
 		m.provs = specs
 		m.menuEntries = buildMenuEntries(specs)
+		m.pluginErr = nil
 		m.reloadSnapshot()
 	} else {
-		m.menuError = err
+		m.pluginErr = err
 		return
 	}
 	opts := m.startupProviderOptions()

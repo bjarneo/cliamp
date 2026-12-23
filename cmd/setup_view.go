@@ -437,6 +437,8 @@ func (m *setupModel) renderMenuList(width, height int) string {
 		lines = append(lines, s.err.Render(ansi.Truncate("✗ "+m.menuError.Error(), width, "…")))
 	} else if m.menuNotice != "" {
 		lines = append(lines, s.ok.Render(ansi.Truncate("✓ "+m.menuNotice, width, "…")))
+	} else if m.pluginErr != nil {
+		lines = append(lines, s.err.Render(ansi.Truncate("✗ "+m.pluginErr.Error(), width, "…")))
 	}
 
 	// Reserve 1 line at bottom for scroll/config indicator.
