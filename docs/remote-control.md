@@ -251,13 +251,15 @@ it keeps only the `provider_meta` keys that hold letters, digits, `.`, `_` and
 Run `cliamp remote methods` for the full schema of the running cliamp. A
 method with ✓ in the State column returns `{"state":{…}}`. For paged lists,
 `offset` starts at 0 and can exceed 500. The `limit` range is 1 to 500,
-except for `provider.search`, which accepts 1 to 100. A page looks like this:
+except for `provider.search` and `provider.related`, which accept 1 to 100.
+A page looks like this:
 
 ```json
 {"items":[…],"offset":0,"total":120,"next_offset":100}
 ```
 
-The default `limit` is 100, except for `provider.catalog`, which uses 50.
+The default `limit` is 100. It is 50 for `provider.catalog` and `history.list`,
+and 25 for `provider.search` and `provider.related`.
 `total` is left out when the source does not know the length of the list.
 `next_offset` is left out on the last page.
 

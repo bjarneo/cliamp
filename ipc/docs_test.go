@@ -45,4 +45,14 @@ func TestRemoteControlDocMatchesTheRegistry(t *testing.T) {
 			t.Errorf("docs/remote-control.md has a row for %s, which is not a method", match[1])
 		}
 	}
+	// The text above the tables names each method whose schema gives limit
+	// another range than 1 to 500 or a default of its own.
+	intro, _, _ := strings.Cut(doc[start:end], "\n### ")
+	for _, m := range DefaultRegistry().Methods() {
+		limit, ok := m.Param("limit")
+		own := ok && (*limit.Max != 500 || strings.Contains(limit.Description, "The default is "))
+		if own && !strings.Contains(intro, "`"+m.Name+"`") {
+			t.Errorf("the text above the method tables of docs/remote-control.md does not name the limit of %s", m.Name)
+		}
+	}
 }
