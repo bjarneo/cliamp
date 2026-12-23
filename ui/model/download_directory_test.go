@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/tracksave"
@@ -184,7 +185,7 @@ func TestSaveRefusesATrackThatIsBeingSaved(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "yt-dlp"), []byte("#!/bin/sh\ntouch '"+started+"'\nexec sleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(ytdlbin.EnvVar, filepath.Join(bin, "yt-dlp"))
 	tracks := playlist.New()
 	tracks.Add(playlist.Track{Path: "https://www.youtube.com/watch?v=abc", Title: "Song"})
 	m, downloads := Model{playlist: tracks}, t.TempDir()

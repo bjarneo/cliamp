@@ -3,10 +3,12 @@ package model
 import (
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/ui"
 
@@ -63,6 +65,9 @@ func (f *samplingFakeEngine) StereoSamplesInto(dst [][2]float64) int {
 func TestMain(m *testing.M) {
 	os.Unsetenv("CLIAMP_CONFIG_DIR")
 	os.Unsetenv("XDG_CONFIG_HOME")
+	// A start of a page without an artist looks the artist up. No test may ask
+	// the real site, so there is no yt-dlp here.
+	os.Setenv(ytdlbin.EnvVar, filepath.Join(os.DevNull, "yt-dlp"))
 	os.Exit(m.Run())
 }
 

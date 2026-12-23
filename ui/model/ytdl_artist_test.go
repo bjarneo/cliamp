@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -90,7 +91,7 @@ func TestYTDLArtistLookupEnds(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "yt-dlp"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(ytdlbin.EnvVar, filepath.Join(bin, "yt-dlp"))
 
 	for _, tt := range []struct {
 		name string
