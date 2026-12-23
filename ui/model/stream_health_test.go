@@ -219,6 +219,54 @@ func TestStreamThatBreaksAtItsEndIsAFullPlay(t *testing.T) {
 	}
 }
 
+// yt-dlp can exit with an error after it sent all the audio. Without a length,
+// cliamp cannot tell this from a page that breaks in its middle, and a restart
+// would play the page from 0:00. So only a page without audio starts again.
+func TestPageWithoutALengthIsNotRepeated(t *testing.T) {
+	page := playlist.Track{Path: "https://soundcloud.com/artist/page", Artist: "Artist", Title: "Page", Stream: true}
+	song := playlist.Track{Path: "https://music.example/song.mp3", Title: "Song", Stream: true, DurationSecs: 180}
+	broadcast := page
+	broadcast.Realtime = true
+	for _, tt := range []struct {
+		name     string
+		queue    []playlist.Track
+		repeat   playlist.RepeatMode
+		until    time.Duration
+		restarts bool
+		status   string
+	}{
+		{name: "last page", queue: []playlist.Track{page}, until: 14 * time.Second, status: "Skipped the rest of Artist - Page: HTTP Error 503"},
+		{name: "a song follows", queue: []playlist.Track{page, song}, until: 14 * time.Second, status: "Skipped the rest of Artist - Page: HTTP Error 503"},
+		{name: "short page with repeat all", queue: []playlist.Track{page}, repeat: playlist.RepeatAll, until: 4 * time.Second},
+		{name: "page without audio", queue: []playlist.Track{page, song}, restarts: true},
+		{name: "live page", queue: []playlist.Track{broadcast, song}, until: 14 * time.Second, restarts: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &flakyEngine{}
+			engine.play = func(path string, _ time.Duration) flakyPlay {
+				if path == song.Path {
+					return flakyPlay{}
+				}
+				return flakyPlay{until: tt.until, err: errors.New("yt-dlp: [soundcloud] 1: HTTP Error 503"), ends: true}
+			}
+			m := newHeadlessModel(t, engine, nil, tt.queue...)
+			m.playlist.SetRepeat(tt.repeat)
+			playFor(t, &m, 5)
+
+			restarts := startsOf(engine.playCalls, page.Path) - 1
+			if tt.restarts != (restarts > 0) {
+				t.Fatalf("restarts = %d, want a restart: %v", restarts, tt.restarts)
+			}
+			if tt.restarts {
+				return
+			}
+			if m.status.text != tt.status || m.playlist.Index() != len(tt.queue)-1 || engine.playing != (len(tt.queue) > 1) {
+				t.Fatalf("status = %q, index = %d, playing = %v, want the end of the page", m.status.text, m.playlist.Index(), engine.playing)
+			}
+		})
+	}
+}
+
 // Repeat starts a file again after its end. A file that fails in its first
 // seconds would then start again and again, so playback stops.
 func TestRepeatStopsOnAFileThatFailsAtOnce(t *testing.T) {

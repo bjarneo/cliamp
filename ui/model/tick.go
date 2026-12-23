@@ -592,6 +592,11 @@ func (m *Model) brokeAtItsEnd(track playlist.Track) bool {
 	if dur <= 0 {
 		dur = track.Duration()
 	}
+	if dur <= 0 && playlist.IsYTDL(track.Path) {
+		// As in the player: yt-dlp can also exit with an error after it sent
+		// all the audio. A restart would play the page from 0:00.
+		return pos > 0
+	}
 	return player.FailedAtEnd(pos, dur)
 }
 
@@ -792,7 +797,7 @@ func (m *Model) tickDrain(now time.Time) tea.Cmd {
 	}
 	elapsed := drainDur
 	if err != nil && player.FailedEarly(pos, drainDur) {
-		if idx >= 0 && reconnects(finishedTrack) {
+		if idx >= 0 && reconnects(finishedTrack) && !m.brokeAtItsEnd(finishedTrack) {
 			// The error is newer than tickStreamHealth in this tick, or it
 			// falls in the grace period of a seek. A later tick reconnects.
 			return nil
