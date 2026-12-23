@@ -239,9 +239,6 @@ func TestNewServerIgnoresStalePIDOfUnrelatedProcess(t *testing.T) {
 // Two daemons starting at once must not both succeed, and the loser must not
 // leave the winner unreachable on an unlinked socket.
 func TestNewServerConcurrentStartsYieldOneServer(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fileutil.LockFile takes no lock on Windows")
-	}
 	sock := filepath.Join(shortTempDir(t), "cliamp.sock")
 
 	const starters = 8
@@ -590,9 +587,6 @@ func TestNewServerRefusesTheDirectoryOfAnotherUser(t *testing.T) {
 }
 
 func TestNewServerWaitsForSocketLock(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fileutil.LockFile does not lock on Windows")
-	}
 	dir := shortTempDir(t)
 	sock := filepath.Join(dir, "cliamp.sock")
 	unlock, err := fileutil.LockFile(sock + ".lock")
@@ -916,9 +910,6 @@ func TestStreamBandsValidation(t *testing.T) {
 // lock, including the period before the first bind.
 func assertNewServerWaitsForSocketLock(t *testing.T, stale bool) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fileutil.LockFile takes no lock on Windows")
-	}
 	sock := filepath.Join(shortTempDir(t), "cliamp.sock")
 	if stale {
 		leaveStaleSocket(t, sock)

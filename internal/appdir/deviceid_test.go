@@ -77,9 +77,6 @@ func TestDeviceIDReplacesAnUnusableFile(t *testing.T) {
 
 // Processes that start at the same time agree on one ID.
 func TestDeviceIDConcurrentFirstUse(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fileutil.LockFile takes no lock on Windows")
-	}
 	t.Setenv("HOME", t.TempDir())
 	ids := make([]string, 16)
 	var wg sync.WaitGroup

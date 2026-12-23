@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -289,9 +288,6 @@ func TestTokenRefreshesRunOneAtATime(t *testing.T) {
 }
 
 func TestTokenRefreshWaitsForOtherProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fileutil.LockFile does not lock on Windows")
-	}
 	server := newTokenServer(t, "refresh-0")
 	creds := saveTestCreds(t, "used")
 	rejected := make(chan struct{}, 4)

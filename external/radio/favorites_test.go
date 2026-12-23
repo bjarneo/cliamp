@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -282,9 +281,6 @@ func TestFavoritesLockFailurePreservesState(t *testing.T) {
 // Separate processes have independent mutexes and snapshots. Exercise the
 // advisory file lock with concurrent writers, not just goroutines sharing f.
 func TestFavoritesConcurrentProcesses(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fileutil.LockFile assumes a single writer on Windows")
-	}
 	if child := os.Getenv("CLIAMP_TEST_RADIO_FAVORITES_CHILD"); child != "" {
 		// TestMain clears normal config overrides. Pass the isolated path
 		// explicitly rather than falling back to the real user directory.

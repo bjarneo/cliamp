@@ -188,9 +188,6 @@ func TestVerifyBytesAndHashBytes(t *testing.T) {
 }
 
 func TestConcurrentApproveAndRevoke(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("LockFile is a no-op placeholder on Windows")
-	}
 	dir := t.TempDir()
 	const count = 12
 	paths := make([]string, count)

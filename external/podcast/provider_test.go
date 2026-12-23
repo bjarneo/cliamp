@@ -1118,9 +1118,6 @@ func TestSubscriptionFromAnotherInstanceCanBeRemoved(t *testing.T) {
 }
 
 func TestParallelInstancesKeepEveryChange(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fileutil.LockFile takes no lock on Windows")
-	}
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
 	const instances = 8

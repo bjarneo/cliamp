@@ -30,8 +30,6 @@ func DeviceID() (string, error) {
 		return "", fmt.Errorf("device ID: %w", err)
 	}
 	// The lock makes 2 processes that start at the same time agree on one ID.
-	// On Windows, LockFile takes no lock, so 1 of the 2 can use another ID
-	// until it quits.
 	unlock, err := fileutil.LockFile(path + ".lock")
 	if err != nil {
 		return "", fmt.Errorf("device ID: %w", err)

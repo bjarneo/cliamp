@@ -255,9 +255,6 @@ func TestPinsToggleUsesLatestFile(t *testing.T) {
 // A toggle that cannot read the pins file or take its lock must leave the
 // file and the pins in memory as they were. A replaced file loses its pins.
 func TestPinsToggleFailureKeepsFile(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("file modes and file locks differ on Windows")
-	}
 	const content = "[[country]]\ncode = \"DE\"\nname = \"Germany\"\n"
 	tests := []struct {
 		name      string
@@ -266,8 +263,8 @@ func TestPinsToggleFailureKeepsFile(t *testing.T) {
 		{
 			name: "unreadable file",
 			breakFile: func(t *testing.T, path string) {
-				if os.Geteuid() == 0 {
-					t.Skip("root reads a file without read permission")
+				if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+					t.Skip("root and Windows read a file without read permission")
 				}
 				if err := os.Chmod(path, 0); err != nil {
 					t.Fatal(err)
