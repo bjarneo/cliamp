@@ -61,6 +61,7 @@ func TestJellyfinSourceResolutionForPlayAndPreload(t *testing.T) {
 	engine := &player.Player{}
 	set := &providerSet{entries: []provider.Entry{{Key: "jellyfin", Name: "Jellyfin", Provider: prov}}}
 	set.registerPlayerHooks(engine)
+	engine.SetPlaybackGeneration(1)
 	for _, tt := range []struct {
 		name string
 		open func() error
@@ -69,7 +70,7 @@ func TestJellyfinSourceResolutionForPlayAndPreload(t *testing.T) {
 			return engine.PlayAtForGeneration(tracks[0].Path, 3*time.Minute, 95*time.Second, 1)
 		}},
 		{name: "preload", open: func() error {
-			return engine.PreloadForGeneration(tracks[1].Path, 3*time.Minute, 1)
+			return engine.PreloadForGeneration(tracks[1].Path, 3*time.Minute, engine.BeginPreload())
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -112,6 +113,7 @@ func TestServerSourceResolutionPicksOwner(t *testing.T) {
 	}}
 	engine := &player.Player{}
 	set.registerPlayerHooks(engine)
+	engine.SetPlaybackGeneration(1)
 
 	for _, tt := range []struct {
 		name  string
@@ -191,6 +193,7 @@ func TestServerSourceSignsInAgain(t *testing.T) {
 			engine := &player.Player{}
 			set := &providerSet{entries: []provider.Entry{{Key: tt.name, Name: tt.name, Provider: prov}}}
 			set.registerPlayerHooks(engine)
+			engine.SetPlaybackGeneration(1)
 
 			for i, source := range []string{path, playlist.ServerTrackURI(tt.name, "one")} {
 				mu.Lock()

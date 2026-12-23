@@ -326,6 +326,9 @@ func (p *Player) buildSource(path string, knownDuration, offset time.Duration, p
 	}
 	tp, err := p.buildPipeline(path, knownDuration, stale)
 	if err != nil {
+		if stale != nil && stale() {
+			return nil, errSourceSuperseded
+		}
 		return nil, fmt.Errorf("play at %v: %w", offset, err)
 	}
 	p.applyReplayGain(tp, stale)
@@ -503,13 +506,14 @@ func (p *Player) buildPipeline(path string, knownDuration time.Duration, stale f
 		}
 	}
 	ctx, stop := staleContext(stale)
+	defer stop()
 	src, err := openSource(ctx, path, onMeta)
-	stop()
 	if err != nil {
-		if stale != nil && stale() {
-			return nil, errSourceSuperseded
-		}
 		return nil, fmt.Errorf("open source: %w", err)
+	}
+	if ssh, ok := src.body.(*sshReadCloser); ok {
+		// The remote host can also hang in the tag or the header of the file.
+		defer context.AfterFunc(ctx, ssh.interrupt)()
 	}
 
 	// A finite HTTP source is a file, not a broadcast, so it belongs on the

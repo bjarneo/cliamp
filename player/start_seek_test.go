@@ -214,27 +214,39 @@ func TestSSHStartEndsWhenSuperseded(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixture")
 	}
-	dir := t.TempDir()
-	pidFile := filepath.Join(dir, "pid")
-	writeExecutable(t, filepath.Join(dir, "ssh"), "#!/bin/sh\necho $$ > '"+pidFile+"'\nexec sleep 30\n")
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	p := newTestPlayer()
-	p.playGen.Store(1)
-	go func() {
-		for {
-			if data, _ := os.ReadFile(pidFile); len(data) > 0 {
-				p.playGen.Store(2)
-				return
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}()
-	start := time.Now()
-	if _, err := p.buildSource("ssh://nas/music/song.mp3", 0, 0, false, staleFor(&p.playGen, 1)); !errors.Is(err, errSourceSuperseded) {
-		t.Fatalf("buildSource() error = %v, want %v", err, errSourceSuperseded)
+	tests := []struct{ name, file, data string }{
+		{"no data", "song.mp3", ""},
+		{"part of an MP3 tag", "song.mp3", `ID3\004\000\000\000\177\177\177`},
+		{"part of a FLAC header", "song.flac", "fLaC"},
+		{"part of an Ogg page", "song.ogg", "OggS"},
+		{"part of a WAV header", "song.wav", "RIFF"},
 	}
-	if elapsed := time.Since(start); elapsed > 15*time.Second {
-		t.Errorf("the wait ended after %v, want it to end with the start", elapsed)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pidFile := filepath.Join(dir, "pid")
+			writeExecutable(t, filepath.Join(dir, "ssh"), "#!/bin/sh\nprintf '"+tt.data+"'\necho $$ > '"+pidFile+"'\nexec sleep 30\n")
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			p := newTestPlayer()
+			p.playGen.Store(1)
+			go func() {
+				for {
+					if data, _ := os.ReadFile(pidFile); len(data) > 0 {
+						time.Sleep(100 * time.Millisecond) // the start reads the data
+						p.playGen.Store(2)
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}()
+			start := time.Now()
+			if _, err := p.buildSource("ssh://nas/music/"+tt.file, 0, 0, false, staleFor(&p.playGen, 1)); !errors.Is(err, errSourceSuperseded) {
+				t.Errorf("buildSource() error = %v, want %v", err, errSourceSuperseded)
+			}
+			if elapsed := time.Since(start); elapsed > 15*time.Second {
+				t.Errorf("the wait ended after %v, want it to end with the start", elapsed)
+			}
+		})
 	}
 }
 
