@@ -201,7 +201,7 @@ func (m *Model) toggleMute() {
 	if m.player.Muted() {
 		m.status.Show("Muted. Press \\ to unmute.", statusTTLShort)
 	} else {
-		m.status.Showf(statusTTLShort, "Volume %+.0f dB", m.player.Volume())
+		m.status.Showf(statusTTLShort, "Volume %s dB", gainText(m.player.Volume()))
 	}
 }
 

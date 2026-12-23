@@ -440,11 +440,21 @@ func TestMetadataKeepsEQEditingVisible(t *testing.T) {
 		m.focus = focusEQ
 		for _, key := range []tea.KeyPressMsg{{Code: tea.KeyRight}, {Code: tea.KeyUp}} {
 			m.handleKey(key)
-			want := fmt.Sprintf("%s %+.0f dB", eqBandLabels[m.eqCursor], m.player.EQBands()[m.eqCursor])
+			want := eqBandLabels[m.eqCursor] + " " + gainText(m.player.EQBands()[m.eqCursor]) + " dB"
 			pane := ansi.Strip(m.renderSettingsPane(m.effectivePlaylistVisible()))
 			if !strings.Contains(pane, want) {
 				t.Fatalf("%dx%d: focused EQ lost selected band/gain %q:\n%s", size[0], size[1], want, pane)
 			}
+		}
+	}
+}
+
+// A client can set a gain between two steps. The text of a gain just below 0
+// has no minus sign.
+func TestGainText(t *testing.T) {
+	for db, want := range map[float64]string{0: "+0", -0.4: "+0", 0.4: "+0", -0.6: "-1", -12: "-12", 3: "+3"} {
+		if got := gainText(db); got != want {
+			t.Errorf("gainText(%v) = %q, want %q", db, got, want)
 		}
 	}
 }

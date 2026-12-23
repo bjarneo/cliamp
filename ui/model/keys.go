@@ -1042,7 +1042,7 @@ func (m *Model) playbackKey(key string) (tea.Cmd, bool) {
 func (m *Model) volumeKey(delta float64) {
 	m.adjustVolume(delta)
 	if m.fullVis || m.layout.tier == layoutMinimal || m.usesSimplifiedLayout() || m.usesContentFirstLayout() {
-		m.status.Showf(statusTTLShort, "Volume %+.0f dB", m.player.Volume())
+		m.status.Showf(statusTTLShort, "Volume %s dB", gainText(m.player.Volume()))
 	}
 }
 

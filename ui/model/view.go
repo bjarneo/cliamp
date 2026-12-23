@@ -1007,7 +1007,7 @@ func (m Model) renderControls() string {
 	for i, label := range eqBandLabels {
 		style := eqInactiveStyle
 		if bands[i] != 0 {
-			label = fmt.Sprintf("%+.0f", bands[i])
+			label = gainText(bands[i])
 		}
 		if m.focus == focusEQ && i == m.eqCursor {
 			style = eqActiveStyle

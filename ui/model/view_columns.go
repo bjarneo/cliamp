@@ -329,7 +329,7 @@ func (m Model) settingsEQPreset() string {
 		// The band rows may be shed for space; editing must still show which
 		// band changes and its gain before the lower-priority preset name.
 		bands := m.player.EQBands()
-		label += eqActiveStyle.Render(fmt.Sprintf("%s %+.0f dB ", eqBandLabels[m.eqCursor], bands[m.eqCursor]))
+		label += eqActiveStyle.Render(eqBandLabels[m.eqCursor] + " " + gainText(bands[m.eqCursor]) + " dB ")
 	}
 	preset := m.EQPresetName()
 	if w := m.layout.settingsWidth; w > 0 {
@@ -365,6 +365,9 @@ func (m Model) settingsEQBands() []string {
 	return []string{indent + strings.Join(cells[:], " "), indent + dimStyle.Render(scale)}
 }
 
+// gainText returns a gain without decimals. A gain just below 0 is +0 and not -0.
+func gainText(db float64) string { return fmt.Sprintf("%+.0f", math.Round(db)+0) }
+
 // settingsVolume renders the volume bar sized to the column width.
 func (m Model) settingsVolume(w int) string {
 	if m.player.Muted() {
@@ -374,7 +377,7 @@ func (m Model) settingsVolume(w int) string {
 	volMin := m.player.VolumeMin()
 	frac := max(0, min(1, (vol-volMin)/(6-volMin)))
 
-	dbStr := fmt.Sprintf(" %+.0f dB", vol)
+	dbStr := " " + gainText(vol) + " dB"
 	mono := ""
 	if m.player.Mono() {
 		mono = " " + activeToggle.Render("M")
