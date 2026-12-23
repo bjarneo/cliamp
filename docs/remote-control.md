@@ -230,6 +230,7 @@ the track further:
 | --- | --- |
 | `index` | The position in the list that the track came from. Provider lists count from the page offset. |
 | `play_next` | The position in the play-next order, from 1. It is left out when the track is not in that order. |
+| `disc_number` | The disc of the track, from 2. It is left out for disc 1 and for a source that gives no disc. |
 | `stream`, `live`, `feed` | The track is a network stream, a live stream or a podcast feed. |
 | `favorite` | The track is a ♥ favorite. |
 | `restricted` | The provider can refuse to play the track, such as an exclusive Mixcloud show. |

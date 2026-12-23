@@ -306,6 +306,25 @@ func TestPlaylistShowJSON(t *testing.T) {
 	}
 }
 
+// The JSON output names the disc from the second disc on, as the file does.
+func TestPlaylistShowJSONNamesTheDisc(t *testing.T) {
+	setupTestEnv(t)
+	p, err := newProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SavePlaylist("live", []playlist.Track{{Path: "/1.mp3", TrackNumber: 1}, {Path: "/2.mp3", TrackNumber: 1, DiscNumber: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureStdout(t, func() error { return PlaylistShow("live", true) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out, `"disc_number"`) != 1 || !strings.Contains(out, `"disc_number": 2`) {
+		t.Errorf("output = %s, want the disc of the second track only", out)
+	}
+}
+
 func TestPlaylistRemove(t *testing.T) {
 	home := setupTestEnv(t)
 	a := filepath.Join(home, "a.mp3")

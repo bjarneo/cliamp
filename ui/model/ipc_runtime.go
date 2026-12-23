@@ -65,7 +65,7 @@ type ipcRuntimeFingerprint struct {
 // These fields can arrive after playback starts without a queue edit.
 type ipcTrackMetadata struct {
 	title, artist, album, genre, artwork string
-	year, number, duration               int
+	year, number, disc, duration         int
 }
 
 // SetIPCBroker turns on the runtime events. Call it before the Bubble Tea
@@ -724,7 +724,7 @@ func (m *Model) runtimeFingerprint() ipcRuntimeFingerprint {
 		fingerprint.trackPath = track.Path
 		fingerprint.metadata = ipcTrackMetadata{
 			title: track.Title, artist: track.Artist, album: track.Album, genre: track.Genre,
-			artwork: track.AlbumArtURL, year: track.Year, number: track.TrackNumber, duration: track.KnownDurationSecs(),
+			artwork: track.AlbumArtURL, year: track.Year, number: track.TrackNumber, disc: track.DiscNumber, duration: track.KnownDurationSecs(),
 		}
 		fingerprint.favorite = m.playlistTrackFavorited(track)
 	}

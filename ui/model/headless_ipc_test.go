@@ -621,6 +621,27 @@ func TestIPCTrackConversion(t *testing.T) {
 	}
 }
 
+// A client gives a saved playlist a new order with the tracks that the provider
+// list returned. The tracks of the second disc keep their disc number.
+func TestIPCReplaceKeepsDiscNumbers(t *testing.T) {
+	m := newHeadlessModel(t, &headlessEngine{}, nil)
+	lp := local.New(nil, nil)
+	m.providers = []provider.Entry{{Key: "local", Name: "Local", Provider: lp}}
+	want := []playlist.Track{
+		{Path: "/cd2/1.mp3", Title: "Third", Album: "Live", TrackNumber: 1, DiscNumber: 2},
+		{Path: "/cd1/1.mp3", Title: "First", Album: "Live", TrackNumber: 1},
+	}
+	if err := lp.SavePlaylist("Live", []playlist.Track{want[1], want[0]}); err != nil {
+		t.Fatal(err)
+	}
+	page := ipcResult[ipc.Page[ipc.Track]](t, runIPC(t, &m, "provider.tracks", ipc.Params{Provider: "local", Playlist: "Live"}))
+	slices.Reverse(page.Items)
+	runIPC(t, &m, "playlist.replace", ipc.Params{Provider: "local", Playlist: "Live", Tracks: page.Items}).mustOK(t)
+	if got, err := lp.Tracks("Live"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("tracks = %+v, err %v, want %+v", got, err, want)
+	}
+}
+
 // A client or a plugin can keep a track of an older version. Its path is a
 // stream URL with the login of that time. The queue takes it as the song that
 // the provider gives now, so the two compare equal.

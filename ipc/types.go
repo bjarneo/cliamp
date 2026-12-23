@@ -6,7 +6,8 @@ package ipc
 // Track describes one track. Index is the position of the track in the list
 // that it came from. Index is 0 for a track that a client sends. PlayNext is
 // the position of the track in the play-next order, from 1. It is 0 when the
-// track is not in that order.
+// track is not in that order. DiscNumber is set from the second disc of an
+// album on.
 type Track struct {
 	Path         string            `json:"path"`
 	Title        string            `json:"title,omitempty"`
@@ -15,6 +16,7 @@ type Track struct {
 	Genre        string            `json:"genre,omitempty"`
 	Year         int               `json:"year,omitempty"`
 	TrackNumber  int               `json:"track_number,omitempty"`
+	DiscNumber   int               `json:"disc_number,omitempty"`
 	Duration     int               `json:"duration,omitempty"`
 	AlbumArtURL  string            `json:"album_art_url,omitempty"`
 	Index        int               `json:"index"`

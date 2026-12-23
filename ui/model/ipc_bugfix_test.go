@@ -187,6 +187,11 @@ func TestIPCMetadataRefreshPublishesPlayerState(t *testing.T) {
 	if _, changed := m.publishIPCState(); changed {
 		t.Fatal("duplicate event for unchanged metadata")
 	}
+	// An older playlist holds each tag except the disc number.
+	m.handleEmbeddedMetaRefreshed(embeddedMetaRefreshedMsg{path: track.Path, gen: m.requests.stream, track: playlist.Track{DiscNumber: 2}})
+	if state, changed := m.publishIPCState(); !changed || state.Track == nil || state.Track.DiscNumber != 2 {
+		t.Fatalf("state after the refresh of the disc number = %+v, changed %t", state, changed)
+	}
 }
 
 func TestDeviceChangesWaitForModelCommit(t *testing.T) {

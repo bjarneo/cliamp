@@ -572,7 +572,7 @@ func ipcTracks(tracks []playlist.Track, offset int, favorite func(playlist.Track
 func ipcTrack(track playlist.Track, index, playNext int, favorite bool) ipc.Track {
 	return ipc.Track{
 		Path: track.Path, Title: track.Title, Artist: track.Artist, Album: track.Album, Genre: track.Genre,
-		Year: track.Year, TrackNumber: track.TrackNumber, Duration: track.KnownDurationSecs(),
+		Year: track.Year, TrackNumber: track.TrackNumber, DiscNumber: track.DiscNumber, Duration: track.KnownDurationSecs(),
 		AlbumArtURL: track.AlbumArtURL, Index: index, PlayNext: playNext,
 		Stream: track.Stream, Live: track.Realtime, Feed: track.Feed, Favorite: favorite,
 		Restricted: track.Restricted, Unplayable: track.Unplayable, DirSourced: track.DirSourced,
@@ -585,7 +585,7 @@ func ipcTrack(track playlist.Track, index, playNext int, favorite bool) ipc.Trac
 func ipcTrackToPlaylist(info ipc.Track) playlist.Track {
 	return playlist.StableTrack(playlist.Track{
 		Path: info.Path, Title: info.Title, Artist: info.Artist, Album: info.Album, Genre: info.Genre,
-		Year: info.Year, TrackNumber: info.TrackNumber, DurationSecs: info.Duration,
+		Year: info.Year, TrackNumber: info.TrackNumber, DiscNumber: info.DiscNumber, DurationSecs: info.Duration,
 		AlbumArtURL: info.AlbumArtURL,
 		Stream:      info.Stream || playlist.IsURL(info.Path),
 		Realtime:    info.Live, Feed: info.Feed, Restricted: info.Restricted,

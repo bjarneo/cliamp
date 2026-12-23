@@ -317,6 +317,7 @@ func PlaylistShow(name string, jsonOutput bool) error {
 			Genre        string `json:"genre,omitempty"`
 			Year         int    `json:"year,omitempty"`
 			TrackNumber  int    `json:"track_number,omitempty"`
+			DiscNumber   int    `json:"disc_number,omitempty"`
 			DurationSecs int    `json:"duration_secs,omitempty"`
 			AlbumArtURL  string `json:"album_art_url,omitempty"`
 			Bookmark     bool   `json:"bookmark,omitempty"`
@@ -331,6 +332,7 @@ func PlaylistShow(name string, jsonOutput bool) error {
 				Genre:        t.Genre,
 				Year:         t.Year,
 				TrackNumber:  t.TrackNumber,
+				DiscNumber:   t.DiscNumber,
 				DurationSecs: t.KnownDurationSecs(),
 				AlbumArtURL:  t.AlbumArtURL,
 				Bookmark:     t.Bookmark,
