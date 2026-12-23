@@ -140,10 +140,7 @@ func (m *Model) handleFeedTrackResolved(msg feedTrackResolvedMsg) tea.Cmd {
 		return nil
 	}
 	undo := m.replaceUndo()
-	m.retireTracksPaging()
 	m.replacePlaylist(msg.tracks)
-	m.clearLoadedPlaylist()
-	m.setHeaderStateFromTracks(msg.tracks)
 	m.plCursor = 0
 	m.plScroll = 0
 	m.applyHeightMode()

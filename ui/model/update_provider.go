@@ -135,12 +135,11 @@ func (m *Model) handleTracksLoaded(msg tracksLoadedMsg) tea.Cmd {
 		}
 	} else {
 		undo := m.replaceUndo()
-		m.retireTracksPaging()
-		m.replacePlayerPlaylistAt(msg.tracks, msg.resumeIdx)
-		m.activeProviderPlaylistID = msg.playlistID
+		from := queueOrigin{paneList: msg.playlistID, provider: msg.providerName}
 		if msg.playlistExact {
-			m.setLoadedLocalPlaylist(msg.providerName, msg.playlistID)
+			from.local = m.localList(msg.providerName, msg.playlistID)
 		}
+		m.replacePlayerPlaylistAt(msg.tracks, msg.resumeIdx, from)
 		undoHint = m.offerReplaceUndo(undo)
 	}
 	if msg.next > 0 {

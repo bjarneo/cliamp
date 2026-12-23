@@ -210,11 +210,10 @@ func (m *Model) replaceUndo() playlistUndo {
 		return playlistUndo{}
 	}
 	return playlistUndo{snapshot: m.playlist.Snapshot(), replaced: &replacedQueue{
-		cursor:      m.plCursor,
-		source:      m.playlistSource,
-		queueSource: m.listening.queueSource,
-		detached:    m.playbackDetached,
-		loading:     m.tracksPaging || m.ytdlBatch.loading,
+		cursor:   m.plCursor,
+		origin:   queueOrigin{list: m.playlistSource, provider: m.listening.queueSource},
+		detached: m.playbackDetached,
+		loading:  m.tracksPaging || m.ytdlBatch.loading,
 	}}
 }
 
@@ -235,8 +234,7 @@ func (m *Model) offerReplaceUndo(undo playlistUndo) string {
 func (m *Model) undoReplace(undo playlistUndo) tea.Cmd {
 	old := undo.replaced
 	detached, shuffled, repeat := m.playbackDetached, m.playlist.Shuffled(), m.playlist.Repeat()
-	m.retireTracksPaging()
-	m.replacePlayerPlaylist(nil)
+	m.replacePlayerPlaylist(nil, old.origin)
 	m.playlist.Restore(undo.snapshot)
 	if m.playlist.Shuffled() != shuffled {
 		m.playlist.ToggleShuffle()
@@ -250,7 +248,6 @@ func (m *Model) undoReplace(undo playlistUndo) tea.Cmd {
 		// The track from before the replace still plays.
 		m.playbackDetached = old.detached
 	}
-	m.playlistSource, m.listening.queueSource = old.source, old.queueSource
 	m.setHeaderStateFromTracks(m.playlist.Tracks())
 	m.plCursor = old.cursor
 	m.adjustScroll()

@@ -127,12 +127,12 @@ func (m *Model) handleNavTracksLoaded(msg navTracksLoadedMsg) {
 		m.cancelNavContext()
 		m.navBrowser.visible = false
 		undo := m.replaceUndo()
-		m.retireTracksPaging()
-		m.replacePlayerPlaylist(msg.tracks)
+		from := queueOrigin{provider: providerName(m.provider)}
 		if pr, ok := provider.As[playlist.RefreshablePlaylist](m.navBrowser.prov); ok &&
 			m.isActiveProvider(m.navBrowser.prov.Name()) && pr.CanRefreshPlaylist(m.navBrowser.selAlbum.ID) {
-			m.activeProviderPlaylistID = m.navBrowser.selAlbum.ID
+			from.paneList = m.navBrowser.selAlbum.ID
 		}
+		m.replacePlayerPlaylist(msg.tracks, from)
 		loaded := trackCount(msg.tracks, m.navBrowser.selAlbum.TrackCount)
 		m.status.Successf(statusTTLDefault, "%sReplaced queue with %s", m.offerReplaceUndo(undo), loaded)
 		return

@@ -117,7 +117,7 @@ func TestRadioFavoriteAfterBrowseLoadsPlaylist(t *testing.T) {
 
 func TestRadioFavoriteFollowsTrackAfterProviderSwitch(t *testing.T) {
 	m, p, tracks := radioFavoriteTestModel(t)
-	m.replacePlayerPlaylist(append(tracks, playlist.Track{Path: "/music/local.mp3", Title: "Local"}))
+	m.replacePlayerPlaylist(append(tracks, playlist.Track{Path: "/music/local.mp3", Title: "Local"}), queueOrigin{})
 	m.plCursor = 1
 	// Change the provider pill without replacing the mixed playback queue.
 	other := commandsTestProvider{name: "Other"}
@@ -173,7 +173,7 @@ func TestRadioRowFavoriteDispatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _, tracks := radioFavoriteTestModel(t)
-			m.replacePlayerPlaylist(tracks)
+			m.replacePlayerPlaylist(tracks, queueOrigin{})
 			if tc.saved {
 				m.loadedPlaylist = "Saved radios"
 			}
@@ -231,9 +231,9 @@ func TestIPCFavoriteStationRowMatchesReportedFavorite(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _, tracks := radioFavoriteTestModel(t)
 			if tc.notInQueue {
-				m.replacePlayerPlaylist([]playlist.Track{{Path: "a.mp3", Title: "A"}})
+				m.replacePlayerPlaylist([]playlist.Track{{Path: "a.mp3", Title: "A"}}, queueOrigin{})
 			} else {
-				m.replacePlayerPlaylist(tracks)
+				m.replacePlayerPlaylist(tracks, queueOrigin{})
 			}
 			if tc.saved {
 				m.loadedPlaylist = "Saved radios"
@@ -274,7 +274,7 @@ func TestIPCFavoriteStationRowMatchesReportedFavorite(t *testing.T) {
 
 func TestRadioFavoriteWriteFailure(t *testing.T) {
 	m, _, tracks := radioFavoriteTestModel(t)
-	m.replacePlayerPlaylist(tracks)
+	m.replacePlayerPlaylist(tracks, queueOrigin{})
 	before := m.renderPlaylist()
 	// Prevent the atomic writer from replacing the target with a regular file.
 	if err := os.Mkdir(filepath.Join(os.Getenv("CLIAMP_CONFIG_DIR"), "radio_favorites.toml"), 0o755); err != nil {
@@ -405,7 +405,7 @@ func TestRadioFavoriteRefreshKeepsCatalogSelection(t *testing.T) {
 
 func TestProviderListRefreshPreservesLatestSelection(t *testing.T) {
 	m, p, tracks := radioFavoriteTestModel(t)
-	m.replacePlayerPlaylist(tracks)
+	m.replacePlayerPlaylist(tracks, queueOrigin{})
 	lists, _ := p.Playlists()
 	m.replaceProviderLists(lists)
 	m.handleKey(tea.KeyPressMsg{Text: "f"})
@@ -438,7 +438,7 @@ func TestRadioFavoriteRefreshKeepsSurvivingFavoriteSelection(t *testing.T) {
 					t.Fatalf("toggle = %v, %v", added, err)
 				}
 			}
-			m.replacePlayerPlaylist(tracks)
+			m.replacePlayerPlaylist(tracks, queueOrigin{})
 			lists, err := p.Playlists()
 			if err != nil {
 				t.Fatal(err)
@@ -486,7 +486,7 @@ func TestRadioProviderToggleRejectsDelayedPlaybackRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.replaceProviderLists(lists)
-	m.replacePlayerPlaylist(tracks)
+	m.replacePlayerPlaylist(tracks, queueOrigin{})
 	m.plCursor = 1
 	m.handleKey(tea.KeyPressMsg{Text: "f"})
 	// A pending notification must not undo a newer provider-pane mutation.
@@ -547,7 +547,7 @@ func TestRadioRefreshDuringCatalogLoading(t *testing.T) {
 						m.provPane.cursor = i
 					}
 				}
-				m.replacePlayerPlaylist(tracks)
+				m.replacePlayerPlaylist(tracks, queueOrigin{})
 				m.catalogBatch = catalogBatchState{loading: true, offset: 2}
 				m.requests.catalog = 1
 				if cmd := m.handleKey(tea.KeyPressMsg{Text: "f"}); cmd != nil {
@@ -614,7 +614,7 @@ func TestRadioFavoriteHeartKeepsLayout(t *testing.T) {
 		{name: "saved playlist ignores radio favorite", tracks: radioTracks[:1], saved: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m.replacePlayerPlaylist(tc.tracks)
+			m.replacePlayerPlaylist(tc.tracks, queueOrigin{})
 			if tc.saved {
 				m.loadedPlaylist = "Saved"
 			}
@@ -685,7 +685,7 @@ func TestRadioFavoriteDoesNotStartCatalogLoading(t *testing.T) {
 		for _, remove := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/remove=%v", pane, remove), func(t *testing.T) {
 				m, p, tracks := radioFavoriteTestModel(t)
-				m.replacePlayerPlaylist(tracks)
+				m.replacePlayerPlaylist(tracks, queueOrigin{})
 				if remove {
 					if _, _, err := p.ToggleFavorite("c:0"); err != nil {
 						t.Fatal(err)
@@ -734,7 +734,7 @@ func TestRadioFavoriteDoesNotStartCatalogLoading(t *testing.T) {
 
 func TestRadioPlaybackFavoritePreservesPendingTrackLoad(t *testing.T) {
 	m, _, tracks := radioFavoriteTestModel(t)
-	m.replacePlayerPlaylist(tracks)
+	m.replacePlayerPlaylist(tracks, queueOrigin{})
 	if err := m.refreshProviderListsNow(); err != nil {
 		t.Fatal(err)
 	}
@@ -792,7 +792,7 @@ func TestTrackFavoriteHelpRequiresPlaylistFocus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _, _ := radioFavoriteTestModel(t)
 			local := playlist.Track{Path: "/music/local.mp3", Title: "Local"}
-			m.replacePlayerPlaylist([]playlist.Track{local})
+			m.replacePlayerPlaylist([]playlist.Track{local}, queueOrigin{})
 			localProv := &dirSourceTestProvider{}
 			hearts := localProv.useFavorites(t)
 			m.favStore, m.localProvider = hearts, localProv
@@ -823,7 +823,7 @@ func TestPlaybackHeaderShowsOnlyHeartBadge(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacyBookmark := playlist.Track{Path: "/music/local.mp3", Title: "Local", Bookmark: true}
-	m.replacePlayerPlaylist(append(tracks, legacyBookmark))
+	m.replacePlayerPlaylist(append(tracks, legacyBookmark), queueOrigin{})
 	if header := ansi.Strip(m.renderPlaybackHeader()); strings.Contains(header, "★") {
 		t.Fatalf("header shows a star badge: %s", header)
 	}
@@ -838,7 +838,7 @@ func TestRadioFavoriteKeyFollowsDisplayedState(t *testing.T) {
 		for _, remove := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/remove=%v", pane, remove), func(t *testing.T) {
 				m, p, tracks := radioFavoriteTestModel(t)
-				m.replacePlayerPlaylist(tracks)
+				m.replacePlayerPlaylist(tracks, queueOrigin{})
 				if remove {
 					if _, _, err := p.ToggleFavorite("c:0"); err != nil {
 						t.Fatal(err)

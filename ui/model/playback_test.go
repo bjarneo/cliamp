@@ -1972,7 +1972,7 @@ func TestEnterStartsARowOfANewListWhileATrackLoads(t *testing.T) {
 			m := newHeadlessModel(t, engine, nil, station)
 			m.headless = false
 			load := m.playCurrentTrack()
-			m.replacePlayerPlaylist(rows)
+			m.replacePlayerPlaylist(rows, queueOrigin{})
 			m.plCursor = i
 
 			settleStarts(&m, sendMsg(&m, tea.KeyPressMsg{Code: tea.KeyEnter}))

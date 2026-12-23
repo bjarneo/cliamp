@@ -455,8 +455,7 @@ func (m *Model) finishSourceResume(confirm bool) tea.Cmd {
 	m.plManager.visible = false
 	m.nextTracksRequest()
 	m.provPane.loading = false
-	m.replaceQueueAt(b.tracks, b.index)
-	m.listening.queueSource = name
+	m.replaceQueueAt(b.tracks, b.index, queueOrigin{provider: name})
 	m.SetResume(b.tracks[b.index].Path, b.seconds)
 	return m.playCurrentTrack()
 }

@@ -390,13 +390,13 @@ func tracksContainPath(tracks []playlist.Track, path string) bool {
 
 // replacePlayerPlaylist installs a provider result in the main playlist while
 // preserving detached playback semantics used by provider-list selection.
-func (m *Model) replacePlayerPlaylist(tracks []playlist.Track) {
-	m.replacePlayerPlaylistAt(tracks, 0)
+func (m *Model) replacePlayerPlaylist(tracks []playlist.Track, from queueOrigin) {
+	m.replacePlayerPlaylistAt(tracks, 0, from)
 }
 
 // replacePlayerPlaylistAt is replacePlayerPlaylist with the queue positioned on
 // track start.
-func (m *Model) replacePlayerPlaylistAt(tracks []playlist.Track, start int) {
+func (m *Model) replacePlayerPlaylistAt(tracks []playlist.Track, start int, from queueOrigin) {
 	if m.player.IsPlaying() || m.playingTrackActive && m.startPending() {
 		m.detachPlaybackTrack()
 		m.clearPreload()
@@ -404,10 +404,7 @@ func (m *Model) replacePlayerPlaylistAt(tracks []playlist.Track, start int) {
 		m.stopPlayback()
 		m.clearPreload()
 	}
-	m.replacePlaylistAt(tracks, start)
-	m.listening.queueSource = providerName(m.provider)
-	m.setHeaderStateFromTracks(tracks)
-	m.clearLoadedPlaylist()
+	m.replacePlaylistAt(tracks, start, from)
 	m.plCursor = start
 	m.plScroll = 0
 	m.focus = focusPlaylist
@@ -904,15 +901,14 @@ func (m *Model) clearLoadedPlaylist() {
 	m.playlistUndo = nil
 }
 
-// setLoadedLocalPlaylist records the list that a provider load put in the
-// queue. Only a saved list of the local provider counts, so the name is never
-// a remote ID. History is excluded as well. The key path, the playlist
-// manager and the IPC provider.load path all use it.
-func (m *Model) setLoadedLocalPlaylist(providerName, id string) {
-	m.clearLoadedPlaylist()
-	if m.localProvider != nil && providerName == m.localProvider.Name() && id != history.PlaylistName {
-		m.loadedPlaylist = id
+// localList returns the name of the saved list that the queue mirrors after a
+// load of the list id. Only a list of the local provider counts, so the name is
+// never a remote ID. History does not count either, because it is not a file.
+func (m *Model) localList(providerName, id string) string {
+	if m.localProvider == nil || providerName != m.localProvider.Name() || id == history.PlaylistName {
+		return ""
 	}
+	return id
 }
 
 // writableLoadedPlaylist returns the local playlist file that queue edits and

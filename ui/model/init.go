@@ -315,10 +315,7 @@ func (m *Model) SetInitialTrack(index int) {
 
 // ResumePlaylist loads a playlist into the model for session resume.
 func (m *Model) ResumePlaylist(name string, tracks []playlist.Track) {
-	m.retireTracksPaging()
-	m.replacePlaylist(tracks)
-	m.setHeaderStateFromTracks(tracks)
-	m.SetLoadedPlaylist(name)
+	m.replacePlaylistAt(tracks, 0, queueOrigin{local: name})
 }
 
 // ResumeState returns the track path and the playback position captured at

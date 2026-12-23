@@ -432,15 +432,9 @@ func (m *Model) plMgrLoadAndPlay(startIdx int) tea.Cmd {
 	undo := m.replaceUndo()
 	m.stopPlayback()
 	m.player.ClearPreload()
-	m.retireTracksPaging()
-	m.replacePlaylistAt(m.plManager.tracks, startIdx)
-	m.setHeaderStateFromTracks(m.plManager.tracks)
 	// The manager lists the playlists of the local provider.
-	localName := ""
-	if m.localProvider != nil {
-		localName = m.localProvider.Name()
-	}
-	m.setLoadedLocalPlaylist(localName, m.plManager.selPlaylist)
+	from := queueOrigin{local: m.localList(providerName(m.localProvider), m.plManager.selPlaylist)}
+	m.replacePlaylistAt(m.plManager.tracks, startIdx, from)
 	m.offerReplaceUndo(undo)
 	m.plCursor = startIdx
 	m.adjustScroll()

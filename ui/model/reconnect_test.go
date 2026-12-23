@@ -382,7 +382,7 @@ func TestDetachedStreamKeepsItsRestarts(t *testing.T) {
 			m.replacePlayerPlaylist([]playlist.Track{
 				{Path: "/music/one.flac", Title: "One"},
 				{Path: "/music/two.flac", Title: "Two"},
-			})
+			}, queueOrigin{})
 			tickFor(t, &m, 100)
 
 			want := append(slices.Repeat([]string{song.Path}, 1+streamRestarts), "/music/one.flac")

@@ -170,7 +170,7 @@ func TestQueueEditsFollowOneRule(t *testing.T) {
 			name:   "remove the selected row while a detached track plays",
 			cursor: 0,
 			setup: func(m *Model) {
-				m.replacePlayerPlaylist([]playlist.Track{{Path: "/music/p.mp3"}, {Path: "/music/q.mp3"}})
+				m.replacePlayerPlaylist([]playlist.Track{{Path: "/music/p.mp3"}, {Path: "/music/q.mp3"}}, queueOrigin{})
 			},
 			key:    func(*Model) tea.Msg { return tea.KeyPressMsg{Text: "x"} },
 			method: "queue.remove", params: ipc.Params{Index: ptr(0)},

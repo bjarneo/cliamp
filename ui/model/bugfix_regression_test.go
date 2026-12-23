@@ -454,7 +454,7 @@ func TestSwitchProviderClearsAuthURLAndReplaceDisarmsReconnect(t *testing.T) {
 		t.Fatalf("switchProvider left stale authURL = %q", m.provPane.authURL)
 	}
 
-	m.replacePlayerPlaylist([]playlist.Track{{Path: "x.mp3", Title: "X"}})
+	m.replacePlayerPlaylist([]playlist.Track{{Path: "x.mp3", Title: "X"}}, queueOrigin{})
 	if !m.reconnect.at.IsZero() {
 		t.Fatal("replacePlayerPlaylist left pending reconnect armed")
 	}

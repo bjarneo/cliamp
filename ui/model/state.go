@@ -93,11 +93,10 @@ type favoriteUndo struct {
 
 // replacedQueue holds what belongs to a replaced queue besides its tracks.
 type replacedQueue struct {
-	cursor      int
-	source      string // playlistSource
-	queueSource string // listening.queueSource
-	detached    bool   // playbackDetached
-	loading     bool   // the rest of its list did not arrive
+	cursor   int
+	origin   queueOrigin
+	detached bool // playbackDetached
+	loading  bool // the rest of its list did not arrive
 }
 
 // netSearchScreenType identifies which screen of the net search overlay is active.

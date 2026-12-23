@@ -120,10 +120,7 @@ func (m *Model) ipcQueue(j ipcJob, method string, p ipc.Params) tea.Cmd {
 		}
 	case "queue.clear":
 		m.stopPlayback()
-		m.retireTracksPaging()
 		m.replacePlaylist(nil)
-		m.clearLoadedPlaylist()
-		m.setHeaderStateFromTracks(nil)
 		m.plCursor, m.plScroll = 0, 0
 	case "queue.shuffle":
 		cmd = m.setShuffle(switchTo(p.Enabled, m.playlist.Shuffled()))
@@ -395,21 +392,17 @@ func (m *Model) ipcQueueLoad(j ipcJob, p ipc.Params) tea.Cmd {
 			j.fail(indexError(start, len(tracks), "the list"))
 			return nil
 		}
-		// The load replaces the queue, so a paged load in flight must
-		// stop. Its later pages would otherwise add to the new list.
-		m.retireTracksPaging()
 		if len(tracks) == 0 {
 			m.stopPlayback()
 		}
-		m.replacePlaylistAt(tracks, start)
-		m.clearLoadedPlaylist()
+		from := queueOrigin{}
 		if !expanded {
-			m.setLoadedLocalPlaylist(name, loaded)
+			from.local = m.localList(name, loaded)
 		}
-		if m.loadedPlaylist == "" {
-			m.playlistSource = source
+		if from.local == "" {
+			from.list = source
 		}
-		m.setHeaderStateFromTracks(tracks)
+		m.replacePlaylistAt(tracks, start, from)
 		m.plCursor = start
 		if resumeAt > 0 {
 			m.SetResume(tracks[start].Path, int(resumeAt.Seconds()))

@@ -18,18 +18,26 @@ const (
 	resumeSaveInterval          = 2 * time.Second
 )
 
-// replacePlaylist replaces the queue. It advances the queue generation, so a
-// feed or file browser replace that is still resolving is dropped. It ends
-// the batch load of a YouTube radio playlist, so no batch appends to the new
-// queue. The undo of the last queue edit goes, because it restores the old
-// queue.
-func (m *Model) replacePlaylist(tracks []playlist.Track) {
-	m.replacePlaylistAt(tracks, 0)
+// queueOrigin names the list that a new queue comes from. The zero value is a
+// queue that belongs to no list, such as files from the file browser.
+type queueOrigin struct {
+	local    string // the saved local list that the queue mirrors, see loadedPlaylist
+	list     string // the provider list of an IPC load, see playlistSource
+	paneList string // the ID of the list that gets the mark in the provider pane
+	provider string // the provider that the playlist header names
 }
 
-// replacePlaylistAt is replacePlaylist with the queue positioned on track
-// start.
-func (m *Model) replacePlaylistAt(tracks []playlist.Track, start int) {
+// replacePlaylist replaces the queue with tracks that belong to no list.
+func (m *Model) replacePlaylist(tracks []playlist.Track) {
+	m.replacePlaylistAt(tracks, 0, queueOrigin{})
+}
+
+// replacePlaylistAt replaces the queue and positions it on track start. All
+// that belongs to the old queue goes with it: its list, its header, the pages
+// and batches that still load for it, a feed or file browser replace that is
+// still resolving, and the undo of its last edit.
+func (m *Model) replacePlaylistAt(tracks []playlist.Track, start int, from queueOrigin) {
+	m.retireTracksPaging()
 	m.resetLengthProbe()
 	nextRequest(&m.requests.queue)
 	if m.feedLoading {
@@ -37,16 +45,15 @@ func (m *Model) replacePlaylistAt(tracks []playlist.Track, start int) {
 		m.feedRequest = m.requests.queue
 		m.feedLoading = false
 	}
-	m.listening.queueSource = ""
-	// The new queue no longer holds the provider playlist loaded before it.
-	// A provider load sets its own after replacing.
-	m.activeProviderPlaylistID = ""
+	m.loadedPlaylist, m.playlistSource = from.local, from.list
+	m.activeProviderPlaylistID, m.listening.queueSource = from.paneList, from.provider
 	m.resetYTDLBatch()
 	m.playlistUndo = nil
 	if m.resumeSaver != nil {
 		tracks = playlist.WithPlaybackContext(tracks)
 	}
 	m.playlist.ReplaceAt(tracks, start)
+	m.setHeaderStateFromTracks(tracks)
 	m.normalizeQueueOverlay()
 }
 
@@ -319,17 +326,15 @@ func (m *Model) replaceWithTrack(track playlist.Track) tea.Cmd {
 // status and starts nothing: callers set their status before they start
 // playback, so a warning from the start is not overwritten.
 func (m *Model) replaceQueue(tracks []playlist.Track) {
-	m.replaceQueueAt(tracks, 0)
+	m.replaceQueueAt(tracks, 0, queueOrigin{})
 }
 
-// replaceQueueAt is replaceQueue with the queue positioned on track start.
-func (m *Model) replaceQueueAt(tracks []playlist.Track, start int) {
+// replaceQueueAt is replaceQueue for a list, with the queue positioned on track
+// start.
+func (m *Model) replaceQueueAt(tracks []playlist.Track, start int, from queueOrigin) {
 	m.stopPlayback()
 	m.player.ClearPreload()
-	m.retireTracksPaging()
-	m.replacePlaylistAt(tracks, start)
-	m.clearLoadedPlaylist()
-	m.setHeaderStateFromTracks(tracks)
+	m.replacePlaylistAt(tracks, start, from)
 	m.plCursor = 0
 	m.plScroll = 0 // adjustScroll keeps it when the playlist has no rows yet
 	m.focus = focusPlaylist

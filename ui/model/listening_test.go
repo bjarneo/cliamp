@@ -108,14 +108,14 @@ func TestListeningControls(t *testing.T) {
 func TestAlbumAndMixedPlaylistPresentation(t *testing.T) {
 	tracks := []playlist.Track{{Artist: "Aster", Title: "First", Album: "Spring", Year: 2024}, {Artist: "Aster", Title: "Second", Album: "Spring"}, {Artist: "Aster", Title: "Third", Album: "Spring"}}
 	m := newLayoutTestModel(96, 32)
-	m.replacePlayerPlaylist(tracks)
+	m.replacePlayerPlaylist(tracks, queueOrigin{})
 	got := ansi.Strip(m.renderPlaylist())
 	if strings.Count(got, "Aster") != 1 || !strings.Contains(got, "Aster · Spring · 2024") || !strings.Contains(got, "Third") {
 		t.Fatalf("album view:\n%s", got)
 	}
 	tracks[1].Artist, tracks[1].Album = "長い名前", "Another"
 	tracks[2].Artist, tracks[2].Album = "Short", "Winter"
-	m.replacePlayerPlaylist(tracks)
+	m.replacePlayerPlaylist(tracks, queueOrigin{})
 	lines := strings.Split(ansi.Strip(m.renderPlaylist()), "\n")
 	col := -1
 	for i, track := range tracks {
@@ -156,7 +156,7 @@ func TestResumePreviousSource(t *testing.T) {
 	settlePlay(t, &m, m.playIndex(1))
 	p.position = 37 * time.Second
 	m.provider = m.providers[1].Provider
-	m.replacePlayerPlaylist([]playlist.Track{{Path: "other.mp3"}})
+	m.replacePlayerPlaylist([]playlist.Track{{Path: "other.mp3"}}, queueOrigin{})
 	settlePlay(t, &m, m.playIndex(0))
 	m.provider = m.providers[0].Provider
 	pressKeys(t, &m, "alt+r", "esc")
@@ -210,11 +210,11 @@ func TestInterruptedStreamBoundsRetries(t *testing.T) {
 func TestLengthResultsBelongToOneList(t *testing.T) {
 	m := newLayoutTestModel(100, 30)
 	m.ensureCaches()
-	m.replacePlayerPlaylist([]playlist.Track{{Path: "first.flac", DurationSecs: 30}, {Path: "second.flac"}})
+	m.replacePlayerPlaylist([]playlist.Track{{Path: "first.flac", DurationSecs: 30}, {Path: "second.flac"}}, queueOrigin{})
 	m.listeningControl("alt+l")
 	defer func() { m.resetLengthProbe() }()
 	old := lengthsMsg{gen: m.listening.probeGen, lengths: map[string]int{"second.flac": 50}}
-	m.replacePlayerPlaylist([]playlist.Track{{Path: "first.flac", DurationSecs: 40}, {Path: "second.flac"}})
+	m.replacePlayerPlaylist([]playlist.Track{{Path: "first.flac", DurationSecs: 40}, {Path: "second.flac"}}, queueOrigin{})
 	updated, _ := m.Update(old)
 	m = updated.(Model)
 	if _, seconds := m.preview(); seconds != -1 {
@@ -260,7 +260,7 @@ func TestNewTracksGetTheirLengthsChecked(t *testing.T) {
 		}},
 		{"in an empty queue", func(t *testing.T, m *Model, added playlist.Track) {
 			tracks := m.playlist.Tracks()
-			m.replacePlayerPlaylist(nil)
+			m.replacePlayerPlaylist(nil, queueOrigin{})
 			settle(m, press(t, m, "alt+l"))
 			settle(m, sendMsg(m, fbTracksResolvedMsg{tracks: append(tracks, added)}))
 		}},
@@ -286,7 +286,7 @@ func TestNewTracksGetTheirLengthsChecked(t *testing.T) {
 
 			m := newLayoutTestModel(100, 30)
 			m.ensureCaches()
-			m.replacePlayerPlaylist([]playlist.Track{{Path: first, DurationSecs: 60}, {Path: second}})
+			m.replacePlayerPlaylist([]playlist.Track{{Path: first, DurationSecs: 60}, {Path: second}}, queueOrigin{})
 			t.Cleanup(func() { m.resetLengthProbe() })
 			tt.join(t, &m, playlist.Track{Path: added})
 

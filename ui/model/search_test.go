@@ -68,7 +68,7 @@ func TestFilterPageKeysMoveThroughTheMatches(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := newLayoutTestModel(80, 24)
-			m.replacePlayerPlaylist(tracks)
+			m.replacePlayerPlaylist(tracks, queueOrigin{})
 			m.provider = commandsTestProvider{name: "Music", lists: lists}
 			m.provPane.lists = lists
 			m.focus = tt.focus
@@ -124,7 +124,7 @@ func TestFilterKeepsEveryRowWithoutAQuery(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := newLayoutTestModel(80, 24)
-			m.replacePlayerPlaylist(tracks)
+			m.replacePlayerPlaylist(tracks, queueOrigin{})
 			m.provider = commandsTestProvider{name: "Music", lists: lists}
 			m.provPane.lists = lists
 			tt.setup(&m)
@@ -161,7 +161,7 @@ func TestFilterKeepsEveryRowWithoutAQuery(t *testing.T) {
 func TestFilterFollowsTheQueue(t *testing.T) {
 	for _, keys := range [][]string{{"/", "down"}, {"/", "s", "down"}} {
 		m := newLayoutTestModel(80, 24)
-		m.replacePlayerPlaylist([]playlist.Track{{Path: "1", Title: "Song 1"}, {Path: "2", Title: "Song 2"}})
+		m.replacePlayerPlaylist([]playlist.Track{{Path: "1", Title: "Song 1"}, {Path: "2", Title: "Song 2"}}, queueOrigin{})
 		m.recomputeLayout()
 		pressKeys(t, &m, keys...)
 		m.appendTracks(playlist.Track{Path: "3", Title: "Song 3"})
@@ -169,7 +169,7 @@ func TestFilterFollowsTheQueue(t *testing.T) {
 		if !slices.Equal(m.search.results, []int{0, 1, 2}) || m.search.cursor != 1 {
 			t.Errorf("%v: rows = %v at %d after an append, want 3 rows at 1", keys, m.search.results, m.search.cursor)
 		}
-		m.replacePlayerPlaylist([]playlist.Track{{Path: "4", Title: "Song 4"}})
+		m.replacePlayerPlaylist([]playlist.Track{{Path: "4", Title: "Song 4"}}, queueOrigin{})
 		sendMsg(&m, nil)
 		if !slices.Equal(m.search.results, []int{0}) || m.search.cursor != 0 {
 			t.Errorf("%v: rows = %v at %d in a new queue, want 1 row", keys, m.search.results, m.search.cursor)
