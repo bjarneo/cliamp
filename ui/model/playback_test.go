@@ -1960,3 +1960,26 @@ func TestNextAfterARestartOutsideTheQueue(t *testing.T) {
 		})
 	}
 }
+
+// The track that loads can come from before the list that the user opened. Enter
+// then starts the row at the cursor, also the first one.
+func TestEnterStartsARowOfANewListWhileATrackLoads(t *testing.T) {
+	station := playlist.Track{Path: "http://radio.test/live", Stream: true, Realtime: true}
+	rows := []playlist.Track{{Path: "/music/a.mp3"}, {Path: "/music/b.mp3"}}
+	for i, row := range rows {
+		t.Run(row.Path, func(t *testing.T) {
+			engine := &headlessEngine{}
+			m := newHeadlessModel(t, engine, nil, station)
+			m.headless = false
+			load := m.playCurrentTrack()
+			m.replacePlayerPlaylist(rows)
+			m.plCursor = i
+
+			settleStarts(&m, sendMsg(&m, tea.KeyPressMsg{Code: tea.KeyEnter}))
+			settleStarts(&m, load)
+			if got, _ := m.currentPlaybackTrack(); !engine.playing || got.Path != row.Path || !slices.Equal(engine.playCalls, []string{row.Path}) {
+				t.Fatalf("playing = %v, track = %q, starts = %v, want the row at the cursor", engine.playing, got.Path, engine.playCalls)
+			}
+		})
+	}
+}

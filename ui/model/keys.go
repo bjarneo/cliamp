@@ -748,8 +748,8 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		if m.focus == focusPlaylist {
 			// While this exact track is still buffering, Enter only ends a
-			// pause.
-			if m.buffering && m.plCursor == m.playlist.Index() {
+			// pause. A track from before this list is another one.
+			if m.buffering && !m.playbackDetached && m.plCursor == m.playlist.Index() {
 				return m.play()
 			}
 			return m.playIndex(m.plCursor)
