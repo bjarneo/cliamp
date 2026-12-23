@@ -484,6 +484,8 @@ The default `provider` is `local`. Another provider needs `writable` in
 `playlist.replace` saves a new order, a sort or a deduplication in one call.
 It keeps the directory sources of the playlist. A track from another
 directory becomes an explicit entry, unless the playlist already supplies it.
+A saved track of a local playlist keeps its `user_rating`, `embedded_lyrics` and
+`bookmark` keys, which the protocol does not have.
 
 An edit of a playlist that does not exist fails with `not_found`.
 `playlist.add` and `playlist.replace` create a local playlist instead. A new

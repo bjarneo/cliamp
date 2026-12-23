@@ -443,12 +443,35 @@ func (m *Model) ipcSavedPlaylist(j ipcJob, method string, p ipc.Params, entry pr
 			j.fail(unsupported(entry, "replacing playlists"))
 			return nil
 		}
+		updater, local := entry.Provider.(playlistUpdater)
 		return ipcApply(j, func(context.Context) (any, error) {
+			if local {
+				err := updater.UpdatePlaylist(p.Playlist, func(saved []playlist.Track) ([]playlist.Track, error) {
+					return withSavedFields(tracks, saved), nil
+				})
+				if !errors.Is(err, playlist.ErrNotFound) {
+					return struct{}{}, err
+				}
+			}
 			return struct{}{}, saver.SavePlaylist(p.Playlist, tracks)
 		}, written)
 	}
 	j.fail(unserved(method))
 	return nil
+}
+
+// withSavedFields gives tracks the fields of their saved rows that the protocol
+// does not have: the rating, the lyrics and the old bookmark.
+func withSavedFields(tracks, saved []playlist.Track) []playlist.Track {
+	rows := make(map[string]playlist.Track, len(saved))
+	for _, t := range saved {
+		rows[t.Path] = t
+	}
+	for i := range tracks {
+		t := rows[tracks[i].Path]
+		tracks[i].UserRating, tracks[i].EmbeddedLyrics, tracks[i].Bookmark = t.UserRating, t.EmbeddedLyrics, t.Bookmark
+	}
+	return tracks
 }
 
 // ipcTrackCall runs the methods on one track: favorite, rate, save and

@@ -622,23 +622,30 @@ func TestIPCTrackConversion(t *testing.T) {
 }
 
 // A client gives a saved playlist a new order with the tracks that the provider
-// list returned. The tracks of the second disc keep their disc number.
-func TestIPCReplaceKeepsDiscNumbers(t *testing.T) {
+// list returned. The tracks keep their disc number, and also the fields that the
+// protocol does not have. A list that does not exist yet has nothing to keep.
+func TestIPCReplaceKeepsTheSavedFields(t *testing.T) {
 	m := newHeadlessModel(t, &headlessEngine{}, nil)
 	lp := local.New(nil, nil)
 	m.providers = []provider.Entry{{Key: "local", Name: "Local", Provider: lp}}
 	want := []playlist.Track{
-		{Path: "/cd2/1.mp3", Title: "Third", Album: "Live", TrackNumber: 1, DiscNumber: 2},
+		{Path: "/cd2/1.mp3", Title: "Third", Album: "Live", TrackNumber: 1, DiscNumber: 2, EmbeddedLyrics: "la la"},
+		{Path: "navidrome:track:7", Title: "Second", Stream: true, UserRating: 4, Bookmark: true, ProviderMeta: map[string]string{"navidrome.id": "7"}},
 		{Path: "/cd1/1.mp3", Title: "First", Album: "Live", TrackNumber: 1},
 	}
-	if err := lp.SavePlaylist("Live", []playlist.Track{want[1], want[0]}); err != nil {
+	if err := lp.SavePlaylist("Live", []playlist.Track{want[2], want[1], want[0]}); err != nil {
 		t.Fatal(err)
 	}
 	page := ipcResult[ipc.Page[ipc.Track]](t, runIPC(t, &m, "provider.tracks", ipc.Params{Provider: "local", Playlist: "Live"}))
 	slices.Reverse(page.Items)
-	runIPC(t, &m, "playlist.replace", ipc.Params{Provider: "local", Playlist: "Live", Tracks: page.Items}).mustOK(t)
+	for _, name := range []string{"Live", "New"} {
+		runIPC(t, &m, "playlist.replace", ipc.Params{Provider: "local", Playlist: name, Tracks: page.Items}).mustOK(t)
+	}
 	if got, err := lp.Tracks("Live"); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("tracks = %+v, err %v, want %+v", got, err, want)
+	}
+	if got, err := lp.Tracks("New"); err != nil || !slices.Equal(trackPaths(got), trackPaths(want)) || got[1].UserRating != 0 {
+		t.Fatalf("tracks of the new playlist = %+v, err %v, want the tracks of the call", got, err)
 	}
 }
 
