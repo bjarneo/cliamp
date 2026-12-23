@@ -11,6 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/bjarneo/cliamp/config"
 	"github.com/bjarneo/cliamp/external/jellyfin"
 	"github.com/bjarneo/cliamp/ipc"
@@ -97,6 +100,34 @@ func TestIPCRefreshReadsTheLibraryAgain(t *testing.T) {
 			}
 			if !slices.Equal(m.provPane.lists, tt.wantPane) || m.provPane.loading && !tt.headless && !tt.openOther {
 				t.Fatalf("pane rows = %+v, loading %v, want %+v", m.provPane.lists, m.provPane.loading, tt.wantPane)
+			}
+		})
+	}
+}
+
+// The user can sign in outside the pane, for example in another cliamp process.
+// The lists that load then replace the sign-in prompt.
+func TestLoadedListsReplaceTheSignInPrompt(t *testing.T) {
+	for name, refresh := range map[string]func(*Model) tea.Cmd{
+		"key": func(m *Model) tea.Cmd { return press(t, m, "ctrl+r") },
+		"ipc": func(m *Model) tea.Cmd {
+			return run(m, sendMsg(m, ipcCall(t, "provider.refresh", ipc.Params{Provider: "server"})))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prov := &cachingProvider{commandsTestProvider: commandsTestProvider{name: "Server"}, serverErr: playlist.ErrNeedsAuth}
+			m := newLayoutTestModel(80, 24)
+			m.provider, m.focus = prov, focusProvider
+			m.providers = []provider.Entry{{Key: "server", Name: "Server", Provider: prov}}
+			run(&m, m.fetchProviderPlaylists())
+			if !strings.Contains(ansi.Strip(m.View().Content), "Sign in to Server.") {
+				t.Fatalf("no sign-in prompt:\n%s", ansi.Strip(m.View().Content))
+			}
+
+			prov.server, prov.serverErr = []playlist.PlaylistInfo{{ID: "1", Name: "Road trip"}}, nil
+			run(&m, refresh(&m))
+			if view := ansi.Strip(m.View().Content); !strings.Contains(view, "Road trip") || strings.Contains(view, "Sign in to") {
+				t.Fatalf("the pane does not show the loaded lists:\n%s", view)
 			}
 		})
 	}
