@@ -341,7 +341,7 @@ func (m *Model) nowPlaying(track playlist.Track) tea.Cmd {
 	}
 	canSeek := m.player.Seekable()
 	position := m.savedPosition(m.player.Position())
-	m.queueReport("", func() {
+	m.queueReport(reporter, "", func() {
 		if err := reporter.ReportNowPlaying(track, position, canSeek); err != nil {
 			applog.Warn("now-playing report failed for %q: %v", track.Title, err)
 		}
@@ -349,16 +349,23 @@ func (m *Model) nowPlaying(track playlist.Track) tea.Cmd {
 	return cmd
 }
 
-// queueReport runs report on the report queue, after the reports that
-// Update added before it. progress is the track path of a progress report,
-// which a newer progress report of that track replaces while it waits. The
-// other reports pass "".
-func (m *Model) queueReport(progress string, report func()) {
+// queueReport runs report on the report queue of reporter, after the reports
+// that Update added there before it. progress is the track path of a progress
+// report, which a newer progress report of that track replaces while it waits.
+// The other reports pass "".
+func (m *Model) queueReport(reporter any, progress string, report func()) {
+	m.reportsTo(reporter).add(progress, report)
+}
+
+// reportsTo returns the report queue of reporter. The providers that keep the
+// listening state on this computer have their own queue, so a server that does
+// not answer holds no position back.
+func (m *Model) reportsTo(reporter any) *reportQueue {
 	rt := m.ensureRuntime()
-	if rt.reports == nil {
-		rt.reports = &reportQueue{}
+	if keepsPlaybackState(reporter) {
+		return rt.localReports
 	}
-	rt.reports.add(progress, report)
+	return rt.reports
 }
 
 // WaitReports waits up to timeout for the playback reports that Update
@@ -366,10 +373,12 @@ func (m *Model) queueReport(progress string, report func()) {
 // whether they all ran. main calls it after the program ends, so the
 // process does not exit before the reports reach the providers.
 func (m Model) WaitReports(timeout time.Duration) bool {
-	if m.rt == nil || m.rt.reports == nil {
+	if m.rt == nil {
 		return true
 	}
-	return m.rt.reports.wait(timeout)
+	deadline := time.Now().Add(timeout)
+	local := m.rt.localReports.wait(timeout)
+	return m.rt.reports.wait(time.Until(deadline)) && local
 }
 
 // recordListenedTrack adds a starting track to local history and refreshes
@@ -469,7 +478,7 @@ func keepsPlaybackState(p any) bool {
 
 func (m *Model) queueScrobble(reporter provider.PlaybackReporter, track playlist.Track, elapsed, duration time.Duration) {
 	canSeek := m.player.Seekable()
-	m.queueReport("", func() {
+	m.queueReport(reporter, "", func() {
 		if err := reporter.ReportScrobble(track, elapsed, duration, canSeek); err != nil {
 			applog.Warn("scrobble failed for %q: %v", track.Title, err)
 		}
@@ -560,7 +569,7 @@ func (m *Model) tickProgressReport(now time.Time) {
 		return
 	}
 	m.lastProgressReport = now
-	m.queueReport(track.Path, func() {
+	m.queueReport(reporter, track.Path, func() {
 		if err := reporter.ReportProgress(track, position); err != nil {
 			applog.Warn("progress report failed for %q: %v", track.Title, err)
 		}

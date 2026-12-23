@@ -890,7 +890,7 @@ func shouldReconnectOnUnpause(track playlist.Track, idx int, pausedFor time.Dura
 }
 
 // leftReportWait bounds how long a start waits for the reports before it. The
-// queue can also hold a report to a slow server.
+// disk can be slow.
 const leftReportWait = time.Second
 
 // startPosition returns where track should begin. The returned func may make a
@@ -921,7 +921,7 @@ func (m *Model) storedPosition(track playlist.Track) func() time.Duration {
 	}
 	var reports *reportQueue
 	if keepsPlaybackState(positioner) {
-		reports = m.ensureRuntime().reports
+		reports = m.reportsTo(positioner)
 	}
 	return func() time.Duration {
 		if reports != nil {

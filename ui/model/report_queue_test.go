@@ -190,7 +190,7 @@ func TestReportQueueWait(t *testing.T) {
 			defer close(release)
 			var ran atomic.Int32
 			for range tt.reports {
-				m.queueReport("", func() {
+				m.queueReport(nil, "", func() {
 					if !tt.release {
 						<-release
 					}
@@ -208,5 +208,24 @@ func TestReportQueueWait(t *testing.T) {
 				t.Fatalf("%d reports ran before the wait ended, want %d", ran.Load(), tt.reports)
 			}
 		})
+	}
+}
+
+// A server that does not answer holds back only the reports to servers. The
+// position of a podcast episode still reaches its file before the exit.
+func TestHangingServerKeepsLocalReports(t *testing.T) {
+	server := &orderReporter{hold: make(chan struct{})}
+	defer close(server.hold)
+	podcast := &localReporter{}
+	m := Model{player: &playbackFakeEngine{}}
+	m.queueScrobble(server, playlist.Track{Path: "song"}, time.Minute, time.Minute)
+	m.queueScrobble(podcast, playlist.Track{Path: "episode"}, time.Minute, time.Hour)
+	if m.WaitReports(200 * time.Millisecond) {
+		t.Error("the wait ended before the report to the server")
+	}
+	podcast.mu.Lock()
+	defer podcast.mu.Unlock()
+	if want := []string{"episode 1m0s of 1h0m0s"}; !slices.Equal(podcast.reports, want) {
+		t.Errorf("reports of the podcast = %q, want %q", podcast.reports, want)
 	}
 }

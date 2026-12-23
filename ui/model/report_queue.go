@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// reportQueue runs the playback reports to providers one at a time, in the
+// reportQueue runs playback reports to providers one at a time, in the
 // order that Update added them. So the now-playing, progress and scrobble
 // reports of a track reach the provider in order, as the favorite calls do
 // through favorites.SyncQueue. Unlike that queue, it skips no now-playing

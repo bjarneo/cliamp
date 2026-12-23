@@ -23,6 +23,7 @@ type runtimeServices struct {
 	pluginEmit   *pluginEmitState
 	pluginState  *atomic.Pointer[PluginState]
 	reports      *reportQueue
+	localReports *reportQueue // for the providers that keep the listening state on this computer
 	saves        tracksave.Saver
 	favSync      *favorites.SyncQueue
 	ratingSync   *favorites.SyncQueue
@@ -61,6 +62,7 @@ func newRuntimeServices() *runtimeServices {
 	return &runtimeServices{
 		genreToggles: map[genreToggle]bool{},
 		reports:      &reportQueue{},
+		localReports: &reportQueue{},
 		lyricsCancel: &cancelSlot{},
 		navCancel:    &cancelSlot{},
 		tracksCancel: &cancelSlot{},
