@@ -329,9 +329,10 @@ type pipeInput struct {
 func startPipeInput(src io.ReadCloser, dst io.WriteCloser) *pipeInput {
 	in := &pipeInput{src: src, dst: dst, done: make(chan struct{})}
 	go func() {
+		r := withoutMP3Size(src)
 		buf := make([]byte, 32*1024)
 		for {
-			n, err := src.Read(buf)
+			n, err := r.Read(buf)
 			if n > 0 {
 				if _, werr := dst.Write(buf[:n]); werr != nil {
 					break

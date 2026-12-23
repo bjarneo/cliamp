@@ -37,6 +37,8 @@ const mp3PaddingScan = 16
 type mp3Gapless struct {
 	skip    int // at the start: the header frame, the encoder delay and the decoder delay
 	padding int // at the end
+	end     int // the track samples before the padding; 0 without a frame count
+	sizeAt  int // the offset of the file size in the header frame; 0 without it
 }
 
 // mp3Probe holds the header metadata found at the start of an MP3 stream.
@@ -297,10 +299,12 @@ func parseMP3Frame(frame []byte) mp3Gapless {
 	g := mp3Gapless{skip: samplesPerFrame}
 	flags := binary.BigEndian.Uint32(frame[off+4:])
 	off += 8
+	framesAt := off
 	if flags&1 != 0 { // frame count
 		off += 4
 	}
 	if flags&2 != 0 { // byte count
+		g.sizeAt = off
 		off += 4
 	}
 	if flags&4 != 0 { // seek table
@@ -324,14 +328,31 @@ func parseMP3Frame(frame []byte) mp3Gapless {
 	padding := int(b[1]&0x0f)<<8 | int(b[2])
 	g.skip += delay + mp3DecoderDelay
 	g.padding = max(padding-mp3DecoderDelay, 0)
+	if flags&1 != 0 {
+		g.end = int(binary.BigEndian.Uint32(frame[framesAt:]))*samplesPerFrame - delay - padding
+	}
 	return g
+}
+
+// withoutMP3Size returns r for a pipe to ffmpeg. When r is an MP3 file, it
+// clears the file size in the header frame. ffmpeg compares this size with the
+// size of its input. A pipe has no size, so ffmpeg takes the file for joined
+// files, ignores the frame count and plays the padding at the end.
+func withoutMP3Size(r io.Reader) io.Reader {
+	r = skipID3v2(&mp3Source{Reader: r})
+	frame := make([]byte, mp3FrameProbe)
+	n, _ := io.ReadFull(r, frame)
+	if at := parseMP3Frame(frame[:n]).sizeAt; at > 0 && at+4 <= n {
+		clear(frame[at : at+4])
+	}
+	return io.MultiReader(bytes.NewReader(frame[:n]), r)
 }
 
 // mp3GaplessDecoder hides the samples that gapless metadata marks as not
 // part of the track. Len, Position and Seek count only the track samples.
 type mp3GaplessDecoder struct {
 	beep.StreamSeekCloser
-	skip   int
+	mp3Gapless
 	length int // track samples; 0 when the source length is unknown
 	pos    int
 }
@@ -350,18 +371,24 @@ func newMP3GaplessDecoder(d beep.StreamSeekCloser, g mp3Gapless) beep.StreamSeek
 			return d
 		}
 	}
+	dropSamples(d, g.skip)
+	return &mp3GaplessDecoder{StreamSeekCloser: d, mp3Gapless: g, length: length}
+}
+
+// dropSamples reads n samples of s that do not play.
+func dropSamples(s beep.Streamer, n int) {
 	buf := make([][2]float64, 512)
-	for left := g.skip; left > 0; {
-		n, ok := d.Stream(buf[:min(left, len(buf))])
-		left -= n
+	for n > 0 {
+		got, ok := s.Stream(buf[:min(n, len(buf))])
+		n -= got
 		if !ok {
 			break
 		}
 	}
-	return &mp3GaplessDecoder{StreamSeekCloser: d, skip: g.skip, length: length}
 }
 
 func (d *mp3GaplessDecoder) Stream(samples [][2]float64) (int, bool) {
+	first := 0
 	if d.length > 0 {
 		left := d.length - d.pos
 		if left <= 0 {
@@ -370,10 +397,20 @@ func (d *mp3GaplessDecoder) Stream(samples [][2]float64) (int, bool) {
 		if len(samples) > left {
 			samples = samples[:left]
 		}
+	} else if left := d.end - d.pos; left > 0 && left <= len(samples) {
+		// The padding starts in this block. The audio can go on after it,
+		// because the tag of joined files describes only the first one.
+		n, ok := d.StreamSeekCloser.Stream(samples[:left])
+		d.pos += n
+		if n < left {
+			return n, ok
+		}
+		dropSamples(d.StreamSeekCloser, d.padding)
+		first = n
 	}
-	n, ok := d.StreamSeekCloser.Stream(samples)
+	n, ok := d.StreamSeekCloser.Stream(samples[first:])
 	d.pos += n
-	return n, ok
+	return first + n, ok || first > 0
 }
 
 func (d *mp3GaplessDecoder) Len() int {

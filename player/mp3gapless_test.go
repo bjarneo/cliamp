@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,19 +123,55 @@ func TestDecodeMP3TrimsGaplessSamples(t *testing.T) {
 		t.Errorf("seekable: streamed %d samples, Len %d, want %d", len(seekable), n, want)
 	}
 
-	// A non-seekable source has no known length, so only the start is trimmed.
+	// A non-seekable source has no known length, but its tag has a frame count.
 	f, err = os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	piped, _ := drain(nonSeekableFile{f})
-	if len(piped) != want+738-mp3DecoderDelay {
-		t.Errorf("non-seekable: streamed %d samples, want %d", len(piped), want+738-mp3DecoderDelay)
+	if !slices.Equal(piped, seekable) {
+		t.Errorf("non-seekable: streamed %d samples, want the %d samples of the seekable source", len(piped), want)
 	}
-	for i := range 2000 {
-		if piped[i] != seekable[i] {
-			t.Fatalf("non-seekable sample %d = %v, seekable %v", i, piped[i], seekable[i])
-		}
+
+	// The tag of joined files describes only the first one.
+	joined, _ := drain(io.NopCloser(io.MultiReader(bytes.NewReader(testMP3(t)), bytes.NewReader(testMP3(t)))))
+	if len(joined) < 2*want {
+		t.Errorf("joined files: streamed %d samples, want %d or more", len(joined), 2*want)
+	}
+}
+
+// ffmpeg reads a download from a pipe. A pipe has no size, so ffmpeg took each
+// file for joined files and played the padding at its end.
+func TestDownloadedMP3HasNoPadding(t *testing.T) {
+	if !ffmpegAvailable() {
+		t.Skip("ffmpeg not found")
+	}
+	const want = 102366 // as in TestDecodeMP3TrimsGaplessSamples
+	song := testMP3(t)
+	for _, tt := range []struct {
+		name     string
+		data     []byte
+		min, max int
+	}{
+		{"file", song, want, want},
+		{"file with a cover", append(makeID3v2MP3(200<<10, nil), song[id3v2TagSize(song):]...), want, want},
+		{"joined files", append(slices.Clip(song), song...), 2 * want, 3 * want},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.ServeContent(w, r, "song.mp3", time.Time{}, bytes.NewReader(tt.data))
+			}))
+			defer srv.Close()
+			p := &Player{sr: 44100, bitDepth: 16, resampleQuality: 1}
+			tp, err := p.buildPipeline(srv.URL+"/song.mp3", 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tp.close()
+			if n := streamToEnd(t, tp.stream); n < tt.min || n > tt.max {
+				t.Errorf("streamed %d samples, want %d to %d", n, tt.min, tt.max)
+			}
+		})
 	}
 }
 
