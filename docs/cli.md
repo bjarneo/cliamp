@@ -413,7 +413,7 @@ cliamp load --provider navidrome --album 7 --track 3
 ```
 
 `cliamp queue add` and `cliamp play` take files, folders, globs, M3U and PLS
-files, feeds, URLs, `ssh://` paths and plugin URIs. A relative path becomes an
+files, feeds, URLs, `ssh://` paths and provider URIs. A relative path becomes an
 absolute path, because the running cliamp has its own working directory. A URL
 or another URI, such as `spotify:track:...`, goes unchanged. A missing file
 gives an error and sends nothing.

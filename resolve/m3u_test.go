@@ -329,6 +329,10 @@ func TestLocalListReadsTagsOfTitledEntries(t *testing.T) {
 		{"web address", "https://example.com/a.wav", "List Title", playlist.Track{Path: "https://example.com/a.wav", Title: "List Title", Stream: true, DurationSecs: 354}},
 		{"SSH address", "ssh://host/a.wav", "List Title", playlist.Track{Path: "ssh://host/a.wav", Title: "List Title", DurationSecs: 354}},
 		{"plugin URI", "plugin://p/a.wav", "List Title", playlist.Track{Path: "plugin://p/a.wav", Title: "List Title", Stream: true, DurationSecs: 354}},
+		{"Spotify URI", "spotify:track:4uLU", "List Title", playlist.Track{Path: "spotify:track:4uLU", Title: "List Title", DurationSecs: 354}},
+		{"Spotify URI and no title in the list", "spotify:track:4uLU", "", playlist.Track{Path: "spotify:track:4uLU", Title: "spotify:track:4uLU", DurationSecs: 354}},
+		{"Telegram URI", "telegram:u:1:2:42", "List Title", playlist.Track{Path: "telegram:u:1:2:42", Title: "List Title", Stream: true, DurationSecs: 354}},
+		{"Qobuz URI", "qobuz://track/42", "List Title", playlist.Track{Path: "qobuz://track/42", Title: "List Title", Stream: true, DurationSecs: 354}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -493,6 +493,7 @@ func TestArgsURIArguments(t *testing.T) {
 		{"ssh file", "ssh://nas/music/One%20Two.mp3", "ssh://nas/music/One%20Two.mp3", "One Two"},
 		{"ssh file with a user and a port", "ssh://me@nas:2222/srv/Artist - Title.FLAC", "ssh://me@nas:2222/srv/Artist - Title.FLAC", "Title"},
 		{"ssh file with a bare number sign", "ssh://nas/music/Song #1.mp3", "ssh://nas/music/Song #1.mp3", "Song #1"},
+		{"Spotify track", "spotify:track:4uLU", "spotify:track:4uLU", "spotify:track:4uLU"},
 		{"file URL", (&url.URL{Scheme: "file", Path: uriPath}).String(), song, "My #1 song"},
 		{"file URL that is not encoded", "file://" + uriPath, song, "My #1 song"},
 	}

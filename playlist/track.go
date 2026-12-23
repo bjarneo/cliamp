@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/url"
 	pathpkg "path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -143,12 +144,17 @@ func TrackFromPath(path string) Track {
 	return readTags(path)
 }
 
+// savedURI matches the path of a Spotify track, and of a track that cliamp
+// saved before its provider became a plugin. A Telegram path ends in the chat
+// and the number of the message.
+var savedURI = regexp.MustCompile(`^(?:spotify:(?:track|episode):.|yandex:track:.|(?:ibroadcast|lyrion|qobuz|tidal)://track/.|telegram:.+:\d+$)`)
+
 // IsProviderURI identifies stable, namespaced provider URIs, such as
-// plugin://example/42, plex:track:server:42 or navidrome:track:42. The player
-// resolves them at play time instead of sending them through HTTP feed
-// detection.
+// plugin://example/42, plex:track:server:42, navidrome:track:42 or
+// spotify:track:42. The player resolves them at play time instead of sending
+// them through HTTP feed detection.
 func IsProviderURI(path string) bool {
-	if strings.HasPrefix(path, "plugin://") || strings.HasPrefix(path, "plugin+") && strings.Contains(path, "://") {
+	if strings.HasPrefix(path, "plugin://") || strings.HasPrefix(path, "plugin+") && strings.Contains(path, "://") || savedURI.MatchString(path) {
 		return true
 	}
 	server, id, ok := strings.Cut(path, ":track:")

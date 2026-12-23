@@ -312,7 +312,7 @@ The protocol calls the loaded playlist the queue. The TUI shows it as
 
 `queue.add` resolves `paths` as the command line does: files, folders, globs,
 M3U and PLS files, podcast feeds, URLs, `ssh://` paths, `ytsearch:` searches and
-plugin URIs. Give absolute paths, because cliamp has its own working directory.
+provider URIs. Give absolute paths, because cliamp has its own working directory.
 `tracks` takes tracks as a provider list returns them. `items` holds the first
 200 new tracks, and `index` is the queue index of the first one.
 

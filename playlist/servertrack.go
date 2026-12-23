@@ -50,9 +50,13 @@ func ServerTrackID(server, path string) (string, bool) {
 // URL of a configured server with the ServerTrackURI, so the song plays with
 // the current login and compares equal.
 // It also adds a missing track ID, and it drops a cover URL that holds the
-// login. Any other track comes back unchanged. The URL of another server stays,
+// login. A Spotify track loses the stream flag, which the Spotify provider never
+// sets. Any other track comes back unchanged. The URL of another server stays,
 // because it is the only copy of the address and the login of that server.
 func StableTrack(t Track) Track {
+	if strings.HasPrefix(t.Path, "spotify:") {
+		t.Stream = false
+	}
 	if owner, _ := streamOwner.Load().(StreamOwner); owner != nil && IsURL(t.Path) && t.Meta("plugin.id") == "" {
 		if server, id, ok := owner(t.Path); ok {
 			t.Path = ServerTrackURI(server, id)

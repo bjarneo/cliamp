@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+
+	"github.com/bjarneo/cliamp/playlist"
 )
 
 // The docs and the website list the same provider plugins as the hints. A new
@@ -45,6 +47,15 @@ func TestFindProviderPlugin(t *testing.T) {
 	} {
 		if p, ok := FindProviderPlugin(id); p.Name != want || ok != (want != "") {
 			t.Errorf("FindProviderPlugin(%q) = %q, %v, want %q", id, p.Name, ok, want)
+		}
+	}
+}
+
+// The playlist package keeps its own list of the legacy prefixes.
+func TestLegacyPrefixesStartProviderURIs(t *testing.T) {
+	for _, p := range ProviderPlugins {
+		if path := p.LegacyPrefix + "1:42"; p.LegacyPrefix != "" && !playlist.IsProviderURI(path) {
+			t.Errorf("IsProviderURI(%q) = false, want true", path)
 		}
 	}
 }

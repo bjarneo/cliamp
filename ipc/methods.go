@@ -656,7 +656,7 @@ func catalog() []Method {
 
 		control(Method{Name: "queue.list", Description: "List the tracks of the queue.", Params: pageParams()}),
 		control(state(long(Method{Name: "queue.add", Description: "Add files, folders, playlists, URLs or tracks to the queue. Paths, folders, playlist files, feeds and URLs resolve as on the command line.", OneOf: []string{"paths", "tracks"}, Params: []Param{
-			maxItems(param("paths", TypeStrings, "Absolute paths, globs, playlist files, URLs or plugin URIs."), MaxListItems),
+			maxItems(param("paths", TypeStrings, "Absolute paths, globs, playlist files, URLs or provider URIs."), MaxListItems),
 			maxItems(param("tracks", TypeTracks, "Tracks as a provider list returns them. They are added as described."), MaxListItems),
 			param("next", TypeBoolean, "Add the tracks after the current track, to play next. The default adds them at the end."),
 			param("play", TypeBoolean, "Play the first added track now."),
