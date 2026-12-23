@@ -584,6 +584,17 @@ func (m Model) promptCommands() []commandSpec {
 		return []commandSpec{cancel, {Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Restore"}}
 	case screen == screenMain && m.focus == focusProvider && m.provPane.askLoc:
 		return []commandSpec{cancel, {Keys: []string{"n"}, KeyLabel: "n", Label: "No"}, {Keys: []string{"y"}, KeyLabel: "y", Label: "Yes"}}
+	case screen == screenMain && m.focus == focusProvider && m.provPane.picking:
+		if m.provPane.pickLoad {
+			return []commandSpec{cancel}
+		}
+		return []commandSpec{
+			cancel,
+			{Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Save"},
+			{Keys: []string{"space"}, KeyLabel: "Space", Label: "Mark"},
+			{Keys: []string{"a"}, KeyLabel: "a", Label: "All"},
+			{Keys: []string{"n"}, KeyLabel: "n", Label: "None"},
+		}
 	case screen == screenQueue && m.queue.confirmClear:
 		return []commandSpec{cancel, {Keys: []string{"c"}, KeyLabel: "c", Label: "Clear"}}
 	case screen == screenPlaylistManager && m.plManager.confirmDel:

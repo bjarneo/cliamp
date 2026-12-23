@@ -271,8 +271,6 @@ func (m Model) questionHelpAvailable() bool {
 	}
 	mode, _ := m.commandContext()
 	switch mode {
-	case commandModeProvider:
-		return !m.provPane.picking
 	case commandModeNetSearch:
 		return m.netSearch.screen == netSearchResults
 	case commandModeSearchOverlay:
@@ -280,7 +278,7 @@ func (m Model) questionHelpAvailable() bool {
 	case commandModeFileBrowser, commandModeNavBrowser, commandModePlaylistManager, commandModePlaylistManagerDirs, commandModeQueue:
 		return true
 	case commandModeMain, commandModeEQ, commandModeVolume, commandModeShuffle, commandModeRepeat, commandModeSpeed,
-		commandModeProviderPill, commandModePlaylistPicker, commandModeLyrics, commandModeThemePicker, commandModeVisPicker,
+		commandModeProvider, commandModeProviderPill, commandModePlaylistPicker, commandModeLyrics, commandModeThemePicker, commandModeVisPicker,
 		commandModeDevicePicker, commandModeInfo, commandModeSubs, commandModeFullVis:
 		return true
 	}

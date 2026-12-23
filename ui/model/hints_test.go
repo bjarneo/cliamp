@@ -51,6 +51,14 @@ func TestHintsAt80Columns(t *testing.T) {
 			m.plManager = plManagerState{visible: true, screen: plMgrScreenList, playlists: []playlist.PlaylistInfo{{Name: "Mix"}}}
 		}, want: []string{"Enter Open"}},
 		{name: "new row of the playlist manager", open: func(m *Model) { m.plManager = plManagerState{visible: true, screen: plMgrScreenList} }, want: []string{"Enter New"}},
+		{name: "chat picker", open: func(m *Model) {
+			m.focus, m.provider = focusProvider, &chatFilterProvider{}
+			m.provPane.picking = true
+		}, want: []string{"Esc Cancel", "Enter Save", "Space Mark", "a All", "n None"}, reject: []string{"Load", "/ Filter", "o Files"}},
+		{name: "chat picker that loads", open: func(m *Model) {
+			m.focus, m.provider = focusProvider, &chatFilterProvider{}
+			m.provPane.picking, m.provPane.pickLoad = true, true
+		}, want: []string{"Esc Cancel"}, reject: []string{"Load", "Enter", "Space"}},
 		{name: "tracks of a saved playlist", open: func(m *Model) {
 			m.plManager = plManagerState{visible: true, screen: plMgrScreenTracks, selPlaylist: "Mix", tracks: []playlist.Track{{Path: "/a.mp3"}}}
 		}, want: []string{"Enter Play"}},

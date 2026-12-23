@@ -424,7 +424,7 @@ Navidrome, Podcasts, or Local:
 | `p` | Open the playlist as an overlay (the Local source shows it directly; create, rename, delete, add dirs/tracks) |
 | `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider |
 | `N` | Open the browser of the provider on screen |
-| `Ctrl+P` | In Telegram, pick the chats, groups and bots that show up in the list |
+| `Ctrl+P` | In Telegram, pick the chats, groups and bots that show up in the list. `Space` marks a row, `a` marks all rows and `n` marks none. `Enter` saves the choice, and `Esc` cancels it. |
 | `Space` `s` `>` `<` `←` `→` `+` `-` `]` `[` `m` `z` `r` `e` `t` `v` | The same action as in the player. A message shows the new value of a setting. In the Local source, the keys of the playlist manager apply instead. |
 | `Tab` | Leave the provider pane and focus Source, or the first visible playback control |
 | `Shift+Tab` | Leave the provider pane and focus the last visible playback control (Speed, or Repeat with Settings closed) |

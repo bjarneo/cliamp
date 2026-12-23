@@ -212,6 +212,7 @@ func TestIPCKeymapFromPrompt(t *testing.T) {
 		{name: "provider browser replace", setup: func(m *Model) { m.navBrowser.visible = true; m.navBrowser.confirmReplace = true }, wantKey: "enter"},
 		{name: "search replace", setup: func(m *Model) { m.searchOverlay.visible = true; m.searchOverlay.confirmReplace = true }, wantKey: "enter"},
 		{name: "location consent", setup: func(m *Model) { m.focus = focusProvider; m.provPane.askLoc = true }, wantKey: "y"},
+		{name: "chat picker", setup: func(m *Model) { m.focus = focusProvider; m.provPane.picking = true }, wantKey: "space"},
 		{name: "source resume", setup: func(m *Model) { m.listening.restoreName = "Lofi" }, wantKey: "enter"},
 	}
 	for _, tt := range tests {
