@@ -74,6 +74,17 @@ func TestDownloadYTDLContextLimitsTheName(t *testing.T) {
 	}
 }
 
+// The download directory is no template, so yt-dlp must not replace a field in
+// its name.
+func TestDownloadYTDLContextKeepsTheDirectory(t *testing.T) {
+	fakeYTDL(t, `while [ "$1" != -o ]; do shift; done; echo "$2" >&2; exit 1`)
+	dir := filepath.Join(t.TempDir(), "100% %(id)s")
+	_, err := DownloadYTDLContext(context.Background(), "https://example.com/v1", dir)
+	if want := filepath.Join("100%% %%(id)s", "%("); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("output template in %v, want %s", err, want)
+	}
+}
+
 // TestContextVariantsStopAtCancel checks that a cancel stops a slow yt-dlp
 // run at once.
 func TestContextVariantsStopAtCancel(t *testing.T) {

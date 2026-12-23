@@ -1237,6 +1237,9 @@ func DownloadYTDLContext(ctx context.Context, pageURL, saveDir string) (string, 
 		return "", ytdlbin.NotFoundError(err)
 	}
 
+	// yt-dlp replaces a field such as %(id)s in the complete path. %% stands for
+	// one percent sign.
+	saveDir = strings.ReplaceAll(saveDir, "%", "%%")
 	// The limits in bytes keep the name below 255 bytes, also when yt-dlp adds
 	// .part-Frag1234.part to it. --trim-filenames of the user is off, because
 	// yt-dlp counts the directory in that limit.
