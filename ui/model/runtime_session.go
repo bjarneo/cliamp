@@ -269,6 +269,7 @@ type uiUpdateSnapshot struct {
 	playing           bool
 	paused            bool
 	spinning          bool
+	listRows          int
 }
 
 func (m Model) captureUISnapshot() uiUpdateSnapshot {
@@ -280,6 +281,7 @@ func (m Model) captureUISnapshot() uiUpdateSnapshot {
 		visualizerVisible: m.visualizerVisible(),
 		visMode:           ui.VisNone,
 		spinning:          m.spinnerVisible(),
+		listRows:          m.effectivePlaylistVisible(),
 	}
 	if m.vis != nil {
 		snap.visMode = m.vis.Mode
@@ -316,6 +318,11 @@ func (m *Model) postUpdateUI(msg tea.Msg, snap uiUpdateSnapshot, cmd tea.Cmd) te
 		cmd = tea.Batch(cmd, terminalColorsLaterCmd(ui.TerminalColorsResetDelay))
 	}
 	m.recomputeLayout()
+	// The status line takes a row of the list while it shows a stream or a
+	// changed speed. The selected row must stay on the screen.
+	if m.effectivePlaylistVisible() != snap.listRows {
+		m.clampActiveScrollState()
+	}
 	m.maybeRequestVisualizerRefresh(msg, snap.screen, snap.visualizerVisible, snap.visMode, snap.playing, snap.paused)
 	// A load that starts now gets its own redraws at once. The main tick
 	// can still wait up to ui.TickIdle before it runs at the spinner rate.
