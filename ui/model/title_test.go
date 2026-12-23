@@ -128,7 +128,14 @@ func TestCurrentTerminalTitleSanitizesRenderedTitle(t *testing.T) {
 				stateIcon: "▶",
 				metadata:  "Song\a\x1b[31m - Artist\r\nName",
 			},
-			want: "▶ Song[31m - Artist Name | cliamp",
+			want: "▶ Song - Artist Name | cliamp",
+		},
+		{
+			name: "drops an escape sequence and a change of direction",
+			values: terminalTitleValues{
+				metadata: "Song\x1b]8;;https://example.com\x1b\\ - \u202eArtist",
+			},
+			want: "Song - Artist | cliamp",
 		},
 		{
 			name: "collapses control whitespace",

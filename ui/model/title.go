@@ -2,7 +2,6 @@ package model
 
 import (
 	"strings"
-	"unicode"
 
 	"github.com/bjarneo/cliamp/playlist"
 )
@@ -130,26 +129,23 @@ func advanceTerminalTitleState(state *terminalTitleState, width int) {
 	}
 }
 
+// sanitizeTerminalTitle also makes one space of the line breaks and tabs in a
+// row, because a title has only one line.
 func sanitizeTerminalTitle(title string) string {
 	var b strings.Builder
 	b.Grow(len(title))
 	lastWasSpace := false
-
 	for _, r := range title {
-		switch {
-		case r == '\n' || r == '\r' || r == '\t':
-			if !lastWasSpace {
-				b.WriteByte(' ')
-				lastWasSpace = true
+		if r == '\n' || r == '\r' || r == '\t' {
+			if lastWasSpace {
+				continue
 			}
-		case unicode.IsControl(r) || (r >= 0x80 && r <= 0x9f):
-		default:
-			b.WriteRune(r)
-			lastWasSpace = r == ' '
+			r = ' '
 		}
+		b.WriteRune(r)
+		lastWasSpace = r == ' '
 	}
-
-	return b.String()
+	return terminalText(b.String())
 }
 
 func (m *Model) advanceTerminalTitle() {
