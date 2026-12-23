@@ -596,6 +596,9 @@ func (f *ffmpegPipe) waitForAudioBytesContext(ctx context.Context, n int, timeou
 	})
 }
 
+// errAudioTimeout reports that a decoder gave no audio within the time limit.
+var errAudioTimeout = errors.New("timed out waiting for audio data")
+
 // peekWithTimeoutContext waits until reader holds n bytes. When timeout passes
 // first, it calls stop, which must unblock the read, and returns a timeout
 // error. When the pipe closes first, it returns closed for the read error,
@@ -624,7 +627,7 @@ func peekWithTimeoutContext(ctx context.Context, reader *bufio.Reader, n int, ti
 	case <-timer.C:
 		stop()
 		<-peekErr // drain after stop unblocks the pipe reader
-		return fmt.Errorf("timed out waiting for audio data (%v)", timeout)
+		return fmt.Errorf("%w (%v)", errAudioTimeout, timeout)
 	}
 }
 
@@ -1017,6 +1020,9 @@ func (s *navFFmpegStreamer) seekPipe(ctx context.Context, seekPos int, timeout t
 		}
 		_ = fp.stop()
 		if path, finished = s.nb.finishedPath(); !finished || ctx.Err() != nil {
+			if errors.Is(err, errAudioTimeout) {
+				err = fmt.Errorf("the download did not reach the new position within %v", timeout)
+			}
 			return nil, err
 		}
 	}

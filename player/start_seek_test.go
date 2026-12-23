@@ -123,6 +123,31 @@ func TestStartSeekWaitsForTheDownload(t *testing.T) {
 	}
 }
 
+// A seek of the listener waits only for the time limit. The error then names the
+// download, and the track continues at the old position.
+func TestSeekPastTheDownloadKeepsThePosition(t *testing.T) {
+	p := startSeekPlayer(t, "cat > /dev/null")
+	url, _ := heldServer(t)
+	tp, err := p.buildSource(url, time.Hour, 0, false, nil)
+	if err != nil {
+		t.Fatalf("buildSource() error = %v", err)
+	}
+	t.Cleanup(tp.close)
+	limit := ffmpegPipeTimeout
+	ffmpegPipeTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { ffmpegPipeTimeout = limit })
+
+	decoder := tp.decoder.(*navFFmpegStreamer)
+	old := decoder.proc
+	const want = "the download did not reach the new position within 200ms"
+	if err := decoder.Seek(9000); err == nil || err.Error() != want {
+		t.Fatalf("Seek() error = %v, want %q", err, want)
+	}
+	if decoder.proc != old || decoder.Position() != 0 {
+		t.Fatalf("position = %d and a new process = %v after the failed seek, want the old ones", decoder.Position(), decoder.proc != old)
+	}
+}
+
 // A download without new data ends the wait of a start.
 func TestStartSeekEndsWhenTheDownloadStalls(t *testing.T) {
 	p := startSeekPlayer(t, "cat > /dev/null; exit 0")
