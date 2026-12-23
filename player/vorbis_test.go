@@ -3,6 +3,7 @@ package player
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -263,6 +264,47 @@ func TestRecordingPlaysEachSong(t *testing.T) {
 			}
 			if tp.seekable != tt.seekable {
 				t.Errorf("seekable = %v, want %v", tp.seekable, tt.seekable)
+			}
+		})
+	}
+}
+
+// A recording of a station stops at any byte, so its last page is often cut. A
+// local file ends there without an error. From a server, a cut page also means
+// that the connection broke.
+func TestRecordingWithACutPageEnds(t *testing.T) {
+	song := readToneOgg(t)
+	data := append(withSerial(song, 1), withSerial(song, 2)...)
+	data = data[:len(data)-100]
+	recording := filepath.Join(t.TempDir(), "recording.ogg")
+	if err := os.WriteFile(recording, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.(http.Flusher).Flush()
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+
+	for _, tt := range []struct {
+		name, path string
+		want       error
+	}{
+		{"local file", recording, nil},
+		{"server", srv.URL + "/recording.ogg", io.ErrUnexpectedEOF},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &Player{sr: 16000, bitDepth: 16, resampleQuality: 1}
+			tp, err := p.buildPipeline(tt.path, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tp.close()
+			if frames := streamToEnd(t, tp.stream); frames <= toneOggFrames {
+				t.Errorf("streamed %d samples, want a part of the second song", frames)
+			}
+			if err := tp.streamErr(); !errors.Is(err, tt.want) {
+				t.Errorf("stream error = %v, want %v", err, tt.want)
 			}
 		})
 	}

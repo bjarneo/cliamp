@@ -1,7 +1,9 @@
 package player
 
 import (
+	"errors"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/gopxl/beep/v2"
@@ -39,6 +41,7 @@ type chainedOggStreamer struct {
 	stream          beep.Streamer // raw or resampled (fed to gapless)
 	onMeta          func(string)  // called with "Artist - Title" on chain
 	live            bool          // a radio stream, whose end is a lost connection
+	local           bool          // a local file, which can end inside a page
 	err             error
 }
 
@@ -49,11 +52,13 @@ func newChainedOggStreamer(rc io.ReadCloser, targetSR beep.SampleRate, resampleQ
 		return nil, beep.Format{}, err
 	}
 
+	_, local := rc.(*os.File)
 	cs := &chainedOggStreamer{
 		rc:              rc,
 		targetSR:        targetSR,
 		resampleQuality: resampleQuality,
 		onMeta:          onMeta,
+		local:           local,
 	}
 	cs.initDecoder(reader)
 	cs.notifyMeta()
@@ -108,6 +113,11 @@ func (cs *chainedOggStreamer) Stream(samples [][2]float64) (int, bool) {
 			continue
 		}
 		if cs.raw != nil && cs.raw.err != nil {
+			if cs.local && errors.Is(cs.raw.err, io.ErrUnexpectedEOF) {
+				// A recording stops at any byte, so the file ends here.
+				cs.raw.err = nil
+				break
+			}
 			cs.err = cs.raw.err
 			break
 		}
