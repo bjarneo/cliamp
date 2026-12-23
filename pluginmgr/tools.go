@@ -130,6 +130,9 @@ func Manage(command, id string) error {
 		return nil
 	}
 	if command == "check" {
+		if path != id && m.ID != id {
+			return fmt.Errorf("manifest ID %q does not match %q, and cliamp does not load this plugin", m.ID, id)
+		}
 		if err := checkProvider(m); err != nil {
 			return err
 		}

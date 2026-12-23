@@ -479,6 +479,14 @@ func TestCheckTakesFileOrID(t *testing.T) {
 	}
 	check("file without an extension", "p", "file")
 	check("file", file, "file")
+
+	// cliamp does not load an installed file whose name is not its ID.
+	if err := os.Rename(filepath.Join(home, ".config", "cliamp", "plugins", "p.wasm"), filepath.Join(home, ".config", "cliamp", "plugins", "q.wasm")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Manage("check", "q"); err == nil || !strings.Contains(err.Error(), `manifest ID "p" does not match "q"`) {
+		t.Errorf("check of a renamed plugin = %v, want an error", err)
+	}
 }
 
 // update asks nothing when the file is the same. For a new build, the prompt
