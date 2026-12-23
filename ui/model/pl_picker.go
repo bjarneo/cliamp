@@ -202,6 +202,7 @@ func (m *Model) handlePlaylistPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.plPicker.screen = plPickerNewName
 		m.plPicker.newName = m.plPicker.filter
 		m.plPicker.inputErr = ""
+		m.textInput = textEditor{}
 		m.plPicker.cursor = 0
 		m.plPicker.scroll = 0
 	}

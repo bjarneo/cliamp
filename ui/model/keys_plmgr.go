@@ -146,6 +146,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.plManager.screen = plMgrScreenNewName
 			m.plManager.newName = m.plManager.filter
 			m.plManager.inputErr = ""
+			m.textInput = textEditor{}
 		}
 	case "a":
 		// New playlist: open the name input. After naming, the file browser
@@ -188,6 +189,7 @@ func (m *Model) handlePlMgrListKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.plManager.renameOldName = name
 		m.plManager.renameName = name
 		m.plManager.inputErr = ""
+		m.textInput = textEditor{}
 		m.plManager.screen = plMgrScreenRename
 	case "d":
 		return m.openDevicePicker()

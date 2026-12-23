@@ -40,3 +40,28 @@ func TestTextEditorWordAndLineDeletion(t *testing.T) {
 		t.Fatalf("value after Ctrl+U = %q, want empty", value)
 	}
 }
+
+// A name field that opens with a text has its cursor at the end of the text,
+// also when the user moved the cursor in that field before.
+func TestNameFieldsOpenAtTheEnd(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		start []string
+		open  string // the key that opens the field
+		value func(*Model) string
+		want  string
+	}{
+		{"rename", []string{"esc"}, "r", func(m *Model) string { return m.plManager.renameName }, "Mixz"},
+		{"new playlist", []string{"esc", "/", "J", "a", "z", "enter"}, "enter", func(m *Model) string { return m.plManager.newName }, "Jazz"},
+		{"playlist picker", []string{"esc", "w", "/", "J", "a", "z", "enter"}, "enter", func(m *Model) string { return m.plPicker.newName }, "Jazz"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := managerTracksModel(t, "Mix")
+			press(t, m, tt.start...)
+			press(t, m, tt.open, "home", "esc", tt.open, "z")
+			if got := tt.value(m); got != tt.want {
+				t.Fatalf("name = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

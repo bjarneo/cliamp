@@ -10,7 +10,8 @@ import (
 
 // textEditor shares a cursor between mutually exclusive inline text inputs.
 // Switching fields starts at that field's end, while reopening a cleared field
-// naturally clamps the cursor back to zero.
+// naturally clamps the cursor back to zero. A key that opens a field with a text
+// in it clears the editor, so the cursor starts at the end each time.
 type textEditor struct {
 	field  string
 	cursor int // byte offset at a UTF-8 rune boundary
