@@ -193,13 +193,16 @@ func TestFrameKeepsPlainFrames(t *testing.T) {
 // The marks must not change a width or a cut, and untrusted text must not be
 // able to make one.
 func TestMarks(t *testing.T) {
-	for _, mark := range []string{Boundary, fieldStart, fieldStartLTR, fieldStartRTL, windowStart, windowEnd} {
+	for _, mark := range []string{Boundary, fieldStart, "\u2066", "\u2067", windowStart, windowEnd} {
 		if w := ansi.StringWidth("a" + mark + "b"); w != 2 {
 			t.Errorf("width with %+q = %d, want 2", mark, w)
 		}
 		if got := termtext.Clean("a" + mark + "b"); got != "ab" {
 			t.Errorf("Clean kept %+q: %+q", mark, got)
 		}
+	}
+	if got := Frame("a\u2066b\u2067" + amr); got != "ab"+amrV {
+		t.Errorf("Frame kept an isolate: %+q", got)
 	}
 	row := "15. " + Field(amr) + " 3:45"
 	if got, want := ansi.Truncate(row, 7, "…"), "15. "+fieldStart+amr[:4]+"…"; got != want {
@@ -277,6 +280,10 @@ func TestSprintf(t *testing.T) {
 }
 
 func TestWrap(t *testing.T) {
+	visual := func(s string) string {
+		v, _ := Visual(s)
+		return v
+	}
 	tests := []struct {
 		name, in string
 		width    int
@@ -286,9 +293,9 @@ func TestWrap(t *testing.T) {
 		{"unknown width", amr + " " + amr, 0, amr + " " + amr},
 		{"other text", strings.Repeat("x", 30), 10, strings.Repeat("x", 30)},
 		{"other lines", strings.Repeat("x", 30) + "\n" + amr + " " + amr + "\n", 5, strings.Repeat("x", 30) + "\n" + amr + "\n" + amr + "\n"},
-		{"at a space", "1. " + Field(amr+" "+salam+" "+amr), 13, "1. " + fieldStart + amr + " " + salam + Boundary + "\n" + fieldStartRTL + amr + Boundary},
-		{"in a word", "1. " + Field(strings.Repeat(amr, 3)), 7, "1. " + fieldStart + amr + Boundary + "\n" + fieldStartRTL + amr + amr[:6] + Boundary + "\n" + fieldStartRTL + amr[6:] + Boundary},
-		{"the direction goes on", Field(amr + " Song Two"), 5, fieldStart + amr + Boundary + "\n" + fieldStartRTL + "Song" + Boundary + "\n" + fieldStartRTL + "Two" + Boundary},
+		{"at a space", "1. " + Field(amr+" "+salam+" "+amr), 13, "1. " + Window(salamV+" "+amrV) + "\n" + Window(amrV) + Boundary},
+		{"in a word", "1. " + Field(strings.Repeat(amr, 3)), 7, "1. " + Window(visual(amr)) + "\n" + Window(visual(amr+amr[:6])) + "\n" + Window(visual(amr[6:])) + Boundary},
+		{"the direction goes on", Field(amr + " Song Two"), 5, Window(amrV) + "\n" + Window("Song") + "\n" + Window("Two") + Boundary},
 		{"after the field", Field(amr) + " (12 tracks)", 8, fieldStart + amr + Boundary + " (12\ntracks)"},
 	}
 	for _, tt := range tests {
@@ -298,9 +305,49 @@ func TestWrap(t *testing.T) {
 			}
 		})
 	}
-	// The rest of a right-to-left title with Latin text keeps its direction.
-	if got, want := Frame(Wrap(Field(amr+" Two "+salam), 8)), amrV[:0]+"Two "+amrV+"\n"+salamV+" "; got != want {
-		t.Errorf("frame = %+q, want %+q", got, want)
+}
+
+// Each row of a broken field has the order that it has in the complete text.
+func TestWrapKeepsContext(t *testing.T) {
+	const abc, cba = "\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5", "\u05D5\u05D4\u05D3\u05D2\u05D1\u05D0"
+	tests := []struct {
+		name, in string
+		width    int
+		want     string
+	}{
+		{"direction", Field(amr + " Two " + salam), 8, "Two " + amrV + "\n" + salamV + " "},
+		{"direction of a row without right-to-left text", Field(abc + " 123 Ab"), 7, cba + "\nAb 123"},
+		{"numbers after Latin text", Field(abc + " Alphabet 12 34 \u05D0"), 8, cba + "\nAlphabet\n\u05D0 12 34"},
+		{"numbers after right-to-left text", Field(abc + " 12 34 \u05D0"), 8, cba + "\n\u05D0 34 12"},
+		{"left-to-right title", Field("Song " + abc + " 12"), 6, "Song\n" + cba + "\n12"},
+		{"text after the field", "1. " + Field(abc+" Ab 12") + " (3)", 9, "1. " + cba + "\nAb 12 (3)"},
+		{"break after the field", Field(abc) + " (12 tracks)", 7, cba + "\n(12\ntracks)"},
+		{"break before the field", "Added " + Field(abc), 6, "Added\n" + cba},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Frame(Wrap(tt.in, tt.width)); got != tt.want {
+				t.Errorf("rows\n got %+q\nwant %+q", got, tt.want)
+			}
+		})
+	}
+}
+
+// An invisible joiner goes away beside a right-to-left letter, on either side
+// of a run, and stays in an emoji.
+func TestJoiners(t *testing.T) {
+	const family = "\U0001F468\u200D\U0001F469"
+	run := strings.Repeat("\u200D", 3)
+	for in, want := range map[string]string{
+		"\u05D0" + run + "\u05D1":        "\u05D1\u05D0",
+		"\u05D0" + run + "a":             "a\u05D0",
+		"a" + run + "\u05D0":             "a\u05D0",
+		"\u05D0 " + family:               family + " \u05D0",
+		"\u05D0\u05B0\u200D\u200F" + "b": "b\u05D0\u05B0",
+	} {
+		if got, _ := Visual(in); got != want {
+			t.Errorf("Visual(%+q) = %+q, want %+q", in, got, want)
+		}
 	}
 }
 

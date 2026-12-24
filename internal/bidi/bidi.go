@@ -24,29 +24,23 @@ const (
 	// on its own.
 	Boundary = "\u2069" // POP DIRECTIONAL ISOLATE
 
-	fieldStart    = "\u2068" // FIRST STRONG ISOLATE
-	fieldStartLTR = "\u2066" // LEFT-TO-RIGHT ISOLATE
-	fieldStartRTL = "\u2067" // RIGHT-TO-LEFT ISOLATE
+	fieldStart = "\u2068" // FIRST STRONG ISOLATE
 
 	windowStart = "\u202D" // LEFT-TO-RIGHT OVERRIDE
 	windowEnd   = "\u202C" // POP DIRECTIONAL FORMATTING
 )
 
 const (
-	boundaryRune      = '\u2069'
-	fieldStartLTRRune = '\u2066'
-	fieldStartRTLRune = '\u2067'
-	windowStartRune   = '\u202D'
-	windowEndRune     = '\u202C'
+	boundaryRune    = '\u2069'
+	fieldStartRune  = '\u2068'
+	windowStartRune = '\u202D'
+	windowEndRune   = '\u202C'
 )
 
 const (
 	underlineOn  = "\x1b[4m"
 	underlineOff = "\x1b[24m"
 )
-
-// autoBase takes the base level of a text from its first strong character.
-const autoBase int8 = -1
 
 // char is one character with the data that the algorithm needs.
 type char struct {
@@ -112,7 +106,7 @@ func Field(s string) string {
 // of a field, so Truncate puts it back.
 func Truncate(s string, width int, tail string) string {
 	s = ansi.Truncate(s, width, tail)
-	if start := strings.LastIndexAny(s, fieldStart+fieldStartLTR+fieldStartRTL); start >= 0 && !strings.Contains(s[start:], Boundary) {
+	if start := strings.LastIndex(s, fieldStart); start >= 0 && !strings.Contains(s[start:], Boundary) {
 		s += Boundary
 	}
 	return s
@@ -145,9 +139,10 @@ func (a fieldArg) Format(st fmt.State, verb rune) {
 // Window marks s as text that is already in visual order, so Frame keeps it.
 func Window(s string) string { return windowStart + s + windowEnd }
 
-// IsMark reports a mark of Field or Window.
+// IsMark reports a mark of Field or Window, or one of the other two isolates,
+// which Frame removes too.
 func IsMark(r rune) bool {
-	return r >= fieldStartLTRRune && r <= boundaryRune || r == windowStartRune || r == windowEndRune
+	return r >= '\u2066' && r <= boundaryRune || r == windowStartRune || r == windowEndRune
 }
 
 // Strip removes the marks of Field and Window. It converts a frame for a
@@ -192,7 +187,7 @@ func Visual(s string) (visual string, rtl bool) {
 		return s, false
 	}
 	text := strings.TrimRightFunc(s, isPrepend) // see splitTail
-	visual, rtl = render(resolve(parse(text, false), autoBase))
+	visual, rtl = render(resolve(parse(text, false)))
 	return visual + s[len(text):], rtl
 }
 
@@ -256,24 +251,17 @@ func (f *framer) flush(end int) {
 	if end > f.start {
 		segment := f.src[f.start:end]
 		if HasRTL(segment) {
-			segment = convert(segment, f.startUnderline, false, autoBase)
+			segment = convert(segment, f.startUnderline, false)
 		}
 		f.out.WriteString(segment)
 	}
 	f.start, f.startUnderline = end, f.underline
 }
 
-// field converts a field, which starts with the mark r of size bytes, as one
+// field converts a field, which starts with a mark of size bytes, as one
 // segment. It stops at the end mark, which next removes.
-func (f *framer) field(r rune, size int) {
+func (f *framer) field(size int) {
 	f.mark(size)
-	base := autoBase
-	switch r {
-	case fieldStartLTRRune:
-		base = 0
-	case fieldStartRTLRune:
-		base = 1
-	}
 	closed := false
 scan:
 	for f.pos < len(f.src) {
@@ -303,7 +291,7 @@ scan:
 		}
 	}
 	if HasRTL(segment) {
-		segment = convert(segment, f.startUnderline, true, base)
+		segment = convert(segment, f.startUnderline, true)
 	}
 	f.out.WriteString(segment)
 	f.start, f.startUnderline = f.pos, f.underline
@@ -387,10 +375,10 @@ func (f *framer) next() {
 		switch {
 		case r == windowStartRune:
 			f.window(size)
-		case r == boundaryRune || r == windowEndRune:
-			f.mark(size)
+		case r == fieldStartRune:
+			f.field(size)
 		case IsMark(r):
-			f.field(r, size)
+			f.mark(size)
 		case isFrameGlyph(r):
 			f.keep(size)
 		default:
@@ -464,7 +452,7 @@ func escapeLen(s string) int {
 // at its ends separate it from its neighbors, so they stay. So does a symbol
 // that starts it, such as a cursor, unless the segment is a marked field: there
 // the symbol is a part of the text.
-func convert(segment string, underline, field bool, base int8) string {
+func convert(segment string, underline, field bool) string {
 	body := strings.TrimLeft(segment, " ")
 	lead := segment[:len(segment)-len(body)]
 	if !field {
@@ -473,7 +461,7 @@ func convert(segment string, underline, field bool, base int8) string {
 	}
 	text, tail := splitTail(body)
 
-	visual, _ := render(resolve(parse(text, underline), base))
+	visual, _ := render(resolve(parse(text, underline)))
 	visual = restyle(visual, text, underline)
 	pad := ansi.StringWidth(segment) - ansi.StringWidth(lead+visual+tail)
 	if pad < 0 {
@@ -659,17 +647,25 @@ func render(text []char, base uint8) (string, bool) {
 // stays where no right-to-left letter is beside it, because an emoji can need
 // it.
 func dropControls(text []char) []char {
-	strong := func(i, step int) bool {
-		for i += step; i >= 0 && i < len(text); i += step {
-			if c := text[i]; c.class != bidi.BN && c.class != bidi.NSM && !isDirectionMark(c.r) {
-				return c.class == bidi.R || c.class == bidi.AL
-			}
-		}
-		return false
-	}
 	drop := make([]bool, len(text))
-	for i, c := range text {
-		drop[i] = isDirectionMark(c.r) || (c.r == zwj || c.r == zwnj) && (strong(i, -1) || strong(i, 1))
+	beside := false // the last character that is not invisible is such a letter
+	visit := func(i int) {
+		c := text[i]
+		switch {
+		case isDirectionMark(c.r):
+			drop[i] = true
+		case c.r == zwj || c.r == zwnj:
+			drop[i] = drop[i] || beside
+		case c.class != bidi.BN && c.class != bidi.NSM:
+			beside = c.class == bidi.R || c.class == bidi.AL
+		}
+	}
+	for i := range text {
+		visit(i)
+	}
+	beside = false
+	for i := len(text) - 1; i >= 0; i-- {
+		visit(i)
 	}
 	kept := text[:0]
 	for i, c := range text {
@@ -682,20 +678,18 @@ func dropControls(text []char) []char {
 
 // resolve gives each character of text its embedding level by the Unicode
 // Bidirectional Algorithm, UAX #9. text is one paragraph without explicit
-// embeddings, so it is one isolating run sequence. The base level is 0, 1 or
-// autoBase. It returns the base level that applies.
-func resolve(text []char, level int8) ([]char, uint8) {
-	base := uint8(max(level, 0))
-	if level == autoBase {
-		// P2, P3: the first strong character sets the base direction.
-		for _, c := range text {
-			if c.class == bidi.L {
-				break
-			}
-			if c.class == bidi.R || c.class == bidi.AL {
-				base = 1
-				break
-			}
+// embeddings, so it is one isolating run sequence. It returns the base level,
+// which is 0 or 1.
+func resolve(text []char) ([]char, uint8) {
+	base := uint8(0)
+	// P2, P3: the first strong character sets the base direction.
+	for _, c := range text {
+		if c.class == bidi.L {
+			break
+		}
+		if c.class == bidi.R || c.class == bidi.AL {
+			base = 1
+			break
 		}
 	}
 	embedding := bidi.L
