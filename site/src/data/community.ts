@@ -165,6 +165,13 @@ export const community: CommunityPlugin[] = [
     author: 'grold',
     format: 'wasm',
   },
+  {
+    name: 'cliamp-plugin-v8400',
+    url: 'https://github.com/AlexZeitler/cliamp-plugin-v8400',
+    desc: 'Perspective level display modeled on the Grundig V 8400 amplifier',
+    author: 'AlexZeitler',
+    format: 'wasm',
+  },
 ];
 
 const forges: Record<string, string> = { 'github.com': '', 'gitlab.com': 'gitlab:', 'codeberg.org': 'codeberg:' };
