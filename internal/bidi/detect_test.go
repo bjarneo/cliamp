@@ -16,6 +16,8 @@ func TestEnabled(t *testing.T) {
 		{"foot from Konsole", ModeAuto, map[string]string{"TERM": "foot-extra", "KONSOLE_VERSION": "250800"}, true},
 		{"alacritty from GNOME Terminal", ModeAuto, map[string]string{"TERM": "alacritty", "VTE_VERSION": "7800"}, true},
 		{"ghostty", ModeAuto, map[string]string{"TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty"}, true},
+		{"ghostty from Konsole", ModeAuto, map[string]string{"TERM": "xterm-ghostty", "TERM_PROGRAM": "ghostty", "KONSOLE_VERSION": "250800"}, true},
+		{"Konsole from ghostty", ModeAuto, map[string]string{"TERM": "xterm-256color", "TERM_PROGRAM": "ghostty", "KONSOLE_VERSION": "250800"}, false},
 		{"Konsole", ModeAuto, map[string]string{"TERM": "xterm-256color", "KONSOLE_VERSION": "250800"}, false},
 		{"kitty", ModeAuto, map[string]string{"TERM": "xterm-kitty"}, false},
 		{"VTE", ModeAuto, map[string]string{"TERM": "xterm-256color", "VTE_VERSION": "7800"}, false},

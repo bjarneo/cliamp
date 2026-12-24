@@ -22,9 +22,9 @@ func Enabled(mode Mode, getenv func(string) string) bool {
 		return false
 	}
 	term := getenv("TERM")
-	// These two name themselves in TERM and do no reordering. They come first:
+	// These name themselves in TERM and do no reordering. They come first:
 	// started from another terminal, they inherit the variables below from it.
-	if strings.HasPrefix(term, "foot") || strings.HasPrefix(term, "alacritty") {
+	if strings.HasPrefix(term, "foot") || strings.HasPrefix(term, "alacritty") || term == "xterm-ghostty" {
 		return true
 	}
 	if term == "xterm-kitty" || strings.HasPrefix(term, "mlterm") {
