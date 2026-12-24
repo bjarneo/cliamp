@@ -65,7 +65,9 @@ func TestInstallScriptKeepsAPackagedFile(t *testing.T) {
 			}
 			for _, tool := range []string{"awk", "cat", "chmod", "cp", "install", "mkdir", "mktemp", "mv", "readlink", "rm", "sha256sum", "shasum", "tr", "uname"} {
 				// A wrapper earlier in PATH can look for the next tool of its name.
-				for _, dir := range []string{"/usr/bin", "/bin", "/run/current-system/sw/bin"} {
+				// The Nix build sandbox has its tools only in PATH.
+				dirs := append([]string{"/usr/bin", "/bin", "/run/current-system/sw/bin"}, filepath.SplitList(os.Getenv("PATH"))...)
+				for _, dir := range dirs {
 					if path := filepath.Join(dir, tool); fileExists(path) {
 						write("tools/"+tool, "#!/bin/sh\nexec "+path+" \"$@\"\n")
 						break
