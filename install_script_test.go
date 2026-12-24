@@ -68,10 +68,13 @@ func TestInstallScriptKeepsAPackagedFile(t *testing.T) {
 				// The Nix build sandbox has its tools only in PATH.
 				dirs := append([]string{"/usr/bin", "/bin", "/run/current-system/sw/bin"}, filepath.SplitList(os.Getenv("PATH"))...)
 				for _, dir := range dirs {
-					if path := filepath.Join(dir, tool); fileExists(path) {
-						write("tools/"+tool, "#!/bin/sh\nexec "+path+" \"$@\"\n")
-						break
+					// The script runs in another directory, so skip a relative path.
+					path, err := exec.LookPath(filepath.Join(dir, tool))
+					if err != nil || !filepath.IsAbs(path) {
+						continue
 					}
+					write("tools/"+tool, "#!/bin/sh\nexec '"+strings.ReplaceAll(path, "'", `'\''`)+"' \"$@\"\n")
+					break
 				}
 			}
 			write("tools/curl", "#!/bin/sh\n[ \"$2\" = -o ] && cp '"+root+"/release/'\"${4##*/}\" \"$3\"\n")
