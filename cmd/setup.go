@@ -22,6 +22,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bjarneo/cliamp/config"
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/internal/ytdlbin"
 	"github.com/bjarneo/cliamp/theme"
@@ -113,6 +114,7 @@ type setupModel struct {
 	activeTheme theme.Theme
 	savedTheme  theme.Theme
 	styles      setupStyles
+	bidi        bool // View orders and joins right-to-left text
 
 	stage     stage
 	showHelp  bool
@@ -193,6 +195,9 @@ func newSetupModelWithTheme(themeName string) *setupModel {
 	}
 	m.menuEntries = buildMenuEntries(provs)
 	m.reloadSnapshot()
+
+	m.bidi = bidi.Enabled(bidi.Mode(m.cfg.Bidi), os.Getenv)
+	m.editor.bidi = m.bidi
 
 	t := setupResolveTheme(themeName, m.cfg.Theme)
 	m.savedTheme = t

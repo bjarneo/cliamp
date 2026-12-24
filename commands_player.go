@@ -19,6 +19,8 @@ import (
 
 	cli "github.com/urfave/cli/v3"
 
+	"github.com/bjarneo/cliamp/cmd"
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/player"
@@ -227,7 +229,7 @@ func statusCommand() *cli.Command {
 				case c.IsSet("format"):
 					return expandStatus(format, statusFields(state))
 				}
-				return clearScreen() + renderStatus(state), nil
+				return clearScreen() + cmd.Display(os.Stdout, renderStatus(state)), nil
 			}
 			if c.Bool("watch") {
 				offline := clearScreen() + "cliamp is not running"
@@ -254,7 +256,7 @@ func statusCommand() *cli.Command {
 				fmt.Println(line)
 				return nil
 			}
-			fmt.Println(renderStatus(state))
+			fmt.Println(cmd.Display(os.Stdout, renderStatus(state)))
 			return nil
 		},
 	}
@@ -546,7 +548,7 @@ func eqCommand() *cli.Command {
 				if err != nil {
 					return withHint(err, ipc.CodeNotFound, "Run cliamp eq list for the presets.")
 				}
-				fmt.Printf("EQ: %s\n", termtext.Clean(state.Settings.EQ.Preset))
+				cmd.Printf("EQ: %s\n", termtext.Clean(state.Settings.EQ.Preset))
 				return nil
 			}
 		},
@@ -560,7 +562,7 @@ func printEQ(eq ipc.EQState) error {
 }
 
 func printEQBands(preset string, bands, frequencies []float64) error {
-	fmt.Printf("EQ: %s\n", termtext.Clean(preset))
+	cmd.Printf("EQ: %s\n", termtext.Clean(preset))
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', tabwriter.AlignRight)
 	for i, gain := range bands {
 		freq := ""
@@ -607,7 +609,7 @@ func deviceCommand() *cli.Command {
 				if device == "" {
 					device = "default"
 				}
-				fmt.Printf("Audio device: %s\n", termtext.Clean(device))
+				cmd.Printf("Audio device: %s\n", termtext.Clean(device))
 				return nil
 			case strings.EqualFold(arg, "list"):
 				var list ipc.ChoiceList
@@ -620,7 +622,7 @@ func deviceCommand() *cli.Command {
 				if _, err := stateCall(ctx, "device.set", &ipc.Params{Name: arg}); err != nil {
 					return withHint(err, ipc.CodeNotFound, "Run cliamp device list for the devices.")
 				}
-				fmt.Printf("Audio device: %s\n", arg)
+				cmd.Printf("Audio device: %s\n", arg)
 				return nil
 			}
 		},
@@ -634,7 +636,7 @@ func printChoices(items []ipc.Choice) {
 		if item.Active {
 			marker = "* "
 		}
-		fmt.Println(marker + termtext.Clean(item.Name))
+		cmd.Printf("%s%s\n", marker, termtext.Clean(item.Name))
 	}
 }
 
@@ -657,7 +659,7 @@ func themeCommand() *cli.Command {
 				if state.Settings.Theme != nil {
 					name = state.Settings.Theme.Name
 				}
-				fmt.Printf("Theme: %s\n", termtext.Clean(name))
+				cmd.Printf("Theme: %s\n", termtext.Clean(name))
 				return nil
 			case strings.EqualFold(arg, "list"):
 				var list ipc.ChoiceList
@@ -692,7 +694,7 @@ func themeCommand() *cli.Command {
 				if state.Settings.Theme != nil {
 					name = state.Settings.Theme.Name
 				}
-				fmt.Printf("Theme: %s\n", termtext.Clean(name))
+				cmd.Printf("Theme: %s\n", termtext.Clean(name))
 				return nil
 			}
 		},
@@ -1116,7 +1118,7 @@ func saveCommand() *cli.Command {
 			if err := callIPC(ctx, "track.save", nil, &result); err != nil {
 				return err
 			}
-			fmt.Printf("Saved: %s\n", termtext.Clean(result.Path))
+			cmd.Printf("Saved: %s\n", termtext.Clean(result.Path))
 			return nil
 		},
 	}
@@ -1136,11 +1138,11 @@ func lyricsCommand() *cli.Command {
 				return printJSON(lyrics)
 			}
 			for _, line := range lyrics.Lines {
-				text := termtext.Clean(line.Text)
+				text := bidi.Field(termtext.Clean(line.Text))
 				if lyrics.Synced {
 					text = fmt.Sprintf("[%s] %s", clock(line.Start), text)
 				}
-				fmt.Println(text)
+				fmt.Println(cmd.Display(os.Stdout, text))
 			}
 			return nil
 		},
@@ -1478,7 +1480,7 @@ func providerSearchCommand() *cli.Command {
 					return printJSON(page)
 				}
 				if len(page.Items) == 0 {
-					fmt.Printf("No match for %q.\n", query)
+					cmd.Printf("No match for %q.\n", query)
 					return nil
 				}
 				return printTracks(page.Items, -1)
@@ -1501,7 +1503,7 @@ func providerSearchCommand() *cli.Command {
 			case c.Bool("next"):
 				verb = "Plays next"
 			}
-			fmt.Printf("%s: %s\n", verb, trackName(page.Items[0]))
+			cmd.Printf("%s: %s\n", verb, trackName(page.Items[0]))
 			return nil
 		},
 	}

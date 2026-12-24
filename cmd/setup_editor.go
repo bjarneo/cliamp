@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/bjarneo/cliamp/internal/bidi"
 )
 
 var setupFilter = fieldSpec{key: "setup-filter"}
@@ -15,6 +17,7 @@ var setupFilter = fieldSpec{key: "setup-filter"}
 type fieldEditor struct {
 	field  string
 	cursor int
+	bidi   bool // the view orders and joins right-to-left text
 }
 
 // begin aligns the cursor with field and value. Switching to a different field
@@ -195,7 +198,8 @@ func (e *fieldEditor) renderInput(fieldKey, raw string, masked, focused bool, ma
 	if totalW <= viewW {
 		before := string(runes[:cursorRune])
 		after := string(runes[cursorRune:])
-		return s.text.Render(before) + caret + s.text.Render(after)
+		text, _ := e.withCaret(before, after, caret, s)
+		return text
 	}
 
 	// Compute a horizontal slice around cursorRune that fits within viewW-2.
@@ -228,17 +232,33 @@ func (e *fieldEditor) renderInput(fieldKey, raw string, masked, focused bool, ma
 		}
 	}
 
-	var out strings.Builder
-	if start > 0 {
-		out.WriteString(s.dim.Render("‹"))
+	text, rtl := e.withCaret(string(runes[start:cursorRune]), string(runes[cursorRune:end]), caret, s)
+	left, right := start > 0, end < len(runes)
+	if rtl {
+		left, right = right, left
 	}
-	out.WriteString(s.text.Render(string(runes[start:cursorRune])))
-	out.WriteString(caret)
-	out.WriteString(s.text.Render(string(runes[cursorRune:end])))
-	if end < len(runes) {
-		out.WriteString(s.dim.Render("›"))
+	if left {
+		text = s.dim.Render("‹") + text
 	}
-	return out.String()
+	if right {
+		text += s.dim.Render("›")
+	}
+	return text
+}
+
+// withCaret returns the text of an input with the caret between its two parts.
+// The caret has a style of its own, which would end a line of right-to-left
+// text, so such a text goes to visual order here, caret included. rtl reports
+// that the text starts at the right.
+func (e *fieldEditor) withCaret(before, after, caret string, s setupStyles) (text string, rtl bool) {
+	const mark = "▎"
+	if e.bidi && bidi.HasRTL(before+after) && !strings.Contains(before+after, mark) {
+		var visual string
+		visual, rtl = bidi.Visual(before + mark + after)
+		before, after, _ = strings.Cut(visual, mark)
+		before, after = bidi.Window(before), bidi.Window(after)
+	}
+	return s.text.Render(before) + caret + s.text.Render(after), rtl
 }
 
 func isUntouchedSecret(field fieldSpec, cur string, prefilled map[string]string) bool {

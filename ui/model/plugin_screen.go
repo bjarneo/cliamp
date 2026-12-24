@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/plugin"
 )
@@ -112,7 +113,7 @@ func (m Model) renderPluginScreen() string {
 	strong := lipgloss.NewStyle().Bold(true)
 	var lines []string
 	add := func(text string) { lines = append(lines, "  "+truncate(text, w)) }
-	add(strong.Render(terminalText(s.Title)) + dimStyle.Render("  "+s.Owner))
+	add(strong.Render(fieldText(s.Title)) + dimStyle.Render("  "+s.Owner))
 	add("")
 	if s.Text != "" {
 		for line := range strings.SplitSeq(s.Text, "\n") {
@@ -131,7 +132,7 @@ func (m Model) renderPluginScreen() string {
 		if f.Secret {
 			value = strings.Repeat("*", utf8.RuneCountInString(value))
 		}
-		label := terminalText(f.Label) + ": "
+		label := fieldText(f.Label) + ": "
 		if i == s.focus {
 			if f.Secret {
 				value += "_"
@@ -142,10 +143,10 @@ func (m Model) renderPluginScreen() string {
 		} else {
 			label = "  " + label
 		}
-		add(label + value)
+		add(label + bidi.Field(value))
 	}
 	if len(s.Rows) > 0 {
-		add("Filter: " + terminalText(s.query))
+		add("Filter: " + fieldText(s.query))
 		row := func(cols []string) string {
 			n := min(len(cols), max(1, w/6))
 			if n == 0 {
@@ -154,7 +155,7 @@ func (m Model) renderPluginScreen() string {
 			cw := max(1, (w-2)/n-1)
 			var b strings.Builder
 			for _, c := range cols[:n] {
-				cell := truncate(terminalText(c), cw)
+				cell := bidi.Field(truncate(terminalText(c), cw))
 				b.WriteString(cell)
 				b.WriteString(strings.Repeat(" ", max(1, cw-lipgloss.Width(cell)+1)))
 			}

@@ -47,11 +47,11 @@ func newPluginSelectState(msg PluginSelectMsg, cursor int) *pluginSelectState {
 	maxOptionWidth := 0
 	options := make([]string, len(msg.Options))
 	for i, option := range msg.Options {
-		options[i] = terminalText(option)
+		options[i] = fieldText(option)
 		maxOptionWidth = max(maxOptionWidth, lipgloss.Width(options[i]))
 	}
 	return &pluginSelectState{
-		title:          terminalText(msg.Title),
+		title:          fieldText(msg.Title),
 		options:        options,
 		cursor:         cursor,
 		maxOptionWidth: maxOptionWidth,

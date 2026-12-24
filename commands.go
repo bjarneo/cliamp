@@ -314,7 +314,7 @@ func listAudioDevices() error {
 			if d.Active {
 				marker = "* "
 			}
-			fmt.Printf("%s%-50s %s\n", marker, termtext.Clean(d.Description), termtext.Clean(d.Name))
+			cmd.Printf("%s%-50s %s\n", marker, termtext.Clean(d.Description), termtext.Clean(d.Name))
 		}
 	}
 	return nil

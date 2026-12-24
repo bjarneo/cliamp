@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -127,7 +128,7 @@ func (m Model) renderMetadataPane(rows int) []string {
 	}
 	for _, field := range fields[:min(len(fields), max(0, count))] {
 		label := dimStyle.Render(field.label + repeatSpaces(max(1, 8-len(field.label))))
-		lines = append(lines, label+playlistItemStyle.Render(truncate(field.value, max(1, w-lipgloss.Width(label)))))
+		lines = append(lines, label+playlistItemStyle.Render(bidi.Field(truncate(field.value, max(1, w-lipgloss.Width(label))))))
 	}
 	if len(fields) > count {
 		lines = append(lines, dimStyle.Render("i: more details"))

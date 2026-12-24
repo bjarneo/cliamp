@@ -27,59 +27,60 @@ func (m Model) navSourceName() string {
 }
 
 // navBreadcrumb keeps source, location, and scope visible while drilling into
-// a provider catalog. The separator header clips the completed path safely.
+// a provider catalog. The separator header clips the completed path safely. Each
+// name in it is clean text.
 func (m Model) navBreadcrumb() string {
 	labels := m.navLabels()
-	parts := []string{m.navSourceName()}
+	parts := []string{fieldText(m.navSourceName())}
 	switch m.navView() {
 	case navViewArtists:
-		parts = append(parts, labels.artistsTitle())
+		parts = append(parts, fieldText(labels.artistsTitle()))
 	case navViewAlbums:
 		if m.navBrowser.mode == navBrowseModeByArtistAlbum && m.navBrowser.selArtist.Name != "" {
-			parts = append(parts, m.navBrowser.selArtist.Name)
+			parts = append(parts, fieldText(m.navBrowser.selArtist.Name))
 		}
-		parts = append(parts, labels.albumsTitle())
+		parts = append(parts, fieldText(labels.albumsTitle()))
 		if m.navBrowser.mode == navBrowseModeByAlbum {
 			if sort := m.navSortLabel(m.navBrowser.sortType); sort != "" {
-				parts = append(parts, "Sort: "+sort)
+				parts = append(parts, "Sort: "+fieldText(sort))
 			}
 		}
 	case navViewTracks:
 		switch m.navBrowser.mode {
 		case navBrowseModeByArtist:
 			if m.navBrowser.selArtist.Name != "" {
-				parts = append(parts, m.navBrowser.selArtist.Name)
+				parts = append(parts, fieldText(m.navBrowser.selArtist.Name))
 			}
 		case navBrowseModeByAlbum:
 			if m.navBrowser.selAlbum.Name != "" {
-				parts = append(parts, m.navBrowser.selAlbum.Name)
+				parts = append(parts, fieldText(m.navBrowser.selAlbum.Name))
 			}
 		case navBrowseModeByArtistAlbum:
 			if m.navBrowser.selArtist.Name != "" {
-				parts = append(parts, m.navBrowser.selArtist.Name)
+				parts = append(parts, fieldText(m.navBrowser.selArtist.Name))
 			}
 			if m.navBrowser.selAlbum.Name != "" {
-				parts = append(parts, m.navBrowser.selAlbum.Name)
+				parts = append(parts, fieldText(m.navBrowser.selAlbum.Name))
 			}
 		case navBrowseModeByGenre:
-			parts = append(parts, labels.genresTitle())
+			parts = append(parts, fieldText(labels.genresTitle()))
 			if m.navBrowser.selGenre.Name != "" {
-				parts = append(parts, m.navBrowser.selGenre.Name)
+				parts = append(parts, fieldText(m.navBrowser.selGenre.Name))
 			}
 			if m.navBrowser.selGenreSort.Label != "" {
-				parts = append(parts, m.navBrowser.selGenreSort.Label)
+				parts = append(parts, fieldText(m.navBrowser.selGenreSort.Label))
 			}
 		}
 		parts = append(parts, "Tracks")
 	case navViewGenres:
-		parts = append(parts, labels.genresTitle())
+		parts = append(parts, fieldText(labels.genresTitle()))
 		if m.navBrowser.genreQuery != "" {
-			parts = append(parts, "Search: "+m.navBrowser.genreQuery)
+			parts = append(parts, "Search: "+fieldText(m.navBrowser.genreQuery))
 		}
 	case navViewGenreSorts:
-		parts = append(parts, labels.genresTitle())
+		parts = append(parts, fieldText(labels.genresTitle()))
 		if m.navBrowser.selGenre.Name != "" {
-			parts = append(parts, m.navBrowser.selGenre.Name)
+			parts = append(parts, fieldText(m.navBrowser.selGenre.Name))
 		}
 	default:
 		parts = append(parts, "Browse")

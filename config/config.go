@@ -636,6 +636,7 @@ type Config struct {
 	ShowMetadata     bool                         // expand highlighted-track metadata below settings (default false)
 	Expanded         bool                         // start with the playlist expanded (the Ctrl+X state)
 	AlbumHeaders     string                       // "always" or "never" fixes the album headers, "" follows the automatic rule
+	Bidi             string                       // "on" or "off" fixes the right-to-left display support, "" follows the terminal
 	PaddingH         int                          // horizontal padding for the UI frame (default 3)
 	PaddingV         int                          // vertical padding for the UI frame (default 1)
 	AudioDevice      string                       // preferred audio output device name (empty = system default)
@@ -1251,6 +1252,12 @@ func (c *Config) setTopLevel(key, val string) error {
 		err := setChoice(&c.AlbumHeaders, val, "auto", "always", "never")
 		if err != nil || c.AlbumHeaders == "auto" {
 			c.AlbumHeaders = ""
+		}
+		return err
+	case "bidi":
+		err := setChoice(&c.Bidi, val, "auto", "on", "off")
+		if err != nil || c.Bidi == "auto" {
+			c.Bidi = ""
 		}
 		return err
 	case "audio_device":

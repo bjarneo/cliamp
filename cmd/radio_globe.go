@@ -17,7 +17,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/external/radio"
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/internal/globe"
+	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/internal/worldmap"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
@@ -43,6 +45,7 @@ func RadioGlobe(ctx context.Context, themeName string) error {
 		return err
 	}
 	m := newGlobeModel(ctx, world, globeStylesFromTheme(globeTheme(themeName)))
+	m.bidi = terminalBidi()
 	_, err = tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	return err
 }
@@ -136,6 +139,7 @@ type globeModel struct {
 	panel     []string // side panel lines, rebuilt when the data or the size changes
 	frame     string   // last rendered view, reused while nothing changes
 	dirty     bool
+	bidi      bool // View orders and joins right-to-left text
 }
 
 type globeStatsMsg struct {
@@ -273,6 +277,9 @@ func (m *globeModel) summarize() {
 // apply installs a summary: the lit countries on the globe and the side
 // panel follow from it.
 func (m *globeModel) apply(s radio.Summary) {
+	for i := range s.Channels {
+		s.Channels[i].Name = termtext.Clean(s.Channels[i].Name)
+	}
 	m.summary = s
 	m.surface.lit = [256]bool{}
 	rows, _ := countryRows(s)
@@ -348,7 +355,7 @@ func (m *globeModel) View() tea.View {
 		if m.width < globeMinWidth || m.height < globeMinHeight {
 			m.frame = fmt.Sprintf("Terminal too small. Resize to at least %dx%d (current: %dx%d).", globeMinWidth, globeMinHeight, m.width, m.height)
 		} else {
-			m.frame = m.render()
+			m.frame = bidi.Display(m.render(), m.bidi)
 		}
 		m.dirty = false
 	}
@@ -434,7 +441,7 @@ func (m *globeModel) renderStrip() string {
 		m.styles.text.Render(commas(len(s.Countries))) + m.styles.dim.Render(" countries"),
 	}
 	if len(s.Channels) > 0 && s.Channels[0].Listeners > 0 {
-		parts = append(parts, m.styles.dim.Render("busiest ")+m.styles.text.Render(s.Channels[0].Name))
+		parts = append(parts, m.styles.dim.Render("busiest ")+m.styles.text.Render(bidi.Field(s.Channels[0].Name)))
 	}
 	parts = append(parts, m.styles.dim.Render("all-time high ")+m.styles.text.Render(commas(s.Peak)))
 	return strings.Join(parts, m.styles.dim.Render(" · "))
@@ -517,7 +524,7 @@ func (m *globeModel) renderSide(width, height int) []string {
 		if len(active) > 0 {
 			lines = append(lines, "", spread(dim("CHANNELS"), dim("LISTENERS"), width))
 			for _, c := range active[:min(len(active), rest)] {
-				lines = append(lines, spread(text(ansi.Truncate(c.Name, width-8, "…")), text(commas(c.Listeners)), width))
+				lines = append(lines, spread(text(bidi.Field(ansi.Truncate(c.Name, width-8, "…"))), text(commas(c.Listeners)), width))
 			}
 		}
 	}
@@ -568,6 +575,9 @@ func shortDate(iso string) string {
 
 // spread puts left and right at opposite ends of a line width cells wide.
 func spread(left, right string, width int) string {
+	if bidi.HasRTL(left) {
+		left += bidi.Boundary // One space alone does not separate right from left.
+	}
 	gap := width - ansi.StringWidth(left) - ansi.StringWidth(right)
 	if gap < 1 {
 		return ansi.Truncate(left+" "+right, width, "")

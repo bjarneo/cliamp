@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/ui"
 )
 
@@ -223,7 +223,7 @@ func (m Model) renderSettingsBuiltinUncached(rows int) string {
 				if track.Title != "" && (track.Artist == m.headerArtist || lipgloss.Width(name) > m.layout.settingsWidth-4) {
 					name = terminalText(track.Title)
 				}
-				lines = append(lines, dimStyle.Render(fmt.Sprintf("%02d  ", i+1))+playlistItemStyle.Render(truncate(name, m.layout.settingsWidth-4)))
+				lines = append(lines, dimStyle.Render(fmt.Sprintf("%02d  ", i+1))+playlistItemStyle.Render(titleField(truncate(name, m.layout.settingsWidth-4))))
 			}
 		}
 	}
@@ -404,7 +404,7 @@ func (m Model) settingsSource(w int) string {
 	}
 	count := fmt.Sprintf("%d/%d", m.provPillIdx+1, len(m.providers))
 	room := w - lipgloss.Width(label) - len(count)
-	name := truncate(terminalText(m.providers[m.provPillIdx].Name), room-1)
+	name := bidi.Field(truncate(terminalText(m.providers[m.provPillIdx].Name), room-1))
 	return label + nameStyle.Render(name) + repeatSpaces(max(1, room-lipgloss.Width(name))) + dimStyle.Render(count)
 }
 
@@ -458,7 +458,7 @@ func columnLines(block string, w, rows int) []string {
 		} else {
 			lw := singleLineWidth(line)
 			if lw > w {
-				line = ansi.Truncate(line, w, "")
+				line = bidi.Truncate(line, w, "")
 				lw = singleLineWidth(line)
 			}
 			if pad := w - lw; pad > 0 {

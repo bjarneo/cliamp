@@ -1012,6 +1012,27 @@ func TestLoadAlbumHeaders(t *testing.T) {
 	}
 }
 
+func TestLoadBidi(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "on", body: "bidi = \"on\"\n", want: "on"},
+		{name: "off", body: "bidi = \"off\"\n", want: "off"},
+		{name: "mixed case", body: "bidi = \"On\"\n", want: "on"},
+		{name: "auto", body: "bidi = \"auto\"\n", want: ""},
+		{name: "unknown", body: "bidi = \"yes\"\n", want: ""},
+		{name: "absent", body: "visualizer = \"Wave\"\n", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := loadConfigText(t, tc.body).Bidi; got != tc.want {
+				t.Errorf("Bidi = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestOverridesApplyExpanded(t *testing.T) {
 	cfg := defaultConfig()
 	expanded := true

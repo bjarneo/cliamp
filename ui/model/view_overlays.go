@@ -46,7 +46,7 @@ func (m Model) plMgrHeaderLine() string {
 	}
 	switch m.plManager.screen {
 	case plMgrScreenTracks:
-		label := "Playlist: " + terminalText(m.plManager.selPlaylist)
+		label := "Playlist: " + fieldText(m.plManager.selPlaylist)
 		if n := len(m.plManager.marked); n > 0 {
 			label += fmt.Sprintf(" · %d marked", n)
 		}
@@ -56,12 +56,12 @@ func (m Model) plMgrHeaderLine() string {
 		}
 		return sepHeaderN(label, m.plManager.cursor+1, len(m.plManager.tracks), m.layout.panelWidth)
 	case plMgrScreenDirs:
-		label := "Directory sources: " + m.plManager.selPlaylist
+		label := "Directory sources: " + fieldText(m.plManager.selPlaylist)
 		return sepHeaderN(label, m.plManager.cursor+1, len(m.plManager.dirs), m.layout.panelWidth)
 	case plMgrScreenNewName:
 		return m.promptHeader("playlist-manager-new-name", "New Playlist", m.plManager.newName)
 	case plMgrScreenRename:
-		return m.promptHeader("playlist-manager-rename", "Rename "+m.plManager.renameOldName, m.plManager.renameName)
+		return m.promptHeader("playlist-manager-rename", "Rename "+fieldText(m.plManager.renameOldName), m.plManager.renameName)
 	default:
 		return sepHeaderN("Playlists", m.plManager.cursor+1, m.plMgrListViewCount(), m.layout.panelWidth)
 	}
@@ -120,7 +120,7 @@ func (m Model) renderPlMgrListBody() string {
 
 	// Filtered with no matches: still allow "+ New Playlist..."
 	if m.plManager.filter != "" && visibleN == 0 {
-		newLabel := "+ New Playlist \"" + m.plManager.filter + "\"..."
+		newLabel := "+ New Playlist \"" + fieldText(m.plManager.filter) + "\"..."
 		return bodyLines([]string{
 			dimStyle.Render(fmt.Sprintf("  No playlists match %q", m.plManager.filter)),
 			m.cursorLine(newLabel, m.plManager.cursor == 0),
@@ -163,7 +163,7 @@ func (m Model) renderPlMgrListBody() string {
 			label = playlistActiveStyle.Render("● " + label)
 		}
 		if i == m.plManager.cursor && m.plManager.confirmDel {
-			label = "Delete \"" + terminalText(p.Name) + "\"? [y/n]"
+			label = "Delete \"" + fieldText(p.Name) + "\"? [y/n]"
 		}
 		lines = append(lines, m.cursorLine(label, i == m.plManager.cursor))
 	}
@@ -175,7 +175,7 @@ func (m Model) renderPlMgrListBody() string {
 		if len(lines) < budget {
 			newLabel := "+ New Playlist..."
 			if m.plManager.filter != "" {
-				newLabel = "+ New Playlist \"" + m.plManager.filter + "\"..."
+				newLabel = "+ New Playlist \"" + fieldText(m.plManager.filter) + "\"..."
 			}
 			lines = append(lines, m.cursorLine(newLabel, visibleN == m.plManager.cursor))
 		}
@@ -256,10 +256,10 @@ func (m Model) renderPlMgrDirsBody() string {
 			mode = "flat"
 		}
 		if m.plManager.confirmDel && i == m.plManager.cursor {
-			lines = append(lines, m.cursorLine("Remove "+terminalText(src.Path)+"? [y/n]", true))
+			lines = append(lines, m.cursorLine("Remove "+fieldText(src.Path)+"? [y/n]", true))
 			continue
 		}
-		lines = append(lines, m.cursorLine(terminalText(src.Path)+" · "+mode, i == m.plManager.cursor))
+		lines = append(lines, m.cursorLine(fieldText(src.Path)+" · "+mode, i == m.plManager.cursor))
 	}
 	return bodyLines(lines, budget)
 }

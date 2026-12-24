@@ -8,6 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/playlist"
 )
 
@@ -78,7 +79,9 @@ func (m *Model) trackLine(track playlist.Track, row trackRow) string {
 		room -= len(clock) + 1
 	}
 	name := trackViewName(track)
-	artist := ""
+	// The gap stays outside the field of the artist, so it keeps its place
+	// after a right-to-left name.
+	artist, gap := "", ""
 	column := w >= 44 && !row.sharedArtist && (row.artistColumn || track.Artist != "")
 	artistWidth := min(24, (w-12)/3)
 	if track.Artist != "" && track.Title != "" {
@@ -90,7 +93,7 @@ func (m *Model) trackLine(track playlist.Track, row trackRow) string {
 			case column:
 				artist = truncate(performer, artistWidth)
 			case available >= 6 || available >= lipgloss.Width(performer):
-				artist = truncate(performer, available) + " · "
+				artist, gap = truncate(performer, available), " · "
 			}
 			name = title
 		} else {
@@ -99,22 +102,22 @@ func (m *Model) trackLine(track playlist.Track, row trackRow) string {
 	}
 	// Without an artist, a long title starts in the artist column.
 	if pad := artistWidth + 2 - lipgloss.Width(artist); column && (artist != "" || lipgloss.Width(name) <= room-pad) {
-		artist += repeatSpaces(pad)
+		gap = repeatSpaces(pad)
 	}
-	room -= lipgloss.Width(artist)
+	room -= lipgloss.Width(artist) + lipgloss.Width(gap)
 	name = truncate(name, room)
 	remaining := room - lipgloss.Width(name)
 	extra := ""
 	if track.Unplayable && remaining >= len(" (unavailable)") {
 		extra = " (unavailable)"
 	} else if !row.albumHeader && w >= 56 && remaining >= 7 && track.Album != "" && track.Album != track.Artist && track.Album != track.Title {
-		extra = " · " + truncate(terminalText(track.Album), remaining-3)
+		extra = " · " + bidi.Field(truncate(terminalText(track.Album), remaining-3))
 	}
 	line := cursorCell(row.selected) + row.markers + dimStyle.Render(num)
-	if artist != "" {
-		line += artistStyle.Render(markMatches(artist, row.query))
+	if artist != "" || gap != "" {
+		line += artistStyle.Render(bidi.Field(markMatches(artist, row.query)) + gap)
 	}
-	line += style.Render(markMatches(name, row.query))
+	line += style.Render(titleField(markMatches(name, row.query)))
 	if extra != "" {
 		extra = markMatches(extra, row.query)
 	}
