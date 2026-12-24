@@ -113,7 +113,7 @@ func (m Model) renderNavBody() string {
 			a := m.navBrowser.artists[i]
 			name := fieldText(a.Name)
 			if a.AlbumCount > 0 {
-				name = fmt.Sprintf("%s (%d %s)", name, a.AlbumCount, labels.albumsLower())
+				name = fmt.Sprintf("%s (%d %s)", name, a.AlbumCount, fieldText(labels.albumsLower()))
 			}
 			return truncate(name, m.layout.panelWidth-6)
 		})
