@@ -420,11 +420,16 @@ func (m Model) infoLines() []string {
 	add := func(label, value string) {
 		prefix := "  " + label + ": "
 		width := m.layout.panelWidth - lipgloss.Width(prefix)
+		if m.bidi {
+			// The rows of a right-to-left value need its complete text for
+			// their order, so it breaks as one field.
+			value = bidi.Wrap(bidi.Field(value), width)
+		}
 		if width > 0 {
 			value = ansi.Hardwrap(value, width, true)
 		}
 		for part := range strings.SplitSeq(value, "\n") {
-			lines = append(lines, dimStyle.Render(prefix)+trackStyle.Render(bidi.Field(part)))
+			lines = append(lines, dimStyle.Render(prefix)+trackStyle.Render(part))
 			prefix = repeatSpaces(lipgloss.Width(prefix))
 		}
 	}

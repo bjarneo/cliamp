@@ -615,3 +615,25 @@ func TestViewKeepsOtherTextAsItIs(t *testing.T) {
 		t.Errorf("frame = %+q, want %+q", got, want)
 	}
 }
+
+// Each row of a value in the track info keeps the order that the complete value
+// gives it, also a row without right-to-left text.
+func TestInfoRowsKeepTheOrderOfTheValue(t *testing.T) {
+	m := bidiModel(t, 80, 24)
+	m.layout.panelWidth = len("  Title: ") + 9
+	m.playlist.Replace([]playlist.Track{{Path: "/a", Title: arTitle + " 123 Ab"}})
+	indent := strings.Repeat(" ", len("  Title: "))
+	for _, tt := range []struct {
+		bidi bool
+		want []string
+	}{
+		{true, []string{"  Title: " + arTitleV, indent + "Ab 123"}},
+		{false, []string{"  Title: " + arTitle, indent + " 123 Ab"}},
+	} {
+		m.SetBidi(tt.bidi)
+		got := strings.Split(ansi.Strip(bidi.Display(strings.Join(m.infoLines(), "\n"), tt.bidi)), "\n")
+		if len(got) < 2 || !slices.Equal(got[:2], tt.want) {
+			t.Errorf("bidi %v: rows = %+q, want %+q", tt.bidi, got, tt.want)
+		}
+	}
+}
