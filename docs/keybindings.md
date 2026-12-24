@@ -192,7 +192,7 @@ and `Esc` cancels it.
 | `w` | Save the highlighted track to a local playlist. To save the complete loaded list, press `p` and then `w`. |
 | `N` | Open the active provider browser. In the radio pane, open the country browser. |
 | `L` | Open Local provider |
-| `R` | Open radio provider |
+| `R` | Open radio provider. While cliamp radio is active, the hint bar shows it as `R Radio directory`. |
 | `O` (`Shift+O`) | Open Podcasts provider |
 | `S` | Open Spotify provider |
 | `P` | Open Plex provider |

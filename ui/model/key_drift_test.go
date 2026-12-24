@@ -379,7 +379,7 @@ var unlistedKeys = map[string][]string{
 	"handlePlMgrTracksKey":     {"ctrl+h", "backspace", "h", "left"},
 	"handlePlaylistManagerKey": {"S", "N", "P", "J", "E", "B", "Y", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "R", "O"},
 	"handlePlaylistPickerKey":  {"backspace"},
-	"handleProviderPaneKey":    {"y", "Y", "n", "S", "P", "J", "E", "B", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "R", "O"},
+	"handleProviderPaneKey":    {"y", "Y", "n", "S", "P", "J", "E", "B", "C", "X", "M", "Q", "T", "I", "K", "U", "L", "O"},
 	"handleQueueKey":           {"A"},
 	"handleSpeedKey":           {"l", "h"},
 	"handleThemeKey":           {"t"},
