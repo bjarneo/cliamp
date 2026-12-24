@@ -154,9 +154,10 @@ func bodyLines(lines []string, budget int) string {
 	return strings.Join(fitLines(lines, budget), "\n")
 }
 
-// bodyMessage renders a single dim message line into the budget.
+// bodyMessage renders a single dim message line into the budget. msg is clean
+// text, and a name in it is a field.
 func bodyMessage(msg string, budget int) string {
-	return bodyLines([]string{dimStyle.Render("  " + terminalText(msg))}, budget)
+	return bodyLines([]string{dimStyle.Render("  " + msg)}, budget)
 }
 
 // renderSearchOverlayResults renders the search results grouped into labeled

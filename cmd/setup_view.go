@@ -544,7 +544,7 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 			tagStyle = s.warn
 		}
 		left := marker + nameRendered
-		right := tagStyle.Render(ansi.Truncate(tag, max(0, width-ansi.StringWidth(left)-1), "…"))
+		right := tagStyle.Render(bidi.Field(ansi.Truncate(tag, max(0, width-ansi.StringWidth(left)-1), "…")))
 		return spread(left, right, width)
 	}
 
@@ -651,8 +651,8 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 		}
 		lines = append(lines, s.accentBold.Render("Appearance & Theme"), "")
 		lines = append(lines,
-			s.dim.Render("Theme       ")+s.textBold.Render(themeName),
-			s.dim.Render("Visualizer  ")+s.textBold.Render(visName),
+			s.dim.Render("Theme       ")+s.textBold.Render(bidi.Field(themeName)),
+			s.dim.Render("Visualizer  ")+s.textBold.Render(bidi.Field(visName)),
 			"",
 			m.renderSwatchRow(),
 		)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/internal/bidi"
 )
 
 // renderVisPickerList renders the visualizer mode list for the playlist region
@@ -69,7 +70,7 @@ func (m Model) plMgrHeaderLine() string {
 
 func (m Model) renderPlMgrBody() string {
 	if m.plManager.loading != "" {
-		return bodyMessage("Loading "+terminalText(m.plManager.loading)+"... Esc to cancel", m.effectivePlaylistVisible())
+		return bodyMessage("Loading "+fieldText(m.plManager.loading)+"... Esc to cancel", m.effectivePlaylistVisible())
 	}
 	switch m.plManager.screen {
 	case plMgrScreenTracks:
@@ -122,7 +123,7 @@ func (m Model) renderPlMgrListBody() string {
 	if m.plManager.filter != "" && visibleN == 0 {
 		newLabel := "+ New Playlist \"" + fieldText(m.plManager.filter) + "\"..."
 		return bodyLines([]string{
-			dimStyle.Render(fmt.Sprintf("  No playlists match %q", m.plManager.filter)),
+			dimStyle.Render(bidi.Sprintf("  No playlists match %q", m.plManager.filter)),
 			m.cursorLine(newLabel, m.plManager.cursor == 0),
 		}, budget)
 	}
@@ -187,7 +188,7 @@ func (m Model) renderPlMgrTracksBody() string {
 	budget := m.effectivePlaylistVisible()
 
 	if len(m.plManager.tracks) == 0 && m.plManager.reloading {
-		return bodyMessage("Loading "+terminalText(m.plManager.selPlaylist)+"...", budget)
+		return bodyMessage("Loading "+fieldText(m.plManager.selPlaylist)+"...", budget)
 	}
 	if len(m.plManager.tracks) == 0 {
 		hint := "Press o to add files, or D to add directory sources."
@@ -205,7 +206,7 @@ func (m Model) renderPlMgrTracksBody() string {
 	if m.plManager.filter != "" {
 		visibleN = len(m.plManager.filtered)
 		if visibleN == 0 {
-			return bodyMessage(fmt.Sprintf("No tracks match %q", m.plManager.filter), budget)
+			return bodyMessage(bidi.Sprintf("No tracks match %q", m.plManager.filter), budget)
 		}
 	}
 

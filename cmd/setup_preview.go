@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/ui"
 )
 
@@ -79,7 +80,7 @@ func (m *setupModel) renderThemePreviewPane(width, height int) string {
 		title = "Terminal"
 	}
 	lines := []string{
-		spread(s.title.Render("Preview"), s.text.Render(ansi.Truncate(title, width-9, "…")), width),
+		spread(s.title.Render("Preview"), s.text.Render(bidi.Field(ansi.Truncate(title, width-9, "…"))), width),
 		"",
 		s.ok.Render("▶ ") + s.text.Render("M83 · ") + s.textBold.Render("Midnight City"),
 	}
@@ -90,7 +91,7 @@ func (m *setupModel) renderThemePreviewPane(width, height int) string {
 	lines = append(lines, a.spectrum(width, rows)...)
 	fill := (width - 13) * 102 / 243
 	lines = append(lines, s.text.Render("01:42 ")+s.accent.Render(strings.Repeat("━", fill)+"●")+
-		s.dim.Render(strings.Repeat("─", width-13-fill)+" 04:03"), "", s.textBold.Render(name))
+		s.dim.Render(strings.Repeat("─", width-13-fill)+" 04:03"), "", s.textBold.Render(bidi.Field(name)))
 	if blurb := visualizerBlurb(name); blurb != "" {
 		lines = append(lines, wrapPlain(s.text, blurb, width)...)
 	}

@@ -117,7 +117,7 @@ func (m *Model) trackLine(track playlist.Track, row trackRow) string {
 	if artist != "" || gap != "" {
 		line += artistStyle.Render(bidi.Field(markMatches(artist, row.query)) + gap)
 	}
-	line += style.Render(titleField(markMatches(name, row.query)))
+	line += style.Render(markMatches(titleField(name), row.query))
 	if extra != "" {
 		extra = markMatches(extra, row.query)
 	}

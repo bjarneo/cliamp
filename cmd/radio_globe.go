@@ -474,10 +474,10 @@ func (m *globeModel) renderSide(width, height int) []string {
 	switch {
 	case len(s.Channels) > 0 && s.Channels[0].Listeners > 0:
 		c := s.Channels[0]
-		tail = append(tail, dim("BUSIEST CHANNEL NOW"), text(c.Name)+dim(" · "+commas(c.Listeners)+" listening"))
+		tail = append(tail, dim("BUSIEST CHANNEL NOW"), text(bidi.Field(c.Name))+dim(" · "+commas(c.Listeners)+" listening"))
 	case len(s.Channels) > 0:
 		c := s.Channels[0]
-		tail = append(tail, dim("BUSIEST CHANNEL · ALL-TIME"), text(c.Name)+dim(" · "+commas(c.Sessions)+" sessions"))
+		tail = append(tail, dim("BUSIEST CHANNEL · ALL-TIME"), text(bidi.Field(c.Name))+dim(" · "+commas(c.Sessions)+" sessions"))
 	default:
 		tail = append(tail, dim("BUSIEST CHANNEL"), dim("–"))
 	}

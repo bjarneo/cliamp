@@ -251,11 +251,15 @@ func (e *fieldEditor) renderInput(fieldKey, raw string, masked, focused bool, ma
 // text, so such a text goes to visual order here, caret included. rtl reports
 // that the text starts at the right.
 func (e *fieldEditor) withCaret(before, after, caret string, s setupStyles) (text string, rtl bool) {
-	const mark = "▎"
-	if e.bidi && bidi.HasRTL(before+after) && !strings.Contains(before+after, mark) {
+	if e.bidi && bidi.HasRTL(before+after) {
+		// The mark is a block glyph that the text does not hold.
+		mark := '▎'
+		for strings.ContainsRune(before+after, mark) {
+			mark++
+		}
 		var visual string
-		visual, rtl = bidi.Visual(before + mark + after)
-		before, after, _ = strings.Cut(visual, mark)
+		visual, rtl = bidi.Visual(before + string(mark) + after)
+		before, after, _ = strings.Cut(visual, string(mark))
 		before, after = bidi.Window(before), bidi.Window(after)
 	}
 	return s.text.Render(before) + caret + s.text.Render(after), rtl

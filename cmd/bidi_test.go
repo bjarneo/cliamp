@@ -17,6 +17,7 @@ import (
 	"github.com/bjarneo/cliamp/history"
 	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/theme"
 )
 
 // arName is سلام, which holds a lam-alef, and arNameV is how it must reach a
@@ -155,6 +156,7 @@ func TestSetupInputCaret(t *testing.T) {
 		{"path", "/m/" + alef + beh + dal, 6, 20, false, false, "/m/\uFEAA\uFE91\uFE8D▎"},
 		{"scrolled", strings.Repeat(dal, 20), 20, 8, false, false, ""},
 		{"masked", alef + beh, 2, 20, true, false, "••▎"},
+		{"value with the mark", alef + beh + "▎" + dal, 4, 20, false, false, "▎\uFEA9▎\uFE8F\uFE8D"},
 		{"off", alef + beh + dal, 3, 20, false, true, alef + beh + dal + "▎"},
 	}
 	for _, tt := range tests {
@@ -193,9 +195,43 @@ func TestSetupAndGlobeFrames(t *testing.T) {
 	for i := range s.Channels {
 		s.Channels[i].Name = arName
 	}
-	g.summary = s
-	frame := ansi.Strip(bidi.Display(g.render(), true))
-	if strings.ContainsFunc(frame, bidi.IsMark) || bidi.HasRTL(strings.ReplaceAll(frame, arNameV, "")) {
+	g.apply(s)
+	frame := ansi.Strip(g.View().Content)
+	if !strings.Contains(frame, arNameV) || strings.ContainsFunc(frame, bidi.IsMark) || bidi.HasRTL(strings.ReplaceAll(frame, arNameV, "")) {
 		t.Errorf("globe frame:\n%s", frame)
+	}
+}
+
+// A name with two spaces is one text in each place that shows it.
+func TestSetupAndGlobeNamesAreOneText(t *testing.T) {
+	const name, nameV = "\u05D0\u05D1  \u05D2\u05D3", "\u05D3\u05D2  \u05D1\u05D0"
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	m := newSetupModel()
+	m.activeTheme = theme.Theme{Name: name, Accent: "#ff8800"}
+	m.cfg.Visualizer = name
+	m.appearance = appearanceState{themes: []theme.Theme{m.activeTheme}, visModes: []string{name}}
+
+	live, allTime := newTestGlobeModel(t), newTestGlobeModel(t)
+	s := sampleSummary()
+	s.Channels = []radio.ChannelSummary{{Name: name, Listeners: 5}}
+	live.summary = s
+	s.Channels = []radio.ChannelSummary{{Name: name, Sessions: 5}}
+	allTime.summary = s
+
+	for _, tt := range []struct {
+		name, text string
+		want       int
+	}{
+		{"menu badge", m.renderMenuEntryRow(menuEntry{kind: menuGeneral, id: "appearance", title: "Appearance"}, false, 60), 1},
+		{"menu detail", m.renderGeneralDetail("appearance", 60, 20), 2},
+		{"theme preview", m.renderThemePreviewPane(60, 20), 2},
+		{"busiest channel now", strings.Join(live.renderSide(globeSideWidth, 40), "\n"), 2},
+		{"busiest channel of all time", strings.Join(allTime.renderSide(globeSideWidth, 40), "\n"), 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ansi.Strip(bidi.Frame(tt.text)); strings.Count(got, nameV) != tt.want {
+				t.Errorf("want %d of %+q in:\n%s", tt.want, nameV, got)
+			}
+		})
 	}
 }

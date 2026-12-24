@@ -189,6 +189,27 @@ func bidiScreens(name, other string) ([]playlist.Track, []bidiScreen) {
 			m.plManager.filter = other
 			m.plManager.filtered = []int{1}
 		}},
+		{"playlist manager, no match", func(m *Model) {
+			m.plManager.visible = true
+			m.plManager.playlists = info
+			m.plManager.filter = other
+		}},
+		{"playlist manager, no track match", func(m *Model) {
+			m.plManager.visible = true
+			m.plManager.screen = plMgrScreenTracks
+			m.plManager.tracks = tracks
+			m.plManager.filter = other
+		}},
+		{"playlist manager, loading", func(m *Model) {
+			m.plManager.visible = true
+			m.plManager.loading = name
+		}},
+		{"playlist manager, reloading", func(m *Model) {
+			m.plManager.visible = true
+			m.plManager.screen = plMgrScreenTracks
+			m.plManager.selPlaylist = name
+			m.plManager.reloading = true
+		}},
 		{"playlist manager, tracks", func(m *Model) {
 			m.plManager.visible = true
 			m.plManager.screen = plMgrScreenTracks
@@ -535,6 +556,18 @@ func TestRightToLeftMatchUnderline(t *testing.T) {
 	m.search.active, m.search.query, m.search.results = true, "\u062F\u064A", []int{0}
 	if got, want := m.View().Content, "\uFE8F\uFE8E\x1b[4m\uFEF3\uFEA9\x1b[24m \uFEED"; !strings.Contains(got, want) {
 		t.Errorf("no %+q in %+q", want, got)
+	}
+}
+
+// A match in the restricted mark leaves the mark after the title.
+func TestRestrictedMarkStaysAfterTheTitle(t *testing.T) {
+	m := bidiModel(t, 80, 24)
+	track := playlist.Track{Path: "/r", Title: arTitle, Artist: "E", Restricted: true, DurationSecs: 61}
+	for _, query := range []string{"", "E"} {
+		row := ansi.Strip(bidi.Frame(m.trackLine(track, trackRow{number: 1, digits: 1, query: query})))
+		if !strings.Contains(row, arTitleV+" [E]") {
+			t.Errorf("query %q: row = %+q", query, row)
+		}
 	}
 }
 

@@ -87,7 +87,7 @@ func (m Model) renderProviderEmptyState(budget int) string {
 	if m.providerCatalogSearching() {
 		found := "  No results."
 		if m.provSearch.query != "" {
-			found = fmt.Sprintf("  No results for %q.", m.provSearch.query)
+			found = bidi.Sprintf("  No results for %q.", m.provSearch.query)
 		}
 		lines := []string{dimStyle.Render(found), "", m.pressKeyHint(commandModeProvider, "esc", "to clear the search.")}
 		return strings.Join(fitLines(lines, budget), "\n")
