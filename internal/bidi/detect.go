@@ -34,7 +34,7 @@ func Enabled(mode Mode, getenv func(string) string) bool {
 	case "iTerm.app", "Apple_Terminal", "mlterm":
 		return false
 	}
-	for _, name := range []string{"KONSOLE_VERSION", "VTE_VERSION", "MLTERM"} {
+	for _, name := range []string{"KITTY_WINDOW_ID", "KONSOLE_VERSION", "VTE_VERSION", "MLTERM"} {
 		if getenv(name) != "" {
 			return false
 		}
