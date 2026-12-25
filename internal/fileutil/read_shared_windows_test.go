@@ -51,6 +51,36 @@ func TestReadFileSharedLongPath(t *testing.T) {
 	}
 }
 
+func TestRenameFileRejectsSourceSymlink(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "snapshot.tmp")
+	destination := filepath.Join(dir, "snapshot.json")
+	target := filepath.Join(t.TempDir(), "unrelated.txt")
+	for path, data := range map[string]string{source: "new", destination: "old", target: "keep"} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, source); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameFile(source, destination); !os.IsPermission(err) {
+		t.Fatalf("rename of substituted symlink = %v, want permission error", err)
+	}
+	for path, want := range map[string]string{destination: "old", target: "keep"} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v, want %q", path, got, err, want)
+		}
+	}
+	if info, err := os.Lstat(source); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("source symlink was changed: %v, %v", info, err)
+	}
+}
+
 func TestSharedReadAllowsAtomicReplacement(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "snapshot.json")
 	if err := WriteFileAtomic(path, []byte("old"), 0600); err != nil {

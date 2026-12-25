@@ -25,14 +25,21 @@ func renameFile(oldpath, newpath string) error {
 	if err != nil {
 		return fail(err)
 	}
-	handle, err := windows.CreateFile(from, windows.DELETE,
+	handle, err := windows.CreateFile(from, windows.DELETE|windows.FILE_READ_ATTRIBUTES,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
 		return fail(err)
 	}
 	f := os.NewFile(uintptr(handle), oldpath)
 	defer f.Close()
+	var attributes windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &attributes); err != nil {
+		return fail(err)
+	}
+	if attributes.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return fail(windows.ERROR_ACCESS_DENIED)
+	}
 
 	// MoveFileEx (os.Rename) cannot supersede an open destination, even when
 	// its readers share delete access. POSIX semantics keep their old snapshot
