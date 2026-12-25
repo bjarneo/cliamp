@@ -596,7 +596,7 @@ func TestFailedStartIsLogged(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			isolateProviderEnv(t)
-			dir := t.TempDir()
+			dir := socketDir(t)
 			t.Setenv("CLIAMP_CONFIG_DIR", dir)
 			if tt.config {
 				if err := os.Mkdir(filepath.Join(dir, "config.toml"), 0o700); err != nil {

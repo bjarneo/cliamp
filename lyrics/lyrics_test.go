@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -102,6 +103,26 @@ func TestParseEmbeddedPlainText(t *testing.T) {
 	}
 	if lines[0].Start != 0 || lines[0].Text != "Line one" || lines[1].Text != "Line two" {
 		t.Fatalf("lines = %+v, want plain zero-timestamp lines", lines)
+	}
+}
+
+// iTunes ends the lines of the lyrics in a tag with only "\r".
+func TestParseEmbeddedLineEndings(t *testing.T) {
+	plain := []Line{{Text: "One"}, {Text: "Two"}, {}, {Text: "Chorus"}}
+	synced := []Line{{Start: time.Second, Text: "One"}, {Start: 2 * time.Second, Text: "Two"}}
+	for _, end := range []string{"\n", "\r\n", "\r"} {
+		for _, tt := range []struct {
+			text string
+			want []Line
+		}{
+			{"One\nTwo\n\nChorus\n", plain},
+			{"[ar:Artist]\n[00:01.00]One\n[00:02.00]Two\n", synced},
+		} {
+			input := strings.ReplaceAll(tt.text, "\n", end)
+			if got := ParseEmbedded(input); !slices.Equal(got, tt.want) {
+				t.Errorf("ParseEmbedded(%q) = %+v, want %+v", input, got, tt.want)
+			}
+		}
 	}
 }
 
@@ -271,6 +292,11 @@ func TestLRCFile(t *testing.T) {
 			name:  "byte order mark and CRLF",
 			files: map[string]string{"song.lrc": "\ufeff[00:01.00]First\r\n[00:02.00]Second\r\n"},
 			want:  []Line{{Start: time.Second, Text: "First"}, {Start: 2 * time.Second, Text: "Second"}},
+		},
+		{
+			name:  "plain text with ID tags and CR",
+			files: map[string]string{"song.lrc": "[ar:Artist]\rFirst\rSecond\r"},
+			want:  []Line{{Text: "First"}, {Text: "Second"}},
 		},
 		{
 			name:  "plain text",

@@ -90,7 +90,14 @@ func (p *Provider) ensureLoaded() {
 		if p.subscriptionPath == "" {
 			return
 		}
-		loaded, err := readSubscriptions(p.subscriptionPath)
+		var loaded []show
+		unlock, err := lockStore(p.subscriptionPath)
+		if err == nil {
+			loaded, err = readSubscriptions(p.subscriptionPath)
+			_ = unlock()
+		} else {
+			loaded, err = readSubscriptions(p.subscriptionPath)
+		}
 		if err == nil && loaded == nil {
 			return
 		}
@@ -488,7 +495,7 @@ func saveSubscription(path string, s show, subscribed bool, at int) ([]show, err
 	return subscriptions, fileutil.WriteFileAtomic(path, append(data, '\n'), 0o600)
 }
 
-// lockStore serializes the writers of a podcast file across cliamp processes.
+// lockStore serializes access to a podcast file across cliamp processes.
 // It creates the config directory first, because the lock file needs it.
 func lockStore(path string) (func() error, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

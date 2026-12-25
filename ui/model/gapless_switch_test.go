@@ -217,7 +217,7 @@ func TestSeekAfterAGaplessSwitchReportsItsPosition(t *testing.T) {
 
 	sendMsg(&m, playback.SetPositionMsg{Position: time.Minute})
 	last := notifier.updates[len(notifier.updates)-1]
-	if last.Track.URL != "file:///music/b.flac" || last.Position != time.Minute {
+	if last.Track.URL != playlist.FileURL("/music/b.flac") || last.Position != time.Minute {
 		t.Fatalf("media controls got %q at %s, want the second track at 1m0s", last.Track.URL, last.Position)
 	}
 }

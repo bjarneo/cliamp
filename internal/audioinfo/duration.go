@@ -93,7 +93,8 @@ func Duration(ctx context.Context, path string) int {
 			return 0 // ffprobe gives the length of the last stream.
 		}
 	}
-	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", "-i", path)
+	// ffprobe must not read a path such as tcp://host as a network address.
+	cmd := exec.CommandContext(ctx, "ffprobe", "-protocol_whitelist", "file", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", "-i", "file:"+path)
 	out, err := cmd.Output()
 	if err != nil {
 		return 0

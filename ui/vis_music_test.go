@@ -65,6 +65,34 @@ func TestMusicVisualizersFitPanel(t *testing.T) {
 	}
 }
 
+func TestEmberScopeResizeAtZeroDelta(t *testing.T) {
+	e := newEmberScopeEngine().(*emberScopeEngine)
+	var canvas musicVisCanvas
+	for _, size := range []struct{ cols, rows int }{{148, 96}, {200, 100}} {
+		t.Run(fmt.Sprintf("%dx%d", size.cols, size.rows), func(t *testing.T) {
+			canvas.resize(size.cols, size.rows)
+			before := e.tick
+			e.resize(size.cols, size.rows)
+			if e.tick != before {
+				t.Fatal("resize advanced the scene before drawing")
+			}
+			e.draw(&musicVisInput{}, &canvas)
+			visible := false
+			for _, ink := range canvas.cells {
+				visible = visible || ink != mvInkGround
+			}
+			if !visible {
+				t.Fatal("the first frame at the new size is empty")
+			}
+			tick := e.tick
+			e.draw(&musicVisInput{}, &canvas)
+			if e.tick != tick {
+				t.Fatal("a second frame without elapsed time advanced the scene")
+			}
+		})
+	}
+}
+
 func TestDreamWarpPick(t *testing.T) {
 	tests := []struct {
 		share float32
