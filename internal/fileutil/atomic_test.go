@@ -331,10 +331,7 @@ func TestWriteFileAtomicWithoutDirectorySync(t *testing.T) {
 		t.Skip("requires Unix directory permissions and a non-root user")
 	}
 	logged := captureLog(t)
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := t.TempDir()
 	path := filepath.Join(dir, "list.toml")
 	// The directory accepts a new file, but nobody can open it to sync it.
 	if err := os.Chmod(dir, 0o300); err != nil {
