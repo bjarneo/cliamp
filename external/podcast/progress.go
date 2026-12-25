@@ -115,7 +115,12 @@ func (s *progressStore) ensureLoaded() {
 		if s.path == "" {
 			return
 		}
-		data, err := os.ReadFile(s.path)
+		var data []byte
+		unlock, err := lockStore(s.path)
+		if err == nil {
+			data, err = os.ReadFile(s.path)
+			_ = unlock()
+		}
 		if os.IsNotExist(err) {
 			return
 		}

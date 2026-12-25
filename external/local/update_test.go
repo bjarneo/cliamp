@@ -12,6 +12,37 @@ import (
 	"github.com/bjarneo/cliamp/playlist"
 )
 
+func TestDocumentCacheNoticesReplacementWithSameMetadata(t *testing.T) {
+	p := newTestProvider(t)
+	tracks := []playlist.Track{{Path: "https://example.com/a", Stream: true}, {Path: "https://example.com/b", Stream: true}}
+	if err := p.SavePlaylist("Mix", tracks); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Tracks("Mix"); err != nil {
+		t.Fatal(err)
+	}
+	before := p.docFile
+	want := []playlist.Track{tracks[1], tracks[0]}
+	if err := (&Provider{dir: p.dir}).SavePlaylist("Mix", want); err != nil {
+		t.Fatal(err)
+	}
+	path, err := p.safePath("Mix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		t.Fatalf("replacement did not preserve size and modification time: %v", err)
+	}
+	got, err := p.Tracks("Mix")
+	if err != nil || !slices.Equal(paths(got), paths(want)) {
+		t.Fatalf("tracks = %v, %v, want %v", paths(got), err, paths(want))
+	}
+}
+
 func TestUpdatePlaylist(t *testing.T) {
 	errFn := errors.New("fn failed")
 	tests := []struct {

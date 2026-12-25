@@ -1117,6 +1117,38 @@ func TestSubscriptionFromAnotherInstanceCanBeRemoved(t *testing.T) {
 	}
 }
 
+func TestInitialLoadsWaitForStoreLock(t *testing.T) {
+	for _, name := range []string{"subscriptions", "progress"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+			p := New("us")
+			path := p.subscriptionPath
+			load := func() error { p.ensureLoaded(); return p.storeErr }
+			if name == "progress" {
+				path = p.progress.path
+				load = func() error { p.progress.ensureLoaded(); return p.progress.loadErr }
+			}
+			unlock, err := lockStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			release := sync.OnceFunc(func() { _ = unlock() })
+			t.Cleanup(release)
+			done := make(chan error, 1)
+			go func() { done <- load() }()
+			select {
+			case err := <-done:
+				t.Fatalf("initial read bypassed the writer lock: %v", err)
+			case <-time.After(50 * time.Millisecond):
+			}
+			release()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestParallelInstancesKeepEveryChange(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)
