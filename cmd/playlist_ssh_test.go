@@ -352,8 +352,8 @@ func TestProbeDurationUsesInputFlagAndTimeout(t *testing.T) {
 			t.Fatal(err)
 		}
 		args := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-		if len(args) < 2 || args[len(args)-2] != "-i" || args[len(args)-1] != "-leading-dash.mp3" {
-			t.Fatalf("ffprobe args = %q, want trailing -i -leading-dash.mp3", args)
+		if len(args) < 2 || args[len(args)-2] != "-i" || args[len(args)-1] != "file:-leading-dash.mp3" {
+			t.Fatalf("ffprobe args = %q, want trailing -i file:-leading-dash.mp3", args)
 		}
 	})
 

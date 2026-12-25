@@ -49,7 +49,7 @@ func fakeFFprobe(t *testing.T, body string) (dir string, probed func() string) {
 	}
 	bin, dir := t.TempDir(), t.TempDir()
 	log := filepath.Join(bin, "log")
-	script := "#!/bin/sh\nfor file; do :; done\nname=${file##*/}\necho \"$name\" >> '" + log + "'\n" + body + "\ncat \"$file\"\n"
+	script := "#!/bin/sh\nfor file; do :; done\nfile=${file#file:}\nname=${file##*/}\necho \"$name\" >> '" + log + "'\n" + body + "\ncat \"$file\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "ffprobe"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -128,5 +128,19 @@ done
 	var c Cache
 	if got, want := c.Durations(t.Context(), []string{a, b}), (map[string]int{a: 1, b: 2}); !maps.Equal(got, want) {
 		t.Fatalf("lengths = %v, want %v", got, want)
+	}
+}
+
+// A playlist entry such as tcp://host must not make ffprobe open a connection.
+func TestDurationReadsOnlyLocalFiles(t *testing.T) {
+	_, probed := fakeFFprobe(t, `echo "$*" >> "${0%/*}/log"; echo 42; exit`)
+	if got := Duration(t.Context(), "tcp://127.0.0.1:1"); got != 42 {
+		t.Fatalf("Duration = %d, want 42", got)
+	}
+	got := probed()
+	for _, want := range []string{"-protocol_whitelist file ", "-i file:tcp://127.0.0.1:1\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ffprobe arguments = %q, want %q", got, want)
+		}
 	}
 }
