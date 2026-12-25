@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -421,6 +422,7 @@ func removeOwnedSocket(sockPath string, socketInfo, pidInfo os.FileInfo) {
 func (s *Server) acceptLoop() {
 	defer s.wg.Done()
 	full := false
+	refusals := make(chan struct{}, maxConcurrentConns)
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil {
@@ -449,7 +451,18 @@ func (s *Server) acceptLoop() {
 					applog.Warn("ipc: refuse a connection: %d connections are open", maxConcurrentConns)
 				}
 				full = true
-				refuseConn(conn)
+				select {
+				case refusals <- struct{}{}:
+					s.wg.Add(1)
+					go func() {
+						defer s.wg.Done()
+						defer func() { <-refusals }()
+						defer conn.Close()
+						refuseConn(conn)
+					}()
+					continue
+				default:
+				}
 			}
 			_ = conn.Close()
 			continue
@@ -461,16 +474,19 @@ func (s *Server) acceptLoop() {
 }
 
 // refuseConn names the connection limit to the client. The frame has no id,
-// because the server reads no request.
+// because the server does not parse refused requests.
 func refuseConn(conn net.Conn) {
 	frame, err := Response{Error: Errorf(CodeUnavailable, "too many connections: cliamp serves %d at the same time", maxConcurrentConns)}.MarshalJSON()
 	if err != nil {
 		return
 	}
-	// The frame fits in the buffer of a new connection, so the write does not
-	// hold up the accept loop.
-	_ = conn.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+	_ = conn.SetDeadline(time.Now().Add(100 * time.Millisecond))
 	_, _ = conn.Write(append(frame, '\n'))
+	// Closing with unread input can discard the refusal on Windows.
+	if half, ok := conn.(interface{ CloseWrite() error }); ok {
+		_ = half.CloseWrite()
+	}
+	_, _ = io.CopyN(io.Discard, conn, maxIPCFrameSize)
 }
 
 // ownedByUser reports whether this user owns a directory or a symlink. Tests
