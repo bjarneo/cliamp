@@ -497,10 +497,17 @@ func TestHungFileKeepsThePlayerResponsive(t *testing.T) {
 	checkRamp(t, speakerRead(t, p, 1000), 0)
 
 	release := file.hang()
-	speakerRead(t, p, 100) // makes the prefetch read again
-	for range 100 {
-		speakerRead(t, p, 100)
-	}
+	within(t, 5*time.Second, "the file decoder to stall", func() {
+		for {
+			select {
+			case <-file.waits:
+				return
+			default:
+				speakerRead(t, p, 100)
+			}
+		}
+	})
+	speakerRead(t, p, len(p.current.livePrefetch.play.buf))
 	if got := speakerRead(t, p, 100); slices.Max(got) != 0 {
 		t.Fatalf("a hung file gave the samples %v, want silence", got)
 	}

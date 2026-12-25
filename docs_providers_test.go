@@ -56,7 +56,7 @@ func TestProviderGuideListsInterfaces(t *testing.T) {
 			names = append(names, m[1])
 		}
 	}
-	_, section, ok := strings.Cut(string(guide), "\n## Capability Interfaces (optional)\n")
+	_, section, ok := strings.Cut(strings.ReplaceAll(string(guide), "\r\n", "\n"), "\n## Capability Interfaces (optional)\n")
 	if !ok {
 		t.Fatal("docs/provider-development.md has no Capability Interfaces section")
 	}

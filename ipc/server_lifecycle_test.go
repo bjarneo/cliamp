@@ -571,6 +571,10 @@ func TestNewServerRefusesTheDirectoryOfAnotherUser(t *testing.T) {
 			t.Cleanup(func() { ownedByUser = original })
 			ownedByUser = func(info os.FileInfo) bool { return original(info) && !tt.foreign(info) }
 			link, target := linkedDir(t, shortTempDir(t))
+			before, err := os.Stat(target)
+			if err != nil {
+				t.Fatal(err)
+			}
 			server, err := NewServer(filepath.Join(link, "cliamp.sock"))
 			if err == nil {
 				_ = server.Close()
@@ -579,8 +583,12 @@ func TestNewServerRefusesTheDirectoryOfAnotherUser(t *testing.T) {
 			if !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("NewServer error = %v, want %q", err, tt.wantErr)
 			}
-			if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o755 {
-				t.Fatalf("target mode = %v, %v, want 0755", info.Mode().Perm(), err)
+			info, err := os.Stat(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != before.Mode().Perm() {
+				t.Fatalf("target mode = %o, want unchanged %o", info.Mode().Perm(), before.Mode().Perm())
 			}
 		})
 	}

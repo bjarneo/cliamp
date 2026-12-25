@@ -172,6 +172,13 @@ export const community: CommunityPlugin[] = [
     author: 'AlexZeitler',
     format: 'wasm',
   },
+  {
+    name: 'cliamp-plugin-fm',
+    url: 'https://github.com/jlynch80/cliamp-plugin-fm',
+    desc: 'FM and NOAA weather radio from an RTL-SDR USB adapter, with a station scan and RDS song titles. Needs a helper program',
+    author: 'jlynch80',
+    format: 'wasm',
+  },
 ];
 
 const forges: Record<string, string> = { 'github.com': '', 'gitlab.com': 'gitlab:', 'codeberg.org': 'codeberg:' };
