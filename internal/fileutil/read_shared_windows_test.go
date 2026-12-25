@@ -1,11 +1,14 @@
 package fileutil
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestWindowsLongPath(t *testing.T) {
@@ -65,6 +68,9 @@ func TestRenameFileRejectsSourceSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, source); err != nil {
+		if errors.Is(err, windows.ERROR_PRIVILEGE_NOT_HELD) {
+			t.Skipf("symlink creation requires Windows privileges: %v", err)
+		}
 		t.Fatal(err)
 	}
 	if err := renameFile(source, destination); !os.IsPermission(err) {
