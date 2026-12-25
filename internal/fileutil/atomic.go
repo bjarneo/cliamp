@@ -99,7 +99,7 @@ func replaceFileAtomic(path string, data []byte, perm os.FileMode, secureDir boo
 		return fmt.Errorf("close temporary file: %w", err)
 	}
 	tmp = nil
-	if err = os.Rename(tmpPath, path); err != nil {
+	if err = renameFile(tmpPath, path); err != nil {
 		return fmt.Errorf("replace file: %w", err)
 	}
 
