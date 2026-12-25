@@ -54,21 +54,33 @@ type char struct {
 // right-to-left script or an Arabic-Indic digit. A mark alone does not count:
 // Kitty image placeholders carry Hebrew and Arabic marks.
 func HasRTL(s string) bool {
+	rtl, _ := scan(s)
+	return rtl
+}
+
+// scan reads s up to the first character that HasRTL looks for. mark is the
+// position of the first mark before it, or -1. Frame calls scan for each frame,
+// so it reads bytes and decodes only the characters that can be right-to-left.
+func scan(s string) (rtl bool, mark int) {
+	mark = -1
 	for i := 0; i < len(s); {
 		b := s[i]
 		// The first right-to-left letter is U+05BE, so its first byte is 0xD6.
 		// The 3-byte ranges start with 0xE0 or 0xEF, the 4-byte ones with 0xF0.
 		if b < 0xD6 || b > 0xE0 && b < 0xEF {
+			if b == markByte && mark < 0 && isMarkAt(s, i) {
+				mark = i
+			}
 			i++
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if isRTL(r) {
-			return true
+			return true, mark
 		}
 		i += size
 	}
-	return false
+	return false, mark
 }
 
 func isRTL(r rune) bool {
@@ -145,18 +157,53 @@ func IsMark(r rune) bool {
 	return r >= '\u2066' && r <= boundaryRune || r == windowStartRune || r == windowEndRune
 }
 
+// Each mark is markLen bytes and starts with markByte.
+const (
+	markByte = 0xE2
+	markLen  = 3
+)
+
+// isMarkAt is IsMark for the character at position i of s.
+func isMarkAt(s string, i int) bool {
+	if len(s)-i < markLen || s[i] != markByte {
+		return false
+	}
+	switch s[i+1] {
+	case 0x80: // U+202C, U+202D
+		return s[i+2] == 0xAC || s[i+2] == 0xAD
+	case 0x81: // U+2066 to U+2069
+		return s[i+2] >= 0xA6 && s[i+2] <= 0xA9
+	}
+	return false
+}
+
 // Strip removes the marks of Field and Window. It converts a frame for a
 // terminal that reorders text itself.
 func Strip(s string) string {
-	if !strings.ContainsFunc(s, IsMark) {
-		return s
-	}
-	return strings.Map(func(r rune) rune {
-		if IsMark(r) {
-			return -1
+	for i := range len(s) {
+		if s[i] == markByte && isMarkAt(s, i) {
+			return stripFrom(s, i)
 		}
-		return r
-	}, s)
+	}
+	return s
+}
+
+// stripFrom is Strip for s with its first mark at position mark.
+func stripFrom(s string, mark int) string {
+	var out strings.Builder
+	out.Grow(len(s) - markLen)
+	start := 0
+	for i := mark; i < len(s); {
+		if s[i] != markByte || !isMarkAt(s, i) {
+			i++
+			continue
+		}
+		out.WriteString(s[start:i])
+		i += markLen
+		start = i
+	}
+	out.WriteString(s[start:])
+	return out.String()
 }
 
 // seal keeps the text after a removed mark apart from the text before it. An Arabic number sign
@@ -215,8 +262,12 @@ func splitTail(s string) (text, tail string) {
 // sequence other than underline on or off end each segment. Each line keeps its
 // width.
 func Frame(s string) string {
-	if !HasRTL(s) {
-		return Strip(s)
+	rtl, mark := scan(s)
+	switch {
+	case !rtl && mark < 0:
+		return s
+	case !rtl:
+		return stripFrom(s, mark)
 	}
 	f := framer{src: s}
 	f.out.Grow(len(s) + len(s)/8)

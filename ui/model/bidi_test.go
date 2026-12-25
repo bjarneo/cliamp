@@ -637,3 +637,37 @@ func TestInfoRowsKeepTheOrderOfTheValue(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkBidiView compares a complete View with and without the conversion.
+// The spectrum changes between two frames, as it does during playback.
+func BenchmarkBidiView(b *testing.B) {
+	for _, size := range [][2]int{{80, 24}, {160, 48}} {
+		for _, content := range []struct {
+			name string
+			rtl  int
+		}{{"plain", 0}, {"rtl_title", 1}, {"rtl_list", 200}} {
+			for _, on := range []bool{false, true} {
+				b.Run(fmt.Sprintf("%dx%d/%s/on=%t", size[0], size[1], content.name, on), func(b *testing.B) {
+					m := newBenchmarkPlaybackModel(200)
+					tracks := m.playlist.Tracks()
+					for i := range content.rtl {
+						tracks[i].Title, tracks[i].Artist = fmt.Sprintf("%s %d", arTitle, i), arSong
+					}
+					m.playlist.Replace(tracks)
+					m.setPlaybackTrack(tracks[0])
+					m.width, m.height = size[0], size[1]
+					m.SetBidi(on)
+					m.recomputeLayout()
+					m.refreshChrome()
+					if got := bidi.HasRTL(m.View().Content); got != (content.rtl > 0) {
+						b.Fatalf("frame has right-to-left text: %t", got)
+					}
+					b.ReportAllocs()
+					for b.Loop() {
+						_ = m.View()
+					}
+				})
+			}
+		}
+	}
+}

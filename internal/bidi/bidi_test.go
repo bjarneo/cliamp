@@ -415,3 +415,26 @@ func FuzzFrame(f *testing.F) {
 		}
 	})
 }
+
+// Strip and scan read bytes, so they must agree with IsMark on each character
+// near the marks.
+func TestStripMatchesIsMark(t *testing.T) {
+	for r := rune(0x2000); r < 0x20C0; r++ {
+		in, want := "a"+string(r)+"b", "a"+string(r)+"b"
+		if IsMark(r) {
+			want = "ab"
+		}
+		if got := Strip(in); got != want {
+			t.Errorf("Strip(%+q) = %+q, want %+q", in, got, want)
+		}
+		if got := Frame(in); got != want {
+			t.Errorf("Frame(%+q) = %+q, want %+q", in, got, want)
+		}
+	}
+	for _, in := range []string{"", "\xe2", "a\xe2\x81", "\xe2\x80", "\xe2\x81\xa9", "\xe2\xe2\x81\xa8a\xe2\x81\xa9\xe2"} {
+		want := strings.NewReplacer("\u2068", "", "\u2069", "").Replace(in)
+		if got := Strip(in); got != want {
+			t.Errorf("Strip(%+q) = %+q, want %+q", in, got, want)
+		}
+	}
+}
