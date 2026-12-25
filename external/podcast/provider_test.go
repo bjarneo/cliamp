@@ -1117,6 +1117,46 @@ func TestSubscriptionFromAnotherInstanceCanBeRemoved(t *testing.T) {
 	}
 }
 
+// An initial subscription read must not hold the Windows file open while
+// another instance replaces it under the writer lock.
+func TestSubscriptionsInitialReadUsesTheWriterLock(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	p := New("us")
+	unlock, err := lockStore(p.subscriptionPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if unlock != nil {
+			_ = unlock()
+		}
+	}()
+	started, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		close(started)
+		p.ensureLoaded()
+		close(done)
+	}()
+	<-started
+	select {
+	case <-done:
+		t.Fatal("initial subscription read bypassed the writer lock")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+	unlock = nil
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("initial subscription read did not finish after the writer unlocked")
+	}
+	if p.storeErr != nil {
+		t.Fatal(p.storeErr)
+	}
+}
+
 func TestParallelInstancesKeepEveryChange(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLIAMP_CONFIG_DIR", dir)

@@ -72,8 +72,12 @@ func TestEmberScopeResizeAtZeroDelta(t *testing.T) {
 	for _, size := range []struct{ cols, rows int }{{148, 96}, {200, 100}} {
 		t.Run(fmt.Sprintf("%dx%d", size.cols, size.rows), func(t *testing.T) {
 			canvas.resize(size.cols, size.rows)
+			before := e.tick
 			// Both driver paths resize the engine before drawing the frame.
 			e.resize(size.cols, size.rows)
+			if e.tick != before {
+				t.Fatal("resize advanced the scene before a frame delta was known")
+			}
 			e.draw(&musicVisInput{}, &canvas)
 			visible := false
 			for _, ink := range canvas.cells {

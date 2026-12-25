@@ -323,6 +323,7 @@ type emberScopeEngine struct {
 	side  int
 	bw    int
 	bh    int
+	fresh bool // resized since the last draw
 
 	sparks  [esSparks]esSpark
 	anchors [esAnchors][2]float32
@@ -381,8 +382,7 @@ func (e *emberScopeEngine) resize(cols, rows int) {
 	clear(e.heat[e.front][:e.bw*e.bh])
 	clear(e.sparks[:])
 	e.restAnchors()
-	// Seed the first picture even when a resize is rendered before a tick.
-	e.burn(1 / esStepHz)
+	e.fresh = true
 }
 
 func (e *emberScopeEngine) geo() esGeo {
@@ -770,6 +770,11 @@ func (e *emberScopeEngine) draw(in *musicVisInput, canvas *musicVisCanvas) {
 	e.resize(cols, rows)
 
 	dt := mvClamp(in.dt, 0, 0.1)
+	if e.fresh && dt == 0 {
+		// A paused resize still needs its first picture before the next tick.
+		dt = 1 / esStepHz
+	}
+	e.fresh = false
 	esFollow(&e.bass, esMean(in, 0, 0.12), dt, 25, 1.6)
 	esFollow(&e.mid, esMean(in, 0.15, 0.5), dt, 25, 1.2)
 	esFollow(&e.treble, esMean(in, 0.55, 1.0), dt, 25, 2.0)
