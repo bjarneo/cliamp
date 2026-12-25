@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bjarneo/cliamp/applog"
@@ -135,6 +136,7 @@ type Server struct {
 
 	done      chan struct{}
 	wg        sync.WaitGroup
+	refusals  atomic.Int32
 	closeOnce sync.Once
 	closeErr  error
 
@@ -450,7 +452,18 @@ func (s *Server) acceptLoop() {
 					applog.Warn("ipc: refuse a connection: %d connections are open", maxConcurrentConns)
 				}
 				full = true
-				refuseConn(conn)
+				// Bound rejected-client cleanup independently of the accept loop.
+				if s.refusals.Add(1) <= maxConcurrentConns {
+					s.wg.Add(1)
+					go func() {
+						defer s.wg.Done()
+						defer s.refusals.Add(-1)
+						defer conn.Close()
+						refuseConn(conn)
+					}()
+					continue
+				}
+				s.refusals.Add(-1)
 			}
 			_ = conn.Close()
 			continue

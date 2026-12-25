@@ -23,42 +23,59 @@ func episodeTrack(guid, path string) playlist.Track {
 	return playlist.Track{Path: path, Title: "Ep", Stream: true, ProviderMeta: meta}
 }
 
-// Initial reads must not overlap another instance replacing the Windows file.
-func TestProgressInitialReadUsesTheWriterLock(t *testing.T) {
+// A reader must not wait for the writer's lock, including on a render query.
+func TestProgressInitialReadDoesNotWaitForTheWriterLock(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
-	s := newProgressStore()
+	p := New("us")
+	s := p.progress
 	unlock, err := lockStore(s.path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	done := make(chan struct{})
 	defer func() {
-		if unlock != nil {
-			_ = unlock()
-		}
+		_ = unlock()
+		<-done
 	}()
-	started, done := make(chan struct{}), make(chan struct{})
 	go func() {
-		close(started)
-		s.ensureLoaded()
+		p.HasPlaybackState()
 		close(done)
 	}()
-	<-started
-	select {
-	case <-done:
-		t.Fatal("initial read bypassed the writer lock")
-	case <-time.After(50 * time.Millisecond):
-	}
-	if err := unlock(); err != nil {
-		t.Fatal(err)
-	}
-	unlock = nil
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("initial read did not finish after the writer unlocked")
+		t.Fatal("initial progress read waited for the writer lock")
 	}
 	if s.loadErr != nil {
 		t.Fatal(s.loadErr)
+	}
+}
+
+func TestPlaybackStateReadsDoNotRequireAWritableLockFile(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	track := episodeTrack("saved", "https://cdn.example.com/saved.mp3")
+	s := newProgressStore()
+	s.record(track, 2*time.Minute, time.Hour)
+	if err := s.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(s.path + ".lock"); err != nil {
+		t.Fatal(err)
+	}
+	// An unusable lock path must not prevent reading existing progress.
+	if err := os.Mkdir(s.path+".lock", 0700); err != nil {
+		t.Fatal(err)
+	}
+	p := New("us")
+	if !p.HasPlaybackState() {
+		t.Fatal("cold progress query required a writable lock file")
+	}
+	// After the initial shared read, further queries use the memory snapshot.
+	if err := os.Remove(s.path); err != nil {
+		t.Fatal(err)
+	}
+	if state, ok := p.PlaybackState(track); !ok || state.Position != 2*time.Minute {
+		t.Fatalf("snapshot = %+v, %v; want the saved position", state, ok)
 	}
 }
 

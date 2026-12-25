@@ -90,14 +90,7 @@ func (p *Provider) ensureLoaded() {
 		if p.subscriptionPath == "" {
 			return
 		}
-		// On Windows an open reader prevents the writer replacing the file.
-		// Initial reads must therefore share the read-merge-write lock.
-		var loaded []show
-		unlock, err := lockStore(p.subscriptionPath)
-		if err == nil {
-			loaded, err = readSubscriptions(p.subscriptionPath)
-			_ = unlock()
-		}
+		loaded, err := readSubscriptions(p.subscriptionPath)
 		if err == nil && loaded == nil {
 			return
 		}
@@ -115,7 +108,7 @@ func (p *Provider) ensureLoaded() {
 // readSubscriptions reads the subscriptions file. It returns nil for a missing
 // file.
 func readSubscriptions(path string) ([]show, error) {
-	data, err := os.ReadFile(path)
+	data, err := fileutil.ReadFileShared(path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -495,7 +488,7 @@ func saveSubscription(path string, s show, subscribed bool, at int) ([]show, err
 	return subscriptions, fileutil.WriteFileAtomic(path, append(data, '\n'), 0o600)
 }
 
-// lockStore serializes readers and writers of a podcast file across processes.
+// lockStore serializes writers of a podcast file across cliamp processes.
 // It creates the config directory first, because the lock file needs it.
 func lockStore(path string) (func() error, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

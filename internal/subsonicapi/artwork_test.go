@@ -102,7 +102,7 @@ func TestArtworkForReturnsALocalCopy(t *testing.T) {
 	}
 	path := u.Path
 	if runtime.GOOS == "windows" {
-		path = strings.TrimPrefix(path, "/")
+		path = windowsArtworkPath(path)
 	}
 	if data, err := os.ReadFile(filepath.FromSlash(path)); err != nil || string(data) != pngCover {
 		t.Fatalf("cached cover = %q, %v, want the image of the server", data, err)
@@ -112,6 +112,32 @@ func TestArtworkForReturnsALocalCopy(t *testing.T) {
 	}
 	if got := requests(); len(got) != 2 || got[0] != "getSong with-cover" || got[1] != "getCoverArt al-1" {
 		t.Fatalf("requests = %q, want 1 lookup and 1 download", got)
+	}
+}
+
+func windowsArtworkPath(name string) string {
+	if len(name) >= 4 && name[0] == '/' && name[2] == ':' && name[3] == '/' &&
+		(name[1] >= 'A' && name[1] <= 'Z' || name[1] >= 'a' && name[1] <= 'z') {
+		return name[1:]
+	}
+	return name
+}
+
+func TestWindowsArtworkFileURLPaths(t *testing.T) {
+	for _, tt := range []struct{ name, want string }{
+		{"/C:/cache/cover.jpg", "C:/cache/cover.jpg"},
+		{"/c:/cache/cover.jpg", "c:/cache/cover.jpg"},
+		{"//server/share/cover.jpg", "//server/share/cover.jpg"},
+		{"/cache/cover.jpg", "/cache/cover.jpg"},
+		{"C:/cache/cover.jpg", "C:/cache/cover.jpg"},
+		{"/1:/cache/cover.jpg", "/1:/cache/cover.jpg"},
+		{"/C:relative.jpg", "/C:relative.jpg"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := windowsArtworkPath(tt.name); got != tt.want {
+				t.Fatalf("path = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

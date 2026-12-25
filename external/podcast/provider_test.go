@@ -1117,43 +1117,54 @@ func TestSubscriptionFromAnotherInstanceCanBeRemoved(t *testing.T) {
 	}
 }
 
-// An initial subscription read must not hold the Windows file open while
-// another instance replaces it under the writer lock.
-func TestSubscriptionsInitialReadUsesTheWriterLock(t *testing.T) {
+func TestSubscriptionsInitialReadDoesNotWaitForTheWriterLock(t *testing.T) {
 	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
 	p := New("us")
 	unlock, err := lockStore(p.subscriptionPath)
 	if err != nil {
 		t.Fatal(err)
 	}
+	done := make(chan struct{})
 	defer func() {
-		if unlock != nil {
-			_ = unlock()
-		}
+		_ = unlock()
+		<-done
 	}()
-	started, done := make(chan struct{}), make(chan struct{})
 	go func() {
-		close(started)
 		p.ensureLoaded()
 		close(done)
 	}()
-	<-started
-	select {
-	case <-done:
-		t.Fatal("initial subscription read bypassed the writer lock")
-	case <-time.After(50 * time.Millisecond):
-	}
-	if err := unlock(); err != nil {
-		t.Fatal(err)
-	}
-	unlock = nil
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("initial subscription read did not finish after the writer unlocked")
+		t.Fatal("initial subscription read waited for the writer lock")
 	}
 	if p.storeErr != nil {
 		t.Fatal(p.storeErr)
+	}
+}
+
+func TestSubscriptionReadsDoNotRequireAWritableLockFile(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	p := New("us")
+	path := p.subscriptionPath
+	want := []show{{Title: "Saved", FeedURL: "https://example.com/feed"}}
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0400); err != nil {
+		t.Fatal(err)
+	}
+	// Creating or opening a writable lock file here is impossible on every OS.
+	if err := os.Mkdir(path+".lock", 0700); err != nil {
+		t.Fatal(err)
+	}
+	p.ensureLoaded()
+	if p.storeErr != nil {
+		t.Fatal(p.storeErr)
+	}
+	if !slices.Equal(p.subscriptions, want) {
+		t.Fatalf("subscriptions = %+v, want %+v", p.subscriptions, want)
 	}
 }
 

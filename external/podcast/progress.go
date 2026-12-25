@@ -115,18 +115,7 @@ func (s *progressStore) ensureLoaded() {
 		if s.path == "" {
 			return
 		}
-		// Windows cannot replace a file while an unshared reader has it open.
-		// Initial reads use the same lock as read-merge-write flushes.
-		unlock, err := lockStore(s.path)
-		if err != nil {
-			s.mu.Lock()
-			s.loadErr = err
-			s.mu.Unlock()
-			applog.Warn("podcast progress: %v; positions will not be saved", err)
-			return
-		}
-		defer unlock()
-		data, err := os.ReadFile(s.path)
+		data, err := fileutil.ReadFileShared(s.path)
 		if os.IsNotExist(err) {
 			return
 		}
