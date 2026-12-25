@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -71,6 +73,32 @@ func TestMetadataFields(t *testing.T) {
 				t.Fatalf("metadata fields = %#v, want %#v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestMetadataLocalFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "track.flac")
+	if err := os.WriteFile(path, make([]byte, 500_000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := keybindingTestModel()
+	m.playlist.Add(playlist.Track{Path: path, Title: "Song", DurationSecs: 20})
+	want := []metadataField{{"Title", "Song"}, {"Length", "0:20"}, {"Codec", "FLAC"}, {"Bitrate", "200 kbps"}}
+	if got := m.metadataFields(); !slices.Equal(got, want) {
+		t.Fatalf("metadata fields = %#v, want %#v", got, want)
+	}
+}
+
+func TestMetadataPlayingPluginFormat(t *testing.T) {
+	m := keybindingTestModel()
+	track := playlist.Track{Path: "https://example.invalid/live", Title: "Station", Stream: true}
+	m.playlist.Add(track)
+	m.setPlaybackTrack(track)
+	m.player.(*playbackFakeEngine).playing = true
+	m.handlePluginStreamFormat(PluginStreamFormatMsg{Codec: "flac", Bitrate: 1499, Path: track.Path})
+	want := []metadataField{{"Title", "Station"}, {"Codec", "FLAC"}, {"Bitrate", "1499 kbps"}}
+	if got := m.metadataFields(); !slices.Equal(got, want) {
+		t.Fatalf("metadata fields = %#v, want %#v", got, want)
 	}
 }
 
@@ -169,12 +197,13 @@ func TestMetadataMissingSelectionAndPathPrivacy(t *testing.T) {
 		name  string
 		setup func(*Model)
 		path  string
+		want  []metadataField
 	}{
-		{"nil playlist", func(m *Model) { m.playlist = nil }, ""},
-		{"empty playlist", func(m *Model) { m.playlist = playlist.New() }, ""},
-		{"invalid cursor", func(m *Model) { m.plCursor = m.playlist.Len() }, ""},
-		{"local path only", nil, "/private/music/file.mp3"},
-		{"URL only", nil, "https://example.invalid/stream?token=private"},
+		{"nil playlist", func(m *Model) { m.playlist = nil }, "", nil},
+		{"empty playlist", func(m *Model) { m.playlist = playlist.New() }, "", nil},
+		{"invalid cursor", func(m *Model) { m.plCursor = m.playlist.Len() }, "", nil},
+		{"local path only", nil, "/private/music/file.mp3", []metadataField{{"Codec", "MP3"}}},
+		{"URL only", nil, "https://example.invalid/stream?token=private", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := newLayoutTestModel(100, 30)
@@ -183,11 +212,11 @@ func TestMetadataMissingSelectionAndPathPrivacy(t *testing.T) {
 			} else {
 				m.playlist.SetTrack(0, playlist.Track{Path: tt.path})
 			}
-			if fields := m.metadataFields(); len(fields) != 0 {
-				t.Fatalf("missing metadata produced fields: %#v", fields)
+			if fields := m.metadataFields(); !slices.Equal(fields, tt.want) {
+				t.Fatalf("metadata fields = %#v, want %#v", fields, tt.want)
 			}
 			pane := ansi.Strip(strings.Join(m.renderMetadataPane(8), "\n"))
-			if !strings.Contains(pane, "No metadata available") || strings.Contains(pane, "Path") || tt.path != "" && strings.Contains(pane, tt.path) {
+			if (len(tt.want) == 0 && !strings.Contains(pane, "No metadata available")) || (len(tt.want) > 0 && strings.Contains(pane, "No metadata available")) || strings.Contains(pane, "Path") || tt.path != "" && strings.Contains(pane, tt.path) {
 				t.Fatalf("missing-metadata sidebar = %q", pane)
 			}
 			info := ansi.Strip(strings.Join(m.infoLines(), "\n"))

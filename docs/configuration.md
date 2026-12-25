@@ -329,12 +329,15 @@ uses fields already loaded on that track, with no provider or network lookup.
 Provider browsers and other list views do not show the section.
 
 Available fields are Title, Artist (Show for podcast episodes), Album, Genre
-(Tags for live radio), Date or Year, Track or Episode, and Length. Album is
-omitted when it duplicates the artist/show. A podcast publication Date takes
-precedence over Year. Radio can also show Country, Region, Codec, Bitrate in
-kbps, and Type: Live radio. A yt-dlp stream that is live shows Type: Live
-stream. Live now-playing text appears as Playing only when the selected stream
-is the one playing. Unknown fields are omitted.
+(Tags for live radio), Date or Year, Track or Episode, Length, Codec, and
+Bitrate in kbps. Album is omitted when it duplicates the artist/show. A podcast
+publication Date takes precedence over Year. Codec and Bitrate appear when
+known: a local file uses its extension and average bitrate from the file size
+and length, radio uses its station metadata, and the playing plugin stream uses
+the format the plugin reports. Radio can also show Country, Region, and Type:
+Live radio. A yt-dlp stream that is live shows Type: Live stream. Live
+now-playing text appears as Playing only when the selected stream is the one
+playing. Unknown fields are omitted.
 
 In the full two-column layout, opening Metadata can borrow visualizer rows,
 keeping at least one row when the visualizer is enabled. It does not overwrite

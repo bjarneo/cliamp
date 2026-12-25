@@ -1,8 +1,11 @@
 package model
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"charm.land/lipgloss/v2"
@@ -73,9 +76,10 @@ func (m Model) metadataFields() []metadataField {
 	add("ReplayGain", m.replayGainText(track))
 	add("Country", track.Meta("radio.country"))
 	add("Region", track.Meta("radio.state"))
-	add("Codec", track.Meta("radio.codec"))
-	if bitrate := track.Meta("radio.bitrate"); bitrate != "" {
-		add("Bitrate", bitrate+" kbps")
+	codec, bitrate := m.metadataFormat(track)
+	add("Codec", strings.ToUpper(metadataText(codec)))
+	if bitrate > 0 {
+		add("Bitrate", strconv.Itoa(bitrate)+" kbps")
 	}
 	if track.IsLive() {
 		if playlist.IsYTDL(track.Path) {
@@ -83,11 +87,73 @@ func (m Model) metadataFields() []metadataField {
 		} else {
 			add("Type", "Live radio")
 		}
-		if playing, _ := m.currentPlaybackTrack(); m.player != nil && m.player.IsPlaying() && track.Path != "" && track.Path == playing.Path {
+		if m.metadataTrackPlaying(track) {
 			add("Playing", m.effectiveStreamTitle())
 		}
 	}
 	return fields
+}
+
+// metadataFormat returns the codec and bitrate of track when already known.
+// Local files use their extension and, when the length is known, the average
+// bitrate from the file size. Radio metadata and the playing stream's reported
+// format take precedence when present.
+func (m Model) metadataFormat(track playlist.Track) (string, int) {
+	codec := track.Meta("radio.codec")
+	bitrate, _ := strconv.Atoi(track.Meta("radio.bitrate"))
+	if bitrate < 0 {
+		bitrate = 0
+	}
+	if m.metadataTrackPlaying(track) && m.pluginFormat != (PluginStreamFormatMsg{}) {
+		if m.pluginFormat.Codec != "" {
+			codec = m.pluginFormat.Codec
+		}
+		if m.pluginFormat.Bitrate > 0 {
+			bitrate = m.pluginFormat.Bitrate
+		}
+	}
+	if track.Stream || !plainLocalPath(track.Path) || !playlist.IsAudioFile(track.Path) {
+		return codec, bitrate
+	}
+	if codec == "" {
+		codec = strings.TrimPrefix(filepath.Ext(track.Path), ".")
+	}
+	if bitrate == 0 {
+		bitrate = m.localFileBitrate(track)
+	}
+	return codec, bitrate
+}
+
+// metadataTrackPlaying reports whether track is the one currently playing.
+func (m Model) metadataTrackPlaying(track playlist.Track) bool {
+	playing, _ := m.currentPlaybackTrack()
+	return m.player != nil && m.player.IsPlaying() && track.Path != "" && track.Path == playing.Path
+}
+
+// localFileBitrate returns the average bitrate in kbps of a local file whose
+// length is known. It returns 0 when the file or its length is unavailable.
+func (m Model) localFileBitrate(track playlist.Track) int {
+	secs := track.KnownDurationSecs()
+	if secs == 0 && m.metadataTrackPlaying(track) {
+		if dur := playlist.KnownDuration(m.cachedDur); dur > 0 {
+			secs = int(dur / time.Second)
+		}
+	}
+	if secs == 0 {
+		secs = playlist.KnownSecs(m.listening.lengths[track.Path])
+	}
+	if secs <= 0 {
+		return 0
+	}
+	info, err := os.Stat(track.Path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+		return 0
+	}
+	kbps := int(info.Size() * 8 / (int64(secs) * 1000))
+	if kbps <= 0 {
+		return 0
+	}
+	return kbps
 }
 
 // metadataPaneRows reserves details only after every direct setting can fit.
