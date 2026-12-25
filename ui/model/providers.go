@@ -57,6 +57,15 @@ func (m *Model) switchProvider(idx int) tea.Cmd {
 	if idx < 0 || idx >= len(m.providers) {
 		return nil
 	}
+	if m.providers[idx].Key == providerKeyRadio {
+		// Keep the source that Radio was opened from, for the R toggle.
+		if m.provider != nil && m.provPillIdx >= 0 && m.provPillIdx < len(m.providers) &&
+			m.provPillIdx != idx && m.providers[m.provPillIdx].Key != providerKeyRadio {
+			m.ensureRuntime().radioReturn = m.provPillIdx + 1
+		}
+	} else if m.rt != nil {
+		m.rt.radioReturn = 0
+	}
 	pane := &m.provPane
 	if !pane.picking && !m.providerCatalogSearching() && pane.cursor >= 0 && pane.cursor < len(pane.lists) {
 		if pane.places == nil {
@@ -598,9 +607,19 @@ func providerKeyForShortcut(key string) string {
 }
 
 // switchToProvider finds a provider by config key and switches to it.
-// Returns nil if the provider is not configured, leaving a status hint so
-// a Shift+letter shortcut never dies silently on a fresh config.
+// R toggles: while Radio is active it returns to the source Radio was opened
+// from. Returns nil if the provider is not configured, leaving a status hint
+// so a Shift+letter shortcut never dies silently on a fresh config.
 func (m *Model) switchToProvider(key string) tea.Cmd {
+	if key == providerKeyRadio && m.activeProviderKey() == providerKeyRadio {
+		if i := m.radioReturnIdx() - 1; i >= 0 && i < len(m.providers) && m.providers[i].Key != providerKeyRadio {
+			return m.switchProvider(i)
+		}
+		if m.rt != nil {
+			m.rt.radioReturn = 0
+		}
+		return nil
+	}
 	for i, pe := range m.providers {
 		if pe.Key == key {
 			return m.switchProvider(i)
@@ -608,6 +627,14 @@ func (m *Model) switchToProvider(key string) tea.Cmd {
 	}
 	m.warnMissingProvider(key)
 	return nil
+}
+
+// radioReturnIdx returns the 1-based pill index to return to from Radio, or 0.
+func (m Model) radioReturnIdx() int {
+	if m.rt == nil {
+		return 0
+	}
+	return m.rt.radioReturn
 }
 
 // hasProvider reports whether a provider with the config key registered.

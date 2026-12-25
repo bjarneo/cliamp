@@ -1,6 +1,6 @@
 # Radio
 
-cliamp ships with the [Radio Browser](https://www.radio-browser.info/) directory: more than 60,000 internet radio stations in more than 200 countries. Press `R` in the player to open it. When one server of the directory does not answer, cliamp asks another one.
+cliamp ships with the [Radio Browser](https://www.radio-browser.info/) directory: more than 60,000 internet radio stations in more than 200 countries. Press `R` in the player to open it. Press `R` again to return to the source you came from. When one server of the directory does not answer, cliamp asks another one.
 
 A list that long is only useful if you can cut it down. Browse it by location,
 filter the directory's genres and tags, or search for a station by name.
@@ -24,7 +24,7 @@ cliamp opens on the cliamp radio view: the channels cliamp runs on radio.cliamp.
 - Channels with songs come first, so the cursor starts on a playlist.
 - `Ctrl+R` reloads the channel list and its track counts.
 - Each channel shows who else is listening: `● 3 listening now`, or `○ quiet right now` when nobody is. Your own listening adds one to the channel you play. The counts come from the same statistics the website renders, and stay hidden when offline. cliamp loads them with the channel list, at most once every 5 minutes. An open list keeps its counts until you press `Ctrl+R`.
-- `R` opens the Radio provider with the station directory. The hint bar shows it as `R Radio directory`, so you can find the directory from the channel list. To come back, `Tab` to Source (`SRC`) and choose "cliamp radio" with `Left` and `Right`.
+- `R` toggles the Radio provider with the station directory. The hint bar shows it as `R Radio directory` on cliamp radio, so you can find the directory from the channel list. Press `R` again to return to the source you came from; while Radio is active the hint bar shows `R Previous source`.
 
 cliamp loads the channel list from `https://radio.cliamp.stream/stations`. The view is the default provider, `cliamp`. With `auto_play = true`, cliamp starts the live channel streams instead, so the music starts without a keypress. The daemon also starts with the live streams.
 
@@ -274,7 +274,7 @@ Unlike directory entries, these are not filtered to `http` and `https`. That fil
 
 | Key | Action |
 | --- | --- |
-| `R` | Open the radio provider |
+| `R` | Toggle the radio provider: open the station directory, or return to the previous source |
 | `/` | Search station names through the directory (Enter runs it, Esc clears) |
 | `f` | Favorite the selected station, or pin the selected country |
 | `N` | Open the country browser |

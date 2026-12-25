@@ -43,6 +43,7 @@ type runtimeServices struct {
 	openList     string               // activeProviderPlaylistID before the load of the list that opens
 	feedRow      feedLoad             // the last load of a feed row
 	failedLength time.Duration        // the length of the stream that broke last
+	radioReturn  int                  // 1-based pill index before the Radio provider, 0 when none
 }
 
 // resumePoint is the track and the position that the resume saver got last.

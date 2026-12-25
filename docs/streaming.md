@@ -74,7 +74,7 @@ cliamp https://www.xiaoyuzhoufm.com/episode/xxxx
 
 ## Radio Catalog
 
-Press `R` in the player to browse more than 60,000 online radio stations in the [Radio Browser](https://www.radio-browser.info/) directory. Use `/` to search by name. Press `Enter` to load a station and `Space` to play it.
+Press `R` in the player to browse more than 60,000 online radio stations in the [Radio Browser](https://www.radio-browser.info/) directory. Press `R` again to return to the previous source. Use `/` to search by name. Press `Enter` to load a station and `Space` to play it.
 
 To cut the list down, browse by country (`N`), pin the countries you listen to
 (`f`), or open **Browse genres & tags** in the radio pane and filter the full

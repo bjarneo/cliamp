@@ -16,7 +16,7 @@ export const keys = [
   ['* then 0–5', 'rate Navidrome track'],
   ['o', 'file browser'],
   ['u', 'load URL'],
-  ['R / O', 'radio / podcasts'],
+  ['R / O', 'radio toggle / podcasts'],
   ['Tab', 'cycle controls'],
   ['A', 'queue manager'],
   ['Shift+↑ / ↓', 'move track'],

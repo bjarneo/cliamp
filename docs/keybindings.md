@@ -192,7 +192,7 @@ and `Esc` cancels it.
 | `w` | Save the highlighted track to a local playlist. To save the complete loaded list, press `p` and then `w`. |
 | `N` | Open the active provider browser. In the radio pane, open the country browser. |
 | `L` | Open Local provider |
-| `R` | Open radio provider. While cliamp radio is active, the hint bar shows it as `R Radio directory`. |
+| `R` | Toggle the Radio provider: open the station directory from another source, or return to the previous source while Radio is active. While cliamp radio is active, the hint bar shows it as `R Radio directory`; while Radio is active, as `R Previous source`. |
 | `O` (`Shift+O`) | Open Podcasts provider |
 | `S` | Open Spotify provider |
 | `P` | Open Plex provider |
@@ -383,7 +383,7 @@ list at once.
 | `R` | Replace the playlist with all visible tracks and start from the top. It asks first when the playlist holds tracks. |
 | `q` | Queue the highlighted track to play next |
 | `s` | Cycle album sort (album list only) |
-| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider without opening the main pane. `Y` opens the next YouTube provider, as in the main view. On the track screen, `R` replaces the playlist instead. |
+| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider without opening the main pane. `R` toggles between Radio and the source you came from. `Y` opens the next YouTube provider, as in the main view. On the track screen, `R` replaces the playlist instead. |
 | `N` | In Jellyfin, and in Navidrome with `start_view`, reopen the browse-mode chooser. Elsewhere, switch to Navidrome. |
 | `Esc` `b` | Go back one level; close the browser |
 
@@ -422,7 +422,7 @@ Navidrome, Podcasts, or Local:
 | `Ctrl+F` | Run the provider online or server search (Spotify, Navidrome, NetEase, and others). |
 | `Ctrl+R` | Refresh the provider: reload the open podcast show in place, or return to the playlist list. For Mixcloud, also clear the cached `/me/` identity. |
 | `p` | Open the playlist as an overlay (the Local source shows it directly; create, rename, delete, add dirs/tracks) |
-| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider |
+| `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider; `R` toggles between Radio and the source you came from |
 | `N` | Open the browser of the provider on screen |
 | `Ctrl+P` | In Telegram, pick the chats, groups and bots that show up in the list. `Space` marks a row, `a` marks all rows and `n` marks none. `Enter` saves the choice, and `Esc` cancels it. |
 | `Space` `s` `>` `<` `←` `→` `+` `-` `]` `[` `m` `z` `r` `e` `t` `v` | The same action as in the player. A message shows the new value of a setting. In the Local source, the keys of the playlist manager apply instead. |

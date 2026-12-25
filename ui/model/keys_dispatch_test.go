@@ -78,6 +78,58 @@ func TestProviderShortcutsSwitchFromEveryFocus(t *testing.T) {
 	}
 }
 
+// R toggles the Radio provider: it opens Radio from another source and
+// returns to the source Radio was opened from on the next press.
+func TestRadioShortcutTogglesPreviousProvider(t *testing.T) {
+	t.Run("main playlist and provider pane", func(t *testing.T) {
+		for _, focus := range []focusArea{focusPlaylist, focusProvider} {
+			t.Run(focus.label(), func(t *testing.T) {
+				m := shortcutTestModel()
+				m.focus = focus
+				for i, want := range []string{"radio", "Other", "radio", "Other"} {
+					m.handleKey(tea.KeyPressMsg{Text: "R"})
+					if got := m.provider.Name(); got != want {
+						t.Fatalf("after R press %d provider = %q, want %q", i+1, got, want)
+					}
+					if m.focus != focusProvider {
+						t.Fatalf("after R press %d focus = %v, want provider pane", i+1, m.focus)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("opened through the source pill", func(t *testing.T) {
+		m := shortcutTestModel()
+		radioIdx := slices.IndexFunc(m.providers, func(e provider.Entry) bool { return e.Key == "radio" })
+		m.switchProvider(radioIdx)
+		if got := m.radioReturnIdx(); got != 1 {
+			t.Fatalf("radioReturnIdx = %d, want 1 for Other", got)
+		}
+
+		m.handleKey(tea.KeyPressMsg{Text: "R"})
+
+		if got := m.provider.Name(); got != "Other" {
+			t.Fatalf("provider after R = %q, want Other", got)
+		}
+	})
+
+	t.Run("radio without a previous source", func(t *testing.T) {
+		m := keybindingTestModel()
+		radio := commandsTestProvider{name: "Radio"}
+		m.providers = []provider.Entry{{Key: "radio", Name: "Radio", Provider: radio}}
+		m.provider = radio
+		m.provPillIdx = 0
+
+		if cmd := m.handleKey(tea.KeyPressMsg{Text: "R"}); cmd != nil {
+			t.Fatal("R with no previous source returned a command")
+		}
+		if got := m.provider.Name(); got != "Radio" {
+			t.Fatalf("provider = %q, want Radio", got)
+		}
+	})
+}
+
 // An installed plugin that does not run needs no install, and the install
 // command refuses it. The hint names the step that starts the plugin.
 func TestHintsForInstalledPluginThatDoesNotRun(t *testing.T) {

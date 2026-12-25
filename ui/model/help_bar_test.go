@@ -182,7 +182,7 @@ func TestHintBarFollowsFocusOnEveryTier(t *testing.T) {
 // TestHelpBarNamesRadioDirectory checks that the hint bar names R while the
 // cliamp radio view is active, so a user who opens on the channels can find
 // the Radio Browser directory. The Radio provider is the directory, so it
-// shows no hint there.
+// names the toggle back to the previous source instead.
 func TestHelpBarNamesRadioDirectory(t *testing.T) {
 	cliampRadio := provider.Entry{Key: "cliamp", Name: "cliamp radio", Provider: commandsTestProvider{name: "cliamp radio"}}
 	radio := provider.Entry{Key: "radio", Name: "Radio", Provider: commandsTestProvider{name: "Radio"}}
@@ -208,5 +208,31 @@ func TestHelpBarNamesRadioDirectory(t *testing.T) {
 				t.Fatalf("R Radio directory in %q = %v, want %v", help, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestHelpBarNamesRadioToggle checks the R hint while Radio is open from
+// cliamp radio: it names the previous source, and the keymap follows.
+func TestHelpBarNamesRadioToggle(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	cliampRadio := provider.Entry{Key: "cliamp", Name: "cliamp radio", Provider: commandsTestProvider{name: "cliamp radio"}}
+	radio := provider.Entry{Key: "radio", Name: "Radio", Provider: commandsTestProvider{name: "Radio"}}
+	m := New(&playbackFakeEngine{}, playlist.New(), []provider.Entry{cliampRadio, radio}, "cliamp", nil, nil, nil, nil, nil, nil)
+
+	m.switchToProvider("radio")
+
+	help := stripAnsi(m.buildCommandHelp(commandModeMain, 400))
+	if !strings.Contains(help, "R Previous source") {
+		t.Fatalf("help = %q, want R Previous source", help)
+	}
+	if strings.Contains(help, "R Radio directory") {
+		t.Fatalf("help = %q, still names the directory on Radio", help)
+	}
+	cmd, ok := m.findCommand(commandModeMain, "R")
+	if !ok {
+		t.Fatal("keymap has no R command")
+	}
+	if got := cmd.label(&m); got != "Previous source" {
+		t.Fatalf("keymap label = %q, want Previous source", got)
 	}
 }
