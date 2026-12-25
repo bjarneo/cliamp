@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -194,6 +195,64 @@ func TestPlaylistLabel(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("%s: playlistLabel = %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestPlaylistFilenames(t *testing.T) {
+	track := playlist.Track{
+		Path: "/music/Daft Punk - One More Time.mp3", Title: "Same Title", Artist: "Same Artist",
+		Album: "Same Album", DurationSecs: 300,
+	}
+	for _, tt := range []struct {
+		name      string
+		filenames bool
+		want      []string
+		absent    []string
+	}{
+		{"tags by default", false, []string{"Same Artist", "Same Title"}, []string{"One More Time.mp3"}},
+		{"file name", true, []string{"One More Time"}, []string{"One More Time.mp3", "Same Artist", "Same Title", "Same Album"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newLayoutTestModel(100, 30)
+			m.SetPlaylistFilenames(tt.filenames)
+			row := ansi.Strip(m.trackLine(track, trackRow{number: 1, digits: 1}))
+			for _, want := range tt.want {
+				if !strings.Contains(row, want) {
+					t.Errorf("row %q does not contain %q", row, want)
+				}
+			}
+			for _, absent := range tt.absent {
+				if strings.Contains(row, absent) {
+					t.Errorf("row %q contains %q", row, absent)
+				}
+			}
+			if ansi.StringWidth(row) != m.layout.panelWidth {
+				t.Errorf("row width = %d, want %d", ansi.StringWidth(row), m.layout.panelWidth)
+			}
+		})
+	}
+	t.Run("streams keep tags", func(t *testing.T) {
+		m := newLayoutTestModel(100, 30)
+		m.SetPlaylistFilenames(true)
+		stream := playlist.Track{Path: "https://example.invalid/file.mp3", Title: "Song", Artist: "Artist", Stream: true}
+		row := ansi.Strip(m.trackLine(stream, trackRow{number: 1, digits: 1}))
+		if !strings.Contains(row, "Artist") || !strings.Contains(row, "Song") {
+			t.Fatalf("stream row = %q, want tags", row)
+		}
+	})
+}
+
+func TestPlaylistSearchUsesFilenames(t *testing.T) {
+	m := newLayoutTestModel(80, 24)
+	m.playlist.Replace([]playlist.Track{
+		{Path: "/music/alpha.mp3", Title: "Same", Artist: "Same"},
+		{Path: "/music/beta.mp3", Title: "Same", Artist: "Same"},
+	})
+	m.SetPlaylistFilenames(true)
+	m.search.query = "beta"
+	m.updateSearch()
+	if !slices.Equal(m.search.results, []int{1}) {
+		t.Fatalf("search results = %v, want [1]", m.search.results)
 	}
 }
 

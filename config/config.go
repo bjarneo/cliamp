@@ -634,6 +634,7 @@ type Config struct {
 	HideSettingsPane bool                         // close the settings pane beside the playlist
 	KeepSearchOpen   bool                         // keep the Ctrl+F results open after q (queue next) or a (append)
 	ShowMetadata     bool                         // expand highlighted-track metadata below settings (default false)
+	ShowFilenames    bool                         // show local file names in playlist rows instead of tags
 	Expanded         bool                         // start with the playlist expanded (the Ctrl+X state)
 	AlbumHeaders     string                       // "always" or "never" fixes the album headers, "" follows the automatic rule
 	Bidi             string                       // "on" or "off" fixes the right-to-left display support, "" follows the terminal
@@ -680,6 +681,7 @@ func defaultConfig() Config {
 		BitDepth:        16,
 		PaddingH:        3,
 		PaddingV:        1,
+		ShowFilenames:   true,
 		Spotify:         SpotifyConfig{Bitrate: 320},
 		LogLevel:        "info",
 	}
@@ -1246,6 +1248,8 @@ func (c *Config) setTopLevel(key, val string) error {
 		return setBool(&c.KeepSearchOpen, val)
 	case "show_metadata":
 		return setBool(&c.ShowMetadata, val)
+	case "playlist_filenames":
+		return setBool(&c.ShowFilenames, val)
 	case "expanded":
 		return setBool(&c.Expanded, val)
 	case "album_headers":

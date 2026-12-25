@@ -21,6 +21,13 @@ func (m *Model) updateSearch() {
 		return
 	}
 	names := m.playlist.DisplayNames()
+	if m.showFilenames {
+		indices, tracks := m.playlist.OrderWindowShallow(0, m.playlist.Len())
+		names = make([]string, len(tracks))
+		for i, track := range tracks {
+			names[indices[i]] = m.trackRowName(track)
+		}
+	}
 	m.search.results = fuzzyRank(m.search.query, len(names), func(i int) string {
 		return names[i]
 	})

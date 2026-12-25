@@ -1590,6 +1590,7 @@ func (m Model) renderPlaylist() string {
 			savedPlaylist:    m.loadedPlaylist != "",
 			hasPlayed:        hasPlayed,
 			queueLen:         queueLen,
+			showFilenames:    m.showFilenames,
 		}
 		if m.caches.playlist.valid && m.caches.playlist.key == cacheKey {
 			return m.caches.playlist.value

@@ -71,6 +71,7 @@ type playlistCacheKey struct {
 	savedPlaylist    bool
 	hasPlayed        bool
 	queueLen         int
+	showFilenames    bool
 }
 
 type playlistRenderCache struct {

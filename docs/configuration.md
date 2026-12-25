@@ -155,6 +155,11 @@ keep_search_open = false
 # Show highlighted-playlist metadata below Settings (Ctrl+I toggles and saves).
 show_metadata = false
 
+# Show local file names (without the extension) in track rows instead of the
+# artist and title tags (default: true). Set to false to use the tags. Row
+# numbers, markers and durations stay. Now-playing and metadata keep the tags.
+playlist_filenames = true
+
 # Empty space around the UI: columns on the left and right (0-10, default 3)
 # and rows above and below (0-5, default 1).
 padding_horizontal = 3
@@ -274,6 +279,7 @@ Themes with a background color add a subtle tint to the selected row.
 When available, the track details include the audio format, station bitrate and decoder sample rate.
 The decoder rate can differ from the output device rate. The source appears beside the details when you browse another provider.
 Single-artist albums share a heading. Wider playlists use separate artist and title columns.
+`playlist_filenames = false` shows the artist and title tags in playlist, queue, search and provider track rows instead of the local file name without its extension (the default is `true`). Row numbers, markers and durations stay; now-playing, metadata, saved files, Track Info and IPC keep the tags and full path.
 
 With space below Settings, **Up next** previews up to three playable tracks. The preview follows the queue, shuffle and repeat modes.
 At the end of a shuffle cycle, the preview stops before the next random order.

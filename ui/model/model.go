@@ -606,6 +606,7 @@ type Model struct {
 	hideSettings   bool   // close the two-column settings pane beside the playlist
 	keepSearchOpen bool   // keep the Ctrl+F results open after q or a
 	showMetadata   bool   // expand highlighted-track metadata below settings
+	showFilenames  bool   // show local file names in track rows instead of tags
 	heightExpanded bool   // tracks whether manual 'x' expansion is active
 
 	// Cached per-tick to avoid repeated speaker.Lock() calls in View().

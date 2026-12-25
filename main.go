@@ -538,6 +538,9 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 	if cfg.ShowMetadata {
 		m.SetShowMetadata(true)
 	}
+	if cfg.ShowFilenames {
+		m.SetPlaylistFilenames(true)
+	}
 	if cfg.Expanded {
 		m.SetExpanded(true)
 	}

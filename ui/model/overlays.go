@@ -558,7 +558,7 @@ func (m *Model) plMgrRecomputeFilter() {
 		}
 	case plMgrScreenTracks:
 		for i, t := range m.plManager.tracks {
-			hay := fuzzy.Fold(t.DisplayName() + " " + t.Album + " " + t.Artist)
+			hay := fuzzy.Fold(t.DisplayName() + " " + t.Album + " " + t.Artist + " " + m.trackRowName(t))
 			if strings.Contains(hay, q) {
 				m.plManager.filtered = append(m.plManager.filtered, i)
 			}

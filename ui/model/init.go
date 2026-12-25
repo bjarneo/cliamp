@@ -221,6 +221,10 @@ func (m *Model) SetAlbumHeaders(pref string) {
 // screen and joins its letters. It is off for a terminal that does both.
 func (m *Model) SetBidi(on bool) { m.bidi = on }
 
+// SetPlaylistFilenames shows local file names in track rows instead of the
+// artist and title tags.
+func (m *Model) SetPlaylistFilenames(on bool) { m.showFilenames = on }
+
 // SetInitialDirectory sets the initial directory for the file browser.
 func (m *Model) SetInitialDirectory(dir string) { m.initialDir = dir }
 

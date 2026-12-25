@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -89,6 +90,30 @@ func cutRestricted(name string) (title, suffix string) {
 		return title, restrictedViewSuffix
 	}
 	return name, ""
+}
+
+// trackFilename returns the base name of a local file when
+// playlist_filenames is on, or "" when track keeps its usual name.
+func (m Model) trackFilename(track playlist.Track) string {
+	if !m.showFilenames || track.Stream || !plainLocalPath(track.Path) {
+		return ""
+	}
+	name := filepath.Base(track.Path)
+	if stem := strings.TrimSuffix(name, filepath.Ext(name)); stem != "" {
+		name = stem
+	}
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		return ""
+	}
+	return terminalText(name)
+}
+
+// trackRowName is the name of a track in a track list row.
+func (m Model) trackRowName(track playlist.Track) string {
+	if name := m.trackFilename(track); name != "" {
+		return name
+	}
+	return trackViewName(track)
 }
 
 // trackViewName decorates provider-specific presentation metadata without

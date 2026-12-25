@@ -79,12 +79,16 @@ func (m *Model) trackLine(track playlist.Track, row trackRow) string {
 		room -= len(clock) + 1
 	}
 	name := trackViewName(track)
+	filename := false
+	if file := m.trackFilename(track); file != "" {
+		name, filename = file, true
+	}
 	// The gap stays outside the field of the artist, so it keeps its place
 	// after a right-to-left name.
 	artist, gap := "", ""
-	column := w >= 44 && !row.sharedArtist && (row.artistColumn || track.Artist != "")
+	column := !filename && w >= 44 && !row.sharedArtist && (row.artistColumn || track.Artist != "")
 	artistWidth := min(24, (w-12)/3)
-	if track.Artist != "" && track.Title != "" {
+	if !filename && track.Artist != "" && track.Title != "" {
 		performer := terminalText(track.Artist)
 		if title, ok := strings.CutPrefix(name, performer+" - "); ok {
 			available := room - lipgloss.Width(title) - 3
@@ -110,7 +114,7 @@ func (m *Model) trackLine(track playlist.Track, row trackRow) string {
 	extra := ""
 	if track.Unplayable && remaining >= len(" (unavailable)") {
 		extra = " (unavailable)"
-	} else if !row.albumHeader && w >= 56 && remaining >= 7 && track.Album != "" && track.Album != track.Artist && track.Album != track.Title {
+	} else if !filename && !row.albumHeader && w >= 56 && remaining >= 7 && track.Album != "" && track.Album != track.Artist && track.Album != track.Title {
 		extra = " · " + bidi.Field(truncate(terminalText(track.Album), remaining-3))
 	}
 	line := cursorCell(row.selected) + row.markers + dimStyle.Render(num)

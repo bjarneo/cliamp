@@ -1254,7 +1254,7 @@ func (m *Model) navUpdateSearch() {
 	case nav.screen == navBrowseScreenTracks:
 		nav.searchIdx = rankMatches(len(nav.tracks), func(i int) (int, bool) {
 			t := nav.tracks[i]
-			return bestMatch(query, t.Title, t.DisplayName(), t.Album)
+			return bestMatch(query, t.Title, t.DisplayName(), t.Album, m.trackRowName(t))
 		})
 	}
 }

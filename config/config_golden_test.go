@@ -135,6 +135,7 @@ hide_help_bar = true
 hide_settings_pane = true
 keep_search_open = true
 show_metadata = true
+playlist_filenames = false
 expanded = true
 album_headers = "NEVER"
 bidi = "OFF"
@@ -251,6 +252,7 @@ func TestLoadGolden(t *testing.T) {
 	topWant.HideSettingsPane = true
 	topWant.KeepSearchOpen = true
 	topWant.ShowMetadata = true
+	topWant.ShowFilenames = false
 	topWant.Expanded = true
 	topWant.AlbumHeaders = "never"
 	topWant.Bidi = "off"
@@ -277,6 +279,7 @@ func TestLoadGolden(t *testing.T) {
 	allWant.HideHelpBar = true
 	allWant.HideSettingsPane = true
 	allWant.KeepSearchOpen = true
+	allWant.ShowFilenames = true
 	allWant.Expanded = true
 	allWant.AlbumHeaders = "never"
 	allWant.Bidi = "on"

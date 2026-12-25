@@ -1012,6 +1012,22 @@ func TestLoadAlbumHeaders(t *testing.T) {
 	}
 }
 
+func TestLoadShowFilenames(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{"playlist_filenames = true\n", true},
+		{"playlist_filenames = false\n", false},
+		{"playlist_filenames = TRUE\n", true},
+		{"visualizer = \"Wave\"\n", true},
+	} {
+		if got := loadConfigText(t, tc.body).ShowFilenames; got != tc.want {
+			t.Errorf("ShowFilenames for %q = %v, want %v", tc.body, got, tc.want)
+		}
+	}
+}
+
 func TestLoadBidi(t *testing.T) {
 	for _, tc := range []struct {
 		name string
