@@ -65,6 +65,30 @@ func TestMusicVisualizersFitPanel(t *testing.T) {
 	}
 }
 
+// Windows can report no elapsed time between the frame and a resize.
+func TestEmberScopeResizeAtZeroDelta(t *testing.T) {
+	e := newEmberScopeEngine().(*emberScopeEngine)
+	var canvas musicVisCanvas
+	for _, size := range []struct{ cols, rows int }{{148, 96}, {200, 100}} {
+		t.Run(fmt.Sprintf("%dx%d", size.cols, size.rows), func(t *testing.T) {
+			canvas.resize(size.cols, size.rows)
+			e.draw(&musicVisInput{}, &canvas)
+			hot := false
+			for _, heat := range e.heat[e.front][:e.bw*e.bh] {
+				hot = hot || heat > 0
+			}
+			if !hot {
+				t.Fatal("the first frame at the new size is empty")
+			}
+			tick := e.tick
+			e.draw(&musicVisInput{}, &canvas)
+			if e.tick != tick {
+				t.Fatal("a second frame without elapsed time advanced the scene")
+			}
+		})
+	}
+}
+
 func TestDreamWarpPick(t *testing.T) {
 	tests := []struct {
 		share float32

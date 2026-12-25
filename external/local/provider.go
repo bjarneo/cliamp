@@ -1042,9 +1042,15 @@ func (p *Provider) loadDocByName(name string) (*playlistDoc, error) {
 	if err != nil {
 		return nil, lookupError(name, err)
 	}
-	// Get the file identity before the content. A write in between then shows
-	// at the next call.
-	file, err := os.Stat(path)
+	// Stat an open handle: Windows defers the identity lookup of os.Stat
+	// until SameFile, which could otherwise reopen an already-replaced path.
+	// A write between this snapshot and the content shows at the next call.
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, lookupError(name, err)
+	}
+	file, err := f.Stat()
+	_ = f.Close()
 	if err != nil {
 		return nil, lookupError(name, err)
 	}

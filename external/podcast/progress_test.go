@@ -23,6 +23,45 @@ func episodeTrack(guid, path string) playlist.Track {
 	return playlist.Track{Path: path, Title: "Ep", Stream: true, ProviderMeta: meta}
 }
 
+// Initial reads must not overlap another instance replacing the Windows file.
+func TestProgressInitialReadUsesTheWriterLock(t *testing.T) {
+	t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+	s := newProgressStore()
+	unlock, err := lockStore(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if unlock != nil {
+			_ = unlock()
+		}
+	}()
+	started, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		close(started)
+		s.ensureLoaded()
+		close(done)
+	}()
+	<-started
+	select {
+	case <-done:
+		t.Fatal("initial read bypassed the writer lock")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+	unlock = nil
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("initial read did not finish after the writer unlocked")
+	}
+	if s.loadErr != nil {
+		t.Fatal(s.loadErr)
+	}
+}
+
 func TestEpisodeKey(t *testing.T) {
 	tests := []struct {
 		name  string

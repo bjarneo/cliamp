@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -99,7 +100,11 @@ func TestArtworkForReturnsALocalCopy(t *testing.T) {
 	if err != nil || u.Scheme != "file" || filepath.Ext(u.Path) != ".png" || u.RawQuery != "" {
 		t.Fatalf("cover = %q, want the file URL of a PNG file", art)
 	}
-	if data, err := os.ReadFile(filepath.FromSlash(u.Path)); err != nil || string(data) != pngCover {
+	path := u.Path
+	if runtime.GOOS == "windows" {
+		path = strings.TrimPrefix(path, "/")
+	}
+	if data, err := os.ReadFile(filepath.FromSlash(path)); err != nil || string(data) != pngCover {
 		t.Fatalf("cached cover = %q, %v, want the image of the server", data, err)
 	}
 	for range 3 {

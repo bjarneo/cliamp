@@ -834,8 +834,14 @@ func TestLibraryCommandsPrintNoControlCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	track := playlist.Track{Path: filepath.Join(home, "gone"+hostile, "a.mp3"), Title: "Song" + hostile, Artist: "Artist" + hostile}
-	deleted := playlist.Track{Path: filepath.Join(home, "deleted"+hostile+".mp3"), Title: "Deleted"}
+	pathHostile := hostile
+	if runtime.GOOS == "windows" {
+		// Windows rejects low control characters in paths. Keep a C1 control
+		// character in the path, and the full escape sequences in the tags.
+		pathHostile = "\u0085end"
+	}
+	track := playlist.Track{Path: filepath.Join(home, "gone"+pathHostile, "a.mp3"), Title: "Song" + hostile, Artist: "Artist" + hostile}
+	deleted := playlist.Track{Path: filepath.Join(home, "deleted"+pathHostile+".mp3"), Title: "Deleted"}
 	mix := []playlist.Track{track, track, deleted}
 	if err := p.SavePlaylist("mix", mix); err != nil {
 		t.Fatal(err)
