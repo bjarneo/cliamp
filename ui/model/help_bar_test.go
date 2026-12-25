@@ -2,9 +2,13 @@ package model
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 // TestHideHelpBarReleasesFixedRow checks that hiding the hint bar hands its row
@@ -172,5 +176,37 @@ func TestHintBarFollowsFocusOnEveryTier(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestHelpBarNamesRadioDirectory checks that the hint bar names R while the
+// cliamp radio view is active, so a user who opens on the channels can find
+// the Radio Browser directory. The Radio provider is the directory, so it
+// shows no hint there.
+func TestHelpBarNamesRadioDirectory(t *testing.T) {
+	cliampRadio := provider.Entry{Key: "cliamp", Name: "cliamp radio", Provider: commandsTestProvider{name: "cliamp radio"}}
+	radio := provider.Entry{Key: "radio", Name: "Radio", Provider: commandsTestProvider{name: "Radio"}}
+	tests := []struct {
+		name     string
+		entries  []provider.Entry
+		provider string
+		mode     commandMode
+		want     bool
+	}{
+		{name: "cliamp radio playlist", entries: []provider.Entry{cliampRadio, radio}, provider: "cliamp", mode: commandModeMain, want: true},
+		{name: "cliamp radio pane", entries: []provider.Entry{cliampRadio, radio}, provider: "cliamp", mode: commandModeProvider, want: true},
+		{name: "radio playlist", entries: []provider.Entry{cliampRadio, radio}, provider: "radio", mode: commandModeMain},
+		{name: "radio pane", entries: []provider.Entry{cliampRadio, radio}, provider: "radio", mode: commandModeProvider},
+		{name: "no radio provider", entries: []provider.Entry{cliampRadio}, provider: "cliamp", mode: commandModeMain},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("CLIAMP_CONFIG_DIR", t.TempDir())
+			m := New(&playbackFakeEngine{}, playlist.New(), tt.entries, tt.provider, nil, nil, nil, nil, nil, nil)
+			help := stripAnsi(m.buildCommandHelp(tt.mode, 400))
+			if got := strings.Contains(help, "R Radio directory"); got != tt.want {
+				t.Fatalf("R Radio directory in %q = %v, want %v", help, got, tt.want)
+			}
+		})
 	}
 }

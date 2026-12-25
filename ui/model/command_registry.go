@@ -229,7 +229,7 @@ var commandRegistry = []commandSpec{
 		return "Browse provider"
 	}, Enabled: func(m *Model) bool { return m.canOpenProviderBrowser() }, Keymap: true, ContextHelp: true, Prominent: true},
 	{Mode: commandModeMain, Keys: []string{"L"}, KeyLabel: "L", Label: "Open Local provider", Keymap: true},
-	{Mode: commandModeMain, Keys: []string{"R"}, KeyLabel: "R", Label: "Open radio provider", Keymap: true},
+	{Mode: commandModeMain | commandModeProvider, Keys: []string{"R"}, KeyLabel: "R", Label: "Open radio provider", Hint: "Radio directory", Keymap: true, ContextHelp: true, Prominent: true, HintWhen: (*Model).radioDirectoryHint},
 	{Mode: commandModeMain, Keys: []string{"O"}, KeyLabel: "O", Label: "Open Podcasts provider", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"S"}, KeyLabel: "S", Label: "Open Spotify provider", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"P"}, KeyLabel: "P", Label: "Open Plex provider", Keymap: true},
@@ -641,6 +641,13 @@ func hasSearchSelection(m *Model) bool {
 		return m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace && len(m.searchOverlay.results) > 0
 	}
 	return m.netSearch.active && m.netSearch.screen == netSearchResults && !m.netSearch.loading && len(m.netSearch.results) > 0
+}
+
+// radioDirectoryHint reports whether the hint bar names R. cliamp radio lists
+// only the cliamp channels, so users who open on it do not see the Radio
+// Browser directory unless the bar points to it.
+func (m *Model) radioDirectoryHint() bool {
+	return m.activeProviderKey() == "cliamp" && m.hasProvider("radio")
 }
 
 func init() {
