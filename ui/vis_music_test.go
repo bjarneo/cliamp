@@ -72,12 +72,14 @@ func TestEmberScopeResizeAtZeroDelta(t *testing.T) {
 	for _, size := range []struct{ cols, rows int }{{148, 96}, {200, 100}} {
 		t.Run(fmt.Sprintf("%dx%d", size.cols, size.rows), func(t *testing.T) {
 			canvas.resize(size.cols, size.rows)
+			// Both driver paths resize the engine before drawing the frame.
+			e.resize(size.cols, size.rows)
 			e.draw(&musicVisInput{}, &canvas)
-			hot := false
-			for _, heat := range e.heat[e.front][:e.bw*e.bh] {
-				hot = hot || heat > 0
+			visible := false
+			for _, ink := range canvas.cells {
+				visible = visible || ink != mvInkGround
 			}
-			if !hot {
+			if !visible {
 				t.Fatal("the first frame at the new size is empty")
 			}
 			tick := e.tick

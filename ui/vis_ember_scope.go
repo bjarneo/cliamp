@@ -381,6 +381,8 @@ func (e *emberScopeEngine) resize(cols, rows int) {
 	clear(e.heat[e.front][:e.bw*e.bh])
 	clear(e.sparks[:])
 	e.restAnchors()
+	// Seed the first picture even when a resize is rendered before a tick.
+	e.burn(1 / esStepHz)
 }
 
 func (e *emberScopeEngine) geo() esGeo {
@@ -765,14 +767,9 @@ func (e *emberScopeEngine) draw(in *musicVisInput, canvas *musicVisCanvas) {
 	if cols == 0 || rows == 0 {
 		return
 	}
-	resized := cols != e.cols || rows != e.rows
 	e.resize(cols, rows)
 
 	dt := mvClamp(in.dt, 0, 0.1)
-	if resized && dt == 0 {
-		// A coarse clock can report zero elapsed time for the first frame.
-		dt = 1 / esStepHz
-	}
 	esFollow(&e.bass, esMean(in, 0, 0.12), dt, 25, 1.6)
 	esFollow(&e.mid, esMean(in, 0.15, 0.5), dt, 25, 1.2)
 	esFollow(&e.treble, esMean(in, 0.55, 1.0), dt, 25, 2.0)
