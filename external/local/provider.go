@@ -1044,7 +1044,12 @@ func (p *Provider) loadDocByName(name string) (*playlistDoc, error) {
 	}
 	// Get the file identity before the content. A write in between then shows
 	// at the next call.
-	file, err := os.Stat(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, lookupError(name, err)
+	}
+	file, err := f.Stat()
+	_ = f.Close()
 	if err != nil {
 		return nil, lookupError(name, err)
 	}

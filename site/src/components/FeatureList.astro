@@ -33,6 +33,7 @@
   <p>Run <code>cliamp provider albums navidrome --limit 0</code> to list all albums. Without a limit, the command lists the first 100. After a change on the server, run <code>cliamp provider refresh navidrome</code>.</p>
   <p>Run <code>cliamp status --watch --json</code> to get one line of JSON at each change. Run <code>cliamp keymap --json</code> to read the keys of the screen that owns the keyboard. Run <code>cliamp remote methods</code> to list each method with its parameters, and <code>cliamp remote call player.seek delta=30</code> to call one.</p>
   <p>A client can send many calls on one connection and get the state, player, queue, settings and job events on it. Track pages include absolute indexes and the offset of the next page. If you clear the queue at startup, cliamp discards pending radio results.</p>
+  <p>At its 64-connection limit, cliamp normally returns <code>unavailable</code>. If its 64 refusal slots are also busy, it closes new connections without a reply; retry after a delay.</p>
   <p>Media keys use MPRIS on Linux, Now Playing on macOS and global hotkeys on Windows, with or without the Windows key. MPRIS and Now Playing include album art when available.</p>
 </details>
 <details name="feature">

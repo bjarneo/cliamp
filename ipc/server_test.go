@@ -830,6 +830,29 @@ func TestConnectionLimitNamesTheReason(t *testing.T) {
 	}
 }
 
+func TestRefusalDrainsTheClientRequest(t *testing.T) {
+	server, client := net.Pipe()
+	defer client.Close()
+	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer server.Close()
+		refuseConn(server)
+	}()
+	if _, err := bufio.NewReader(client).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Write([]byte("{\"version\":3,\"id\":1,\"method\":\"capabilities\"}\n")); err != nil {
+		t.Fatalf("refusal closed before reading the request: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("refusal did not finish with the client's write side open")
+	}
+}
+
 func TestClientCloseEndsPendingCalls(t *testing.T) {
 	h := newHeld()
 	sock, _ := startTestServer(t, WithDispatcher(h))

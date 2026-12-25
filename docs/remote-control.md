@@ -76,9 +76,10 @@ order that the calls end, so match each response to its request by `id`.
 A frame is at most 1 MiB. A larger frame fails with `invalid_request` and
 ends the connection. Use `offset` and `limit` to read a long list in pages.
 
-The server serves up to 64 connections at the same time. When a client opens
-one more, the server sends an `unavailable` error without an `id` and closes the
-connection.
+The server serves up to 64 connections at the same time. Additional connections
+normally receive an `unavailable` error without an `id` before closing. The server
+handles up to 64 such refusals at once. If those slots are also occupied, it closes
+new connections without a frame; retry after a delay.
 
 ### Parameters
 
