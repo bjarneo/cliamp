@@ -95,6 +95,8 @@ func (p *Provider) ensureLoaded() {
 		if err == nil {
 			loaded, err = readSubscriptions(p.subscriptionPath)
 			_ = unlock()
+		} else {
+			loaded, err = readSubscriptions(p.subscriptionPath)
 		}
 		if err == nil && loaded == nil {
 			return

@@ -1117,6 +1117,58 @@ func TestSubscriptionFromAnotherInstanceCanBeRemoved(t *testing.T) {
 	}
 }
 
+func TestInitialLoadsWithoutWritableLock(t *testing.T) {
+	for _, name := range []string{"subscriptions", "progress"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("CLIAMP_CONFIG_DIR", dir)
+			p := New("us")
+			track := episodeTrack("saved", "https://example.com/episode.mp3")
+			feed := track.ProviderMeta[provider.MetaPodcastFeed]
+			path := p.subscriptionPath
+			var fixture any = []show{{Title: "Saved", FeedURL: feed}}
+			if name == "progress" {
+				path = p.progress.path
+				fixture = progressFile{Version: progressFormat, Episodes: map[string]episodeState{
+					episodeKey(track): {Feed: feed, PositionSec: 60},
+				}}
+			}
+			data, err := json.Marshal(fixture)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				// Mode bits cannot deny writes here; block lock-file creation instead.
+				if err := os.Mkdir(path+".lock", 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := os.Chmod(dir, 0o500); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			}
+			if unlock, err := lockStore(path); err == nil {
+				_ = unlock()
+				t.Fatal("fixture unexpectedly allows a lock")
+			}
+			if name == "subscriptions" {
+				if got := p.Subscriptions(); p.storeErr != nil || len(got) != 1 || got[0].ID != feed {
+					t.Fatalf("subscriptions = %v, load error = %v", got, p.storeErr)
+				}
+			} else {
+				got, ok := p.progress.state(track)
+				if p.progress.loadErr != nil || !ok || got.Position != time.Minute {
+					t.Fatalf("progress = %v, %v, load error = %v", got, ok, p.progress.loadErr)
+				}
+			}
+		})
+	}
+}
+
 func TestInitialLoadsWaitForStoreLock(t *testing.T) {
 	for _, name := range []string{"subscriptions", "progress"} {
 		t.Run(name, func(t *testing.T) {
