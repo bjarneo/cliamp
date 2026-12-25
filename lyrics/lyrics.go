@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"net/http"
 	"net/url"
 	"os"
@@ -224,10 +225,19 @@ func parseLRCText(data string) []Line {
 	return ParseEmbedded(withoutIDTags(data))
 }
 
+// lineEndings replaces the line ends of Windows and of old Macs. iTunes also
+// ends the lines of the lyrics in a tag with only "\r".
+var lineEndings = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
+// textLines returns the lines of data without their line ends.
+func textLines(data string) iter.Seq[string] {
+	return strings.SplitSeq(lineEndings.Replace(data), "\n")
+}
+
 // withoutIDTags drops the ID tag lines of an LRC file, which are not lyrics.
 func withoutIDTags(data string) string {
 	var b strings.Builder
-	for line := range strings.SplitSeq(data, "\n") {
+	for line := range textLines(data) {
 		if lrcIDTagRegex.MatchString(strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))) {
 			continue
 		}
@@ -268,7 +278,7 @@ func ParseEmbedded(data string) []Line {
 	if len(lines) > 0 {
 		return lines
 	}
-	for raw := range strings.SplitSeq(data, "\n") {
+	for raw := range textLines(data) {
 		lines = append(lines, Line{Start: 0, Text: strings.TrimSpace(raw)})
 	}
 	return lines
@@ -330,7 +340,7 @@ func fetchLRCLIB(ctx context.Context, s search) ([]Line, error) {
 			continue
 		}
 		var lines []Line
-		for raw := range strings.SplitSeq(r.PlainLyrics, "\n") {
+		for raw := range textLines(r.PlainLyrics) {
 			lines = append(lines, Line{Start: 0, Text: strings.TrimSpace(raw)})
 		}
 		return lines, nil
@@ -436,7 +446,7 @@ func fetchNetEaseLyrics(ctx context.Context, songID int) ([]Line, error) {
 func parseLRC(data string) []Line {
 	var lines []Line
 	var offset time.Duration
-	for raw := range strings.SplitSeq(data, "\n") {
+	for raw := range textLines(data) {
 		rest := strings.TrimSpace(strings.TrimPrefix(raw, "\ufeff"))
 		if m := lrcOffsetRegex.FindStringSubmatch(rest); m != nil {
 			if ms, err := strconv.ParseInt(m[1], 10, 32); err == nil {
