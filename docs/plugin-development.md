@@ -260,7 +260,7 @@ Declare each other capability in `permissions`. The user sees the list before th
 | `ui` | Open a picker, a screen, a form or a confirmation, and select a visualizer |
 | `layout` | Add, remove and resize panes |
 | `image` | Show images in the terminal. `image.show` needs a terminal with the Kitty graphics protocol, and `image.blocks` works in each terminal |
-| `http` | Send HTTP requests |
+| `http` | Send HTTP requests, optionally using host-held browser cookies; see [browser-session HTTP](plugins.md#browser-session-http) |
 | `websocket` | Open WebSocket connections |
 | `fs` | Read local files and write files in the permitted directories |
 | `exec` | Run `yt-dlp`, `ffmpeg` and the programs in `allowed_binaries` |

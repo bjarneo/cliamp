@@ -256,6 +256,7 @@ The host queues player controls in order. Read the next event for the new state.
 | `library.<method>` | A protocol method of `provider.*`, `playlist.*`, `queue.load`, `lyrics.get` or `history.*`, such as `library.provider.search` | `library` |
 | `config`, `time` | Plugin config or Unix milliseconds | None |
 | `browser.open` | `url` for HTTP or HTTPS sign-in in interactive mode | `browser` |
+| `http.get`, `http.request` with GET and `browser_cookies:true` | HTTPS GET using host-held browser cookies; optional `headers`, `binary` and `reload`. Same text/base64 reply conventions | `http` |
 | `log`, `ui.message` | `level` and `message` for logs, `text` and optional `seconds` for status | None |
 | `publish` | `topic`, `payload`, optional `retain`. The broker adds `plugin.<id>.` | None |
 | `keymap.bind`, `keymap.unbind` | `key`, optional `description` | `keymap` |
@@ -274,6 +275,16 @@ See [host service arguments and limits](../internal/pluginservice/api.md) for `f
 Each service needs its matching permission except `store`. The `fs` permission can read local files. The `exec` permission runs allowed external programs with your user privileges.
 Protocol calls through `ipc.<method>` or `library.<method>` take the params object of the method and return its result. The host checks the params as the socket does. A refused call returns the protocol error, such as `invalid_params` or `conflict`. A plugin cannot call its own provider this way, because its worker waits for the call. Call the function in the guest instead. Plugins cannot call `state.get`, `spectrum.get`, `track.save`, `app.quit`, the `plugin.*` methods or the methods of the server. See [remote control](remote-control.md#methods) for the parameters and the results of each method.
 `queue.add` returns before cliamp reads the `path`. When the path gives no track, `plugins.log` holds the reason. To wait for the result, call `ipc.queue.add`.
+
+### Browser-session HTTP
+
+Set `browser_cookies:true` on `http.get`, or on `http.request` with `method:"GET"`, to send an HTTPS GET using the browser configured in `[plugins.<id>] cookies_from`. This works for any plugin ID and uses only the existing `http` permission; there is no separate permission or origin allowlist. The browser does not perform the request: the host imports its cookies and uses its HTTP client.
+
+For example, pass `{"method":"GET","url":"https://api.example.org/items?cursor=next","browser_cookies":true,"binary":true,"headers":{"Accept":"application/json"},"reload":false}`. The provider owns paths, queries and response parsing. Browser-cookie mode rejects non-GET methods, `body` and `json`, URL credentials and fragments. Browser selection and credentials cannot be supplied as arguments. The usual resolved-address guard still applies, redirects are never followed, and caller-supplied `Cookie`, `Cookie2`, `Authorization`, `Proxy-Authorization` and `Host` headers are rejected, ignoring case.
+
+The reply keeps the existing HTTP conventions: integer `status`, text `body` by default (base64 with `binary:true`), and a `headers` object whose values are arrays of strings. The host strips `Set-Cookie`, `Set-Cookie2` and `Cookie`; other headers, including `Retry-After`, remain. Normal HTTP time and body limits apply, including browser export time. Errors omit URLs and private transport or export diagnostics while retaining cancellation, timeout and oversized-body categories.
+
+The host loads a separate cookie session for each plugin and normalized HTTPS origin. Origins are cache keys, not authorization grants. Consecutive requests reuse the session, including response-cookie updates; `reload:true` re-exports cookies. An empty or expired session, a canceled or failed request, or a non-2xx status clears the affected cache. Ending or releasing the guest clears all its browser sessions. The host does not serialize its cookie jar into replies. Origins control response bodies and unfiltered headers and may echo cookie values. When `browser_cookies` is absent or false, ordinary `http.get`, `http.post` and `http.request` behaviour is unchanged; browser cookies never populate their client.
 
 ### Local IPC
 
@@ -342,6 +353,8 @@ Optional `provider` manifest fields:
 
 - `catalog.playlists` returns the YouTube lists of the user. It works for the ID `ytmusic`, and other plugins get `host operation unavailable`.
 - The setting `cookies_from` lets yt-dlp send the cookies of a browser. It works for the IDs `ytmusic`, `soundcloud`, `mixcloud` and `netease`, each for its own site. In other plugins it has no effect.
+
+Those fixed-ID restrictions concern catalog/playback only. The [browser-cookie HTTP option](#browser-session-http) uses `cookies_from` for any plugin ID.
 
 `browser.oauth` uses the `browser` permission to open an HTTPS authorization page and receive a code on a temporary loopback redirect.
 `telegram` permits up to eight connections to Telegram production data centers on port 443. The guest implements MTProto.
