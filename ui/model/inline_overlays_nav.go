@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/provider"
 )
 
@@ -110,9 +111,9 @@ func (m Model) renderNavBody() string {
 		}
 		items := m.navScrollItems(len(m.navBrowser.artists), func(i int) string {
 			a := m.navBrowser.artists[i]
-			name := a.Name
+			name := fieldText(a.Name)
 			if a.AlbumCount > 0 {
-				name = fmt.Sprintf("%s (%d %s)", name, a.AlbumCount, labels.albumsLower())
+				name = fmt.Sprintf("%s (%d %s)", name, a.AlbumCount, fieldText(labels.albumsLower()))
 			}
 			return truncate(name, m.layout.panelWidth-6)
 		})
@@ -129,11 +130,11 @@ func (m Model) renderNavBody() string {
 		}
 		items := m.navScrollItems(len(m.navBrowser.albums), func(i int) string {
 			a := m.navBrowser.albums[i]
-			name := albumViewName(a)
+			name, artist := titleField(albumViewName(a)), fieldText(a.Artist)
 			if a.Year > 0 {
-				return truncate(fmt.Sprintf("%s — %s (%d)", name, a.Artist, a.Year), m.layout.panelWidth-6)
+				return truncate(fmt.Sprintf("%s — %s (%d)", name, artist, a.Year), m.layout.panelWidth-6)
 			}
-			return truncate(fmt.Sprintf("%s — %s", name, a.Artist), m.layout.panelWidth-6)
+			return truncate(fmt.Sprintf("%s — %s", name, artist), m.layout.panelWidth-6)
 		})
 		return strings.Join(items, "\n")
 	case navViewTracks:
@@ -159,9 +160,9 @@ func (m Model) renderNavBody() string {
 					mark = "★ "
 				}
 			}
-			label := mark + genre.Name
+			label := mark + fieldText(genre.Name)
 			if genre.Group != "" && !strings.EqualFold(genre.Group, "music") {
-				label += " — " + genre.Group
+				label += " — " + fieldText(genre.Group)
 			}
 			return truncate(label, m.layout.panelWidth-6)
 		})
@@ -171,7 +172,7 @@ func (m Model) renderNavBody() string {
 			return bodyMessage("No views found.", budget)
 		}
 		items := m.navScrollItems(len(m.navBrowser.genreSorts), func(i int) string {
-			return truncate(m.navBrowser.genreSorts[i].Label, m.layout.panelWidth-6)
+			return truncate(fieldText(m.navBrowser.genreSorts[i].Label), m.layout.panelWidth-6)
 		})
 		return strings.Join(items, "\n")
 	default:
@@ -226,7 +227,7 @@ func (m Model) fbHeaderLine() string {
 	// sectionHeader takes 6 cells around the label.
 	room := m.layout.panelWidth - 6 - len("Files: ") - len(selection)
 	dir := truncateLeft(terminalText(fbDirLabel(m.fileBrowser.dir)), room)
-	return sepHeader("Files: "+dir+selection, m.layout.panelWidth)
+	return sepHeader("Files: "+bidi.Field(dir)+selection, m.layout.panelWidth)
 }
 
 // fbDirLabel writes the home folder in the path of dir as ~.
@@ -279,7 +280,7 @@ func (m Model) renderFileBrowserBody() string {
 		if e.isAudio {
 			suffix = " ♫"
 		}
-		label := truncate(check+terminalText(e.name)+suffix, max(1, m.layout.panelWidth-2))
+		label := truncate(check+fieldText(e.name)+suffix, max(1, m.layout.panelWidth-2))
 		label = markMatches(label, m.fileBrowser.filter)
 
 		switch {

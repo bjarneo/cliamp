@@ -217,6 +217,10 @@ func (m *Model) SetAlbumHeaders(pref string) {
 	}
 }
 
+// SetBidi controls whether View puts right-to-left text in the order of the
+// screen and joins its letters. It is off for a terminal that does both.
+func (m *Model) SetBidi(on bool) { m.bidi = on }
+
 // SetInitialDirectory sets the initial directory for the file browser.
 func (m *Model) SetInitialDirectory(dir string) { m.initialDir = dir }
 

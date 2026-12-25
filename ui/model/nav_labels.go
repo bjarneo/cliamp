@@ -18,12 +18,13 @@ type navLabels struct {
 
 const defaultGenreLabel = "Genres"
 
-// navLabels returns provider-specific vocabulary for the active browse route.
+// navLabels returns provider-specific vocabulary for the active browse route,
+// as clean text.
 func (m Model) navLabels() navLabels {
 	l := navLabels{artist: "Artist", album: "Album", genre: defaultGenreLabel}
 	if bl, ok := provider.As[provider.BrowseLabeler](m.navBrowser.prov); ok {
 		if artist, album := bl.BrowseLabels(); artist != "" && album != "" {
-			l.artist, l.album = artist, album
+			l.artist, l.album = terminalText(artist), terminalText(album)
 		}
 	}
 	genreSource := any(m.navBrowser.prov)
@@ -32,7 +33,7 @@ func (m Model) navLabels() navLabels {
 	}
 	if gl, ok := provider.As[provider.GenreLabeler](genreSource); ok {
 		if genre := gl.GenreLabel(); genre != "" {
-			l.genre = genre
+			l.genre = terminalText(genre)
 		}
 	}
 	return l

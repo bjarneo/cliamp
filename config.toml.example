@@ -123,6 +123,11 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # still hides them.
 # album_headers = "never"
 
+# Right-to-left text such as Arabic and Hebrew: "auto" (default) orders and
+# joins it when the terminal does not do so, "on" always does, "off" never does.
+# Try "on" or "off" when such titles come out reversed.
+# bidi = "on"
+
 # Empty space around the UI: columns on the left and right (0-10, default 3)
 # and rows above and below (0-5, default 1).
 # padding_horizontal = 3

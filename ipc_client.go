@@ -27,6 +27,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/bjarneo/cliamp/cmd"
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
@@ -252,7 +253,7 @@ func reportStart(ctx context.Context, state ipc.State, name string) error {
 	if state.Player.Buffering {
 		verb = "Loading"
 	}
-	fmt.Printf("%s: %s\n", verb, name)
+	cmd.Printf("%s: %s\n", verb, name)
 	return nil
 }
 
@@ -395,8 +396,9 @@ func queuePaths(args []string) ([]string, error) {
 // table prints rows in aligned columns, with no spaces at the end of a
 // line.
 type table struct {
-	buf bytes.Buffer
-	w   *tabwriter.Writer
+	buf  bytes.Buffer
+	w    *tabwriter.Writer
+	rows [][]string
 }
 
 func newTable() *table {
@@ -410,6 +412,7 @@ func (t *table) row(cells ...string) {
 	for i, cell := range cells {
 		cells[i] = termtext.Clean(cell)
 	}
+	t.rows = append(t.rows, cells)
 	fmt.Fprintln(t.w, strings.Join(cells, "\t"))
 }
 
@@ -418,12 +421,34 @@ func (t *table) print() error {
 	if err := t.w.Flush(); err != nil {
 		return err
 	}
+	i := 0
 	for line := range strings.Lines(t.buf.String()) {
-		if _, err := fmt.Println(strings.TrimRight(line, " \n")); err != nil {
+		line = markCells(strings.TrimRight(line, " \n"), t.rows[i])
+		if _, err := fmt.Println(cmd.Display(os.Stdout, line)); err != nil {
 			return err
 		}
+		i++
 	}
 	return nil
+}
+
+// markCells makes the right-to-left cells of a printed row fields. The columns
+// are aligned before that, because tabwriter counts the marks as cells.
+func markCells(line string, cells []string) string {
+	if !bidi.HasRTL(line) {
+		return line
+	}
+	var out strings.Builder
+	for _, cell := range cells {
+		cell = strings.TrimRight(cell, " ")
+		before, after, ok := strings.Cut(line, cell)
+		if !ok {
+			break
+		}
+		out.WriteString(before + bidi.Field(cell))
+		line = after
+	}
+	return out.String() + line
 }
 
 // printTracks prints numbered tracks. current marks the track that plays,
@@ -577,13 +602,13 @@ func expandStatus(format string, fields map[string]string) (string, error) {
 	return out.String(), nil
 }
 
-// renderStatus returns the text of cliamp status.
+// renderStatus returns the text of cliamp status, for cmd.Display.
 func renderStatus(state ipc.State) string {
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 0, 1, ' ', 0)
 	line := func(label, value string) {
 		if value != "" {
-			fmt.Fprintf(w, "%s:\t%s\n", label, termtext.Clean(value))
+			fmt.Fprintf(w, "%s:\t%s\n", label, bidi.Field(termtext.Clean(value)))
 		}
 	}
 	line("State", state.Player.State)

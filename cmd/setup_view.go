@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/theme"
 	"github.com/bjarneo/cliamp/ui"
 )
@@ -213,7 +214,7 @@ func (m *setupModel) View() tea.View {
 		}
 		content = strings.Join(lines, "\n")
 	}
-	view := tea.NewView(content)
+	view := tea.NewView(bidi.Display(content, m.bidi))
 	view.AltScreen = true
 	if bg := m.styles.palette.Background; bg != nil {
 		view.BackgroundColor = bg
@@ -289,9 +290,9 @@ func (m *setupModel) breadcrumb() string {
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
 			spec := m.provs[m.pidx]
 			if spec.picker != nil {
-				return spec.name + " › Step 2 of 2"
+				return bidi.Field(spec.name) + " › Step 2 of 2"
 			}
-			return spec.name + " › Configure"
+			return bidi.Field(spec.name) + " › Configure"
 		}
 	case stageConfirm:
 		title, _ := m.confirmText()
@@ -299,25 +300,25 @@ func (m *setupModel) breadcrumb() string {
 	case stageDisableConfirm:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
 			if m.provs[m.pidx].toggleAction(m.cfg) == "enable" {
-				return m.provs[m.pidx].name + " › Enable"
+				return bidi.Field(m.provs[m.pidx].name) + " › Enable"
 			}
-			return m.provs[m.pidx].name + " › Disable"
+			return bidi.Field(m.provs[m.pidx].name) + " › Disable"
 		}
 	case stageValidating:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
-			return m.provs[m.pidx].name + " › Verify"
+			return bidi.Field(m.provs[m.pidx].name) + " › Verify"
 		}
 	case stagePlexServer:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
-			return m.provs[m.pidx].name + " › Server"
+			return bidi.Field(m.provs[m.pidx].name) + " › Server"
 		}
 	case stageSoloistPrompt:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
-			return m.provs[m.pidx].name + " › Soloist"
+			return bidi.Field(m.provs[m.pidx].name) + " › Soloist"
 		}
 	case stageResult:
 		if m.pidx >= 0 && m.pidx < len(m.provs) {
-			return m.provs[m.pidx].name + " › Result"
+			return bidi.Field(m.provs[m.pidx].name) + " › Result"
 		}
 	}
 	return ""
@@ -543,7 +544,7 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 			tagStyle = s.warn
 		}
 		left := marker + nameRendered
-		right := tagStyle.Render(ansi.Truncate(tag, max(0, width-ansi.StringWidth(left)-1), "…"))
+		right := tagStyle.Render(bidi.Field(ansi.Truncate(tag, max(0, width-ansi.StringWidth(left)-1), "…")))
 		return spread(left, right, width)
 	}
 
@@ -558,9 +559,9 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 
 	var nameRendered string
 	if selected {
-		nameRendered = s.accentBold.Render(spec.name)
+		nameRendered = s.accentBold.Render(bidi.Field(spec.name))
 	} else {
-		nameRendered = s.text.Render(spec.name)
+		nameRendered = s.text.Render(bidi.Field(spec.name))
 	}
 
 	var rightParts []string
@@ -585,10 +586,10 @@ func (m *setupModel) renderMenuEntryRow(entry menuEntry, selected bool, width in
 	right := strings.Join(rightParts, " ")
 	left := marker + dot + nameRendered
 	if right == "" {
-		return ansi.Truncate(left, width, "…")
+		return bidi.Truncate(left, width, "…")
 	}
 	availLeft := max(8, width-ansi.StringWidth(right)-1)
-	left = ansi.Truncate(left, availLeft, "…")
+	left = bidi.Truncate(left, availLeft, "…")
 	return spread(left, right, width)
 }
 
@@ -650,8 +651,8 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 		}
 		lines = append(lines, s.accentBold.Render("Appearance & Theme"), "")
 		lines = append(lines,
-			s.dim.Render("Theme       ")+s.textBold.Render(themeName),
-			s.dim.Render("Visualizer  ")+s.textBold.Render(visName),
+			s.dim.Render("Theme       ")+s.textBold.Render(bidi.Field(themeName)),
+			s.dim.Render("Visualizer  ")+s.textBold.Render(bidi.Field(visName)),
 			"",
 			m.renderSwatchRow(),
 		)
@@ -683,9 +684,9 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 		lines = append(lines,
 			"",
 			s.dim.Render("CURRENT"),
-			"  "+s.dim.Render("Startup:    ")+s.textBold.Render(ansi.Truncate(startProv, max(8, width-14), "…")),
-			"  "+s.dim.Render("Music dir:  ")+s.text.Render(ansi.Truncate(initDir, max(8, width-14), "…")),
-			"  "+s.dim.Render("Downloads:  ")+s.text.Render(ansi.Truncate(dlDir, max(8, width-14), "…")),
+			"  "+s.dim.Render("Startup:    ")+s.textBold.Render(bidi.Field(ansi.Truncate(startProv, max(8, width-14), "…"))),
+			"  "+s.dim.Render("Music dir:  ")+s.text.Render(bidi.Field(ansi.Truncate(initDir, max(8, width-14), "…"))),
+			"  "+s.dim.Render("Downloads:  ")+s.text.Render(bidi.Field(ansi.Truncate(dlDir, max(8, width-14), "…"))),
 			"  "+s.dim.Render("Podcasts:   ")+s.text.Render(podCtry),
 			"",
 			s.dim.Render("IN THE PLAYER"),
@@ -704,14 +705,14 @@ func (m *setupModel) renderGeneralDetail(id string, width, height int) string {
 			"  "+s.ok.Render("✓ ")+s.text.Render("Built-in: MP3, FLAC, Ogg, WAV"),
 		)
 		if m.tools.ffmpegFound {
-			lines = append(lines, "  "+s.ok.Render("✓ ")+s.text.Render("ffmpeg: ")+s.dim.Render(ansi.Truncate(m.tools.ffmpegPath, max(8, width-12), "…")))
+			lines = append(lines, "  "+s.ok.Render("✓ ")+s.text.Render("ffmpeg: ")+s.dim.Render(bidi.Field(ansi.Truncate(m.tools.ffmpegPath, max(8, width-12), "…"))))
 		} else {
 			lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("ffmpeg not found"))
 			lines = append(lines, listItem(s.dim, "", m.tools.ffmpegHint, width)...)
 		}
 		lines = append(lines, "", s.dim.Render("STREAM EXTRACTOR"))
 		if m.tools.ytdlpFound {
-			lines = append(lines, "  "+s.ok.Render("✓ ")+s.text.Render("yt-dlp: ")+s.dim.Render(ansi.Truncate(m.tools.ytdlpPath, max(8, width-12), "…")))
+			lines = append(lines, "  "+s.ok.Render("✓ ")+s.text.Render("yt-dlp: ")+s.dim.Render(bidi.Field(ansi.Truncate(m.tools.ytdlpPath, max(8, width-12), "…"))))
 		} else {
 			lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("yt-dlp not found"))
 			lines = append(lines, listItem(s.dim, "", m.tools.ytdlpHint, width)...)
@@ -747,7 +748,7 @@ func (m *setupModel) renderProviderDetail(spec providerSpec, width, height int) 
 	}
 
 	var lines []string
-	lines = append(lines, spread(s.accentBold.Render(spec.name), strings.Join(badges, "  "), width))
+	lines = append(lines, spread(s.accentBold.Render(bidi.Field(spec.name)), strings.Join(badges, "  "), width))
 	lines = append(lines, "")
 	lines = append(lines, wrapPlain(s.text, spec.summaryLine, width)...)
 
@@ -843,7 +844,7 @@ func (m *setupModel) renderCompactDetailStrip(width int) string {
 		if spec.isReady(m.cfg) {
 			status = s.ok.Render(strings.ToLower(spec.status(m.cfg)))
 		}
-		title = s.accentBold.Render(spec.name) + s.dim.Render(" · ") + status
+		title = s.accentBold.Render(bidi.Field(spec.name)) + s.dim.Render(" · ") + status
 		text = spec.summaryLine
 	}
 	// The text has 2 rows under the title.
@@ -994,7 +995,7 @@ func (m *setupModel) renderAppearanceThemeList(width, height int) string {
 		if saved {
 			suffix = s.ok.Render(" ●")
 		}
-		label := ansi.Truncate(name, max(6, width-4), "…")
+		label := bidi.Field(ansi.Truncate(name, max(6, width-4), "…"))
 		if i == cur && a.focus == 0 {
 			lines = append(lines, marker+s.accentBold.Render(label)+suffix)
 		} else if i == cur {
@@ -1057,7 +1058,7 @@ func (m *setupModel) renderAppearanceVisList(width, height int) string {
 		if strings.EqualFold(name, savedVis) {
 			suffix = s.ok.Render(" ●")
 		}
-		label := ansi.Truncate(name, max(6, width-4), "…")
+		label := bidi.Field(ansi.Truncate(name, max(6, width-4), "…"))
 		if i == cur && a.focus == 1 {
 			lines = append(lines, marker+s.accentBold.Render(label)+suffix)
 		} else if i == cur {
@@ -1134,7 +1135,7 @@ func (m *setupModel) viewStartup() string {
 		} else if val == "" {
 			renderedVal = s.dim.Render(placeholders[i])
 		} else {
-			renderedVal = s.text.Render(ansi.Truncate(val, max(8, innerW-4), "…"))
+			renderedVal = s.text.Render(bidi.Field(ansi.Truncate(val, max(8, innerW-4), "…")))
 		}
 
 		block := ansi.Truncate(label+extraBadge, max(12, innerW-4), "…") + "\n" + renderedVal
@@ -1163,13 +1164,13 @@ func (m *setupModel) viewTools() string {
 	lines = append(lines, s.dim.Render("RUNTIME READINESS"))
 	lines = append(lines, "  "+s.ok.Render("✓ ")+s.textBold.Render("Native decoders")+s.dim.Render("  MP3, FLAC, Ogg Vorbis, WAV"))
 	if m.tools.ffmpegFound {
-		lines = append(lines, "  "+s.ok.Render("✓ ")+s.textBold.Render("ffmpeg")+"  "+s.dim.Render(ansi.Truncate(m.tools.ffmpegPath, max(10, innerW-12), "…")))
+		lines = append(lines, "  "+s.ok.Render("✓ ")+s.textBold.Render("ffmpeg")+"  "+s.dim.Render(bidi.Field(ansi.Truncate(m.tools.ffmpegPath, max(10, innerW-12), "…"))))
 	} else {
 		lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("ffmpeg missing")+s.dim.Render("  AAC, ALAC, Opus, WMA"))
 		lines = append(lines, "    "+s.dim.Render(m.tools.ffmpegHint))
 	}
 	if m.tools.ytdlpFound {
-		lines = append(lines, "  "+s.ok.Render("✓ ")+s.textBold.Render("yt-dlp")+"  "+s.dim.Render(ansi.Truncate(m.tools.ytdlpPath, max(10, innerW-12), "…")))
+		lines = append(lines, "  "+s.ok.Render("✓ ")+s.textBold.Render("yt-dlp")+"  "+s.dim.Render(bidi.Field(ansi.Truncate(m.tools.ytdlpPath, max(10, innerW-12), "…"))))
 	} else {
 		lines = append(lines, "  "+s.warn.Render("✗ ")+s.warn.Render("yt-dlp missing")+s.dim.Render("  Web URLs and search"))
 		lines = append(lines, "    "+s.dim.Render(m.tools.ytdlpHint))
@@ -1217,7 +1218,7 @@ func (m *setupModel) viewPicker() string {
 	if len(spec.fields) > 0 {
 		stepBadge = s.dim.Render("Step 1 of 2")
 	}
-	headerLines = append(headerLines, spread(s.accentBold.Render(spec.name), stepBadge, innerW), "")
+	headerLines = append(headerLines, spread(s.accentBold.Render(bidi.Field(spec.name)), stepBadge, innerW), "")
 	for _, line := range spec.intro {
 		headerLines = append(headerLines, wrapPlain(s.dim, line, innerW)...)
 	}
@@ -1411,7 +1412,7 @@ func (m *setupModel) renderFormField(f fieldSpec, focused bool, innerW int) []st
 		if masked {
 			display = strings.Repeat("•", utf8.RuneCountInString(val))
 		}
-		valueLine = s.text.Render(ansi.Truncate(display, max(8, innerW-4), "…"))
+		valueLine = s.text.Render(bidi.Field(ansi.Truncate(display, max(8, innerW-4), "…")))
 	}
 
 	var blockLines []string
@@ -1496,7 +1497,7 @@ func (m *setupModel) viewResult() string {
 	innerW := max(24, m.cardWidth()-6)
 	innerH := m.cardRows()
 
-	lines := []string{s.accentBold.Render(spec.name), ""}
+	lines := []string{s.accentBold.Render(bidi.Field(spec.name)), ""}
 
 	if m.saveFailed != nil {
 		lines = append(lines, s.err.Render("✗ Failed to write config"), "")

@@ -6,6 +6,7 @@ import (
 
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/internal/bidi"
 )
 
 // renderVisPickerList renders the visualizer mode list for the playlist region
@@ -46,7 +47,7 @@ func (m Model) plMgrHeaderLine() string {
 	}
 	switch m.plManager.screen {
 	case plMgrScreenTracks:
-		label := "Playlist: " + terminalText(m.plManager.selPlaylist)
+		label := "Playlist: " + fieldText(m.plManager.selPlaylist)
 		if n := len(m.plManager.marked); n > 0 {
 			label += fmt.Sprintf(" · %d marked", n)
 		}
@@ -56,12 +57,12 @@ func (m Model) plMgrHeaderLine() string {
 		}
 		return sepHeaderN(label, m.plManager.cursor+1, len(m.plManager.tracks), m.layout.panelWidth)
 	case plMgrScreenDirs:
-		label := "Directory sources: " + m.plManager.selPlaylist
+		label := "Directory sources: " + fieldText(m.plManager.selPlaylist)
 		return sepHeaderN(label, m.plManager.cursor+1, len(m.plManager.dirs), m.layout.panelWidth)
 	case plMgrScreenNewName:
 		return m.promptHeader("playlist-manager-new-name", "New Playlist", m.plManager.newName)
 	case plMgrScreenRename:
-		return m.promptHeader("playlist-manager-rename", "Rename "+m.plManager.renameOldName, m.plManager.renameName)
+		return m.promptHeader("playlist-manager-rename", "Rename "+fieldText(m.plManager.renameOldName), m.plManager.renameName)
 	default:
 		return sepHeaderN("Playlists", m.plManager.cursor+1, m.plMgrListViewCount(), m.layout.panelWidth)
 	}
@@ -69,7 +70,7 @@ func (m Model) plMgrHeaderLine() string {
 
 func (m Model) renderPlMgrBody() string {
 	if m.plManager.loading != "" {
-		return bodyMessage("Loading "+terminalText(m.plManager.loading)+"... Esc to cancel", m.effectivePlaylistVisible())
+		return bodyMessage("Loading "+fieldText(m.plManager.loading)+"... Esc to cancel", m.effectivePlaylistVisible())
 	}
 	switch m.plManager.screen {
 	case plMgrScreenTracks:
@@ -120,9 +121,9 @@ func (m Model) renderPlMgrListBody() string {
 
 	// Filtered with no matches: still allow "+ New Playlist..."
 	if m.plManager.filter != "" && visibleN == 0 {
-		newLabel := "+ New Playlist \"" + m.plManager.filter + "\"..."
+		newLabel := "+ New Playlist \"" + fieldText(m.plManager.filter) + "\"..."
 		return bodyLines([]string{
-			dimStyle.Render(fmt.Sprintf("  No playlists match %q", m.plManager.filter)),
+			dimStyle.Render(bidi.Sprintf("  No playlists match %q", m.plManager.filter)),
 			m.cursorLine(newLabel, m.plManager.cursor == 0),
 		}, budget)
 	}
@@ -163,7 +164,7 @@ func (m Model) renderPlMgrListBody() string {
 			label = playlistActiveStyle.Render("● " + label)
 		}
 		if i == m.plManager.cursor && m.plManager.confirmDel {
-			label = "Delete \"" + terminalText(p.Name) + "\"? [y/n]"
+			label = "Delete \"" + fieldText(p.Name) + "\"? [y/n]"
 		}
 		lines = append(lines, m.cursorLine(label, i == m.plManager.cursor))
 	}
@@ -175,7 +176,7 @@ func (m Model) renderPlMgrListBody() string {
 		if len(lines) < budget {
 			newLabel := "+ New Playlist..."
 			if m.plManager.filter != "" {
-				newLabel = "+ New Playlist \"" + m.plManager.filter + "\"..."
+				newLabel = "+ New Playlist \"" + fieldText(m.plManager.filter) + "\"..."
 			}
 			lines = append(lines, m.cursorLine(newLabel, visibleN == m.plManager.cursor))
 		}
@@ -187,7 +188,7 @@ func (m Model) renderPlMgrTracksBody() string {
 	budget := m.effectivePlaylistVisible()
 
 	if len(m.plManager.tracks) == 0 && m.plManager.reloading {
-		return bodyMessage("Loading "+terminalText(m.plManager.selPlaylist)+"...", budget)
+		return bodyMessage("Loading "+fieldText(m.plManager.selPlaylist)+"...", budget)
 	}
 	if len(m.plManager.tracks) == 0 {
 		hint := "Press o to add files, or D to add directory sources."
@@ -205,7 +206,7 @@ func (m Model) renderPlMgrTracksBody() string {
 	if m.plManager.filter != "" {
 		visibleN = len(m.plManager.filtered)
 		if visibleN == 0 {
-			return bodyMessage(fmt.Sprintf("No tracks match %q", m.plManager.filter), budget)
+			return bodyMessage(bidi.Sprintf("No tracks match %q", m.plManager.filter), budget)
 		}
 	}
 
@@ -256,10 +257,10 @@ func (m Model) renderPlMgrDirsBody() string {
 			mode = "flat"
 		}
 		if m.plManager.confirmDel && i == m.plManager.cursor {
-			lines = append(lines, m.cursorLine("Remove "+terminalText(src.Path)+"? [y/n]", true))
+			lines = append(lines, m.cursorLine("Remove "+fieldText(src.Path)+"? [y/n]", true))
 			continue
 		}
-		lines = append(lines, m.cursorLine(terminalText(src.Path)+" · "+mode, i == m.plManager.cursor))
+		lines = append(lines, m.cursorLine(fieldText(src.Path)+" · "+mode, i == m.plManager.cursor))
 	}
 	return bodyLines(lines, budget)
 }

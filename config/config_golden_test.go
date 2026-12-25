@@ -137,6 +137,7 @@ keep_search_open = true
 show_metadata = true
 expanded = true
 album_headers = "NEVER"
+bidi = "OFF"
 audio_device = "USB DAC #2"
 expand_playlist = false
 initial_directory = ~/Music#Mixes
@@ -252,6 +253,7 @@ func TestLoadGolden(t *testing.T) {
 	topWant.ShowMetadata = true
 	topWant.Expanded = true
 	topWant.AlbumHeaders = "never"
+	topWant.Bidi = "off"
 	topWant.AudioDevice = "USB DAC #2"
 	topWant.ExpandPlaylist = &f
 	topWant.InitialDirectory = "~/Music#Mixes"
@@ -277,6 +279,7 @@ func TestLoadGolden(t *testing.T) {
 	allWant.KeepSearchOpen = true
 	allWant.Expanded = true
 	allWant.AlbumHeaders = "never"
+	allWant.Bidi = "on"
 	allWant.Theme = "tokyo-night"
 	allWant.Visualizer = "Bars"
 	allWant.Podcast = PodcastConfig{Country: "no"}

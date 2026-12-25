@@ -24,6 +24,7 @@ import (
 	"github.com/bjarneo/cliamp/external/spotify"
 	"github.com/bjarneo/cliamp/internal/appdir"
 	"github.com/bjarneo/cliamp/internal/appmeta"
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/internal/embyapi"
 	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/internal/playback"
@@ -541,6 +542,7 @@ func configureModel(m *model.Model, cfg config.Config, headless bool) {
 		m.SetExpanded(true)
 	}
 	m.SetAlbumHeaders(cfg.AlbumHeaders)
+	m.SetBidi(bidi.Enabled(bidi.Mode(cfg.Bidi), os.Getenv))
 }
 
 // startIPC serves the methods of the socket and sends their calls to the

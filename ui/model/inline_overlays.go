@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
@@ -63,15 +64,17 @@ func positionRule(header string, pos, total int) string {
 	return header[:offset] + strings.Repeat("━", thumb) + header[offset+thumb*len("─"):]
 }
 
+// sectionHeader renders a label, a rule and a count. The label must be clean
+// text: a caller passes a name of a file or a server through fieldText.
 func sectionHeader(label, count string, width int, focused bool) string {
 	style := labelStyle
 	if focused {
 		style = activeToggle
 	}
 	if width < len(count)+10 {
-		return dimStyle.Render(labeledSeparator("", label, width))
+		return dimStyle.Render(separatorLine("── "+label+" ", width))
 	}
-	label = truncate(terminalText(label), width-len(count)-6)
+	label = truncate(label, width-len(count)-6)
 	left := dimStyle.Render("── ") + style.Render(label) + " "
 	if count == "" {
 		return fillSeparator(left, width)
@@ -80,10 +83,12 @@ func sectionHeader(label, count string, width int, focused bool) string {
 }
 
 // promptHeader renders an editable input with the shared editor cursor at its
-// actual insertion point, then clips it to the panel width.
+// actual insertion point, then clips it to the panel width. The label must be
+// clean text. The label and the input are fields, so neither sets the direction
+// of the other.
 func (m Model) promptHeader(field, label, value string) string {
-	prefix := "  " + truncate(terminalText(label), m.helpWidth()-12) + ": "
-	return playlistSelectedStyle.Render(prefix + m.textWithCursor(field, value, max(1, m.layout.panelWidth-lipgloss.Width(prefix))))
+	prefix := "  " + truncate(label, m.helpWidth()-12) + ": "
+	return playlistSelectedStyle.Render(prefix + bidi.Field(m.textWithCursor(field, value, max(1, m.layout.panelWidth-lipgloss.Width(prefix)))))
 }
 
 // filterHeader renders the line of an open search or filter input. Every
@@ -91,17 +96,16 @@ func (m Model) promptHeader(field, label, value string) string {
 // "[Search: Spotify]", then the query with the editor cursor, an optional
 // count, and the key that exits the mode. The line stays one panel wide. On a
 // narrow panel it drops the count first and then the exit hint. The help line
-// still shows Esc.
+// still shows Esc. The label must be clean text.
 func (m Model) filterHeader(label, field, query, count string) string {
 	const minInput, minLabel = 8, 12
-	label = terminalText(label)
 	exit := "  " + helpKey("Esc", "Exit")
 	tail := exit
 	if count != "" {
 		tail = dimStyle.Render("  "+count) + exit
 	}
 	if m.layout.panelWidth <= 0 {
-		return activeToggle.Render("  ["+label+"]") + " " + playlistSelectedStyle.Render(m.textWithCursor(field, query, 0)) + tail
+		return activeToggle.Render("  ["+label+"]") + " " + playlistSelectedStyle.Render(bidi.Field(m.textWithCursor(field, query, 0))) + tail
 	}
 	// The badge adds five columns: two spaces, two brackets, and one space.
 	labelRoom := func() int {
@@ -116,7 +120,7 @@ func (m Model) filterHeader(label, field, query, count string) string {
 	label = truncate(label, max(1, labelRoom()))
 	inputRoom := m.layout.panelWidth - lipgloss.Width(tail) - 5 - lipgloss.Width(label)
 	input := m.textWithCursor(field, query, max(1, inputRoom))
-	return activeToggle.Render("  ["+label+"]") + " " + playlistSelectedStyle.Render(input) + tail
+	return activeToggle.Render("  ["+label+"]") + " " + playlistSelectedStyle.Render(bidi.Field(input)) + tail
 }
 
 // windowList renders items[scroll:] into at most budget rows, applying the
@@ -150,9 +154,10 @@ func bodyLines(lines []string, budget int) string {
 	return strings.Join(fitLines(lines, budget), "\n")
 }
 
-// bodyMessage renders a single dim message line into the budget.
+// bodyMessage renders a single dim message line into the budget. msg is clean
+// text, and a name in it is a field.
 func bodyMessage(msg string, budget int) string {
-	return bodyLines([]string{dimStyle.Render("  " + terminalText(msg))}, budget)
+	return bodyLines([]string{dimStyle.Render("  " + msg)}, budget)
 }
 
 // renderSearchOverlayResults renders the search results grouped into labeled
@@ -225,7 +230,7 @@ func (m Model) activeOverlay() (overlayView, bool) {
 func (m Model) renderMainBody() string {
 	if name := m.listening.restoreName; name != "" && !m.keymap.visible {
 		b := m.listening.bookmarks[name]
-		lines := []string{labelStyle.Render("  Restore " + terminalText(name) + "?"), dimStyle.Render("  This replaces the playlist.")}
+		lines := []string{labelStyle.Render("  Restore " + fieldText(name) + "?"), dimStyle.Render("  This replaces the playlist.")}
 		if b.index >= 0 && b.index < len(b.tracks) {
 			lines = append(lines, "  "+truncate(trackViewName(b.tracks[b.index]), m.layout.panelWidth-2))
 		}
@@ -269,7 +274,7 @@ func (m Model) renderThemeBody() string {
 		if !ok || raw == 0 {
 			return theme.DefaultName
 		}
-		return terminalText(m.themes[raw-1].Name)
+		return fieldText(m.themes[raw-1].Name)
 	})
 }
 
@@ -292,7 +297,7 @@ func (m Model) renderDeviceBody() string {
 	}
 	return m.windowListFunc(len(m.devicePicker.devices), m.devicePicker.cursor, m.devicePicker.scroll, budget, func(i int) string {
 		d := m.devicePicker.devices[i]
-		label := terminalText(cmp.Or(d.Description, d.Name))
+		label := fieldText(cmp.Or(d.Description, d.Name))
 		if d.Active {
 			label += " " + activeToggle.Render("●")
 		}
@@ -415,6 +420,11 @@ func (m Model) infoLines() []string {
 	add := func(label, value string) {
 		prefix := "  " + label + ": "
 		width := m.layout.panelWidth - lipgloss.Width(prefix)
+		if m.bidi {
+			// The rows of a right-to-left value need its complete text for
+			// their order, so it breaks as one field.
+			value = bidi.Wrap(bidi.Field(value), width)
+		}
 		if width > 0 {
 			value = ansi.Hardwrap(value, width, true)
 		}
@@ -552,7 +562,7 @@ func (m Model) lyricRow(i int) string {
 	if text == "" {
 		text = "♪"
 	}
-	return "  " + truncate(text, m.layout.panelWidth-2)
+	return "  " + bidi.Field(truncate(text, m.layout.panelWidth-2))
 }
 
 // — online (net) search —
@@ -610,7 +620,7 @@ func (m Model) searchOverlayHeaderLine() string {
 	case searchOverlayNewName:
 		return m.promptHeader("search-overlay-playlist-name", "New Playlist", m.searchOverlay.newName)
 	default:
-		return m.filterHeader("Search: "+providerName(m.searchOverlay.prov), "search-overlay", m.searchOverlay.query, "")
+		return m.filterHeader("Search: "+fieldText(providerName(m.searchOverlay.prov)), "search-overlay", m.searchOverlay.query, "")
 	}
 }
 
@@ -659,11 +669,11 @@ func (m Model) renderSearchOverlayBody() string {
 		if m.searchOverlay.selTrack != nil {
 			track = *m.searchOverlay.selTrack
 		}
-		head := playlistItemStyle.Render("  " + truncate(trackViewName(track), m.layout.panelWidth-2))
+		head := playlistItemStyle.Render("  " + titleField(truncate(trackViewName(track), m.layout.panelWidth-2)))
 		count := len(m.searchOverlay.playlists) + 1
 		list := m.windowListFunc(count, m.searchOverlay.cursor, m.searchOverlay.scroll, max(0, bodyBudget-1), func(i int) string {
 			if i < len(m.searchOverlay.playlists) {
-				return terminalText(m.searchOverlay.playlists[i].Name)
+				return fieldText(m.searchOverlay.playlists[i].Name)
 			}
 			return "+ New Playlist..."
 		})

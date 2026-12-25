@@ -41,13 +41,14 @@ func TestIgnoredLines(t *testing.T) {
 			"line 2: mono needs true or false without quotes",
 			"line 3: expand_playlist needs true or false without quotes",
 		}},
-		{"unknown choice", "repeat = \"Al\"\nreplaygain = loud\nalbum_headers = no\nlog_level = \"trace\"\n", []string{
+		{"unknown choice", "repeat = \"Al\"\nreplaygain = loud\nalbum_headers = no\nlog_level = \"trace\"\nbidi = true\n", []string{
 			`line 1: repeat needs "off", "all" or "one"`,
 			`line 2: replaygain needs "off", "track" or "album"`,
 			`line 3: album_headers needs "auto", "always" or "never"`,
 			`line 4: log_level needs "debug", "info", "warn", "warning" or "error"`,
+			`line 5: bidi needs "auto", "on" or "off"`,
 		}},
-		{"choices", "repeat = \"All\"\nreplaygain = \"\"\nalbum_headers = \"auto\"\nlog_level = warning\n", nil},
+		{"choices", "repeat = \"All\"\nreplaygain = \"\"\nalbum_headers = \"auto\"\nbidi = \"Auto\"\nlog_level = warning\n", nil},
 		{"eq", "eq = [1, 2, 3]\neq = [1, x]\n", []string{"line 2: eq needs a list of 10 numbers"}},
 		{"unknown sections", "[playback]\nvolume = -6\nshuffle = true\n\n[navidrom] # server\nurl = \"http://x\"\n[spotfy]\n", []string{
 			"line 1: unknown section [playback]",

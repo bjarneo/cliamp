@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bjarneo/cliamp/favorites"
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
 	"github.com/bjarneo/cliamp/ui"
@@ -86,7 +87,7 @@ func (m Model) renderProviderEmptyState(budget int) string {
 	if m.providerCatalogSearching() {
 		found := "  No results."
 		if m.provSearch.query != "" {
-			found = fmt.Sprintf("  No results for %q.", m.provSearch.query)
+			found = bidi.Sprintf("  No results for %q.", m.provSearch.query)
 		}
 		lines := []string{dimStyle.Render(found), "", m.pressKeyHint(commandModeProvider, "esc", "to clear the search.")}
 		return strings.Join(fitLines(lines, budget), "\n")
@@ -216,7 +217,7 @@ func playlistLabel(prefix string, p playlist.PlaylistInfo) string {
 
 // countedPlaylistLabel is playlistLabel with the noun for one track.
 func countedPlaylistLabel(prefix string, p playlist.PlaylistInfo, noun string) string {
-	out := prefix + terminalText(p.Name)
+	out := prefix + fieldText(p.Name)
 	var parts []string
 	if p.TrackCount > 0 || p.ID == favorites.PlaylistName {
 		parts = append(parts, countOf(p.TrackCount, noun))
@@ -287,7 +288,9 @@ func (m Model) View() tea.View {
 	if m.pluginScreen != nil {
 		rendered = ui.FitRect(m.renderPluginScreen(), m.width, m.height)
 	}
-	view := tea.NewView(rendered)
+	// Everything above works on text in logical order. Only the finished frame
+	// goes to the order of the screen.
+	view := tea.NewView(bidi.Display(rendered, m.bidi))
 	view.BackgroundColor = ui.ColorBackground
 	if ui.ColorBackground != nil {
 		view.ForegroundColor = ui.ColorText
@@ -441,7 +444,7 @@ func (m Model) renderSimplifiedTrackInfo() string {
 	if rating := trackRatingLabel(track); rating != "" {
 		suffix = rating + " " + suffix
 	}
-	name = scrollTrackName(name, max(1, m.layout.panelWidth-lipgloss.Width(suffix)-1), m.titleOff)
+	name = m.marquee(name, max(1, m.layout.panelWidth-lipgloss.Width(suffix)-1))
 	gap := max(1, m.layout.panelWidth-lipgloss.Width(name)-lipgloss.Width(suffix))
 	return trackStyle.Render(name) + strings.Repeat(" ", gap) + dimStyle.Render(suffix)
 }
@@ -499,6 +502,56 @@ func scrollTrackName(name string, width, tick int) string {
 	return ansi.Truncate(ansi.TruncateLeft(source+source, offset, ""), width, "")
 }
 
+// marquee returns the window of name for the current scroll position. A name
+// that fits is a field of its row.
+func (m Model) marquee(name string, width int) string {
+	if width <= 0 || !m.bidi || !bidi.HasRTL(name) || lipgloss.Width(name) <= width {
+		return titleField(scrollTrackName(name, width, m.titleOff))
+	}
+	title, suffix := cutRestricted(name)
+	visual, rtl := bidi.Visual(title)
+	visual += suffix
+	// Ligatures can make the name fit after all.
+	if lipgloss.Width(visual) <= width {
+		return bidi.Window(visual)
+	}
+	return bidi.Window(scrollVisual(visual, rtl, width, m.titleOff))
+}
+
+// scrollVisual is scrollTrackName for a name in visual order. A window cut from
+// the logical text would change its direction as it moves. A name that reads
+// from right to left starts at its right end and scrolls the other way. The
+// name must be wider than width.
+func scrollVisual(name string, rtl bool, width, tick int) string {
+	source := name + marqueeGap
+	if rtl {
+		source = marqueeGap + name
+	}
+	cycle := lipgloss.Width(source)
+	phase := max(0, tick) % (cycle + marqueeHoldTicks)
+	offset := max(0, phase-marqueeHoldTicks)
+	source += source
+	if rtl {
+		offset = 2*cycle - width - offset
+	}
+
+	var b strings.Builder
+	at, end := 0, offset+width
+	for len(source) > 0 && at < end {
+		cluster, cells := ansi.FirstGraphemeCluster(source, ansi.GraphemeWidth)
+		source = source[len(cluster):]
+		next := at + cells
+		if at >= offset && next <= end {
+			b.WriteString(cluster)
+		} else if inside := min(next, end) - max(at, offset); inside > 0 {
+			// Half of a wide glyph is in the window.
+			b.WriteString(repeatSpaces(inside))
+		}
+		at = next
+	}
+	return b.String()
+}
+
 func (m *Model) resetTitleScroll() {
 	m.titleOff = 0
 	m.titleLastScroll = time.Time{}
@@ -529,7 +582,7 @@ func (m Model) renderTransient() string {
 	// Fresh status wins over a running download and over a sticky m.err, so
 	// neither masks a confirmation. Both reappear once status expires.
 	if m.status.text != "" {
-		text := terminalText(m.status.text)
+		text := m.status.clean()
 		style := feedbackSuccessStyle
 		switch m.status.kind {
 		case feedbackActivity:
@@ -685,7 +738,7 @@ func (m Model) renderTrackInfo() string {
 	if rating := trackRatingLabel(track); rating != "" {
 		suffix = " " + dimStyle.Render(rating)
 	}
-	return labelStyle.Render("♫ "+scrollTrackName(name, max(1, m.layout.panelWidth-2-lipgloss.Width(suffix)), m.titleOff)) + suffix
+	return labelStyle.Render("♫ "+m.marquee(name, max(1, m.layout.panelWidth-2-lipgloss.Width(suffix)))) + suffix
 }
 
 // Keep the right-hand readout visible even when the title contains wide text.
@@ -717,7 +770,7 @@ func (m Model) nowPlayingRows() (string, string) {
 		}
 	case track.Year > 0:
 		if detail != "" {
-			detail += " · "
+			detail = bidi.Field(detail) + " · "
 		}
 		detail += fmt.Sprint(track.Year)
 	}
@@ -727,9 +780,7 @@ func (m Model) nowPlayingRows() (string, string) {
 	if detail == name {
 		detail = ""
 	}
-	if rating := trackRatingLabel(track); rating != "" {
-		detail = strings.TrimSpace(rating + "  " + detail)
-	}
+	rating := trackRatingLabel(track)
 	w := m.layout.panelWidth
 	if m.clockOnBar() {
 		clock = ""
@@ -742,24 +793,28 @@ func (m Model) nowPlayingRows() (string, string) {
 		performer := terminalText(track.Artist)
 		if song, ok := strings.CutPrefix(name, performer+" - "); ok {
 			name = song
-			if format == "" && (detail == "" || detail == performer) {
+			if format == "" && rating == "" && (detail == "" || detail == performer) {
 				detail = performer
 				detailStyle = playlistItemStyle
 			} else {
-				artist = truncate(performer, room/2) + " · "
+				artist = bidi.Field(truncate(performer, room/2)) + " · "
 				room -= lipgloss.Width(artist)
 			}
 		}
 	}
-	title := scrollTrackName(name, room, m.titleOff)
+	title := m.marquee(name, room)
 	first := alignedRow(trackStyle.Render("♫ ")+playlistItemStyle.Render(artist)+labelStyle.Render(title), status, w)
 	if format != "" {
 		line := "  " + playlistItemStyle.Render(format)
-		if detail != "" && detail != track.Artist && detailRoom-lipgloss.Width(format) >= 8 {
+		if detail == track.Artist && rating == "" {
+			detail = ""
+		}
+		if detail = detailText(rating, detail); detail != "" && detailRoom-lipgloss.Width(format) >= 8 {
 			line += detailStyle.Render(" · " + detail)
 		}
 		return first, alignedRow(line, clock, w)
 	}
+	detail = detailText(rating, detail)
 	// A plugin report that did not fit still replaces the decoder's format,
 	// which describes a stream that the plugin does not play.
 	if quality := m.audioDetail(track); quality != "" && m.pluginFormat == (PluginStreamFormatMsg{}) {
@@ -769,6 +824,15 @@ func (m Model) nowPlayingRows() (string, string) {
 		detail += quality
 	}
 	return first, alignedRow(detailStyle.Render("  "+detail), clock, w)
+}
+
+// detailText puts the rating before the detail of the track. The detail is a
+// field, unless a part of it is one already.
+func detailText(rating, detail string) string {
+	if !strings.Contains(detail, bidi.Boundary) {
+		detail = titleField(detail)
+	}
+	return strings.TrimSpace(rating + "  " + detail)
 }
 
 func (m Model) renderTimeStatus() string {
@@ -1073,12 +1137,12 @@ func (m Model) renderPlaylistHeader() string {
 			prefix := activeToggle.Render("  [Filter] ")
 			tail := "  " + helpKey("Esc", "Clear")
 			room := m.helpWidth() - lipgloss.Width(prefix) - lipgloss.Width(tail)
-			return prefix + trackStyle.Render(truncate(terminalText(query), room)) + tail
+			return prefix + trackStyle.Render(bidi.Field(truncate(terminalText(query), room))) + tail
 		}
 		return ov.header(&m)
 	}
 	if m.focus == focusProvider {
-		label := m.provider.Name() + " / Playlists"
+		label := fieldText(m.provider.Name()) + " / Playlists"
 		_, catalog := provider.As[provider.CatalogSearcher](m.provider)
 		switch {
 		case m.provSearch.active && catalog:
@@ -1173,7 +1237,7 @@ func (m Model) renderPlaybackHeader() string {
 				room -= len(fmt.Sprintf(" %d/%d", m.playlist.Index()+1, m.playlist.Len()))
 			}
 			if room > 0 {
-				badges = append(badges, activeToggle.Render("[Auto-save: "+truncate(terminalText(name), room)+"]"))
+				badges = append(badges, activeToggle.Render("[Auto-save: "+bidi.Field(truncate(terminalText(name), room))+"]"))
 			} else {
 				badges = append(badges, activeToggle.Render("[Auto-save]"))
 			}
@@ -1286,7 +1350,7 @@ func (m Model) renderProviderList() string {
 		if searchable {
 			mode = "Search: "
 		}
-		lines = append(lines, m.filterHeader(mode+m.provider.Name(), "provider-search", m.provSearch.query, ""))
+		lines = append(lines, m.filterHeader(mode+fieldText(m.provider.Name()), "provider-search", m.provSearch.query, ""))
 
 		if searchable {
 			if m.provSearch.query == "" {
@@ -1551,7 +1615,7 @@ func (m Model) renderPlaylist() string {
 				continue
 			}
 			if sharedArtist {
-				label := terminalText(m.headerArtist) + " · " + terminalText(row.Album)
+				label := fieldText(m.headerArtist) + " · " + fieldText(row.Album)
 				if row.Year > 0 {
 					label += fmt.Sprintf(" · %d", row.Year)
 				}

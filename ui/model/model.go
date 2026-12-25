@@ -602,6 +602,7 @@ type Model struct {
 	hideTrackInfo  bool   // full-screen visualizer: show the source instead of the track
 	pureVis        bool   // full-screen visualizer: draw only the visualizer, edge to edge (key f)
 	hideHelpBar    bool   // hide the key-binding hint bar above the status line
+	bidi           bool   // View orders and joins right-to-left text
 	hideSettings   bool   // close the two-column settings pane beside the playlist
 	keepSearchOpen bool   // keep the Ctrl+F results open after q or a
 	showMetadata   bool   // expand highlighted-track metadata below settings

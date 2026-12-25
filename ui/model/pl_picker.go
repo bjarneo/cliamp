@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/provider"
@@ -100,7 +101,7 @@ func (m Model) renderPlaylistPickerBody() string {
 	if m.plPicker.screen == plPickerNewName {
 		msg := "Create an empty playlist."
 		if n := len(m.plPicker.tracks); n == 1 {
-			msg = "Create and add: " + truncate(terminalText(m.plPicker.tracks[0].DisplayName()), max(1, m.layout.panelWidth-18))
+			msg = "Create and add: " + bidi.Field(truncate(terminalText(m.plPicker.tracks[0].DisplayName()), max(1, m.layout.panelWidth-18)))
 		} else if n > 1 {
 			msg = fmt.Sprintf("Create and add %d tracks.", n)
 		}
@@ -124,22 +125,22 @@ func (m Model) renderPlaylistPickerBody() string {
 		var head string
 		switch n := len(m.plPicker.tracks); {
 		case m.plPicker.title != "":
-			head = m.plPicker.title
+			head = fieldText(m.plPicker.title)
 		case n == 0:
 			head = "No tracks selected. Choose + New Playlist to create an empty one."
 		case n == 1:
-			head = "Track: " + terminalText(m.plPicker.tracks[0].DisplayName())
+			head = "Track: " + fieldText(m.plPicker.tracks[0].DisplayName())
 		default:
 			head = fmt.Sprintf("%d tracks selected", n)
 		}
-		head = playlistItemStyle.Render("  " + truncate(terminalText(head), max(1, m.layout.panelWidth-2)))
+		head = playlistItemStyle.Render("  " + truncate(head, max(1, m.layout.panelWidth-2)))
 		count := m.plPickerCount()
 		list := m.windowListFunc(count, m.plPicker.cursor, m.plPicker.scroll, max(0, bodyBudget-1), func(i int) string {
 			if idx, ok := m.plPicker.rawIndex(i, len(m.plPicker.playlists)); ok {
 				return playlistLabel("", m.plPicker.playlists[idx])
 			}
 			if m.plPicker.filter != "" {
-				return "+ New Playlist: " + terminalText(m.plPicker.filter)
+				return "+ New Playlist: " + fieldText(m.plPicker.filter)
 			}
 			return "+ New Playlist..."
 		})

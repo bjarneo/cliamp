@@ -43,11 +43,10 @@ func (m Model) renderSubsBody() string {
 		scroll := clampedScroll(m.subs.scroll, m.subs.cursor, len(visible), budget)
 		body = m.windowListFunc(len(visible), m.subs.cursor, scroll, budget, func(i int) string {
 			show := m.subs.shows[visible[i]]
-			label := show.Name
+			label := fieldText(show.Name)
 			if show.Author != "" {
-				label += " · " + show.Author
+				label += " · " + fieldText(show.Author)
 			}
-			label = terminalText(label)
 			// cursorLine styles the whole row, so keep this plain.
 			return truncate(label, m.layout.panelWidth-4)
 		})

@@ -1,9 +1,13 @@
 package model
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/bjarneo/cliamp/playlist"
+	"github.com/bjarneo/cliamp/provider"
 )
 
 // labelProv supplies non-music browse vocabulary.
@@ -32,6 +36,27 @@ func TestNavLabelsFromProvider(t *testing.T) {
 	}
 	if l.artist != "Author" || l.album != "Book" {
 		t.Fatalf("singular labels = %q/%q", l.artist, l.album)
+	}
+}
+
+// rawLabelProv sends labels with control characters.
+type rawLabelProv struct{ plainProv }
+
+func (p *rawLabelProv) BrowseLabels() (string, string) { return "Auth\x1b[2Jor", "Book\nChapter" }
+
+func TestNavLabelsAreCleanText(t *testing.T) {
+	m := newInlineOverlayModel(t, 80, 24)
+	m.navBrowser.visible = true
+	m.navBrowser.mode = navBrowseModeByArtist
+	m.navBrowser.prov = &rawLabelProv{}
+	m.navBrowser.artists = []provider.ArtistInfo{{Name: "Name", AlbumCount: 3}}
+
+	l := m.navLabels()
+	if l.artist != terminalText(l.artist) || l.album != "Book Chapter" {
+		t.Errorf("labels = %q/%q", l.artist, l.album)
+	}
+	if body := ansi.Strip(m.renderNavBody()); !strings.Contains(body, "Name (3 book chapters)") {
+		t.Errorf("body = %q", body)
 	}
 }
 

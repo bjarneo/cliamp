@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/internal/fuzzy"
 	"github.com/bjarneo/cliamp/internal/termtext"
 	"github.com/bjarneo/cliamp/playlist"
@@ -69,6 +70,26 @@ func singleLineWidth(s string) int {
 // preserve escape sequences, so network metadata must cross this boundary
 // first.
 func terminalText(value string) string { return termtext.Clean(value) }
+
+// fieldText is terminalText for a value that stands in a row with other text,
+// such as a number, a label or a count. Right-to-left text then keeps to its own
+// place in the row. Do not clean the row again: that removes the marks.
+func fieldText(value string) string { return bidi.Field(terminalText(value)) }
+
+// titleField is bidi.Field for a name from trackViewName or albumViewName. It
+// keeps the restricted mark after the title.
+func titleField(name string) string {
+	title, suffix := cutRestricted(name)
+	return bidi.Field(title) + suffix
+}
+
+// cutRestricted splits the restricted mark from a name.
+func cutRestricted(name string) (title, suffix string) {
+	if title, ok := strings.CutSuffix(name, restrictedViewSuffix); ok {
+		return title, restrictedViewSuffix
+	}
+	return name, ""
+}
 
 // trackViewName decorates provider-specific presentation metadata without
 // mutating the title used by playlist export, IPC, or media-session metadata.
@@ -171,7 +192,7 @@ func truncate(s string, maxW int) string {
 	if lipgloss.Width(s) <= maxW {
 		return s
 	}
-	return ansi.Truncate(s, maxW, "…")
+	return bidi.Truncate(s, maxW, "…")
 }
 
 // errorLine fits prefix and an error into maxW cells. A long error loses its
@@ -243,13 +264,17 @@ func markMatches(label, query string) string {
 	if query == "" || label == "" || strings.ContainsRune(label, '\x1b') {
 		return label
 	}
-	mask := fuzzy.Highlights(query, label)
+	mask := fuzzy.Highlights(query, bidi.Strip(label))
 	if len(mask) == 0 {
 		return label
 	}
 	var b strings.Builder
 	on, i := false, 0
 	for _, r := range label {
+		if bidi.IsMark(r) {
+			b.WriteRune(r)
+			continue
+		}
 		if mask[i] != on {
 			on = mask[i]
 			if on {
@@ -612,7 +637,7 @@ func separatorLine(line string, width int) string {
 	case w < width:
 		return line + strings.Repeat("─", width-w)
 	case w > width:
-		return ansi.Truncate(line, width, "")
+		return bidi.Truncate(line, width, "")
 	default:
 		return line
 	}
@@ -639,7 +664,7 @@ func fillSeparator(line string, width int) string {
 
 // labeledSeparator builds a labeled separator line width cells wide.
 func labeledSeparator(indent, label string, width int) string {
-	return separatorLine(indent+"── "+terminalText(label)+" ", width)
+	return separatorLine(indent+"── "+fieldText(label)+" ", width)
 }
 
 // albumSeparator builds an album separator line.
@@ -647,14 +672,15 @@ func (m Model) albumSeparator(album string, year int) string {
 	if album == "" {
 		return dimStyle.Render(strings.Repeat("─", m.layout.panelWidth))
 	}
-	label := album
+	label := fieldText(album)
 	if year != 0 {
 		label += fmt.Sprintf(" (%d)", year)
 	}
-	return dimStyle.Render(labeledSeparator("", label, m.layout.panelWidth))
+	return dimStyle.Render(separatorLine("── "+label+" ", m.layout.panelWidth))
 }
 
 // navScrollItems renders a filtered or unfiltered scrolled list for nav browsers.
+// labelFn returns clean text.
 func (m Model) navScrollItems(total int, labelFn func(int) string) []string {
 	maxVisible := m.effectivePlaylistVisible()
 
@@ -670,13 +696,13 @@ func (m Model) navScrollItems(total int, labelFn func(int) string) []string {
 			if idx < 0 || idx >= total {
 				continue
 			}
-			label := terminalText(labelFn(idx))
+			label := labelFn(idx)
 			lines = append(lines, m.cursorLine(label, j == m.navBrowser.cursor))
 			rendered++
 		}
 	} else {
 		for i := scroll; i < total && rendered < maxVisible; i++ {
-			label := terminalText(labelFn(i))
+			label := labelFn(i)
 			lines = append(lines, m.cursorLine(label, i == m.navBrowser.cursor))
 			rendered++
 		}

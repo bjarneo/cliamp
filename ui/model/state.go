@@ -10,8 +10,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bjarneo/cliamp/applog"
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/lyrics"
 	"github.com/bjarneo/cliamp/player"
 	"github.com/bjarneo/cliamp/playlist"
@@ -636,6 +638,23 @@ type statusMsg struct {
 	expiresAt time.Time // zero = no active message
 }
 
+// clean returns the message without escape sequences and control characters. The
+// field marks in it come from bidi.Sprintf, because every way to set the message
+// removes the ones in its text.
+func (s statusMsg) clean() string {
+	var out strings.Builder
+	rest := s.text
+	for {
+		i := strings.IndexFunc(rest, bidi.IsMark)
+		if i < 0 {
+			return out.String() + terminalText(rest)
+		}
+		_, size := utf8.DecodeRuneInString(rest[i:])
+		out.WriteString(terminalText(rest[:i]) + rest[i:i+size])
+		rest = rest[i+size:]
+	}
+}
+
 func (s statusMsg) Expired(now time.Time) bool {
 	return !s.expiresAt.IsZero() && !now.Before(s.expiresAt)
 }
@@ -645,39 +664,39 @@ func (s *statusMsg) Show(text string, ttl statusTTL) {
 }
 
 func (s *statusMsg) Showf(ttl statusTTL, format string, args ...any) {
-	s.Show(fmt.Sprintf(format, args...), ttl)
+	s.show(feedbackSuccess, bidi.Sprintf(format, args...), ttl)
 }
 
 func (s *statusMsg) Activityf(ttl statusTTL, format string, args ...any) {
-	s.Activity(fmt.Sprintf(format, args...), ttl)
+	s.show(feedbackActivity, bidi.Sprintf(format, args...), ttl)
 }
 
 func (s *statusMsg) Successf(ttl statusTTL, format string, args ...any) {
-	s.Success(fmt.Sprintf(format, args...), ttl)
+	s.show(feedbackSuccess, bidi.Sprintf(format, args...), ttl)
 }
 
 func (s *statusMsg) Warningf(ttl statusTTL, format string, args ...any) {
-	s.Warning(fmt.Sprintf(format, args...), ttl)
+	s.show(feedbackWarning, bidi.Sprintf(format, args...), ttl)
 }
 
 func (s *statusMsg) Errorf(ttl statusTTL, format string, args ...any) {
-	s.Error(fmt.Sprintf(format, args...), ttl)
+	s.show(feedbackError, bidi.Sprintf(format, args...), ttl)
 }
 
 func (s *statusMsg) Activity(text string, ttl statusTTL) {
-	s.show(feedbackActivity, text, ttl)
+	s.show(feedbackActivity, bidi.Strip(text), ttl)
 }
 
 func (s *statusMsg) Success(text string, ttl statusTTL) {
-	s.show(feedbackSuccess, text, ttl)
+	s.show(feedbackSuccess, bidi.Strip(text), ttl)
 }
 
 func (s *statusMsg) Warning(text string, ttl statusTTL) {
-	s.show(feedbackWarning, text, ttl)
+	s.show(feedbackWarning, bidi.Strip(text), ttl)
 }
 
 func (s *statusMsg) Error(text string, ttl statusTTL) {
-	s.show(feedbackError, text, ttl)
+	s.show(feedbackError, bidi.Strip(text), ttl)
 }
 
 func (s *statusMsg) show(kind feedbackKind, text string, ttl statusTTL) {
@@ -685,7 +704,7 @@ func (s *statusMsg) show(kind feedbackKind, text string, ttl statusTTL) {
 }
 
 func (s *statusMsg) ShowAt(now time.Time, text string, ttl statusTTL) {
-	s.ShowAtKind(now, feedbackSuccess, text, ttl)
+	s.ShowAtKind(now, feedbackSuccess, bidi.Strip(text), ttl)
 }
 
 func (s *statusMsg) ShowAtKind(now time.Time, kind feedbackKind, text string, ttl statusTTL) {

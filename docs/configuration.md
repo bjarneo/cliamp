@@ -141,6 +141,11 @@ expanded = false
 # Shuffle hides them in every case.
 album_headers = "auto"
 
+# Order and join right-to-left text (default: "auto"). "auto" follows the
+# terminal, "on" always does it, "off" never does.
+# See "Right-to-left text" below.
+bidi = "auto"
+
 # Close the Settings pane beside the playlist (Ctrl+B toggles and saves).
 hide_settings_pane = false
 
@@ -183,6 +188,56 @@ expand_playlist = true
 ```
 
 `Stereo` shows separate left and right horizontal LED meters with held peak markers.
+
+## Right-to-left text
+
+Many terminals draw Arabic, Persian, Urdu and Hebrew text from left to right
+with separate letters. cliamp can put this text in display order and join the
+Arabic letters itself. The `bidi` key selects when:
+
+| Value | Effect |
+| --- | --- |
+| `"auto"` | On, except in a terminal that orders the text itself |
+| `"on"` | Always on |
+| `"off"` | Always off. The terminal gets the text as it is stored |
+
+`"auto"` detects the terminal from its environment variables:
+
+| Terminal | `"auto"` |
+| --- | --- |
+| foot, Alacritty | On |
+| Konsole, GNOME Terminal and other VTE terminals, iTerm2, Apple Terminal, mlterm | Off |
+| kitty | Off. kitty orders and joins the text itself |
+| Other terminals | On |
+
+In kitty, keep `"auto"` or `"off"`. If you set `force_ltr yes` in `kitty.conf`,
+use `"on"`. A multiplexer such as tmux can hide the terminal from cliamp. When
+titles come out reversed, set `bidi` to the other value.
+
+The setting changes only the text on the screen: the player, `cliamp setup`,
+`cliamp radio --globe`, and the output of commands in a terminal. Files, search,
+scrobbles, the window title, MPRIS, remote control, JSON, `status --format` and
+piped output keep the stored text. In a terminal, the commands break a long line
+with such text at the terminal width.
+
+- When you copy such text from the terminal, it comes out reversed and with
+  joined letter forms. Use `cliamp status --json` to get the original title.
+- The Arabic letters join without gaps in a monospace font that has the Arabic
+  presentation forms, such as DejaVu Sans Mono. When your font has no Arabic
+  letters, add such a font as the fallback of your terminal.
+- foot 1.28 can draw only the vowel mark of an Arabic or Hebrew letter that has
+  one, and not the letter. This is a fault of foot. It places the letter one cell
+  too far left when the font puts the mark before it. To see both, add this to
+  `foot.ini`:
+
+  ```ini
+  [tweak]
+  grapheme-shaping=no
+  ```
+
+  Then foot splits joined emoji, such as families, flags and skin tones, into
+  their parts, which take more cells than cliamp expects. Scripts that need
+  shaping, such as Devanagari, also look worse.
 
 ## Terminal Layout
 

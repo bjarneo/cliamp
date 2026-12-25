@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/internal/bidi"
 	"github.com/bjarneo/cliamp/internal/termtext"
 )
 
@@ -72,7 +73,8 @@ func writeHistory(w io.Writer, entries []history.Entry, jsonOutput bool, now tim
 		return err
 	}
 	for i, e := range entries {
-		if _, err := fmt.Fprintf(w, "  %3d. %s  (%s)\n", i+1, termtext.Clean(e.Track.DisplayName()), formatRelative(now, e.PlayedAt)); err != nil {
+		line := bidi.Sprintf("  %3d. %s  (%s)\n", i+1, termtext.Clean(e.Track.DisplayName()), formatRelative(now, e.PlayedAt))
+		if _, err := io.WriteString(w, Display(w, line)); err != nil {
 			return err
 		}
 	}

@@ -294,7 +294,9 @@ func init() {
 				return commandModeAuthCode, m.authCode.name
 			},
 			view: overlayView{
-				func(m *Model) string { return m.promptHeader("auth-code", m.authCode.name, m.authCode.input) },
+				func(m *Model) string {
+					return m.promptHeader("auth-code", fieldText(m.authCode.name), m.authCode.input)
+				},
 				(*Model).renderAuthCodeBody},
 		},
 		{
