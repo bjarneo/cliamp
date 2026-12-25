@@ -345,6 +345,7 @@ type emberScopeEngine struct {
 	sinceBeat, sinceCount, idle        float32
 	mode, shape, palette               esBlendState
 	seed                               uint32
+	fresh                              bool
 
 	inks [esBufSize]uint8
 }
@@ -380,6 +381,7 @@ func (e *emberScopeEngine) resize(cols, rows int) {
 	e.bh = min(esBufRows, (rows+side-1)/side)
 	clear(e.heat[e.front][:e.bw*e.bh])
 	clear(e.sparks[:])
+	e.fresh = true
 	e.restAnchors()
 }
 
@@ -816,7 +818,11 @@ func (e *emberScopeEngine) draw(in *musicVisInput, canvas *musicVisCanvas) {
 	level := mvSmooth(0, 0.3, e.loud)
 	e.glow += mvClamp(level-e.glow, -esGlowSpeed*dt, esGlowSpeed*dt)
 
-	if dt > 0 {
+	if dt > 0 || e.fresh {
+		if dt == 0 {
+			dt = 1 / esStepHz
+		}
+		e.fresh = false
 		steps := min(esMaxSteps, int(max(float32(0), dt*esStepHz-0.01))+1)
 		for range steps {
 			e.burn(dt / float32(steps))
