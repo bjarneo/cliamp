@@ -245,15 +245,9 @@ func Highlights(query, target string) []bool {
 func (sc *scratch) highlights(cq *compiledQuery) []bool {
 	mask := make([]bool, len(sc.t))
 	if cq.phrase != nil {
-		for i := 0; i+len(cq.phrase) <= len(sc.t); i++ {
-			if slices.Equal(sc.t[i:i+len(cq.phrase)], cq.phrase) {
-				for j := range cq.phrase {
-					mask[i+j] = true
-				}
-				break
-			}
-			if cq.prefix {
-				break
+		if idx := bestPhraseIndex(cq.phrase, sc.t, cq.prefix); idx >= 0 {
+			for j := range cq.phrase {
+				mask[idx+j] = true
 			}
 		}
 		return mask
@@ -264,6 +258,32 @@ func (sc *scratch) highlights(cq *compiledQuery) []bool {
 		sc.matchWord(mask)
 	}
 	return mask
+}
+
+// bestPhraseIndex returns the starting rune index of the highest-scoring
+// occurrence of q in t, or -1 if q does not match. An occurrence at index 0
+// ranks highest, followed by one at a word start, then the first mid-word
+// occurrence.
+func bestPhraseIndex(q, t []rune, prefix bool) int {
+	if prefix {
+		if len(q) <= len(t) && slices.Equal(t[:len(q)], q) {
+			return 0
+		}
+		return -1
+	}
+	best := -1
+	for i := 0; i+len(q) <= len(t); i++ {
+		if !slices.Equal(t[i:i+len(q)], q) {
+			continue
+		}
+		if i == 0 || startsWord(t, i) {
+			return i
+		}
+		if best < 0 {
+			best = i
+		}
+	}
+	return best
 }
 
 // matchCompiledPhrase reports whether target starts with phrase, or with prefix
@@ -277,23 +297,18 @@ func matchCompiledPhrase(q []rune, target string, prefix bool) (int, bool) {
 	defer scratchPool.Put(sc)
 	sc.t = appendFold(sc.t[:0], target)
 	t := sc.t
-	for i := 0; i+len(q) <= len(t); i++ {
-		if !slices.Equal(t[i:i+len(q)], q) {
-			if prefix {
-				break
-			}
-			continue
-		}
-		score := len(q) * scoreMatch
-		switch {
-		case i == 0:
-			score += bonusFirstChar
-		case startsWord(t, i):
-			score += bonusBoundary
-		}
-		return score, true
+	idx := bestPhraseIndex(q, t, prefix)
+	if idx < 0 {
+		return 0, false
 	}
-	return 0, false
+	score := len(q) * scoreMatch
+	switch {
+	case idx == 0:
+		score += bonusFirstChar
+	case startsWord(t, idx):
+		score += bonusBoundary
+	}
+	return score, true
 }
 
 // scratch holds the buffers of one Match call, reused across calls so a

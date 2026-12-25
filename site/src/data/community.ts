@@ -166,6 +166,13 @@ export const community: CommunityPlugin[] = [
     format: 'wasm',
   },
   {
+    name: 'cliamp-plugin-v8400',
+    url: 'https://github.com/AlexZeitler/cliamp-plugin-v8400',
+    desc: 'Perspective level display modeled on the Grundig V 8400 amplifier',
+    author: 'AlexZeitler',
+    format: 'wasm',
+  },
+  {
     name: 'cliamp-plugin-fm',
     url: 'https://github.com/jlynch80/cliamp-plugin-fm',
     desc: 'FM and NOAA weather radio from an RTL-SDR USB adapter, with a station scan and RDS song titles. Needs a helper program',
