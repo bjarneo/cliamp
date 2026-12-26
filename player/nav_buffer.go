@@ -73,6 +73,7 @@ type navBuffer struct {
 	cancel       context.CancelFunc
 	bytesIn      atomic.Int64 // mirrors downloaded; safe for unsynchronised UI reads
 	stallTimeout time.Duration
+	start        time.Time // download start, for the average-rate estimate
 	closeOnce    sync.Once
 	closeErr     error
 }
@@ -218,6 +219,7 @@ func newNavBufferFor(body io.ReadCloser, size int64, cancel context.CancelFunc) 
 		file:         file,
 		path:         file.Name(),
 		stallTimeout: readStallTimeout,
+		start:        time.Now(),
 	}, nil
 }
 
@@ -470,6 +472,47 @@ type navReader struct {
 
 func (b *navBuffer) newReader() *navReader {
 	return &navReader{buffer: b, cancel: make(chan struct{})}
+}
+
+// newReaderAt returns a reader that starts at the given byte offset. Used to
+// resume decoding from (near) a seek target instead of re-decoding from byte
+// zero, for frame-synced formats where ffmpeg can resync on the next frame.
+func (b *navBuffer) newReaderAt(offset int64) *navReader {
+	return &navReader{buffer: b, pos: offset, cancel: make(chan struct{})}
+}
+
+// downloadedBytes returns the number of bytes spooled to disk so far.
+func (b *navBuffer) downloadedBytes() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.downloaded
+}
+
+// averageRate estimates the download rate in bytes per second since the
+// download started.
+func (b *navBuffer) averageRate() float64 {
+	b.mu.Lock()
+	downloaded := b.downloaded
+	b.mu.Unlock()
+	elapsed := time.Since(b.start).Seconds()
+	if elapsed <= 0 {
+		return 0
+	}
+	return float64(downloaded) / elapsed
+}
+
+// isMP4 reports whether the buffered content is an MP4 (ftyp box). MP4 cannot
+// be resumed from an arbitrary byte offset because ffmpeg needs the moov
+// index, so the seek path falls back to output-side seeking for it.
+func (b *navBuffer) isMP4() bool {
+	b.readMu.Lock()
+	defer b.readMu.Unlock()
+	var hdr [12]byte
+	n, err := b.readAt(hdr[:], 0, nil)
+	if err != nil && n < 8 {
+		return false
+	}
+	return string(hdr[4:8]) == "ftyp"
 }
 
 // readAt reads currently available data. The caller holds readMu so Close
