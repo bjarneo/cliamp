@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/dhowden/tag"
@@ -25,12 +24,18 @@ func (m allArtists) Artist() string { return m.names }
 // Bowie". dhowden/tag keeps only the last name of a FLAC or Ogg file, and it
 // writes the names of an MP3 or M4A file without a separator.
 func withArtists(m tag.Metadata, names []string) tag.Metadata {
+	seen := make(map[string]struct{}, len(names))
 	var list []string
 	for _, name := range names {
 		name = strings.TrimSpace(name)
-		if name != "" && !slices.Contains(list, name) {
-			list = append(list, name)
+		if name == "" {
+			continue
 		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		list = append(list, name)
 	}
 	if m == nil || len(names) < 2 || len(list) == 0 {
 		return m
@@ -40,19 +45,46 @@ func withArtists(m tag.Metadata, names []string) tag.Metadata {
 
 // mp4Artists returns the names in the artist tag of an M4A file. Each name has a
 // data atom of its own, and dhowden/tag returns the atoms after the first one as
-// part of the text.
+// part of the text. The raw text holds each name preceded (except the first) by a
+// 4-byte big-endian size, the 4-byte atom name "data", a 4-byte version/flags and
+// a 4-byte locale.
 func mp4Artists(raw map[string]any) []string {
-	const next = "data\x00\x00\x00\x01" // follows the size of an atom with text
-	var names []string
-	text, _ := raw["\xa9ART"].(string)
-	for {
-		i := strings.Index(text, next)
-		if i < 4 || len(text) < i+len(next)+4 {
-			return append(names, text)
-		}
-		names = append(names, text[:i-4])
-		text = text[i+len(next)+4:] // after the language of the text
+	text, ok := raw["\xa9ART"].(string)
+	if !ok || len(text) == 0 {
+		return nil
 	}
+	var names []string
+	pos := 0
+	for pos < len(text) {
+		end := nextDataAtom(text[pos:])
+		if end < 0 {
+			if name := strings.TrimSpace(text[pos:]); name != "" {
+				names = append(names, name)
+			}
+			break
+		}
+		if name := strings.TrimSpace(text[pos : pos+end]); name != "" {
+			names = append(names, name)
+		}
+		// Skip the size(4) + "data"(4) + version/flags(4) + locale(4) header.
+		pos += end + 16
+	}
+	return names
+}
+
+// nextDataAtom returns the offset of the next 4-byte big-endian size field
+// immediately followed by the 4-byte atom name "data", or -1 if none exists.
+func nextDataAtom(s string) int {
+	for i := 4; i+4 <= len(s); i++ {
+		if s[i:i+4] == "data" {
+			// Sanity-check the size field: high bytes zero, size plausible for a
+			// text data atom (16-byte header plus at least 1 byte of text).
+			if s[i-4] == 0 && s[i-3] == 0 && s[i-2] == 0 && s[i-1] >= 16 && s[i-1] < 128 {
+				return i - 4
+			}
+		}
+	}
+	return -1
 }
 
 // id3Artists returns the names in the artist frame of the ID3v2.3 or ID3v2.4 tag
