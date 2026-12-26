@@ -1006,16 +1006,28 @@ func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 
 // byteOffsetFor maps a seek frame to the byte offset in the progressive
 // download. It returns 0 when the offset cannot be computed (unknown length)
-// or the content is MP4, which cannot be resumed mid-stream.
+// or the content is not MP3. MP3 is the only format resumed this way: its
+// frames resync from a mid-file suffix without a container header, and a
+// leading ID3v2 tag is skipped so the mapping stays aligned with the audio.
+// Other formats (MP4, WAV, Matroska, FLAC, Ogg, ...) need their container
+// header and keep the previous output-side seek path.
 func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
 	totalFrames := s.total.Load()
 	if totalFrames <= 0 || s.nb.total <= 0 {
 		return 0
 	}
-	if s.nb.isMP4() {
+	if !s.nb.isMP3() {
 		return 0
 	}
-	return int64(seekPos) * s.nb.total / totalFrames
+	audioStart := s.nb.audioStart()
+	audioLen := s.nb.total - audioStart
+	if audioLen <= 0 {
+		return 0
+	}
+	// Proportional mapping within the audio region. float64 avoids an int64
+	// overflow in the product; the result is the nearest byte.
+	frac := float64(seekPos) / float64(totalFrames)
+	return audioStart + int64(frac*float64(audioLen))
 }
 
 // seekTimeout computes the wait budget for a seek to pos. For a byte-offset
@@ -1031,7 +1043,10 @@ func (s *navFFmpegStreamer) seekTimeout(pos int) time.Duration {
 	if byteOffset <= downloaded {
 		return base
 	}
-	rate := s.nb.averageRate()
+	rate := s.nb.recentRate()
+	if rate <= 0 {
+		rate = s.nb.averageRate()
+	}
 	if rate <= 0 {
 		return 4 * base
 	}

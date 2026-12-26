@@ -73,7 +73,9 @@ type navBuffer struct {
 	cancel       context.CancelFunc
 	bytesIn      atomic.Int64 // mirrors downloaded; safe for unsynchronised UI reads
 	stallTimeout time.Duration
-	start        time.Time // download start, for the average-rate estimate
+	start        time.Time    // download start, for the average-rate estimate
+	rateSamples  []rateSample // recent throughput observations, newest last
+	lastRateAt   time.Time    // throttles rate sampling to about one per second
 	closeOnce    sync.Once
 	closeErr     error
 }
@@ -346,6 +348,7 @@ func (b *navBuffer) publish(downloaded int64) {
 	if !b.closed && downloaded > b.downloaded {
 		b.downloaded = downloaded
 		b.bytesIn.Store(downloaded)
+		b.sampleRateLocked(time.Now())
 		b.signalLocked()
 	}
 	b.mu.Unlock()
@@ -470,6 +473,17 @@ type navReader struct {
 	closeOnce sync.Once
 }
 
+// rateWindow is how far back recent throughput is measured for the seek-wait
+// estimate.
+const rateWindow = 30 * time.Second
+
+// rateSample is one throughput observation: bytes downloaded at a point in
+// time.
+type rateSample struct {
+	at    time.Time
+	bytes int64
+}
+
 func (b *navBuffer) newReader() *navReader {
 	return &navReader{buffer: b, cancel: make(chan struct{})}
 }
@@ -501,18 +515,76 @@ func (b *navBuffer) averageRate() float64 {
 	return float64(downloaded) / elapsed
 }
 
-// isMP4 reports whether the buffered content is an MP4 (ftyp box). MP4 cannot
-// be resumed from an arbitrary byte offset because ffmpeg needs the moov
-// index, so the seek path falls back to output-side seeking for it.
-func (b *navBuffer) isMP4() bool {
+// sampleRateLocked records a throughput observation, throttled to about one
+// per second. The caller holds b.mu.
+func (b *navBuffer) sampleRateLocked(now time.Time) {
+	if !b.lastRateAt.IsZero() && now.Sub(b.lastRateAt) < time.Second {
+		return
+	}
+	b.lastRateAt = now
+	b.rateSamples = append(b.rateSamples, rateSample{at: now, bytes: b.downloaded})
+	cutoff := now.Add(-rateWindow)
+	i := 0
+	for i < len(b.rateSamples) && b.rateSamples[i].at.Before(cutoff) {
+		i++
+	}
+	if i > 0 {
+		b.rateSamples = b.rateSamples[i:]
+	}
+}
+
+// recentRate estimates throughput over the last rateWindow. It returns 0 when
+// there is not enough history yet; callers then fall back to averageRate.
+func (b *navBuffer) recentRate() float64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.rateSamples) < 2 {
+		return 0
+	}
+	first := b.rateSamples[0]
+	last := b.rateSamples[len(b.rateSamples)-1]
+	span := last.at.Sub(first.at).Seconds()
+	if span < 5 {
+		return 0
+	}
+	if last.bytes <= first.bytes {
+		return 0
+	}
+	return float64(last.bytes-first.bytes) / span
+}
+
+// isMP3 reports whether the buffered content is MPEG audio (an ID3v2 tag or a
+// raw MPEG frame sync). MP3 is the only format the seek path resumes from a
+// byte offset: its frames resync from a mid-file suffix without a container
+// header. WAV, Matroska/WebM, FLAC, Ogg and MP4 all need their container
+// header to decode, so they keep the output-side seek path.
+func (b *navBuffer) isMP3() bool {
 	b.readMu.Lock()
 	defer b.readMu.Unlock()
-	var hdr [12]byte
-	n, err := b.readAt(hdr[:], 0, nil)
-	if err != nil && n < 8 {
+	var hdr [3]byte
+	n, _ := b.readAt(hdr[:], 0, nil)
+	if n < 3 {
 		return false
 	}
-	return string(hdr[4:8]) == "ftyp"
+	if hdr[0] == 'I' && hdr[1] == 'D' && hdr[2] == '3' {
+		return true
+	}
+	return hdr[0] == 0xFF && hdr[1]&0xE0 == 0xE0
+}
+
+// audioStart returns the byte offset where the audio data begins, skipping a
+// leading ID3v2 tag. It is 0 when there is no tag.
+func (b *navBuffer) audioStart() int64 {
+	b.readMu.Lock()
+	defer b.readMu.Unlock()
+	var hdr [10]byte
+	n, _ := b.readAt(hdr[:], 0, nil)
+	if n < 10 || hdr[0] != 'I' || hdr[1] != 'D' || hdr[2] != '3' {
+		return 0
+	}
+	// ID3v2 header: 10 bytes; size is a 28-bit syncsafe integer at bytes 6..9.
+	size := int64(hdr[6]&0x7F)<<21 | int64(hdr[7]&0x7F)<<14 | int64(hdr[8]&0x7F)<<7 | int64(hdr[9]&0x7F)
+	return 10 + size
 }
 
 // readAt reads currently available data. The caller holds readMu so Close
