@@ -47,7 +47,7 @@ func withArtists(m tag.Metadata, names []string) tag.Metadata {
 // data atom of its own, and dhowden/tag returns the atoms after the first one as
 // part of the text. The raw text holds each name preceded (except the first) by a
 // 4-byte big-endian size, the 4-byte atom name "data", a 4-byte version/flags and
-// a 4-byte locale.
+// a 4-byte locale. Empty names are kept so the caller can count all atoms.
 func mp4Artists(raw map[string]any) []string {
 	text, ok := raw["\xa9ART"].(string)
 	if !ok || len(text) == 0 {
@@ -58,14 +58,10 @@ func mp4Artists(raw map[string]any) []string {
 	for pos < len(text) {
 		end := nextDataAtom(text[pos:])
 		if end < 0 {
-			if name := strings.TrimSpace(text[pos:]); name != "" {
-				names = append(names, name)
-			}
+			names = append(names, text[pos:])
 			break
 		}
-		if name := strings.TrimSpace(text[pos : pos+end]); name != "" {
-			names = append(names, name)
-		}
+		names = append(names, text[pos:pos+end])
 		// Skip the size(4) + "data"(4) + version/flags(4) + locale(4) header.
 		pos += end + 16
 	}
@@ -74,12 +70,15 @@ func mp4Artists(raw map[string]any) []string {
 
 // nextDataAtom returns the offset of the next 4-byte big-endian size field
 // immediately followed by the 4-byte atom name "data", or -1 if none exists.
+// The size field is decoded as a full 32-bit big-endian integer, so artist
+// atoms larger than 127 bytes are accepted.
 func nextDataAtom(s string) int {
 	for i := 4; i+4 <= len(s); i++ {
 		if s[i:i+4] == "data" {
-			// Sanity-check the size field: high bytes zero, size plausible for a
-			// text data atom (16-byte header plus at least 1 byte of text).
-			if s[i-4] == 0 && s[i-3] == 0 && s[i-2] == 0 && s[i-1] >= 16 && s[i-1] < 128 {
+			size := uint32(s[i-4])<<24 | uint32(s[i-3])<<16 | uint32(s[i-2])<<8 | uint32(s[i-1])
+			// Sanity-check: size must cover the 8-byte atom header, the 8-byte
+			// data-header (version/flags + locale), and at least 1 byte of text.
+			if size >= 17 {
 				return i - 4
 			}
 		}
@@ -119,7 +118,7 @@ func id3Artists(r io.ReadSeeker, size int64) []string {
 			continue
 		}
 		text := b.take(length)
-		if b.err != nil || len(text) == 0 || frame[9]&^2 != 0 {
+		if b.err != nil || len(text) == 0 || frame[9]&^(2|0x08|0x80) != 0 {
 			return nil // The frame is damaged, compressed or encrypted.
 		}
 		if unsync || frame[9]&2 != 0 {
