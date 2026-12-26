@@ -582,9 +582,15 @@ func (b *navBuffer) audioStart() int64 {
 	if n < 10 || hdr[0] != 'I' || hdr[1] != 'D' || hdr[2] != '3' {
 		return 0
 	}
-	// ID3v2 header: 10 bytes; size is a 28-bit syncsafe integer at bytes 6..9.
+	// ID3v2 header: 10 bytes; the syncsafe size at bytes 6..9 excludes both the
+	// header and any footer. ID3v2.4 (version byte 4) may carry a 10-byte
+	// footer, signalled by the 0x10 flag at byte 5.
 	size := int64(hdr[6]&0x7F)<<21 | int64(hdr[7]&0x7F)<<14 | int64(hdr[8]&0x7F)<<7 | int64(hdr[9]&0x7F)
-	return 10 + size
+	total := int64(10) + size
+	if hdr[3] >= 4 && hdr[5]&0x10 != 0 {
+		total += 10
+	}
+	return total
 }
 
 // readAt reads currently available data. The caller holds readMu so Close
