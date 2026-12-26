@@ -1050,7 +1050,11 @@ func (s *navFFmpegStreamer) seekTimeout(pos int) time.Duration {
 	if rate <= 0 {
 		return 4 * base
 	}
-	wait := time.Duration(float64(byteOffset-downloaded)/rate*float64(time.Second)) + 2*time.Second
+	// The estimate is when the download reaches the target byte, but the reader
+	// needs the next chunk to receive that byte and ffmpeg still has to start.
+	// Allow one chunk interval plus a startup allowance on top.
+	chunkInterval := time.Duration(float64(navBufferChunkSize) / rate * float64(time.Second))
+	wait := time.Duration(float64(byteOffset-downloaded)/rate*float64(time.Second)) + chunkInterval + 5*time.Second
 	if wait < base {
 		return base
 	}
