@@ -31,7 +31,10 @@ func Read(r io.ReadSeeker, pictures bool) (tag.Metadata, error) {
 	magic := string(b.take(4))
 	if magic == "fLaC" {
 		m, err := tag.ReadFLACTags(bytes.NewReader(b.tagBlocks(pictures)))
-		return withArtists(m, b.artists), err
+		if err != nil {
+			return m, err
+		}
+		return withArtists(m, b.artists), nil
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
