@@ -857,7 +857,7 @@ func TestRequireFFmpegLooksUpPATHOnEachCall(t *testing.T) {
 	}
 }
 
-// A .wv or .mka file without ffmpeg reports the same error as the other ffmpeg formats.
+// A .wv, .mka or .mkv file without ffmpeg reports the same error as the other ffmpeg formats.
 func TestLocalFFmpegFormatsRequireFFmpeg(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixtures")
@@ -868,7 +868,7 @@ func TestLocalFFmpegFormatsRequireFFmpeg(t *testing.T) {
 	if want == nil {
 		t.Fatal("requireFFmpeg() = nil without ffmpeg on PATH")
 	}
-	for _, name := range []string{"track.opus", "track.m4a", "track.wv", "track.mka"} {
+	for _, name := range []string{"track.opus", "track.m4a", "track.wv", "track.mka", "track.mkv"} {
 		t.Run(name, func(t *testing.T) {
 			if ext := strings.ToLower(filepath.Ext(name)); !needsFFmpeg(ext) {
 				t.Fatalf("needsFFmpeg(%q) = false, want true", ext)

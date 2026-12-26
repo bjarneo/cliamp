@@ -22,6 +22,7 @@ func TestIsAudioFile(t *testing.T) {
 		{"/music/CLIP.WV", true},
 		{"/music/album.mka", true},
 		{"/music/ALBUM.MKA", true},
+		{"/music/concert.mkv", true},
 		{"/music/a.b/song.opus", true},
 		{"/music/cover.jpg", false},
 		{"/music/playlist.m3u", false},

@@ -25,6 +25,7 @@ var audioExtensions = map[string]bool{
 	".webm": true,
 	".wv":   true,
 	".mka":  true,
+	".mkv":  true,
 }
 
 // IsAudioFile reports whether path ends in an audio extension that cliamp

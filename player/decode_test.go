@@ -40,6 +40,7 @@ func TestNeedsFFmpeg(t *testing.T) {
 		{ext: ".webm", want: true},
 		{ext: ".wv", want: true},
 		{ext: ".mka", want: true},
+		{ext: ".mkv", want: true},
 		{ext: ".opus", want: true},
 		{ext: ".mp3", want: false},
 		{ext: ".ogg", want: false},

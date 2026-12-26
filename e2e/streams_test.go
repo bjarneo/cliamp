@@ -299,7 +299,7 @@ func TestICYRadio(t *testing.T) {
 // TestEncodedFormats plays each encoded format and checks its tags.
 func TestEncodedFormats(t *testing.T) {
 	requireFFmpeg(t)
-	for _, ext := range []string{"mp3", "flac", "ogg", "opus", "m4a", "wv", "mka"} {
+	for _, ext := range []string{"mp3", "flac", "ogg", "opus", "m4a", "wv", "mka", "mkv"} {
 		tn, ok := fx.encoded[ext]
 		if !ok {
 			continue
@@ -308,7 +308,7 @@ func TestEncodedFormats(t *testing.T) {
 			e := newEnv(t)
 			e.startDaemon("--auto-play", tn.path)
 			s := e.waitState("playing", state.plays)
-			if ext == "wv" || ext == "mka" {
+			if ext == "wv" || ext == "mka" || ext == "mkv" {
 				// cliamp reads no WavPack or Matroska tags. The title is the file name.
 				if s.Track == nil || s.Track.Title != "tone" {
 					t.Fatalf("track = %+v, want the title %q", s.Track, "tone")
