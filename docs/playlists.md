@@ -68,7 +68,7 @@ Attributes between the duration and the title, as IPTV and radio lists write the
 http://example.com/smooth
 ```
 
-For a local file, the title, artist and album come from the tags of the file. The title in the list names a file without a title tag. The same rule applies to `Title1=` in a PLS file.
+For a local file, the title, artist and album come from the tags of the file. When the tags name 2 or more artists, cliamp shows all of them, as in `Queen, David Bowie`. The title in the list names a file without a title tag. The same rule applies to `Title1=` in a PLS file.
 
 Entries without `#EXTINF` also work. cliamp uses the file name or URL as the title when it finds no title tag. A file name such as `01 - Artist - Song.mp3` gives the track number, the artist and the title.
 

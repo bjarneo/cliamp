@@ -7,6 +7,7 @@ import (
 	"io"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -239,5 +240,74 @@ func TestReadOtherFormats(t *testing.T) {
 	}
 	if m, err := Read(bytes.NewReader(nil), false); err == nil {
 		t.Errorf("Read of an empty file = %v, want an error", m)
+	}
+}
+
+// id3 returns an ID3v2 tag with a title and with an artist frame. The first
+// byte of artist is its encoding.
+func id3(version, flags, frameFlags byte, artist string) []byte {
+	frame := func(name string, flags byte, text string) []byte {
+		return slices.Concat([]byte(name), []byte{0, 0, byte(len(text) >> 7), byte(len(text) & 0x7f), 0, flags}, []byte(text))
+	}
+	frames := slices.Concat(frame("TIT2", 0, "\x00Song"), frame("TPE1", frameFlags, artist), make([]byte, 20))
+	return slices.Concat([]byte{'I', 'D', '3', version, 0, flags, 0, 0, byte(len(frames) >> 7), byte(len(frames) & 0x7f)}, frames)
+}
+
+// A song can have more than 1 artist. FLAC and Ogg files repeat the comment,
+// M4A files repeat the data atom, and ID3v2 has a NUL between the names.
+func TestReadAllArtists(t *testing.T) {
+	song := func(artists ...string) []byte {
+		list := []string{"TITLE=Song"}
+		for _, name := range artists {
+			list = append(list, "Artist="+name)
+		}
+		return comments(list...)
+	}
+	ogg := func(name string, artists ...string) []byte {
+		return oggPages(1, 0, append([]byte(name), song(artists...)...))
+	}
+	m4a := func(artists ...string) []byte {
+		var values [][]byte
+		for _, name := range artists {
+			values = append(values, atom("data", []byte{0, 0, 0, 1, 0, 0, 0, 0}, []byte(name)))
+		}
+		title := atom("\xa9nam", atom("data", []byte{0, 0, 0, 1, 0, 0, 0, 0}, []byte("Song")))
+		list := atom("ilst", title, atom("\xa9ART", values...))
+		return slices.Concat(atom("ftyp", []byte("M4A ")), atom("moov", atom("udta", atom("meta", make([]byte, 4), list))))
+	}
+	tests := []struct {
+		name string
+		file []byte
+		want string
+	}{
+		{"FLAC", flac(block(4|0x80, 0, song("Queen", "David Bowie"))), "Queen, David Bowie"},
+		{"Vorbis", ogg("\x03vorbis", "Queen", "David Bowie"), "Queen, David Bowie"},
+		{"Opus", ogg("OpusTags", "Queen", "David Bowie"), "Queen, David Bowie"},
+		{"M4A", m4a("Queen", "David Bowie", "Björk"), "Queen, David Bowie, Björk"},
+		{"ID3v2.4 UTF-8", id3(4, 0, 0, "\x03Queen\x00David Bowie\x00Björk"), "Queen, David Bowie, Björk"},
+		{"ID3v2.4 Latin-1", id3(4, 0, 0, "\x00Queen\x00Bj\xf6rk"), "Queen, Björk"},
+		{"ID3v2.4 UTF-16BE", id3(4, 0, 0, "\x02\x00A\x00\x00\x00B"), "A, B"},
+		{"ID3v2.3 UTF-16", id3(3, 0, 0, "\x01\xff\xfeA\x00\x00\x00\xff\xfeB\x00"), "A, B"},
+		{"unsync in ID3v2.4", id3(4, 0x80, 2, "\x01\xff\x00\xfeA\x00\x00\x00\xff\x00\xfeB\x00"), "A, B"},
+		{"long names in ID3v2.4", id3(4, 0, 0, "\x03"+strings.Repeat("a", 150)+"\x00Queen"), strings.Repeat("a", 150) + ", Queen"},
+		{"NUL at the end", id3(3, 0, 0, "\x00Queen\x00"), "Queen"},
+		{"same name 2 times", flac(block(4|0x80, 0, song("Queen", "Queen"))), "Queen"},
+		{"empty name", flac(block(4|0x80, 0, song("Queen", ""))), "Queen"},
+		{"1 name in FLAC", flac(block(4|0x80, 0, song("AC/DC"))), "AC/DC"},
+		{"1 name in M4A", m4a("Tyler, The Creator"), "Tyler, The Creator"},
+		{"1 name in ID3v2.4", id3(4, 0, 0, "\x03Earth, Wind & Fire"), "Earth, Wind & Fire"},
+		{"no name", id3(4, 0, 0, "\x03"), ""},
+		{"frame with a group", id3(3, 0, 0x20, "\x00Queen"), "Queen"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := Read(bytes.NewReader(tt.file), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.Title() != "Song" || m.Artist() != tt.want {
+				t.Errorf("title, artist = %q, %q, want Song, %q", m.Title(), m.Artist(), tt.want)
+			}
+		})
 	}
 }
