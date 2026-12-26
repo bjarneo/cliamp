@@ -30,7 +30,8 @@ func Read(r io.ReadSeeker, pictures bool) (tag.Metadata, error) {
 	b := flacReader{r: r, left: size}
 	magic := string(b.take(4))
 	if magic == "fLaC" {
-		return tag.ReadFLACTags(bytes.NewReader(b.tagBlocks(pictures)))
+		m, err := tag.ReadFLACTags(bytes.NewReader(b.tagBlocks(pictures)))
+		return withArtists(m, b.artists), err
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -39,10 +40,17 @@ func Read(r io.ReadSeeker, pictures bool) (tag.Metadata, error) {
 		return readOgg(r, pictures)
 	}
 	m, err := tag.ReadFrom(r)
-	if err == nil && m.Format() == tag.MP4 {
-		maps.DeleteFunc(m.Raw(), wrongType)
+	if err != nil {
+		return m, err
 	}
-	return m, err
+	switch m.Format() {
+	case tag.MP4:
+		maps.DeleteFunc(m.Raw(), wrongType)
+		return withArtists(m, mp4Artists(m.Raw())), nil
+	case tag.ID3v2_3, tag.ID3v2_4:
+		return withArtists(m, id3Artists(r, size)), nil
+	}
+	return m, nil
 }
 
 // wrongType reports whether an M4A tag holds a value of another type than its
@@ -64,6 +72,8 @@ type flacReader struct {
 	left  int64 // bytes from the position of r to the end of the file
 	block []byte
 	err   error
+
+	artists []string // the values of the ARTIST comments
 }
 
 // tagBlocks returns a FLAC stream with the comment and picture blocks up to the
@@ -99,6 +109,9 @@ func (b *flacReader) comments(pictures bool) {
 		name, value, _ := strings.Cut(string(comment), "=")
 		if strings.EqualFold(name, "metadata_block_picture") && !(pictures && validPicture(value)) {
 			comment[0] = '_' // dhowden/tag does not read a comment with this name.
+		}
+		if strings.EqualFold(name, "artist") {
+			b.artists = append(b.artists, value)
 		}
 	}
 }
