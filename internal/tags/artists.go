@@ -45,6 +45,9 @@ func mp4Artists(raw map[string]any) []string {
 	const next = "data\x00\x00\x00\x01" // follows the size of an atom with text
 	var names []string
 	text, _ := raw["\xa9ART"].(string)
+	if text == "" {
+		text, _ = raw["\xa9art"].(string) // Some files have this name.
+	}
 	for {
 		i := strings.Index(text, next)
 		if i < 4 || len(text) < i+len(next)+4 {

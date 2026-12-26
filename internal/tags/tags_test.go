@@ -266,13 +266,13 @@ func TestReadAllArtists(t *testing.T) {
 	ogg := func(name string, artists ...string) []byte {
 		return oggPages(1, 0, append([]byte(name), song(artists...)...))
 	}
-	m4a := func(artists ...string) []byte {
+	m4a := func(name string, artists ...string) []byte {
 		var values [][]byte
 		for _, name := range artists {
 			values = append(values, atom("data", []byte{0, 0, 0, 1, 0, 0, 0, 0}, []byte(name)))
 		}
 		title := atom("\xa9nam", atom("data", []byte{0, 0, 0, 1, 0, 0, 0, 0}, []byte("Song")))
-		list := atom("ilst", title, atom("\xa9ART", values...))
+		list := atom("ilst", title, atom(name, values...))
 		return slices.Concat(atom("ftyp", []byte("M4A ")), atom("moov", atom("udta", atom("meta", make([]byte, 4), list))))
 	}
 	tests := []struct {
@@ -283,7 +283,10 @@ func TestReadAllArtists(t *testing.T) {
 		{"FLAC", flac(block(4|0x80, 0, song("Queen", "David Bowie"))), "Queen, David Bowie"},
 		{"Vorbis", ogg("\x03vorbis", "Queen", "David Bowie"), "Queen, David Bowie"},
 		{"Opus", ogg("OpusTags", "Queen", "David Bowie"), "Queen, David Bowie"},
-		{"M4A", m4a("Queen", "David Bowie", "Björk"), "Queen, David Bowie, Björk"},
+		{"M4A", m4a("\xa9ART", "Queen", "David Bowie", "Björk"), "Queen, David Bowie, Björk"},
+		{"M4A with a lowercase tag", m4a("\xa9art", "Queen", "David Bowie"), "Queen, David Bowie"},
+		{"long names in M4A", m4a("\xa9ART", "Queen", strings.Repeat("a", 150), "Björk"), "Queen, " + strings.Repeat("a", 150) + ", Björk"},
+		{"damaged FLAC block", flac(block(4, 0, song("Queen")), block(4|0x80, 0, song("David Bowie", "Björk")[:50])), "Queen"},
 		{"ID3v2.4 UTF-8", id3(4, 0, 0, "\x03Queen\x00David Bowie\x00Björk"), "Queen, David Bowie, Björk"},
 		{"ID3v2.4 Latin-1", id3(4, 0, 0, "\x00Queen\x00Bj\xf6rk"), "Queen, Björk"},
 		{"ID3v2.4 UTF-16BE", id3(4, 0, 0, "\x02\x00A\x00\x00\x00B"), "A, B"},
@@ -294,7 +297,7 @@ func TestReadAllArtists(t *testing.T) {
 		{"same name 2 times", flac(block(4|0x80, 0, song("Queen", "Queen"))), "Queen"},
 		{"empty name", flac(block(4|0x80, 0, song("Queen", ""))), "Queen"},
 		{"1 name in FLAC", flac(block(4|0x80, 0, song("AC/DC"))), "AC/DC"},
-		{"1 name in M4A", m4a("Tyler, The Creator"), "Tyler, The Creator"},
+		{"1 name in M4A", m4a("\xa9ART", "Tyler, The Creator"), "Tyler, The Creator"},
 		{"1 name in ID3v2.4", id3(4, 0, 0, "\x03Earth, Wind & Fire"), "Earth, Wind & Fire"},
 		{"no name", id3(4, 0, 0, "\x03"), ""},
 		{"frame with a group", id3(3, 0, 0x20, "\x00Queen"), "Queen"},

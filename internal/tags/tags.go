@@ -103,6 +103,7 @@ func (b *flacReader) tagBlocks(pictures bool) []byte {
 }
 
 func (b *flacReader) comments(pictures bool) {
+	var artists []string
 	b.take(b.size(binary.LittleEndian)) // the name of the encoder
 	for n := b.size(binary.LittleEndian); n > 0 && b.err == nil; n-- {
 		comment := b.take(b.size(binary.LittleEndian))
@@ -111,8 +112,11 @@ func (b *flacReader) comments(pictures bool) {
 			comment[0] = '_' // dhowden/tag does not read a comment with this name.
 		}
 		if strings.EqualFold(name, "artist") {
-			b.artists = append(b.artists, value)
+			artists = append(artists, value)
 		}
+	}
+	if b.err == nil { // tagBlocks drops a damaged block.
+		b.artists = append(b.artists, artists...)
 	}
 }
 
