@@ -75,6 +75,9 @@ func TestXingSeekTable(t *testing.T) {
 	if table.frames != 10000 {
 		t.Fatalf("frames = %d, want 10000", table.frames)
 	}
+	if table.totalTime <= 0 {
+		t.Fatalf("totalTime = %v, want > 0", table.totalTime)
+	}
 	for _, tt := range []struct {
 		frac float64
 		want int64
@@ -118,12 +121,14 @@ func TestXingSeekTableUnfilledTOC(t *testing.T) {
 }
 
 func TestByteOffsetForXing(t *testing.T) {
+	// MPEG1 fixture (1152 samples/frame, 44.1 kHz): 10000 frames = 11,520,000
+	// PCM sample frames. Seek to half of that.
 	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, 10000, "Xing"))
-	s := &navFFmpegStreamer{nb: nb}
-	s.total.Store(10000)
+	s := &navFFmpegStreamer{nb: nb, sr: 44100}
+	s.total.Store(10000 * 1152)
 	// frac 0.5 -> byteOffset(0.5) = 5000, plus audioStart 15.
-	if got, want := s.byteOffsetFor(5000), int64(15+5000); got != want {
-		t.Fatalf("byteOffsetFor(5000) = %d, want %d", got, want)
+	if got, want := s.byteOffsetFor(10000*1152/2), int64(15+5000); got != want {
+		t.Fatalf("byteOffsetFor(%d) = %d, want %d", 10000*1152/2, got, want)
 	}
 }
 
@@ -144,14 +149,17 @@ func TestByteOffsetForProportional(t *testing.T) {
 }
 
 func TestByteOffsetForUsesXingFrames(t *testing.T) {
-	// The Xing frame count (20000) overrides a short metadata hint (10000), so
-	// a seek to 5000 of 20000 frames lands at frac 0.25, not 0.5.
+	// The encoded duration (20000 MPEG frames) overrides a short metadata
+	// hint (10000 frames). A seek to a quarter of the true audio lands at
+	// frac 0.25, not the hint's 0.5.
 	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, 20000, "Xing"))
-	s := &navFFmpegStreamer{nb: nb}
-	s.total.Store(10000)
+	s := &navFFmpegStreamer{nb: nb, sr: 44100}
+	s.total.Store(10000 * 1152) // short hint, in PCM frames
+	// True total: 20000*1152 PCM frames; a quarter of that.
+	seekPos := 20000 * 1152 / 4
 	// frac 0.25 -> byteOffset(0.25) = 2500, plus audioStart 15.
-	if got, want := s.byteOffsetFor(5000), int64(15+2500); got != want {
-		t.Fatalf("byteOffsetFor(5000) = %d, want %d", got, want)
+	if got, want := s.byteOffsetFor(seekPos), int64(15+2500); got != want {
+		t.Fatalf("byteOffsetFor(%d) = %d, want %d", seekPos, got, want)
 	}
 }
 

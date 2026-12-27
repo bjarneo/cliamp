@@ -9,9 +9,13 @@ type xingSeekTable struct {
 	// (the first frame through the end, excluding any leading ID3v2 tag).
 	audioBytes int64
 	// frames is the "frames" field: the encoded frame count, or 0 when the
-	// encoder omitted it. It is the accurate duration denominator, unlike a
-	// possibly-short metadata hint.
+	// encoder omitted it.
 	frames uint32
+	// totalTime is frames converted to seconds (samples per frame over the
+	// encoded sample rate). It is the accurate duration denominator, unlike a
+	// possibly-short metadata hint, and is in time so it is independent of the
+	// output sample rate.
+	totalTime float64
 	// toc maps each whole percent of the audio to its byte position, stored
 	// as a fraction toc[i]/256 of audioBytes.
 	toc [100]byte
@@ -65,6 +69,21 @@ func mpegFrameSideInfoSize(hdr [4]byte) int {
 		return 9
 	}
 	return 17
+}
+
+// mpegFrameSampleInfo returns the samples per frame and the encoded sample rate
+// of a validated MPEG Layer III frame header.
+func mpegFrameSampleInfo(hdr [4]byte) (samplesPerFrame, sampleRate int) {
+	version := hdr[1] >> 3 & 0x3
+	srIdx := hdr[2] >> 2 & 0x3
+	switch version {
+	case 3: // MPEG1
+		return 1152, [3]int{44100, 48000, 32000}[srIdx]
+	case 2: // MPEG2
+		return 576, [3]int{22050, 24000, 16000}[srIdx]
+	default: // MPEG2.5
+		return 576, [3]int{11025, 12000, 8000}[srIdx]
+	}
 }
 
 // xingSeekTable parses the Xing/Info header that many MP3 encoders (LAME,
@@ -141,6 +160,12 @@ func (b *navBuffer) xingSeekTable() *xingSeekTable {
 	}
 	t.audioBytes = audioBytes
 	t.frames = frames
+	if frames > 0 {
+		samplesPerFrame, sampleRate := mpegFrameSampleInfo(hdr)
+		if samplesPerFrame > 0 && sampleRate > 0 {
+			t.totalTime = float64(frames) * float64(samplesPerFrame) / float64(sampleRate)
+		}
+	}
 	if t.toc[99] == 0 {
 		// The 99% mark can never sit at byte zero; a zero there means the
 		// encoder left the table unfilled and it must not be used.
