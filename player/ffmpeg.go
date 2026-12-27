@@ -1024,9 +1024,17 @@ func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
 	if audioLen <= 0 {
 		return 0
 	}
-	// Proportional mapping within the audio region. float64 avoids an int64
-	// overflow in the product; the result is the nearest byte.
 	frac := float64(seekPos) / float64(totalFrames)
+	// For VBR the bytes-per-second ratio is not proportional to the frames,
+	// so a proportional mapping can drift by however much the bitrate varies
+	// over the seek distance. The Xing/Info seek table, when present, maps the
+	// fraction to the exact byte position instead.
+	if t := s.nb.xingSeekTable(); t != nil {
+		return audioStart + t.byteOffset(frac)
+	}
+	// Proportional fallback within the audio region: exact for CBR and for
+	// VBR without a seek table. float64 avoids an int64 overflow in the
+	// product; the result is the nearest byte.
 	return audioStart + int64(frac*float64(audioLen))
 }
 
