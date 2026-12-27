@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,6 +44,12 @@ func TestProviderPlaylists(t *testing.T) {
 				case "/Users/user-1/Views":
 					return jsonResponse(`{"Items":[{"Id":"lib-1","Name":"Music","CollectionType":"music"}]}`), nil
 				case "/Items":
+					if req.URL.Query().Get("includeItemTypes") == "Playlist" {
+						return jsonResponse(`{"Items":[
+							{"Id":"mix-1","Name":"Porch","MediaType":"Audio","ChildCount":40},
+							{"Id":"films","Name":"Films","MediaType":"Video","ChildCount":3},
+							{"Id":"mix-2","Name":"Empty","MediaType":"Unknown"}]}`), nil
+					}
 					return jsonResponse(`{"Items":[{"Id":"album-1","Name":"Kind of Blue","AlbumArtist":"Miles Davis","ProductionYear":1959,"ChildCount":5}]}`), nil
 				default:
 					t.Fatalf("unexpected path %s", req.URL.Path)
@@ -54,17 +61,14 @@ func TestProviderPlaylists(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Playlists() error: %v", err)
 			}
-			if len(lists) != 2 {
-				t.Fatalf("expected Favorites and 1 album, got %d rows", len(lists))
+			want := []playlist.PlaylistInfo{
+				{ID: FavoritesID, Name: "Favorites", Section: "Playlists"},
+				{ID: "pl:mix-1", Name: "Porch", TrackCount: 40, Section: "Playlists"},
+				{ID: "pl:mix-2", Name: "Empty", Section: "Playlists"},
+				{ID: "album-1", Name: "Miles Davis — Kind of Blue (1959)", TrackCount: 5, Section: "Albums"},
 			}
-			if lists[0].ID != FavoritesID || lists[0].Name != "Favorites" {
-				t.Fatalf("first row = %+v, want Favorites", lists[0])
-			}
-			if lists[1].ID != "album-1" || lists[1].TrackCount != 5 {
-				t.Fatalf("playlist = %+v", lists[1])
-			}
-			if lists[1].Name != "Miles Davis — Kind of Blue (1959)" {
-				t.Fatalf("playlist name = %q", lists[1].Name)
+			if !slices.Equal(lists, want) {
+				t.Fatalf("Playlists() = %+v, want %+v", lists, want)
 			}
 		})
 	}
@@ -113,6 +117,7 @@ func TestProviderWrapsErrors(t *testing.T) {
 		}{
 			{"playlists", func() error { _, err := p.Playlists(); return err }},
 			{"tracks", func() error { _, err := p.Tracks("album-1"); return err }},
+			{"playlist tracks", func() error { _, err := p.Tracks("pl:mix-1"); return err }},
 			{"artists", func() error { _, err := p.Artists(); return err }},
 			{"artist albums", func() error { _, err := p.ArtistAlbums("artist-1"); return err }},
 			{"album list", func() error { _, err := p.AlbumList(SortAlbumsByName, 0, 10); return err }},
@@ -433,6 +438,8 @@ func TestProviderFavoritesAfterRefresh(t *testing.T) {
 			return jsonResponse(`{"Items":[{"Id":"lib-1","Name":"Music","CollectionType":"music"}]}`), nil
 		case req.URL.Query().Get("includeItemTypes") == "MusicAlbum":
 			return jsonResponse(`{"Items":[]}`), nil
+		case req.URL.Query().Get("includeItemTypes") == "Playlist":
+			return jsonResponse(`{"Items":[]}`), nil
 		}
 		return favoritesServer(t, ids, &requests)(req)
 	})
@@ -479,6 +486,9 @@ func TestRefreshDropsAnOlderAnswer(t *testing.T) {
 				if req.URL.Path == "/Users/user-1/Views" {
 					return jsonResponse(`{"Items":[{"Id":"lib-1","Name":"Music","CollectionType":"music"}]}`), nil
 				}
+				if req.URL.Query().Get("includeItemTypes") == "Playlist" {
+					return jsonResponse(`{"Items":[]}`), nil
+				}
 				if requests++; requests > 1 {
 					return jsonResponse(`{"Items":[{"Id":"1","Name":"Old"},{"Id":"2","Name":"New"}]}`), nil
 				}
@@ -511,6 +521,8 @@ func TestProviderFavoritesFailure(t *testing.T) {
 					return &http.Response{StatusCode: http.StatusInternalServerError, Status: "500 Internal Server Error", Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
 				case req.URL.Query().Get("includeItemTypes") == "MusicAlbum":
 					return jsonResponse(`{"Items":[{"Id":"album-1","Name":"Kind of Blue"}]}`), nil
+				case req.URL.Query().Get("includeItemTypes") == "Playlist":
+					return jsonResponse(`{"Items":[]}`), nil
 				}
 				t.Fatalf("unexpected request %s", req.URL)
 				return nil, nil
@@ -540,5 +552,129 @@ func TestFavoritesRejectsIgnoredStartIndex(t *testing.T) {
 	})
 	if _, err := c.Favorites(); err == nil || !strings.Contains(err.Error(), "ignored startIndex") {
 		t.Fatalf("Favorites() error = %v, want ignored startIndex", err)
+	}
+}
+
+// playlistServer fakes a server with one playlist that holds the given item
+// IDs. It honors startIndex and limit. IDs that start with "video" are films.
+func playlistServer(t *testing.T, ids *[]string, requests *int) roundTripFunc {
+	t.Helper()
+	return func(req *http.Request) (*http.Response, error) {
+		q := req.URL.Query()
+		if req.URL.Path != "/Playlists/mix-1/Items" || q.Get("userId") != "user-1" {
+			t.Fatalf("unexpected request %s", req.URL)
+		}
+		*requests++
+		start, _ := strconv.Atoi(q.Get("startIndex"))
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		var items []string
+		for i := start; i < len(*ids) && i < start+limit; i++ {
+			id, kind := (*ids)[i], "Audio"
+			if strings.HasPrefix(id, "video") {
+				kind = "Movie"
+			}
+			items = append(items, fmt.Sprintf(`{"Id":%q,"Name":"x","Type":%q,"PlaylistItemId":"entry-%d"}`, id, kind, i))
+		}
+		return jsonResponse(`{"Items":[` + strings.Join(items, ",") + `]}`), nil
+	}
+}
+
+func TestProviderPlaylistTracks(t *testing.T) {
+	// The same song starts both pages of the long list.
+	long := make([]string, trackPageSize+2)
+	for i := range long {
+		long[i] = fmt.Sprintf("s%d", i)
+	}
+	long[trackPageSize] = "s0"
+
+	tests := []struct {
+		name         string
+		ids, want    []string
+		wantRequests int
+	}{
+		{"empty", nil, nil, 1},
+		{"server order with a repeated song", []string{"b", "a", "b"}, []string{"b", "a", "b"}, 1},
+		{"films are left out", []string{"b", "video-1", "a"}, []string{"b", "a"}, 1},
+		{"2 pages", long, long, 2},
+	}
+	for _, d := range providerDialects {
+		for _, tt := range tests {
+			t.Run(d.name+"/"+tt.name, func(t *testing.T) {
+				var requests int
+				c := mock(d.newClient("https://media.example.com", "tok", "user-1", "", ""), playlistServer(t, &tt.ids, &requests))
+				tracks, err := NewProvider(c, d.name).Tracks("pl:mix-1")
+				if err != nil {
+					t.Fatalf("Tracks() error: %v", err)
+				}
+				var got []string
+				for _, tr := range tracks {
+					got = append(got, tr.Meta(d.metaKey))
+				}
+				if !slices.Equal(got, tt.want) {
+					t.Fatalf("tracks = %v, want %v", got, tt.want)
+				}
+				if requests != tt.wantRequests {
+					t.Fatalf("requests = %d, want %d", requests, tt.wantRequests)
+				}
+			})
+		}
+	}
+}
+
+// Another program can change a playlist, so each load asks the server.
+func TestProviderPlaylistTracksAreNotCached(t *testing.T) {
+	ids := []string{"a"}
+	var requests int
+	p := NewProvider(mock(NewJellyfinClient("https://media.example.com", "tok", "user-1", "", ""), playlistServer(t, &ids, &requests)), "Jellyfin")
+	for want := 1; want <= 2; want++ {
+		tracks, err := p.Tracks("pl:mix-1")
+		if err != nil || len(tracks) != want {
+			t.Fatalf("Tracks() = %d tracks, %v, want %d", len(tracks), err, want)
+		}
+		ids = append(ids, "b")
+	}
+}
+
+func TestPlaylistTracksRejects(t *testing.T) {
+	item := `{"Id":"s","Name":"x","Type":"Audio","PlaylistItemId":"entry-0"}`
+	fullPage := `{"Items":[` + strings.Repeat(item+",", trackPageSize-1) + item + `]}`
+	tests := []struct{ name, id, want string }{
+		{"a server that ignores startIndex", "mix-1", "ignored startIndex"},
+		{"an ID that changes the request path", "../Users", "invalid playlist ID"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := mock(NewJellyfinClient("https://media.example.com", "tok", "user-1", "", ""), func(*http.Request) (*http.Response, error) {
+				return jsonResponse(fullPage), nil
+			})
+			if _, err := c.PlaylistTracks(tt.id); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("PlaylistTracks() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// A failed playlists request must not hide the albums, and the next load must
+// ask for the playlists again.
+func TestProviderPlaylistsFailureKeepsAlbums(t *testing.T) {
+	fail := true
+	p := NewProvider(mock(NewJellyfinClient("https://media.example.com", "tok", "user-1", "", ""), func(req *http.Request) (*http.Response, error) {
+		switch {
+		case req.URL.Path == "/Users/user-1/Views":
+			return jsonResponse(`{"Items":[{"Id":"lib-1","Name":"Music","CollectionType":"music"}]}`), nil
+		case req.URL.Query().Get("includeItemTypes") == "MusicAlbum":
+			return jsonResponse(`{"Items":[{"Id":"album-1","Name":"Kind of Blue"}]}`), nil
+		case fail:
+			return nil, errors.New("server unreachable")
+		}
+		return jsonResponse(`{"Items":[{"Id":"mix-1","Name":"Porch"}]}`), nil
+	}), "Jellyfin")
+
+	if lists, err := p.Playlists(); err == nil || len(lists) != 2 || lists[1].ID != "album-1" {
+		t.Fatalf("Playlists() = %+v, %v, want the album and an error", lists, err)
+	}
+	fail = false
+	if lists, err := p.Playlists(); err != nil || len(lists) != 3 || lists[1].ID != "pl:mix-1" {
+		t.Fatalf("Playlists() after recovery = %+v, %v", lists, err)
 	}
 }
