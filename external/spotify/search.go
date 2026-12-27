@@ -145,7 +145,7 @@ func (p *SpotifyProvider) SearchTracks(ctx context.Context, query string, limit 
 		if show == nil || show.ID == "" {
 			continue // skip null/unavailable results
 		}
-		tracks = append(tracks, showRow(show.ID, show.Name, show.Publisher, 0))
+		tracks = append(tracks, showRow(show.ID, show.Name, show.Publisher))
 	}
 	return tracks, nil
 }

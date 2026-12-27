@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -78,19 +79,32 @@ func (s *searchOverlayState) showSelected() bool {
 	return s.screen == searchOverlayResults && s.cursor >= 0 && s.cursor < len(s.results) && s.results[s.cursor].IsPodcastShow()
 }
 
-func (m *Model) browseShow(show playlist.Track) tea.Cmd {
+func (m *Model) browseShow() tea.Cmd {
+	s := &m.searchOverlay
+	parent := s.parent
+	if parent == nil {
+		parent = &searchParent{results: s.results, cursor: s.cursor, scroll: s.scroll}
+	}
+	show := parent.results[parent.cursor]
+	offset := parent.nextOffset
 	browser, ok := provider.As[provider.ShowBrowser](m.searchOverlay.prov)
 	if !ok {
 		m.setSearchOverlayError("This provider cannot open shows.")
 		return nil
 	}
-	m.searchOverlay.albumLoading = true
-	m.searchOverlay.err = ""
-	ctx := m.newSearchOverlayRequestContext(30 * time.Second)
+	s.err = ""
+	var ctx context.Context
+	if offset == 0 {
+		s.albumLoading = true
+		ctx = m.newSearchOverlayRequestContext(30 * time.Second)
+	} else {
+		// Fetch in the background so the current episodes remain playable.
+		ctx, parent.cancelPage = context.WithTimeout(context.Background(), 30*time.Second)
+	}
 	gen := nextRequest(&m.requests.searchOverlayAlbum)
 	return func() tea.Msg {
-		tracks, err := browser.ShowEpisodes(ctx, show)
-		return searchOverlayAlbumTracksMsg{tracks: tracks, album: show, err: err, gen: gen}
+		tracks, next, err := browser.ShowEpisodes(ctx, show, offset)
+		return searchOverlayAlbumTracksMsg{tracks: tracks, album: show, parent: parent, next: next, err: err, gen: gen}
 	}
 }
 
@@ -104,11 +118,19 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 	count := len(m.searchOverlay.results)
 	visible := m.searchOverlayResultsVisible()
 	key := msg.String()
-	if stepListCursor(key, &m.searchOverlay.cursor, count, max(1, visible)) {
+	s := &m.searchOverlay
+	if s.parent != nil && s.parent.nextOffset > 0 && s.cursor == count-1 && (key == "down" || key == "j" || key == "ctrl+n") {
+		// Stay at the end until the next page arrives instead of wrapping.
+		key = "end"
+	}
+	if stepListCursor(key, &s.cursor, count, max(1, visible)) {
 		m.searchOverlayResultsMaybeAdjustScroll(visible)
+		if p := s.parent; p != nil && p.nextOffset > 0 && p.cancelPage == nil && s.cursor >= count-10 && !m.searchOverlayBusy() {
+			return m.browseShow()
+		}
 		return nil
 	}
-	if m.searchOverlay.showSelected() && slices.Contains([]string{"a", "q", "R", "w", "p", "f"}, key) {
+	if !m.searchOverlayBusy() && m.searchOverlay.showSelected() && slices.Contains([]string{"a", "q", "R", "w", "p", "f"}, key) {
 		m.setSearchOverlayError("Press Enter to browse the episodes first.")
 		return nil
 	}
@@ -120,7 +142,7 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 		if count > 0 && !m.searchOverlayBusy() {
 			track := m.searchOverlay.results[m.searchOverlay.cursor]
 			if track.IsPodcastShow() {
-				return m.browseShow(track)
+				return m.browseShow()
 			}
 			if track.IsAlbum() {
 				return m.expandSearchOverlayAlbum(track, searchOverlayAlbumPlay)

@@ -253,7 +253,7 @@ cliamp. Episodes stay local favorites only.
 
 ## Podcasts
 
-Press `Ctrl+F` to search Spotify for a show or episode. Under **Tracks**, matching episodes appear alongside songs. Under **Podcasts**, press `Enter` on a show to browse its episodes. Choose **More episodes…** to extend the list or press `Backspace` to return to the search results. Press `Enter` on an episode to play it. Playlists can include both songs and episodes.
+Press `Ctrl+F` to search Spotify for a show or episode. Under **Tracks**, matching episodes appear alongside songs. Under **Podcasts**, press `Enter` on a show to browse its episodes. More episodes load automatically as you scroll. Press `Backspace` to return to the search results. Press `Enter` on an episode to play it. Playlists can include both songs and episodes.
 
 ## Troubleshooting
 

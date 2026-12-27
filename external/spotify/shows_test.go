@@ -36,12 +36,12 @@ func TestBrowseShow(t *testing.T) {
 	if err != nil || len(shows) != 3 || !shows[0].IsAlbum() || shows[1].Path != "spotify:track:track" || !shows[2].IsPodcastShow() || shows[2].IsAlbum() || shows[2].Title != "Test Show" {
 		t.Fatal(shows, err)
 	}
-	rows, err := p.ShowEpisodes(t.Context(), shows[2])
-	if err != nil || len(rows) != 2 || rows[0].Path != "spotify:episode:one" || rows[0].DurationSecs != 60 || rows[0].Title != "First" {
+	rows, next, err := p.ShowEpisodes(t.Context(), shows[2], 0)
+	if err != nil || next != 2 || len(rows) != 1 || rows[0].Path != "spotify:episode:one" || rows[0].DurationSecs != 60 || rows[0].Title != "First" {
 		t.Fatal(rows, err)
 	}
-	rows, err = p.ShowEpisodes(t.Context(), rows[1])
-	if err != nil || len(rows) != 1 || rows[0].Path != "spotify:episode:two" || rows[0].Artist != "Test Show" {
+	rows, next, err = p.ShowEpisodes(t.Context(), shows[2], next)
+	if err != nil || len(rows) != 1 || rows[0].Path != "spotify:episode:two" || rows[0].Artist != "Test Show" || next != 0 {
 		t.Fatal(rows, err)
 	}
 }

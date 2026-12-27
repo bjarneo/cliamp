@@ -766,6 +766,8 @@ const (
 )
 
 type searchOverlayAlbumTracksMsg struct {
+	parent *searchParent
+	next   int
 	tracks []playlist.Track
 	album  playlist.Track
 	action searchOverlayAlbumAction

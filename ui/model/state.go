@@ -483,6 +483,8 @@ const (
 
 // searchParent restores the original search when leaving a show.
 type searchParent struct {
+	nextOffset     int
+	cancelPage     func()
 	results        []playlist.Track
 	cursor, scroll int
 }

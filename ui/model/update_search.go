@@ -56,8 +56,22 @@ func (m *Model) handleSearchOverlayAlbumTracks(msg searchOverlayAlbumTracksMsg) 
 	if msg.gen != m.requests.searchOverlayAlbum {
 		return nil
 	}
+	s := &m.searchOverlay
+	if p := s.parent; msg.album.IsPodcastShow() && p != nil {
+		p.cancelPage()
+		p.cancelPage = nil
+		if msg.err != nil {
+			m.setSearchOverlayError(msg.err.Error())
+			return nil
+		}
+		p.nextOffset = msg.next
+		s.results = append(s.results, msg.tracks...)
+		m.applyHeightMode()
+		m.clampActiveScrollState()
+		return nil
+	}
 	m.cancelSearchOverlayRequest()
-	m.searchOverlay.albumLoading = false
+	s.albumLoading = false
 	if msg.err != nil {
 		m.setSearchOverlayError(msg.err.Error())
 		return nil
@@ -71,15 +85,9 @@ func (m *Model) handleSearchOverlayAlbumTracks(msg searchOverlayAlbumTracksMsg) 
 		return nil
 	}
 	if msg.album.IsPodcastShow() {
-		s := &m.searchOverlay
-		if s.parent == nil {
-			s.parent = &searchParent{results: s.results, cursor: s.cursor, scroll: s.scroll}
-			s.results, s.cursor, s.scroll = msg.tracks, 0, 0
-		} else {
-			// Replace the trailing continuation row with the next page.
-			s.cursor = len(s.results) - 1
-			s.results = append(s.results[:s.cursor], msg.tracks...)
-		}
+		s.parent = msg.parent
+		s.parent.nextOffset = msg.next
+		s.results, s.cursor, s.scroll = msg.tracks, 0, 0
 		m.applyHeightMode()
 		m.clampActiveScrollState()
 		return nil
