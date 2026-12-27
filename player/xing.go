@@ -8,6 +8,10 @@ type xingSeekTable struct {
 	// audioBytes is the "bytes" field: the total size of the audio payload
 	// (the first frame through the end, excluding any leading ID3v2 tag).
 	audioBytes int64
+	// frames is the "frames" field: the encoded frame count, or 0 when the
+	// encoder omitted it. It is the accurate duration denominator, unlike a
+	// possibly-short metadata hint.
+	frames uint32
 	// toc maps each whole percent of the audio to its byte position, stored
 	// as a fraction toc[i]/256 of audioBytes.
 	toc [100]byte
@@ -101,7 +105,12 @@ func (b *navBuffer) xingSeekTable() *xingSeekTable {
 		return nil
 	}
 	pos += 8
+	var frames uint32
 	if flags&0x1 != 0 { // frame count
+		if n < pos+4 {
+			return nil
+		}
+		frames = be32(buf[pos : pos+4])
 		pos += 4
 	}
 	var audioBytes int64
@@ -125,7 +134,13 @@ func (b *navBuffer) xingSeekTable() *xingSeekTable {
 	if audioBytes <= 0 {
 		return nil
 	}
+	if b.total > 0 && audioBytes > b.total-start {
+		// A byte count beyond the known download means the table maps past the
+		// end of the input; it is no better than the proportional fallback.
+		return nil
+	}
 	t.audioBytes = audioBytes
+	t.frames = frames
 	if t.toc[99] == 0 {
 		// The 99% mark can never sit at byte zero; a zero there means the
 		// encoder left the table unfilled and it must not be used.

@@ -1012,8 +1012,7 @@ func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 // Other formats (MP4, WAV, Matroska, FLAC, Ogg, ...) need their container
 // header and keep the previous output-side seek path.
 func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
-	totalFrames := s.total.Load()
-	if totalFrames <= 0 || s.nb.total <= 0 {
+	if s.nb.total <= 0 {
 		return 0
 	}
 	if !s.nb.isMP3() {
@@ -1024,13 +1023,24 @@ func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
 	if audioLen <= 0 {
 		return 0
 	}
+	table := s.nb.xingSeekTable()
+	// The frame count that scales the seek fraction must match the actual
+	// audio, not a possibly-short metadata hint. The Xing/Info header records
+	// the encoded frame count; prefer it, and fall back to the hint.
+	totalFrames := s.total.Load()
+	if table != nil && table.frames > 0 {
+		totalFrames = int64(table.frames)
+	}
+	if totalFrames <= 0 {
+		return 0
+	}
 	frac := float64(seekPos) / float64(totalFrames)
 	// For VBR the bytes-per-second ratio is not proportional to the frames,
 	// so a proportional mapping can drift by however much the bitrate varies
 	// over the seek distance. The Xing/Info seek table, when present, maps the
 	// fraction to the exact byte position instead.
-	if t := s.nb.xingSeekTable(); t != nil {
-		return audioStart + t.byteOffset(frac)
+	if table != nil {
+		return audioStart + table.byteOffset(frac)
 	}
 	// Proportional fallback within the audio region: exact for CBR and for
 	// VBR without a seek table. float64 avoids an int64 overflow in the

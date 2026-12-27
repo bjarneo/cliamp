@@ -1,6 +1,9 @@
 package player
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestMpegFrameSideInfoSize(t *testing.T) {
 	tests := []struct {
@@ -34,7 +37,7 @@ func u32be(v uint32) []byte {
 // 15), an MPEG1 Layer III stereo frame carrying a Xing/Info header, and the
 // audio payload padded to exactly audioBytes bytes. magic selects "Xing" or
 // "Info".
-func buildXingMP3(toc [100]byte, audioBytes uint32, magic string) []byte {
+func buildXingMP3(toc [100]byte, audioBytes, frames uint32, magic string) []byte {
 	data := make([]byte, 0, 15+int(audioBytes))
 	// ID3v2.4 header, syncsafe size 5.
 	data = append(data, 'I', 'D', '3', 0x04, 0x00, 0x00, 0, 0, 0, 5)
@@ -44,7 +47,7 @@ func buildXingMP3(toc [100]byte, audioBytes uint32, magic string) []byte {
 	data = append(data, make([]byte, 32)...) // side info
 	data = append(data, magic...)
 	data = append(data, 0, 0, 0, 0x07)        // flags: frames | bytes | toc
-	data = append(data, u32be(10000)...)      // frame count
+	data = append(data, u32be(frames)...)     // frame count
 	data = append(data, u32be(audioBytes)...) // byte count
 	data = append(data, toc[:]...)
 	pad := int(audioBytes) - (len(data) - 15)
@@ -61,13 +64,16 @@ func rampTOC() [100]byte {
 }
 
 func TestXingSeekTable(t *testing.T) {
-	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, "Xing"))
+	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, 10000, "Xing"))
 	table := nb.xingSeekTable()
 	if table == nil {
 		t.Fatal("xingSeekTable() = nil, want a parsed table")
 	}
 	if table.audioBytes != 25600 {
 		t.Fatalf("audioBytes = %d, want 25600", table.audioBytes)
+	}
+	if table.frames != 10000 {
+		t.Fatalf("frames = %d, want 10000", table.frames)
 	}
 	for _, tt := range []struct {
 		frac float64
@@ -87,7 +93,7 @@ func TestXingSeekTable(t *testing.T) {
 
 func TestXingSeekTableInfoMagic(t *testing.T) {
 	// CBR files use the "Info" magic but the header layout is identical.
-	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, "Info"))
+	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, 10000, "Info"))
 	if table := nb.xingSeekTable(); table == nil || table.audioBytes != 25600 {
 		t.Fatalf("xingSeekTable() = %+v, want a parsed table with audioBytes 25600", table)
 	}
@@ -106,13 +112,13 @@ func TestXingSeekTableUnfilledTOC(t *testing.T) {
 	// An all-zero TOC means the encoder could not fill the table; it must not
 	// be used.
 	var zero [100]byte
-	if nb := newCompletedTestNavBuffer(t, buildXingMP3(zero, 25600, "Xing")); nb.xingSeekTable() != nil {
+	if nb := newCompletedTestNavBuffer(t, buildXingMP3(zero, 25600, 10000, "Xing")); nb.xingSeekTable() != nil {
 		t.Fatal("xingSeekTable() != nil, want nil for an all-zero TOC")
 	}
 }
 
 func TestByteOffsetForXing(t *testing.T) {
-	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, "Xing"))
+	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, 10000, "Xing"))
 	s := &navFFmpegStreamer{nb: nb}
 	s.total.Store(10000)
 	// frac 0.5 -> byteOffset(0.5) = 5000, plus audioStart 15.
@@ -122,15 +128,87 @@ func TestByteOffsetForXing(t *testing.T) {
 }
 
 func TestByteOffsetForProportional(t *testing.T) {
-	// CBR MP3 with an ID3v2 tag but no Xing header: the proportional mapping
-	// within the audio region is the fallback.
-	data := append([]byte{'I', 'D', '3', 0x04, 0x00, 0x00, 0, 0, 0, 5}, []byte("TAGXX")...)
-	data = append(data, make([]byte, 9985)...)
+	// CBR MP3 with an ID3v2 tag and a valid Layer III frame but no Xing header:
+	// the proportional mapping within the audio region is the fallback.
+	data := []byte{'I', 'D', '3', 0x04, 0x00, 0x00, 0, 0, 0, 5}
+	data = append(data, 'T', 'A', 'G', 'X', 'X')  // audioStart = 15
+	data = append(data, 0xFF, 0xFB, 0x90, 0x00)   // MPEG1 Layer III stereo header
+	data = append(data, make([]byte, 32+9964)...) // side info + non-Xing body
 	nb := newCompletedTestNavBuffer(t, data)
 	s := &navFFmpegStreamer{nb: nb}
 	s.total.Store(1000)
-	// audioStart 15, audioLen 9985, frac 0.5 -> 15 + 4992.
-	if got, want := s.byteOffsetFor(500), int64(15+4992); got != want {
+	// audioStart 15, audioLen 10000, frac 0.5 -> 15 + 5000.
+	if got, want := s.byteOffsetFor(500), int64(15+5000); got != want {
 		t.Fatalf("byteOffsetFor(500) = %d, want %d", got, want)
+	}
+}
+
+func TestByteOffsetForUsesXingFrames(t *testing.T) {
+	// The Xing frame count (20000) overrides a short metadata hint (10000), so
+	// a seek to 5000 of 20000 frames lands at frac 0.25, not 0.5.
+	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, 20000, "Xing"))
+	s := &navFFmpegStreamer{nb: nb}
+	s.total.Store(10000)
+	// frac 0.25 -> byteOffset(0.25) = 2500, plus audioStart 15.
+	if got, want := s.byteOffsetFor(5000), int64(15+2500); got != want {
+		t.Fatalf("byteOffsetFor(5000) = %d, want %d", got, want)
+	}
+}
+
+func TestXingSeekTableOversizedByteCount(t *testing.T) {
+	// A Xing header whose "bytes" field claims more audio than the buffer
+	// holds must be rejected so a seek never waits for a byte past the end.
+	data := []byte{'I', 'D', '3', 0x04, 0x00, 0x00, 0, 0, 0, 0} // audioStart = 10
+	data = append(data, 0xFF, 0xFB, 0x90, 0x00)                 // MPEG1 Layer III stereo
+	data = append(data, make([]byte, 32)...)                    // side info
+	data = append(data, 'X', 'i', 'n', 'g')
+	data = append(data, 0, 0, 0, 0x07) // frames | bytes | toc
+	data = append(data, u32be(10000)...)
+	data = append(data, u32be(1_000_000)...) // byte count far beyond the download
+	toc := rampTOC()
+	data = append(data, toc[:]...)
+	data = append(data, make([]byte, 4096)...)
+	if nb := newCompletedTestNavBuffer(t, data); nb.xingSeekTable() != nil {
+		t.Fatal("xingSeekTable() != nil for an oversized byte count, want nil")
+	}
+}
+
+func TestIsMP3RejectsADTS(t *testing.T) {
+	// AAC/ADTS shares the 0xFFF sync with MP3 but is not Layer III.
+	nb := newCompletedTestNavBuffer(t, []byte{0xFF, 0xF1, 0x50, 0x80, 0x00, 0x00, 0x00})
+	if nb.isMP3() {
+		t.Fatal("isMP3() = true for an ADTS header, want false")
+	}
+	// An ID3v2 tag followed by ADTS is still not MP3.
+	data := []byte{'I', 'D', '3', 0x04, 0x00, 0x00, 0, 0, 0, 5}
+	data = append(data, 'T', 'A', 'G', 'X', 'X')
+	data = append(data, 0xFF, 0xF1, 0x50, 0x80)
+	if nb2 := newCompletedTestNavBuffer(t, data); nb2.isMP3() {
+		t.Fatal("isMP3() = true for ID3+ADTS, want false")
+	}
+}
+
+func TestRecentRateExpiresStale(t *testing.T) {
+	// A pause stops new samples, so a newest sample older than the window must
+	// yield no recent-rate estimate (callers fall back to the average).
+	now := time.Now()
+	b := &navBuffer{rateSamples: []rateSample{
+		{at: now.Add(-2 * time.Minute), bytes: 0},
+		{at: now.Add(-90 * time.Second), bytes: 1000},
+		{at: now.Add(-60 * time.Second), bytes: 2000},
+	}}
+	if got := b.recentRate(); got != 0 {
+		t.Fatalf("recentRate() = %v, want 0 for a stale sample window", got)
+	}
+}
+
+func TestRecentRateFresh(t *testing.T) {
+	now := time.Now()
+	b := &navBuffer{rateSamples: []rateSample{
+		{at: now.Add(-10 * time.Second), bytes: 0},
+		{at: now.Add(-5 * time.Second), bytes: 500},
+	}}
+	if got := b.recentRate(); got != 100 {
+		t.Fatalf("recentRate() = %v, want 100", got)
 	}
 }

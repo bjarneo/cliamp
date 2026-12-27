@@ -534,15 +534,21 @@ func (b *navBuffer) sampleRateLocked(now time.Time) {
 }
 
 // recentRate estimates throughput over the last rateWindow. It returns 0 when
-// there is not enough history yet; callers then fall back to averageRate.
+// there is not enough history yet; callers then fall back to averageRate. A
+// pause stops new samples from arriving, so a newest sample older than the
+// window means the retained history no longer describes the current rate and
+// must be treated as expired.
 func (b *navBuffer) recentRate() float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(b.rateSamples) < 2 {
 		return 0
 	}
-	first := b.rateSamples[0]
 	last := b.rateSamples[len(b.rateSamples)-1]
+	if time.Since(last.at) > rateWindow {
+		return 0
+	}
+	first := b.rateSamples[0]
 	span := last.at.Sub(first.at).Seconds()
 	if span < 5 {
 		return 0
@@ -553,23 +559,23 @@ func (b *navBuffer) recentRate() float64 {
 	return float64(last.bytes-first.bytes) / span
 }
 
-// isMP3 reports whether the buffered content is MPEG audio (an ID3v2 tag or a
-// raw MPEG frame sync). MP3 is the only format the seek path resumes from a
-// byte offset: its frames resync from a mid-file suffix without a container
-// header. WAV, Matroska/WebM, FLAC, Ogg and MP4 all need their container
-// header to decode, so they keep the output-side seek path.
+// isMP3 reports whether the buffered content is MPEG Layer III audio (an
+// ID3v2 tag followed by an MPEG Layer III frame, or a raw Layer III frame).
+// MP3 is the only format the seek path resumes from a byte offset: its frames
+// resync from a mid-file suffix without a container header. WAV, Matroska/WebM,
+// FLAC, Ogg, MP4 and AAC/ADTS all need their container header to decode, so
+// they keep the output-side seek path. The ID3 signature alone, or a raw sync
+// shared with ADTS (0xFFF), does not establish Layer III.
 func (b *navBuffer) isMP3() bool {
+	start := b.audioStart()
 	b.readMu.Lock()
 	defer b.readMu.Unlock()
-	var hdr [3]byte
-	n, _ := b.readAt(hdr[:], 0, nil)
-	if n < 3 {
+	var hdr [4]byte
+	n, _ := b.readAt(hdr[:], start, nil)
+	if n < 4 {
 		return false
 	}
-	if hdr[0] == 'I' && hdr[1] == 'D' && hdr[2] == '3' {
-		return true
-	}
-	return hdr[0] == 0xFF && hdr[1]&0xE0 == 0xE0
+	return mpegFrameSideInfoSize(hdr) > 0
 }
 
 // audioStart returns the byte offset where the audio data begins, skipping a
