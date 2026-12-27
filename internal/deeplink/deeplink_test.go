@@ -171,6 +171,7 @@ func TestParseRejects(t *testing.T) {
 		{"url without host", "cliamp://play?url=https:///a.mp3", "no host"},
 		{"url with port only and no host", "cliamp://play?url=https://:8080/a.mp3", "no host"},
 		{"url with credentials", "cliamp://play?url=https://user:pw@e.com/a.mp3", "credentials"},
+		{"url with credentials and port only", "cliamp://play?url=https://user:pw@:8080/a.mp3", "credentials"},
 		{"cliamp uri with credentials", "cliamp://user@play?url=https://e.com/a.mp3", "credentials"},
 
 		// Argument injection into yt-dlp / ssh.

@@ -292,11 +292,11 @@ func validateURL(raw string) (string, error) {
 	default:
 		return "", fmt.Errorf("url scheme %q is not allowed in a cliamp:// link (expected http or https)", u.Scheme)
 	}
-	if u.Hostname() == "" {
-		return "", fmt.Errorf("url %q has no host", raw)
-	}
 	if u.User != nil {
 		return "", errors.New("url must not carry credentials")
+	}
+	if u.Hostname() == "" {
+		return "", errors.New("url has no host")
 	}
 
 	// Normalize the scheme to lowercase. url.Parse lowercases u.Scheme, but
