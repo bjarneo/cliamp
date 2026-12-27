@@ -291,3 +291,78 @@ type contextAlbumLoaderProvider struct {
 	commandsTestProvider
 	contextAlbumLoader
 }
+
+type showTestProvider struct{ commandsTestProvider }
+
+func (showTestProvider) ShowEpisodes(context.Context, playlist.Track) ([]playlist.Track, error) {
+	return []playlist.Track{{Title: "Episode"}}, nil
+}
+
+func TestBrowseShowAndBack(t *testing.T) {
+	show := playlist.Track{Title: "Example Show", Path: "example:show:abc", ProviderMeta: map[string]string{playlist.MetaKind: playlist.MetaKindPodcastShow}}
+	m := Model{playlist: playlist.New(), showFilenames: true, searchOverlay: searchOverlayState{
+		prov: showTestProvider{}, visible: true, screen: searchOverlayResults, results: []playlist.Track{{}, show}, cursor: 1,
+	}}
+	m.layout.panelWidth = 120
+	if got := searchOverlaySection(show); got != "Podcasts" {
+		t.Fatal(got)
+	}
+	if line := m.trackLine(show, trackRow{}); !strings.Contains(line, show.Title) || strings.Contains(line, show.Path) {
+		t.Fatalf("show row = %q", line)
+	}
+	if hasSearchSelection(&m) {
+		t.Fatal("show offered queue actions")
+	}
+	for _, key := range "aqRwpf" {
+		m.searchOverlay.err = ""
+		if cmd := m.handleSearchOverlayResultsKey(tea.KeyPressMsg{Code: key, Text: string(key)}); cmd != nil || m.searchOverlay.err == "" {
+			t.Fatalf("expected %q to be blocked on a show", key)
+		}
+	}
+	cmd := m.handleSearchOverlayResultsKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("Enter did not request episodes")
+	}
+	m.handleSearchOverlayAlbumTracks(cmd().(searchOverlayAlbumTracksMsg))
+	m.layout.panelWidth = 120
+	if body := m.renderSearchOverlayResults(3); !strings.Contains(body, "Episode") {
+		t.Fatal(body)
+	}
+	if m.playlist.Len() != 0 || m.searchOverlay.results[0].Title != "Episode" || m.searchOverlay.cursor != 0 {
+		t.Fatal("expected episode list without playback or title changes")
+	}
+	m.handleSearchOverlayResultsKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.searchOverlay.cursor != 1 || len(m.searchOverlay.results) != 2 || m.searchOverlay.screen != searchOverlayResults {
+		t.Fatal("show selection lost")
+	}
+}
+
+func TestShowPagesAppendAtContinuation(t *testing.T) {
+	show := playlist.Track{Title: "Show", ProviderMeta: map[string]string{playlist.MetaKind: playlist.MetaKindPodcastShow}}
+	more := show
+	more.Title = "More episodes…"
+	m := Model{playlist: playlist.New(), searchOverlay: searchOverlayState{
+		visible: true, screen: searchOverlayResults, results: []playlist.Track{{}, show}, cursor: 1,
+	}}
+	s := &m.searchOverlay
+	page := func(title string) []playlist.Track {
+		rows := make([]playlist.Track, 50)
+		rows[0].Title = title
+		return append(rows, more)
+	}
+	m.handleSearchOverlayAlbumTracks(searchOverlayAlbumTracksMsg{album: show, tracks: page("First")})
+	s.cursor = 50
+	m.handleSearchOverlayAlbumTracks(searchOverlayAlbumTracksMsg{album: more, tracks: page("Next")})
+	if len(s.results) != 101 || s.cursor != 50 || s.results[0].Title != "First" || s.results[50].Title != "Next" || !s.results[100].IsPodcastShow() {
+		t.Fatalf("after loading more: cursor %d, rows %d", s.cursor, len(s.results))
+	}
+	s.cursor = 100
+	m.handleSearchOverlayAlbumTracks(searchOverlayAlbumTracksMsg{album: more, tracks: []playlist.Track{{Title: "Last"}}})
+	if len(s.results) != 101 || s.cursor != 100 || s.results[100].Title != "Last" {
+		t.Fatal("last page did not replace the continuation row")
+	}
+	m.handleSearchOverlayResultsKey(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if s.parent != nil || len(s.results) != 2 || s.cursor != 1 || s.results[1].Title != "Show" {
+		t.Fatal("Backspace did not restore the original show selection")
+	}
+}

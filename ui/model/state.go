@@ -481,10 +481,16 @@ const (
 	searchOverlayNewName                                 // typing new playlist name
 )
 
+// searchParent restores the original search when leaving a show.
+type searchParent struct {
+	results        []playlist.Track
+	cursor, scroll int
+}
+
 // searchOverlayState holds state for the provider search + add-to-playlist overlay.
 type searchOverlayState struct {
 	prov    playlist.Provider // the provider being searched (may differ from active provider)
-	visible bool
+	parent  *searchParent
 	screen  searchOverlayScreenType
 	query   string
 	request string
@@ -492,6 +498,7 @@ type searchOverlayState struct {
 	cursor  int
 	scroll  int
 	loading bool
+	visible bool
 	// albumLoading is separate from loading so the results screen can say an
 	// album is being expanded without claiming so during the playlist fetch.
 	albumLoading bool

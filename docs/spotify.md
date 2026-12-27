@@ -47,7 +47,7 @@ Run `cliamp`, select Spotify, and press Enter to sign in. With your own `client_
 
 A registered app starts in the Personal tier of Spotify. Until December 2026, Spotify called this tier Development Mode. See the Spotify [Web API changelog](https://developer.spotify.com/documentation/web-api/references/changes/december-2026) for the current rules.
 
-`/v1/search` accepts at most **10 results per request** from an app in the Personal tier. A larger request returns `400 "Invalid limit"`. This does not mean search is blocked. Cliamp uses `offset` to page results in groups of 10. <kbd>Ctrl+F</kbd> asks for 20 results of each kind — albums, tracks, and episodes — so an app in the Personal tier fetches them as two pages of 10.
+`/v1/search` accepts at most **10 results per request** from an app in the Personal tier. A larger request returns `400 "Invalid limit"`. This does not mean search is blocked. Cliamp uses `offset` to page results in groups of 10. <kbd>Ctrl+F</kbd> asks for 20 results of each kind — albums, tracks, episodes, and shows — so an app in the Personal tier fetches them as two pages of 10.
 
 ### Alternative: built-in shared client ID
 
@@ -253,7 +253,7 @@ cliamp. Episodes stay local favorites only.
 
 ## Podcasts
 
-Podcast episodes work as tracks. Press `Ctrl+F` to search Spotify. Matching episodes, such as "Joe Rogan", appear with songs. Press `Enter` to play. Playlists can load and play both songs and episodes.
+Press `Ctrl+F` to search Spotify for a show or episode. Under **Tracks**, matching episodes appear alongside songs. Under **Podcasts**, press `Enter` on a show to browse its episodes. Choose **More episodes…** to extend the list or press `Backspace` to return to the search results. Press `Enter` on an episode to play it. Playlists can include both songs and episodes.
 
 ## Troubleshooting
 

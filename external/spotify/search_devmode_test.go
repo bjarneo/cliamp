@@ -31,8 +31,8 @@ func devModeSpotify(t *testing.T, total, failOffset int) (*SpotifyProvider, *[]s
 		if q.Get("q") != "radiohead" {
 			t.Errorf("search query = %q, want radiohead", q.Get("q"))
 		}
-		if q.Get("type") != "album,track,episode" {
-			t.Errorf("search type = %q, want album,track,episode", q.Get("type"))
+		if q.Get("type") != "album,track,episode,show" {
+			t.Errorf("search type = %q, want album,track,episode,show", q.Get("type"))
 		}
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		offset, _ := strconv.Atoi(q.Get("offset"))

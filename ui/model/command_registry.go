@@ -337,26 +337,19 @@ var commandRegistry = []commandSpec{
 		return favoriteLabel(m.searchOverlay.prov, m.searchOverlay.results[m.searchOverlay.cursor].AlbumID(), "Favorite album")
 	}, ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
 		_, ok := provider.As[provider.FavoriteToggler](m.searchOverlay.prov)
-		return ok && m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
-			m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < len(m.searchOverlay.results) &&
-			m.searchOverlay.results[m.searchOverlay.cursor].IsAlbum() && m.searchOverlay.results[m.searchOverlay.cursor].AlbumID() != ""
+		return ok && hasProviderSearchSelection(m) && m.searchOverlay.results[m.searchOverlay.cursor].AlbumID() != ""
 	}},
 	{Mode: commandModeSearchOverlay, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite track", ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool {
-		return m.favStore != nil && m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
-			m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < len(m.searchOverlay.results) &&
+		return m.favStore != nil && hasProviderSearchSelection(m) &&
 			!m.searchOverlay.results[m.searchOverlay.cursor].IsAlbum()
 	}},
 	{Mode: commandModeNetSearch, Keys: []string{"f"}, KeyLabel: "f", Label: "Favorite track", ContextHelp: true, Enabled: func(m *Model) bool {
 		return m.favStore != nil && m.netSearch.screen == netSearchResults && !m.netSearch.loading && len(m.netSearch.results) > 0
 	}},
-	{Mode: commandModeSearchOverlay, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace playlist", Destructive: true, Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
-		return m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
-			m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < len(m.searchOverlay.results)
-	}},
+	{Mode: commandModeSearchOverlay, Keys: []string{"R"}, KeyLabel: "R", Label: "Replace playlist", Destructive: true, Keymap: true, ContextHelp: true, Enabled: hasProviderSearchSelection},
 	{Mode: commandModeSearchOverlay, Keys: []string{"w", "p"}, KeyLabel: "w", RunKey: "w", Label: "Save to playlist", Keymap: true, ContextHelp: true, Enabled: func(m *Model) bool {
 		_, ok := provider.As[provider.PlaylistWriter](m.searchOverlay.prov)
-		return ok && m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace &&
-			m.searchOverlay.cursor >= 0 && m.searchOverlay.cursor < len(m.searchOverlay.results)
+		return ok && hasProviderSearchSelection(m)
 	}},
 	{Mode: commandModeEQ, Keys: []string{"up", "down"}, KeyLabel: "Up Down", Label: "Gain", ContextHelp: true, Prominent: true},
 	{Mode: commandModeSpeed, Keys: []string{"left", "right"}, KeyLabel: "Left Right", Label: "Speed", ContextHelp: true, Prominent: true},
@@ -400,6 +393,8 @@ var commandRegistry = []commandSpec{
 			return "Replace"
 		case m.searchOverlay.screen == searchOverlayNewName || m.searchOverlay.screen == searchOverlayPlaylist:
 			return "Save"
+		case m.searchOverlay.showSelected():
+			return "Browse"
 		case m.searchOverlay.screen == searchOverlayResults || m.netSearch.screen == netSearchResults:
 			return "Play"
 		}
@@ -636,9 +631,16 @@ func userPlaylistSelected(m *Model) bool {
 	return idx >= 0 && plMgrVirtualPlaylistName(m.plManager.playlists[idx].Name) == ""
 }
 
+// Shows open an episode list, so only tracks and albums offer queue actions.
+func hasProviderSearchSelection(m *Model) bool {
+	s := &m.searchOverlay
+	return s.screen == searchOverlayResults && !m.searchOverlayBusy() && !s.confirmReplace &&
+		s.cursor >= 0 && s.cursor < len(s.results) && !s.results[s.cursor].IsPodcastShow()
+}
+
 func hasSearchSelection(m *Model) bool {
 	if m.searchOverlay.visible {
-		return m.searchOverlay.screen == searchOverlayResults && !m.searchOverlayBusy() && !m.searchOverlay.confirmReplace && len(m.searchOverlay.results) > 0
+		return hasProviderSearchSelection(m)
 	}
 	return m.netSearch.active && m.netSearch.screen == netSearchResults && !m.netSearch.loading && len(m.netSearch.results) > 0
 }

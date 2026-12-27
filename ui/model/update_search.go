@@ -63,11 +63,25 @@ func (m *Model) handleSearchOverlayAlbumTracks(msg searchOverlayAlbumTracksMsg) 
 		return nil
 	}
 	if len(msg.tracks) == 0 {
-		if msg.album.Feed {
+		if msg.album.Feed || msg.album.IsPodcastShow() {
 			m.setSearchOverlayError("That show has no episodes available here.")
 			return nil
 		}
 		m.setSearchOverlayError("That album has no tracks available here.")
+		return nil
+	}
+	if msg.album.IsPodcastShow() {
+		s := &m.searchOverlay
+		if s.parent == nil {
+			s.parent = &searchParent{results: s.results, cursor: s.cursor, scroll: s.scroll}
+			s.results, s.cursor, s.scroll = msg.tracks, 0, 0
+		} else {
+			// Replace the trailing continuation row with the next page.
+			s.cursor = len(s.results) - 1
+			s.results = append(s.results[:s.cursor], msg.tracks...)
+		}
+		m.applyHeightMode()
+		m.clampActiveScrollState()
 		return nil
 	}
 	album := msg.album

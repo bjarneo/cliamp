@@ -95,7 +95,7 @@ func cutRestricted(name string) (title, suffix string) {
 // trackFilename returns the base name of a local file when
 // playlist_filenames is on, or "" when track keeps its usual name.
 func (m Model) trackFilename(track playlist.Track) string {
-	if !m.showFilenames || track.Stream || !plainLocalPath(track.Path) {
+	if !m.showFilenames || track.IsAlbum() || track.IsPodcastShow() || track.Stream || !plainLocalPath(track.Path) {
 		return ""
 	}
 	name := filepath.Base(track.Path)
@@ -571,6 +571,8 @@ type searchOverlayRow struct {
 // everything else plays as-is.
 func searchOverlaySection(t playlist.Track) string {
 	switch {
+	case t.IsPodcastShow():
+		return "Podcasts"
 	case t.IsAlbum() && t.Feed:
 		return "Shows"
 	case t.IsAlbum():
@@ -581,15 +583,14 @@ func searchOverlaySection(t playlist.Track) string {
 
 // albumNoun names one album of a provider search in a message.
 func albumNoun(album playlist.Track) string {
-	if album.Feed {
+	if album.Feed || album.IsPodcastShow() {
 		return "show"
 	}
 	return "album"
 }
 
 // searchOverlayRows walks the search results from scroll, emitting a separator
-// whenever the section changes. The provider returns albums first, so this
-// yields at most two headers, plus a sticky one at the top of the viewport so
+// whenever the section changes, plus a sticky one at the top of the viewport so
 // the section stays named while scrolling through a long run of results.
 func searchOverlayRows(results []playlist.Track, scroll int) iter.Seq[searchOverlayRow] {
 	return func(yield func(searchOverlayRow) bool) {

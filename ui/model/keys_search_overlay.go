@@ -1,6 +1,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -73,6 +74,26 @@ func (m *Model) searchOverlayResultsMaybeAdjustScroll(visible int) {
 	}
 }
 
+func (s *searchOverlayState) showSelected() bool {
+	return s.screen == searchOverlayResults && s.cursor >= 0 && s.cursor < len(s.results) && s.results[s.cursor].IsPodcastShow()
+}
+
+func (m *Model) browseShow(show playlist.Track) tea.Cmd {
+	browser, ok := provider.As[provider.ShowBrowser](m.searchOverlay.prov)
+	if !ok {
+		m.setSearchOverlayError("This provider cannot open shows.")
+		return nil
+	}
+	m.searchOverlay.albumLoading = true
+	m.searchOverlay.err = ""
+	ctx := m.newSearchOverlayRequestContext(30 * time.Second)
+	gen := nextRequest(&m.requests.searchOverlayAlbum)
+	return func() tea.Msg {
+		tracks, err := browser.ShowEpisodes(ctx, show)
+		return searchOverlayAlbumTracksMsg{tracks: tracks, album: show, err: err, gen: gen}
+	}
+}
+
 // handleSearchOverlayResultsKey handles navigation through search results.
 func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 	// The replace prompt owns the keys until it is answered, like the prompt
@@ -82,17 +103,25 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	count := len(m.searchOverlay.results)
 	visible := m.searchOverlayResultsVisible()
-	if stepListCursor(msg.String(), &m.searchOverlay.cursor, count, max(1, visible)) {
+	key := msg.String()
+	if stepListCursor(key, &m.searchOverlay.cursor, count, max(1, visible)) {
 		m.searchOverlayResultsMaybeAdjustScroll(visible)
 		return nil
 	}
-	switch msg.String() {
+	if m.searchOverlay.showSelected() && slices.Contains([]string{"a", "q", "R", "w", "p", "f"}, key) {
+		m.setSearchOverlayError("Press Enter to browse the episodes first.")
+		return nil
+	}
+	switch key {
 	case "ctrl+x":
 		m.toggleExpandedView()
 		m.searchOverlayResultsMaybeAdjustScroll(m.searchOverlayResultsVisible())
 	case "enter":
 		if count > 0 && !m.searchOverlayBusy() {
 			track := m.searchOverlay.results[m.searchOverlay.cursor]
+			if track.IsPodcastShow() {
+				return m.browseShow(track)
+			}
 			if track.IsAlbum() {
 				return m.expandSearchOverlayAlbum(track, searchOverlayAlbumPlay)
 			}
@@ -164,6 +193,15 @@ func (m *Model) handleSearchOverlayResultsKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.invalidateSearchOverlayAlbumRequest()
 		nextRequest(&m.requests.searchOverlayLists)
 		m.searchOverlay.loading = false
+		if parent := m.searchOverlay.parent; parent != nil {
+			s := &m.searchOverlay
+			s.results, s.cursor, s.scroll = parent.results, parent.cursor, parent.scroll
+			s.parent = nil
+			s.err = ""
+			m.applyHeightMode()
+			m.clampActiveScrollState()
+			return nil
+		}
 		m.searchOverlay.screen = searchOverlayInput
 		m.searchOverlay.err = ""
 	}
