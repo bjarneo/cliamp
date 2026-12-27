@@ -59,6 +59,8 @@ Select an album to load its tracks. Press `E` to select Emby.
 
 The first row of the pane is `Favorites`. It plays the songs that you marked as favorites on the server. Select it to load every favorite song of the user, in pages of 500. cliamp asks the server each time that you open the row, so a new favorite shows when you open it again. The heart in cliamp does not change the favorites on the server.
 
+> **AI-written code:** An AI model, Claude Opus 5.6 from Anthropic, wrote the support for server playlists in the Jellyfin and Emby providers. It wrote the code, the tests and this part of the guide. A person directed the work and tried it with a Jellyfin server.
+
 Below `Favorites` are your playlists from the server, in the section `Playlists`. The albums follow in the section `Albums`. cliamp keeps the order of the songs in a playlist, leaves out items that are not songs, and hides video playlists. It asks the server for the songs each time that you open a playlist. To show a new or renamed playlist, press `Ctrl+R` in the provider pane. cliamp cannot create or change playlists on the server.
 
 When Emby is the default provider, cliamp remembers the most recently played Emby track, its playback position, and the album or track list it was chosen from. cliamp saves the list when a track starts and during a normal exit. During confirmed playback, it saves only the position, every two seconds. A pause writes nothing.
