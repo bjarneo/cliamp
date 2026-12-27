@@ -1025,7 +1025,7 @@ func loadCommand() *cli.Command {
 			"there. With --track, it starts with that track instead.\n\n" +
 			"  cliamp load \"Road trip\"\n" +
 			"  cliamp load --provider navidrome --album a1b2c3\n" +
-			"  cliamp load --provider jellyfin --track 5 xyz789",
+			"  cliamp load --provider jellyfin --track 5 pl:xyz789",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "provider", Usage: "provider key (default: local)"},
 			&cli.BoolFlag{Name: "album", Usage: "the argument is an album ID"},

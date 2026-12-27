@@ -367,7 +367,7 @@ Jellyfin, Emby, Audiobookshelf, Qobuz, Tidal, iBroadcast, Bandcamp, and Mixcloud
 reuses those screens for categories and shows. Plex reuses them for album
 collections and their albums. Spotify and YouTube Music have no artist or album
 screens. Their playlists appear in the provider pane, as do the playlists and
-albums of Plex and the saved albums of Spotify. `N` shows a menu of the browse
+albums of Plex, Jellyfin and Emby and the saved albums of Spotify. `N` shows a menu of the browse
 modes first. A provider with 1 mode, such as Radio, Podcasts or Plex, opens its
 list at once.
 
@@ -433,7 +433,7 @@ Navidrome, Podcasts, or Local:
 Playlist rows show `Name · N tracks · 1h 23m` when the provider returns track
 counts and total duration. A saved playlist has a total duration when the length
 of each track is known. The header shows `Provider / Playlists`. The loaded
-playlist has a `●` marker. Spotify groups playlists under section headers (`── library ──`, `── your playlists ──`, `── followed playlists ──`). For configured accounts, Mixcloud shows Your Mixcloud first: Favorites and uploads. It then
+playlist has a `●` marker. Spotify groups playlists under section headers (`── library ──`, `── your playlists ──`, `── followed playlists ──`). Jellyfin and Emby group their rows under `── Playlists ──` and `── Albums ──`. For configured accounts, Mixcloud shows Your Mixcloud first: Favorites and uploads. It then
 shows Browse shortcuts, public collections, Discover charts, and a
 Latest/Popular pair for each locally favorited genre under Music Styles. Leaving
 a provider-pane Browse shortcut returns to the provider pane.

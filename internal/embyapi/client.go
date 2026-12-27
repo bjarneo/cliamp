@@ -201,7 +201,6 @@ type itemDTO struct {
 	Type           string      `json:"Type"`
 	CollectionType string      `json:"CollectionType,omitempty"`
 	MediaType      string      `json:"MediaType,omitempty"`
-	PlaylistItemID string      `json:"PlaylistItemId,omitempty"`
 	Album          string      `json:"Album,omitempty"`
 	AlbumArtist    string      `json:"AlbumArtist,omitempty"`
 	AlbumArtists   []nameIDDTO `json:"AlbumArtists,omitempty"`
@@ -630,7 +629,7 @@ func (c *Client) PlaylistTracks(playlistID string) ([]Track, error) {
 	}
 
 	var out []Track
-	var prevFirstID string
+	var prevIDs []string
 	for page := 0; page < albumMaxPages; page++ {
 		params := url.Values{
 			"userId":     {userID},
@@ -643,22 +642,34 @@ func (c *Client) PlaylistTracks(playlistID string) ([]Track, error) {
 		if err := c.get("/Playlists/"+playlistID+"/Items", params, &resp); err != nil {
 			return nil, err
 		}
-		// A page that starts with the entry that started the page before it
-		// means that the server ignored startIndex. A playlist can hold a
-		// song more than once, so only the ID of the entry can tell.
-		if len(resp.Items) > 0 {
-			firstID := resp.Items[0].PlaylistItemID
-			if firstID != "" && firstID == prevFirstID {
-				return nil, fmt.Errorf("%s: playlist items: server ignored startIndex %d", c.dialect.name(), page*trackPageSize)
-			}
-			prevFirstID = firstID
+		ids := make([]string, len(resp.Items))
+		for i, it := range resp.Items {
+			ids[i] = it.ID
 		}
+		// Without a total, a repeated page means that the server ignored
+		// startIndex. One repeated song proves nothing, because a playlist
+		// can hold a song more than once.
+		if resp.TotalRecordCount == 0 && len(ids) > 0 && slices.Equal(ids, prevIDs) {
+			return nil, fmt.Errorf("%s: playlist items: server ignored startIndex %d", c.dialect.name(), page*trackPageSize)
+		}
+		prevIDs = ids
 		for _, it := range resp.Items {
 			if it.Type == "Audio" {
 				out = append(out, trackFromItem(it))
 			}
 		}
-		if len(resp.Items) != trackPageSize {
+		// A page longer than the limit is the whole playlist.
+		if len(resp.Items) > trackPageSize {
+			break
+		}
+		// Jellyfin before 10.10.2 cuts the page and then drops the items that
+		// the user cannot see, so a short page can come before the last one.
+		// The total counts the entries before the cut.
+		if resp.TotalRecordCount > 0 {
+			if (page+1)*trackPageSize >= resp.TotalRecordCount {
+				break
+			}
+		} else if len(resp.Items) < trackPageSize {
 			break
 		}
 	}

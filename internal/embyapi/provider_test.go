@@ -557,7 +557,10 @@ func TestFavoritesRejectsIgnoredStartIndex(t *testing.T) {
 
 // playlistServer fakes a server with one playlist that holds the given item
 // IDs. It honors startIndex and limit. IDs that start with "video" are films.
-func playlistServer(t *testing.T, ids *[]string, requests *int) roundTripFunc {
+// The page is cut before the IDs that start with "hidden" are dropped, as
+// Jellyfin before 10.10.2 does. The total counts the hidden items too. The
+// PlaylistItemId is the ID of the song, as in Jellyfin 10.10.2 and later.
+func playlistServer(t *testing.T, ids *[]string, sendTotal bool, requests *int) roundTripFunc {
 	t.Helper()
 	return func(req *http.Request) (*http.Response, error) {
 		q := req.URL.Query()
@@ -570,38 +573,61 @@ func playlistServer(t *testing.T, ids *[]string, requests *int) roundTripFunc {
 		var items []string
 		for i := start; i < len(*ids) && i < start+limit; i++ {
 			id, kind := (*ids)[i], "Audio"
+			if strings.HasPrefix(id, "hidden") {
+				continue
+			}
 			if strings.HasPrefix(id, "video") {
 				kind = "Movie"
 			}
-			items = append(items, fmt.Sprintf(`{"Id":%q,"Name":"x","Type":%q,"PlaylistItemId":"entry-%d"}`, id, kind, i))
+			items = append(items, fmt.Sprintf(`{"Id":%q,"Name":"x","Type":%q,"PlaylistItemId":%q}`, id, kind, id))
 		}
-		return jsonResponse(`{"Items":[` + strings.Join(items, ",") + `]}`), nil
+		total := 0
+		if sendTotal {
+			total = len(*ids)
+		}
+		return jsonResponse(fmt.Sprintf(`{"Items":[%s],"TotalRecordCount":%d}`, strings.Join(items, ","), total)), nil
 	}
 }
 
 func TestProviderPlaylistTracks(t *testing.T) {
-	// The same song starts both pages of the long list.
-	long := make([]string, trackPageSize+2)
-	for i := range long {
-		long[i] = fmt.Sprintf("s%d", i)
+	songs := func(n int) []string {
+		ids := make([]string, n)
+		for i := range ids {
+			ids[i] = fmt.Sprintf("s%d", i)
+		}
+		return ids
 	}
-	long[trackPageSize] = "s0"
+	// The same song starts both pages.
+	repeated := songs(trackPageSize + 2)
+	repeated[trackPageSize] = "s0"
+	// The first page is short, because the user cannot see one of its songs.
+	hidden := songs(2*trackPageSize + 2)
+	hidden[3] = "hidden-1"
+	visible := slices.Delete(slices.Clone(hidden), 3, 4)
+	// Both pages hold the same songs.
+	doubled := append(songs(trackPageSize), songs(trackPageSize)...)
 
 	tests := []struct {
 		name         string
 		ids, want    []string
+		sendTotal    bool
 		wantRequests int
 	}{
-		{"empty", nil, nil, 1},
-		{"server order with a repeated song", []string{"b", "a", "b"}, []string{"b", "a", "b"}, 1},
-		{"films are left out", []string{"b", "video-1", "a"}, []string{"b", "a"}, 1},
-		{"2 pages", long, long, 2},
+		{"empty", nil, nil, true, 1},
+		{"server order with a repeated song", []string{"b", "a", "b"}, []string{"b", "a", "b"}, true, 1},
+		{"films are left out", []string{"b", "video-1", "a"}, []string{"b", "a"}, true, 1},
+		{"1 full page", songs(trackPageSize), songs(trackPageSize), true, 1},
+		{"1 full page without a total", songs(trackPageSize), songs(trackPageSize), false, 2},
+		{"the same song starts 2 pages", repeated, repeated, true, 2},
+		{"the same song starts 2 pages without a total", repeated, repeated, false, 2},
+		{"a short page before the last page", hidden, visible, true, 3},
+		{"2 equal pages", doubled, doubled, true, 2},
 	}
 	for _, d := range providerDialects {
 		for _, tt := range tests {
 			t.Run(d.name+"/"+tt.name, func(t *testing.T) {
 				var requests int
-				c := mock(d.newClient("https://media.example.com", "tok", "user-1", "", ""), playlistServer(t, &tt.ids, &requests))
+				c := mock(d.newClient("https://media.example.com", "tok", "user-1", "", ""), playlistServer(t, &tt.ids, tt.sendTotal, &requests))
 				tracks, err := NewProvider(c, d.name).Tracks("pl:mix-1")
 				if err != nil {
 					t.Fatalf("Tracks() error: %v", err)
@@ -611,7 +637,7 @@ func TestProviderPlaylistTracks(t *testing.T) {
 					got = append(got, tr.Meta(d.metaKey))
 				}
 				if !slices.Equal(got, tt.want) {
-					t.Fatalf("tracks = %v, want %v", got, tt.want)
+					t.Fatalf("got %d tracks %v, want %d tracks", len(got), got, len(tt.want))
 				}
 				if requests != tt.wantRequests {
 					t.Fatalf("requests = %d, want %d", requests, tt.wantRequests)
@@ -625,7 +651,7 @@ func TestProviderPlaylistTracks(t *testing.T) {
 func TestProviderPlaylistTracksAreNotCached(t *testing.T) {
 	ids := []string{"a"}
 	var requests int
-	p := NewProvider(mock(NewJellyfinClient("https://media.example.com", "tok", "user-1", "", ""), playlistServer(t, &ids, &requests)), "Jellyfin")
+	p := NewProvider(mock(NewJellyfinClient("https://media.example.com", "tok", "user-1", "", ""), playlistServer(t, &ids, true, &requests)), "Jellyfin")
 	for want := 1; want <= 2; want++ {
 		tracks, err := p.Tracks("pl:mix-1")
 		if err != nil || len(tracks) != want {
@@ -636,19 +662,27 @@ func TestProviderPlaylistTracksAreNotCached(t *testing.T) {
 }
 
 func TestPlaylistTracksRejects(t *testing.T) {
-	item := `{"Id":"s","Name":"x","Type":"Audio","PlaylistItemId":"entry-0"}`
+	item := `{"Id":"s","Name":"x","Type":"Audio"}`
 	fullPage := `{"Items":[` + strings.Repeat(item+",", trackPageSize-1) + item + `]}`
-	tests := []struct{ name, id, want string }{
-		{"a server that ignores startIndex", "mix-1", "ignored startIndex"},
-		{"an ID that changes the request path", "../Users", "invalid playlist ID"},
+	tests := []struct {
+		name, id, want string
+		wantRequests   int
+	}{
+		{"a server that ignores startIndex", "mix-1", "ignored startIndex", 2},
+		{"an ID that changes the request path", "../Users", "invalid playlist ID", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			var requests int
 			c := mock(NewJellyfinClient("https://media.example.com", "tok", "user-1", "", ""), func(*http.Request) (*http.Response, error) {
+				requests++
 				return jsonResponse(fullPage), nil
 			})
 			if _, err := c.PlaylistTracks(tt.id); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("PlaylistTracks() error = %v, want %q", err, tt.want)
+			}
+			if requests != tt.wantRequests {
+				t.Fatalf("requests = %d, want %d", requests, tt.wantRequests)
 			}
 		})
 	}
