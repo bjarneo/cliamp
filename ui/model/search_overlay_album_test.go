@@ -343,12 +343,15 @@ func TestBrowseShowAndBack(t *testing.T) {
 
 type pagedShowProvider struct{ commandsTestProvider }
 
-func (pagedShowProvider) ShowEpisodes(_ context.Context, show playlist.Track, offset int) ([]playlist.Track, int, error) {
+func (pagedShowProvider) ShowEpisodes(ctx context.Context, show playlist.Track, offset int) ([]playlist.Track, int, error) {
 	if offset == 0 {
 		return make([]playlist.Track, 50), 50, nil
 	}
 	if offset != 50 {
 		return nil, 0, errors.New("wrong offset")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
 	}
 	if show.Title == "Empty" {
 		return nil, 0, nil
@@ -384,7 +387,11 @@ func TestShowPagesLoadOnScroll(t *testing.T) {
 			}
 			if name == "Cancel" {
 				key(tea.KeyBackspace)
-				load(cmd)
+				msg := cmd().(searchOverlayAlbumTracksMsg)
+				if !errors.Is(msg.err, context.Canceled) {
+					t.Fatalf("page request was not canceled: %v", msg.err)
+				}
+				m.handleSearchOverlayAlbumTracks(msg)
 			} else {
 				load(cmd)
 				want := 51
@@ -409,5 +416,34 @@ func TestEmptyShowPage(t *testing.T) {
 	m.handleSearchOverlayAlbumTracks(searchOverlayAlbumTracksMsg{album: show})
 	if m.searchOverlay.err == "" || m.searchOverlay.parent != nil {
 		t.Fatal("expected empty show error")
+	}
+}
+
+func TestShowPageFailure(t *testing.T) {
+	show := playlist.Track{ProviderMeta: map[string]string{playlist.MetaKind: playlist.MetaKindPodcastShow}}
+	for _, tc := range []struct {
+		name      string
+		screen    searchOverlayScreenType
+		loading   bool
+		wantError bool
+	}{
+		{"results", searchOverlayResults, false, true},
+		{"opening picker", searchOverlayResults, true, false},
+		{"open picker", searchOverlayPlaylist, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := Model{playlist: playlist.New(), searchOverlay: searchOverlayState{
+				visible: true, screen: tc.screen, loading: tc.loading, results: []playlist.Track{{Title: "Episode"}},
+				parent: &searchParent{results: []playlist.Track{show}, nextOffset: 50, cancelPage: func() {}},
+			}}
+			m.handleSearchOverlayAlbumTracks(searchOverlayAlbumTracksMsg{album: show, err: errors.New("page failed")})
+			s := &m.searchOverlay
+			if (s.err != "") != tc.wantError || len(s.results) != 1 || s.parent.nextOffset != 0 {
+				t.Fatalf("error %q, rows %d, next %d", s.err, len(s.results), s.parent.nextOffset)
+			}
+			if tc.wantError && m.handleSearchOverlayResultsKey(tea.KeyPressMsg{Code: tea.KeyEnd}) != nil {
+				t.Fatal("navigation retried failed page")
+			}
+		})
 	}
 }

@@ -61,7 +61,11 @@ func (m *Model) handleSearchOverlayAlbumTracks(msg searchOverlayAlbumTracksMsg) 
 		p.cancelPage()
 		p.cancelPage = nil
 		if msg.err != nil {
-			m.setSearchOverlayError(msg.err.Error())
+			// Reopen the show to retry instead of retrying on every cursor move.
+			p.nextOffset = 0
+			if s.screen == searchOverlayResults && !s.loading && !s.confirmReplace {
+				m.setSearchOverlayError(msg.err.Error())
+			}
 			return nil
 		}
 		p.nextOffset = msg.next

@@ -21,8 +21,10 @@ func TestBrowseShow(t *testing.T) {
 		case "/v1/shows/abc/episodes":
 			switch q.Get("offset") {
 			case "0":
+				body = `{"items":[null],"next":"more"}`
+			case "1":
 				body = `{"items":[null,{"id":"one","name":"First","duration_ms":60000,"release_date":"2026-01-01"}],"next":"more"}`
-			case "2":
+			case "3":
 				body = `{"items":[{"id":"two","name":"Second"}]}`
 			default:
 				t.Fatal(q)
@@ -37,7 +39,7 @@ func TestBrowseShow(t *testing.T) {
 		t.Fatal(shows, err)
 	}
 	rows, next, err := p.ShowEpisodes(t.Context(), shows[2], 0)
-	if err != nil || next != 2 || len(rows) != 1 || rows[0].Path != "spotify:episode:one" || rows[0].DurationSecs != 60 || rows[0].Title != "First" {
+	if err != nil || next != 3 || len(rows) != 1 || rows[0].Path != "spotify:episode:one" || rows[0].DurationSecs != 60 || rows[0].Title != "First" {
 		t.Fatal(rows, err)
 	}
 	rows, next, err = p.ShowEpisodes(t.Context(), shows[2], next)

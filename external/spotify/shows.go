@@ -31,6 +31,17 @@ func (p *SpotifyProvider) ShowEpisodes(ctx context.Context, show playlist.Track,
 	if err := p.ensureSession(); err != nil {
 		return nil, 0, err
 	}
+	// A page of unavailable episodes can still have a successor.
+	for {
+		rows, next, err := p.showEpisodesPage(ctx, id, show.Title, offset)
+		if err != nil || len(rows) > 0 || next <= offset {
+			return rows, next, err
+		}
+		offset = next
+	}
+}
+
+func (p *SpotifyProvider) showEpisodesPage(ctx context.Context, id, name string, offset int) ([]playlist.Track, int, error) {
 	q := url.Values{"limit": {strconv.Itoa(spotifyTrackPageSize)}, "offset": {strconv.Itoa(offset)}}
 	resp, err := p.webAPI(ctx, "GET", "/v1/shows/"+url.PathEscape(id)+"/episodes", q)
 	if err != nil {
@@ -49,7 +60,7 @@ func (p *SpotifyProvider) ShowEpisodes(ctx context.Context, show playlist.Track,
 			continue
 		}
 		item.Type = "episode"
-		item.Show.Name = show.Title
+		item.Show.Name = name
 		if item.URI == "" {
 			item.URI = "spotify:episode:" + item.ID
 		}
