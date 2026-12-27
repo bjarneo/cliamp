@@ -163,6 +163,16 @@ func TestByteOffsetForUsesXingFrames(t *testing.T) {
 	}
 }
 
+func TestXingSeekTableInvalidSampleRate(t *testing.T) {
+	// byte2 = 0x9C sets a reserved sample-rate index (3); the header still
+	// passes the Layer III sync check, so the sample-rate lookup must not panic.
+	data := buildXingMP3(rampTOC(), 25600, 10000, "Xing")
+	data[17] = 0x9C
+	if nb := newCompletedTestNavBuffer(t, data); nb.xingSeekTable() != nil {
+		t.Fatal("xingSeekTable() != nil for a reserved sample-rate index, want nil")
+	}
+}
+
 func TestXingSeekTableOversizedByteCount(t *testing.T) {
 	// A Xing header whose "bytes" field claims more audio than the buffer
 	// holds must be rejected so a seek never waits for a byte past the end.

@@ -76,6 +76,10 @@ func mpegFrameSideInfoSize(hdr [4]byte) int {
 func mpegFrameSampleInfo(hdr [4]byte) (samplesPerFrame, sampleRate int) {
 	version := hdr[1] >> 3 & 0x3
 	srIdx := hdr[2] >> 2 & 0x3
+	if srIdx > 2 {
+		// Reserved sample-rate index: the header is malformed.
+		return 0, 0
+	}
 	switch version {
 	case 3: // MPEG1
 		return 1152, [3]int{44100, 48000, 32000}[srIdx]
@@ -162,9 +166,12 @@ func (b *navBuffer) xingSeekTable() *xingSeekTable {
 	t.frames = frames
 	if frames > 0 {
 		samplesPerFrame, sampleRate := mpegFrameSampleInfo(hdr)
-		if samplesPerFrame > 0 && sampleRate > 0 {
-			t.totalTime = float64(frames) * float64(samplesPerFrame) / float64(sampleRate)
+		if samplesPerFrame == 0 || sampleRate == 0 {
+			// Malformed frame header (e.g. a reserved sample-rate index): no
+			// usable duration, so reject the table rather than guess.
+			return nil
 		}
+		t.totalTime = float64(frames) * float64(samplesPerFrame) / float64(sampleRate)
 	}
 	if t.toc[99] == 0 {
 		// The 99% mark can never sit at byte zero; a zero there means the
