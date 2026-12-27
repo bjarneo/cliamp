@@ -1024,15 +1024,19 @@ func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
 		return 0
 	}
 	table := s.nb.xingSeekTable()
-	// For VBR the bytes-per-second ratio is not proportional to the frames, so
-	// a proportional mapping can drift by however much the bitrate varies over
-	// the seek distance. The Xing/Info seek table, when present, maps the
-	// fraction to the exact byte position instead. Its encoded duration is the
-	// accurate denominator, unlike a possibly-short metadata hint, and is in
-	// time so it is independent of the output sample rate.
+	// The Xing/Info header's encoded duration is the accurate denominator,
+	// unlike a possibly-short metadata hint, and is in time so it is
+	// independent of the output sample rate.
 	if table != nil && table.totalTime > 0 {
 		frac := (float64(seekPos) / float64(s.sr)) / table.totalTime
-		return audioStart + table.byteOffset(frac)
+		if table.vbr {
+			// VBR: the bytes-per-second ratio is not proportional to the
+			// frames, so use the encoder's exact byte-position table.
+			return audioStart + table.byteOffset(frac)
+		}
+		// CBR (Info): proportional mapping is exact and better than the
+		// quantized 8-bit TOC.
+		return audioStart + int64(frac*float64(table.audioBytes))
 	}
 	totalFrames := s.total.Load()
 	if totalFrames <= 0 {

@@ -16,6 +16,10 @@ type xingSeekTable struct {
 	// possibly-short metadata hint, and is in time so it is independent of the
 	// output sample rate.
 	totalTime float64
+	// vbr is true when the header used the "Xing" marker (variable bitrate).
+	// The "Info" marker denotes CBR, for which proportional mapping is exact
+	// and better than the quantized 8-bit TOC.
+	vbr bool
 	// toc maps each whole percent of the audio to its byte position, stored
 	// as a fraction toc[i]/256 of audioBytes.
 	toc [100]byte
@@ -118,8 +122,11 @@ func (b *navBuffer) xingSeekTable() *xingSeekTable {
 	if n < pos+8 {
 		return nil
 	}
+	var vbr bool
 	switch magic := string(buf[pos : pos+4]); magic {
-	case "Xing", "Info":
+	case "Xing":
+		vbr = true
+	case "Info":
 	default:
 		return nil
 	}
@@ -164,6 +171,7 @@ func (b *navBuffer) xingSeekTable() *xingSeekTable {
 	}
 	t.audioBytes = audioBytes
 	t.frames = frames
+	t.vbr = vbr
 	if frames > 0 {
 		samplesPerFrame, sampleRate := mpegFrameSampleInfo(hdr)
 		if samplesPerFrame == 0 || sampleRate == 0 {
@@ -177,6 +185,13 @@ func (b *navBuffer) xingSeekTable() *xingSeekTable {
 		// The 99% mark can never sit at byte zero; a zero there means the
 		// encoder left the table unfilled and it must not be used.
 		return nil
+	}
+	for i := 1; i < len(t.toc); i++ {
+		if t.toc[i] < t.toc[i-1] {
+			// Entries must not decrease; a decreasing table maps later seeks
+			// to earlier bytes.
+			return nil
+		}
 	}
 	return &t
 }

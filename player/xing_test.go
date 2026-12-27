@@ -78,6 +78,9 @@ func TestXingSeekTable(t *testing.T) {
 	if table.totalTime <= 0 {
 		t.Fatalf("totalTime = %v, want > 0", table.totalTime)
 	}
+	if !table.vbr {
+		t.Fatalf("vbr = false, want true for a \"Xing\" header")
+	}
 	for _, tt := range []struct {
 		frac float64
 		want int64
@@ -97,8 +100,8 @@ func TestXingSeekTable(t *testing.T) {
 func TestXingSeekTableInfoMagic(t *testing.T) {
 	// CBR files use the "Info" magic but the header layout is identical.
 	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, 10000, "Info"))
-	if table := nb.xingSeekTable(); table == nil || table.audioBytes != 25600 {
-		t.Fatalf("xingSeekTable() = %+v, want a parsed table with audioBytes 25600", table)
+	if table := nb.xingSeekTable(); table == nil || table.audioBytes != 25600 || table.vbr {
+		t.Fatalf("xingSeekTable() = %+v, want a parsed CBR table (vbr=false) with audioBytes 25600", table)
 	}
 }
 
@@ -117,6 +120,16 @@ func TestXingSeekTableUnfilledTOC(t *testing.T) {
 	var zero [100]byte
 	if nb := newCompletedTestNavBuffer(t, buildXingMP3(zero, 25600, 10000, "Xing")); nb.xingSeekTable() != nil {
 		t.Fatal("xingSeekTable() != nil, want nil for an all-zero TOC")
+	}
+}
+
+func TestXingSeekTableDecreasingTOC(t *testing.T) {
+	// A TOC entry lower than its predecessor maps a later seek fraction to an
+	// earlier byte; the table must be rejected for the proportional fallback.
+	toc := rampTOC()
+	toc[51] = 10 // toc[50]=50, toc[51]=10: decreasing
+	if nb := newCompletedTestNavBuffer(t, buildXingMP3(toc, 25600, 10000, "Xing")); nb.xingSeekTable() != nil {
+		t.Fatal("xingSeekTable() != nil, want nil for a decreasing TOC")
 	}
 }
 
@@ -160,6 +173,17 @@ func TestByteOffsetForUsesXingFrames(t *testing.T) {
 	// frac 0.25 -> byteOffset(0.25) = 2500, plus audioStart 15.
 	if got, want := s.byteOffsetFor(seekPos), int64(15+2500); got != want {
 		t.Fatalf("byteOffsetFor(%d) = %d, want %d", seekPos, got, want)
+	}
+}
+
+func TestByteOffsetForCBRUsesProportional(t *testing.T) {
+	// An "Info" (CBR) table must not route through the quantized 8-bit TOC:
+	// proportional mapping is exact for CBR. frac 0.5 -> 15 + 0.5*25600.
+	nb := newCompletedTestNavBuffer(t, buildXingMP3(rampTOC(), 25600, 10000, "Info"))
+	s := &navFFmpegStreamer{nb: nb, sr: 44100}
+	s.total.Store(10000 * 1152)
+	if got, want := s.byteOffsetFor(10000*1152/2), int64(15+12800); got != want {
+		t.Fatalf("byteOffsetFor(%d) = %d, want %d (proportional, not TOC)", 10000*1152/2, got, want)
 	}
 }
 

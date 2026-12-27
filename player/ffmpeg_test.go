@@ -702,6 +702,7 @@ func newCompletedTestNavBuffer(t *testing.T, data []byte) *navBuffer {
 		stallTimeout: readStallTimeout,
 	}
 	b.bytesIn.Store(int64(len(data)))
+	t.Cleanup(func() { _ = b.Close() })
 	return b
 }
 
