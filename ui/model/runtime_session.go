@@ -19,31 +19,32 @@ import (
 // event diffing & published snapshot, ordered provider report/favorite/rating
 // queues, track saves, and in-flight request cancel slots).
 type runtimeServices struct {
-	ipc          *ipcRuntimeState
-	pluginEmit   *pluginEmitState
-	pluginState  *atomic.Pointer[PluginState]
-	reports      *reportQueue
-	localReports *reportQueue // for the providers that keep the listening state on this computer
-	saves        tracksave.Saver
-	favSync      map[string]*favorites.SyncQueue // by provider
-	ratingSync   map[string]*favorites.SyncQueue // by provider
-	lengths      audioinfo.Cache
-	lyricsCancel *cancelSlot
-	navCancel    *cancelSlot
-	tracksCancel *cancelSlot
-	listsCancel  *cancelSlot
-	pagesCancel  *cancelSlot
-	pickCancel   *cancelSlot
-	quitGuard    time.Time // q in the player asks before it quits until this time
-	resumeSaved  resumePoint
-	drainedAt    time.Time            // when the queue began to wait for a preload after the end of a track
-	jumped       time.Duration        // how far the seeks of the listener moved the track in this play
-	rewound      bool                 // the last seek of the listener in this play landed at 0:00
-	genreToggles map[genreToggle]bool // the genre favorites that a provider still toggles
-	openList     string               // activeProviderPlaylistID before the load of the list that opens
-	feedRow      feedLoad             // the last load of a feed row
-	failedLength time.Duration        // the length of the stream that broke last
-	radioReturn  int                  // 1-based pill index before the Radio provider, 0 when none
+	ipc                 *ipcRuntimeState
+	pluginEmit          *pluginEmitState
+	pluginState         *atomic.Pointer[PluginState]
+	reports             *reportQueue
+	localReports        *reportQueue // for the providers that keep the listening state on this computer
+	saves               tracksave.Saver
+	favSync             map[string]*favorites.SyncQueue // by provider
+	ratingSync          map[string]*favorites.SyncQueue // by provider
+	lengths             audioinfo.Cache
+	radioListenersCache string
+	lyricsCancel        *cancelSlot
+	navCancel           *cancelSlot
+	tracksCancel        *cancelSlot
+	listsCancel         *cancelSlot
+	pagesCancel         *cancelSlot
+	pickCancel          *cancelSlot
+	quitGuard           time.Time // q in the player asks before it quits until this time
+	resumeSaved         resumePoint
+	drainedAt           time.Time            // when the queue began to wait for a preload after the end of a track
+	jumped              time.Duration        // how far the seeks of the listener moved the track in this play
+	rewound             bool                 // the last seek of the listener in this play landed at 0:00
+	genreToggles        map[genreToggle]bool // the genre favorites that a provider still toggles
+	openList            string               // activeProviderPlaylistID before the load of the list that opens
+	feedRow             feedLoad             // the last load of a feed row
+	failedLength        time.Duration        // the length of the stream that broke last
+	radioReturn         int                  // 1-based pill index before the Radio provider, 0 when none
 }
 
 // resumePoint is the track and the position that the resume saver got last.

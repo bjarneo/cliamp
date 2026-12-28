@@ -23,7 +23,7 @@ cliamp opens on the cliamp radio view: the channels cliamp runs on radio.cliamp.
 - A channel marked `live` has no song library. It plays the live stream.
 - Channels with songs come first, so the cursor starts on a playlist.
 - `Ctrl+R` reloads the channel list and its track counts.
-- Each channel shows who else is listening: `● 3 listening now`, or `○ quiet right now` when nobody is. Your own listening adds one to the channel you play. The counts come from the same statistics the website renders, and stay hidden when offline. cliamp loads them with the channel list, at most once every 5 minutes. An open list keeps its counts until you press `Ctrl+R`.
+- Each channel shows who else is listening: `● 3 listening now`, or `○ quiet right now` when nobody is. Your own listening adds one to the channel you play. The counts come from the same statistics the website renders, and stay hidden until a fetch succeeds. cliamp loads them with the channel list, at most once every 5 minutes. An open list keeps its counts until you press `Ctrl+R`. The last counts are cached, so they show at once on the next start while the live counts refresh in the background.
 - `R` toggles the Radio provider with the station directory. The hint bar shows it as `R Radio directory` on cliamp radio, so you can find the directory from the channel list. Press `R` again to return to the source you came from; while Radio is active the hint bar shows `R Previous source`.
 
 cliamp loads the channel list from `https://radio.cliamp.stream/stations`. The view is the default provider, `cliamp`. With `auto_play = true`, cliamp starts the live channel streams instead, so the music starts without a keypress. The daemon also starts with the live streams.

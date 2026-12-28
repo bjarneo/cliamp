@@ -184,3 +184,67 @@ func TestProviderRowLabelPlainForOtherProviders(t *testing.T) {
 		t.Errorf("row = %q, want plain %q", got, want)
 	}
 }
+
+func TestRadioListenersCacheAtStart(t *testing.T) {
+	cachePath := filepath.Join(t.TempDir(), "radio_listeners.json")
+	m := channelsListenerTestModel()
+	m.SetRadioListenersCachePath(cachePath)
+	m.handleRadioListenersLoaded(radioListenersLoadedMsg{
+		counts: map[string]int{"edm": 7, "quiet": 0},
+		gen:    nextRequest(&m.requests.radioListeners),
+	})
+	if _, err := os.Stat(cachePath); err != nil {
+		t.Fatalf("listener cache: %v", err)
+	}
+
+	next := channelsListenerTestModel()
+	next.SetRadioListenersCachePath(cachePath)
+	if got := next.providerRowLabel("  ", next.provPane.lists[0]); !strings.Contains(got, "● 7 listening now") {
+		t.Fatalf("first paint row = %q, want the cached count", got)
+	}
+	if got := next.providerRowLabel("  ", next.provPane.lists[1]); !strings.Contains(got, "○ quiet right now") {
+		t.Fatalf("first paint quiet row = %q, want the cached quiet marker", got)
+	}
+	if !next.radioListenersAt.IsZero() {
+		t.Fatal("loaded cache stamped radioListenersAt; want the background refresh to run")
+	}
+	if cmd := next.maybeFetchRadioListeners(); cmd == nil {
+		t.Fatal("cached start did not schedule the background refresh")
+	}
+}
+
+func TestRadioListenersCacheIgnoresBadFiles(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.json")
+	m := channelsListenerTestModel()
+	m.SetRadioListenersCachePath(missing)
+	if m.radioListeners != nil {
+		t.Fatalf("missing cache set counts = %v, want nil", m.radioListeners)
+	}
+
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m = channelsListenerTestModel()
+	m.SetRadioListenersCachePath(bad)
+	if m.radioListeners != nil {
+		t.Fatalf("malformed cache set counts = %v, want nil", m.radioListeners)
+	}
+
+	mixed := filepath.Join(dir, "mixed.json")
+	if err := os.WriteFile(mixed, []byte(`{"counts":{"":5,"edm":-2,"quiet":0,"rock":3}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m = channelsListenerTestModel()
+	m.SetRadioListenersCachePath(mixed)
+	want := map[string]int{"quiet": 0, "rock": 3}
+	if len(m.radioListeners) != len(want) {
+		t.Fatalf("mixed cache counts = %v, want %v", m.radioListeners, want)
+	}
+	for id, n := range want {
+		if m.radioListeners[id] != n {
+			t.Fatalf("mixed cache counts = %v, want %v", m.radioListeners, want)
+		}
+	}
+}

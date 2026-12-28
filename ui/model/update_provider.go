@@ -60,6 +60,7 @@ func (m *Model) handleRadioListenersLoaded(msg radioListenersLoadedMsg) {
 	}
 	if msg.counts != nil {
 		m.radioListeners = msg.counts
+		m.saveRadioListeners()
 	}
 	m.radioListenersAt = time.Now()
 }

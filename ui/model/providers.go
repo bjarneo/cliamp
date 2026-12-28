@@ -2,6 +2,8 @@ package model
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/bjarneo/cliamp/applog"
 	"github.com/bjarneo/cliamp/favorites"
 	"github.com/bjarneo/cliamp/history"
+	"github.com/bjarneo/cliamp/internal/fileutil"
 	"github.com/bjarneo/cliamp/ipc"
 	"github.com/bjarneo/cliamp/playlist"
 	"github.com/bjarneo/cliamp/plugin"
@@ -113,6 +116,46 @@ func (m *Model) fetchProviderPlaylists() tea.Cmd {
 // the load before it, because a list of a plugin holds up the next track.
 func (m *Model) listsContext() context.Context {
 	return m.ensureRuntime().listsCancel.newContext()
+}
+
+// SetRadioListenersCachePath makes the last fetched listener counts persist
+// at path, so the next start can paint them before the live refresh arrives.
+// The cache carries counts only: radioListenersAt stays zero, so the channel
+// list still refreshes them in the background.
+func (m *Model) SetRadioListenersCachePath(path string) {
+	m.ensureRuntime().radioListenersCache = path
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var cache radioListenersCache
+	if json.Unmarshal(data, &cache) != nil || len(cache.Counts) == 0 {
+		return
+	}
+	counts := make(map[string]int, len(cache.Counts))
+	for id, n := range cache.Counts {
+		if id != "" && n >= 0 {
+			counts[id] = n
+		}
+	}
+	if len(counts) > 0 {
+		m.radioListeners = counts
+	}
+}
+
+type radioListenersCache struct {
+	Counts map[string]int `json:"counts"`
+}
+
+func (m *Model) saveRadioListeners() {
+	if m.rt == nil || m.rt.radioListenersCache == "" || m.radioListeners == nil {
+		return
+	}
+	data, err := json.Marshal(radioListenersCache{Counts: m.radioListeners})
+	if err != nil {
+		return
+	}
+	_ = fileutil.WriteFileAtomic(m.rt.radioListenersCache, data, 0o600)
 }
 
 // maybeFetchRadioListeners starts one listener-counts fetch for the cliamp
