@@ -293,7 +293,7 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 		}
 	}
 
-	p, closePlayer, err := newPlayer(cfg)
+	p, closePlayer, err := newPlayer(cfg, !headless)
 	if err != nil {
 		return err
 	}
@@ -467,9 +467,11 @@ func searchArgs(positional []string) ([]string, error) {
 	return []string{prefix + query}, nil
 }
 
-// newPlayer opens the audio output that cfg selects. closePlayer releases
-// the player and then the audio device.
-func newPlayer(cfg config.Config) (p *player.Player, closePlayer func(), err error) {
+// newPlayer prepares the audio output that cfg selects. closePlayer releases
+// the player and then the audio device. The TUI opens the device in the
+// background so the first frame does not wait for it; headless mode waits,
+// because its first command must report an unavailable output at once.
+func newPlayer(cfg config.Config, deferred bool) (p *player.Player, closePlayer func(), err error) {
 	releaseDevice := func() {}
 	if cfg.AudioDevice != "" {
 		releaseDevice = player.PrepareAudioDevice(cfg.AudioDevice)
@@ -484,12 +486,17 @@ func newPlayer(cfg config.Config) (p *player.Player, closePlayer func(), err err
 		}
 	}
 
-	p, err = player.New(player.Quality{
+	quality := player.Quality{
 		SampleRate:      sampleRate,
 		BufferMs:        cfg.BufferMs,
 		ResampleQuality: cfg.ResampleQuality,
 		BitDepth:        cfg.BitDepth,
-	})
+	}
+	if deferred {
+		p, err = player.NewDeferred(quality)
+	} else {
+		p, err = player.New(quality)
+	}
 	if err != nil {
 		releaseDevice()
 		return nil, nil, fmt.Errorf("player: %w", err)

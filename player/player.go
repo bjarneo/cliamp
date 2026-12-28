@@ -136,6 +136,10 @@ type Player struct {
 	// speakerBufferFrames is the audio backend's buffer, in frames: the latency
 	// between a frame reaching the tap and the same frame being heard.
 	speakerBufferFrames int
+	// audioReady is non-nil when NewDeferred initializes the output in the
+	// background. It closes when the open ends; audioErr holds that result.
+	audioReady chan struct{}
+	audioErr   error
 
 	gaplessAdvance atomic.Bool   // set when gapless transition fires
 	playGen        atomic.Uint64 // current UI playback request; rejects stale asynchronous starts
@@ -200,16 +204,49 @@ func tapRingFrames(speakerFrames int) int {
 	return max(4096, speakerFrames+maxAnalysisWindow)
 }
 
-// New creates a Player and initializes the speaker with the given quality settings.
+// New creates a Player and initializes the speaker with the given quality
+// settings before it returns.
 func New(q Quality) (*Player, error) {
+	p, err := newPlayer(q)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.openAudio(); err != nil {
+		return nil, err
+	}
+	p.suspended = true
+	return p, nil
+}
+
+// NewDeferred creates a Player and opens the speaker in the background, so a
+// caller can paint its first frame without waiting for the audio device. The
+// first playback waits for the open and returns its error if it failed.
+func NewDeferred(q Quality) (*Player, error) {
+	return newDeferred(q, func(p *Player) error { return p.openAudio() })
+}
+
+// newDeferred runs open in the background for NewDeferred and its test.
+func newDeferred(q Quality, open func(*Player) error) (*Player, error) {
+	p, err := newPlayer(q)
+	if err != nil {
+		return nil, err
+	}
+	p.audioReady = make(chan struct{})
+	p.suspended = true
+	go func() {
+		p.audioErr = open(p)
+		close(p.audioReady)
+	}()
+	return p, nil
+}
+
+// newPlayer builds the Player without touching the audio device.
+func newPlayer(q Quality) (*Player, error) {
 	if q.SampleRate <= 0 || q.BufferMs <= 0 || q.ResampleQuality <= 0 {
 		return nil, fmt.Errorf("invalid quality settings: SampleRate=%d, BufferMs=%d, ResampleQuality=%d",
 			q.SampleRate, q.BufferMs, q.ResampleQuality)
 	}
 	sr := beep.SampleRate(q.SampleRate)
-	if err := speaker.Init(sr, sr.N(time.Duration(q.BufferMs)*time.Millisecond)); err != nil {
-		return nil, fmt.Errorf("speaker init: %w", err)
-	}
 	bitDepth := q.BitDepth
 	if bitDepth != 32 {
 		bitDepth = 16
@@ -224,18 +261,6 @@ func New(q Quality) (*Player, error) {
 	p.volMin.Store(math.Float64bits(-50))
 	p.speed.Store(math.Float64bits(1.0))
 	p.gapless = &gaplessStreamer{}
-	// Suspend the speaker immediately; the ALSA audio callback goroutine
-	// burns ~2% CPU even on silence. Resume is called on every track start.
-	//
-	// Suspend is also where a failed device open first becomes visible: oto
-	// opens the device on a background goroutine and only stores the error,
-	// so speaker.Init above returns nil even when every candidate device
-	// failed. Without this check playback silently no-ops while the UI and
-	// `cliamp status` keep reporting "playing".
-	if err := speaker.Suspend(); err != nil {
-		return nil, fmt.Errorf("audio output unavailable: %w%s", err, audioOutputHint(err))
-	}
-	p.suspended = true
 	p.gapless.onSwap = func(token uint64) {
 		// Called from audio thread (goroutine) when gapless transition occurs.
 		// Swap current ← nextPipeline and close the old one. The API metadata
@@ -246,6 +271,35 @@ func New(q Quality) (*Player, error) {
 	}
 	p.gapless.failed = p.currentFailed
 	return p, nil
+}
+
+// openAudio opens the speaker and suspends it immediately; the ALSA audio
+// callback goroutine burns ~2% CPU even on silence. Resume is called on every
+// track start.
+//
+// Suspend is also where a failed device open first becomes visible: oto
+// opens the device on a background goroutine and only stores the error, so
+// speaker.Init returns nil even when every candidate device failed. Without
+// this check playback silently no-ops while the UI and `cliamp status` keep
+// reporting "playing".
+func (p *Player) openAudio() error {
+	if err := speaker.Init(p.sr, p.speakerBufferFrames); err != nil {
+		return fmt.Errorf("speaker init: %w", err)
+	}
+	if err := speaker.Suspend(); err != nil {
+		return fmt.Errorf("audio output unavailable: %w%s", err, audioOutputHint(err))
+	}
+	return nil
+}
+
+// waitAudio waits for a deferred audio open. It is a no-op for a synchronous
+// Player and for the test players that never touch the speaker.
+func (p *Player) waitAudio() error {
+	if p.audioReady == nil {
+		return nil
+	}
+	<-p.audioReady
+	return p.audioErr
 }
 
 // currentFailed reports whether the current track failed early. The gapless
@@ -469,6 +523,10 @@ func staleFor(current *atomic.Uint64, generation uint64) func() bool {
 // Subsequent calls swap only the track source via the gapless streamer. A
 // lost output refuses tp and leaves the current source alone.
 func (p *Player) playPipelineForGeneration(tp *trackPipeline, generation uint64) error {
+	if err := p.waitAudio(); err != nil {
+		p.closeAsync(tp)
+		return err
+	}
 	p.lifecycleMu.Lock()
 	if generation != 0 && p.playGen.Load() != generation {
 		p.lifecycleMu.Unlock()
@@ -1330,6 +1388,15 @@ func (p *Player) Seekable() bool {
 func (p *Player) StreamErr() error {
 	if ext := p.activeExternal(); ext != nil {
 		return ext.Err()
+	}
+	if p.audioReady != nil {
+		select {
+		case <-p.audioReady:
+			if p.audioErr != nil {
+				return p.audioErr
+			}
+		default:
+		}
 	}
 	if err := speaker.Err(); err != nil {
 		return err
