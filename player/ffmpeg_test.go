@@ -733,6 +733,10 @@ func newCompletedTestNavBuffer(t *testing.T, data []byte) *navBuffer {
 		stallTimeout: readStallTimeout,
 	}
 	b.bytesIn.Store(int64(len(data)))
+	// Close the file handle in cleanup so Windows can remove the temp dir.
+	// Close the *os.File directly, not b.Close: b.Close waits on downloadDone,
+	// which a test may replace with an open channel.
+	t.Cleanup(func() { _ = file.Close() })
 	return b
 }
 
