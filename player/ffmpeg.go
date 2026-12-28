@@ -1005,12 +1005,14 @@ func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 }
 
 // byteOffsetFor maps a seek frame to the byte offset in the progressive
-// download. It returns 0 when the offset cannot be computed (unknown length)
-// or the content is not MP3. MP3 is the only format resumed this way: its
-// frames resync from a mid-file suffix without a container header, and a
-// leading ID3v2 tag is skipped so the mapping stays aligned with the audio.
-// Other formats (MP4, WAV, Matroska, FLAC, Ogg, ...) need their container
-// header and keep the previous output-side seek path.
+// download. It returns 0 when the offset cannot be computed, the content is
+// not CBR MP3, or the accurate duration is unavailable. Only CBR MP3 is
+// resumed from a byte offset: its frames resync from a mid-file suffix without
+// a container header, a leading ID3v2 tag is skipped so the mapping stays
+// aligned with the audio, and constant bitrate makes the proportional mapping
+// exact. VBR MP3 (whose proportional mapping drifts) and every other format
+// (MP4, WAV, Matroska, FLAC, Ogg, ...) keep the output-side -ss seek path,
+// which is exact but decodes from the start.
 func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
 	if s.nb.total <= 0 {
 		return 0
@@ -1019,34 +1021,22 @@ func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
 		return 0
 	}
 	audioStart := s.nb.audioStart()
-	audioLen := s.nb.total - audioStart
-	if audioLen <= 0 {
+	if s.nb.total <= audioStart {
 		return 0
 	}
 	table := s.nb.xingSeekTable()
-	// The Xing/Info header's encoded duration is the accurate denominator,
-	// unlike a possibly-short metadata hint, and is in time so it is
-	// independent of the output sample rate.
-	if table != nil && table.totalTime > 0 {
-		frac := (float64(seekPos) / float64(s.sr)) / table.totalTime
-		if table.vbr {
-			// VBR: the bytes-per-second ratio is not proportional to the
-			// frames, so use the encoder's exact byte-position table.
-			return audioStart + table.byteOffset(frac)
-		}
-		// CBR (Info): proportional mapping is exact and better than the
-		// quantized 8-bit TOC.
-		return audioStart + int64(frac*float64(table.audioBytes))
-	}
-	totalFrames := s.total.Load()
-	if totalFrames <= 0 {
+	// Only CBR resumes from a byte offset: the "Info" marker confirms constant
+	// bitrate, where proportional mapping is exact. VBR ("Xing") and files
+	// without a Xing/Info header keep the exact output-side -ss seek, because
+	// the proportional mapping drifts for VBR (returning 0 selects -ss).
+	if table == nil || table.vbr || table.totalTime <= 0 {
 		return 0
 	}
-	frac := float64(seekPos) / float64(totalFrames)
-	// Proportional fallback within the audio region: exact for CBR and for
-	// VBR without a seek table. float64 avoids an int64 overflow in the
-	// product; the result is the nearest byte.
-	return audioStart + int64(frac*float64(audioLen))
+	// The encoded duration is the accurate denominator, unlike a possibly-short
+	// metadata hint, and is in time so it is independent of the output sample
+	// rate.
+	frac := (float64(seekPos) / float64(s.sr)) / table.totalTime
+	return audioStart + int64(frac*float64(table.audioBytes))
 }
 
 // seekTimeout computes the wait budget for a seek to pos. For a byte-offset
