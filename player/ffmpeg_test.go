@@ -608,6 +608,37 @@ printf '\000\100\000\300'
 	}
 }
 
+func TestByteOffsetFor(t *testing.T) {
+	// A complete MP3 buffer: an ID3v2.4 tag (audioStart = 15), a Layer III
+	// frame header, then the audio payload. totalFrames is the metadata hint;
+	// the byte offset maps seekPos/totalFrames proportionally within the audio
+	// region, skipping the leading tag.
+	mp3 := []byte{'I', 'D', '3', 0x04, 0x00, 0x00, 0, 0, 0, 5} // ID3v2.4 header, size 5
+	mp3 = append(mp3, 'T', 'A', 'G', 'X', 'X')                 // 5-byte tag
+	mp3 = append(mp3, 0xFF, 0xFB, 0x90, 0x00)                  // MPEG1 Layer III frame header
+	mp3 = append(mp3, make([]byte, 96)...)                     // audio payload
+	nb := newCompletedTestNavBuffer(t, mp3)
+	s := &navFFmpegStreamer{nb: nb}
+	s.total.Store(1000)
+	// audioStart 15, audioLen 100, frac 0.5 -> 15 + 50.
+	if got, want := s.byteOffsetFor(500), int64(65); got != want {
+		t.Fatalf("byteOffsetFor(500) = %d, want %d", got, want)
+	}
+
+	// Gating: non-MP3 content must not use the byte-offset path.
+	nb2 := newCompletedTestNavBuffer(t, []byte("RIFF\x00\x00\x00\x00WAVE"))
+	s2 := &navFFmpegStreamer{nb: nb2}
+	s2.total.Store(1000)
+	if got := s2.byteOffsetFor(500); got != 0 {
+		t.Fatalf("byteOffsetFor(500) = %d for non-MP3, want 0", got)
+	}
+
+	// Gating: an unknown frame count has no mapping.
+	if got := (&navFFmpegStreamer{nb: nb}).byteOffsetFor(500); got != 0 {
+		t.Fatalf("byteOffsetFor(500) = %d with no frame count, want 0", got)
+	}
+}
+
 func TestNavFFmpegBlockedInputCloseIsPrompt(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell fixtures")
