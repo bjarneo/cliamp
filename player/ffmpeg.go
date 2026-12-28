@@ -950,11 +950,17 @@ func (s *navFFmpegStreamer) probeDownloadedLength(ctx context.Context) {
 // download from its first byte.
 func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 	args := []string{"-i", "pipe:0"}
+	var reader *navReader
 	if seekPos > 0 {
-		secs := float64(seekPos) / float64(s.sr)
-		// Output-side seeking decodes from the start of the progressive input,
-		// preserving container headers and giving sample-accurate VBR seeks.
-		args = append(args, "-ss", strconv.FormatFloat(secs, 'f', 3, 64))
+		if byteOffset := s.byteOffsetFor(seekPos); byteOffset > 0 {
+			// Resume the stream near the target instead of re-decoding from
+			// byte zero. Frame-synced formats (MP3/FLAC/OGG) resync on the
+			// next frame; MP4 is excluded by byteOffsetFor.
+			reader = s.nb.newReaderAt(byteOffset)
+		} else {
+			secs := float64(seekPos) / float64(s.sr)
+			args = append(args, "-ss", strconv.FormatFloat(secs, 'f', 3, 64))
+		}
 	}
 	args = append(args, pcmOutputArgs(s.sr, s.bitDepth())...)
 	cmd := exec.Command("ffmpeg", args...)
@@ -983,16 +989,85 @@ func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 	_ = inR.Close()
 	proc.startMonitor()
 
+	if reader == nil {
+		reader = s.nb.newReader()
+	}
 	fp := &ffmpegPipe{
 		proc:   proc,
 		pipe:   pcmR,
 		reader: bufio.NewReaderSize(pcmR, pipeBufSize),
-		input:  startPipeInput(s.nb.newReader(), inW),
+		input:  startPipeInput(reader, inW),
 		f32:    s.f32,
 	}
 	fp.setState(newPipeStreamState(seekPos))
 	fp.setTotal(int(s.total.Load()))
 	return fp, nil
+}
+
+// byteOffsetFor maps a seek frame to the byte offset in the progressive
+// download. It returns 0 when the offset cannot be computed, the content is
+// not CBR MP3, or the accurate duration is unavailable. Only CBR MP3 is
+// resumed from a byte offset: its frames resync from a mid-file suffix without
+// a container header, a leading ID3v2 tag is skipped so the mapping stays
+// aligned with the audio, and constant bitrate makes the proportional mapping
+// exact. VBR MP3 (whose proportional mapping drifts) and every other format
+// (MP4, WAV, Matroska, FLAC, Ogg, ...) keep the output-side -ss seek path,
+// which is exact but decodes from the start.
+func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
+	if s.nb.total <= 0 {
+		return 0
+	}
+	if !s.nb.isMP3() {
+		return 0
+	}
+	audioStart := s.nb.audioStart()
+	if s.nb.total <= audioStart {
+		return 0
+	}
+	table := s.nb.xingSeekTable()
+	// Only CBR resumes from a byte offset: the "Info" marker confirms constant
+	// bitrate, where proportional mapping is exact. VBR ("Xing") and files
+	// without a Xing/Info header keep the exact output-side -ss seek, because
+	// the proportional mapping drifts for VBR (returning 0 selects -ss).
+	if table == nil || table.vbr || table.totalTime <= 0 {
+		return 0
+	}
+	// The encoded duration is the accurate denominator, unlike a possibly-short
+	// metadata hint, and is in time so it is independent of the output sample
+	// rate.
+	frac := (float64(seekPos) / float64(s.sr)) / table.totalTime
+	return audioStart + int64(frac*float64(table.audioBytes))
+}
+
+// seekTimeout computes the wait budget for a seek to pos. For a byte-offset
+// seek beyond the download frontier it scales with the estimated time to
+// download the gap; otherwise it keeps the default ffmpegPipeTimeout.
+func (s *navFFmpegStreamer) seekTimeout(pos int) time.Duration {
+	base := ffmpegPipeTimeout
+	byteOffset := s.byteOffsetFor(pos)
+	if byteOffset <= 0 {
+		return base
+	}
+	downloaded := s.nb.downloadedBytes()
+	if byteOffset <= downloaded {
+		return base
+	}
+	rate := s.nb.recentRate()
+	if rate <= 0 {
+		rate = s.nb.averageRate()
+	}
+	if rate <= 0 {
+		return 4 * base
+	}
+	// The estimate is when the download reaches the target byte, but the reader
+	// needs the next chunk to receive that byte and ffmpeg still has to start.
+	// Allow one chunk interval plus a startup allowance on top.
+	chunkInterval := time.Duration(float64(navBufferChunkSize) / rate * float64(time.Second))
+	wait := time.Duration(float64(byteOffset-downloaded)/rate*float64(time.Second)) + chunkInterval + 5*time.Second
+	if wait < base {
+		return base
+	}
+	return wait
 }
 
 // seekPipe starts ffmpeg at seekPos and waits for its first audio. In a
@@ -1060,7 +1135,7 @@ func (s *navFFmpegStreamer) seekBeforeStart(targetFrame int, stale func() bool) 
 }
 
 func (s *navFFmpegStreamer) prepareSeek(pos int) (*preparedFFmpegSeek, error) {
-	return s.prepareSeekContext(context.Background(), pos, ffmpegPipeTimeout)
+	return s.prepareSeekContext(context.Background(), pos, s.seekTimeout(pos))
 }
 
 func (s *navFFmpegStreamer) prepareSeekContext(ctx context.Context, pos int, timeout time.Duration) (*preparedFFmpegSeek, error) {

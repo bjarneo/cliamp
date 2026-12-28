@@ -73,6 +73,9 @@ type navBuffer struct {
 	cancel       context.CancelFunc
 	bytesIn      atomic.Int64 // mirrors downloaded; safe for unsynchronised UI reads
 	stallTimeout time.Duration
+	start        time.Time    // download start, for the average-rate estimate
+	rateSamples  []rateSample // recent throughput observations, newest last
+	lastRateAt   time.Time    // throttles rate sampling to about one per second
 	closeOnce    sync.Once
 	closeErr     error
 }
@@ -218,6 +221,7 @@ func newNavBufferFor(body io.ReadCloser, size int64, cancel context.CancelFunc) 
 		file:         file,
 		path:         file.Name(),
 		stallTimeout: readStallTimeout,
+		start:        time.Now(),
 	}, nil
 }
 
@@ -344,6 +348,7 @@ func (b *navBuffer) publish(downloaded int64) {
 	if !b.closed && downloaded > b.downloaded {
 		b.downloaded = downloaded
 		b.bytesIn.Store(downloaded)
+		b.sampleRateLocked(time.Now())
 		b.signalLocked()
 	}
 	b.mu.Unlock()
@@ -468,8 +473,130 @@ type navReader struct {
 	closeOnce sync.Once
 }
 
+// rateWindow is how far back recent throughput is measured for the seek-wait
+// estimate.
+const rateWindow = 30 * time.Second
+
+// rateSample is one throughput observation: bytes downloaded at a point in
+// time.
+type rateSample struct {
+	at    time.Time
+	bytes int64
+}
+
 func (b *navBuffer) newReader() *navReader {
 	return &navReader{buffer: b, cancel: make(chan struct{})}
+}
+
+// newReaderAt returns a reader that starts at the given byte offset. Used to
+// resume decoding from (near) a seek target instead of re-decoding from byte
+// zero, for frame-synced formats where ffmpeg can resync on the next frame.
+func (b *navBuffer) newReaderAt(offset int64) *navReader {
+	return &navReader{buffer: b, pos: offset, cancel: make(chan struct{})}
+}
+
+// downloadedBytes returns the number of bytes spooled to disk so far.
+func (b *navBuffer) downloadedBytes() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.downloaded
+}
+
+// averageRate estimates the download rate in bytes per second since the
+// download started.
+func (b *navBuffer) averageRate() float64 {
+	b.mu.Lock()
+	downloaded := b.downloaded
+	b.mu.Unlock()
+	elapsed := time.Since(b.start).Seconds()
+	if elapsed <= 0 {
+		return 0
+	}
+	return float64(downloaded) / elapsed
+}
+
+// sampleRateLocked records a throughput observation, throttled to about one
+// per second. The caller holds b.mu.
+func (b *navBuffer) sampleRateLocked(now time.Time) {
+	if !b.lastRateAt.IsZero() && now.Sub(b.lastRateAt) < time.Second {
+		return
+	}
+	b.lastRateAt = now
+	b.rateSamples = append(b.rateSamples, rateSample{at: now, bytes: b.downloaded})
+	cutoff := now.Add(-rateWindow)
+	i := 0
+	for i < len(b.rateSamples) && b.rateSamples[i].at.Before(cutoff) {
+		i++
+	}
+	if i > 0 {
+		b.rateSamples = b.rateSamples[i:]
+	}
+}
+
+// recentRate estimates throughput over the last rateWindow. It returns 0 when
+// there is not enough history yet; callers then fall back to averageRate. A
+// pause stops new samples from arriving, so a newest sample older than the
+// window means the retained history no longer describes the current rate and
+// must be treated as expired.
+func (b *navBuffer) recentRate() float64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.rateSamples) < 2 {
+		return 0
+	}
+	last := b.rateSamples[len(b.rateSamples)-1]
+	if time.Since(last.at) > rateWindow {
+		return 0
+	}
+	first := b.rateSamples[0]
+	span := last.at.Sub(first.at).Seconds()
+	if span < 5 {
+		return 0
+	}
+	if last.bytes <= first.bytes {
+		return 0
+	}
+	return float64(last.bytes-first.bytes) / span
+}
+
+// isMP3 reports whether the buffered content is MPEG Layer III audio (an
+// ID3v2 tag followed by an MPEG Layer III frame, or a raw Layer III frame).
+// MP3 is the only format the seek path resumes from a byte offset: its frames
+// resync from a mid-file suffix without a container header. WAV, Matroska/WebM,
+// FLAC, Ogg, MP4 and AAC/ADTS all need their container header to decode, so
+// they keep the output-side seek path. The ID3 signature alone, or a raw sync
+// shared with ADTS (0xFFF), does not establish Layer III.
+func (b *navBuffer) isMP3() bool {
+	start := b.audioStart()
+	b.readMu.Lock()
+	defer b.readMu.Unlock()
+	var hdr [4]byte
+	n, _ := b.readAt(hdr[:], start, nil)
+	if n < 4 {
+		return false
+	}
+	return mpegFrameSideInfoSize(hdr) > 0
+}
+
+// audioStart returns the byte offset where the audio data begins, skipping a
+// leading ID3v2 tag. It is 0 when there is no tag.
+func (b *navBuffer) audioStart() int64 {
+	b.readMu.Lock()
+	defer b.readMu.Unlock()
+	var hdr [10]byte
+	n, _ := b.readAt(hdr[:], 0, nil)
+	if n < 10 || hdr[0] != 'I' || hdr[1] != 'D' || hdr[2] != '3' {
+		return 0
+	}
+	// ID3v2 header: 10 bytes; the syncsafe size at bytes 6..9 excludes both the
+	// header and any footer. ID3v2.4 (version byte 4) may carry a 10-byte
+	// footer, signalled by the 0x10 flag at byte 5.
+	size := int64(hdr[6]&0x7F)<<21 | int64(hdr[7]&0x7F)<<14 | int64(hdr[8]&0x7F)<<7 | int64(hdr[9]&0x7F)
+	total := int64(10) + size
+	if hdr[3] >= 4 && hdr[5]&0x10 != 0 {
+		total += 10
+	}
+	return total
 }
 
 // readAt reads currently available data. The caller holds readMu so Close
