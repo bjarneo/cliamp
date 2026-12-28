@@ -169,7 +169,10 @@ func TestParseRejects(t *testing.T) {
 		{"nested cliamp url", "cliamp://play?url=cliamp://play", "not allowed"},
 		{"schemeless url", "cliamp://play?url=example.com/a.mp3", "no scheme"},
 		{"url without host", "cliamp://play?url=https:///a.mp3", "no host"},
+		{"url with port only and no host", "cliamp://play?url=https://:8080/a.mp3", "no host"},
 		{"url with credentials", "cliamp://play?url=https://user:pw@e.com/a.mp3", "credentials"},
+		{"url with credentials and port only", "cliamp://play?url=https://user:pw@:8080/a.mp3", "credentials"},
+		{"cliamp uri with credentials", "cliamp://user@play?url=https://e.com/a.mp3", "credentials"},
 
 		// Argument injection into yt-dlp / ssh.
 		{"exec flag as url", "cliamp://play?url=--exec%3Dtouch%20%2Ftmp%2Fpwned", "command-line flag"},
@@ -321,7 +324,9 @@ func TestAllowsTrackPath(t *testing.T) {
 		{"smb transport", "smb://host/share/a.mp3", false},
 		{"unknown scheme", "customscheme://host/a.mp3", false},
 		{"https without host", "https:///etc/passwd", false},
+		{"https with port only and no host", "https://:8080/stream.mp3", false},
 		{"http without host", "http:///etc/passwd", false},
+		{"http with port only and no host", "http://:4533/stream.mp3", false},
 		// Opened with os.Open.
 		{"absolute local path", "/etc/shadow", false},
 		{"relative local path", "music/a.mp3", false},

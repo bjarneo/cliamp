@@ -125,6 +125,9 @@ func Parse(raw string) (Action, error) {
 	if !strings.EqualFold(u.Scheme, Scheme) {
 		return Action{}, ErrNotDeepLink
 	}
+	if u.User != nil {
+		return Action{}, errors.New("cliamp URI must not carry credentials")
+	}
 
 	verb, err := parseVerb(u.Host)
 	if err != nil {
@@ -289,11 +292,11 @@ func validateURL(raw string) (string, error) {
 	default:
 		return "", fmt.Errorf("url scheme %q is not allowed in a cliamp:// link (expected http or https)", u.Scheme)
 	}
-	if u.Host == "" {
-		return "", fmt.Errorf("url %q has no host", raw)
-	}
 	if u.User != nil {
 		return "", errors.New("url must not carry credentials")
+	}
+	if u.Hostname() == "" {
+		return "", errors.New("url has no host")
 	}
 
 	// Normalize the scheme to lowercase. url.Parse lowercases u.Scheme, but
@@ -357,7 +360,7 @@ func AllowsTrackPath(path string) bool {
 	if !allowedTrackSchemes[scheme] {
 		return false
 	}
-	if (scheme == "http" || scheme == "https") && u.Host == "" {
+	if (scheme == "http" || scheme == "https") && u.Hostname() == "" {
 		return false
 	}
 	return true
