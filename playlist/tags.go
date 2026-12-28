@@ -92,6 +92,9 @@ func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
 	if err != nil || info.Mode()&(os.ModeNamedPipe|os.ModeDevice|os.ModeSocket) != 0 {
 		return t, false
 	}
+	if cached, ok := tagCacheGet(path, info, cacheArt); ok {
+		return cached, true
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return t, false
@@ -101,6 +104,7 @@ func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
 	m, err := tags.Read(f, cacheArt)
 	if err != nil || m == nil {
 		if wav, ok := readWAVInfo(f, path); ok {
+			tagCachePut(path, info, cacheArt, wav)
 			return wav, true
 		}
 		return t, true
@@ -122,6 +126,7 @@ func readTagsWithOptions(path string, cacheArt bool) (Track, bool) {
 	if disc, _ := m.Disc(); disc > 1 {
 		t.DiscNumber = disc
 	}
+	tagCachePut(path, info, cacheArt, t)
 	return t, true
 }
 

@@ -312,6 +312,7 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 	if dataDir, err := appdir.DataDir(); err == nil {
 		m.SetLengthCachePath(filepath.Join(dataDir, "durations.json"))
 		m.SetRadioListenersCachePath(filepath.Join(dataDir, "radio_listeners.json"))
+		m.SetProviderListCachePath(filepath.Join(dataDir, "provider_lists.json"))
 	}
 	panes := ui.NewPaneSet()
 	m.SetPaneSet(panes)
@@ -351,6 +352,11 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 		m.SetOnTrackStart(watchWelcome(configDir, resolved.Tracks))
 	}
 	configureModel(&m, cfg, headless)
+	if !headless {
+		if w, h, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 && h > 0 {
+			m.SetWindowSize(w, h)
+		}
+	}
 	// The reason why an argument gave no track answers the command that the
 	// user typed, so it keeps the status line.
 	if configNotice != "" && !headless && len(resolved.Skipped) == 0 {
@@ -832,8 +838,13 @@ func main() {
 	applog.CaptureLibraryLog()
 	appmeta.SetVersion(buildVersion())
 	spotify.SetSoloistTapCommand("spotify", "soloist", "tap")
+	if dataDir, err := appdir.DataDir(); err == nil {
+		playlist.ConfigureTagCache(filepath.Join(dataDir, "tags.json"))
+	}
 	app := buildApp()
-	if err := app.Run(context.Background(), os.Args); err != nil {
+	err := app.Run(context.Background(), os.Args)
+	playlist.FlushTagCache()
+	if err != nil {
 		printError(err)
 		os.Exit(exitCode(err))
 	}

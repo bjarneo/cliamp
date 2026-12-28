@@ -22,6 +22,7 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 	m.provPane.listErr = nil
 	if msg.err != nil {
 		if errors.Is(msg.err, playlist.ErrNeedsAuth) {
+			m.deleteProviderLists(m.provider.Name())
 			m.provPane.signIn = true
 			m.err = nil
 			return nil
@@ -37,6 +38,9 @@ func (m *Model) handlePlaylistsLoaded(msg playlistsLoadedMsg) tea.Cmd {
 	}
 	m.provPane.signIn = false // The lists loaded, so the provider has a sign-in.
 	m.replaceProviderLists(msg.playlists)
+	if msg.err == nil {
+		m.saveProviderLists(m.provider.Name(), msg.playlists)
+	}
 	if m.plManager.visible && m.localManagerInline() {
 		m.applyLocalCounts(msg.playlists)
 	}

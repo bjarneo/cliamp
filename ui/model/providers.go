@@ -51,6 +51,7 @@ func (m *Model) StartInProvider() {
 		m.resetProviderNav()
 		_, m.openDefaultProviderOnce = provider.As[provider.DefaultBrowseModeProvider](m.provider)
 		m.ensureLocalManager()
+		m.showCachedProviderLists()
 		m.recomputeLayout()
 	}
 }
@@ -92,6 +93,7 @@ func (m *Model) switchProvider(idx int) tea.Cmd {
 	// The Local source shows the playlist manager instead of the old
 	// read-only provider pane list.
 	m.ensureLocalManager()
+	m.showCachedProviderLists()
 	listsCmd := m.fetchProviderPlaylists()
 	if _, ok := provider.As[provider.DefaultBrowseModeProvider](m.provider); ok {
 		return tea.Batch(listsCmd, m.openDefaultProviderBrowser())
