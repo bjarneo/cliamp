@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -710,5 +711,50 @@ func TestProviderPlaylistsFailureKeepsAlbums(t *testing.T) {
 	fail = false
 	if lists, err := p.Playlists(); err != nil || len(lists) != 3 || lists[1].ID != "pl:mix-1" {
 		t.Fatalf("Playlists() after recovery = %+v, %v", lists, err)
+	}
+}
+
+// The album catalog and the server playlists are independent requests, so the
+// pane does not wait for one round trip before starting the other.
+func TestProviderPlaylistsRequestsRunTogether(t *testing.T) {
+	for _, d := range providerDialects {
+		t.Run(d.name, func(t *testing.T) {
+			var albumOnce, playlistOnce sync.Once
+			albumStarted, playlistStarted := make(chan struct{}), make(chan struct{})
+			wait := func(started <-chan struct{}, other <-chan struct{}, what string) error {
+				select {
+				case <-other:
+					return nil
+				case <-time.After(2 * time.Second):
+					return errors.New(what + " did not start with the other request")
+				}
+			}
+			c := mock(d.newClient("https://media.example.com", "tok", "user-1", "", ""), func(req *http.Request) (*http.Response, error) {
+				switch {
+				case req.URL.Path == "/Users/user-1/Views":
+					albumOnce.Do(func() { close(albumStarted) })
+					if err := wait(albumStarted, playlistStarted, "playlist"); err != nil {
+						return nil, err
+					}
+					return jsonResponse(`{"Items":[{"Id":"lib-1","Name":"Music","CollectionType":"music"}]}`), nil
+				case req.URL.Path == "/Items" && req.URL.Query().Get("includeItemTypes") == "Playlist":
+					playlistOnce.Do(func() { close(playlistStarted) })
+					if err := wait(playlistStarted, albumStarted, "album"); err != nil {
+						return nil, err
+					}
+					return jsonResponse(`{"Items":[]}`), nil
+				case req.URL.Path == "/Items":
+					return jsonResponse(`{"Items":[]}`), nil
+				}
+				return nil, fmt.Errorf("unexpected path %s", req.URL.Path)
+			})
+			lists, err := NewProvider(c, d.name).Playlists()
+			if err != nil {
+				t.Fatalf("Playlists() error: %v", err)
+			}
+			if len(lists) != 1 || lists[0].ID != FavoritesID {
+				t.Fatalf("Playlists() = %+v, want only Favorites", lists)
+			}
+		})
 	}
 }

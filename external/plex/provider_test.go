@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1317,5 +1318,52 @@ func TestProviderScrobbleCountsPlayOnce(t *testing.T) {
 				t.Errorf("%d play count reads were not made", len(counts))
 			}
 		})
+	}
+}
+
+// The server playlists and the library sections are independent requests, so
+// they run in parallel on the first Playlists call.
+func TestProvider_PlaylistsRequestsRunTogether(t *testing.T) {
+	var playlistOnce, sectionsOnce sync.Once
+	playlistsStarted, sectionsStarted := make(chan struct{}), make(chan struct{})
+	wait := func(ch <-chan struct{}) bool {
+		select {
+		case <-ch:
+			return true
+		case <-time.After(time.Second):
+			return false
+		}
+	}
+	srv := httptest.NewServer(withIdentity(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/playlists":
+			playlistOnce.Do(func() { close(playlistsStarted) })
+			if !wait(sectionsStarted) {
+				http.Error(w, "sections request did not overlap", http.StatusServiceUnavailable)
+				return
+			}
+			w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"Mix","playlistType":"audio"}]}}`))
+		case "/library/sections":
+			sectionsOnce.Do(func() { close(sectionsStarted) })
+			if !wait(playlistsStarted) {
+				http.Error(w, "playlists request did not overlap", http.StatusServiceUnavailable)
+				return
+			}
+			w.Write([]byte(`{"MediaContainer":{"Directory":[{"key":"3","type":"artist","title":"Music"}]}}`))
+		case "/library/sections/3/all":
+			w.Write([]byte(`{"MediaContainer":{"Metadata":[]}}`))
+		default:
+			w.Write([]byte(`{"MediaContainer":{}}`))
+		}
+	}))
+	defer srv.Close()
+	p := newProvider(NewClient(srv.URL, "tok"))
+	lists, err := p.Playlists()
+	if err != nil {
+		t.Fatalf("Playlists() error: %v", err)
+	}
+	if len(lists) != 1 || lists[0].ID != "pl:1" {
+		t.Fatalf("Playlists() = %+v, want the server playlist", lists)
 	}
 }

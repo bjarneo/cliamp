@@ -162,12 +162,23 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 	cacheGen := p.cacheGen
 	p.mu.Unlock()
 
-	albums, err := p.client.Albums()
-	if err != nil {
-		return nil, fmt.Errorf("playlists: %w", err)
+	var (
+		albums          []Album
+		albumsErr       error
+		serverPlaylists []Playlist
+		playlistsErr    error
+		reqs            sync.WaitGroup
+	)
+	reqs.Add(1)
+	go func() {
+		defer reqs.Done()
+		serverPlaylists, playlistsErr = p.client.Playlists()
+	}()
+	albums, albumsErr = p.client.Albums()
+	reqs.Wait()
+	if albumsErr != nil {
+		return nil, fmt.Errorf("playlists: %w", albumsErr)
 	}
-
-	serverPlaylists, playlistsErr := p.client.Playlists()
 
 	// The Favorites row loads its songs when the user opens it.
 	out := make([]playlist.PlaylistInfo, 0, len(albums)+len(serverPlaylists)+1)

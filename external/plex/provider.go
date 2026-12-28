@@ -111,9 +111,25 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 
 	var lists []playlist.PlaylistInfo
 
-	serverPlaylists, err := p.client.Playlists()
-	if err != nil {
-		return nil, fmt.Errorf("plex: list playlists: %w", err)
+	var (
+		serverPlaylists []Playlist
+		playlistsErr    error
+		sections        []Section
+		sectionsErr     error
+		reqs            sync.WaitGroup
+	)
+	reqs.Add(2)
+	go func() {
+		defer reqs.Done()
+		serverPlaylists, playlistsErr = p.client.Playlists()
+	}()
+	go func() {
+		defer reqs.Done()
+		sections, sectionsErr = p.client.MusicSections()
+	}()
+	reqs.Wait()
+	if playlistsErr != nil {
+		return nil, fmt.Errorf("plex: list playlists: %w", playlistsErr)
 	}
 	for _, pl := range serverPlaylists {
 		lists = append(lists, playlist.PlaylistInfo{
@@ -125,18 +141,31 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 		})
 	}
 
-	sections, err := p.client.MusicSections()
-	if err != nil {
-		return nil, err
+	if sectionsErr != nil {
+		return nil, sectionsErr
 	}
-	stations, stationsErr := p.stationLists(sections)
+	var stations []playlist.PlaylistInfo
+	var stationsErr error
+	albumsBySection := make([][]Album, len(sections))
+	albumErrs := make([]error, len(sections))
+	reqs.Add(1 + len(sections))
+	go func() {
+		defer reqs.Done()
+		stations, stationsErr = p.stationLists(sections)
+	}()
+	for i, sec := range sections {
+		go func() {
+			defer reqs.Done()
+			albumsBySection[i], albumErrs[i] = p.client.Albums(sec.Key)
+		}()
+	}
+	reqs.Wait()
 	lists = append(lists, stations...)
-	for _, sec := range sections {
-		albums, err := p.client.Albums(sec.Key)
-		if err != nil {
-			return nil, err
+	for i := range sections {
+		if albumErrs[i] != nil {
+			return nil, albumErrs[i]
 		}
-		for _, a := range albums {
+		for _, a := range albumsBySection[i] {
 			name := a.ArtistName + " — " + a.Title
 			if a.Year > 0 {
 				name = fmt.Sprintf("%s — %s (%d)", a.ArtistName, a.Title, a.Year)
