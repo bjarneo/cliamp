@@ -341,7 +341,7 @@ const (
 	undoEQCurve
 )
 
-func (m Model) undoScope() undoScope {
+func (m *Model) undoScope() undoScope {
 	if m.plManager.visible {
 		return undoManagerEdit
 	}

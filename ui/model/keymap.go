@@ -200,7 +200,8 @@ func (m Model) buildKeymapEntries() []keymapEntry {
 // keymapContext returns the command context that the keymap lists: the one
 // under the keymap itself.
 func (m Model) keymapContext() (commandMode, string) {
-	return m.underKeymap().commandContext()
+	under := m.underKeymap()
+	return under.commandContext()
 }
 
 // underKeymap returns a copy of the model as it was when the keymap opened.
@@ -233,7 +234,7 @@ var pluginUIIDs = map[string]string{
 // pluginUI reports an open plugin screen or selector. handleKey sends every
 // key to it before the global keys, except Ctrl+C, which quits cliamp. So
 // the rows are the keys that the plugin screen handles and nothing else.
-func (m Model) pluginUI() (ipc.Screen, []keymapRow, bool) {
+func (m *Model) pluginUI() (ipc.Screen, []keymapRow, bool) {
 	row := func(label, action string, keys ...string) keymapRow {
 		return keymapRow{keys: keys, label: label, action: action, section: keymapSectionCurrent}
 	}
@@ -288,9 +289,9 @@ func (m Model) questionHelpAvailable() bool {
 // commandContext returns the command mode and the screen name of what owns
 // the keys: the top overlay, or else the focused control of the main screen.
 // The help line and the keymap both use it.
-func (m Model) commandContext() (commandMode, string) {
+func (m *Model) commandContext() (commandMode, string) {
 	if spec, ok := m.topOverlay(); ok && spec.context != nil {
-		return spec.context(&m)
+		return spec.context(m)
 	}
 
 	switch m.focus {
@@ -318,7 +319,7 @@ func (m Model) commandContext() (commandMode, string) {
 
 // ipcScreen returns the screen or overlay that owns the keyboard now, for
 // the IPC state. While the keymap is open, the keymap owns the keyboard.
-func (m Model) ipcScreen() ipc.Screen {
+func (m *Model) ipcScreen() ipc.Screen {
 	if screen, _, ok := m.pluginUI(); ok {
 		return screen
 	}
