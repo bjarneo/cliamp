@@ -2,10 +2,11 @@
 Name=cliamp
 GenericName=Music Player
 Comment=A retro terminal music player inspired by Winamp 2.x
-Exec=cliamp
+Exec=cliamp %F
 Icon=cliamp
 Terminal=true
 Type=Application
 Categories=Audio;Music;Player;AudioVideo;ConsoleOnly;
 Keywords=music;audio;player;terminal;tui;winamp;radio;podcast;
+MimeType=audio/mpeg;audio/mp3;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-opus+ogg;audio/wav;audio/x-wav;audio/mp4;audio/x-m4a;audio/aac;audio/x-ms-wma;audio/aiff;audio/x-aiff;audio/webm;audio/x-matroska;application/ogg;audio/x-mpegurl;audio/mpegurl;audio/x-scpls;
 StartupNotify=false
