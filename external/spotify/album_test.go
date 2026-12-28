@@ -115,8 +115,8 @@ func TestSearchTracksLeadsWithAlbums(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SearchTracks() error = %v", err)
 	}
-	if *searchType != "album,track,episode" {
-		t.Errorf("search type = %q, want %q", *searchType, "album,track,episode")
+	if *searchType != "album,track,episode,show" {
+		t.Errorf("search type = %q, want %q", *searchType, "album,track,episode,show")
 	}
 	if len(got) != 5 {
 		t.Fatalf("got %d results, want 5", len(got))

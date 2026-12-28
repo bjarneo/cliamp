@@ -56,18 +56,42 @@ func (m *Model) handleSearchOverlayAlbumTracks(msg searchOverlayAlbumTracksMsg) 
 	if msg.gen != m.requests.searchOverlayAlbum {
 		return nil
 	}
+	s := &m.searchOverlay
+	if p := s.parent; msg.album.IsPodcastShow() && p != nil {
+		p.cancelPage()
+		p.cancelPage = nil
+		if msg.err != nil {
+			// Reopen the show to retry instead of retrying on every cursor move.
+			p.nextOffset = 0
+			p.pageErr = msg.err.Error()
+		} else {
+			p.nextOffset = msg.next
+			s.results = append(s.results, msg.tracks...)
+			m.applyHeightMode()
+		}
+		m.clampActiveScrollState()
+		return nil
+	}
 	m.cancelSearchOverlayRequest()
-	m.searchOverlay.albumLoading = false
+	s.albumLoading = false
 	if msg.err != nil {
 		m.setSearchOverlayError(msg.err.Error())
 		return nil
 	}
 	if len(msg.tracks) == 0 {
-		if msg.album.Feed {
+		if msg.album.Feed || msg.album.IsPodcastShow() {
 			m.setSearchOverlayError("That show has no episodes available here.")
 			return nil
 		}
 		m.setSearchOverlayError("That album has no tracks available here.")
+		return nil
+	}
+	if msg.album.IsPodcastShow() {
+		s.parent = msg.parent
+		s.parent.nextOffset = msg.next
+		s.results, s.cursor, s.scroll = msg.tracks, 0, 0
+		m.applyHeightMode()
+		m.clampActiveScrollState()
 		return nil
 	}
 	album := msg.album

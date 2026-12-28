@@ -164,6 +164,7 @@ are in `provider/interfaces.go`.
 | Interface | What it enables | Methods |
 |---|---|---|
 | `Searcher` | Track search overlay and IPC search | `SearchTracks(ctx, query, limit)` |
+| `ShowBrowser` | Browse episodes from search results marked with `playlist.MetaKindPodcastShow` | `ShowEpisodes(ctx, show, offset)` |
 | `Relater` | Find up to `n` songs related to one of the provider's tracks, never the track itself. `CanRelate` must answer without network access | `CanRelate(track)`, `RelatedTracks(ctx, seed, n)` |
 | `ArtistBrowser` | Hierarchical artist browsing | `Artists()`, `ArtistAlbums(id)` |
 | `TrackArtistResolver` | Jump from a highlighted provider track to its artist or creator with `N` | `ArtistForTrack(track)` |

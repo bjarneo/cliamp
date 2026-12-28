@@ -257,6 +257,7 @@ func TestIPCThemeUnknownKeepsTheActiveTheme(t *testing.T) {
 }
 
 type recordingLimitSearchProvider struct {
+	results  []playlist.Track
 	gotLimit int
 }
 
@@ -265,7 +266,7 @@ func (r *recordingLimitSearchProvider) Playlists() ([]playlist.PlaylistInfo, err
 func (r *recordingLimitSearchProvider) Tracks(string) ([]playlist.Track, error)     { return nil, nil }
 func (r *recordingLimitSearchProvider) SearchTracks(_ context.Context, _ string, limit int) ([]playlist.Track, error) {
 	r.gotLimit = limit
-	return nil, nil
+	return r.results, nil
 }
 
 func TestIPCProviderSearchDoesNotOverflowLargeOffset(t *testing.T) {
@@ -277,5 +278,22 @@ func TestIPCProviderSearchDoesNotOverflowLargeOffset(t *testing.T) {
 	}
 	if prov.gotLimit != maxSearchLimit {
 		t.Fatalf("search limit = %d, want %d", prov.gotLimit, maxSearchLimit)
+	}
+}
+
+func TestIPCProviderSearchSkipsShowsBeforePaging(t *testing.T) {
+	show := playlist.Track{ProviderMeta: map[string]string{playlist.MetaKind: playlist.MetaKindPodcastShow}}
+	episode := playlist.Track{Path: "spotify:episode:abc"}
+	prov := &recordingLimitSearchProvider{results: []playlist.Track{show, episode}}
+	m := Model{playlist: playlist.New(), providers: []provider.Entry{{Key: "lim", Provider: prov}}}
+	search := func() ipc.Page[ipc.Track] {
+		return ipcResult[ipc.Page[ipc.Track]](t, handleIPC(t, &m, "provider.search", ipc.Params{Provider: "lim", Query: "show", Limit: 1}))
+	}
+	if page := search(); len(page.Items) != 1 || page.Items[0].Path != episode.Path || page.NextOffset != nil {
+		t.Fatalf("unexpected first match: %+v", page)
+	}
+	prov.results = prov.results[:1]
+	if page := search(); len(page.Items) != 0 {
+		t.Fatalf("show-only search returned %+v", page)
 	}
 }

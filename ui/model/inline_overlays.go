@@ -635,7 +635,8 @@ func (m Model) localSearchScope() []string {
 
 func (m Model) renderSearchOverlayBody() string {
 	budget := m.effectivePlaylistVisible()
-	showError := m.searchOverlay.err != ""
+	errorMessage := m.searchOverlay.visibleError()
+	showError := errorMessage != ""
 	bodyBudget := budget
 	if showError {
 		bodyBudget = max(0, bodyBudget-1)
@@ -695,7 +696,7 @@ func (m Model) renderSearchOverlayBody() string {
 		body = bodyLines(lines, bodyBudget)
 	}
 	if showError {
-		errLine := errorStyle.Render("  " + terminalText(m.searchOverlay.err))
+		errLine := errorStyle.Render("  " + terminalText(errorMessage))
 		if body == "" {
 			return errLine
 		}

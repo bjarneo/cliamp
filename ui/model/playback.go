@@ -392,6 +392,10 @@ func (m *Model) closeSearchOverlay() {
 }
 
 func (m *Model) invalidateSearchOverlayAlbumRequest() {
+	if p := m.searchOverlay.parent; p != nil && p.cancelPage != nil {
+		p.cancelPage()
+		p.cancelPage = nil
+	}
 	m.cancelSearchOverlayRequest()
 	nextRequest(&m.requests.searchOverlayAlbum)
 	m.searchOverlay.albumLoading = false

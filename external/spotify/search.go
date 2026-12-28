@@ -24,6 +24,9 @@ func isInvalidLimit(err error) bool {
 
 // spotifySearchPage is one page of /v1/search results.
 type spotifySearchPage struct {
+	Shows struct {
+		Items []*struct{ ID, Name, Publisher string } `json:"items"`
+	} `json:"shows"`
 	Albums struct {
 		Items []*spotifyAlbumItem `json:"items"`
 	} `json:"albums"`
@@ -42,7 +45,7 @@ type spotifySearchPage struct {
 func (p *SpotifyProvider) searchPage(ctx context.Context, query string, limit, offset int) (*spotifySearchPage, error) {
 	q := url.Values{
 		"q":     {query},
-		"type":  {"album,track,episode"},
+		"type":  {"album,track,episode,show"},
 		"limit": {strconv.Itoa(limit)},
 	}
 	if offset > 0 {
@@ -72,18 +75,19 @@ func (p *SpotifyProvider) searchPaged(ctx context.Context, query string, limit i
 		if err != nil {
 			return nil, fmt.Errorf("page at offset %d: %w", offset, err)
 		}
+		combined.Shows.Items = append(combined.Shows.Items, page.Shows.Items...)
 		combined.Albums.Items = append(combined.Albums.Items, page.Albums.Items...)
 		combined.Tracks.Items = append(combined.Tracks.Items, page.Tracks.Items...)
 		combined.Episodes.Items = append(combined.Episodes.Items, page.Episodes.Items...)
 		// Every result kind exhausted, so further pages are empty.
-		if len(page.Albums.Items) < size && len(page.Tracks.Items) < size && len(page.Episodes.Items) < size {
+		if len(page.Albums.Items) < size && len(page.Tracks.Items) < size && len(page.Episodes.Items) < size && len(page.Shows.Items) < size {
 			break
 		}
 	}
 	return combined, nil
 }
 
-// SearchTracks searches Spotify for albums, tracks and podcast episodes,
+// SearchTracks searches Spotify for albums, tracks, podcast episodes and shows,
 // returning up to limit results of each. Episodes (e.g. podcasts) are routed
 // through their spotify:episode: URI so they play correctly.
 // limit is clamped to Spotify's accepted range of 1..50.
@@ -136,6 +140,12 @@ func (p *SpotifyProvider) SearchTracks(ctx context.Context, query string, limit 
 			}
 			tracks = append(tracks, trackFromItem(t))
 		}
+	}
+	for _, show := range result.Shows.Items {
+		if show == nil || show.ID == "" {
+			continue // skip null/unavailable results
+		}
+		tracks = append(tracks, showRow(show.ID, show.Name, show.Publisher))
 	}
 	return tracks, nil
 }

@@ -211,6 +211,8 @@ const (
 	// MetaKindAlbum is the MetaKind value for an album placeholder: a search
 	// result standing for a whole album, expanded to its tracks when chosen.
 	MetaKindAlbum = "album"
+	// MetaKindPodcastShow marks a search result that opens a page of episodes.
+	MetaKindPodcastShow = "podcastShow"
 	// MetaAlbumID carries the provider-side album id of an album placeholder.
 	MetaAlbumID = "albumID"
 	// MetaQueueContinue holds the place where the provider of the track
@@ -226,6 +228,11 @@ const (
 // AlbumTracks before handing it to the player.
 func (t Track) IsAlbum() bool {
 	return t.ProviderMeta[MetaKind] == MetaKindAlbum
+}
+
+// IsPodcastShow reports whether selecting this result browses episodes.
+func (t Track) IsPodcastShow() bool {
+	return t.ProviderMeta[MetaKind] == MetaKindPodcastShow
 }
 
 // AlbumID returns the provider-side album id of an album placeholder, or ""

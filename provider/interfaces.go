@@ -14,6 +14,12 @@ type Searcher interface {
 	SearchTracks(ctx context.Context, query string, limit int) ([]playlist.Track, error)
 }
 
+// ShowBrowser is implemented by providers that support browsing podcast episodes by show.
+type ShowBrowser interface {
+	// ShowEpisodes returns one page and the next offset, or zero at the end.
+	ShowEpisodes(ctx context.Context, show playlist.Track, offset int) ([]playlist.Track, int, error)
+}
+
 // Relater is implemented by providers that can suggest songs related to one of
 // their own tracks, like Spotify's song radio.
 type Relater interface {

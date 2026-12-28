@@ -194,9 +194,16 @@ func (m *Model) closeSearchLayout() {
 	m.adjustScroll()
 }
 
+func (s *searchOverlayState) visibleError() string {
+	if s.err == "" && s.parent != nil && s.screen == searchOverlayResults && !s.loading && !s.confirmReplace {
+		return s.parent.pageErr
+	}
+	return s.err
+}
+
 func (m *Model) searchOverlayResultsVisible() int {
 	visible := m.effectivePlaylistVisible()
-	if m.searchOverlay.err != "" {
+	if m.searchOverlay.visibleError() != "" {
 		visible--
 	}
 	return max(0, visible)

@@ -20,11 +20,7 @@ func (m *Model) openProviderSearch() {
 // Falls back to YouTube net search when prov doesn't implement Searcher.
 func (m *Model) openProviderSearchWith(prov playlist.Provider) {
 	if _, ok := provider.As[provider.Searcher](prov); ok {
-		m.cancelSearchOverlayRequest()
-		nextRequest(&m.requests.searchOverlay)
-		nextRequest(&m.requests.searchOverlayAlbum)
-		nextRequest(&m.requests.searchOverlayLists)
-		nextRequest(&m.requests.searchOverlayMutation)
+		m.closeSearchOverlay()
 		m.searchOverlay = searchOverlayState{
 			prov:    prov,
 			visible: true,

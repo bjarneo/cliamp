@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -359,6 +360,10 @@ func searchProvider(ctx context.Context, entry provider.Entry, query string, lim
 	}
 	if err != nil {
 		return nil, failed(err)
+	}
+	// Exclude shows before paging because CLI actions and deep links queue the first match.
+	if slices.ContainsFunc(tracks, playlist.Track.IsPodcastShow) {
+		tracks = slices.DeleteFunc(slices.Clone(tracks), playlist.Track.IsPodcastShow)
 	}
 	return tracks, nil
 }
