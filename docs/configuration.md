@@ -711,8 +711,8 @@ WSLg must be active. `echo $PULSE_SERVER` should print a path. If it is empty, u
 
 ## ffmpeg (optional)
 
-AAC, ALAC (`.m4a`), Opus, WMA, WavPack (`.wv`), and the audio streams of `.mp4` and
-`.webm` files require [ffmpeg](https://ffmpeg.org/):
+AAC, ALAC (`.m4a`), Opus, WMA, WavPack (`.wv`), Matroska audio (`.mka`), and the audio
+streams of `.mp4`, `.mkv` and `.webm` files require [ffmpeg](https://ffmpeg.org/):
 
 ```sh
 # Arch

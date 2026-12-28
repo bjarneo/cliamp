@@ -315,7 +315,7 @@ func makeFixtures(dir string) (*fixtureSet, error) {
 	if err := writeTone(src); err != nil {
 		return nil, err
 	}
-	for _, ext := range []string{"mp3", "flac", "ogg", "opus", "m4a", "wv"} {
+	for _, ext := range []string{"mp3", "flac", "ogg", "opus", "m4a", "wv", "mka", "mkv"} {
 		tn := tone{path: filepath.Join(dir, "encoded", "tone."+ext), title: "Format " + ext, freq: src.freq, secs: src.secs}
 		args := []string{"-loglevel", "error", "-y", "-i", src.path,
 			"-metadata", "title=" + tn.title, "-metadata", "artist=E2E Artist",

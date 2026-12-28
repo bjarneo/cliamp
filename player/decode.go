@@ -439,7 +439,7 @@ func isKnownAudioExt(ext string) bool {
 // needsFFmpeg reports whether the given extension requires ffmpeg to decode.
 func needsFFmpeg(ext string) bool {
 	switch ext {
-	case ".m4a", ".mp4", ".aac", ".aacp", ".m4b", ".alac", ".wma", ".opus", ".webm", ".wv":
+	case ".m4a", ".mp4", ".aac", ".aacp", ".m4b", ".alac", ".wma", ".opus", ".webm", ".wv", ".mka", ".mkv":
 		return true
 	}
 	return false
