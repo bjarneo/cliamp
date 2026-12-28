@@ -36,7 +36,7 @@ And four targets. Give exactly one:
 | --- | --- |
 | `url` | `cliamp://play?url=https://example.com/stream.mp3` |
 | `provider` + `album` | `cliamp://play?provider=navidrome&album=a1b2c3` |
-| `provider` + `playlist` | `cliamp://play?provider=jellyfin&playlist=xyz789` |
+| `provider` + `playlist` | `cliamp://play?provider=jellyfin&playlist=pl:xyz789` |
 | `provider` + `q` | `cliamp://play?provider=ytmusic&q=aphex+twin` |
 
 `q` plays the provider's top match for the query.

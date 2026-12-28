@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,8 +25,9 @@ var (
 
 // Provider exposes a Client as a cliamp provider. The jellyfin and emby
 // packages embed it, so both servers share one provider body.
-// Playlists returns albums across all music views.
-// Tracks returns the tracks for a given album item.
+// Playlists returns the Favorites row, the playlists of the server and the
+// albums across all music views.
+// Tracks returns the tracks for one of these rows.
 type Provider struct {
 	client        *Client
 	name          string
@@ -146,7 +148,8 @@ func (p *Provider) ReportProgress(track playlist.Track, position time.Duration) 
 	return p.client.ReportProgress(track, position)
 }
 
-// Playlists returns the Favorites row and all albums across all music views.
+// Playlists returns the Favorites row and the playlists of the server (Section
+// "Playlists"), then all albums across all music views (Section "Albums").
 // Results are cached after the first successful call. Callers get a copy, so
 // a change to the returned slice does not change the cache.
 func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
@@ -164,9 +167,19 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 		return nil, fmt.Errorf("playlists: %w", err)
 	}
 
+	serverPlaylists, playlistsErr := p.client.Playlists()
+
 	// The Favorites row loads its songs when the user opens it.
-	out := make([]playlist.PlaylistInfo, 0, len(albums)+1)
-	out = append(out, playlist.PlaylistInfo{ID: FavoritesID, Name: "Favorites"})
+	out := make([]playlist.PlaylistInfo, 0, len(albums)+len(serverPlaylists)+1)
+	out = append(out, playlist.PlaylistInfo{ID: FavoritesID, Name: "Favorites", Section: sectionPlaylists})
+	for _, pl := range serverPlaylists {
+		out = append(out, playlist.PlaylistInfo{
+			ID:         prefixPlaylist + pl.ID,
+			Name:       pl.Name,
+			TrackCount: pl.TrackCount,
+			Section:    sectionPlaylists,
+		})
+	}
 	for _, a := range albums {
 		name := a.Name
 		if a.Artist != "" {
@@ -179,7 +192,13 @@ func (p *Provider) Playlists() ([]playlist.PlaylistInfo, error) {
 			ID:         a.ID,
 			Name:       name,
 			TrackCount: a.TrackCount,
+			Section:    sectionAlbums,
 		})
+	}
+	if playlistsErr != nil {
+		// Show the other rows and report the error. The list is not cached,
+		// so the next load asks for the playlists again.
+		return out, fmt.Errorf("playlists: %w", playlistsErr)
 	}
 
 	p.mu.Lock()
@@ -196,6 +215,14 @@ const maxTrackCacheEntries = 1000
 // FavoritesID is the playlist ID of the Favorites row.
 const FavoritesID = "favorites"
 
+const (
+	// prefixPlaylist starts the ID of each playlist row of the server. Album
+	// rows have the plain item ID.
+	prefixPlaylist   = "pl:"
+	sectionPlaylists = "Playlists"
+	sectionAlbums    = "Albums"
+)
+
 // SearchTracks searches the music library for tracks matching query.
 // Implements provider.Searcher.
 func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([]playlist.Track, error) {
@@ -206,14 +233,21 @@ func (p *Provider) SearchTracks(ctx context.Context, query string, limit int) ([
 	return p.toPlaylistTracks(tracks), nil
 }
 
-// Tracks returns the tracks for one album item.
-// Results are cached per album id. Callers get a copy of the cached slice.
-// The Favorites row always asks the server and skips the cache.
+// Tracks returns the tracks for one album item, playlist or the Favorites row.
+// Albums are cached per album id. Callers get a copy of the cached slice.
+// Playlists and the Favorites row always ask the server and skip the cache.
 func (p *Provider) Tracks(albumID string) ([]playlist.Track, error) {
 	if albumID == FavoritesID {
 		tracks, err := p.client.Favorites()
 		if err != nil {
 			return nil, fmt.Errorf("favorites: %w", err)
+		}
+		return p.toPlaylistTracks(tracks), nil
+	}
+	if id, ok := strings.CutPrefix(albumID, prefixPlaylist); ok {
+		tracks, err := p.client.PlaylistTracks(id)
+		if err != nil {
+			return nil, fmt.Errorf("playlist tracks: %w", err)
 		}
 		return p.toPlaylistTracks(tracks), nil
 	}

@@ -57,11 +57,15 @@ On the next launch with no explicit files, URLs, or playlist, cliamp restores th
 
 The provider pane has a `Favorites` row at the top. It plays the songs that you marked as favorites on the server. Jellyfin opens the artist browser first, so press `Esc` 2 times to close the browser and see the pane. Select `Favorites` to load every favorite song of the user, in pages of 500. cliamp asks the server each time that you open the row, so a new favorite shows when you open it again. The heart in cliamp does not change the favorites on the server.
 
+> **AI-written code:** An AI model, Claude Opus 5.6 from Anthropic, wrote the support for server playlists in the Jellyfin and Emby providers. It wrote the code, the tests and this part of the guide. A person directed the work and tried it with a Jellyfin server.
+
+Below `Favorites` are your playlists from the server, in the section `Playlists`. The albums follow in the section `Albums`. cliamp keeps the order of the songs in a playlist, leaves out items that are not songs, and hides playlists that the server marks as video, photo or book playlists. It asks the server for the songs each time that you open a playlist. To show a new or renamed playlist, press `Ctrl+R` in the provider pane. cliamp cannot create or change playlists on the server.
+
 Press `N` while browsing Jellyfin to temporarily switch to **By Album** or **By Artist**. These alternate modes apply only to the current session; the next launch without a remembered track returns to **By Artist / Album**.
 
 ## How it works
 
-cliamp authenticates with a configured token or the supplied username and password. It resolves the active Jellyfin user, lists music library views, derives an alphabetical artist index from the album catalog, then gets tracks for the selected album. Playback uses Jellyfin's authenticated download endpoint and streams through the cliamp HTTP pipeline.
+cliamp authenticates with a configured token or the supplied username and password. It resolves the active Jellyfin user, lists music library views, derives an alphabetical artist index from the album catalog, lists your playlists, then gets tracks for the selected album or playlist. Playback uses Jellyfin's authenticated download endpoint and streams through the cliamp HTTP pipeline.
 
 cliamp sends a random device ID with each request. The first request creates the ID in `~/.local/share/cliamp/device_id`. Jellyfin 10.9 and later ends the older session when the same user signs in again with the same device ID. Do not copy this file to another computer.
 

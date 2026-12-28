@@ -1,6 +1,6 @@
 # Emby
 
-Use cliamp to stream music from an Emby server through Emby's authenticated HTTP API. The provider pane shows music libraries as a flat album list, like the Plex provider.
+Use cliamp to stream music from an Emby server through Emby's authenticated HTTP API. The provider pane shows your playlists and a flat album list, like the Plex provider.
 
 > **Quick start:** Run `cliamp setup`. Select API-key or username+password authentication. The TUI validates `/System/Info` and writes the `[emby]` block. Manual steps follow.
 
@@ -49,7 +49,7 @@ Or set the provider in configuration:
 provider = "emby"
 ```
 
-The provider shows a flat album list:
+The provider shows your playlists and a flat album list:
 
 ```text
 Artist — Album Title (Year)
@@ -59,6 +59,10 @@ Select an album to load its tracks. Press `E` to select Emby.
 
 The first row of the pane is `Favorites`. It plays the songs that you marked as favorites on the server. Select it to load every favorite song of the user, in pages of 500. cliamp asks the server each time that you open the row, so a new favorite shows when you open it again. The heart in cliamp does not change the favorites on the server.
 
+> **AI-written code:** An AI model, Claude Opus 5.6 from Anthropic, wrote the support for server playlists in the Jellyfin and Emby providers. It wrote the code, the tests and this part of the guide. A person directed the work and tried it with a Jellyfin server.
+
+Below `Favorites` are your playlists from the server, in the section `Playlists`. The albums follow in the section `Albums`. cliamp keeps the order of the songs in a playlist, leaves out items that are not songs, and hides playlists that the server marks as video, photo or book playlists. It asks the server for the songs each time that you open a playlist. To show a new or renamed playlist, press `Ctrl+R` in the provider pane. cliamp cannot create or change playlists on the server.
+
 When Emby is the default provider, cliamp remembers the most recently played Emby track, its playback position, and the album or track list it was chosen from. cliamp saves the list when a track starts and during a normal exit. During confirmed playback, it saves only the position, every two seconds. A pause writes nothing.
 
 On the next launch with no explicit files, URLs, or playlist, cliamp restores that list with the last track selected. Press `Enter` to continue from the saved position. An `auto_play` setting is ignored for a restored list. cliamp signs in when playback or preloading starts. This works as it does for [Jellyfin](jellyfin.md#usage).
@@ -67,7 +71,7 @@ Press `N` in the Emby pane to open the Emby browser. Select **By Album**, **By A
 
 ## How it works
 
-cliamp authenticates with an API key or the supplied username and password. It resolves the active Emby user and lists the music library views. It reads the albums of each view in pages of 500 and derives an alphabetical artist index from them. Then it gets the tracks for the selected album. Playback uses Emby's authenticated download endpoint and streams through the cliamp HTTP pipeline.
+cliamp authenticates with an API key or the supplied username and password. It resolves the active Emby user and lists the music library views. It reads the albums of each view in pages of 500 and derives an alphabetical artist index from them. It lists your playlists with one more request. Then it gets the tracks for the selected album or playlist. Playback uses Emby's authenticated download endpoint and streams through the cliamp HTTP pipeline.
 
 cliamp sends a random device ID with each request, so the server keeps the sessions of 2 computers apart. The first request creates the ID in `~/.local/share/cliamp/device_id`. Do not copy this file to another computer.
 

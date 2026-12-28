@@ -38,7 +38,8 @@ const (
 	// albumPageSize is the number of albums one /Items request asks for. An
 	// album item is about 1.5 KB, so a page stays far below maxResponseBody.
 	albumPageSize = 500
-	// trackPageSize is the number of songs one favorites request asks for.
+	// trackPageSize is the number of songs one favorites or playlist request
+	// asks for.
 	trackPageSize = 500
 	// albumMaxPages stops the paging loop if a server never sends a short
 	// page.
@@ -166,6 +167,13 @@ type Album struct {
 	TrackCount int
 }
 
+// Playlist represents a playlist of the server.
+type Playlist struct {
+	ID         string
+	Name       string
+	TrackCount int
+}
+
 // Track represents a track entry.
 type Track struct {
 	ID           string
@@ -192,6 +200,7 @@ type itemDTO struct {
 	Name           string      `json:"Name"`
 	Type           string      `json:"Type"`
 	CollectionType string      `json:"CollectionType,omitempty"`
+	MediaType      string      `json:"MediaType,omitempty"`
 	Album          string      `json:"Album,omitempty"`
 	AlbumArtist    string      `json:"AlbumArtist,omitempty"`
 	AlbumArtists   []nameIDDTO `json:"AlbumArtists,omitempty"`
@@ -567,6 +576,100 @@ func (c *Client) Favorites() ([]Track, error) {
 			out = append(out, trackFromItem(it))
 		}
 		if len(resp.Items) != trackPageSize {
+			break
+		}
+	}
+	return out, nil
+}
+
+// Playlists returns the playlists that the user can see, except those that the
+// server marks as video, photo or book playlists. It never caches the result.
+func (c *Client) Playlists() ([]Playlist, error) {
+	userID, err := c.UserID()
+	if err != nil {
+		return nil, err
+	}
+
+	params := url.Values{
+		"userId":                 {userID},
+		"includeItemTypes":       {"Playlist"},
+		"recursive":              {"true"},
+		"sortBy":                 {"SortName"},
+		"sortOrder":              {"Ascending"},
+		"fields":                 {"ChildCount"},
+		"enableTotalRecordCount": {"false"},
+	}
+
+	var resp itemsResponseDTO
+	if err := c.get("/Items", params, &resp); err != nil {
+		return nil, err
+	}
+
+	out := make([]Playlist, 0, len(resp.Items))
+	for _, it := range resp.Items {
+		// An empty playlist can have the media type Unknown.
+		switch strings.ToLower(it.MediaType) {
+		case "", "audio", "unknown":
+			out = append(out, Playlist{ID: it.ID, Name: it.Name, TrackCount: it.ChildCount})
+		}
+	}
+	return out, nil
+}
+
+// PlaylistTracks returns the songs of a playlist in the order of the server.
+// It reads the list in pages of trackPageSize and leaves out items that are
+// not songs. It never caches the result.
+func (c *Client) PlaylistTracks(playlistID string) ([]Track, error) {
+	if !validItemID(playlistID) {
+		return nil, fmt.Errorf("%s: invalid playlist ID", c.dialect.name())
+	}
+	userID, err := c.UserID()
+	if err != nil {
+		return nil, err
+	}
+
+	var out []Track
+	var prevIDs []string
+	for page := 0; page < albumMaxPages; page++ {
+		params := url.Values{
+			"userId":     {userID},
+			"fields":     {"RunTimeTicks"},
+			"startIndex": {strconv.Itoa(page * trackPageSize)},
+			"limit":      {strconv.Itoa(trackPageSize)},
+		}
+
+		var resp itemsResponseDTO
+		if err := c.get("/Playlists/"+playlistID+"/Items", params, &resp); err != nil {
+			return nil, err
+		}
+		ids := make([]string, len(resp.Items))
+		for i, it := range resp.Items {
+			ids[i] = it.ID
+		}
+		// Without a total, a repeated page means that the server ignored
+		// startIndex. One repeated song proves nothing, because a playlist
+		// can hold a song more than once.
+		if resp.TotalRecordCount == 0 && len(ids) > 0 && slices.Equal(ids, prevIDs) {
+			return nil, fmt.Errorf("%s: playlist items: server ignored startIndex %d", c.dialect.name(), page*trackPageSize)
+		}
+		prevIDs = ids
+		for _, it := range resp.Items {
+			if it.Type == "Audio" {
+				out = append(out, trackFromItem(it))
+			}
+		}
+		// A page longer than the limit is the whole playlist.
+		if len(resp.Items) > trackPageSize {
+			break
+		}
+		// Jellyfin before 10.10.2 cuts the page and then drops the items that
+		// the user cannot see, so a short page can come before the last one.
+		// The total counts the entries before the cut.
+		if resp.TotalRecordCount > 0 {
+			if (page+1)*trackPageSize >= resp.TotalRecordCount {
+				break
+			}
+		} else if len(resp.Items) < trackPageSize {
 			break
 		}
 	}
