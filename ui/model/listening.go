@@ -141,6 +141,12 @@ func (m *Model) resetLengthProbe() {
 	m.listening.lengths = nil
 }
 
+// SetLengthCachePath makes the cache of local file lengths persist at path, so
+// the next run does not probe the same files again.
+func (m *Model) SetLengthCachePath(path string) {
+	m.ensureRuntime().lengths.SetStore(path)
+}
+
 // Only an explicit request for remaining time starts local file probes. The
 // result is display metadata, not a playlist edit that would invalidate undo.
 // A probe goes on where the one before it stopped. The lengths that are known

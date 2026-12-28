@@ -309,6 +309,9 @@ func run(overrides config.Overrides, positional []string, headless bool) (err er
 		themes = theme.LoadAll()
 	}
 	m := model.New(p, pl, providers.entries, defaultProvider, providers.localPlaylists(), providers.favorites, providers.history, themes, pluginMgr, config.SaveFunc{})
+	if dataDir, err := appdir.DataDir(); err == nil {
+		m.SetLengthCachePath(filepath.Join(dataDir, "durations.json"))
+	}
 	panes := ui.NewPaneSet()
 	m.SetPaneSet(panes)
 	if pluginMgr != nil {
