@@ -152,6 +152,20 @@ func (m Model) builtinVisualizerWidth(panelWidth int) int {
 	return panelWidth
 }
 
+// SetWindowSize seeds the terminal size before the Bubbletea program starts.
+// Bubbletea draws the first frame before its initial WindowSizeMsg, so without
+// this seed that frame uses the placeholder layout and flickers into the real
+// one. It does what the WindowSizeMsg handler does.
+func (m *Model) SetWindowSize(width, height int) {
+	if width <= 0 || height <= 0 {
+		return
+	}
+	m.width, m.height = width, height
+	m.recomputeLayout()
+	m.normalizeMainFocus()
+	m.clampActiveScrollState()
+}
+
 // recomputeLayout picks the layout tier for the current terminal size and
 // derives the row budget from it: fixed chrome, the visualizer, and whatever
 // is left for the body.

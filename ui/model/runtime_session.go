@@ -29,6 +29,7 @@ type runtimeServices struct {
 	ratingSync          map[string]*favorites.SyncQueue // by provider
 	lengths             audioinfo.Cache
 	radioListenersCache string
+	providerLists       providerListCache
 	lyricsCancel        *cancelSlot
 	navCancel           *cancelSlot
 	tracksCancel        *cancelSlot
