@@ -81,6 +81,8 @@ type Manager struct {
 	settings     map[string]map[string]string
 	audio        atomic.Pointer[audioFrame]
 	wantAudio    atomic.Bool
+	cacheOnce    sync.Once
+	cache        wazero.CompilationCache
 }
 
 // A single worker owns all access to instance memory, timers and resources.
@@ -128,8 +130,22 @@ func Discover(dir string) ([]PluginFile, error) {
 	return out, nil
 }
 
-// Share compiled code only. Each instance has its own runtime and memory.
-var cache = wazero.NewCompilationCache()
+// compilationCache shares compiled code between the modules of this manager
+// and persists it under the config directory, so a restart does not compile
+// the same Wasm files again. Each instance keeps its own runtime and memory.
+func (m *Manager) compilationCache() wazero.CompilationCache {
+	m.cacheOnce.Do(func() {
+		if dir, err := appdir.PluginDir(); err == nil {
+			cacheDir := filepath.Join(filepath.Dir(dir), "wasm-cache")
+			if c, err := wazero.NewCompilationCacheWithDir(cacheDir); err == nil {
+				m.cache = c
+				return
+			}
+		}
+		m.cache = wazero.NewCompilationCache()
+	})
+	return m.cache
+}
 
 func New(cfg map[string]map[string]string, publisher EventPublisher, reserved map[string]bool) (*Manager, error) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -194,15 +210,15 @@ func approvedBytes(f PluginFile, trust plugintrust.Manifest) ([]byte, error) {
 	return data, nil
 }
 
-func approved(f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) {
+func approved(cache wazero.CompilationCache, f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) {
 	data, err := approvedBytes(f, trust)
 	if err != nil {
 		return nil, err
 	}
-	return compileApproved(data, f, trust)
+	return compileApproved(cache, data, f, trust)
 }
 
-func compileApproved(data []byte, f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) {
+func compileApproved(cache wazero.CompilationCache, data []byte, f PluginFile, trust plugintrust.Manifest) (*wasm.Instance, error) {
 	i, err := wasm.Compile(data, cache, f.Name)
 	if err != nil {
 		return nil, err
@@ -226,7 +242,7 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 			return errors.New("plugin ID or approved permissions do not match")
 		}
 	} else {
-		instance, err = compileApproved(data, f, trust)
+		instance, err = compileApproved(m.compilationCache(), data, f, trust)
 		if err != nil {
 			return err
 		}
@@ -261,7 +277,7 @@ func (m *Manager) load(f PluginFile, trust plugintrust.Manifest, cfg map[string]
 			if err != nil {
 				return nil, err
 			}
-			return approved(f, trust)
+			return approved(p.manager.compilationCache(), f, trust)
 		}
 	} else if err = instance.Start(m.ctx, p.host); err != nil {
 		instance.Close()
@@ -359,7 +375,7 @@ func (m *Manager) Reload(ctx context.Context, id string) error {
 }
 
 func (p *guest) reload(ctx context.Context, f PluginFile, trust plugintrust.Manifest) error {
-	i, err := approved(f, trust)
+	i, err := approved(p.manager.compilationCache(), f, trust)
 	if err != nil {
 		return err
 	}
