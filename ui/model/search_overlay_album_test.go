@@ -422,26 +422,48 @@ func TestEmptyShowPage(t *testing.T) {
 func TestShowPageFailure(t *testing.T) {
 	show := playlist.Track{ProviderMeta: map[string]string{playlist.MetaKind: playlist.MetaKindPodcastShow}}
 	for _, tc := range []struct {
-		name      string
-		screen    searchOverlayScreenType
-		loading   bool
-		wantError bool
+		name    string
+		screen  searchOverlayScreenType
+		loading bool
+		confirm bool
 	}{
-		{"results", searchOverlayResults, false, true},
+		{"results", searchOverlayResults, false, false},
+		{"replace prompt", searchOverlayResults, false, true},
 		{"opening picker", searchOverlayResults, true, false},
 		{"open picker", searchOverlayPlaylist, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := Model{playlist: playlist.New(), searchOverlay: searchOverlayState{
-				visible: true, screen: tc.screen, loading: tc.loading, results: []playlist.Track{{Title: "Episode"}},
-				parent: &searchParent{results: []playlist.Track{show}, nextOffset: 50, cancelPage: func() {}},
-			}}
+			m := newLayoutTestModel(80, 24)
+			m.searchOverlay = searchOverlayState{
+				confirmReplace: tc.confirm,
+				prov:           showTestProvider{},
+				visible:        true,
+				screen:         tc.screen,
+				loading:        tc.loading,
+				results:        []playlist.Track{{Title: "Episode"}},
+				parent:         &searchParent{results: []playlist.Track{show}, nextOffset: 50, cancelPage: func() {}},
+			}
+			m.recomputeLayout()
 			m.handleSearchOverlayAlbumTracks(searchOverlayAlbumTracksMsg{album: show, err: errors.New("page failed")})
 			s := &m.searchOverlay
-			if (s.err != "") != tc.wantError || len(s.results) != 1 || s.parent.nextOffset != 0 {
-				t.Fatalf("error %q, rows %d, next %d", s.err, len(s.results), s.parent.nextOffset)
+			if tc.loading || tc.confirm || tc.screen == searchOverlayPlaylist {
+				if strings.Contains(m.renderSearchOverlayBody(), "page failed") {
+					t.Fatal("page error visible during save or replace")
+				}
+				esc := tea.KeyPressMsg{Code: tea.KeyEsc}
+				if tc.confirm {
+					m.handleSearchOverlayResultsKey(esc)
+				} else {
+					if tc.loading {
+						m.handleSearchOverlayPlaylists(searchOverlayPlaylistsMsg{providerName: s.prov.Name()})
+					}
+					m.handleSearchOverlayPlaylistKey(esc)
+				}
 			}
-			if tc.wantError && m.handleSearchOverlayResultsKey(tea.KeyPressMsg{Code: tea.KeyEnd}) != nil {
+			if !strings.Contains(m.renderSearchOverlayBody(), "page failed") || len(s.results) != 1 || s.parent.nextOffset != 0 {
+				t.Fatalf("error %q, rows %d, next %d", s.visibleError(), len(s.results), s.parent.nextOffset)
+			}
+			if m.handleSearchOverlayResultsKey(tea.KeyPressMsg{Code: tea.KeyEnd}) != nil {
 				t.Fatal("navigation retried failed page")
 			}
 		})

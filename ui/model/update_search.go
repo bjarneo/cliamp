@@ -63,14 +63,12 @@ func (m *Model) handleSearchOverlayAlbumTracks(msg searchOverlayAlbumTracksMsg) 
 		if msg.err != nil {
 			// Reopen the show to retry instead of retrying on every cursor move.
 			p.nextOffset = 0
-			if s.screen == searchOverlayResults && !s.loading && !s.confirmReplace {
-				m.setSearchOverlayError(msg.err.Error())
-			}
-			return nil
+			p.pageErr = msg.err.Error()
+		} else {
+			p.nextOffset = msg.next
+			s.results = append(s.results, msg.tracks...)
+			m.applyHeightMode()
 		}
-		p.nextOffset = msg.next
-		s.results = append(s.results, msg.tracks...)
-		m.applyHeightMode()
 		m.clampActiveScrollState()
 		return nil
 	}

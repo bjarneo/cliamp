@@ -239,6 +239,7 @@ func (m *Model) handleSearchOverlayReplacePromptKey(msg tea.KeyPressMsg) tea.Cmd
 		return m.replaceFromSearchOverlay()
 	case "esc", "R":
 		m.searchOverlay.confirmReplace = false
+		m.searchOverlayResultsMaybeAdjustScroll(m.searchOverlayResultsVisible())
 	default:
 		m.status.Show("Enter confirms replace, Esc cancels.", statusTTLShort)
 	}
