@@ -234,6 +234,40 @@ type omarchyRenderCache struct {
 	pxRows, pxCols int
 	pixels         []omarchyPixelCache
 	levels         []float64
+	xAxis1, yAxis1 []omarchyAxis
+	xAxis2, yAxis2 []omarchyAxis
+}
+
+// omarchyAxis is one coordinate of the bilinear noise lookup. The per-frame
+// grid samples the two noise fields through these once for every column and
+// row instead of recomputing the floor and smoothstep for every pixel.
+type omarchyAxis struct {
+	i0, i1 uint8
+	s, ns  float64
+}
+
+func omarchyAxisAt(coord float64) omarchyAxis {
+	const mask = omarchyNoiseSize - 1
+	fu := math.Floor(coord)
+	f := coord - fu
+	i0 := int(fu) & mask
+	s := f * f * (3 - 2*f)
+	return omarchyAxis{
+		i0: uint8(i0),
+		i1: uint8((i0 + 1) & mask),
+		s:  s,
+		ns: 1 - s,
+	}
+}
+
+func omarchySampleAxis(ax, ay omarchyAxis) float64 {
+	row0 := int(ay.i0) * omarchyNoiseSize
+	row1 := int(ay.i1) * omarchyNoiseSize
+	a := omarchyNoise[row0+int(ax.i0)]
+	b := omarchyNoise[row0+int(ax.i1)]
+	c := omarchyNoise[row1+int(ax.i0)]
+	d := omarchyNoise[row1+int(ax.i1)]
+	return (a+(b-a)*ax.s)*ay.ns + (c+(d-c)*ax.s)*ay.s
 }
 
 func (v *Visualizer) omarchyCacheFor(pxRows, pxCols int) *omarchyRenderCache {
@@ -256,6 +290,26 @@ func (v *Visualizer) omarchyCacheFor(pxRows, pxCols int) *omarchyRenderCache {
 		c.levels = make([]float64, pxCols)
 	} else {
 		c.levels = c.levels[:pxCols]
+	}
+	if cap(c.xAxis1) < pxCols {
+		c.xAxis1 = make([]omarchyAxis, pxCols)
+	} else {
+		c.xAxis1 = c.xAxis1[:pxCols]
+	}
+	if cap(c.xAxis2) < pxCols {
+		c.xAxis2 = make([]omarchyAxis, pxCols)
+	} else {
+		c.xAxis2 = c.xAxis2[:pxCols]
+	}
+	if cap(c.yAxis1) < pxRows {
+		c.yAxis1 = make([]omarchyAxis, pxRows)
+	} else {
+		c.yAxis1 = c.yAxis1[:pxRows]
+	}
+	if cap(c.yAxis2) < pxRows {
+		c.yAxis2 = make([]omarchyAxis, pxRows)
+	} else {
+		c.yAxis2 = c.yAxis2[:pxRows]
 	}
 
 	mark, scale := omarchyMarkFor(pxRows, pxCols)
@@ -348,6 +402,16 @@ func (v *Visualizer) renderOmarchy(bands []float64) string {
 	ampMark := 0.34 + amp*0.45
 	pxRowsF := float64(pxRows)
 	pixels := cache.pixels
+	for pc := range pxCols {
+		u := float64(pc) / omarchyCellsPerNoise
+		cache.xAxis1[pc] = omarchyAxisAt(u + t14)
+		cache.xAxis2[pc] = omarchyAxisAt(u*0.55 - t08)
+	}
+	for pr := range pxRows {
+		w := float64(pr) / omarchyCellsPerNoise
+		cache.yAxis1[pr] = omarchyAxisAt(w - t055)
+		cache.yAxis2[pr] = omarchyAxisAt(w*0.55 + t06)
+	}
 
 	pixel := func(pr, pc int) (bool, int) {
 		p := pixels[pr*pxCols+pc]
@@ -366,9 +430,8 @@ func (v *Visualizer) renderOmarchy(bands []float64) string {
 			}
 		}
 
-		u, w := float64(pc)/omarchyCellsPerNoise, float64(pr)/omarchyCellsPerNoise
-		base := 0.6*omarchyNoiseAt(u+t14, w-t055) +
-			0.4*omarchyNoiseAt(u*0.55-t08, w*0.55+t06)
+		base := 0.6*omarchySampleAxis(cache.xAxis1[pc], cache.yAxis1[pr]) +
+			0.4*omarchySampleAxis(cache.xAxis2[pc], cache.yAxis2[pr])
 		tw := 0.5 + 0.5*(sinT*p.jitterCos+cosT*p.jitterSin)
 		lum := p.shade*(0.30+0.52*base*base+0.18*tw+ampRest)*omarchyRest +
 			spec*0.72*min(1.0, p.shade*3)
