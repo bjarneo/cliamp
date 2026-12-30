@@ -128,7 +128,7 @@ export const community: CommunityPlugin[] = [
     url: 'https://github.com/niteover/cliamp-plugin-hanami',
     desc: 'Pixel cherry blossom visualizer: petals pile up in drifts and jump on the beat',
     author: 'niteover',
-    format: 'lua',
+    format: 'wasm',
   },
   {
     name: 'cliamp-plugin-wormhole',
