@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/dhowden/tag"
@@ -25,14 +24,23 @@ func (m allArtists) Artist() string { return m.names }
 // Bowie". dhowden/tag keeps only the last name of a FLAC or Ogg file, and it
 // writes the names of an MP3 or M4A file without a separator.
 func withArtists(m tag.Metadata, names []string) tag.Metadata {
-	var list []string
+	if m == nil || len(names) < 2 {
+		return m
+	}
+	seen := make(map[string]struct{}, len(names))
+	list := make([]string, 0, len(names))
 	for _, name := range names {
 		name = strings.TrimSpace(name)
-		if name != "" && !slices.Contains(list, name) {
-			list = append(list, name)
+		if name == "" {
+			continue
 		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		list = append(list, name)
 	}
-	if m == nil || len(names) < 2 || len(list) == 0 {
+	if len(list) == 0 {
 		return m
 	}
 	return allArtists{Metadata: m, names: strings.Join(list, ", ")}
