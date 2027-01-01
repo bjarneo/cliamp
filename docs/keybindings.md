@@ -384,7 +384,7 @@ list at once.
 | `q` | Queue the highlighted track to play next |
 | `s` | Cycle album sort (album list only) |
 | `S` `P` `J` `E` `B` `Y` `C` `X` `M` `Q` `T` `K` `U` `I` `L` `R` `O` | Switch to that provider without opening the main pane. `R` toggles between Radio and the source you came from. `Y` opens the next YouTube provider, as in the main view. On the track screen, `R` replaces the playlist instead. |
-| `N` | In Jellyfin, and in Navidrome with `start_view`, reopen the browse-mode chooser. Elsewhere, switch to Navidrome. |
+| `N` | In Jellyfin (unless `start_view = "playlists"`), and in Navidrome with `start_view`, reopen the browse-mode chooser. Elsewhere, switch to Navidrome. |
 | `Esc` `b` | Go back one level; close the browser |
 
 While you type in the `/` filter, the Shift+letter switches and `N` do not

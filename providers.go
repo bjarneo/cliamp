@@ -212,7 +212,7 @@ func buildProviders(cfg config.Config) *providerSet {
 		add("plex", p)
 	}
 	if p := jellyfin.NewFromConfig(cfg.Jellyfin); p != nil {
-		add("jellyfin", p)
+		add("jellyfin", jellyfin.WithStartView(p, cfg.Jellyfin.StartView))
 	}
 	if p := emby.NewFromConfig(cfg.Emby); p != nil {
 		add("emby", p)
@@ -271,6 +271,8 @@ func (s *providerSet) resumeServer(key string) *embyapi.Provider {
 			return p.Provider
 		case *emby.Provider:
 			return p.Provider
+		case *embyapi.Provider:
+			return p
 		}
 	}
 	return nil
@@ -369,6 +371,8 @@ func (s *providerSet) registerPlayerHooks(p *player.Player) {
 			addServer(e.Key, prov.Provider)
 		case *emby.Provider:
 			addServer(e.Key, prov.Provider)
+		case *embyapi.Provider:
+			addServer(e.Key, prov)
 		}
 	}
 	if len(servers) > 0 {

@@ -85,6 +85,7 @@ token = "jelly-token"
 user = "jelly"
 password = "jelly-pass"
 user_id = "jelly-uid"
+start_view = artist
 
 [emby]
 url = "https://emby.example.com"
@@ -202,11 +203,12 @@ func TestLoadGolden(t *testing.T) {
 	}
 	sectionsWant.Plex = PlexConfig{URL: "http://plex.local:32400", Token: "plex#token", Libraries: []string{"Music", "Jazz"}}
 	sectionsWant.Jellyfin = JellyfinConfig{
-		URL:      "https://jelly.example.com/web/#/home",
-		Token:    "jelly-token",
-		User:     "jelly",
-		Password: "jelly-pass",
-		UserID:   "jelly-uid",
+		URL:       "https://jelly.example.com/web/#/home",
+		Token:     "jelly-token",
+		User:      "jelly",
+		Password:  "jelly-pass",
+		UserID:    "jelly-uid",
+		StartView: "artist",
 	}
 	sectionsWant.Emby = EmbyConfig{
 		URL:      "https://emby.example.com",
@@ -317,11 +319,12 @@ func TestLoadGolden(t *testing.T) {
 		Stations:  []string{"Library Radio", "Random Album Radio"},
 	}
 	allWant.Jellyfin = JellyfinConfig{
-		URL:      "https://jellyfin.example.com",
-		Token:    "optional-api-token",
-		User:     "alice",
-		Password: "secret",
-		UserID:   "optional-user-id",
+		URL:       "https://jellyfin.example.com",
+		Token:     "optional-api-token",
+		User:      "alice",
+		Password:  "secret",
+		UserID:    "optional-user-id",
+		StartView: "artist",
 	}
 	allWant.Emby = EmbyConfig{
 		URL:      "https://emby.example.com",

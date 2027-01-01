@@ -25,6 +25,42 @@ func TestProviderDefaultBrowseMode(t *testing.T) {
 	}
 }
 
+func TestWithStartView(t *testing.T) {
+	tests := []struct {
+		view string
+		mode provider.BrowseMode
+		ok   bool
+	}{
+		{"", provider.BrowseArtistAlbums, true},
+		{"artist_album", provider.BrowseArtistAlbums, true},
+		{"artist", provider.BrowseArtists, true},
+		{"album", provider.BrowseAlbums, true},
+		{"unknown", provider.BrowseArtistAlbums, true},
+		{"playlists", 0, false},
+	}
+	for _, tt := range tests {
+		t.Run("view="+tt.view, func(t *testing.T) {
+			p := NewFromConfig(config.JellyfinConfig{
+				URL: "https://jf.example.com", Token: "tok", StartView: tt.view,
+			})
+			got := WithStartView(p, tt.view)
+			d, ok := got.(provider.DefaultBrowseModeProvider)
+			if ok != tt.ok {
+				t.Fatalf("DefaultBrowseModeProvider = %v, want %v", ok, tt.ok)
+			}
+			if ok && d.DefaultBrowseMode() != tt.mode {
+				t.Fatalf("DefaultBrowseMode() = %d, want %d", d.DefaultBrowseMode(), tt.mode)
+			}
+			if _, ok := got.(provider.ArtistBrowser); !ok {
+				t.Fatal("WithStartView lost ArtistBrowser capability")
+			}
+			if _, ok := got.(provider.PlaybackReporter); !ok {
+				t.Fatal("WithStartView lost PlaybackReporter capability")
+			}
+		})
+	}
+}
+
 func TestProviderCanReportPlayback(t *testing.T) {
 	p := newProvider(NewClient("https://jf.example.com", "tok", "user-1", "", ""))
 	tests := []struct {

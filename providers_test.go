@@ -471,6 +471,45 @@ func TestBuildProvidersNavidromeStartView(t *testing.T) {
 	}
 }
 
+func TestJellyfinStartView(t *testing.T) {
+	tests := []struct {
+		view string
+		want provider.BrowseMode
+	}{
+		{"", provider.BrowseArtistAlbums},
+		{"artist_album", provider.BrowseArtistAlbums},
+		{"artist", provider.BrowseArtists},
+		{"album", provider.BrowseAlbums},
+		{"playlists", 0},
+	}
+	for _, tt := range tests {
+		t.Run("view="+tt.view, func(t *testing.T) {
+			isolateProviderEnv(t)
+			set := buildProviders(config.Config{Jellyfin: config.JellyfinConfig{
+				URL: "https://jelly.example.com", Token: "tok", StartView: tt.view,
+			}})
+			t.Cleanup(set.Close)
+			if set.resumeServer("jellyfin") == nil {
+				t.Fatal("resumeServer(jellyfin) = nil")
+			}
+			var found bool
+			for _, e := range set.entries {
+				if e.Key != "jellyfin" {
+					continue
+				}
+				found = true
+				d, ok := e.Provider.(provider.DefaultBrowseModeProvider)
+				if ok != (tt.want != 0) || (ok && d.DefaultBrowseMode() != tt.want) {
+					t.Errorf("default browse mode = %v/%v, want %v", d, ok, tt.want)
+				}
+			}
+			if !found {
+				t.Fatal("no jellyfin entry")
+			}
+		})
+	}
+}
+
 // TestNavidromeHostHeadersWithStartView checks that a stream request of the
 // player carries the headers of the Navidrome provider that buildProviders
 // registers, with and without a start_view wrapper.

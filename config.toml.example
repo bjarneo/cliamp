@@ -277,6 +277,11 @@ eq = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 # password = "secret"
 # token = "optional-api-token"
 # user_id = "optional-user-id"
+#
+# Browse view at start, or when you switch to Jellyfin.
+# Valid values: artist_album (the default), artist, album, playlists
+# cliamp does not save the last mode. Set the mode that you want here.
+# start_view = artist
 
 # ---
 # Emby server (optional)

@@ -560,7 +560,7 @@ Rules:
 
 Local files, radio, podcasts and links are built in. Configure Navidrome, Plex, Jellyfin and Emby with server credentials. Add `[spotify]` to enable Spotify.
 
-To open the Navidrome browser at start, set `start_view` in `[navidrome]` to `artist`, `album` or `artist_album`. See [start view](navidrome.md#start-view).
+To open the Navidrome browser at start, set `start_view` in `[navidrome]` to `artist`, `album` or `artist_album`. See [start view](navidrome.md#start-view). To change the browse mode that Jellyfin opens at start, set `start_view` in `[jellyfin]` to `artist_album` (default), `artist`, `album` or `playlists`. See [Jellyfin](jellyfin.md#usage).
 
 Install a [Wasm provider](providers.md) to enable its service. Use `cliamp plugins disable lyrion` to turn one off. Removing it revokes its approval.
 

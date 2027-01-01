@@ -524,11 +524,12 @@ func (p *PlexConfig) set(key, val string) error {
 // UserID is optional and can be discovered lazily.
 // Enable rule: credentials.
 type JellyfinConfig struct {
-	URL      string // e.g. "https://jellyfin.example.com"
-	Token    string // API access token
-	User     string // optional username for password-based login
-	Password string // optional password for password-based login
-	UserID   string // optional user id to skip discovery via /Users/Me
+	URL       string // e.g. "https://jellyfin.example.com"
+	Token     string // API access token
+	User      string // optional username for password-based login
+	Password  string // optional password for password-based login
+	UserID    string // optional user id to skip discovery via /Users/Me
+	StartView string // browser mode at start: "artist_album" (default), "artist", "album" or "playlists"
 }
 
 // IsSet reports whether the Jellyfin provider is configured.
@@ -549,6 +550,13 @@ func (j *JellyfinConfig) set(key, val string) error {
 		j.Password = parseString(val)
 	case "user_id":
 		j.UserID = parseString(val)
+	case "start_view":
+		j.StartView = parseString(val)
+		switch j.StartView {
+		case "", "playlists", "artist", "album", "artist_album":
+		default:
+			return errors.New(`needs "playlists", "artist", "album" or "artist_album"`)
+		}
 	default:
 		return errUnknownKey
 	}

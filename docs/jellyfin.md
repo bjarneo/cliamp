@@ -32,6 +32,7 @@ password = "your_password_here"
 | `password` | Jellyfin password for password login |
 | `token` | Optional Jellyfin API token. Use it instead of a username and password. |
 | `user_id` | Optional Jellyfin user id to skip discovery |
+| `start_view` | Optional browse mode at start: `artist_album` (default), `artist`, `album` or `playlists` |
 
 ## Usage
 
@@ -61,7 +62,14 @@ The provider pane has a `Favorites` row at the top. It plays the songs that you 
 
 Below `Favorites` are your playlists from the server, in the section `Playlists`. The albums follow in the section `Albums`. cliamp keeps the order of the songs in a playlist, leaves out items that are not songs, and hides playlists that the server marks as video, photo or book playlists. It asks the server for the songs each time that you open a playlist. To show a new or renamed playlist, press `Ctrl+R` in the provider pane. cliamp cannot create or change playlists on the server.
 
-Press `N` while browsing Jellyfin to temporarily switch to **By Album** or **By Artist**. These alternate modes apply only to the current session; the next launch without a remembered track returns to **By Artist / Album**.
+Press `N` while browsing Jellyfin to temporarily switch to **By Album** or **By Artist**. These alternate modes apply only to the current session. To change the view that opens at start, set `start_view` in `[jellyfin]`:
+
+```toml
+[jellyfin]
+start_view = "artist"
+```
+
+Valid values are `artist_album` (default), `artist`, `album` and `playlists`. Setting `playlists` opens the provider pane instead of the hierarchical browser.
 
 ## How it works
 
