@@ -18,6 +18,7 @@ type Transport interface {
 
 	// Seeking
 	Seek(d time.Duration) error
+	CancelSeek()
 	SeekYTDL(d time.Duration) error
 	CancelSeekYTDL()
 

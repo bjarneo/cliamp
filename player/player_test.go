@@ -312,7 +312,7 @@ type preparedSeekTestDecoder struct {
 	*playbackTestDecoder
 }
 
-func (preparedSeekTestDecoder) prepareSeek(int) (*preparedFFmpegSeek, error) {
+func (preparedSeekTestDecoder) prepareSeek(context.Context, int) (*preparedFFmpegSeek, error) {
 	return &preparedFFmpegSeek{}, nil
 }
 func (preparedSeekTestDecoder) seekMatches(*preparedFFmpegSeek) bool { return true }
@@ -2024,12 +2024,61 @@ type trackChangeDecoder struct {
 	interrupted atomic.Bool
 }
 
-func (d *trackChangeDecoder) prepareSeek(int) (*preparedFFmpegSeek, error) {
+func (d *trackChangeDecoder) prepareSeek(context.Context, int) (*preparedFFmpegSeek, error) {
 	d.change()
 	return &preparedFFmpegSeek{}, nil
 }
 
 func (d *trackChangeDecoder) interrupt() { d.interrupted.Store(true) }
+
+type blockingPrepareSeekDecoder struct {
+	preparedSeekTestDecoder
+	entered chan struct{}
+}
+
+func (d *blockingPrepareSeekDecoder) prepareSeek(ctx context.Context, _ int) (*preparedFFmpegSeek, error) {
+	close(d.entered)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestCancelSeekAbortsInFlightPrepareSeek(t *testing.T) {
+	p := newTestPlayer()
+	p.sr = 100
+	p.gapless = &gaplessStreamer{onSwap: p.handleGaplessSwap}
+	p.speeder = newAtempoStreamer(p.gapless, &p.speed, int(p.sr))
+	p.suspended = true
+
+	dec := &blockingPrepareSeekDecoder{
+		preparedSeekTestDecoder: preparedSeekTestDecoder{playbackTestDecoder: newPlaybackTestDecoder()},
+		entered:                 make(chan struct{}),
+	}
+	pf := newLivePrefetchStreamer(dec, 100, 10)
+	t.Cleanup(func() { pf.Close() })
+	p.current = &trackPipeline{
+		decoder:      dec,
+		stream:       pf,
+		livePrefetch: pf,
+		format:       beep.Format{SampleRate: 100, NumChannels: 2, Precision: 2},
+		seekable:     true,
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- p.Seek(10 * time.Second)
+	}()
+	<-dec.entered
+	p.CancelSeek()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Seek() error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("CancelSeek did not abort in-flight prepareSeek")
+	}
+}
 
 func TestPreparedSeekLeavesTheNextTrackAlone(t *testing.T) {
 	p := newTestPlayer()

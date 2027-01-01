@@ -707,6 +707,10 @@ func (s *localFFmpegStreamer) Close() error {
 }
 
 func (s *localFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
+	return s.startPipeContext(context.Background(), seekPos)
+}
+
+func (s *localFFmpegStreamer) startPipeContext(ctx context.Context, seekPos int) (*ffmpegPipe, error) {
 	var args []string
 	if seekPos > 0 {
 		secs := float64(seekPos) / float64(s.sr)
@@ -738,7 +742,7 @@ func (s *localFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 	}
 	fp.setState(newPipeStreamState(seekPos))
 	fp.setTotal(int(s.total.Load()))
-	if err := fp.waitForAudioBytes(pcmFrameSize(fp.f32), ffmpegPipeTimeout); err != nil {
+	if err := fp.waitForAudioBytesContext(ctx, pcmFrameSize(fp.f32), ffmpegPipeTimeout); err != nil {
 		_ = fp.stop()
 		return nil, err
 	}
@@ -755,7 +759,7 @@ func (s *localFFmpegStreamer) Stream(samples [][2]float64) (int, bool) {
 }
 
 func (s *localFFmpegStreamer) Seek(pos int) error {
-	prepared, err := s.prepareSeek(pos)
+	prepared, err := s.prepareSeek(context.Background(), pos)
 	if err != nil {
 		return err
 	}
@@ -823,10 +827,10 @@ func (f *ffmpegPipe) applyPreparedSeek(prepared *preparedFFmpegSeek) {
 	_ = old.stop()
 }
 
-func (s *localFFmpegStreamer) prepareSeek(pos int) (*preparedFFmpegSeek, error) {
+func (s *localFFmpegStreamer) prepareSeek(ctx context.Context, pos int) (*preparedFFmpegSeek, error) {
 	expected := s.state.Load()
 	pos = clampFFmpegSeekPosition(pos, int(s.total.Load()), s.sr)
-	replacement, err := s.startPipe(pos)
+	replacement, err := s.startPipeContext(ctx, pos)
 	if err != nil {
 		return nil, err
 	}
@@ -1103,13 +1107,13 @@ func (s *navFFmpegStreamer) seekPipe(ctx context.Context, seekPos int, timeout t
 	}
 	file := &localFFmpegStreamer{ffmpegPipe: ffmpegPipe{f32: s.f32}, path: path, sr: s.sr}
 	file.setTotal(int(s.total.Load()))
-	return file.startPipe(seekPos)
+	return file.startPipeContext(ctx, seekPos)
 }
 
 // Seek repositions playback to the given sample frame. Kills the current
 // ffmpeg process and starts ffmpeg at that frame.
 func (s *navFFmpegStreamer) Seek(targetFrame int) error {
-	prepared, err := s.prepareSeek(targetFrame)
+	prepared, err := s.prepareSeek(context.Background(), targetFrame)
 	if err != nil {
 		return err
 	}
@@ -1134,8 +1138,8 @@ func (s *navFFmpegStreamer) seekBeforeStart(targetFrame int, stale func() bool) 
 	return nil
 }
 
-func (s *navFFmpegStreamer) prepareSeek(pos int) (*preparedFFmpegSeek, error) {
-	return s.prepareSeekContext(context.Background(), pos, s.seekTimeout(pos))
+func (s *navFFmpegStreamer) prepareSeek(ctx context.Context, pos int) (*preparedFFmpegSeek, error) {
+	return s.prepareSeekContext(ctx, pos, s.seekTimeout(pos))
 }
 
 func (s *navFFmpegStreamer) prepareSeekContext(ctx context.Context, pos int, timeout time.Duration) (*preparedFFmpegSeek, error) {

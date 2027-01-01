@@ -149,6 +149,13 @@ type Player struct {
 
 	ytdl ytdlCoordinator
 
+	// seekCancelMu is a leaf lock guarding in-flight prepared ffmpeg seek
+	// cancellation, so a superseding seek or Stop aborts an extended wait
+	// immediately without waiting for Player.mu or speaker.Lock.
+	seekCancelMu sync.Mutex
+	seekCancel   context.CancelFunc
+	seekGen      uint64
+
 	streamTitle atomic.Value // stores string, set by ICY reader callback
 
 	// The source registries are guarded by mu. Register writes them, and
@@ -848,6 +855,7 @@ func (p *Player) Stop() {
 	// Reject a preload still loading in the background, as ClearPreload does,
 	// so it cannot arm a next track on the stopped player.
 	p.preloadGen.Add(1)
+	p.CancelSeek()
 	p.lifecycleMu.Lock()
 	p.stopExternalLocked()
 	oldCurrent, oldNext := p.stopBeepLocked()
@@ -937,6 +945,41 @@ func (p *Player) restartLocked(cur *trackPipeline) (next *trackPipeline) {
 	return next
 }
 
+// CancelSeek cancels an in-flight prepared ffmpeg seek (for example during an
+// extended progressive download wait), so a superseding seek or Stop proceeds
+// immediately.
+func (p *Player) CancelSeek() {
+	p.seekCancelMu.Lock()
+	p.seekGen++
+	cancel := p.seekCancel
+	p.seekCancel = nil
+	p.seekCancelMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (p *Player) beginSeekCancel() (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	p.seekCancelMu.Lock()
+	p.seekGen++
+	gen := p.seekGen
+	prev := p.seekCancel
+	p.seekCancel = cancel
+	p.seekCancelMu.Unlock()
+	if prev != nil {
+		prev()
+	}
+	return ctx, func() {
+		p.seekCancelMu.Lock()
+		if p.seekGen == gen {
+			p.seekCancel = nil
+		}
+		p.seekCancelMu.Unlock()
+		cancel()
+	}
+}
+
 // seekPrefetched is Seek for a track with a prefetch. The old audio plays until
 // the audio at the new position is there. When the source does not answer
 // within prefetchWait, the track is silent at the new position until it does,
@@ -946,8 +989,11 @@ func (p *Player) seekPrefetched(cur *trackPipeline, d time.Duration) error {
 	var prepared *preparedFFmpegSeek
 	seeker, restarts := cur.decoder.(preparedFFmpegSeeker)
 	if restarts {
+		ctx, done := p.beginSeekCancel()
 		var err error
-		if prepared, err = seeker.prepareSeek(relativeSeekSample(cur, d)); err != nil {
+		prepared, err = seeker.prepareSeek(ctx, relativeSeekSample(cur, d))
+		done()
+		if err != nil {
 			return err
 		}
 	}
@@ -1006,7 +1052,7 @@ func (p *Player) seekPrefetched(cur *trackPipeline, d time.Duration) error {
 }
 
 type preparedFFmpegSeeker interface {
-	prepareSeek(int) (*preparedFFmpegSeek, error)
+	prepareSeek(context.Context, int) (*preparedFFmpegSeek, error)
 	seekMatches(*preparedFFmpegSeek) bool
 	commitPreparedSeek(*preparedFFmpegSeek) (*ffmpegPipe, bool)
 	interrupt()

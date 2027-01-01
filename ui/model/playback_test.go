@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -37,6 +38,7 @@ type playbackFakeEngine struct {
 	preloadCalls        []string
 	preloadErr          error
 	clearPreloadCalls   int
+	cancelSeekCalls     int
 	cancelSeekYTDLCalls int
 	stopCalls           int
 	playGeneration      uint64
@@ -115,6 +117,7 @@ func (f *playbackFakeEngine) SeekYTDL(d time.Duration) error {
 	f.seekYTDLCalls = append(f.seekYTDLCalls, d)
 	return f.seekYTDLErr
 }
+func (f *playbackFakeEngine) CancelSeek()        { f.cancelSeekCalls++ }
 func (f *playbackFakeEngine) CancelSeekYTDL()    { f.cancelSeekYTDLCalls++ }
 func (f *playbackFakeEngine) IsPlaying() bool    { return f.playing }
 func (f *playbackFakeEngine) IsPaused() bool     { return f.paused }
@@ -1380,6 +1383,49 @@ func TestBeginPlaybackTrackCancelsPendingYTDLSeek(t *testing.T) {
 	m.beginPlaybackTrack(playlist.Track{Path: "https://example.com/track", Stream: true})
 	if player.cancelSeekYTDLCalls != 1 {
 		t.Fatalf("CancelSeekYTDL calls = %d, want 1", player.cancelSeekYTDLCalls)
+	}
+}
+
+func TestSupersedingSeekCancelsInFlightSeekAndCommitsNewTarget(t *testing.T) {
+	player := &playbackFakeEngine{
+		playing:   true,
+		seekable:  true,
+		seekWaits: true,
+		duration:  5 * time.Minute,
+	}
+	pl := playlist.New()
+	pl.Add(playlist.Track{Path: "https://example.com/song.mp3", Stream: true, DurationSecs: 300})
+	pl.SetIndex(0)
+	m := Model{player: player, playlist: pl}
+
+	// First seek starts in flight.
+	cmd := m.seekAbsolute(4 * time.Minute)
+	if cmd == nil || !m.seek.inFlight {
+		t.Fatal("first seek did not start in flight")
+	}
+
+	// Superseding seek cancels the in-flight seek and marks the new target pending.
+	cmd2 := m.seekAbsolute(30 * time.Second)
+	if cmd2 != nil {
+		t.Fatal("second seek should wait for canceled first seek to return")
+	}
+	if player.cancelSeekCalls != 1 {
+		t.Fatalf("CancelSeek calls = %d, want 1", player.cancelSeekCalls)
+	}
+	if !m.seek.pending || m.seek.targetPos != 30*time.Second {
+		t.Fatalf("pending=%v target=%v, want true / 30s", m.seek.pending, m.seek.targetPos)
+	}
+
+	// Canceled first seek returns context.Canceled; Model commits the pending 30s target without warning.
+	nextCmd := m.handleSeekTick(seekTickMsg{err: context.Canceled, target: 4 * time.Minute, gen: m.seek.gen})
+	if nextCmd == nil {
+		t.Fatal("handleSeekTick did not commit pending seek after cancel")
+	}
+	if m.status.text != "" {
+		t.Fatalf("unexpected status warning: %q", m.status.text)
+	}
+	if !m.seek.inFlight || m.seek.pending {
+		t.Fatalf("inFlight=%v pending=%v, want true / false", m.seek.inFlight, m.seek.pending)
 	}
 }
 

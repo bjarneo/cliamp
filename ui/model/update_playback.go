@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -217,6 +218,9 @@ func (m *Model) handleSeekTick(msg seekTickMsg) tea.Cmd {
 		// A failed rewind plays on as the same play.
 		m.finishIPCSeek(msg.err)
 		m.seek.rewind = false
+		if errors.Is(msg.err, context.Canceled) {
+			return m.preloadNext()
+		}
 		if msg.resume {
 			track, _ := m.currentPlaybackTrack()
 			applog.Warn("resume %q at %s: %v", playlist.WithoutLogin(track.Path), formatClock(msg.target), msg.err)

@@ -139,6 +139,8 @@ func (m *Model) queueSeekTarget(target time.Duration, debounceTicks int) tea.Cmd
 
 	if m.player.IsYTDLSeek() {
 		m.player.CancelSeekYTDL()
+	} else if m.seek.inFlight {
+		m.player.CancelSeek()
 	}
 
 	if debounceTicks > 0 {
@@ -228,6 +230,9 @@ func (m *Model) seekCmd(target time.Duration, resume bool) tea.Cmd {
 // new track or a stop. The seek generation moves on, so a seek that lands
 // later is ignored.
 func (m *Model) resetSeek() {
+	if m.seek.inFlight {
+		m.player.CancelSeek()
+	}
 	m.abandonIPCSeek()
 	m.seek.active = false
 	m.seek.inFlight = false
