@@ -159,11 +159,11 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 					}
 				case xml.Name{Local: "item"}:
 					var item struct {
-						Title    string `xml:"title"`
-						GUID     string `xml:"guid"`
-						PubDate  string `xml:"pubDate"`
-						Duration string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd duration"`
-						Episode  string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd episode"`
+						Title    itemTitle `xml:"title"`
+						GUID     string    `xml:"guid"`
+						PubDate  string    `xml:"pubDate"`
+						Duration string    `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd duration"`
+						Episode  string    `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd episode"`
 						Images   []struct {
 							Href string `xml:"href,attr"`
 						} `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd image"`
@@ -197,8 +197,10 @@ func Feed(ctx context.Context, feedURL string) ([]playlist.Track, error) {
 						default:
 							continue
 						}
-						// Publishers put HTML entities such as &quot; inside CDATA, where XML leaves them as is.
-						title := html.UnescapeString(strings.TrimSpace(item.Title))
+						title := item.Title.plain
+						if title == "" {
+							title = item.Title.itunes
+						}
 						if title == "" {
 							title = "Untitled episode"
 						}
@@ -313,6 +315,27 @@ func withRFC822Offset(t time.Time) time.Time {
 		return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.FixedZone(name, fixed))
 	}
 	return t
+}
+
+// itemTitle holds the titles of a feed item. The tag `xml:"title"` also matches
+// <itunes:title>, which must not replace the plain <title>, and titles in other namespaces.
+type itemTitle struct{ plain, itunes string }
+
+func (t *itemTitle) UnmarshalXML(dec *xml.Decoder, start xml.StartElement) error {
+	var text string
+	if err := dec.DecodeElement(&text, &start); err != nil {
+		return err
+	}
+	// Publishers put HTML entities such as &quot; inside CDATA, where XML leaves them as is.
+	text = strings.TrimSpace(html.UnescapeString(text))
+	switch {
+	case text == "":
+	case start.Name.Space == "":
+		t.plain = text
+	case start.Name.Space == itunesNS:
+		t.itunes = text
+	}
+	return nil
 }
 
 // newestEpisodes sorts episodes newest first, undated ones last, keeping feed order

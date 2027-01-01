@@ -123,6 +123,31 @@ func TestFeedTitleEntities(t *testing.T) {
 	}
 }
 
+func TestFeedItunesTitle(t *testing.T) {
+	const enclosure = `<enclosure url="https://example.com/a.mp3"/>`
+	for _, tc := range []struct{ name, item, want string }{
+		{"iTunes title last", `<title>#42 - Jane Doe</title><p:title>Jane Doe</p:title>`, "#42 - Jane Doe"},
+		{"iTunes title first", `<p:title>Jane Doe</p:title><title>#42 - Jane Doe</title>`, "#42 - Jane Doe"},
+		{"empty iTunes title", `<title>#42 - Jane Doe</title><p:title/>`, "#42 - Jane Doe"},
+		{"empty title", `<p:title>Jane &amp;amp; Doe</p:title><title> </title>`, "Jane & Doe"},
+		{"title of only a space entity", `<title><![CDATA[&nbsp;]]></title><p:title>Jane Doe</p:title>`, "Jane Doe"},
+		{"iTunes title only", `<p:title>Jane Doe</p:title>`, "Jane Doe"},
+		{"unrelated title", `<p:title>Jane Doe</p:title><o:title xmlns:o="urn:other">Other</o:title>`, "Jane Doe"},
+		{"both empty", `<title/><p:title/>`, "Untitled episode"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `<rss xmlns:p="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><item>` + tc.item + enclosure + `</item></channel></rss>`
+			tracks, err := Feed(context.Background(), serveFeed(t, body))
+			if err != nil || len(tracks) != 1 {
+				t.Fatalf("got %d tracks, err = %v; want 1", len(tracks), err)
+			}
+			if got := tracks[0].Title; got != tc.want {
+				t.Errorf("title = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFeedPublicationDates(t *testing.T) {
 	for _, tt := range []struct {
 		name, pubDate, want string
