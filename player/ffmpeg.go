@@ -571,12 +571,8 @@ func (f *ffmpegPipe) waitForInitialAudio(ctx context.Context, timeout time.Durat
 	return f.waitForAudioBytesContext(ctx, 1, timeout)
 }
 
-func (f *ffmpegPipe) waitForAudioBytes(n int, timeout time.Duration) error {
-	return f.waitForAudioBytesContext(context.Background(), n, timeout)
-}
-
-// waitForAudioBytesContext works like waitForAudioBytes and stops when ctx
-// cancels.
+// waitForAudioBytesContext waits until ffmpeg produces n PCM bytes, stopping
+// when ctx cancels or timeout expires.
 func (f *ffmpegPipe) waitForAudioBytesContext(ctx context.Context, n int, timeout time.Duration) error {
 	stop := func() { _ = f.stop() }
 	return peekWithTimeoutContext(ctx, f.reader, n, timeout, stop, func(err error) error {
@@ -954,13 +950,18 @@ func (s *navFFmpegStreamer) probeDownloadedLength(ctx context.Context) {
 // download from its first byte.
 func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 	args := []string{"-i", "pipe:0"}
-	var reader *navReader
+	var input io.ReadCloser
 	if seekPos > 0 {
-		if byteOffset := s.byteOffsetFor(seekPos); byteOffset > 0 {
-			// Resume the stream near the target instead of re-decoding from
-			// byte zero. Frame-synced formats (MP3/FLAC/OGG) resync on the
-			// next frame; MP4 is excluded by byteOffsetFor.
-			reader = s.nb.newReaderAt(byteOffset)
+		if plan := s.seekPlanFor(seekPos); plan.byteOffset > 0 {
+			reader := s.nb.newReaderAt(plan.byteOffset)
+			if len(plan.prefix) > 0 {
+				input = &prefixReadCloser{prefix: bytes.NewReader(plan.prefix), tail: reader}
+			} else {
+				input = reader
+			}
+			if plan.residualSecs > 0 {
+				args = append(args, "-ss", strconv.FormatFloat(plan.residualSecs, 'f', 3, 64))
+			}
 		} else {
 			secs := float64(seekPos) / float64(s.sr)
 			args = append(args, "-ss", strconv.FormatFloat(secs, 'f', 3, 64))
@@ -993,14 +994,14 @@ func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 	_ = inR.Close()
 	proc.startMonitor()
 
-	if reader == nil {
-		reader = s.nb.newReader()
+	if input == nil {
+		input = s.nb.newReader()
 	}
 	fp := &ffmpegPipe{
 		proc:   proc,
 		pipe:   pcmR,
 		reader: bufio.NewReaderSize(pcmR, pipeBufSize),
-		input:  startPipeInput(reader, inW),
+		input:  startPipeInput(input, inW),
 		f32:    s.f32,
 	}
 	fp.setState(newPipeStreamState(seekPos))
@@ -1008,13 +1009,38 @@ func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 	return fp, nil
 }
 
+// seekPlanFor computes a mid-stream resume plan for seekPos. Supported formats:
+//   - CBR MP3 ("Info" header): proportional byte offset (works ahead of the
+//     download frontier).
+//   - VBR or headerless MP3: exact MPEG Layer III frame-header scan across
+//     already-downloaded bytes.
+//   - FLAC with a SEEKTABLE: minimal fLaC+STREAMINFO header prefix, seekpoint
+//     byte offset and small residual output-side -ss.
+//   - PCM / IEEE-float WAV: synthetic 44-byte RIFF/WAVE header prefix and
+//     sample-exact data-chunk byte offset.
+//
+// Other formats (MP4, Matroska/WebM, Ogg, FLAC without a SEEKTABLE) return a
+// zero plan and keep the exact output-side -ss path until download completion.
+func (s *navFFmpegStreamer) seekPlanFor(seekPos int) seekPlan {
+	if seekPos <= 0 || s.sr <= 0 {
+		return seekPlan{}
+	}
+	if off := s.byteOffsetFor(seekPos); off > 0 {
+		return seekPlan{byteOffset: off}
+	}
+	targetSecs := float64(seekPos) / float64(s.sr)
+	if plan := s.nb.flacSeekPlan(targetSecs); plan.byteOffset > 0 {
+		return plan
+	}
+	if plan := s.nb.wavSeekPlan(targetSecs); plan.byteOffset > 0 {
+		return plan
+	}
+	return seekPlan{}
+}
+
 // byteOffsetFor maps a seek frame to the byte offset in the progressive
-// download. It returns 0 when the offset cannot be computed or the format does
-// not support mid-stream resume. For CBR MP3 ("Info" header), proportional
-// mapping works even ahead of the download frontier. For VBR or headerless MP3,
-// walking the downloaded MPEG frame headers yields the exact frame-boundary
-// byte offset without re-decoding from byte zero; targets beyond the downloaded
-// bytes fall back to output-side -ss.
+// download for MP3 streams. It returns 0 when the offset cannot be computed or
+// the content is not MP3.
 func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
 	if seekPos <= 0 || s.sr <= 0 {
 		return 0
@@ -1039,7 +1065,7 @@ func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
 // download the gap; otherwise it keeps the default ffmpegPipeTimeout.
 func (s *navFFmpegStreamer) seekTimeout(pos int) time.Duration {
 	base := ffmpegPipeTimeout
-	byteOffset := s.byteOffsetFor(pos)
+	byteOffset := s.seekPlanFor(pos).byteOffset
 	if byteOffset <= 0 {
 		return base
 	}
