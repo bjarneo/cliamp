@@ -21,7 +21,8 @@ func readOgg(r io.Reader, pictures bool) (tag.Metadata, error) {
 	if b.comments(pictures); b.err != nil {
 		return nil, b.err
 	}
-	return tag.ReadFLACTags(bytes.NewReader(append([]byte("fLaC\x84\x00\x00\x00"), b.block...)))
+	m, err := tag.ReadFLACTags(bytes.NewReader(append([]byte("fLaC\x84\x00\x00\x00"), b.block...)))
+	return withArtists(m, b.artists), err
 }
 
 // oggComments returns the comments of the first Vorbis or Opus stream. They
