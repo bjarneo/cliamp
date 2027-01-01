@@ -1009,38 +1009,29 @@ func (s *navFFmpegStreamer) startPipe(seekPos int) (*ffmpegPipe, error) {
 }
 
 // byteOffsetFor maps a seek frame to the byte offset in the progressive
-// download. It returns 0 when the offset cannot be computed, the content is
-// not CBR MP3, or the accurate duration is unavailable. Only CBR MP3 is
-// resumed from a byte offset: its frames resync from a mid-file suffix without
-// a container header, a leading ID3v2 tag is skipped so the mapping stays
-// aligned with the audio, and constant bitrate makes the proportional mapping
-// exact. VBR MP3 (whose proportional mapping drifts) and every other format
-// (MP4, WAV, Matroska, FLAC, Ogg, ...) keep the output-side -ss seek path,
-// which is exact but decodes from the start.
+// download. It returns 0 when the offset cannot be computed or the format does
+// not support mid-stream resume. For CBR MP3 ("Info" header), proportional
+// mapping works even ahead of the download frontier. For VBR or headerless MP3,
+// walking the downloaded MPEG frame headers yields the exact frame-boundary
+// byte offset without re-decoding from byte zero; targets beyond the downloaded
+// bytes fall back to output-side -ss.
 func (s *navFFmpegStreamer) byteOffsetFor(seekPos int) int64 {
-	if s.nb.total <= 0 {
+	if seekPos <= 0 || s.sr <= 0 {
 		return 0
 	}
 	if !s.nb.isMP3() {
 		return 0
 	}
 	audioStart := s.nb.audioStart()
-	if s.nb.total <= audioStart {
-		return 0
+	targetSecs := float64(seekPos) / float64(s.sr)
+	if s.nb.total > audioStart {
+		table := s.nb.xingSeekTable()
+		if table != nil && !table.vbr && table.totalTime > 0 {
+			frac := targetSecs / table.totalTime
+			return audioStart + int64(frac*float64(table.audioBytes))
+		}
 	}
-	table := s.nb.xingSeekTable()
-	// Only CBR resumes from a byte offset: the "Info" marker confirms constant
-	// bitrate, where proportional mapping is exact. VBR ("Xing") and files
-	// without a Xing/Info header keep the exact output-side -ss seek, because
-	// the proportional mapping drifts for VBR (returning 0 selects -ss).
-	if table == nil || table.vbr || table.totalTime <= 0 {
-		return 0
-	}
-	// The encoded duration is the accurate denominator, unlike a possibly-short
-	// metadata hint, and is in time so it is independent of the output sample
-	// rate.
-	frac := (float64(seekPos) / float64(s.sr)) / table.totalTime
-	return audioStart + int64(frac*float64(table.audioBytes))
+	return s.nb.mp3FrameByteOffset(targetSecs)
 }
 
 // seekTimeout computes the wait budget for a seek to pos. For a byte-offset

@@ -1,6 +1,9 @@
 package player
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -189,5 +192,135 @@ func TestRecentRateFresh(t *testing.T) {
 	}}
 	if got := b.recentRate(); got != 100 {
 		t.Fatalf("recentRate() = %v, want 100", got)
+	}
+}
+
+func TestMpegFrameInfo(t *testing.T) {
+	tests := []struct {
+		name        string
+		hdr         [4]byte
+		wantSize    int
+		wantSamples int
+		wantRate    int
+		wantOK      bool
+	}{
+		{"mpeg1 128kbps 44.1kHz no pad", [4]byte{0xFF, 0xFB, 0x90, 0x00}, 417, 1152, 44100, true},
+		{"mpeg1 128kbps 44.1kHz pad", [4]byte{0xFF, 0xFB, 0x92, 0x00}, 418, 1152, 44100, true},
+		{"mpeg1 320kbps 48kHz", [4]byte{0xFF, 0xFB, 0xE4, 0x00}, 960, 1152, 48000, true},
+		{"mpeg2 64kbps 22.05kHz", [4]byte{0xFF, 0xF3, 0x80, 0x00}, 208, 576, 22050, true},
+		{"free bitrate rejected", [4]byte{0xFF, 0xFB, 0x00, 0x00}, 0, 0, 0, false},
+		{"bad bitrate 15 rejected", [4]byte{0xFF, 0xFB, 0xF0, 0x00}, 0, 0, 0, false},
+		{"reserved sample rate rejected", [4]byte{0xFF, 0xFB, 0x9C, 0x00}, 0, 0, 0, false},
+		{"reserved version rejected", [4]byte{0xFF, 0xEB, 0x90, 0x00}, 0, 0, 0, false},
+		{"layer II rejected", [4]byte{0xFF, 0xFD, 0x90, 0x00}, 0, 0, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			size, samples, rate, ok := mpegFrameInfo(tt.hdr)
+			if ok != tt.wantOK || size != tt.wantSize || samples != tt.wantSamples || rate != tt.wantRate {
+				t.Fatalf("mpegFrameInfo(%x) = (%d, %d, %d, %v), want (%d, %d, %d, %v)",
+					tt.hdr, size, samples, rate, ok, tt.wantSize, tt.wantSamples, tt.wantRate, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestByteOffsetForVBRScansFrameHeaders(t *testing.T) {
+	// Build a synthetic VBR MP3 with:
+	// - 15-byte ID3v2 header
+	// - 1 Xing metadata frame (417 bytes, MPEG1 128kbps 44.1kHz) -> skipped
+	// - 10 audio frames at 128 kbps (417 bytes each)
+	// - 10 audio frames at 320 kbps (1044 bytes each, 144*320000/44100=1044)
+	// - 10 audio frames at 192 kbps with padding (627 bytes each, 144*192000/44100+1=627)
+	var data []byte
+	data = append(data, 'I', 'D', '3', 0x04, 0x00, 0x00, 0, 0, 0, 5)
+	data = append(data, 'T', 'A', 'G', 'X', 'X') // audioStart = 15
+
+	xingFrame := make([]byte, 417)
+	copy(xingFrame[:4], []byte{0xFF, 0xFB, 0x90, 0x00})
+	copy(xingFrame[36:40], "Xing")
+	xingFrame[43] = 0x03
+	copy(xingFrame[44:48], u32be(30))
+	data = append(data, xingFrame...)
+
+	firstAudioOffset := int64(len(data)) // 15 + 417 = 432
+	appendFrames := func(hdr [4]byte, count int) int64 {
+		size, _, _, ok := mpegFrameInfo(hdr)
+		if !ok {
+			t.Fatalf("invalid test frame header %x", hdr)
+		}
+		for range count {
+			frame := make([]byte, size)
+			copy(frame[:4], hdr[:])
+			data = append(data, frame...)
+		}
+		return int64(len(data))
+	}
+	after128 := appendFrames([4]byte{0xFF, 0xFB, 0x90, 0x00}, 10) // 10 * 417 = 4170
+	after320 := appendFrames([4]byte{0xFF, 0xFB, 0xE0, 0x00}, 10) // 10 * 1044 = 10440
+	_ = appendFrames([4]byte{0xFF, 0xFB, 0xB2, 0x00}, 10)         // 10 * 627 = 6270
+
+	nb := newCompletedTestNavBuffer(t, data)
+	s := &navFFmpegStreamer{nb: nb, sr: 44100}
+
+	// Frame 0 (first audio frame) returns 0 to start normally.
+	if got := s.byteOffsetFor(500); got != 0 {
+		t.Fatalf("byteOffsetFor(frame 0) = %d, want 0", got)
+	}
+	// Exact start of frame 10 (after 10 128kbps frames) -> after128.
+	if got := s.byteOffsetFor(10 * 1152); got != after128 {
+		t.Fatalf("byteOffsetFor(frame 10) = %d, want %d (firstAudio=%d)", got, after128, firstAudioOffset)
+	}
+	// Middle of frame 20 (first 192kbps padded frame) -> after320.
+	if got := s.byteOffsetFor(20*1152 + 500); got != after320 {
+		t.Fatalf("byteOffsetFor(frame 20.5) = %d, want %d", got, after320)
+	}
+	// Past the end of the downloaded frames -> falls back to 0 (-ss).
+	if got := s.byteOffsetFor(40 * 1152); got != 0 {
+		t.Fatalf("byteOffsetFor(past EOF) = %d, want 0", got)
+	}
+}
+
+func TestByteOffsetForRealVBRMP3(t *testing.T) {
+	if !ffmpegAvailable() {
+		t.Skip("ffmpeg not installed")
+	}
+	// Generate a 6s VBR MP3: 3s silence (low bitrate ~32kbps) + 3s pink noise
+	// (high bitrate ~256kbps), so byte density is strongly non-uniform.
+	path := filepath.Join(t.TempDir(), "vbr.mp3")
+	cmd := exec.Command("ffmpeg", "-v", "error", "-y",
+		"-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo:d=3",
+		"-f", "lavfi", "-i", "anoisesrc=r=44100:c=pink:d=3",
+		"-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[a]",
+		"-map", "[a]", "-c:a", "libmp3lame", "-q:a", "2", path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Skipf("ffmpeg libmp3lame unavailable: %v (%s)", err, out)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nb := newCompletedTestNavBuffer(t, data)
+	table := nb.xingSeekTable()
+	if table == nil || !table.vbr {
+		t.Fatalf("expected VBR Xing header, got %+v", table)
+	}
+
+	s := &navFFmpegStreamer{nb: nb, sr: 44100}
+	offset := s.byteOffsetFor(3 * 44100)
+	if offset <= nb.audioStart() || offset >= int64(len(data)) {
+		t.Fatalf("byteOffsetFor(3s) = %d, want inside (%d, %d)", offset, nb.audioStart(), len(data))
+	}
+	// Because the first 3s is silence and the second 3s is noise, the true 3s
+	// frame boundary must sit well before the 50% midpoint of the file.
+	midpoint := nb.audioStart() + table.audioBytes/2
+	if offset >= midpoint {
+		t.Fatalf("byteOffsetFor(3s) = %d >= midpoint %d; expected non-linear VBR boundary", offset, midpoint)
+	}
+	// Verify the returned offset points at a valid MPEG Layer III frame header.
+	var hdr [4]byte
+	copy(hdr[:], data[offset:offset+4])
+	if _, _, _, ok := mpegFrameInfo(hdr); !ok {
+		t.Fatalf("bytes at offset %d (%x) are not a valid MPEG frame header", offset, hdr)
 	}
 }
