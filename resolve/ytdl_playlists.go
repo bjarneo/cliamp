@@ -135,5 +135,24 @@ func FetchUserPlaylistsContext(parent context.Context, browser string) ([]playli
 	if parseErr != nil {
 		return nil, fmt.Errorf("yt-dlp: %w", parseErr)
 	}
+	if len(pls) == 0 {
+		if warn := cookieDecryptWarning(stderr.String()); warn != "" {
+			return nil, fmt.Errorf("yt-dlp: %s", warn)
+		}
+	}
 	return pls, nil
+}
+
+// cookieDecryptWarning returns the first yt-dlp stderr line reporting a
+// Chromium keyring cookie decryption failure when yt-dlp exits 0 with no
+// playlists, so the caller can surface an actionable browser+keyring hint.
+func cookieDecryptWarning(stderr string) string {
+	for line := range strings.SplitSeq(stderr, "\n") {
+		trimmed := strings.TrimSpace(line)
+		lower := strings.ToLower(trimmed)
+		if strings.Contains(lower, "cannot decrypt") && strings.Contains(lower, "cookie") {
+			return trimmed
+		}
+	}
+	return ""
 }

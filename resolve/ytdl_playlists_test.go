@@ -57,3 +57,34 @@ func TestParseYTDLPlaylistFeed_Empty(t *testing.T) {
 		t.Fatalf("expected 0 playlists, got %d", len(pls))
 	}
 }
+
+func TestCookieDecryptWarning(t *testing.T) {
+	tests := []struct {
+		name   string
+		stderr string
+		want   string
+	}{
+		{
+			name:   "detects v11 cookie decryption warning",
+			stderr: "[youtube] Extracting URL\nWARNING: cannot decrypt v11 cookies: no key found\n",
+			want:   "WARNING: cannot decrypt v11 cookies: no key found",
+		},
+		{
+			name:   "ignores unrelated warnings",
+			stderr: "WARNING: Some formats are missing\n",
+			want:   "",
+		},
+		{
+			name:   "empty stderr",
+			stderr: "",
+			want:   "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cookieDecryptWarning(tt.stderr); got != tt.want {
+				t.Errorf("cookieDecryptWarning() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
