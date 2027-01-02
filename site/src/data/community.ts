@@ -179,6 +179,13 @@ export const community: CommunityPlugin[] = [
     author: 'jlynch80',
     format: 'wasm',
   },
+  {
+    name: 'cliamp-plugin-hearthis',
+    url: 'https://github.com/HearthisAt/cliamp-plugin-hearthis',
+    desc: 'hearthis.at music provider with DJ mixes, tracks, podcasts, live streams, genres and search',
+    author: 'HearthisAt',
+    format: 'wasm',
+  },
 ];
 
 const forges: Record<string, string> = { 'github.com': '', 'gitlab.com': 'gitlab:', 'codeberg.org': 'codeberg:' };
