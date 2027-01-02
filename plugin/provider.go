@@ -98,6 +98,7 @@ func (m *Manager) Providers() []provider.Entry {
 					expose[provider.Searcher](f)
 				case "artists":
 					expose[provider.ArtistBrowser](f)
+					expose[provider.TrackArtistResolver](f)
 					expose[provider.AlbumTrackLoader](f)
 				case "albums":
 					expose[provider.AlbumBrowser](f)
@@ -458,6 +459,16 @@ func (f features) Artists() ([]provider.ArtistInfo, error) {
 }
 func (f features) ArtistAlbums(id string) ([]provider.AlbumInfo, error) {
 	return fetchContext[[]provider.AlbumInfo](f.ctx, f.Source, "artist_albums", args{"id": id})
+}
+
+// ArtistForTrack reads the artist that the plugin named in the track metadata.
+// Implements provider.TrackArtistResolver.
+func (f features) ArtistForTrack(t playlist.Track) (provider.ArtistInfo, bool) {
+	id := t.Meta(f.guest.ID + ".artist_id")
+	if id == "" || !f.Owns(t) {
+		return provider.ArtistInfo{}, false
+	}
+	return provider.ArtistInfo{ID: id, Name: cmp.Or(t.Meta(f.guest.ID+".artist_name"), t.Artist)}, true
 }
 func (f features) AlbumList(sort string, offset, size int) ([]provider.AlbumInfo, error) {
 	return fetchContext[[]provider.AlbumInfo](f.ctx, f.Source, "albums", args{"sort": sort, "offset": offset, "limit": size})
