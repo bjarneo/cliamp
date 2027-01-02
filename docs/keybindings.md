@@ -190,7 +190,7 @@ and `Esc` cancels it.
 | `Ctrl+I` | Toggle Metadata below Settings for the highlighted playlist item (remembered in `show_metadata`; requires a terminal that distinguishes Ctrl+I from Tab) |
 | `Ctrl+S` | Save track to `[downloads].directory` (default `~/Music/cliamp`) |
 | `w` | Save the highlighted track to a local playlist. To save the complete loaded list, press `p` and then `w`. |
-| `N` | Open the active provider browser. In the radio pane, open the country browser. |
+| `N` | Open the active provider browser. On a highlighted track whose provider knows its artist, open that artist. In the radio pane, open the country browser. |
 | `L` | Open Local provider |
 | `R` | Toggle the Radio provider: open the station directory from another source, or return to the previous source while Radio is active. While cliamp radio is active, the hint bar shows it as `R Radio directory`; while Radio is active, as `R Previous source`. |
 | `O` (`Shift+O`) | Open Podcasts provider |

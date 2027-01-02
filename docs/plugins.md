@@ -343,7 +343,7 @@ Optional `provider` manifest fields:
 - `views` adds IDs and names to the provider pane. Each request includes its `view` ID.
 - `album_sort` and `genre_sort` list `{id,name}` options. `labels` supplies the artist and album labels.
 - `legacy_prefix` handles a previous provider URI such as `lyrion://track/`. New entries use the stable plugin URI.
-- Track results can include a `meta` map keyed by the provider ID prefix. They can also include `unplayable` and `restricted` flags.
+- Track results can include a `meta` map keyed by the provider ID prefix. They can also include `unplayable` and `restricted` flags. With the `artists` feature, set `<id>.artist_id` and optionally `<id>.artist_name` in `meta`, and `N` on the track opens that artist. cliamp then calls `artist_albums` with that `id`.
 - A bad row does not stop the list. The host leaves out a value of a wrong type, a `duration` below 0 and a `rating` outside 0 to 5. A row without a valid `path` or `id` stays in the list as unavailable. `cliamp plugins logs <id>` names the first bad row. When no row can play, the request returns an error.
 
 `window` enables `provider.window` with `id,offset,limit` and a `tracks,more` result. `chats` enables `dialogs`, `chats` and `set_chats` with `ids`. The pane shows the new filter after `set_chats` returns, and an error keeps the old filter. When `dialogs`, `chats` or `playlists` fails, the picker closes and shows the error.
