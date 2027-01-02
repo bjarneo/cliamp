@@ -57,7 +57,7 @@ Local source shows the playlist manager there, which has its own keys.
 
 | Key | Action |
 |---|---|
-| `Tab` | Cycle visible controls: Playlist / Source / Volume / EQ / Shuffle / Repeat / Speed / Playlist |
+| `Tab` | Cycle visible controls: Playlist / Source / Volume / EQ / Shuffle / Repeat / Sort / Speed / Playlist |
 | `Shift+Tab` | Cycle the same controls in reverse |
 | `j` `k` / `Up` `Down` | Move playlist cursor (wraps); see focused settings below for control actions |
 | `PageUp` `PageDown` / `Ctrl+U` `Ctrl+D` | Move one page in the playlist, queue, file browser, provider lists, pickers or search results |
@@ -77,7 +77,7 @@ Local source shows the playlist manager there, which has its own keys.
 In full and compact playback layouts, the first `Tab` from the playlist focuses
 Source (`SRC`); `Shift+Tab` starts at Speed when it is visible. Source is skipped
 when only one provider is available. Closing Settings skips EQ and Speed. A
-short sidebar can omit Shuffle and Repeat together, removing both Tab stops.
+short sidebar can omit Sort, or Shuffle and Repeat together, removing those Tab stops.
 Metadata is read-only and never a separate Tab stop.
 
 The provider pane remembers the selected playlist for each provider. When you leave an album or artist, the browser restores the parent selection and filter.
@@ -105,6 +105,7 @@ shown.
 | EQ | `Left` `Right` / `h` `l` select a band; `Up` `Down` / `k` `j` adjust its gain; `e` cycles presets |
 | Shuffle | `Enter`, any arrow key, or `h` `j` `k` `l` toggles shuffle |
 | Repeat | `Enter`, `Right` `Up` / `l` `k` cycle forward (Off / All / One); `Left` `Down` / `h` `j` cycle backward |
+| Sort | `Enter`, `Right` `Up` / `l` `k` cycle forward (Original / Title / Artist / Album); `Left` `Down` / `h` `j` cycle backward. Reorders the queue; sort a saved playlist with `s` in the playlist manager |
 | Speed | `Right` `Up` / `l` `k` / `]` increase by 0.25x; `Left` `Down` / `h` `j` / `[` decrease by 0.25x |
 
 Press `Esc`, `Backspace` or `b` to go from a setting back to the playlist.

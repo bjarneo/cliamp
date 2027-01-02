@@ -278,7 +278,7 @@ func (m Model) questionHelpAvailable() bool {
 		return m.searchOverlay.screen == searchOverlayResults || m.searchOverlay.screen == searchOverlayPlaylist
 	case commandModeFileBrowser, commandModeNavBrowser, commandModePlaylistManager, commandModePlaylistManagerDirs, commandModeQueue:
 		return true
-	case commandModeMain, commandModeEQ, commandModeVolume, commandModeShuffle, commandModeRepeat, commandModeSpeed,
+	case commandModeMain, commandModeEQ, commandModeVolume, commandModeShuffle, commandModeRepeat, commandModeSort, commandModeSpeed,
 		commandModeProvider, commandModeProviderPill, commandModePlaylistPicker, commandModeLyrics, commandModeThemePicker, commandModeVisPicker,
 		commandModeDevicePicker, commandModeInfo, commandModeSubs, commandModeFullVis:
 		return true
@@ -308,6 +308,8 @@ func (m *Model) commandContext() (commandMode, string) {
 		return commandModeShuffle, "Shuffle"
 	case focusRepeat:
 		return commandModeRepeat, "Repeat"
+	case focusSort:
+		return commandModeSort, "Sort"
 	case focusSpeed:
 		return commandModeSpeed, "Speed"
 	case focusProvPill:

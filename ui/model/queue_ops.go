@@ -79,6 +79,34 @@ func (m *Model) moveTrack(from, to int) (tea.Cmd, error) {
 	return m.rearmStalePreload(), nil
 }
 
+// cycleSort steps the view order of the loaded tracks. It only changes the
+// queue: saved playlists are sorted with s in the playlist manager.
+func (m *Model) cycleSort(step int) {
+	if m.writableLoadedPlaylist() != "" {
+		m.status.Warning("Sort saved playlists with s in the playlist manager", statusTTLDefault)
+		return
+	}
+	if m.feedLoading || m.tracksPaging || m.ytdlBatch.loading || m.provPane.opening != "" {
+		m.status.Warning("Wait for the list to finish loading", statusTTLShort)
+		return
+	}
+	n := len(playlist.SortKeys)
+	i := max(0, slices.Index(playlist.SortKeys, m.playlist.SortKey()))
+	// The cursor follows its track.
+	var selected string
+	if tracks := m.playlist.Tracks(); m.plCursor >= 0 && m.plCursor < len(tracks) {
+		selected = tracks[m.plCursor].Path
+	}
+	m.playlist.SortBy(playlist.SortKeys[(i+step+n)%n])
+	tracks := m.playlist.Tracks()
+	if at := slices.IndexFunc(tracks, func(t playlist.Track) bool { return t.Path == selected }); at >= 0 {
+		m.plCursor = at
+	}
+	m.recountHeaderState(tracks)
+	m.normalizeQueueOverlay()
+	m.adjustScroll()
+}
+
 // reverseTracks flips the queue order and saves it to the loaded playlist.
 // When the save fails, the queue keeps its order. The playlist cursor stays
 // on its track.

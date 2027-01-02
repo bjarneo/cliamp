@@ -20,6 +20,7 @@ const (
 	commandModeVolume
 	commandModeShuffle
 	commandModeRepeat
+	commandModeSort
 	commandModeSpeed
 	commandModeProviderPill
 	commandModeKeymap
@@ -65,6 +66,7 @@ var commandModeIDs = map[commandMode]string{
 	commandModeVolume:               "volume",
 	commandModeShuffle:              "shuffle",
 	commandModeRepeat:               "repeat",
+	commandModeSort:                 "sort",
 	commandModeSpeed:                "speed",
 	commandModeProviderPill:         "source",
 	commandModeKeymap:               "keymap",
@@ -100,7 +102,7 @@ var commandModeIDs = map[commandMode]string{
 
 // playerModes are the playlist, its focused controls and the provider pane. The
 // keys of the player work the same in all of them.
-const playerModes = commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed
+const playerModes = commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSort | commandModeSpeed
 
 const listeningModes = playerModes | commandModeFullVis
 
@@ -268,7 +270,7 @@ var commandRegistry = []commandSpec{
 	}},
 	{Mode: commandModeMain, Keys: []string{"d"}, KeyLabel: "d", Label: "Audio device picker", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"y"}, KeyLabel: "y", Label: "Show lyrics", Keymap: true},
-	{Mode: commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed, Keys: []string{"tab", "shift+tab"}, KeyLabel: "Tab/Shift+Tab", Label: "Focus", Keymap: true, ContextHelp: true},
+	{Mode: commandModeMain | commandModeProvider | commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSort | commandModeSpeed, Keys: []string{"tab", "shift+tab"}, KeyLabel: "Tab/Shift+Tab", Label: "Focus", Keymap: true, ContextHelp: true},
 	{Mode: commandModeMain, Keys: []string{"esc", "backspace", "b"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back to provider", Hint: "Source", Keymap: true, ContextHelp: true, Cancel: true},
 	{Mode: commandModeAny, Keys: []string{"ctrl+k"}, KeyLabel: "Ctrl+K", Label: "Help", LabelFor: func(m *Model) string {
 		if m.keymap.visible {
@@ -280,7 +282,7 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeAny, Keys: []string{"ctrl+c"}, KeyLabel: "Ctrl+C", Label: "Quit", Keymap: true},
 	// q quits only from the player and its focused controls. Overlays use it
 	// to close or to queue, so the keymap must not run it as quit there.
-	{Mode: commandModeMain | commandModeProvider | commandModeProviderPill | commandModeEQ | commandModeVolume | commandModeShuffle | commandModeRepeat | commandModeSpeed, Keys: []string{"q"}, KeyLabel: "q", Label: "Quit", Keymap: true, Enabled: func(m *Model) bool { return !m.subs.visible }},
+	{Mode: commandModeMain | commandModeProvider | commandModeProviderPill | commandModeEQ | commandModeVolume | commandModeShuffle | commandModeRepeat | commandModeSort | commandModeSpeed, Keys: []string{"q"}, KeyLabel: "q", Label: "Quit", Keymap: true, Enabled: func(m *Model) bool { return !m.subs.visible }},
 	{Mode: commandModeAny, Keys: []string{"ctrl+z"}, KeyLabel: "Ctrl+Z", Label: "Undo last edit", Keymap: true},
 	{Mode: commandModeMain, Keys: []string{"ctrl+r"}, KeyLabel: "Ctrl+R", Label: "Retry the failed load", Hint: "Retry", Keymap: true, ContextHelp: true, Prominent: true, Enabled: func(m *Model) bool { return m.retryableLoad() != nil }},
 	{Mode: commandModeProvider, Keys: []string{"ctrl+r"}, KeyLabel: "Ctrl+R", Label: "Refresh provider", Hint: "Retry", ContextHelp: true, Primary: true, Enabled: func(m *Model) bool {
@@ -357,9 +359,10 @@ var commandRegistry = []commandSpec{
 	{Mode: commandModeShuffle, Keys: []string{"enter", "left", "right", "up", "down", "h", "l", "k", "j"}, KeyLabel: "Enter / Arrows", RunKey: "enter", Label: "Toggle shuffle", ContextHelp: true, Primary: true},
 	{Mode: commandModeRepeat, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Cycle repeat", ContextHelp: true, Primary: true},
 	{Mode: commandModeRepeat, Keys: []string{"left", "right", "up", "down", "h", "l", "k", "j"}, KeyLabel: "Arrows", Label: "Repeat next/previous", Hint: "Choose", ContextHelp: true, Prominent: true},
+	{Mode: commandModeSort, Keys: []string{"enter", "left", "right", "up", "down", "h", "l", "k", "j"}, KeyLabel: "Enter / Arrows", RunKey: "enter", Label: "Change sort order", Hint: "Sort", ContextHelp: true, Primary: true},
 	{Mode: commandModeProviderPill, Keys: []string{"enter"}, KeyLabel: "Enter", Label: "Open", ContextHelp: true, Primary: true},
 	{Mode: commandModeProviderPill, Keys: []string{"left", "right", "h", "l"}, KeyLabel: "Left Right", Label: "Choose source", ContextHelp: true, Prominent: true},
-	{Mode: commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSpeed, Keys: []string{"esc", "backspace", "b"}, KeyLabel: "Esc", RunKey: "esc", Label: "Playlist", ContextHelp: true, Cancel: true},
+	{Mode: commandModeProviderPill | commandModeVolume | commandModeEQ | commandModeShuffle | commandModeRepeat | commandModeSort | commandModeSpeed, Keys: []string{"esc", "backspace", "b"}, KeyLabel: "Esc", RunKey: "esc", Label: "Playlist", ContextHelp: true, Cancel: true},
 	{Mode: commandModeNavBrowser, Keys: []string{"esc", "b", "h", "left", "backspace"}, KeyLabel: "Esc", Label: "Back", RunKey: "esc", ContextHelp: true, Cancel: true},
 	{Mode: commandModeMain | commandModeProvider | commandModeNavBrowser, Keys: []string{"ctrl+f"}, KeyLabel: "Ctrl+F", Label: "Search active provider or YouTube", Hint: "Search", Keymap: true, ContextHelp: true},
 	{Mode: commandModeKeymap | commandModePlaylistPicker | commandModePlaylistManager | commandModeQueue | commandModeDevicePicker, Keys: []string{"esc", "q"}, KeyLabel: "Esc", RunKey: "esc", Label: "Back", ContextHelp: true, Cancel: true},

@@ -314,7 +314,10 @@ func TestMetadataLayoutAndFocusBudget(t *testing.T) {
 			assertViewFits(t, pane, m.layout.settingsWidth, rows)
 			assertViewFits(t, m.renderBodyRegion(), m.layout.panelWidth, rows)
 			assertViewFits(t, m.View().Content, tt.width, tt.height)
-			want := []focusArea{focusPlaylist, focusProvPill, focusVolume, focusEQ, focusShuffle, focusRepeat, focusSpeed}
+			want := []focusArea{focusPlaylist, focusProvPill, focusVolume, focusEQ, focusShuffle, focusRepeat, focusSort, focusSpeed}
+			if tt.width < 160 {
+				want = slices.DeleteFunc(want, func(f focusArea) bool { return f == focusSort })
+			}
 			if got := m.mainFocusAreas(); !slices.Equal(got, want) {
 				t.Fatalf("metadata changed Tab stops: %v, want %v", got, want)
 			}
