@@ -88,7 +88,7 @@ func (m Model) renderColumnHeaders() string {
 
 // settingsPaneMaxRows is the pane's full height: source, volume, EQ preset,
 // two band rows, shuffle, repeat, speed, network.
-const settingsPaneMaxRows = 9
+const settingsPaneMaxRows = 10
 
 // paneRow is one settings-pane line together with how readily it is given up
 // when the body cannot hold every row. Lower ranks are kept longer.
@@ -101,6 +101,7 @@ type paneRow struct {
 const (
 	rankControl = iota // a setting the listener reaches for directly
 	rankMode           // shuffle and repeat
+	rankSort           // view order
 	rankDetail         // the EQ band gains behind the preset name
 	rankInfo           // read-only network counters
 )
@@ -250,6 +251,7 @@ func (m Model) settingsPaneRows(rows int) []paneRow {
 	add(rankDetail, focusPlaylist, m.settingsEQBands()...)
 	add(rankMode, focusShuffle, m.settingsShuffle())
 	add(rankMode, focusRepeat, m.settingsRepeat())
+	add(rankSort, focusSort, m.settingsSort())
 	add(rankControl, focusSpeed, m.settingsSpeed())
 	add(rankInfo, focusPlaylist, m.settingsNetwork(w))
 
@@ -285,6 +287,7 @@ func (m Model) settingsPaneFocusAreas(budget int) []focusArea {
 	rows = append(rows,
 		rowSpec{rank: rankMode, focus: focusShuffle},
 		rowSpec{rank: rankMode, focus: focusRepeat},
+		rowSpec{rank: rankSort, focus: focusSort},
 		rowSpec{rank: rankControl, focus: focusSpeed},
 	)
 	if m.hasNetworkStats() {
@@ -441,6 +444,16 @@ func settingsRow(label, value string, active, focused bool) string {
 		style = activeToggle
 	}
 	return settingLabel(label, focused) + style.Render(value)
+}
+
+// settingsSort renders the view order of the loaded tracks.
+func (m Model) settingsSort() string {
+	key := m.playlist.SortKey()
+	value := "Original"
+	if key != "" {
+		value = strings.ToUpper(key[:1]) + key[1:]
+	}
+	return settingsRow("SRT", value, key != "", m.focus == focusSort)
 }
 
 // columnLines clips each line of a rendered block to w cells and pads it back

@@ -50,6 +50,7 @@ type Playlist struct {
 	// queued track plays. The track that moved up to pos then plays next. It
 	// counts only while queuedIdx is set.
 	posWaits bool
+	sortKey  string // view order last applied with SortBy
 }
 
 // PlaylistMeta holds a consistent snapshot of playlist metadata fields.
@@ -254,6 +255,10 @@ func (p *Playlist) ReplaceAt(tracks []Track, start int) {
 	oldQueuedIdx := p.queuedIdx
 
 	p.tracks = cloneTracks(tracks)
+	for i := range p.tracks {
+		p.tracks[i].loadedPos = 0
+	}
+	p.sortKey = ""
 	p.order = make([]int, len(tracks))
 	if len(tracks) == 0 {
 		p.orderPos = nil

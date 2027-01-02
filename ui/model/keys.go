@@ -599,6 +599,16 @@ func (m *Model) handleMainKey(msg tea.KeyPressMsg) tea.Cmd {
 	// Focused settings reuse the global actions below, including notifications,
 	// config persistence, and gapless rearming.
 	key := msg.String()
+	if m.focus == focusSort {
+		switch key {
+		case "left", "h", "down", "j":
+			m.cycleSort(-1)
+			return m.rearmStalePreload()
+		case "right", "l", "up", "k", "enter":
+			m.cycleSort(1)
+			return m.rearmStalePreload()
+		}
+	}
 	switch m.focus {
 	case focusVolume:
 		switch key {

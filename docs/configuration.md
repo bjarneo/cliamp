@@ -266,6 +266,7 @@ At the full tier the playback screen splits below the seek bar: the playlist
 fills the left column and a `Settings` pane fills the right one. The pane reads
 as a signal chain: the source (`SRC`), then volume (`VOL`) and the EQ preset
 with its ten bands, then how the list plays — shuffle (`SHF`), repeat (`RPT`),
+view order (`SRT`),
 and speed (`SPD`) — and last the live network counters for a stream (`NET`).
 Shuffle and repeat move out of the playlist header here, which keeps its
 counts: queue, favorites, and position. The rows those
@@ -317,7 +318,7 @@ shows the speed and the network counters. At 1.0x and without a stream, the list
 gets this row.
 
 In full and compact playback layouts, `Tab` cycles from Playlist through Source,
-Volume, EQ, Shuffle, Repeat, and Speed, then returns to Playlist. `Shift+Tab`
+Volume, EQ, Shuffle, Repeat, Sort, and Speed, then returns to Playlist. `Shift+Tab`
 reverses the order. Only visible controls participate; Source is skipped when
 only one provider is available. See [keybindings](keybindings.md#navigation) for
 each control's keys.
@@ -335,7 +336,7 @@ Closing Settings also hides Metadata without changing `show_metadata`.
 
 A short body — a tall `vis_rows` leaves the pane few rows — sheds rows by how
 readily they are missed rather than by position: the network counters go first,
-then the EQ band gains, then shuffle and repeat together. Hidden controls are
+then the EQ band gains, then the view order, then shuffle and repeat together. Hidden controls are
 also skipped by `Tab` and `Shift+Tab`. Those groups drop whole, so the pane can end
 up a row shorter than it was given. A playlist header too narrow for all its
 badges drops whole badges off the tail rather than clipping one mid-word.

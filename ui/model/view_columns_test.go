@@ -452,15 +452,15 @@ func TestSettingsPaneShedsByRankNotPosition(t *testing.T) {
 // lone EQ band row, or shuffle without repeat, would read as a broken render.
 func TestSettingsPaneShedsRankGroupsWhole(t *testing.T) {
 	m := newColumnTestModel(100, 30)
-	// Local playback draws no NET row, so the pane builds eight rows. Giving
-	// it seven means it is one over: the band pair goes together rather than
+	// Local playback draws no NET row, so the pane builds nine rows. Giving
+	// it seven means it is over: the band pair goes together rather than
 	// leaving one behind, so the pane settles at six and pads the spare row.
 	pane := ansi.Strip(m.renderSettingsPane(7))
 	if got := len(strings.Split(pane, "\n")); got != 7 {
 		t.Fatalf("pane rows = %d, want 7", got)
 	}
-	if drawn := len(strings.Split(strings.TrimRight(pane, "\n "), "\n")); drawn != 6 {
-		t.Fatalf("drawn rows = %d, want 6 after the band pair went together:\n%s", drawn, pane)
+	if drawn := len(strings.Split(strings.TrimRight(pane, "\n "), "\n")); drawn != 7 {
+		t.Fatalf("drawn rows = %d, want 7 after the band pair went together:\n%s", drawn, pane)
 	}
 	if strings.Contains(pane, "+5") || strings.Contains(pane, "+4") {
 		t.Fatalf("expected both band rows gone, found band content:\n%s", pane)

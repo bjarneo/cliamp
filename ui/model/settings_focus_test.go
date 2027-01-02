@@ -14,7 +14,7 @@ import (
 )
 
 func TestSettingsFocusCycle(t *testing.T) {
-	full := []focusArea{focusPlaylist, focusProvPill, focusVolume, focusEQ, focusShuffle, focusRepeat, focusSpeed}
+	full := []focusArea{focusPlaylist, focusProvPill, focusVolume, focusEQ, focusShuffle, focusRepeat, focusSort, focusSpeed}
 	tests := []struct {
 		name          string
 		width, height int
@@ -22,9 +22,9 @@ func TestSettingsFocusCycle(t *testing.T) {
 		want          []focusArea
 	}{
 		{name: "full", width: 100, height: 30, want: full},
-		{name: "compact", width: 56, height: 16, want: full},
+		{name: "compact", width: 56, height: 16, want: []focusArea{focusPlaylist, focusProvPill, focusVolume, focusEQ, focusShuffle, focusRepeat, focusSpeed}},
 		{name: "single source", width: 100, height: 30, setup: func(m *Model) { m.providers = m.providers[:1] },
-			want: []focusArea{focusPlaylist, focusVolume, focusEQ, focusShuffle, focusRepeat, focusSpeed}},
+			want: []focusArea{focusPlaylist, focusVolume, focusEQ, focusShuffle, focusRepeat, focusSort, focusSpeed}},
 		{name: "closed", width: 80, height: 24, setup: func(m *Model) { m.hideSettings = true },
 			want: []focusArea{focusPlaylist, focusProvPill, focusVolume, focusShuffle, focusRepeat}},
 		{name: "short pane", width: 80, height: 24, setup: func(m *Model) { m.visRows = 100 },
